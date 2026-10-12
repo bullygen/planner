@@ -147,7 +147,8 @@ def supervise(commands, env, log_root, *, host, port, public_host, public_port,
                 except (OSError, ValueError):
                     ready = False
                 if ready:
-                    print(f'Планировщик запущен: http://{public_host}:{public_port}\n'
+                    print('Планировщик запущен в контейнере.\n'
+                          f'Адрес при настроенном пробросе: http://{public_host}:{public_port}\n'
                           f'В контейнере: {host}:{port}. Журналы: {log_root}\n'
                           'Оставьте команду работать в tmux. Ctrl+C — остановка планировщика.', flush=True)
                 elif time.monotonic() >= deadline:
