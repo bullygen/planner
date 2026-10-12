@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "origin": "Provided project assets; exact content recorded before integration",
+  "origin": "Files: provided project inputs; libs: external/soap at the exact commit in sources.lock.json",
   "assets": {
     "Files/2015_2020_2025_igrf.dat": {
       "sha256": "e0e9e5769d63cdd254cb952a5acec45bfc079506a130e6d6f22e65a4c97e2f62",
@@ -155,8 +155,8 @@
       "size_bytes": 7330
     },
     "libs/cspice/include/f2c.h": {
-      "sha256": "8a087dfa7cb27b177cbb87d57e338211fdae76fb24f075ce356d27e83944fdbf",
-      "size_bytes": 17482
+      "sha256": "9c8c89b8aa87f8fcae10787398ab12c2de099efc91cd077298315fe17ed8cfd9",
+      "size_bytes": 16786
     },
     "libs/cspice/include/f2cMang.h": {
       "sha256": "9dfcff31019af74cc848f2a7ecca3efc5794aa438938513e2083d8e560261684",

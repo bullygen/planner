@@ -61,6 +61,8 @@ def fake_build(tmp_path, monkeypatch):
             (directory / 'asc_mission_planner-fixture.whl').write_bytes(b'literal aps wheel')
         if 'scripts/check_runtime.py' in args:
             return json.dumps({'status': 'passed', 'scientific_jobs_started': 0})
+        if 'scripts/dependencies.py' in args and 'soap' in args:
+            return json.dumps({'state': 'AWAITING_INPUTS' if '--prepare-only' in args else 'READY'})
         return 'fixture-version\n' if capture else None
 
     monkeypatch.setattr(installer, 'REPOSITORY', root)
@@ -94,20 +96,62 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
     assert Path(calls[build][1]['PATH'].split(os.pathsep)[0]) == active / 'venv/bin'
     native = [a for a in args if 'scripts/dependencies.py' in a and 'soap' in a]
     assert bool(native) == soap
+    assert not any('verify-assets' in a for a in args)
     if soap:
-        verify = next(i for i, a in enumerate(args) if 'verify-assets' in a)
         check = next(i for i, a in enumerate(args) if 'scripts/check_runtime.py' in a)
         native_index = next(i for i, a in enumerate(args) if 'soap' in a)
-        assert verify < build < check < native_index
+        assert build < check < native_index
+        assert '--prepare-only' in native[0]
+        assert receipt['soap_status']['state'] == 'AWAITING_INPUTS'
 
 
-@pytest.mark.parametrize('failed_step', ['verify-assets', 'wheel', 'scripts/check_runtime.py', 'soap', 'dpkg-query'])
+@pytest.mark.parametrize('failed_step', ['wheel', 'scripts/check_runtime.py', 'soap', 'dpkg-query'])
 def test_install_failure_does_not_activate_partial_environment(fake_build, failed_step):
     root, state, old, _, failure = fake_build
     failure.append(failed_step)
     with pytest.raises(RuntimeError, match='injected'):
         installer.install(state, root / 'data')
     assert (state / 'active').resolve() == old
+
+
+def test_finalize_uses_installed_environment_and_saved_data_without_reinstalling(fake_build, monkeypatch):
+    root, state, _, calls, _ = fake_build
+    data = root / 'persistent data'
+    installer.install(state, data)
+    calls.clear()
+    monkeypatch.setenv('APS_DATA_ROOT', '/wrong/data')
+    monkeypatch.setenv('PYTHONPATH', '/old/source')
+    monkeypatch.setenv('MISSION_PLANNER_SOAP_ROOT', '/wrong/soap')
+    status = installer.finalize_soap(state)
+    assert status['state'] == 'READY'
+    assert len(calls) == 1
+    args, env = calls[0]
+    active = (state / 'active').resolve()
+    assert args == [str(active / 'venv/bin/python'), 'scripts/dependencies.py', 'soap', '--data-root', str(data)]
+    assert 'PYTHONPATH' not in env and 'MISSION_PLANNER_SOAP_ROOT' not in env
+    assert env['MISSION_PLANNER_DATA'] == str(data)
+    assert json.loads((active / 'installation.json').read_text())['soap_status'] == status
+
+
+def test_failed_finalize_preserves_receipt_and_active_environment(fake_build):
+    root, state, _, _, failure = fake_build
+    installer.install(state, root / 'data')
+    active = (state / 'active').resolve()
+    receipt = (active / 'installation.json').read_bytes()
+    failure.append('soap')
+    with pytest.raises(RuntimeError, match='injected'):
+        installer.finalize_soap(state)
+    assert (state / 'active').resolve() == active
+    assert (active / 'installation.json').read_bytes() == receipt
+
+
+def test_finalize_rejects_install_without_soap(fake_build):
+    root, state, _, calls, _ = fake_build
+    installer.install(state, root / 'data', soap=False)
+    calls.clear()
+    with pytest.raises(RuntimeError, match='without-soap'):
+        installer.finalize_soap(state)
+    assert not calls
 
 
 def test_bad_gds_wheel_is_rejected_before_pypi_install(fake_build, monkeypatch):
@@ -233,3 +277,4 @@ def test_scripts_parse_and_help_without_installing_or_starting():
     result = subprocess.run(['bash', str(root / 'deploy/container-install.sh'), '--help'],
                             check=True, capture_output=True, text=True)
     assert '--without-soap' in result.stdout
+    assert '--finalize-soap' in result.stdout

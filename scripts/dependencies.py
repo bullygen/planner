@@ -65,11 +65,13 @@ def sync_sources(lock):
         print(json.dumps(state, ensure_ascii=False))
 
 
-def verify_assets(runtime):
-    """Сверить переданные data/libs с SHA-256; научные inputs не скачиваются с неизвестного URL."""
+def verify_assets(runtime, *, group=None):
+    """Сверить Files и/или libs с SHA-256; сборка проверяет только библиотеки."""
     configuration = json.loads((MANIFESTS / "soap-assets.lock.json").read_text())
+    assets = {name: expected for name, expected in configuration["assets"].items()
+              if group is None or Path(name).parts[0] == group}
     failed = []
-    for relative, expected in configuration["assets"].items():
+    for relative, expected in assets.items():
         path = runtime / relative
         if not path.is_file() or path.stat().st_size != expected["size_bytes"]:
             failed.append(relative)
@@ -80,7 +82,20 @@ def verify_assets(runtime):
             failed.append(relative)
     if failed:
         raise RuntimeError(f"Не совпали или отсутствуют SOAP inputs/libs: {failed}")
-    return {"verified_assets": len(configuration["assets"])}
+    return {"verified_assets": len(assets)}
+
+
+def install_soap_libraries(runtime):
+    """SOFA/CSPICE поставляются pinned checkout SOAP; Files пользователь копирует позже."""
+    source = REPOSITORY / "external" / "soap"
+    verify_assets(source, group="libs")
+    assets = json.loads((MANIFESTS / "soap-assets.lock.json").read_text())["assets"]
+    for relative in assets:
+        if Path(relative).parts[0] == "libs":
+            destination = runtime / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / relative, destination)
+    (runtime / "Files").mkdir(parents=True, exist_ok=True)
 
 
 def stage_gds(lock):
@@ -149,15 +164,14 @@ def build_gds_wheel(lock):
     return receipts
 
 
-def build_soap(lock, runtime, *, rebuild=False):
-    """Собрать из видимых exact checkouts, выполнить native certificates и атомарно активировать."""
+def build_soap(lock, runtime, *, rebuild=False, prepare_only=False):
+    """Собрать SOAP без Files; по отдельному вызову сертифицировать и активировать."""
     from mission_planner.plugins.twin.soap_adapter.lifecycle import ReleaseInfo, SoapBuilder, SoapLifecycle
     from mission_planner.app.job_manager import utc_now
 
     for name in ("soap", "srp", "highfive", "highs"):
         if source_state(name, lock["repositories"][name])["state"] != "locked":
             raise RuntimeError(f"Сначала синхронизируйте external/{name}")
-    verify_assets(runtime)
     soap, srp = lock["repositories"]["soap"], lock["repositories"]["srp"]
     for patch in soap.get("patches", []):
         if hashlib.sha256((REPOSITORY / patch["path"]).read_bytes()).hexdigest() != patch["sha256"]:
@@ -173,7 +187,7 @@ def build_soap(lock, runtime, *, rebuild=False):
     class LocalBuilder(SoapBuilder):
         """Сборочный адаптер использует upstream без изменения исходников внешнего repo."""
 
-        def stage(self, selected, candidate):
+        def prepare(self, selected, candidate):
             from mission_planner.plugins.twin.soap_adapter.native_patches import apply_patches
             from mission_planner.plugins.twin.soap_adapter.regression_certificates import reference_from_checkout
             reference = reference_from_checkout(REPOSITORY / 'external' / 'soap', selected)
@@ -185,14 +199,14 @@ def build_soap(lock, runtime, *, rebuild=False):
             patches = [apply_patches(source)]
             self._connect_assets(source)
             executable = self._compile(source, REPOSITORY / "external" / "srp", candidate)
-            self._certify(executable, candidate, reference)
             return {"release": selected.tag, "commit": selected.commit, "srp_commit": srp["commit"],
-                    "installed_at": utc_now(), "certified": True,
+                    "installed_at": utc_now(), "certified": False,
                     "binary_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
                     "patches": patches, "reference_input": reference,
                     "highfive_commit": lock["repositories"]["highfive"]["commit"],
                     "highs_commit": lock["repositories"]["highs"]["commit"],
-                    "source_lock_sha256": hashlib.sha256(SOURCE_LOCK.read_bytes()).hexdigest()}
+                    "source_lock_sha256": hashlib.sha256(SOURCE_LOCK.read_bytes()).hexdigest(),
+                    "assets_lock_sha256": hashlib.sha256((MANIFESTS / "soap-assets.lock.json").read_bytes()).hexdigest()}
 
     cmake_options = (f"-DFETCHCONTENT_SOURCE_DIR_HIGHFIVE={REPOSITORY / 'external' / 'highfive'}",
                      f"-DFETCHCONTENT_SOURCE_DIR_APS_HIGHS={REPOSITORY / 'external' / 'highs'}",
@@ -200,21 +214,49 @@ def build_soap(lock, runtime, *, rebuild=False):
                      f"-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={REPOSITORY / 'cmake' / 'soap_runtime_paths.cmake'}",
                      f"-DAPS_SOAP_RUNTIME_ROOT={runtime}")
     lifecycle = SoapLifecycle(runtime, release_source=LockedRelease(), builder=LocalBuilder(runtime, cmake_options=cmake_options))
-    active = lifecycle.status().get("active") or {}
     wanted_lock = hashlib.sha256(SOURCE_LOCK.read_bytes()).hexdigest()
-    rebuild = rebuild or bool(active and active.get("source_lock_sha256") != wanted_lock)
-    if rebuild:
-        # Используется тот же lifecycle для атомарной активации и rollback.
-        with lifecycle._locked():
-            candidate = runtime / ".locked-build" / "candidate"
+    wanted_assets = hashlib.sha256((MANIFESTS / "soap-assets.lock.json").read_bytes()).hexdigest()
+
+    def matches(metadata, executable):
+        return (metadata.get("source_lock_sha256") == wanted_lock
+                and metadata.get("assets_lock_sha256") == wanted_assets
+                and executable.is_file()
+                and metadata.get("binary_sha256") == hashlib.sha256(executable.read_bytes()).hexdigest())
+
+    # Та же блокировка и атомарная активация, что у обычного lifecycle.
+    # Непроверенный бинарник хранится отдельно и не попадает в active.
+    with lifecycle._locked():
+        install_soap_libraries(runtime)
+        if not prepare_only:
+            verify_assets(runtime)
+        active = lifecycle.status().get("active") or {}
+        candidate = runtime / ".prepared-build" / "candidate"
+        metadata_path = candidate / "metadata.json"
+        if not rebuild and not candidate.exists() and active.get("certified") and matches(active, lifecycle.executable):
+            return lifecycle.status()
+        try:
+            metadata = json.loads(metadata_path.read_text())
+        except (OSError, ValueError):
+            metadata = {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        if rebuild or not matches(metadata, candidate / "build" / "soap"):
             if candidate.exists():
                 shutil.rmtree(candidate)
             candidate.mkdir(parents=True)
-            metadata = lifecycle.builder.stage(release, candidate)
-            lifecycle._promote(candidate, metadata)
-            shutil.rmtree(candidate.parent)
+            metadata = lifecycle.builder.prepare(release, candidate)
+            metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
+        if prepare_only:
+            return {"state": "AWAITING_INPUTS", "prepared": metadata, "active": active or None,
+                    "files_dir": str(runtime / "Files")}
+        # Неудачную сертификацию можно повторить, сохранив готовый executable.
+        for folder in (candidate / "certification", candidate / "build" / "certification"):
+            shutil.rmtree(folder, ignore_errors=True)
+        lifecycle.builder._certify(candidate / "build" / "soap", candidate, metadata["reference_input"])
+        metadata.update(certified=True, installed_at=utc_now())
+        lifecycle._promote(candidate, metadata)
+        shutil.rmtree(candidate.parent)
         return lifecycle.status()
-    return lifecycle.ensure_ready(check_updates=True)
 
 
 def main():
@@ -223,7 +265,11 @@ def main():
     parser.add_argument("action", choices=("status", "sync", "wheel", "soap", "verify-assets"))
     parser.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", REPOSITORY / "data")))
     parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--prepare-only", action="store_true",
+                        help="собрать SOAP и библиотеки без Files; сертификация отдельным вызовом soap")
     arguments = parser.parse_args()
+    if arguments.prepare_only and arguments.action != "soap":
+        parser.error("--prepare-only используется только с soap")
     lock = read_lock()
     runtime = arguments.data_root.resolve() / "system" / "simulators" / "soap"
     if arguments.action == "status":
@@ -233,7 +279,8 @@ def main():
     elif arguments.action == "verify-assets":
         print(json.dumps(verify_assets(runtime), ensure_ascii=False))
     elif arguments.action == "soap":
-        print(json.dumps(build_soap(lock, runtime, rebuild=arguments.rebuild), ensure_ascii=False, indent=2))
+        print(json.dumps(build_soap(lock, runtime, rebuild=arguments.rebuild,
+                                    prepare_only=arguments.prepare_only), ensure_ascii=False, indent=2))
     elif arguments.action == "wheel":
         print(json.dumps(build_gds_wheel(lock), ensure_ascii=False, indent=2))
 

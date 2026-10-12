@@ -3,12 +3,13 @@
 set -euo pipefail
 APS_REPOSITORY=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if [[ ${1:-} == --help ]]; then
-    echo 'bash deploy/container-install.sh [--without-soap]'
+    echo 'bash deploy/container-install.sh [--without-soap | --finalize-soap]'
     echo 'Настройки: APS_DATA_ROOT, APS_CONTAINER_STATE, APS_BUILD_JOBS (по умолчанию 2).'
+    echo 'Files можно скопировать после установки; --finalize-soap проверяет и активирует готовый SOAP.'
     exit 0
 fi
-if (( $# > 1 )) || [[ $# == 1 && $1 != --without-soap ]]; then
-    echo 'Поддерживается только --without-soap; параметры путей/сборки задаются через ENV.' >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --without-soap && $1 != --finalize-soap ]]; then
+    echo 'Поддерживаются --without-soap и --finalize-soap; параметры путей/сборки задаются через ENV.' >&2
     exit 2
 fi
 if [[ ! -e /.dockerenv && ! -e /run/.containerenv && -z ${container:-} ]]; then
@@ -35,6 +36,14 @@ mkdir -p -- "$APS_CONTAINER_STATE"
 # Ubuntu/Debian поставляют flock в util-linux. Блокировка общая со start.
 exec 9>"$APS_CONTAINER_STATE/service.lock"
 flock -n 9 || { echo 'Планировщик или другая установка уже работают; сначала остановите их.' >&2; exit 2; }
+if [[ ${1:-} == --finalize-soap ]]; then
+    APS_INSTALLED_PYTHON="$APS_CONTAINER_STATE/active/venv/bin/python"
+    if [[ ! -x $APS_INSTALLED_PYTHON ]]; then
+        echo 'Сначала выполните bash deploy/container-install.sh.' >&2
+        exit 2
+    fi
+    exec "$APS_INSTALLED_PYTHON" -I "$APS_REPOSITORY/deploy/container_install.py" --finalize-soap
+fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv build-essential \

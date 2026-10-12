@@ -42,7 +42,7 @@ Generated metadata не входят в Git приложения и контек
 ресурсное ядро, UI и HTTP на временном хранилище. Исходники и `PYTHONPATH`
 не подменяют установленные модули. Нужен установленный wheel, а не editable
 install. Установщик внутри контейнера запускает эту проверку из нового venv до
-переключения active; [две команды установки и запуска](SERVER.md).
+переключения active; [установка, загрузка данных и запуск](SERVER.md).
 Альтернативный [Quadlet launcher](QUADLET.md) проверяет конечный runtime image.
 
 Из корня репозитория, внутри build/setup контейнера либо проектного virtualenv:
@@ -88,24 +88,38 @@ Release `-O3`. Подробности: [GDS_PATCHES.md](../development/upstream/
 
 ## SOAP inputs и статические библиотеки
 
-Исходный комплект проекта содержит `Files/` и `libs/`. Это самостоятельные
-входные assets: EGM, SPICE ephemeris/kernel, OEM orbit, spacecraft geometry,
-SOFA/CSPICE headers и static libraries. Их содержимое зафиксировано до
-интеграции в [`soap-assets.lock.json`](../../external/dependency_manifests/soap-assets.lock.json).
-Текущий комплект — Linux x86-64; другой ABI требует пересборки SOFA/CSPICE и
-явного обновления asset manifest после проверки.
+`Files/` содержит предоставленные научные входы: EGM, SPICE ephemeris/kernel,
+OEM orbit и spacecraft geometry. Для нового сервера скопируйте содержимое
+`data/system/simulators/soap/Files/` в такой же относительный каталог server
+data root **после установки зависимостей и сборки SOAP**. Входы не скачиваются
+и не заменяются фиктивными данными; имеющиеся файлы установщик не меняет.
 
-Для нового сервера скопируйте полный комплект из
-`data/system/simulators/soap/{Files,libs}` в такой же относительный каталог
-server data root. Это предоставленные научные inputs; скрипт не подставляет
-вместо них похожие файлы из неизвестного источника. В частности, OEM орбита и
-геометрия аппарата не являются PyPI или Git dependency. Их отсутствие сообщает
-`verify-assets`; отсутствующая модель не заменяется synthetic fixture.
+`libs/` содержит SOFA/CSPICE headers и static libraries, уже включённые в
+закреплённый Git checkout `external/soap`. Команда сборки проверяет их hashes
+и автоматически копирует в runtime `libs/`; вручную переносить библиотеки не
+нужно. [`soap-assets.lock.json`](../../external/dependency_manifests/soap-assets.lock.json)
+фиксирует отдельно пути `Files/` и `libs/`. Для `libs/cspice/include/f2c.h`
+используются байты Git checkout (LF), а не прежней локальной копии (CRLF);
+содержимое заголовка совпадает. Текущий комплект библиотек — Linux x86-64;
+другой ABI требует пересборки SOFA/CSPICE и явного обновления manifest.
+
+Низкоуровневый порядок для проектного venv/build контейнера после `sync`
+(в серверном контейнере используйте shell-команды из [SERVER.md](SERVER.md)):
 
 ```bash
-python scripts/dependencies.py verify-assets --data-root /data
+python scripts/dependencies.py soap --prepare-only --data-root /data
+# Теперь скопируйте данные в /data/system/simulators/soap/Files/.
 python scripts/dependencies.py soap --data-root /data
 ```
+
+`--prepare-only` собирает бинарник в `.prepared-build/candidate/` без проверки
+`Files/` и без native certificates; отсутствие данных не является ошибкой.
+Обычный вызов `soap` проверяет inputs и сертифицирует подготовленный бинарник
+без повторной компиляции, затем атомарно активирует его. При изменении lock
+или повреждении бинарника нужна новая сборка, которую команда выполнит сама.
+Непроверенный бинарник не выдаётся за активный SOAP. Повторная сертификация
+после исправления входов использует ту же сборку.
+`verify-assets` остаётся отдельной явной проверкой полного комплекта.
 
 Для явной повторной сборки той же версии добавьте `--rebuild`. CMake получает
 SRP, HighFive и HiGHS из `external/`, а `FETCHCONTENT_FULLY_DISCONNECTED=ON` запрещает

@@ -52,9 +52,6 @@ def install(state, data, *, soap=True, build_jobs=2):
     run(uv, 'pip', 'install', '--python', python, '-r', manifests / 'container-bootstrap.lock')
     env['PATH'] = str(venv / 'bin') + os.pathsep + env.get('PATH', '')
     env['VIRTUAL_ENV'] = str(venv)
-    if soap:
-        # Не тратить время на C++/PyTorch при отсутствующих научных inputs/libs.
-        run(python, 'scripts/dependencies.py', 'verify-assets', '--data-root', data)
     run(python, '-m', 'pip', 'install', '-r', manifests / 'requirements-build.lock')
     run(python, '-m', 'pip', 'install', '-r', manifests / 'requirements-container-build.lock')
     run(python, 'scripts/dependencies.py', 'sync')
@@ -93,24 +90,56 @@ def install(state, data, *, soap=True, build_jobs=2):
     runtime = json.loads(run(python, '-I', 'scripts/check_runtime.py', '--docs-root', release / 'docs', capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
         raise RuntimeError('Установленный runtime не прошёл проверку')
+    soap_status = None
     if soap:
-        run(python, 'scripts/dependencies.py', 'soap', '--data-root', data)
+        soap_status = json.loads(run(python, 'scripts/dependencies.py', 'soap', '--prepare-only',
+                                     '--data-root', data, capture=True))
     (release / 'installed-python.lock').write_text(run(python, '-m', 'pip', 'freeze', capture=True))
     (release / 'installed-os.lock').write_text(run('dpkg-query', '-W', capture=True))
     receipt = {'schema': 'aps-container-install-1.0', 'python': PYTHON_VERSION,
-               'data_root': str(data), 'soap': soap, 'runtime': runtime,
+               'data_root': str(data), 'soap': soap, 'soap_status': soap_status, 'runtime': runtime,
                'source_lock_sha256': hashlib.sha256((manifests / 'sources.lock.json').read_bytes()).hexdigest()}
     (release / 'installation.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')
     link = state / ('active-' + uuid.uuid4().hex)
     link.symlink_to(release, target_is_directory=True)
     link.replace(state / 'active')
-    print('Установка завершена. Запуск: bash deploy/container-start.sh', flush=True)
+    print('Установка завершена.', flush=True)
+    if soap_status and soap_status['state'] == 'AWAITING_INPUTS':
+        print(f'SOAP собран. Скопируйте данные в {data / "system/simulators/soap/Files"}, затем выполните '
+              'bash deploy/container-install.sh --finalize-soap', flush=True)
+    else:
+        print('Запуск: bash deploy/container-start.sh', flush=True)
     return receipt
+
+
+def finalize_soap(state):
+    """Проверить загруженные Files и активировать готовый SOAP из установленного venv."""
+    active = (state / 'active').resolve()
+    receipt_path = active / 'installation.json'
+    receipt = json.loads(receipt_path.read_text())
+    if not receipt.get('soap'):
+        raise RuntimeError('Эта установка создана с --without-soap; сначала выполните обычную установку')
+    env = {key: value for key, value in os.environ.items()
+           if key not in {'PYTHONPATH', 'PYTHONHOME', 'MISSION_PLANNER_SOAP_ROOT'}}
+    python = active / 'venv/bin/python'
+    env.update(VIRTUAL_ENV=str(active / 'venv'), MISSION_PLANNER_DATA=receipt['data_root'],
+               PATH=str(python.parent) + os.pathsep + env.get('PATH', ''),
+               OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
+    status = json.loads(command([python, 'scripts/dependencies.py', 'soap', '--data-root', receipt['data_root']],
+                                env=env, capture=True))
+    receipt['soap_status'] = status
+    temporary = receipt_path.with_suffix('.json.tmp')
+    temporary.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')
+    temporary.replace(receipt_path)
+    print('SOAP проверен и активирован. Запуск: bash deploy/container-start.sh', flush=True)
+    return status
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--without-soap', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--without-soap', action='store_true')
+    mode.add_argument('--finalize-soap', action='store_true')
     args = parser.parse_args()
     # FD 9 удерживается shell bootstrap и наследуется через exec.
     # Прямой запуск Python не должен обходить защиту работающего сервиса.
@@ -124,8 +153,11 @@ def main():
         fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         raise SystemExit('Запускайте bash deploy/container-install.sh') from None
-    install(state, Path(os.environ.get('APS_DATA_ROOT', REPOSITORY / 'data')),
-            soap=not args.without_soap, build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')))
+    if args.finalize_soap:
+        finalize_soap(state)
+    else:
+        install(state, Path(os.environ.get('APS_DATA_ROOT', REPOSITORY / 'data')),
+                soap=not args.without_soap, build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')))
 
 
 if __name__ == '__main__':

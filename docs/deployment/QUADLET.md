@@ -186,21 +186,22 @@ chmod 600 ~/.config/aps/admin-password
 
 ## 4. Научные inputs SOAP
 
-Git/PyPI зависимости загружаются автоматически по lock-файлам. Большие входные
-научные данные и предоставленные статические SOFA/CSPICE библиотеки — отдельные
-assets с контрольными суммами. Они не восстанавливаются из адреса Git repository.
-Перед первой установкой с `soap=true` перенесите исходные `Files` и `libs` в:
+Git/PyPI зависимости загружаются автоматически по lock-файлам. Статические
+SOFA/CSPICE библиотеки и headers установщик копирует из закреплённого checkout
+SOAP в runtime `libs/`; вручную переносить их не нужно. Для этого Quadlet
+профиля перед первой установкой с `soap=true` перенесите научные входы `Files` в:
 
 ```text
 <install_root>/data/system/simulators/soap/Files/
-<install_root>/data/system/simulators/soap/libs/
 ```
 
 Источник текущего комплекта в рабочем checkout:
-`data/system/simulators/soap/{Files,libs}`. Состав и hashes описаны в
+`data/system/simulators/soap/Files/`. Состав и hashes описаны в
 [DEPENDENCIES.md](DEPENDENCIES.md) и `external/dependency_manifests/soap-assets.lock.json`.
 Native binary host переносить не нужно: он пересобирается под ABI контейнера.
 Отсутствующий или изменённый asset останавливает сборку с точным списком файлов.
+Для установки в существующем контейнере **до загрузки Files** используйте
+двухэтапный shell-порядок из [SERVER.md](SERVER.md).
 
 ## 5. Установка и обновление — одна команда
 
