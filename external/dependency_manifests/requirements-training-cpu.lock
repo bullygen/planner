@@ -1,5 +1,6 @@
-# Optional training environment; Python 3.12, PyTorch official CPU wheel source.
---index-url https://download.pytorch.org/whl/cpu
+# Python 3.12: PyPI и официальный индекс PyTorch CPU; torch закреплён с +cpu.
+--index-url https://pypi.org/simple
+--extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.8.0+cpu
 filelock==3.32.3
 fsspec==2026.7.0

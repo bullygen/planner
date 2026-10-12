@@ -73,6 +73,14 @@ Python поставляется через [managed installations uv](https://do
 Для GPU training нужна отдельная поставка PyTorch и доступ устройства; эта
 команда устанавливает CPU-профиль.
 
+CPU training lock использует PyPI и дополнительный официальный индекс
+PyTorch; CPU-сборка закреплена как `torch==2.8.0+cpu`. Если прежняя версия
+установщика остановилась с `No matching distribution found for networkx==3.7`,
+обновите `external/dependency_manifests/requirements-training-cpu.lock` и
+повторите `bash deploy/container-install.sh`. Менять версию NetworkX или
+удалять `build/container` не требуется; установщик использует сохранённый
+кеш загрузок и создаёт новую установку.
+
 Для обновления остановите планировщик через Ctrl+C, выполните обычный
 `git pull --ff-only` внутри контейнера с вашим SSH deploy key и снова запустите
 установщик. SSH key не копируется в wheel. Проекты/учётные записи остаются в
