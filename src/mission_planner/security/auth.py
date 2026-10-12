@@ -22,6 +22,12 @@ ROLE_LEVEL = {"viewer": 0, "planner": 1, "admin": 2}
 class AuthStore:
     """Secrets находятся в /data/system и никогда не добавляются в MSB journal/project bundle."""
 
+    requires_login = True
+
+    def session_response(self, token):
+        """Единый ответ UI; способ допуска выбирает серверная конфигурация."""
+        return {'user': self.authenticate(token), 'csrf_token': self.csrf(token), 'auth_required': True}
+
     def __init__(self, data_root, *, session_seconds=28800, idle_seconds=3600, key=None):
         self.root = Path(data_root) / "system"
         self.root.mkdir(parents=True, exist_ok=True)

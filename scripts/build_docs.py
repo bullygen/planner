@@ -117,9 +117,11 @@ def build_guides(output, repository):
                *sorted((repository / "tutorials").rglob("*.md"))]
     sources += [repository / "external" / "dependency_manifests" / name for name in (
         "sources.lock.json", "requirements.lock", "requirements-training-cpu.lock",
-        "requirements-docs.lock", "requirements-build.lock", "soap-assets.lock.json")]
+        "requirements-docs.lock", "requirements-build.lock", "soap-assets.lock.json", "container-bootstrap.lock",
+        "requirements-container-build.lock")]
     sources += [repository / name for name in (
         "external/README.md", "Containerfile", "deploy/deploy.py", "deploy/server.example.json",
+        "deploy/container-install.sh", "deploy/container-start.sh", "deploy/container_install.py", "deploy/container_service.py",
         "scripts/dependencies.py", "scripts/reproduce_gds_issues.py", "scripts/check_runtime.py")]
     sources += sorted((repository / "external/patches").glob("*.patch"))
     sources = [p.resolve() for p in sources if p.is_file() and not p.is_symlink()]

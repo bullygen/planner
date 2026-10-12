@@ -47,3 +47,10 @@ SOAP reference сверяется с Git blob и SHA-256; его известн�
 Системный toolchain и пакеты устанавливаются в build/setup контейнер.
 Команды Python выше также выполняются там либо в проектном virtualenv;
 системный Python хоста не модифицируется.
+
+`dependency_manifests/container-bootstrap.lock` закрепляет uv/pip для установки
+Python 3.12.12 внутри существующего Ubuntu-контейнера.
+[Установка и запуск в tmux](../docs/deployment/SERVER.md).
+
+`dependency_manifests/requirements-container-build.lock` закрепляет CMake/Ninja
+для этого venv независимо от версии системного CMake Ubuntu.

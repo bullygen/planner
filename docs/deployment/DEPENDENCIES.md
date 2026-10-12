@@ -7,7 +7,7 @@
 [`external/dependency_manifests/requirements-build.lock`](../../external/dependency_manifests/requirements-build.lock).
 Версии package API также закреплены в [`pyproject.toml`](../../pyproject.toml).
 
-Все шесть lock-файлов собраны в `external/dependency_manifests/`;
+Все lock-файлы собраны в `external/dependency_manifests/`;
 [назначение каждого файла](../../external/README.md) описано рядом с внешними
 исходниками. Команды установки используют пути от корня репозитория.
 
@@ -41,8 +41,9 @@ Generated metadata не входят в Git приложения и контек
 `python -I scripts/check_runtime.py`: RECORD wheel, импорты, native GDS и
 ресурсное ядро, UI и HTTP на временном хранилище. Исходники и `PYTHONPATH`
 не подменяют установленные модули. Нужен установленный wheel, а не editable
-install. На сервере эту проверку автоматически запускает launcher в конечном
-runtime-образе до остановки старого сервиса; см. [SERVER.md](SERVER.md).
+install. Установщик внутри контейнера запускает эту проверку из нового venv до
+переключения active; [две команды установки и запуска](SERVER.md).
+Альтернативный [Quadlet launcher](QUADLET.md) проверяет конечный runtime image.
 
 Из корня репозитория, внутри build/setup контейнера либо проектного virtualenv:
 

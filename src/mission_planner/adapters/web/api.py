@@ -91,13 +91,17 @@ def check_server_input_paths(value, *, allowed_files=(), file_keys=()):
             check_server_input_paths(nested, allowed_files=allowed_files, file_keys=file_keys)
 
 
-def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, auth_store=None, plugins=None):
+def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, auth_store=None, plugins=None,
+               authentication_mode=None):
     """Настройки принадлежат серверу; проект не ослабляет HTTPS, роли или path guards."""
     data_root = Path(data_root or os.environ.get("MISSION_PLANNER_DATA", "data"))
     insecure = os.environ.get("ALLOW_INSECURE_LAN", "false").lower() == "true" if allow_insecure_lan is None else allow_insecure_lan
     hosts = (os.environ.get("MISSION_PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
              if allowed_hosts is None else allowed_hosts)
     allowed_host_names(hosts)
+    mode = authentication_mode if authentication_mode is not None else os.environ.get('MISSION_PLANNER_AUTH_MODE', 'password')
+    if mode not in ('password', 'none'):
+        raise PlannerError('AUTH_MODE_INVALID', 'Режим доступа должен быть password или none')
     from functools import partial
     from mission_planner.app.extensions import installed_plugins, validate_plugins, web_descriptors
     extensions = installed_plugins() if plugins is None else validate_plugins(plugins)
@@ -109,9 +113,11 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     store, jobs = ProjectStore(data_root), None
     jobs = JobManager(store, plugins=extensions)
     key_secret = Path("/run/secrets/session_key")
-    auth = auth_store or AuthStore(data_root, key=key_secret.read_bytes() if key_secret.is_file() else None)
+    from mission_planner.security.open_access import OpenAccessStore
+    auth_class = OpenAccessStore if mode == 'none' else AuthStore
+    auth = auth_store or auth_class(data_root, key=key_secret.read_bytes() if key_secret.is_file() else None)
     bootstrap = Path("/run/secrets/bootstrap_admin_password")
-    if not auth.users() and bootstrap.is_file():
+    if auth.requires_login and not auth.users() and bootstrap.is_file():
         auth.create_user("admin", bootstrap.read_text().rstrip("\n"), "admin", bootstrap=True)
     app = FastAPI(title="Планировщик научных экспериментов", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.jobs, app.state.auth = store, jobs, auth
@@ -181,14 +187,13 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.get("/api/session")
     def session(request: Request):
         """Восстановить browser session после reload без хранения токенов в localStorage."""
-        user = authorize(request)
-        return {"user": user, "csrf_token": auth.csrf(request.cookies["planner_session"])}
+        return auth.session_response(request.cookies.get('planner_session'))
 
     @app.post("/api/session/logout")
     def logout(request: Request):
         """Logout требует CSRF и отзывает bearer token на сервере."""
         authorize(request, mutation=True)
-        auth.logout(request.cookies["planner_session"])
+        auth.logout(request.cookies.get("planner_session"))
         response = JSONResponse({"ok": True})
         response.delete_cookie("planner_session", secure=not insecure, httponly=True, samesite="strict")
         return response

@@ -313,8 +313,8 @@ SOAP. Это пока не полностью принятая автомати�
 SOAP assets и корректные входные данные/бюджеты. Веб-приложение также имеет
 путь создания/редактирования задачи и постановки операций в очередь.
 
-- [Серверная установка](deployment/SERVER.md): SSH key, конфигурация,
-  сборка/обновление/запуск web/worker/trainer одной командой.
+- [Серверная установка](deployment/SERVER.md): две команды внутри
+  существующего Ubuntu-контейнера, foreground tmux и доступ без пароля.
 - [Раздел КРСДБ](scenarios/svlbi/README.md) и
   [многосуточный сеанс](scenarios/svlbi/SVLBI_SESSION.md): окна, план,
   checkpoint/resume и границы принятого результата.
@@ -344,22 +344,56 @@ SOAP assets и корректные входные данные/бюджеты. 
 
 ## Развёртывание и внешние зависимости
 
-Желаемый путь владельца: SSH deploy key внутри fetch-контейнера → Git
-clone/pull → сборка всех зависимостей → одна команда всего сервиса:
+Текущий целевой профиль — **уже созданный Ubuntu-контейнер**, в котором лежит
+код планировщика и уже опубликован порт. На host нельзя выполнять apt-get
+и скачивание зависимостей; внутри контейнера разрешены установка и сборка.
+Пользователь самостоятельно входит в имеющуюся tmux-сессию. Нужны ровно две
+основные команды из корня checkout:
 
 ```bash
-python3 deploy/deploy.py up --config server.json
+bash deploy/container-install.sh
+bash deploy/container-start.sh
 ```
 
-Если на host перенесён только launcher: `python3 ~/deploy.py up --config
-~/server.json`. Пример `deploy/server.example.json` указывает
-`git@github.com:bullygen/planner.git`, ветку `main`; пути/адреса/TLS/budgets
-нужно заполнить для сервера. Установка host ограничивается Podman/systemd
-user/Python 3 и системными средствами rootless-контейнеров.
+Первая выполняется от root внутри контейнера: apt libraries/compiler/Git,
+закреплённый uv/Python 3.12.12, CMake 3.31.6/Ninja в venv, GDS и APS wheels, CPU PyTorch, справка,
+проверка runtime и native SOAP. Вторая работает в foreground tmux, запускает
+web/worker/trainer и завершается по Ctrl+C с остановкой своих процессов.
+Управление tmux, nested Podman, host systemd и daemon scripts не нужны.
 
-Runtime уже находится в Podman. Это не мешает очереди: launcher работает
-через host CLI, socket Podman внутрь web/worker/trainer не передаётся.
-Вычислительные процессы исполняются внутри выделенных ролям контейнеров.
+**Доступ без пароля** — прямое указание владельца для этого профиля.
+`MISSION_PLANNER_AUTH_MODE=none` открывает рабочее пространство с правами admin
+для всех подключившихся, сохраняя Host/Origin/CSRF и контроль путей. Не создавать
+bootstrap password и не показывать login/logout/password/account controls.
+Обычный режим `password` остаётся по умолчанию у других способов запуска.
+
+Внешний адрес планировщика: `193.232.4.137:8080`; внутри bind `0.0.0.0:8080`.
+Мониторинг уже занимает **внешний** `8081` → **внутренний** `8080` своего
+контейнера; его не менять. Отдельные network namespaces разрешают одинаковые
+внутренние порты. Если публикация планировщика ведёт на внутренний `8000`,
+передать `--port 8000`. Изнутри обычного контейнера скрипт не может создать
+host port mapping; используется существующий проброс. Проверить внешний доступ
+в реальном контейнере, не заявлять его по локальному health.
+
+Установка хранится в `build/container/releases` и выбирается через `active`.
+`APS_DATA_ROOT` (по умолчанию repo/data), `APS_CONTAINER_STATE` и
+`APS_BUILD_JOBS` настраиваются явно. Не очищать активный build/container.
+Для обновления остановить сервис, сделать Git pull внутри контейнера и
+повторить установку. Новая среда активируется после успешных проверок;
+не заявлять транзакционный rollback системных apt-пакетов.
+
+Локальное свидетельство: `build/certification/container-tmux/final.json`.
+80 коротких проверок прошли с установленным wheel; отдельно проверены UI
+без пароля и 544 HTML-страницы справки с внутренними ссылками. Установка
+проверена подставными командами, supervisor — малыми процессами, HTTP —
+пустыми проектами. apt/native сборка в чистом Ubuntu и внешний доступ на
+сервере не проверялись. Реальные сценарии и обучение здесь не запускать.
+
+Все роли делят одну cgroup контейнера. GUI бюджеты задач не резервируют RAM;
+суммарная нагрузка должна помещаться в общую ёмкость. Host-профиль
+`deploy/server.example.json` не используется этими скриптами. Его локальные
+настройки пользователя (IP/8080 и 64 CPU/64G) не перезаписывать. Альтернативный
+host/Quadlet launcher сохранён отдельно в [QUADLET.md](deployment/QUADLET.md).
 
 В `external/dependency_manifests` находятся source commits GDS/SOAP/SRP/
 HighFive/HiGHS, Python/build/docs/training locks и hashes SOAP assets.
@@ -367,8 +401,8 @@ Checkout зависимостей и patches восстанавливаются 
 скрытые локальные пути не должны быть зависимостью поставки. `.egg-info` —
 генерируемые метаданные сборки в `build/metadata`, не requirements.
 
-`soap=true` требует отдельно предоставить `Files/` и `libs/` в
-`<install_root>/data/system/simulators/soap/`. В этой рабочей копии они находятся
+Установка SOAP требует отдельно предоставить `Files/` и `libs/` в
+`<APS_DATA_ROOT>/system/simulators/soap/`. В этой рабочей копии они находятся
 под `data/system/simulators/soap/`. Контрольные суммы — в
 `external/dependency_manifests/soap-assets.lock.json`; native binary собирается
 в контейнере. Git/PyPI не заменяют отсутствующие научные assets.
