@@ -1,0 +1,32 @@
+{
+  "repository_url": "git@github.com:bullygen/planner.git",
+  "branch": "main",
+  "deploy_key": "/home/planner/.ssh/aps_deploy",
+  "known_hosts": "/home/planner/.ssh/known_hosts",
+  "install_root": "/home/planner/aps-service",
+  "bind_address": "127.0.0.1",
+  "port": 8000,
+  "allowed_hosts": ["localhost", "127.0.0.1"],
+  "allow_insecure_lan": false,
+  "tls_certificate": "/home/planner/aps-tls/fullchain.pem",
+  "tls_key": "/home/planner/aps-tls/privkey.pem",
+  "bootstrap_password_file": "/home/planner/.config/aps/admin-password",
+  "worker_cpus": 4,
+  "worker_memory": "8G",
+  "trainer_cpus": 4,
+  "trainer_memory": "8G",
+  "web_cpus": 2,
+  "web_memory": "2G",
+  "build_cpus": 2,
+  "build_memory": "4G",
+  "build_jobs": 2,
+  "job_limits": {
+    "wall_time_s": 86400,
+    "cpu_time_s": 345600,
+    "rss_bytes": 8589934592,
+    "cpu_count": 1,
+    "simulator_calls": 10000,
+    "cancel_grace_s": 30
+  },
+  "soap": true
+}

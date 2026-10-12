@@ -1,0 +1,46 @@
+"""Сборка C++ физического ядра ресурсов через pybind11."""
+
+from setuptools import setup
+from setuptools.command.egg_info import egg_info
+from pybind11.setup_helpers import Pybind11Extension, build_ext
+from pathlib import Path
+import shutil
+import runpy
+
+ROOT = Path(__file__).parent
+MANIFESTS = Path("external/dependency_manifests")
+
+
+class BuildMetadata(egg_info):
+    """Метаданные сборки лежат в build; декларации зависимостей входят в sdist."""
+
+    def finalize_options(self):
+        # pip может передать собственный временный egg_base: сохраняем его выбор.
+        if self.egg_base is None:
+            self.egg_base = "build/metadata"
+            (ROOT / self.egg_base).mkdir(parents=True, exist_ok=True)
+        super().finalize_options()
+
+    def find_sources(self):
+        super().find_sources()
+        self.filelist.extend(str(path) for path in sorted(MANIFESTS.iterdir()) if path.is_file())
+        self.filelist.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / "external/patches").glob("*.patch")))
+        self.filelist.append("scripts/dependencies.py")
+        self.filelist.append("scripts/reproduce_gds_issues.py")
+        self.filelist.append("scripts/check_runtime.py")
+        self.filelist.append("scripts/build_source.py")
+        self.filelist.sort()
+        self.filelist.remove_duplicates()
+        self.write_file("source manifest", str(Path(self.egg_info) / "SOURCES.txt"),
+                        "\n".join(self.filelist.files) + "\n")
+
+
+# Одна редактируемая декларация в external; её копия входит в установленный wheel,
+# чтобы проверка версий работала и без исходного checkout приложения.
+package_data = ROOT / "src" / "mission_planner" / "data"
+package_data.mkdir(exist_ok=True)
+shutil.copyfile(ROOT / MANIFESTS / "sources.lock.json", package_data / "sources.lock.json")
+runpy.run_path(str(ROOT / "scripts/build_source.py"))["write_build_source"](ROOT)
+
+setup(ext_modules=[Pybind11Extension("mission_planner.plugins.twin._resource_core", ["src/mission_planner/plugins/twin/native/resource_core.cpp"], cxx_std=17)],
+      cmdclass={"build_ext": build_ext, "egg_info": BuildMetadata})

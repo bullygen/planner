@@ -1,0 +1,156 @@
+"""Локальный CLI: тот же проект, MSB operations и durable worker, что у web adapter."""
+
+import argparse
+import getpass
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from mission_planner.errors import PlannerError
+
+
+def output(value):
+    """Машиночитаемый stdout, человеческие сообщения и ошибки — stderr."""
+    print(json.dumps(value.to_dict() if hasattr(value, "to_dict") else value, ensure_ascii=False, indent=2))
+
+
+def parser():
+    """Аргументы path являются локальными параметрами оператора, не входом browser config."""
+    root = argparse.ArgumentParser(description="Планировщик научных экспериментов")
+    root.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", "data")))
+    sub = root.add_subparsers(dest="command", required=True)
+    serve = sub.add_parser("serve", help="Веб-сервер; вычисления выполняют отдельные workers")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--tls-cert", type=Path)
+    serve.add_argument("--tls-key", type=Path)
+    serve.add_argument("--proxy-trusted-ips", default="127.0.0.1", help="Только адреса доверенного TLS proxy")
+    worker = sub.add_parser("worker", help="CPU очередь с отдельным процессом на расчёт")
+    worker.add_argument("--kind", choices=("worker", "trainer"), default="worker")
+    worker.add_argument("--once", action="store_true")
+    bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
+    bootstrap.add_argument("--username", default="admin")
+    bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
+    sub.add_parser("catalogue", help="Публичные типы, поля, операции и движки")
+    sub.add_parser("projects", help="Список сохранённых проектов")
+    create = sub.add_parser("create", help="Новый проект")
+    create.add_argument("project_id")
+    create.add_argument("--title", default="Научный эксперимент")
+    demo = sub.add_parser("demo", help="Добавить явно синтетическую учебную задачу")
+    demo.add_argument("project_id")
+    demo.add_argument("--scenario", help="Имя установленного примера из catalogue")
+    demo.add_argument("--options", default="{}", help="JSON параметров фабрики примера")
+    demo.add_argument("--seed", type=int, default=42)
+    run = sub.add_parser("run", help="Поставить операцию в очередь; --wait запускает локальный worker")
+    run.add_argument("project_id")
+    run.add_argument("operation")
+    run.add_argument("object_name")
+    run.add_argument("--attributes", type=Path, help="JSON параметров операции")
+    run.add_argument("--wait", action="store_true")
+    sub.add_parser("jobs", help="Состояние очереди")
+    control = sub.add_parser("job", help="Пауза, продолжение или отмена")
+    control.add_argument("job_id")
+    control.add_argument("action", choices=("pause", "resume", "cancel"))
+    for name, description in (("export", "Экспорт с SHA-256"), ("import", "Импорт в новый каталог")):
+        command = sub.add_parser(name, help=description)
+        command.add_argument("project_id")
+        command.add_argument("bundle", type=Path)
+    clone = sub.add_parser("clone", help="Копия переносимого проекта")
+    clone.add_argument("project_id")
+    clone.add_argument("new_id")
+    verify = sub.add_parser("verify", help="Проверить граф проекта и артефакты")
+    verify.add_argument("project_id")
+    replay = sub.add_parser("replay", help="Повторить журнал расчёта в отдельном проекте")
+    replay.add_argument("project_id")
+    replay.add_argument("run_id")
+    replay.add_argument("--new-id", required=True)
+    replay.add_argument("--allow-version-change", action="store_true", help="Явный новый опыт с изменённой реализацией")
+    return root
+
+
+def main(argv=None):
+    """Ошибки CLI сохраняют код причины; credentials не передаются как argv."""
+    args = parser().parse_args(argv)
+    os.environ["MISSION_PLANNER_DATA"] = str(args.data_root.resolve())
+    try:
+        return dispatch(args)
+    except (PlannerError, FileNotFoundError, FileExistsError) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(2) from error
+
+
+def dispatch(args):
+    """CLI адаптирует транспорт, а не реализует вторую копию вычислительного workflow."""
+    if args.command == "serve":
+        import uvicorn
+
+        from mission_planner.adapters.web.api import create_app
+        uvicorn.run(create_app(args.data_root), host=args.host, port=args.port,
+                    ssl_certfile=str(args.tls_cert) if args.tls_cert else None,
+                    ssl_keyfile=str(args.tls_key) if args.tls_key else None,
+                    proxy_headers=True, forwarded_allow_ips=args.proxy_trusted_ips)
+        return
+    if args.command == "worker":
+        from mission_planner.app.worker import run_worker
+        run_worker(args.data_root, kind=args.kind, once=args.once)
+        return
+    if args.command == "bootstrap-admin":
+        from mission_planner.security.auth import AuthStore
+        password = args.password_file.read_text().rstrip("\n") if args.password_file else getpass.getpass("Пароль администратора (не менее 12 символов): ")
+        AuthStore(args.data_root).create_user(args.username, password, "admin", bootstrap=True)
+        output({"created": args.username})
+        return
+    from mission_planner.app.job_manager import JobManager
+    from mission_planner.app.manipulator import MissionPlanner
+    from mission_planner.domain import MissionProject
+    from mission_planner.storage.local_project_store import ProjectStore
+    store = ProjectStore(args.data_root)
+    if args.command == "catalogue":
+        output(MissionPlanner(MissionProject(name="catalogue")).get_catalogue())
+    elif args.command == "projects":
+        output(store.list_projects())
+    elif args.command == "create":
+        output(store.create(args.project_id, args.title))
+    elif args.command == "demo":
+        intent = MissionPlanner(MissionProject(name="examples")).registry.make_example(
+            args.scenario, seed=args.seed, options=json.loads(args.options))
+        store.mutate(args.project_id, lambda project: project.add_item(intent))
+        output(intent)
+    elif args.command == "run":
+        attributes = json.loads(args.attributes.read_text()) if args.attributes else {}
+        project = store.open(args.project_id)
+        jobs = JobManager(store)
+        job = jobs.enqueue(args.project_id, args.operation, args.object_name, attributes, "local-cli", project.fingerprint())
+        if args.wait:
+            from mission_planner.app.worker import run_worker
+            kind = job['execution_kind']
+            # Очередь может содержать другие задачи; дождаться именно своего id.
+            while jobs.get(job["id"])["status"] in {"QUEUED", "RUNNING"}:
+                if jobs.get(job["id"])["status"] == "QUEUED":
+                    run_worker(args.data_root, kind=kind, once=True, job_id=job["id"])
+                else:
+                    time.sleep(.25)
+            job = jobs.get(job["id"])
+        output({key: value for key, value in job.items() if key != "token"})
+        if args.wait and job["status"] != "COMPLETE":
+            raise SystemExit(1)
+    elif args.command in {"jobs", "job"}:
+        jobs = JobManager(store)
+        result = jobs.list() if args.command == "jobs" else [jobs.request(args.job_id, args.action)]
+        output([{key: value for key, value in job.items() if key != "token"} for job in result])
+    elif args.command == "export":
+        output({"bundle": str(store.export_bundle(args.project_id, args.bundle))})
+    elif args.command == "import":
+        output(store.import_bundle(args.project_id, args.bundle))
+    elif args.command == "clone":
+        output(store.clone(args.project_id, args.new_id))
+    elif args.command == "verify":
+        result = store.verify(args.project_id)
+        output(result)
+        if not result["ok"]:
+            raise SystemExit(1)
+    elif args.command == "replay":
+        from mission_planner.app.replay import replay_run
+        output(replay_run(store, args.project_id, args.run_id, args.new_id, allow_version_change=args.allow_version_change))

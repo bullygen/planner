@@ -1,0 +1,178 @@
+"""Изменение серверных ресурсов на сохранённых политиках/jobs, без расчётов."""
+
+import copy
+import json
+
+import pytest
+
+from mission_planner.app.compute_budget import default_limits, resolve_limits, validate_limits
+from mission_planner.app.job_manager import JobManager
+from mission_planner.app.resource_policy import policy_status, resource_ceilings, update_policy
+from mission_planner.domain import ScienceEvaluation
+from mission_planner.errors import PlannerError
+from mission_planner.storage.local_project_store import ProjectStore
+
+
+@pytest.fixture
+def capacities(monkeypatch):
+    caps = {kind: {'rss_bytes': 16 * 1024**3, 'cpu_count': 8} for kind in ('worker', 'trainer')}
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(caps))
+    monkeypatch.delenv('MISSION_PLANNER_JOB_LIMITS', raising=False)
+    return caps
+
+
+def queued(store, operation='infer'):
+    """Записать малую MSB сущность и snapshot в очередь, не выполняя операцию."""
+    project = store.create('fixture')
+    project.add_item(ScienceEvaluation(name='input', inference={'value': [1.]}))
+    store.save('fixture', project)
+    jobs = JobManager(store)
+    return jobs, jobs.enqueue('fixture', operation, 'input', {}, 'operator', project.fingerprint())
+
+
+def test_saved_policy_reports_capacity_reduction_without_rewriting_it(tmp_path, capacities, monkeypatch):
+    original = policy_status(tmp_path)
+    saved = update_policy(tmp_path, original['policies'], original['revision'])
+    path = tmp_path / 'system/resource-policy.json'
+    before = path.read_bytes()
+    capacities['worker'] = {'rss_bytes': 1024**3, 'cpu_count': 1}
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(capacities))
+    status = policy_status(tmp_path)
+    assert status['policies'] == saved['policies'] and status['revision'] == saved['revision']
+    assert status['over_capacity'] == {
+        'worker': {'rss_bytes': {'requested': 8 * 1024**3, 'limit': 1024**3}}, 'trainer': {}}
+    assert path.read_bytes() == before
+    with pytest.raises(PlannerError, match='RESOURCE_CAPACITY_EXCEEDED'):
+        resolve_limits(data_root=tmp_path)
+    assert resolve_limits({'rss_bytes': 1024**3}, data_root=tmp_path)['rss_bytes'] == 1024**3
+
+
+@pytest.mark.parametrize('operation,kind', [('infer', 'worker'), ('train', 'trainer')])
+def test_resume_rejection_preserves_pause_and_all_snapshot_files(tmp_path, capacities, monkeypatch, operation, kind):
+    store = ProjectStore(tmp_path)
+    jobs, job = queued(store, operation)
+    paused = jobs.request(job['id'], 'pause')
+    directory = store.project_path('fixture') / 'runs' / job['id']
+    (directory / 'checkpoint.json').write_text('{"finished_steps":2}')
+    (directory / 'usage.json').write_text('{"wall_time_s":5}')
+    before = {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()}
+    capacities[kind]['rss_bytes'] = 1024**3
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(capacities))
+    with pytest.raises(PlannerError, match='RESOURCE_CAPACITY_EXCEEDED'):
+        jobs.request(job['id'], 'resume')
+    assert jobs.get(job['id']) == paused
+    assert {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()} == before
+    capacities[kind]['rss_bytes'] = 16 * 1024**3
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(capacities))
+    resumed = jobs.request(job['id'], 'resume')
+    assert resumed['status'] == 'QUEUED' and resumed['attributes'] == job['attributes']
+    assert {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()} == before
+
+
+def test_saved_policy_and_complete_snapshot_ignore_changed_defaults(tmp_path, capacities, monkeypatch):
+    original = policy_status(tmp_path)
+    saved = update_policy(tmp_path, original['policies'], original['revision'])
+    snapshot = resolve_limits(data_root=tmp_path)
+    # Эта переменная задаёт только первоначальную политику, не архивный бюджет.
+    monkeypatch.setenv('MISSION_PLANNER_JOB_LIMITS', '[invalid')
+    assert policy_status(tmp_path) == saved
+    assert resolve_limits(data_root=tmp_path) == snapshot
+    assert resolve_limits(snapshot, data_root=tmp_path, snapshot=True) == snapshot
+    changed = copy.deepcopy(saved['policies'])
+    changed['worker']['rss_bytes'] = 1024**3
+    update_policy(tmp_path, changed, saved['revision'])
+    assert resolve_limits(data_root=tmp_path)['rss_bytes'] == 1024**3
+    assert resolve_limits(snapshot, data_root=tmp_path, snapshot=True) == snapshot
+
+
+@pytest.mark.parametrize('value', ['[invalid', 'null', '[]', '[["rss_bytes", 123]]', '{"wall_time_s":true}'])
+def test_bad_initial_policy_has_a_stable_error(value, monkeypatch):
+    monkeypatch.setenv('MISSION_PLANNER_JOB_LIMITS', value)
+    with pytest.raises(PlannerError, match='COMPUTE_BUDGET_INVALID'):
+        default_limits()
+
+
+@pytest.mark.parametrize('value', ['', '[invalid', 'null', '[]', '{"worker":{}}',
+    '{"worker":{"rss_bytes":true,"cpu_count":1},"trainer":{"rss_bytes":10,"cpu_count":1}}'])
+def test_bad_deployment_metadata_has_a_stable_error(value, monkeypatch):
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', value)
+    with pytest.raises(PlannerError, match='RESOURCE_CAPS_INVALID'):
+        resource_ceilings()
+
+
+@pytest.mark.parametrize('value', ['[invalid', '{}', '[]', '{"policies":[]}', '{"policies":{"worker":{},"trainer":{}}}'])
+def test_bad_saved_policy_is_not_silently_reset(tmp_path, capacities, value):
+    path = tmp_path / 'system/resource-policy.json'
+    path.parent.mkdir()
+    path.write_text(value)
+    with pytest.raises(PlannerError, match='COMPUTE_BUDGET_INVALID'):
+        policy_status(tmp_path)
+    assert path.read_text() == value
+
+
+def test_incomplete_snapshot_and_unrepresentable_budget_have_controlled_errors(tmp_path, capacities):
+    with pytest.raises(PlannerError, match='COMPUTE_BUDGET_INVALID'):
+        resolve_limits({'rss_bytes': 1}, data_root=tmp_path, snapshot=True)
+    with pytest.raises(PlannerError, match='COMPUTE_BUDGET_INVALID'):
+        validate_limits({'wall_time_s': 10**1000})
+
+
+def test_orphan_cleanup_does_not_depend_on_new_default_policy(tmp_path, capacities, monkeypatch):
+    from mission_planner.app import worker
+    store = ProjectStore(tmp_path)
+    jobs, job = queued(store)
+    claimed = jobs.claim(job_id=job['id'])
+    directory = store.project_path('fixture') / 'runs' / job['id']
+    (directory / 'process-claim.json').write_text('{"marker":"fixture-only"}')
+    with jobs.connect() as connection:
+        connection.execute("UPDATE jobs SET updated_at='2000-01-01T00:00:00+00:00' WHERE id=?", (job['id'],))
+    calls = []
+    class Monitor:
+        def __init__(self, process, marker, root, limits):
+            assert process is None and marker == 'fixture-only' and root == directory
+        def terminate(self):
+            calls.append('terminate')
+    monkeypatch.setattr(worker, 'ProcessMonitor', Monitor)
+    monkeypatch.setenv('MISSION_PLANNER_JOB_LIMITS', '[invalid')
+    assert worker.recover_orphans(jobs) == [job['id']]
+    assert calls == ['terminate'] and jobs.get(job['id'])['status'] == 'PAUSED'
+    assert jobs.get(job['id'])['attributes'] == claimed['attributes']
+
+
+@pytest.mark.parametrize('metadata', ['reduced', 'invalid'])
+def test_worker_keeps_queued_snapshot_resumable_when_capacity_changes(tmp_path, capacities, monkeypatch, metadata):
+    from mission_planner.app import worker
+    store = ProjectStore(tmp_path)
+    jobs, job = queued(store)
+    original_caps = json.dumps(capacities)
+    capacities['worker']['rss_bytes'] = 1024**3
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(capacities) if metadata == 'reduced' else '[invalid')
+    monkeypatch.setattr(worker.subprocess, 'Popen', lambda *_a, **_kw: pytest.fail('Недопустимый бюджет не запускает child'))
+    worker.run_worker(tmp_path, once=True, job_id=job['id'])
+    paused = jobs.get(job['id'])
+    assert paused['status'] == 'PAUSED' and paused['pid'] is None
+    assert ('RESOURCE_CAPACITY_EXCEEDED' if metadata == 'reduced' else 'RESOURCE_CAPS_INVALID') in paused['error']
+    assert paused['attributes'] == job['attributes']
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', original_caps)
+    assert jobs.request(job['id'], 'resume')['status'] == 'QUEUED'
+
+
+def test_http_resume_error_keeps_job_paused_and_returns_capacity(tmp_path, capacities, monkeypatch):
+    from fastapi.testclient import TestClient
+    from mission_planner.adapters.web.api import create_app
+    app = create_app(tmp_path, plugins=(), allow_insecure_lan=True, allowed_hosts=['testserver'])
+    app.state.auth.create_user('operator', 'test-password-long-enough', 'admin', bootstrap=True)
+    jobs, job = queued(app.state.store)
+    jobs.request(job['id'], 'pause')
+    capacities['worker']['rss_bytes'] = 1024**3
+    monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(capacities))
+    with TestClient(app) as client:
+        login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-long-enough'})
+        client.headers['x-csrf-token'] = login.json()['csrf_token']
+        response = client.post('/api/jobs/' + job['id'] + '/resume')
+        assert response.status_code == 400 and response.json()['code'] == 'RESOURCE_CAPACITY_EXCEEDED'
+        assert response.json()['details']['role'] == 'worker'
+        assert jobs.get(job['id'])['status'] == 'PAUSED'
+        monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', '[invalid')
+        response = client.get('/api/resources')
+        assert response.status_code == 400 and response.json()['code'] == 'RESOURCE_CAPS_INVALID'

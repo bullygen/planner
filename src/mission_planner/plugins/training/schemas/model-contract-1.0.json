@@ -1,0 +1,527 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Контракт graph/pointer модели L1/L2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "model_id",
+    "role",
+    "architecture",
+    "architecture_parameters",
+    "parameter_count",
+    "input_schema",
+    "action_schema",
+    "output_heads",
+    "regression_heads",
+    "trained_stages",
+    "checkpoint_selection",
+    "hard_constraints_external",
+    "supported_scenarios",
+    "domain_versions",
+    "training_dataset_id",
+    "training_run_id",
+    "weights_sha256",
+    "simulator_requirements",
+    "normalization",
+    "target_normalization",
+    "type_vocabulary",
+    "constraint_types",
+    "versions",
+    "ood_policy",
+    "final_validation_required",
+    "head_label_sources",
+    "inference_modes"
+  ],
+  "properties": {
+    "inference_modes": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "teacher_assist",
+          "neural_proposal_gds_repair",
+          "neural_guided_search"
+        ]
+      }
+    },
+    "head_label_sources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "trained",
+          "label_source",
+          "train_label_count"
+        ],
+        "properties": {
+          "trained": {
+            "type": "boolean"
+          },
+          "label_source": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/labelSource"
+              }
+            ]
+          },
+          "train_label_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "schema_version": {
+      "const": "planner-model-contract-1.0"
+    },
+    "model_id": {
+      "$ref": "#/$defs/name"
+    },
+    "role": {
+      "const": "l1_l2_policy_value"
+    },
+    "architecture": {
+      "const": "sparse_graph_transformer_pointer"
+    },
+    "architecture_parameters": {
+      "type": "object",
+      "required": [
+        "hidden_size",
+        "layers",
+        "attention_heads",
+        "feedforward_size",
+        "dropout"
+      ],
+      "properties": {
+        "hidden_size": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 512
+        },
+        "layers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "attention_heads": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "feedforward_size": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 32768
+        },
+        "dropout": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1
+        }
+      }
+    },
+    "parameter_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "input_schema": {
+      "$ref": "#/$defs/name"
+    },
+    "action_schema": {
+      "$ref": "#/$defs/name"
+    },
+    "output_heads": {
+      "$ref": "#/$defs/names"
+    },
+    "regression_heads": {
+      "$ref": "#/$defs/names",
+      "maxItems": 256
+    },
+    "trained_stages": {
+      "$ref": "#/$defs/names",
+      "minItems": 1,
+      "maxItems": 3
+    },
+    "checkpoint_selection": {
+      "type": "object",
+      "required": [
+        "split",
+        "stage",
+        "epoch"
+      ],
+      "properties": {
+        "split": {
+          "const": "validation"
+        },
+        "stage": {
+          "$ref": "#/$defs/name"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "hard_constraints_external": {
+      "type": "boolean",
+      "const": true
+    },
+    "final_validation_required": {
+      "type": "boolean",
+      "const": true
+    },
+    "supported_scenarios": {
+      "$ref": "#/$defs/names",
+      "minItems": 1
+    },
+    "domain_versions": {
+      "type": "object",
+      "required": [
+        "scenario_schema",
+        "feature_schema"
+      ],
+      "properties": {
+        "scenario_schema": {
+          "$ref": "#/$defs/name"
+        },
+        "feature_schema": {
+          "$ref": "#/$defs/name"
+        }
+      }
+    },
+    "training_dataset_id": {
+      "$ref": "#/$defs/hash"
+    },
+    "training_run_id": {
+      "$ref": "#/$defs/hash"
+    },
+    "weights_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "simulator_requirements": {
+      "type": "object",
+      "required": [
+        "engines"
+      ],
+      "properties": {
+        "engines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "simulator",
+              "adapter_min_version",
+              "implementation_digest",
+              "scenarios"
+            ],
+            "properties": {
+              "simulator": {
+                "$ref": "#/$defs/name"
+              },
+              "adapter_min_version": {
+                "$ref": "#/$defs/name"
+              },
+              "implementation_digest": {
+                "$ref": "#/$defs/hash"
+              },
+              "scenarios": {
+                "$ref": "#/$defs/names",
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "normalization": {
+      "type": "object",
+      "required": [
+        "node",
+        "edge",
+        "state"
+      ],
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/statistics"
+        },
+        "edge": {
+          "$ref": "#/$defs/statistics"
+        },
+        "state": {
+          "$ref": "#/$defs/statistics"
+        }
+      }
+    },
+    "target_normalization": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/statistics"
+      }
+    },
+    "type_vocabulary": {
+      "$ref": "#/$defs/names",
+      "minItems": 1,
+      "maxItems": 4096
+    },
+    "constraint_types": {
+      "$ref": "#/$defs/names"
+    },
+    "versions": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "ood_policy": {
+      "const": "fallback_to_gds"
+    },
+    "validation_graph_size": {
+      "description": "Размеры уникальных сохранённых validation instances по сценариям; null означает отсутствие сведений, а не неограниченный диапазон.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "schema",
+            "split",
+            "by_scenario"
+          ],
+          "properties": {
+            "schema": {
+              "const": "validation-graph-size-1.0"
+            },
+            "split": {
+              "const": "validation"
+            },
+            "by_scenario": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "instance_count",
+                  "nodes",
+                  "edges",
+                  "goals"
+                ],
+                "properties": {
+                  "instance_count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "nodes": {
+                    "type": "object",
+                    "required": [
+                      "minimum",
+                      "maximum"
+                    ],
+                    "properties": {
+                      "minimum": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "maximum": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "edges": {
+                    "type": "object",
+                    "required": [
+                      "minimum",
+                      "maximum"
+                    ],
+                    "properties": {
+                      "minimum": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "maximum": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "goals": {
+                    "type": "object",
+                    "required": [
+                      "minimum",
+                      "maximum"
+                    ],
+                    "properties": {
+                      "minimum": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "maximum": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "labelSource": {
+      "type": "object",
+      "required": [
+        "tier",
+        "stage",
+        "field",
+        "fidelity",
+        "unit"
+      ],
+      "properties": {
+        "tier": {
+          "enum": [
+            "teacher",
+            "fast",
+            "expensive"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "L2",
+            "L3",
+            "L4",
+            "assessment"
+          ]
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fidelity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "definition": {
+          "type": "object"
+        },
+        "origin": {
+          "type": "object",
+          "required": [
+            "producer",
+            "quantity",
+            "unit",
+            "fidelity"
+          ],
+          "properties": {
+            "producer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "quantity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fidelity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "path": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "label_kind": {
+          "enum": [
+            "fast_estimate",
+            "validated_science_outcome"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "statistics": {
+      "type": "object",
+      "required": [
+        "mean",
+        "scale",
+        "minimum",
+        "maximum"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mean": {
+          "$ref": "#/$defs/numbers"
+        },
+        "scale": {
+          "$ref": "#/$defs/numbers"
+        },
+        "minimum": {
+          "$ref": "#/$defs/numbers"
+        },
+        "maximum": {
+          "$ref": "#/$defs/numbers"
+        }
+      }
+    },
+    "numbers": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    }
+  }
+}

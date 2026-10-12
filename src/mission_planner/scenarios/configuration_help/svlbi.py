@@ -1,0 +1,86 @@
+"""Только svlbi: измерения visibility и восстановление изображения на L4."""
+
+from mission_planner.domain.configuration_help import section
+
+
+def entries():
+    """Метаданные из plugins.science.svlbi, с отдельными единицами от ПВЗ."""
+    science = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L4", guide="scenarios/svlbi/SCIENCE.md")
+    ground = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L2/L4", guide="scenarios/svlbi/GROUND_ARRAY.md")
+    return [
+        *section(owner="operation:optimize", scenarios=("svlbi",), layer="L1", guide="scenarios/svlbi/SVLBI_SEQUENCE.md", prefix="variables.*", fields={
+            "kind": ("Общие виды DecisionCodec; дополнительно svlbi_scan_duration меняет одинаковую экспозицию всех science scan batch, svlbi_gap_duration задаёт точный end-to-start интервал между ними, включая обслуживание и калибровку. Roll задаётся отдельно. Число batch/сканов эти переменные не меняют.", None),
+            "goal_id": ("Для svlbi_scan_duration/svlbi_gap_duration — ID первого science scan (batch_anchor_goal_id). Нельзя менять защищённый batch; конфликтующая одиночная duration отклоняется.", None),
+            "bounds": ("Две возрастающие конечные границы: svlbi_scan_duration в секундах внутри 10..300; svlbi_gap_duration в секундах ≥0. Слишком короткую для обслуживания/калибровки/перенаведения паузу отвергает L2. Для других видов действуют их единицы, например rad у roll.", None),
+            "approval_state": ("Для svlbi_gap_duration — состояние согласования создаваемого hard ограничения: draft по умолчанию, reviewed или released. Production требует released до начала поиска; переменная сохраняет этот статус в каждом кандидате.", None),
+        }),
+        *section(owner="task:svlbi_report", scenarios=("svlbi",), layer="L1–L4", guide="scenarios/svlbi/RESULTS.md", prefix="", fields={
+            "ensemble_name": ("Необязательное имя сохранённого EnsembleResult той же версии расписания. Без него используется robustness выбранной оценки. Экспорт читает сводки и ссылки, не запускает расчёт.", None),
+        }),
+        *section(**ground, prefix="config", fields={
+            "array_id": ("Непустой ID наземного массива КРСДБ; станции хранятся в config.stations.", None),
+            "stations": ("Каталог наземных станций для баз КА–Земля: координаты, диапазоны, доступность и SEFD.", None),
+        }),
+        *section(**ground, prefix="config.stations.*", fields={
+            "station_id": ("Уникальный ID станции массива; тот же ID используется в required_station_ids калибровки.", None),
+            "ecef_m": ("Три декартовы координаты ITRS в метрах; [0,0,0] является недопустимым заполнителем.", "m"),
+            "bands": ("Явные совместимые диапазоны станции. Наличие SEFD вне этого списка не разрешает участие в полосе.", None),
+            "sefd_jy": ("Положительный конечный SEFD для каждого объявленного диапазона станции. Для отдельного L4 uv_geometry не обязателен; если задан, проверяется. Физические SNR-контракты L2 по-прежнему требуют чувствительности.", "Jy"),
+            "availability": ("Положительные полуоткрытые окна [начало, конец) от эпохи сценария в SI-секундах. Пустой список запрещает наблюдения; весь скан и его калибровка должны помещаться в объединение окон.", "s"),
+            "unavailable": ("Дополнительные интервалы запрета внутри availability; пересечение со сканом исключает его на этой станции.", "s"),
+            "observation_unavailable": ("Интервалы отсутствия наблюдений, не отказ привода. Проверяются вместе с availability.", "s"),
+            "available": ("Boolean общей доступности станции; false исключает её наблюдения.", None),
+            "enabled": ("Boolean включения станции в наблюдения; false исключает её данные без изменения каталога.", None),
+            "min_elevation_deg": ("Минимальная высота источника; используется вместе с локальной маской горизонта.", "deg"),
+            "provenance": ("Происхождение входов. Для production: synthetic=false и непустые ссылки coordinates, availability, sefd, bands. Проверка ссылок не удостоверяет истинность данных.", None),
+        }),
+        *section(**science, prefix="config.science", fields={
+            "geometry": ("Настройки самостоятельного geometry_only: profile.observation=uv_geometry, profile.science=uv_beam. Нужны частоты science.bands, но не sky image, SEFD или covariance.", None),
+            "sky_model": ("Модель яркости источника на опорной частоте, используемая для синтетических visibility.", None),
+            "bands": ("Частота, полоса, когерентное время и эффективность по каждому GP диапазону.", None),
+            "spacecraft_sefd_jy": ("SEFD космического телескопа для каждого используемого GP диапазона.", "Jy"),
+            "calibration_covariance_jy2": ("Дополнительная covariance после калибровки; null означает отсутствие заданной компоненты.", "Jy²"),
+            "time_quadrature_order": ("Число узлов квадратуры усреднения measurement operator по времени.", "узлы"),
+            "frequency_quadrature_order": ("Число узлов квадратуры усреднения measurement operator по полосе частот.", "узлы"),
+            "dense_budget": ("Явные пределы размера плотных visibility/operator/covariance массивов до их выделения.", None),
+            "reconstruction": ("Параметры регуляризованного восстановления изображения из измерений.", None),
+            "provenance": ("Происхождение научных входов и допущений, включая статус идеальной калибровки.", None),
+        }),
+        *section(**science, prefix='config.science.geometry', fields={
+            'source_id': ('ID источника для геометрии; учитываются только его исполненные science scans с пригодным сервисом/калибровкой.', None),
+            'sample_interval_s': ('Максимальный интервал геометрической сетки. Проекция берётся на середине каждого интервала; это не coherence time и не усреднение по времени/полосе.', 's'),
+            'max_samples': ('Положительный целый предел числа сохраняемых геометрических измерений, проверяется перед добавлением записи.', None),
+            'beam_weighting': ('equal_samples: одинаковый вес каждой проекции. Не uniform uv-cell weighting и не вес по измеренному шуму.', None),
+            'beam_grid': ('Явная сетка геометрического point-source response. Не требует изображения неба или реконструкции.', None),
+        }),
+        *section(**science, prefix='config.science.geometry.beam_grid', fields={
+            'shape': ('Два нечётных числа пикселей [строки, столбцы], каждое не меньше трёх; центр соответствует phase centre.', None),
+            'pixel_direction_cosine': ('Шаг направляющего косинуса l/m, безразмерный; вся сетка должна оставаться внутри l²+m²<1.', '1'),
+            'max_pixels': ('Положительный целый предел произведения размеров сетки. Проверяется до выделения массивов beam.', None),
+        }),
+        *section(**science, prefix="config.science.sky_model", fields={
+            "source_id": ("ID научного источника в каталоге сценария.", None),
+            "image_jy_per_pixel": ("Двумерное неотрицательное изображение; число в каждой ячейке — интегральный поток одного пикселя в Jy, сумма даёт поток всего изображения. Это не поверхностная яркость Jy/sr.", "Jy"),
+            "pixel_direction_cosine": ("Шаг сетки направляющих косинусов l,m относительно фазового центра.", "1"),
+            "max_dense_pixels": ("Максимальное число пикселей для плотного оператора изображения.", "пиксели"),
+            "reference_frequency_hz": ("Положительная опорная частота изображения и спектрального закона.", "Hz"),
+            "spectral_index": ("Показатель степенного закона потока по частоте, скаляр или карта размера изображения.", "1"),
+            "provenance": ("Источник изображения, частоты и спектральной модели; учебное кольцо не является наблюдением Sgr A*.", None),
+        }),
+        *section(**science, prefix="config.science.bands.*", fields={
+            "frequency_hz": ("Центральная частота измерений в выбранном диапазоне.", "Hz"),
+            "bandwidth_hz": ("Положительная полоса измерения для расчёта шума и частотного усреднения.", "Hz"),
+            "coherence_time_s": ("Длительность когерентного интервала внутри успешно исполненного скана.", "s"),
+            "correlator_efficiency": ("Эффективность коррелятора в формуле чувствительности, 0 < значение ≤ 1.", "1"),
+        }),
+        *section(**science, prefix="config.science.dense_budget", fields={
+            "max_visibilities": ("Максимальное число комплексных измерений visibility.", "измерения"),
+            "max_operator_elements": ("Максимальное число элементов плотного measurement operator.", "элементы"),
+            "max_covariance_elements": ("Максимальное число элементов covariance измерений.", "элементы"),
+        }),
+        *section(**science, prefix="config.science.reconstruction", fields={
+            "ridge_precision_jy_minus2": ("Неотрицательная точность квадратичной регуляризации изображения.", "Jy⁻²"),
+            "tolerance": ("Численный допуск solver восстановления изображения.", None),
+            "max_iterations": ("Предельное число итераций solver восстановления.", "итерации"),
+        }),
+    ]

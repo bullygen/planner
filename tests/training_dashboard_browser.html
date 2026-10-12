@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Проверка Training UI</title>
+<link rel="stylesheet" href="/ui/style.css"><script src="/ui/extensions.js"></script>
+</head><body><main style="padding:24px;max-width:1300px;margin:auto">
+<h1>Обучение планировщика</h1><p id="receipt">Проверка отображения…</p>
+<div id="extension-training-details"></div></main>
+<script type="module">
+const checks=[];
+const check=(value,label)=>{if(!value)throw new Error(label);checks.push(label);};
+try {
+  const $=id=>document.getElementById(id),node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!==undefined)element.textContent=text;if(cls)element.className=cls;return element;};
+  const state={projectId:'fixture',selected:null,project:{items:{}},jobs:[],resources:{training_operations:[]}};
+  const host={$,state,node,items:()=>Object.values(state.project.items),button:(text,action)=>{const element=node('button',text);element.addEventListener('click',action);return element;},
+    selectObject:()=>{},projectURL:path=>path,formatMetric:String,statuses:{},api:async url=>fetch(url)};
+  const extensions=UIExtensions.create();
+  await extensions.load([{name:'training',module:'/scenarios/ui/training.js',fragments:{'training-details':'/scenarios/ui/training-details.html'}}],host);
+  check($('training-summary')&&$('training-jobs-summary'),'installed module and fragment loaded');
+  state.selected={type:'TrainingRun',metrics:{history:Array.from({length:101},(_,epoch)=>({stage:'gds_imitation_pretrain',epoch,train:{loss:0,samples:2},validation:{loss:.25,samples:1}})),best:{gds_imitation_pretrain:{epoch:4,loss:.25}}}};
+  extensions.emit('renderTraining');
+  let table=$('training-summary').querySelector('table');
+  check(table.rows.length===101,'100-row DOM page');
+  const next=[...$('training-summary').querySelectorAll('button')].find(button=>button.textContent==='Следующие 100');next.click();
+  check(table.rows.length===2&&table.rows[1].cells[1].textContent==='100','real click reaches last epoch');
+  state.project.items.model={type:'ModelRegistryEntry',name:'model <img src=x onerror=alert(1)>',state:'EXPERIMENTAL',contract:{weights_sha256:'a'.repeat(64)}};
+  state.selected={type:'BenchmarkRun',name:'literal-comparison',metrics:{passed:false,test_instances:2,ood_instances:1,fallback_count:0,native_calls:{gds:10,learned:13},
+    algorithms:{gds:{instances:2,structural_feasible_fraction:1,physical_success_fraction:1,wall_time_p50_s:4,wall_time_p95_s:5,full_native_calls:6},
+      learned:{instances:2,structural_feasible_fraction:1,physical_success_fraction:.5,wall_time_p50_s:3,wall_time_p95_s:6,full_native_calls:9}},
+    gates:{physical_noninferiority:false,cost_improvement:true}}};
+  extensions.emit('renderTraining');
+  check(!$('training-summary').querySelector('img'),'model name is text, not markup');
+  check($('training-summary').textContent.includes('не пройдены'),'failed benchmark remains failed');
+  check([...$('training-summary').querySelectorAll('td')].some(cell=>cell.textContent==='-3'),'negative native saving preserved');
+  check($('training-summary').textContent.includes('Экспериментальная'),'no automatic model promotion');
+  check(!$('training-summary').textContent.includes('Ошибки по эпохам'),'previous selection cleared');
+  check(document.documentElement.scrollWidth<=innerWidth,'no page-level horizontal overflow');
+  $('receipt').textContent=`Проверено ${checks.length} условий на готовых данных. Расчёты не запускались.`;
+  await fetch('/receipt',{method:'POST',body:JSON.stringify({passed:true,checks,scientific_jobs_started:0})});
+} catch(error) {
+  document.getElementById('receipt').textContent=String(error);
+  await fetch('/receipt',{method:'POST',body:JSON.stringify({passed:false,error:String(error),checks})});
+}
+</script></body></html>

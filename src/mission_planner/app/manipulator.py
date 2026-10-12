@@ -1,0 +1,114 @@
+"""Единая точка входа UI/CLI/HTTP на public API MSB 3.1.2."""
+
+import json
+from copy import deepcopy
+from pathlib import Path
+from typing import get_type_hints
+
+from msb_arch import Manipulator, RequestJournal, RequestMetrics, Super
+
+from mission_planner.domain import DOMAIN_TYPES, MissionProject, ScenarioSnapshot
+from mission_planner.storage.local_project_store import atomic_json, digest
+
+from mission_planner.app.registry import EngineRegistry
+from mission_planner.app.registry import default_registry
+
+
+class DurableJournal:
+    """Композиция RequestJournal, сохраняющая оригинальный replay формат MSB."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.inner = (RequestJournal.from_entries(json.loads(path.read_text()), limit=None, fingerprints=True)
+                      if path.exists() else RequestJournal(limit=None, fingerprints=True))
+
+    def __call__(self, request, call_next):
+        """Fsync journal после каждого завершённого request, включая ошибки."""
+        try:
+            return self.inner(request, call_next)
+        finally:
+            atomic_json(self.path, self.inner.entries)
+
+
+class Snapshot(Super):
+    """Рабочий JSON превращается в отдельную проверенную версию сценария."""
+
+    OPERATION = "snapshot"
+
+    def _snapshot_missionproject(self, obj, attributes):
+        """Имя зависит от содержания; прежние snapshots не перезаписываются."""
+        data = dict(attributes["scenario"])
+        data["name"] = "scenario-" + digest(data)[:20]
+        scenario = ScenarioSnapshot.from_dict(data)
+        if scenario.name in {item.name for item in obj.get_items()}:
+            return obj.get_item(scenario.name)
+        obj.add_item(scenario)
+        return obj.get_item(scenario.name)
+
+
+class MissionPlanner(Manipulator):
+    """MSB обеспечивает dispatch, DAG, introspection и replay без второго command bus."""
+
+    def __init__(self, project: MissionProject, *, registry=None, journal_path: Path | None = None,
+                 run_directory: Path | None = None, control=None, progress=None,
+                 artifact_store=None, payload_threshold_bytes=256 * 1024, routine_registry=None, plugins=None):
+        super().__init__(managing_object=project, base_classes=DOMAIN_TYPES)
+        self.project = project
+        from mission_planner.app.routines import default_routine_registry
+        self.run_directory, self.control, self.progress = run_directory, control, progress
+        self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
+        self.registry = default_registry(artifact_store=artifact_store, project_id=project.name, plugins=plugins) if registry is None else EngineRegistry(plugins=registry.application_plugins())
+        if registry is not None:
+            self.registry.engines.update(registry.engines)
+        self.routines = default_routine_registry(self.registry.application_plugins()) if routine_registry is None else routine_registry
+        for plugin in self.registry.application_plugins():
+            if plugin.configure_planner is not None:
+                plugin.configure_planner(self)
+        self.metrics = RequestMetrics()
+        self.add_interceptor(self.metrics)
+        self.journal = DurableJournal(journal_path) if journal_path else RequestJournal(limit=None, fingerprints=True)
+        self.add_interceptor(self.journal)
+        from mission_planner.app.evaluation_measurements import EvaluationMeasurements
+        self.measurements = EvaluationMeasurements(self)
+        self.add_interceptor(self.measurements)
+        self.register_operation(Snapshot(self))
+        from mission_planner.operations.constraints import ConstraintCoverage
+        self.register_operation(ConstraintCoverage(self))
+        from mission_planner.operations.routines import InstantiateRoutine
+        self.register_operation(InstantiateRoutine(self))
+        from mission_planner.operations.workflow import OPERATIONS
+        from mission_planner.operations.hierarchy import OPERATIONS as HIERARCHY_OPERATIONS
+        for operation in (*OPERATIONS, *HIERARCHY_OPERATIONS):
+            self.register_operation(operation(self))
+        from mission_planner.operations.tasks import RunTask
+        from mission_planner.plugins.training.operations import OPERATIONS as TRAINING_OPERATIONS
+        self.register_operation(RunTask(self))
+        for operation in TRAINING_OPERATIONS:
+            self.register_operation(operation(self))
+
+    def get_catalogue(self) -> dict:
+        """Формы и доступные операции происходят из модели самого MSB."""
+        from mission_planner.domain.documentation import model_field_descriptions
+        from mission_planner.domain.configuration_help import configuration_help
+        from mission_planner.operations.workflow import Configure
+        fields = {cls.__name__: {name: str(annotation).replace("typing.", "")
+                                for name, annotation in get_type_hints(cls).items() if not name.startswith("_")}
+                  for cls in DOMAIN_TYPES}
+        descriptions = {cls.__name__: cls.__doc__ for cls in DOMAIN_TYPES}
+        return {"model": self.describe_model(), "operations": self.describe_operations(),
+                "tasks": self.registry.describe_tasks(),
+                "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
+                "scenario_labels": self.registry.scenario_labels(),
+                "data_views": deepcopy({key: value for plugin in self.registry.application_plugins() for key, value in plugin.data_views.items()}),
+                "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": model_field_descriptions(),
+                "configuration_help": configuration_help(self.registry.application_plugins()),
+                "configuration_types": list(Configure.configurable_types()),
+                "operation_defaults": self.registry.operation_defaults(),
+                "engines": self.registry.describe(), "routine_compilers": self.routines.provenance()}
+
+    def materialize(self, entity):
+        """Python-операции используют тот же lazy artifact store, что и Web/CLI."""
+        if self.artifact_store is None:
+            return entity
+        from mission_planner.storage.payloads import hydrate
+        return hydrate(entity, self.artifact_store, self.project.name)

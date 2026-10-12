@@ -1,0 +1,141 @@
+"""Проверка установленного wheel и HTTP без расчётов, сети и рабочих данных.
+
+Запускать через python -I: исходный checkout и PYTHONPATH не участвуют в импорте.
+В deploy проверяется именно runtime image до остановки работающего сервиса.
+"""
+
+import argparse
+import base64
+import csv
+import hashlib
+import importlib
+from importlib import metadata
+import json
+from io import StringIO
+import os
+from pathlib import Path, PurePosixPath
+import sys
+import tempfile
+
+
+def installed_files(name):
+    """Проверить RECORD wheel; editable install не является доказательством сборки."""
+    distribution = metadata.distribution(name)
+    paths = set()
+    # Некоторые реализации metadata.files отфильтровывают исчезнувшие файлы.
+    # Читаем сам RECORD, иначе потеря отдельного asset могла бы остаться незамеченной.
+    for relative, checksum, _size in csv.reader(StringIO(distribution.read_text("RECORD") or "")):
+        item = PurePosixPath(relative)
+        if item.parts[0] not in {"mission_planner", "scenarios", "gds"}:
+            continue
+        path = Path(distribution.locate_file(item)).resolve()
+        if not checksum:
+            # pip добавляет .pyc без hashes; они не составляют содержимое wheel.
+            if path.suffix == ".pyc":
+                continue
+            raise RuntimeError(f"Нет RECORD hash: {item}")
+        algorithm, expected = checksum.split("=", 1)
+        with path.open("rb") as stream:
+            value = hashlib.file_digest(stream, algorithm).digest()
+        if base64.urlsafe_b64encode(value).rstrip(b"=").decode() != expected:
+            raise RuntimeError(f"Содержимое установленного wheel изменилось: {item}")
+        paths.add(path)
+    if not paths:
+        raise RuntimeError(f"Нет файлов wheel {name}; editable/source import недопустим")
+    return distribution.version, paths
+
+
+def check(docs_root=None, *, expected_revision=None):
+    """Проверить импорты, регистрацию сценариев, файлы UI и HTTP с временным auth/store."""
+    if not sys.flags.isolated:
+        raise RuntimeError("Проверка требует python -I без исходников в sys.path")
+    version, files = installed_files("asc-mission-planner")
+    gds_version, gds_files = installed_files("asc-gds")
+    modules = ("mission_planner", "mission_planner.adapters.web.api",
+               "mission_planner.adapters.cli", "mission_planner.app.worker",
+               "mission_planner.plugins.twin._resource_core",
+               "mission_planner.domain.configuration_help",
+               "scenarios.antennaarray", "scenarios.spacecraft", "scenarios.svlbi", "scenarios.training")
+    for name in modules:
+        module = importlib.import_module(name)
+        if Path(module.__file__).resolve() not in files:
+            raise RuntimeError(f"Импорт вне проверенного wheel: {name}")
+    import gds
+    import gds._core
+    if Path(gds._core.__file__).resolve() not in gds_files:
+        raise RuntimeError("Native GDS импортирован вне проверенного wheel")
+    if not hasattr(gds.Schedule(), "search_statistics"):
+        raise RuntimeError("В GDS отсутствует закреплённый API счётчиков")
+    if not hasattr(gds.Problem, "set_schedule_validator"):
+        raise RuntimeError("В GDS отсутствует закреплённый API проверки полного расписания")
+    if not hasattr(gds.Problem, "add_placement_suitability"):
+        raise RuntimeError("В GDS отсутствует закреплённый API пригодности размещения")
+    if not hasattr(gds.Problem, 'set_duration_context_provider') or not hasattr(gds.DurationRequest(), 'context_version'):
+        raise RuntimeError('В GDS отсутствует закреплённый API полного контекста физической модели')
+    if not hasattr(gds.Problem, 'set_network_weight_provider') or not hasattr(gds.CompiledProblem, 'refresh_network_weights'):
+        raise RuntimeError('В GDS отсутствует закреплённый API динамических весов расписания')
+    package = Path(sys.modules["mission_planner"].__file__).resolve().parent
+    from mission_planner.app.source_version import source_version
+    application_source = source_version()
+    if package / 'data/build-source.json' not in files:
+        raise RuntimeError('Wheel не содержит паспорт происхождения сборки')
+    if expected_revision is not None and application_source['git_commit'] != expected_revision:
+        raise RuntimeError('Git commit установленного wheel не совпадает с deploy revision')
+    lock = json.loads((package / "data/sources.lock.json").read_text())
+    if gds_version != lock["repositories"]["gds"]["package_version"]:
+        raise RuntimeError("Установленная версия GDS не соответствует source lock")
+    if docs_root is not None:
+        os.environ["MISSION_PLANNER_DOCS_ROOT"] = str(docs_root.resolve())
+
+    from fastapi.testclient import TestClient
+    from mission_planner.adapters.web.api import create_app
+
+    with tempfile.TemporaryDirectory(prefix="aps-runtime-check-") as temporary:
+        os.environ["MISSION_PLANNER_DATA"] = temporary
+        app = create_app(temporary, allow_insecure_lan=True, allowed_hosts=["testserver"])
+        app.state.auth.create_user("runtime-check", "temporary-local-check-password", "admin", bootstrap=True)
+        with TestClient(app) as client:
+            response = client.get("/health")
+            if response.status_code != 200 or response.json() != {"service": "mission-planner", "status": "ok"}:
+                raise RuntimeError("HTTP health не подтвердил идентичность приложения")
+            if client.get("/api/catalogue").status_code != 401:
+                raise RuntimeError("Каталог должен требовать входа")
+            for route, relative in (("/", "ui/index.html"), ("/static/app.js", "ui/app.js"),
+                                    ("/static/configuration_help.js", "ui/configuration_help.js"),
+                                    ("/static/configuration_editor.js", "ui/configuration_editor.js")):
+                response = client.get(route)
+                target = package / relative
+                if target not in files or response.status_code != 200 or response.content != target.read_bytes():
+                    raise RuntimeError(f"UI не соответствует wheel: {route}")
+            response = client.post("/api/session/login", json={"username": "runtime-check", "password": "temporary-local-check-password"})
+            if response.status_code != 200:
+                raise RuntimeError("Не удалось войти в временный HTTP экземпляр")
+            response = client.get("/api/catalogue")
+            if response.status_code != 200:
+                raise RuntimeError("Не удалось получить каталог MSB")
+            catalogue = response.json()
+            entries = catalogue["configuration_help"]["entries"]
+            engines = catalogue["engines"]
+            if not entries or not engines or any(not item["scenarios"] for item in engines):
+                raise RuntimeError("Неполный каталог справки или сценарных плагинов")
+            if docs_root is not None:
+                for page in ("index.html", "manual/README.html", "manual/docs/deployment/SERVER.html",
+                             "manual/docs/development/upstream/gds/GDS_UPSTREAM_ISSUES.html", "manual/docs/development/upstream/soap/SOAP_UPSTREAM_ISSUES.html"):
+                    response = client.get("/reference/" + page)
+                    if response.status_code != 200 or "unsafe-inline" in response.headers["content-security-policy"]:
+                        raise RuntimeError(f"Недоступна автономная справка: {page}")
+            if client.get("/api/projects").json() != []:
+                raise RuntimeError("Проверка должна использовать пустое временное хранилище")
+    return {"schema": "installed-runtime-check-1.0", "status": "passed", "package_version": version,
+            "application_source": application_source,
+            "gds_version": gds_version, "package_root": str(package), "wheel_files_verified": len(files),
+            "gds_files_verified": len(gds_files), "configuration_entries": len(entries), "engines": len(engines),
+            "docs_checked": docs_root is not None, "scientific_jobs_started": 0}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--docs-root", type=Path)
+    parser.add_argument("--expected-revision")
+    arguments = parser.parse_args()
+    print(json.dumps(check(arguments.docs_root, expected_revision=arguments.expected_revision), ensure_ascii=False, indent=2))

@@ -1,0 +1,37 @@
+# Предоставленные исходные задания и научные материалы сохраняются локально.
+/articles/
+/misc_texts/
+/scenarios/vision_*.md
+/docs/sources/articles/
+/docs/sources/texts/
+
+# Локальные настройки и секреты не являются частью поставки.
+/.agents/
+/.codex/
+/.aws/
+/.vscode/
+.env
+.env.*
+*.key
+*.pem
+/server.json
+
+# Установки симуляторов, внешние data, проекты и локальные вычисления.
+/data/
+/external/gds/
+/external/soap/
+/external/srp/
+/external/highfive/
+/external/highs/
+/results/
+/.venv/
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+/build/
+/dist/
+/src/mission_planner/data/sources.lock.json
+/src/mission_planner/data/build-source.json
+.pytest_cache/
+.ruff_cache/

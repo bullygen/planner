@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "origin": "Provided project assets; exact content recorded before integration",
+  "assets": {
+    "Files/2015_2020_2025_igrf.dat": {
+      "sha256": "e0e9e5769d63cdd254cb952a5acec45bfc079506a130e6d6f22e65a4c97e2f62",
+      "size_bytes": 4278
+    },
+    "Files/EGM2008.dat": {
+      "sha256": "f8f6ec33104f189d7f142693e86adc92aa050f3ee524f23139351d097b5ca034",
+      "size_bytes": 244935965
+    },
+    "Files/EGM2008_new.dat": {
+      "sha256": "6512d722d16333512fa73d65c21a180726c97f71c932320c56c68f7d23cab200",
+      "size_bytes": 12826296
+    },
+    "Files/EGM96.dat": {
+      "sha256": "1e5e6c30343989b8e2eda0bb96bde06ef05981eec69934d6e44aace4f0d6a9d5",
+      "size_bytes": 5357716
+    },
+    "Files/de440.bsp": {
+      "sha256": "a4ce9bf9b3282becc9f4b2ac3cebe03a2ae7599981aabd7265fd8482fff7c4b5",
+      "size_bytes": 119799808
+    },
+    "Files/eop.txt": {
+      "sha256": "f9fa616076a642902bd6afdcb69f9d5075a380a187e7b2c84b9a046d4129d3ad",
+      "size_bytes": 2339168
+    },
+    "Files/final_orbit370.txt": {
+      "sha256": "9e1b8b571c79abd14bce5ebb9afaf6d942152849243b98dfc7ee90a0f8a5015f",
+      "size_bytes": 12001145
+    },
+    "Files/gm_de440.tpc": {
+      "sha256": "924ddf4fb9ead9fe8a1aa55780bcabde40b09d00065d58226e24b68d8092f140",
+      "size_bytes": 12406
+    },
+    "Files/mm.json": {
+      "sha256": "790e334ff4cbb315d9c5d08a185831b2959d4da301120d3d226c201d36f526a4",
+      "size_bytes": 3149
+    },
+    "Files/naif0012.tls": {
+      "sha256": "678e32bdb5a744117a467cd9601cd6b373f0e9bc9bbde1371d5eee39600a039b",
+      "size_bytes": 5257
+    },
+    "Files/\u0422\u042d6_polygons.vtk": {
+      "sha256": "770a366f1740f665da0212e9a1f691f0b632bbaf4aa82bcb3c1199ddcb3d489f",
+      "size_bytes": 201454
+    },
+    "libs/cspice/include/SpiceCK.h": {
+      "sha256": "2801fd909661721ff3d4fa359ed97d4d83abfeb9a0b38bbb54893b3c5e6deb67",
+      "size_bytes": 5437
+    },
+    "libs/cspice/include/SpiceCel.h": {
+      "sha256": "71347c413e1453a8686fa71d2b671202051182dde394514cd552b2c59ab8fc5d",
+      "size_bytes": 20645
+    },
+    "libs/cspice/include/SpiceDAS.h": {
+      "sha256": "c2d63754e161142a5774b659649199c837be42e96f218d618990bbd706151f32",
+      "size_bytes": 3419
+    },
+    "libs/cspice/include/SpiceDLA.h": {
+      "sha256": "3f7d5f197d90a6c3f216df773aaa4ea6f78aa70610e1493e2e7606dc870de401",
+      "size_bytes": 10963
+    },
+    "libs/cspice/include/SpiceDSK.h": {
+      "sha256": "59cd3bc30bd27ff9d4ed4a98d0b87a29e009b701496b3d7596301fc6722f28a7",
+      "size_bytes": 29446
+    },
+    "libs/cspice/include/SpiceDtl.h": {
+      "sha256": "903218269996fbbfd8c1325c9dfc2b4f2ea17e2ed4ba3430295e30394f16f36d",
+      "size_bytes": 7825
+    },
+    "libs/cspice/include/SpiceEK.h": {
+      "sha256": "e7bc337d9312dab6bfef9900eea9809cfb128a7994c036b493fa49bf9754e427",
+      "size_bytes": 16870
+    },
+    "libs/cspice/include/SpiceEll.h": {
+      "sha256": "a3df1e7e45351f72064e3f4bbb1e29daf15845c78ff3822c32ae143d98c989c9",
+      "size_bytes": 3562
+    },
+    "libs/cspice/include/SpiceErr.h": {
+      "sha256": "3d451c4f1e861ae85b10023afee6bc59c1705a26e21d2888fc21ff4700f3b588",
+      "size_bytes": 4115
+    },
+    "libs/cspice/include/SpiceFrm.h": {
+      "sha256": "41e71bfe25eedc39e2b335c36e3e5fff5438c25f1fd80483aee4160c492582d6",
+      "size_bytes": 7141
+    },
+    "libs/cspice/include/SpiceGF.h": {
+      "sha256": "9ad65be4363ad7ea8c2fac7f5f30f1f272721d2d02a82059995b0ad1fb846701",
+      "size_bytes": 12536
+    },
+    "libs/cspice/include/SpiceOccult.h": {
+      "sha256": "5934f633cb2fb29653d9c8088fd9d54adf89b3ad4b709bd565eca62f75bdd04e",
+      "size_bytes": 4515
+    },
+    "libs/cspice/include/SpiceOsc.h": {
+      "sha256": "5cce8ed5126c7e984c64e41167d893844267cf9323587b29414a38a866d34f10",
+      "size_bytes": 2305
+    },
+    "libs/cspice/include/SpicePln.h": {
+      "sha256": "e61c4a8f076a919a33b5881990944200f87d94899a79823ba9401fd5c66cd7e3",
+      "size_bytes": 2960
+    },
+    "libs/cspice/include/SpiceSCLK.h": {
+      "sha256": "b675777fc6801c756868f7a8601b1b3a1b2e9fc03206a3bafcc5df7948875dbc",
+      "size_bytes": 2477
+    },
+    "libs/cspice/include/SpiceSPK.h": {
+      "sha256": "8bf9a0475a9d426a72a937e3fba498d802dfeaa038100cf70a16503657e508d5",
+      "size_bytes": 4413
+    },
+    "libs/cspice/include/SpiceSrf.h": {
+      "sha256": "b73703a1aaa9703c90bfcf51a915406eb688e38b795a49a1eeb41fc099700633",
+      "size_bytes": 2613
+    },
+    "libs/cspice/include/SpiceUsr.h": {
+      "sha256": "0f6d7bea48abe1e58b5f1fb3cbe6a3bd2b6e3a27572fc9deb24c9581432a59cb",
+      "size_bytes": 7476
+    },
+    "libs/cspice/include/SpiceZad.h": {
+      "sha256": "a745f6579af1299006a6268a7b76c06c4826e323f232383d7fb4b26ba60dab2b",
+      "size_bytes": 6413
+    },
+    "libs/cspice/include/SpiceZdf.h": {
+      "sha256": "8b69593973a3541339cc3ef40359f515907615ba59f8cb62d9f1b937c2403e98",
+      "size_bytes": 8164
+    },
+    "libs/cspice/include/SpiceZfc.h": {
+      "sha256": "dca82820cbe3cdffaab83e1ba16936d72a60adee553e2034f92c9d4595d2ab2f",
+      "size_bytes": 635268
+    },
+    "libs/cspice/include/SpiceZim.h": {
+      "sha256": "7a70a449be2090ac06136caafd474503bc122411e2c4280628a16e41c0eab207",
+      "size_bytes": 75271
+    },
+    "libs/cspice/include/SpiceZmc.h": {
+      "sha256": "c547489727c8698a837689271ba4137db957174d263dafc794592d6f8f9d57af",
+      "size_bytes": 47336
+    },
+    "libs/cspice/include/SpiceZpl.h": {
+      "sha256": "3815f7ad4157dcc1cfebee910ccd339882ec742ff8ecb3e2fcbe54b8ed4e757f",
+      "size_bytes": 3373
+    },
+    "libs/cspice/include/SpiceZpr.h": {
+      "sha256": "29dc3dfea162d5e54a43acd957d70932762c34c6fee1a62e04151c22cb8805d3",
+      "size_bytes": 205874
+    },
+    "libs/cspice/include/SpiceZrnm.h": {
+      "sha256": "2ce8d514ba04d3cd7ed35420757727651996a9d3c3729af90309925eafe22751",
+      "size_bytes": 2259
+    },
+    "libs/cspice/include/SpiceZst.h": {
+      "sha256": "6bcd5cc14905286a92053f64315da532b103eb3f3b1c4931799ab7f61e81f9bc",
+      "size_bytes": 7330
+    },
+    "libs/cspice/include/f2c.h": {
+      "sha256": "8a087dfa7cb27b177cbb87d57e338211fdae76fb24f075ce356d27e83944fdbf",
+      "size_bytes": 17482
+    },
+    "libs/cspice/include/f2cMang.h": {
+      "sha256": "9dfcff31019af74cc848f2a7ecca3efc5794aa438938513e2083d8e560261684",
+      "size_bytes": 14237
+    },
+    "libs/cspice/include/fio.h": {
+      "sha256": "3b82a7231bdfc5f3d438a2c6e7af2de04b2c570273f9a6aeaa1d72bf1ece6e95",
+      "size_bytes": 2640
+    },
+    "libs/cspice/include/fmt.h": {
+      "sha256": "fa3fc7a0dc839db529ba572cc2c02f52615e6ea894cf4e40e3e8790e7bad625e",
+      "size_bytes": 1976
+    },
+    "libs/cspice/include/fp.h": {
+      "sha256": "a1501ac4c3f3813265906166ef3531230db3564adb89d6e670902f403f02caea",
+      "size_bytes": 693
+    },
+    "libs/cspice/include/lio.h": {
+      "sha256": "1ca8b4554368519676b42368f8f84304f203cc615ca9a283ee190b9c0546935f",
+      "size_bytes": 1638
+    },
+    "libs/cspice/include/rawio.h": {
+      "sha256": "aeac5407fc0099bb4faa1fcd8f38c0208b02357d993210b1519021b397b22081",
+      "size_bytes": 759
+    },
+    "libs/cspice/include/signal1.h": {
+      "sha256": "13844aa8e4e43e6ec8ecfb0cfca2c06c469087852ca52cba450b808c5149354e",
+      "size_bytes": 3273
+    },
+    "libs/cspice/include/zzalloc.h": {
+      "sha256": "94517f03aa0de2b20562e9e3e378d4c684f3fc028db3d18d8b2b5243cc8cbcfb",
+      "size_bytes": 5979
+    },
+    "libs/cspice/include/zzerror.h": {
+      "sha256": "967a738a2729baed5eb9daa6ae4f3c38b31695ec9cae52e33094498b5b10d506",
+      "size_bytes": 2071
+    },
+    "libs/cspice.a": {
+      "sha256": "22ac28890f746526217cc8a7d242887c2e78c5a83380eb8db34465c2a1092e08",
+      "size_bytes": 10715848
+    },
+    "libs/libsofa_c.a": {
+      "sha256": "1fb1483da620fe5c70a0e20e6a07925c3060a3bd3b786d755d59a98557552045",
+      "size_bytes": 827470
+    },
+    "libs/sofa/sofa.h": {
+      "sha256": "400d06d7972d2be943fb8ab6e1a59759bf8e1b7bad927e3e4677e33304bb7465",
+      "size_bytes": 29344
+    },
+    "libs/sofa/sofam.h": {
+      "sha256": "e2d732987cb5cb78889366fe06a1ff95af58449f601698bc06233e64b9346982",
+      "size_bytes": 7516
+    }
+  }
+}

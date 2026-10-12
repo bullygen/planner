@@ -1,0 +1,164 @@
+"""Allowlist установленных plugins: путь из JSON никогда не импортируется."""
+
+import inspect
+from importlib import metadata
+from pathlib import Path
+
+from mission_planner.app.provenance import content_hash
+from mission_planner.domain import EngineSpec
+from mission_planner.errors import PlannerError
+from mission_planner.storage.local_project_store import digest
+
+
+def implementation_manifest(engine_class):
+    """Зависимости объявляет установленный класс, а не входной JSON проекта."""
+    module = Path(inspect.getfile(engine_class)).resolve()
+    declared = getattr(engine_class, "IMPLEMENTATION_FILES", {})
+    packages = getattr(engine_class, "IMPLEMENTATION_PACKAGES", ())
+    if (not isinstance(declared, dict) or any(not isinstance(key, str) or not key or key == "module" for key in declared)
+            or not isinstance(packages, (tuple, list)) or any(not isinstance(name, str) or not name for name in packages)):
+        raise PlannerError("ENGINE_PROVENANCE_INVALID", "Нужны именованные IMPLEMENTATION_FILES и список IMPLEMENTATION_PACKAGES")
+    paths = {"module": module, **{key: module.parent / Path(value) for key, value in declared.items()}}
+    return {"files": {key: content_hash(path) for key, path in sorted(paths.items())},
+            "packages": {name: metadata.version(name) for name in sorted(set(packages))}}
+
+
+def engine_spec(engine_class, kind: str, plugin_id: str, *, scenarios=None, **capabilities) -> EngineSpec:
+    """Зафиксировать код и версии; композиция может явно передать scenario IDs."""
+    scenarios = getattr(engine_class, "SCENARIOS", ()) if scenarios is None else scenarios
+    if not scenarios:
+        raise PlannerError("ENGINE_SCENARIOS_REQUIRED", "Плагин должен явно объявить SCENARIOS")
+    return EngineSpec(name=plugin_id, kind=kind, plugin_id=plugin_id,
+                      plugin_version=getattr(engine_class, "PLUGIN_VERSION", "0.1.0"),
+                      implementation_digest=digest(implementation_manifest(engine_class)),
+                      scenarios=list(scenarios),
+                      capabilities={"deterministic_if_seeded": True, **capabilities})
+
+
+class EngineRegistry:
+    """Выбор по kind/id с проверкой версии, а не динамический импорт кода проекта."""
+
+    def __init__(self, *, plugins=None):
+        self.engines = {}
+        self.plugins = plugins
+
+    def application_plugins(self):
+        """None выбирает установленные плагины; () оставляет только общее ядро."""
+        from mission_planner.app.extensions import installed_plugins
+        from mission_planner.app.extensions import validate_plugins
+        if self.plugins is None:
+            self.plugins = installed_plugins()
+        return validate_plugins(self.plugins)
+
+    def task(self, name):
+        """Найти доверенный шаг сценария, одинаково для CLI, worker и GUI."""
+        for plugin in self.application_plugins():
+            for task in plugin.tasks:
+                if task.TASK == name:
+                    return task
+        raise PlannerError('TASK_UNAVAILABLE', 'Шаг сценария не установлен', task=name)
+
+    def describe_tasks(self):
+        """Самоописание UI; ни один task не добавляет метод в MSB manipulator."""
+        return {task.TASK: {'description': task.__doc__, 'read_only': task.READ_ONLY, 'input_formats': task.INPUT_FORMATS,
+                'execution_kind': task.EXECUTION_KIND,
+                'inputs': [name[4:] for name in dir(task) if name.startswith('run_')]}
+                for plugin in self.application_plugins() for task in plugin.tasks}
+
+    def example_templates(self):
+        """Имена предоставляют установленные модели; ядро не перечисляет приборы."""
+        return {key: value for plugin in self.application_plugins() for key, value in plugin.examples.items()}
+
+    def default_example(self):
+        templates = self.example_templates()
+        return next((key for key, value in templates.items() if value.default), None)
+
+    def describe_examples(self):
+        return {key: {"title": value.title, "instruction": value.instruction}
+                for key, value in self.example_templates().items()}
+
+    def scenario_labels(self):
+        result = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
+        for plugin in self.application_plugins():
+            result.update(plugin.scenario_labels)
+        return result
+
+    def make_example(self, name=None, *, seed=42, options=None):
+        """Конфигурация создаётся выбранной фабрикой, без исполнения плана."""
+        name = self.default_example() if name is None else name
+        template = self.example_templates().get(name)
+        if template is None:
+            raise PlannerError("SCENARIO_UNAVAILABLE", "Выберите установленный пример", example=name)
+        if type(seed) is not int or options is not None and not isinstance(options, dict):
+            raise PlannerError("SCENARIO_INPUT", "Нужны целый seed и словарь options")
+        return template.factory(seed=seed, **(options or {}))
+
+    def operation_defaults(self):
+        """Декларации установленных расширений, с явным отказом при конфликте имён."""
+        from copy import deepcopy
+        result = {}
+        for plugin in self.application_plugins():
+            if plugin.operation_defaults is None:
+                continue
+            for key, value in plugin.operation_defaults().items():
+                if key in result:
+                    raise PlannerError("PLUGIN_DEFAULT_DUPLICATE", "Повтор параметров операции", operation=key)
+                result[key] = deepcopy(value)
+        return result
+
+    def bind_run_control(self, control):
+        """Привязать управление всем поддерживающим его движкам без выбора прибора."""
+        for engine in self.engines.values():
+            binder = getattr(engine, "bind_run_control", None)
+            if callable(binder):
+                binder(control)
+
+    def register(self, engine):
+        """Регистрация производится только application startup из installed packages."""
+        key = (engine.spec.kind, engine.spec.plugin_id)
+        if key in self.engines:
+            raise PlannerError("ENGINE_DUPLICATE", "Движок уже зарегистрирован")
+        if engine.spec.contract_version != "1.0":
+            raise PlannerError("SCHEMA_VERSION_UNSUPPORTED", "Неподдерживаемый контракт движка")
+        if not engine.spec.scenarios:
+            raise PlannerError("ENGINE_SCENARIOS_REQUIRED", "Плагин не объявил поддерживаемые сценарии")
+        self.engines[key] = engine
+
+    def get(self, kind: str, plugin_id: str):
+        """Отсутствующая capability не подменяется незаявленным fallback."""
+        try:
+            return self.engines[kind, plugin_id]
+        except KeyError as error:
+            raise PlannerError("ENGINE_UNAVAILABLE", "Движок не установлен", kind=kind, plugin_id=plugin_id) from error
+
+    def describe(self) -> list[dict]:
+        """Сериализуемый каталог для UI и engine-lock.json."""
+        return [engine.spec.to_dict() for engine in self.engines.values()]
+
+    def provenance(self) -> list[dict]:
+        """Состав registry, config и содержимое файлов на момент начала вычисления."""
+        result = []
+        for key, engine in sorted(self.engines.items()):
+            item = {"spec": engine.spec.to_dict(), "implementation": implementation_manifest(type(engine))}
+            if hasattr(engine, "provenance_inputs"):
+                item["inputs"] = engine.provenance_inputs()
+            result.append(item)
+        return result
+
+    def resolve(self, kind, scenario):
+        """Сценарный профиль не может применить антенный twin или EOP inference к КА."""
+        engine = self.get(kind, getattr(scenario.profile, kind))
+        if scenario.scenario not in engine.spec.scenarios:
+            raise PlannerError("ENGINE_SCENARIO_MISMATCH", "Движок не поддерживает выбранный сценарий",
+                               kind=kind, plugin_id=engine.spec.plugin_id, scenario=scenario.scenario,
+                               supported=engine.spec.scenarios)
+        return engine
+
+
+def default_registry(*, artifact_store=None, project_id=None, plugins=None):
+    """Собрать явно выбранные установленные расширения без знания их сценариев."""
+    registry = EngineRegistry(plugins=plugins)
+    for plugin in registry.application_plugins():
+        if plugin.register_engines is not None:
+            plugin.register_engines(registry, artifact_store=artifact_store, project_id=project_id)
+    return registry

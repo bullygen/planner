@@ -1,0 +1,429 @@
+"""L3 wrapper поверх единственного SOAP adapter, без прямого запуска native binary.
+
+Сценарии: spacecraft и svlbi (космический сегмент). Антенная сеть не использует
+этот twin. Общая динамика КА находится здесь, а конкретные режимы приборов и
+ресурсов задаются scenario.config; scientific inference выбирается отдельно в L4.
+
+Upstream не имеет stateful checkpoint: prefix oracle честно повторяет всю
+последовательность из исходного payload. Результаты имеют exact release/commit.
+"""
+
+from copy import deepcopy
+from pathlib import Path
+import math
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from mission_planner.plugins.twin.soap_adapter import SoapAction, SoapAdapter, SoapSimulator
+from mission_planner.plugins.twin.soap_adapter.adapter import propagation_request
+from mission_planner.plugins.twin.soap_adapter.outputs import iter_table_rows, parse_timestamp
+from mission_planner.app.registry import engine_spec
+from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
+from mission_planner.domain.plans import require_checked
+from mission_planner.errors import PlannerError
+from mission_planner.storage.local_project_store import digest
+from mission_planner.plugins.twin.spacecraft_instrument import InstrumentAdapter
+from mission_planner.plugins.twin.spacecraft_instrument import pointing_reference
+from mission_planner.plugins.twin.spacecraft_trace_contract import native_trace_coverage, violation_affects_observation
+
+
+def action_sequence(schedule):
+    """Преобразовать явные routine adapter параметры, не угадывая длительность slew."""
+    actions = []
+    for action in sorted(schedule.actions, key=lambda a: a.start_s):
+        InstrumentAdapter.validate(action)
+        adapter = action.parameters.get("soap")
+        if adapter is None:
+            raise PlannerError("ROUTINE_ADAPTER_MISSING", "Для routine нужно отображение на SoapAction", action=action.name)
+        kind = adapter["kind"]
+        if kind == "none":
+            continue
+        if kind == "stop":
+            item = SoapAction.stop(action.start_s, action.duration_s)
+        elif kind == "scan":
+            item = SoapAction.scan(action.start_s, action.duration_s, adapter["velocity_rad_s"])
+        elif kind == "slew":
+            item = SoapAction.slew(action.start_s, action.duration_s, adapter["quaternion_wxyz"])
+        elif kind == "dump":
+            item = SoapAction.dump(action.start_s, action.duration_s)
+        else:
+            raise PlannerError("ROUTINE_ADAPTER_MISSING", "Неизвестное действие SOAP")
+        actions.append(item)
+    return actions
+
+
+def telemetry_rows(result, epoch):
+    """Собрать строки L3 потоком, без второй копии таблиц; память результата O(N)."""
+    start = parse_timestamp(epoch)
+    rows = []
+    for kind in ("ephemeris", "telemetry"):
+        path = result.artifacts.get(kind)
+        if path and Path(path).is_file():
+            for columns, timestamp, values in iter_table_rows(path):
+                row = {"time_s": (timestamp - start).total_seconds(), "table": kind,
+                       **dict(zip(columns[1:], values))}
+                if kind == "ephemeris":
+                    required = [prefix + axis for prefix, axes in (("coord_", "xyz"), ("quat_", "wxyz")) for axis in axes]
+                    if any(field not in row for field in required):
+                        raise ValueError("ephemeris lacks position or quaternion columns")
+                    if not math.isclose(math.hypot(*(row['quat_' + axis] for axis in 'wxyz')), 1., abs_tol=1e-3, rel_tol=0):
+                        raise ValueError("ephemeris quaternion norm differs from one")
+                rows.append(row)
+    return rows
+
+
+class SoapTwin:
+    """Сочетание SOAP attitude/wheels и независимых ресурсных балансов."""
+
+    SCENARIOS = ('spacecraft', 'svlbi')
+    IMPLEMENTATION_FILES = {"units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
+                            'program_labels': '../../scenarios/spacecraft_programs.py',
+                            'program_metrics': '../outer/spacecraft_programs.py',
+                            "receiver_groups": '../../physics/instrument_bands.py',
+                            "label_sources": 'spacecraft_label_sources.py', "label_contract": 'label_sources.py',
+                            "simulator_request": '../../ports/simulator.py', "simulator_adapter": 'soap_adapter/adapter.py',
+                            "post_cryo": '../../scenarios/spacecraft_post_cryo.py',
+                            "post_cryo_schema": '../../scenarios/schemas/spacecraft-post-cryo-1.0.json',
+                            "recovery": 'spacecraft_recovery.py', "recovery_assessment": 'recovery.py',
+                            "named_failures": 'spacecraft_failures.py',
+                            "parameter_failures": 'spacecraft_parameter_failures.py', "parameter_sampling": 'parameter_sampling.py',
+                            "dump_failures": 'spacecraft_dump_failures.py', "dump_feedback": 'spacecraft_dump_feedback.py',
+                            "hardware_failures": 'spacecraft_hardware.py', "storage_lineage": 'spacecraft_storage.py',
+                            "link_availability": 'spacecraft_links.py',
+                            "observation_masks": '../science/spacecraft_masks.py',
+                            "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
+                            "wheel_inputs": 'spacecraft_wheels.py',
+                            "orientation": '../../physics/orientation.py', "instrument": 'spacecraft_instrument.py',
+                            "sky_field": '../../physics/sky_field.py',
+                            "resource_balance": 'spacecraft_resources.py', "thermal_inputs": 'spacecraft_thermal.py',
+                            "execution_metrics": '../outer/spacecraft_metrics.py',
+                            "downlink_streams": 'spacecraft_downlink.py',
+                            "routine_conditions": '../../domain/routine_conditions.py', "condition_feedback": 'routine_monitor.py'}
+
+    def configuration_unit(self, path, scenario):
+        """Ресурсы КА/SVLBI и явно описанные механические входы certified SOAP."""
+        from mission_planner.domain.parameter_units import matched_unit
+        from mission_planner.plugins.twin.spacecraft_units import CONFIGURATION_UNITS
+        return matched_unit(path, CONFIGURATION_UNITS)
+
+    def failure_model(self):
+        """Воздействия КА находятся в L3-плагине; реестр MSB о них не знает."""
+        from mission_planner.plugins.twin import spacecraft_failures
+        return spacecraft_failures
+
+    def recovery_model(self):
+        """Подготовка событий spacecraft/SVLBI; общий APS не знает виды отказов."""
+        from mission_planner.plugins.twin import spacecraft_recovery
+        return spacecraft_recovery
+
+    def __init__(self, simulator=None, *, artifact_store=None, project_id=None):
+        self._simulator = simulator
+        self._owns_simulator = simulator is None
+        self.artifact_store, self.project_id = artifact_store, project_id
+        self.cancelled = None
+        self.last_native_result = None
+        from mission_planner.plugins.twin.spacecraft_failures import SUPPORTED
+        self.spec = engine_spec(type(self), "twin", "soap", configuration_units=True, stateful=False, prefix_replay=True,
+                                fault_models=list(SUPPORTED),
+                                wheel_momenta=True, transition=True, routine_conditions=True, routine_abort="forecast_cut",
+                                routine_state_sources=["clock", "soap_telemetry", "soap_ephemeris", "spacecraft_resources"])
+
+    def bind_run_control(self, control):
+        """Native runner получает общий сигнал остановки выбранного задания."""
+        self.cancelled = control.cancelled
+
+    @property
+    def simulator(self):
+        """Регистрация engine не создаёт runtime и не требует установленного SOAP."""
+        if self._simulator is None:
+            from mission_planner.plugins.twin.soap_adapter.provenance import soap_installation_root
+            self._simulator = SoapSimulator(auto_update=False, root=soap_installation_root(
+                getattr(self.artifact_store, "root", None)))
+        return self._simulator
+
+    @property
+    def adapter(self):
+        """Единая application-facing граница PDF §10.2; native backend остаётся в plugin."""
+        return SoapAdapter(self.simulator)
+
+    def provenance_inputs(self):
+        """Установка этого twin, включая явно переданный simulator; без запуска SOAP."""
+        from mission_planner.plugins.twin.soap_adapter.provenance import soap_installation_root, soap_manifest
+        from mission_planner.app.registry import implementation_manifest
+        simulator = self._simulator
+        result = {"simulator": implementation_manifest(type(simulator) if simulator is not None else SoapSimulator)}
+        if simulator is not None:
+            if hasattr(simulator, "provenance_inputs"):
+                result["inputs"] = simulator.provenance_inputs()
+            root = getattr(simulator, "root", None)
+            if root is None:
+                root = getattr(getattr(simulator, "simulator", None), "root", None)
+        else:
+            root = soap_installation_root(getattr(self.artifact_store, "root", None))
+        result["installation"] = soap_manifest(root) if root is not None else None
+        return result
+
+    def capabilities(self):
+        """Объявить только реальные свойства текущего адаптера и активной установки."""
+        return {**self.spec.capabilities, **self.adapter.capabilities()}
+
+    def scenario_provenance_inputs(self, scenario):
+        """Внешние overrides и орбита данного instance входят в ключ учебного кэша."""
+        from mission_planner.plugins.twin.soap_adapter.payload import prepare_payload
+        from mission_planner.plugins.twin.soap_adapter.provenance import external_data_manifest
+        payload = deepcopy(scenario.config['soap_payload'])
+        if scenario.config.get('prepared_orbit') is not None:
+            from mission_planner.plugins.twin.soap_adapter.orbit_files import artifact_orbit_payload
+            payload = artifact_orbit_payload(payload, scenario.config['prepared_orbit'], self.artifact_store, self.project_id)
+        simulator = self.simulator
+        root = getattr(simulator, 'root', None)
+        if root is None:
+            root = simulator.simulator.root
+        prepared, _ = prepare_payload(payload, source_dir=Path.cwd(), run_dir=root / 'history', files_dir=root / 'Files')
+        return external_data_manifest(prepared)
+
+    def simulate_nominal(self, schedule, seed=42):
+        """Непрерывный rollout: вывод SOAP и hard resource violations определяют execution masks."""
+        self.last_native_result = None
+        require_checked(schedule)
+        config = schedule.scenario.config
+        from mission_planner.plugins.twin.spacecraft_wheels import validated_wheel_limits
+        limits, wheel_count = validated_wheel_limits(config)
+        from mission_planner.scenarios.spacecraft_post_cryo import validate_post_cryo
+        validate_post_cryo(schedule.scenario.config)
+        from mission_planner.plugins.twin.spacecraft_thermal import validate_thermal
+        validate_thermal(schedule.scenario)
+        from mission_planner.plugins.twin.spacecraft_hardware import cryocooler_available
+        cryocooler_available(config)
+        from mission_planner.plugins.outer.spacecraft_metrics import normalization, summarize
+        from mission_planner.scenarios.spacecraft_programs import validate as validate_programs
+        validate_programs(schedule.scenario, schedule.goals.get_items())
+        normalization(schedule.scenario)
+        payload = deepcopy(config["soap_payload"])
+        payload["simulation"]["start_time"] = schedule.scenario.epoch_utc.removesuffix("Z")
+        payload["simulation"]["interval"] = schedule.scenario.horizon_s
+        if config.get("prepared_orbit") is not None:
+            from mission_planner.plugins.twin.soap_adapter.orbit_files import artifact_orbit_payload
+            payload = artifact_orbit_payload(payload, config["prepared_orbit"], self.artifact_store, self.project_id)
+        sequence = action_sequence(schedule)
+        result = self.adapter.run(propagation_request(payload, sequence, timeout_seconds=config["soap_timeout_s"]),
+                                  cancelled=self.cancelled)
+        self.last_native_result = result
+        output_errors = []
+        try:
+            telemetry = telemetry_rows(result, schedule.scenario.epoch_utc)
+            output_errors.extend(native_trace_coverage(telemetry, schedule.scenario.horizon_s, payload["simulation"]["output_step"]))
+        except (ValueError, OSError) as error:
+            # Native rollback после слишком короткого slew может записать
+            # повторные timestamps. Этот probe отвергается; поиск вправе
+            # попробовать следующий срок вместо падения всего GDS callback.
+            telemetry = []
+            output_errors.append(Violation(name="soap-output-invalid", code="SOAP_OUTPUT_INVALID",
+                message="SOAP не дал корректную временную последовательность", observed=str(error)))
+        # L3 КА: импорт ресурcной модели ленивый. Регистрация SOAP-плагина не
+        # навязывает native resource extension пользователю антенного сценария.
+        from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+        from mission_planner.plugins.twin.spacecraft_geometry import geometry_trace
+        ephemeris = [row for row in telemetry if row["table"] == "ephemeris"]
+        errors = [*output_errors, *geometry_trace(schedule, ephemeris)]
+        failed_links = {name for violation in errors for name in violation.activity_ids}
+        if not result.ok or any(not violation.activity_ids for violation in errors):
+            failed_links.update(action.name for action in schedule.actions if action.kind.startswith("downlink"))
+        resource_errors, resource_trace, resource_state = spacecraft_resource_trace(schedule, failed_downlinks=failed_links,
+                                                                                    native_telemetry=telemetry)
+        errors.extend(resource_errors)
+        from mission_planner.plugins.twin.spacecraft_dump_feedback import confirm_recovery_execution
+        from mission_planner.plugins.twin.spacecraft_dump_feedback import dump_feedback
+        propulsion_errors, realized_durations, momentum_dumps = dump_feedback(schedule, telemetry)
+        errors.extend(propulsion_errors)
+        if not result.ok:
+            errors.append(Violation(name="soap-result", code=f"SOAP_{result.status.value}",
+                                    message="SOAP не подтвердил полное исполнение последовательности",
+                                    observed=[issue.to_dict() for issue in result.issues]))
+        from mission_planner.plugins.twin.spacecraft_wheels import initial_wheel_violations
+        errors.extend(initial_wheel_violations(payload, limits, schedule.scenario.horizon_s))
+        if not any(row["table"] == "telemetry" for row in telemetry):
+            errors.append(Violation(name="telemetry-missing", code="TELEMETRY_MISSING", message="Нет телеметрии маховиков"))
+        if any(row["table"] == "telemetry" and any(f"omega_{axis}" not in row for axis in "xyz") for row in telemetry):
+            raise PlannerError("SOAP_TELEMETRY_VERSION", "Нужен SOAP с native velocity telemetry; выполните scripts/dependencies.py soap")
+        for row in telemetry:
+            if row["table"] != "telemetry":
+                continue
+            for wheel, limit in enumerate(limits, 1):
+                value = row.get(f"rw_{wheel}")
+                if value is None:
+                    errors.append(Violation(name=f"wheel-missing-{wheel}", code="TELEMETRY_MISSING",
+                                            message="SOAP не вывел момент требуемого маховика"))
+                    continue
+                row[f"wheel_{wheel}_margin_nms"] = limit - abs(value)
+                if abs(value) > limit:
+                    errors.append(Violation(name=f"wheel-{wheel}-{row['time_s']}", code="WHEEL_SATURATION",
+                                            message="Насыщение маховика по настоящей телеметрии SOAP",
+                                            time_range=[row["time_s"], row["time_s"]], observed=value, limit=limit))
+        executed = []
+        for action in schedule.actions:
+            endpoint = action.parameters.get("pointing_at_end", False)
+            science = action.parameters.get("produces_observations", False)
+            service = action.kind == "service_scan"
+            if not science and not endpoint and not action.parameters.get("requires_pointing", False):
+                continue
+            # Отсутствующий/непокрытый telemetry interval не считается успешным.
+            covered = [r for r in ephemeris if action.start_s <= r["time_s"] <= action.get_end_s()]
+            integration = payload["simulation"]["output_step"]
+            usable = bool(result.ok and covered and covered[0]["time_s"] <= action.start_s + integration and
+                          covered[-1]["time_s"] >= action.get_end_s() - integration and
+                          (endpoint or len(covered) >= 2 and integration <= action.duration_s / (1 if service else 2)))
+            target = action.parameters.get("target_quaternion_wxyz")
+            if target is None:
+                raise PlannerError("PHYSICAL_INPUT_MISSING", "Science routine требует target quaternion и pointing tolerance")
+            reference = pointing_reference(action.parameters, action.duration_s)
+            for row in covered[-1:] if endpoint else covered:
+                target_rotation = reference(min(action.duration_s, row["time_s"] - action.start_s))
+                actual = Rotation.from_quat([row[f"quat_{axis}"] for axis in "wxyz"], scalar_first=True)
+                error = float((target_rotation.inv() * actual).magnitude())
+                row["pointing_error_rad"] = error
+                usable = usable and error <= action.parameters["pointing_tolerance_rad"]
+            if action.kind == "scan_spacecraft":
+                rates = [r for r in telemetry if r["table"] == "telemetry" and action.start_s <= r["time_s"] <= action.get_end_s()]
+                usable = usable and len(rates) >= 2 and rates[0]["time_s"] <= action.start_s + integration and rates[-1]["time_s"] >= action.get_end_s() - integration
+                for row in rates:
+                    rate = np.array([row[f"omega_{axis}"] for axis in "xyz"])
+                    margins = np.asarray(action.parameters["max_angular_rate_rad_s"]) - abs(rate)
+                    row["angular_rate_margin_rad_s"] = float(np.min(margins))
+                    usable = usable and bool(np.all(margins >= 0))
+            # Ресурсный отказ на интервале исключает измерение; предшествующий
+            # критический энергетический отказ не исчезает до конца исполнения.
+            for violation in errors:
+                if violation_affects_observation(violation, action):
+                    usable = False
+            if usable and (science or service or action.kind in {"calibration", "stabilize_after_dump"}):
+                executed.append(action.clone())
+            elif not usable:
+                code = "OBSERVATION_NOT_EXECUTED" if science else "SLEW_NOT_COMPLETED" if endpoint else "POINTING_NOT_CONFIRMED"
+                errors.append(Violation(name=f"pointing-{action.name}", code=code,
+                                        message="Действие не подтверждено состоянием/наведением приборов",
+                                        activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()]))
+        # Успешные импульс/скорость не заменяют проверку ориентации удержания.
+        confirmed = {a.goal_id for a in executed}
+        for recovery in momentum_dumps:
+            recovery["complete"] = recovery["complete"] and recovery["stabilization_goal_id"] in confirmed
+            if recovery["complete"]:
+                executed.extend(a.clone() for a in schedule.actions if a.goal_id == recovery["dump_goal_id"])
+        executed.sort(key=lambda a: (a.start_s, a.name))
+        final = dict(result.final_state, resources=resource_state)
+        if momentum_dumps:
+            final["momentum_dumps"] = momentum_dumps
+        if schedule.blocks:
+            from mission_planner.domain.hierarchy import block_trace_violations
+            from mission_planner.physics.telemetry_samples import spacecraft_state_samples
+            extra = block_trace_violations(schedule, spacecraft_state_samples(schedule.scenario, [*telemetry, *resource_trace]))
+            errors.extend(extra)
+            rejected = {action for error in extra for action in error.activity_ids}
+            executed = [action for action in executed if action.name not in rejected]
+        from mission_planner.scenarios.svlbi_sequence import execution_dependencies
+        # Prefix L2 ещё может ожидать будущую калибровку; если она присутствует,
+        # её неуспешное исполнение уже исключает все зависимые measurements.
+        executed, dependency_errors = execution_dependencies(schedule, executed, allow_pending=True)
+        errors.extend(dependency_errors)
+        executed, recovery_errors = confirm_recovery_execution(schedule, executed, momentum_dumps)
+        errors.extend(recovery_errors)
+        native = [row for row in telemetry if row["table"] == "telemetry"]
+        if native:
+            final["wheel_momenta_nms"] = [native[-1].get(f"rw_{i+1}") for i in range(len(limits))]
+            # Скорость самого SOAP учитывает собранный им tensor инерции.
+            final["angular_velocity_body_rad_s"] = [native[-1][f"omega_{axis}"] for axis in "xyz"]
+        from mission_planner.plugins.twin.spacecraft_units import telemetry_units
+        output = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
+                             executed_actions=executed, final_state=final, telemetry=[*telemetry, *resource_trace],
+                             telemetry_units=telemetry_units(wheel_count, config.get("orientation", {})),
+                             feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=resource_trace,
+                                                                realized_durations=realized_durations),
+                             fidelity="F1", provenance={"engine": self.spec.clone(), "seed": seed, "soap_result": result.to_dict(),
+                                                        'failed_downlinks': sorted(failed_links)},
+                             applicability=["SOAP certified console; wheel dynamics из native telemetry",
+                                            "Ресурсы: заданные bus efficiencies, formatter routing и thermal coefficients",
+                                            "Удержание проверяется на выходной сетке SOAP; точность задаётся output_step"])
+        from mission_planner.plugins.twin.spacecraft_routine_monitor import monitor_spacecraft
+        output = monitor_spacecraft(schedule, output)
+        summary = summarize(output)
+        output.metrics, output.metric_units = summary['metrics'], summary['metric_units']
+        output.provenance['execution_metrics'] = summary['provenance']
+        from mission_planner.plugins.twin.spacecraft_label_sources import sources
+        output.provenance['label_sources'] = sources(output)
+        return output
+
+
+class SoapTransitionOracle:
+    """Низкоуровневая проба конечного наведения на явной сетке сроков.
+
+    Проверяет только native success и ориентацию в конце пробы. Полная
+    допустимость перехода L2 требует SpacecraftCallbacks/SoapTwin: ресурсы,
+    угловая скорость, маховики и геометрия не выводятся из одного quaternion.
+    Повторное использование передаётся CachedSoapSimulator с проверкой файлов;
+    отдельный кэш по строковым путям не может удостоверить неизменность входов.
+    """
+
+    def __init__(self, simulator=None):
+        self.simulator = simulator or SoapSimulator(auto_update=False)
+        self.adapter = SoapAdapter(self.simulator)
+
+    def probe(self, payload, prefix, quaternion_wxyz, *, start_s, duration_grid_s,
+              tolerance_rad, timeout_s, cancelled=None):
+        """Повторить prefix от исходной эпохи ровно до start_s + проверяемый срок.
+
+        Не оставлять полный горизонт миссии: иначе конечный quaternion
+        измерялся бы в другое время, а короткий запрос запускал бы весь сеанс.
+        Неудача вычисления/отмена не доказывает физическую невозможность.
+        """
+        from mission_planner.ports.simulator import SimulationStatus
+        if (not isinstance(payload, dict) or not isinstance(payload.get('simulation'), dict)
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in (start_s, tolerance_rad, timeout_s))
+                or start_s < 0 or tolerance_rad < 0 or timeout_s <= 0
+                or not isinstance(duration_grid_s, (list, tuple)) or not duration_grid_s
+                or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0
+                       or not math.isfinite(start_s + v) for v in duration_grid_s)
+                or not isinstance(prefix, (list, tuple))
+                or any(not isinstance(a, SoapAction) or a.end_s > start_s for a in prefix)):
+            raise PlannerError('TRANSITION_PROBE_INVALID', 'Нужны simulation, завершённый prefix, конечные времена и непустая положительная сетка сроков')
+        try:
+            # Тот же quaternion-контракт, что у единственного адаптера команд.
+            target = SoapAction.slew(start_s, duration_grid_s[0], quaternion_wxyz).parameters['quaternion']
+        except (TypeError, ValueError, OverflowError) as error:
+            raise PlannerError('TRANSITION_PROBE_INVALID', 'Нужен единичный quaternion w,x,y,z') from error
+        scope = {'method': 'grid_prefix_replay', 'check_level': 'native_endpoint_pointing',
+                 'physical_transition_confirmed': False}
+        tried = []
+        for duration in sorted(set(duration_grid_s)):
+            if cancelled is not None and cancelled():
+                return {**scope, 'feasible': False, 'search_complete': False, 'status': 'CANCELLED',
+                        'tried': tried, 'reason': 'Проверка отменена'}
+            action = SoapAction.slew(start_s, duration, target)
+            actions = [*prefix, action]
+            bounded = deepcopy(payload)
+            bounded['simulation']['interval'] = start_s + duration
+            request = propagation_request(bounded, actions, timeout_seconds=timeout_s)
+            result = self.adapter.run(request, cancelled=cancelled)
+            final, error = result.final_state.get('quaternion_wxyz'), None
+            if (isinstance(final, (list, tuple)) and len(final) == 4
+                    and all(type(v) in (int, float) and math.isfinite(v) for v in final)
+                    and abs(math.sqrt(sum(v*v for v in final)) - 1.) <= 1e-6):
+                error = float((Rotation.from_quat(target, scalar_first=True).inv() *
+                               Rotation.from_quat(final, scalar_first=True)).magnitude())
+            feasible = result.ok and result.status == SimulationStatus.SUCCESS and error is not None and error <= tolerance_rad
+            # Это ссылка на конкретную пробу; сами native файлы и их hashes
+            # проверяет adapter/cache, а ресурсную допустимость — полный L3.
+            key = digest({'payload': request.payload, 'options': request.options, 'run_id': result.run_id,
+                          'commit': result.commit, 'release': result.release, 'tolerance_rad': tolerance_rad})
+            answer = {'feasible': feasible, 'duration_s': duration, 'probe_end_s': start_s + duration,
+                      'pointing_error_rad': error, 'result': result.to_dict(), 'certificate': key}
+            tried.append(answer)
+            if feasible:
+                return {**scope, **answer, 'search_complete': True, 'status': 'SUCCESS', 'tried_count': len(tried)}
+            if (result.status not in (SimulationStatus.SUCCESS, SimulationStatus.INFEASIBLE)
+                    or result.status == SimulationStatus.SUCCESS and (not result.ok or error is None)):
+                return {**scope, 'feasible': False, 'search_complete': False,
+                        'status': result.status.value if result.status != SimulationStatus.SUCCESS else 'OUTPUT_INVALID',
+                        'tried': tried, 'reason': 'Вычисление или выход SOAP не позволяет завершить проверку сроков'}
+        return {**scope, 'feasible': False, 'search_complete': True, 'status': 'INFEASIBLE',
+                'tried': tried, 'reason': 'Ни один срок заданной сетки не подтвердил конечное наведение'}

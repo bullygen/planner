@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Космический аппарат: сохранённый план и результаты, §32",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "scenario",
+    "schedule",
+    "objectives",
+    "resources",
+    "downlink",
+    "robustness",
+    "bottlenecks",
+    "run_metadata",
+    "bottlenecks_status",
+    "feasibility",
+    "metric_units",
+    "metric_provenance",
+    "artifact_refs",
+    "catalogue_ref",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "spacecraft-plan-result-1.0"
+    },
+    "scenario": {
+      "type": "object",
+      "required": [
+        "scenario"
+      ],
+      "properties": {
+        "scenario": {
+          "const": "spacecraft"
+        }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "required": [
+        "sha256",
+        "actions",
+        "blocks"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "actions": {
+          "type": "array"
+        },
+        "blocks": {
+          "type": "array"
+        }
+      }
+    },
+    "objectives": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "resources": {
+      "type": "object",
+      "required": [
+        "memory",
+        "battery",
+        "momentum",
+        "thermal",
+        "fuel"
+      ],
+      "properties": {
+        "memory": {
+          "type": "object"
+        },
+        "battery": {
+          "type": "object"
+        },
+        "momentum": {
+          "type": "object"
+        },
+        "thermal": {
+          "type": "object"
+        },
+        "fuel": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "downlink": {
+      "type": "object",
+      "required": [
+        "bytes_a",
+        "bytes_b",
+        "unique_bytes"
+      ],
+      "properties": {
+        "bytes_a": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "bytes_b": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "unique_bytes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "input_bytes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "unique_fraction": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "robustness": {
+      "type": "object"
+    },
+    "bottlenecks": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "run_metadata": {
+      "type": "object"
+    },
+    "objective_uncertainty": {
+      "type": "object"
+    },
+    "execution": {
+      "type": "object"
+    },
+    "science_summary": {
+      "type": "object"
+    },
+    "feasibility": {
+      "type": "object"
+    },
+    "metric_units": {
+      "type": "object"
+    },
+    "metric_provenance": {
+      "type": "object"
+    },
+    "bottlenecks_status": {
+      "enum": [
+        "not_computed",
+        "recorded"
+      ]
+    },
+    "bottlenecks_reason": {
+      "type": "string"
+    },
+    "artifact_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "owner",
+          "field",
+          "artifact"
+        ]
+      }
+    },
+    "catalogue_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "science_value",
+        "mandatory_completion_fraction",
+        "too_completion_fraction",
+        "idle_fraction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "science_value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "mandatory_completion_fraction": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "too_completion_fraction": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "idle_fraction": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

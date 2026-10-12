@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Антенная сеть: сохранённый результат L1–L4",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "scenario_snapshot",
+    "decision_vector",
+    "schedule",
+    "feasibility",
+    "speed_metrics",
+    "science_metrics",
+    "robustness_metrics",
+    "simulator_summary",
+    "synthetic_data_summary",
+    "run_metadata",
+    "metric_units",
+    "metric_provenance",
+    "artifact_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "antennaarray-plan-result-1.0"
+    },
+    "scenario_snapshot": {
+      "type": "object"
+    },
+    "decision_vector": {
+      "type": "object"
+    },
+    "schedule": {
+      "type": "object",
+      "required": [
+        "sessions",
+        "sha256"
+      ],
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "scope",
+              "actions"
+            ],
+            "properties": {
+              "actions": {
+                "type": "array"
+              },
+              "scope": {
+                "enum": [
+                  "declared_session",
+                  "actions_without_session_node"
+                ]
+              }
+            }
+          }
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "feasibility": {
+      "type": "object",
+      "required": [
+        "ok",
+        "violations",
+        "repair_distance"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "violations": {
+          "type": "array"
+        },
+        "repair_distance": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "speed_metrics": {
+      "type": "object",
+      "required": [
+        "scans_total",
+        "scans_successful",
+        "baseline_observations_total",
+        "observations_target_fraction",
+        "mean_scan_duration_s",
+        "mean_slew_duration_s",
+        "median_switch_interval_s",
+        "p90_switch_interval_s",
+        "idle_fraction",
+        "science_duty_cycle",
+        "mean_stations_per_scan",
+        "minimum_stations_in_successful_scan"
+      ],
+      "properties": {
+        "scans_total": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scans_successful": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "baseline_observations_total": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "observations_target_fraction": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_scan_duration_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_slew_duration_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "median_switch_interval_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90_switch_interval_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "idle_fraction": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "science_duty_cycle": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean_stations_per_scan": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minimum_stations_in_successful_scan": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "science_metrics": {
+      "type": "object",
+      "required": [
+        "sky_coverage_score",
+        "fisher_logdet_eop",
+        "fisher_condition_number",
+        "formal_sigma_xp",
+        "formal_sigma_yp",
+        "formal_sigma_ut1",
+        "mc_rmse_xp",
+        "mc_rmse_yp",
+        "mc_rmse_ut1",
+        "mc_bias_xp",
+        "mc_bias_yp",
+        "mc_bias_ut1"
+      ],
+      "properties": {
+        "sky_coverage_score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fisher_logdet_eop": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fisher_condition_number": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "formal_sigma_xp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "formal_sigma_yp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "formal_sigma_ut1": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mc_rmse_xp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mc_rmse_yp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mc_rmse_ut1": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mc_bias_xp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mc_bias_yp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mc_bias_ut1": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "robustness_metrics": {
+      "type": "object",
+      "required": [
+        "robustness_mean",
+        "robustness_p05",
+        "robustness_worst_case",
+        "eop_quality_pass_probability"
+      ],
+      "properties": {
+        "robustness_mean": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "robustness_p05": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "robustness_worst_case": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "eop_quality_pass_probability": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "simulator_summary": {
+      "type": "object"
+    },
+    "synthetic_data_summary": {
+      "type": "object"
+    },
+    "run_metadata": {
+      "type": "object",
+      "required": [
+        "optimizer_engine",
+        "scheduler_engine",
+        "dynamics_simulator",
+        "science_engine",
+        "random_seed",
+        "project_revision",
+        "planning_wall_time_s",
+        "l3_simulator_calls",
+        "l4_synthetic_runs"
+      ],
+      "properties": {
+        "planning_wall_time_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "l3_simulator_calls": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "l4_synthetic_runs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "metric_units": {
+      "type": "object"
+    },
+    "metric_provenance": {
+      "type": "object"
+    },
+    "artifact_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "owner",
+          "field",
+          "artifact"
+        ]
+      }
+    }
+  }
+}

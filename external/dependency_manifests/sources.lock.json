@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "repositories": {
+    "gds": {
+      "url": "https://github.com/bullygen/GDS.git",
+      "commit": "25fd7cbece5335f95e9acd97daf370b9ba650fb8",
+      "package": "asc-gds",
+      "package_version": "0.1.0+aps.6",
+      "patches": [
+        {
+          "id": "gds-search-statistics-v1",
+          "path": "external/patches/gds-search-statistics.patch",
+          "sha256": "fc1624ba2d7770b1f161da5f17feaa4d837e6bb69d0305bf565dafd463d3ff08"
+        },
+        {
+          "id": "gds-schedule-validator-v1",
+          "path": "external/patches/gds-schedule-validator.patch",
+          "sha256": "2895714e1f5fab152941656498d6290bb614c42d0f08c139d8889da6415dc9a2"
+        },
+        {
+          "id": "gds-placement-suitability-v1",
+          "path": "external/patches/gds-placement-suitability.patch",
+          "sha256": "76f26c302150d69e93bf137a6cd80e091cb1eccd33e7492777178291d42fdc4a"
+        },
+        {
+          "id": "gds-duration-context-v1",
+          "path": "external/patches/gds-duration-context.patch",
+          "sha256": "2edfa500a0a022cf57328ce765c6dbcaad1b3bee445b560522faf0115380f2ab"
+        },
+        {
+          "id": "gds-network-weights-v1",
+          "path": "external/patches/gds-network-weights.patch",
+          "sha256": "fb0c1cfa3b961f6dd48d29c8b88ee40dc25c771d7b7646981af25a0bf22d87ff"
+        },
+        {
+          "id": "gds-network-context-v1",
+          "path": "external/patches/gds-network-context.patch",
+          "sha256": "311c1b597339d2ed4a8cc6a849ff57d490b181cb9a1114880bb47dbb2a15b619"
+        }
+      ]
+    },
+    "soap": {
+      "url": "https://github.com/afraerman/soap_development.git",
+      "commit": "34eda75ac1a18e5ab63a90b88aa619a2bc740a15",
+      "tag": "v0.2.0",
+      "patches": [
+        {
+          "id": "soap-v0.2.0-propulsion-v8",
+          "path": "src/mission_planner/plugins/twin/soap_adapter/native_patches.py",
+          "sha256": "b4e4861b61f02d432584c76f65adfd3a5d9d98f4365b05ab7793138a47c14d6d"
+        },
+        {
+          "id": "soap-v0.2.0-propulsion-v8",
+          "path": "src/mission_planner/plugins/twin/soap_adapter/native_propulsion.py",
+          "sha256": "ddb98059f96ec59805b9968868793c02a7556b398582b21d0360f3bf0505fd31"
+        }
+      ],
+      "reference_inputs": {
+        "test.json": {
+          "sha256": "8d397f66404f8c37863fbdd9157b72fbfc5a5b09415864bdae3787e8d7ab52a9",
+          "size_bytes": 5439,
+          "expected_validation": {
+            "status": "INPUT_INVALID",
+            "errors": [
+              {
+                "code": "1461_reaction_wheels.parameters",
+                "message": "reaction_wheels[0]: Principal inertia must be positive and satisfy triangle inequalities"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[0]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[1]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[2]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[3]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[4]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[5]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[6]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              },
+              {
+                "code": "1451_pulse_engines.parameters",
+                "message": "pulse_engines[7]: Use explicit exhaust velocity, propellant mass and thrust limit"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "srp": {
+      "url": "https://github.com/paulzap/Real-Time-Solar-Radiation-Pressure-Modeling.git",
+      "commit": "b277e0d51ca01201fe5ba6fcc2897f122354aafd"
+    },
+    "highfive": {
+      "url": "https://github.com/BlueBrain/HighFive.git",
+      "tag": "v2.9.0",
+      "commit": "0d0259e823a0e8aee2f036ba738c703ac4a0721c"
+    },
+    "highs": {
+      "url": "https://github.com/ERGO-Code/HiGHS.git",
+      "tag": "v1.11.0",
+      "commit": "364c83a51e44ba6c27def9c8fc1a49b1daf5ad5c"
+    }
+  },
+  "policy": "Exact commit required; explicit lock update and certification before activation",
+  "build_profile": {
+    "soap_gui": false,
+    "soap_upstream_tests": false,
+    "srp_cuda": false,
+    "srp_optix": false,
+    "srp_python": false,
+    "cmake_fetch_disconnected": true,
+    "native_certification": [
+      "parser",
+      "invalid_input",
+      "short_physical",
+      "action_boundaries",
+      "scan_velocity",
+      "hold_slew_hold",
+      "orbit_grid",
+      "propulsion",
+      "wheel_inertia",
+      "upstream_reference",
+      "repeatability",
+      "console_vs_adapter"
+    ]
+  }
+}

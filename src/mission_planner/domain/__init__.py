@@ -1,0 +1,8 @@
+"""Общие сериализуемые контракты MSB, независимые от предметной области."""
+
+from mission_planner.domain.models import *  # noqa: F403
+from mission_planner.domain.models import DOMAIN_TYPES as BASE_DOMAIN_TYPES
+from mission_planner.domain.data import DataProduct, CandidateSearchResult
+from mission_planner.domain.mission import MissionAllocation, MissionProgress
+
+DOMAIN_TYPES = [*BASE_DOMAIN_TYPES, DataProduct, CandidateSearchResult, MissionAllocation, MissionProgress]

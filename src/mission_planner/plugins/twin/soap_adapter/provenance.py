@@ -1,0 +1,72 @@
+"""L3 spacecraft/svlbi: версия активной установки SOAP и её физических входов."""
+
+import json
+import os
+from pathlib import Path
+
+from mission_planner.app.provenance import content_hash
+from mission_planner.errors import PlannerError
+
+
+def soap_installation_root(data_root=None):
+    """Одинаковый выбор установки для native runtime и паспорта расчёта."""
+    return Path(os.environ.get("MISSION_PLANNER_SOAP_ROOT", str(
+        Path(data_root or os.environ.get("MISSION_PLANNER_DATA", "data")) / "system/simulators/soap"))).expanduser().resolve()
+
+
+def _asset_files(root, ancestors=frozenset()):
+    """В том числе каталоги-ссылки на закреплённые assets; цикл не пропускается молча."""
+    state = root.stat()
+    identity = state.st_dev, state.st_ino
+    if identity in ancestors:
+        raise PlannerError("PROVENANCE_ASSET_CYCLE", "Циклическая ссылка в физических данных", path=str(root))
+    for path in sorted(root.iterdir()):
+        if path.is_dir():
+            yield from _asset_files(path, ancestors | {identity})
+        elif path.is_file():
+            yield path
+
+
+def soap_manifest(root):
+    """Активный binary и фактические Files: изменение asset тоже меняет версию."""
+    root = Path(root)
+    status_file, binary = root / "status.json", root / "build/soap"
+    soap = json.loads(status_file.read_text()).get("active") if status_file.is_file() else None
+    if soap:
+        soap = {key: value for key, value in soap.items() if key not in ("installed_at", "published_at", "release_url")}
+        soap["actual_binary_sha256"] = content_hash(binary) if binary.is_file() else None
+        assets = root / "Files"
+        soap["actual_assets_sha256"] = {path.relative_to(assets).as_posix(): content_hash(path)
+                                        for path in _asset_files(assets)} if assets.is_dir() else {}
+    return soap
+
+
+def external_data_manifest(payload):
+    """Фактические внешние файлы полностью подготовленного входа SOAP.
+
+    Имена соответствуют путям, которые разрешает prepare_payload. Отсутствующий
+    файл записывается явно; имя пути никогда не выдаётся за hash содержимого.
+    """
+    paths = {'filenames.input.' + key: value for key, value in payload.get('filenames', {}).get('input', {}).items() if value}
+    paths.update({'geometry.' + key: payload['geometry'][key] for key in ('vtk_file', 'hdf5_file', 'vtk_coeffs')
+                  if payload.get('geometry', {}).get(key)})
+    if payload.get('simulation', {}).get('orbit_file'):
+        paths['simulation.orbit_file'] = payload['simulation']['orbit_file']
+    dependencies = {}
+    for key, value in sorted(paths.items()):
+        path = Path(value)
+        dependencies[key] = {'path': str(path), 'sha256': content_hash(path) if path.is_file() else None,
+                             'size_bytes': path.stat().st_size if path.is_file() else None}
+    return dependencies
+
+
+def execution_manifest(payload, simulator, input_path):
+    """Фактический parser/adapter, executable, upstream и данные native вызова."""
+    from mission_planner.app.registry import implementation_manifest
+    executable = simulator.lifecycle.executable
+    return {'input_sha256': content_hash(input_path),
+            'adapter': {'version': simulator.ADAPTER_VERSION, 'implementation': implementation_manifest(type(simulator))},
+            'upstream': simulator.lifecycle.status().get('active'),
+            'executable_sha256': content_hash(executable) if executable.is_file() else None,
+            'installation': soap_manifest(simulator.root), 'external_data': external_data_manifest(payload)}
+

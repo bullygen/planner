@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "planner-inference-response-1.0"
+    },
+    "request_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_weights_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "plan": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "goal_id",
+          "kind",
+          "target_id",
+          "start_s",
+          "duration_s"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "goal_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "start_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "duration_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string"
+    },
+    "model_predictions": {
+      "type": "object"
+    },
+    "search_statistics": {
+      "type": "object"
+    },
+    "ood": {
+      "type": "object",
+      "required": [
+        "detected"
+      ],
+      "properties": {
+        "detected": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "repair": {
+      "type": "object",
+      "properties": {
+        "used": {
+          "type": "boolean"
+        },
+        "engine": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "used",
+        "engine"
+      ],
+      "additionalProperties": false
+    },
+    "final_validation_required": {
+      "const": true
+    },
+    "schedule_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_sha256",
+    "model_id",
+    "model_weights_sha256",
+    "plan",
+    "status",
+    "model_predictions",
+    "search_statistics",
+    "ood",
+    "repair",
+    "final_validation_required",
+    "schedule_hash"
+  ],
+  "additionalProperties": false
+}

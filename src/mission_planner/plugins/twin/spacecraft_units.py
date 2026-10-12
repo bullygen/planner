@@ -1,0 +1,77 @@
+"""Единицы L3 КА/SVLBI: SOAP, ресурсы и ограничения ориентации.
+
+Антенный twin объявляет свой независимый контракт. Динамические поля
+маховиков и экранов здесь строятся из конфигурации, а не из суффикса поля.
+"""
+
+CONFIGURATION_UNITS = {
+    'receiver_bands.*.rf_range_ghz.*': 'GHz', 'receiver_bands.*.max_bandwidth_hz': 'Hz',
+    'recovery_data_requirements.at_s': 's',
+    'hardware_failures.*.at_s': 's',
+    **{f'hardware_failures.*.load_w.*.{key}': unit for key, unit in
+       (('start_s', 's'), ('end_s', 's'), ('value', 'W'))},
+    'observation_failures.*.start_s': 's', 'observation_failures.*.end_s': 's',
+    'ground_station_unavailability.*.start_s': 's', 'ground_station_unavailability.*.end_s': 's',
+    # Certified SOAP: орбита в km/km/s, масса/инерция корпуса и механизмов в SI.
+    "soap_payload.simulation.interval": "s", "soap_payload.simulation.step": "s",
+    "soap_payload.simulation.output_step": "s", "soap_payload.spacecraft.mass": "kg",
+    "soap_payload.spacecraft.inertia_tensor.*": "kg m2", "soap_payload.spacecraft.angular_velocity.*": "rad/s",
+    **{f"soap_payload.spacecraft.state_vector.{i}": "km" if i < 3 else "km/s" for i in range(6)},
+    **{f"soap_payload.control_systems.reaction_wheels.parameters.*.{field}": unit for field, unit in (
+        ("location.*", "m"), ("angles.*", "deg"), ("inertia.*", "kg m2"),
+        ("mass", "kg"), ("initial_speed.*", "rad/s"), ("speed_limit", "rad/s"))},
+    **{f"soap_payload.control_systems.pulse_engines.parameters.*.{field}": unit for field, unit in (
+        ("position.*", "m"), ("effective_exhaust_velocity_body_m_s.*", "m/s"),
+        ("propellant_mass_kg", "kg"), ("max_thrust_n", "N"))},
+    "wheel_momentum_limits_nms.*": "N m s",
+    "resources.initial_propellant_kg": "kg", "resources.propellant_reserve_kg": "kg",
+    "resources.integration_step_s": "s",
+    "resources.solar_array.area_m2": "m2", "resources.solar_array.solar_irradiance_w_m2": "W/m2",
+    **{f"resources.solar_array.{field}": "1" for field in ('efficiency_bol', 'degradation_fraction', 'bus_efficiency')},
+    **{f"resources.battery.{field}_ah": "A h" for field in ("initial_charge", "capacity", "reserve", "critical")},
+    "resources.battery.bus_voltage_v": "V",
+    "resources.battery.charge_efficiency": "1", "resources.battery.discharge_efficiency": "1",
+    "resources.storage.capacity_bytes.*": "byte", "resources.storage.initial_used_bytes.*": "byte",
+    "resources.formatter.authoritative_mode_power_w.*": "W", "resources.formatter.component_unit_power_w.*": "W",
+    "resources.formatter.idle_power_w": "W",
+    "resources.solar_array.area_m2": "m2", "resources.solar_array.efficiency_bol": "1",
+    "resources.solar_array.degradation_fraction": "1", "resources.solar_array.bus_efficiency": "1",
+    "resources.solar_array.solar_irradiance_w_m2": "W/m2",
+    **{f"resources.{profile}.*.{key}": unit for profile in ("solar_generation_w", "base_power_w")
+       for key, unit in (("start_s", "s"), ("end_s", "s"), ("value", "W"))},
+    **{f"resources.thermal.{field}": "K" for field in ("initial_temperature_k", "min_temperature_k",
+       "max_temperature_k", "sink_temperature_k", "tolerance_k")},
+    "resources.thermal.heat_capacity_j_k": "J/K", "resources.thermal.radiator_area_m2": "m2",
+    "resources.thermal.external_heat_w": "W", "resources.thermal.max_step_s": "s",
+    "resources.thermal.emissivity": "1", "resources.thermal.electrical_heat_fraction": "1",
+    "orientation.safety_buffer_deg": "deg", "orientation.max_anti_body_angle_deg.*": "deg",
+    "orientation.shield_face_constraints.*.minimum_incidence_angle_deg": "deg",
+}
+
+
+def telemetry_units(wheel_count, orientation):
+    """Объявить единицы выходов certified SOAP и ресурсного ядра КА."""
+    return {
+        "time_s": "s", "end_s": "s",
+        "battery_charge_ah": "A h", "battery_reserve_margin_ah": "A h",
+        "storage_used_bytes": "byte", "memory_free_bytes": "byte", "sent_bytes": "byte",
+        "generated_bytes": "byte", "recorded_bytes": "byte",
+        "downlink_a_bytes": "byte", "downlink_b_bytes": "byte",
+        "formatter_power_w": "W", "load_w": "W", "solar_w": "W", "load_current_a": "A",
+        "temperature_k": "K", "propellant_kg": "kg", "mass_kg": "kg", "propellant_used_kg": "kg",
+        "delta_v_total_m_s": "m/s", "curtailed_energy_j": "J",
+        "angular_rate_margin_rad_s": "rad/s", "pointing_error_rad": "rad",
+        **{f"delta_v_{axis}_m_s": "m/s" for axis in "xyz"},
+        **{f"rw_{i}": "N m s" for i in range(1, wheel_count + 1)},
+        **{f"wheel_{i}_margin_nms": "N m s" for i in range(1, wheel_count + 1)},
+        **{f"omega_{axis}": "rad/s" for axis in "xyz"},
+        **{f"coord_{axis}": "km" for axis in "xyz"},
+        **{f"vel_{axis}": "km/s" for axis in "xyz"},
+        **{f"torque_{axis}": "N m" for axis in "xyz"},
+        **{f"rw_{axis}": "N m s" for axis in "xyz"},
+        **{f"ang_{axis}": "N m s" for axis in "xyz"},
+        **{f"center_of_pressure_{axis}": "m" for axis in "xyz"},
+        **{f"quat_{axis}": "1" for axis in "wxyz"},
+        **{f"anti_{body}_margin_deg": "deg" for body in ("earth", "sun", "moon")},
+        **{f"shield_{item['name']}_margin_deg": "deg" for item in orientation.get("shield_face_constraints", [])},
+    }

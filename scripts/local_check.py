@@ -1,0 +1,74 @@
+"""Одна короткая локальная проверка в отдельной cgroup: 1 GiB RAM, без swap, 60 s.
+
+Не запускает реальные сценарии и не делает тест обязательным. Команду выбирает
+разработчик. Если ядро не подтвердило пределы, команда вообще не запускается.
+Для серверных расчётов используются отдельные Podman/Quadlet limits.
+"""
+
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import uuid
+
+MAX_BYTES = 1024**3
+
+
+def check_cgroup():
+    """Проверить фактические kernel limits до импорта научных библиотек."""
+    line = next((line for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::')), None)
+    if line is None:
+        raise RuntimeError('Для локальной проверки требуется cgroup v2')
+    root = Path('/sys/fs/cgroup') / line[3:].lstrip('/')
+    memory = (root / 'memory.max').read_text().strip()
+    swap = (root / 'memory.swap.max').read_text().strip()
+    if memory == 'max' or int(memory) > MAX_BYTES or swap != '0':
+        raise RuntimeError('Ядро не подтвердило RAM/swap limits; команда не запущена')
+    return root
+
+
+def main():
+    """Без неограниченного fallback, без shell и без параллельных local checks."""
+    arguments = sys.argv[1:]
+    if arguments[:1] == ['--inside-unit']:
+        root = check_cgroup()
+        print(f'Локальный предел: RAM={MAX_BYTES}, swap=0, cgroup={root.name}', flush=True)
+        os.execvpe(arguments[1], arguments[1:], os.environ)
+    if arguments[:1] == ['--']:
+        arguments = arguments[1:]
+    if not arguments:
+        print('Пример: python3 scripts/local_check.py -- .venv/bin/python -m pytest -q tests/test_memory_limits.py')
+        return 2
+    if shutil.which('systemd-run') is None:
+        raise RuntimeError('Нет systemd-run; локальная команда не запускается без cgroup')
+    available = next(int(line.split()[1]) * 1024 for line in Path('/proc/meminfo').read_text().splitlines()
+                     if line.startswith('MemAvailable:'))
+    if available < 4 * MAX_BYTES:
+        raise RuntimeError('Доступно менее 4 GiB RAM; локальная проверка отложена')
+    with open(f'/tmp/aps-local-check-{os.getuid()}.lock', 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError('Другая локальная проверка уже выполняется') from error
+        unit = 'aps-local-check-' + uuid.uuid4().hex
+        command = ['systemd-run', '--user', '--wait', '--pipe', '--collect', '--unit=' + unit,
+                   '--working-directory=' + str(Path.cwd()), '--property=MemoryAccounting=yes',
+                   f'--property=MemoryHigh={3 * MAX_BYTES // 4}', f'--property=MemoryMax={MAX_BYTES}',
+                   '--property=MemorySwapMax=0', '--property=OOMPolicy=kill',
+                   '--property=RuntimeMaxSec=60', '--property=TimeoutStopSec=2', '--property=KillMode=control-group',
+                   '--property=TasksMax=128', '--property=CPUQuota=100%']
+        for key in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
+            command.append('--setenv=' + key + '=1')
+        command += ['--setenv=PYTHONDONTWRITEBYTECODE=1', '--setenv=MPLCONFIGDIR=/tmp/aps-check-matplotlib',
+                    str(Path(sys.executable).absolute()), str(Path(__file__).absolute()), '--inside-unit', *arguments]
+        return subprocess.run(command, check=False).returncode
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except (OSError, RuntimeError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(2)

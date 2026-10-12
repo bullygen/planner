@@ -1,0 +1,148 @@
+"""Один job на отдельный процесс: snapshot, MSB, manifest, журнал и commit результатов."""
+
+import argparse
+import json
+import os
+import traceback
+
+from mission_planner.app.job_manager import JobManager, utc_now
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.app.provenance import software_manifest
+from mission_planner.domain import MissionProject, RunManifest
+from mission_planner.errors import PlannerError
+from mission_planner.storage.local_project_store import ProjectStore, atomic_json, digest, file_digest
+
+
+class JobInterrupted(BaseException):
+    """Не является domain error; прерывает nested MSB pipeline до следующей операции."""
+
+    def __init__(self, state):
+        self.state = state
+
+
+class ControlInterceptor:
+    """Cooperative boundary перед каждым MSB handler, включая nested operations."""
+
+    def __init__(self, callback):
+        self.callback = callback
+
+    def __call__(self, request, call_next):
+        self.callback()
+        return call_next(request)
+
+
+def execute_job(data_root, job_id, token):
+    """Детерминированный вход из snapshot; пользовательские правки не меняют running job."""
+    store = ProjectStore(data_root)
+    jobs = JobManager(store)
+    job = jobs.get(job_id)
+    if job["token"] != token or job["status"] != "RUNNING":
+        raise PlannerError("JOB_CLAIM_LOST", "Некорректный worker claim")
+    directory = store.project_path(job["project_id"]) / "runs" / job_id
+    from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
+    from mission_planner.ports.runtime_budget import install_budget
+    kind = job['execution_kind']
+    budget = RuntimeBudget(directory, resolve_limits(job["attributes"].get("compute_budget"),
+                            data_root=store.root, kind=kind, snapshot=True))
+    install_budget(budget)
+    project = MissionProject.from_dict(json.loads((directory / "input-project.json").read_text()))
+    initial_names = {item.name for item in project.get_items()}
+
+    def control():
+        """Callback не блокирует GUI; используется в generational/ensemble boundaries."""
+        budget.check()
+        current = jobs.get(job_id)
+        if current["token"] != token:
+            raise JobInterrupted("CANCELLED")
+        if current["requested"]:
+            raise JobInterrupted("PAUSED" if current["requested"] == "pause" else "CANCELLED")
+
+    def progress(value):
+        """Durable progress переживает перезапуск web процесса."""
+        jobs.update(job_id, token, progress=value)
+
+    planner = MissionPlanner(project, artifact_store=store, run_directory=directory,
+                             journal_path=directory / "journal.json", control=control, progress=progress)
+    planner.add_interceptor(ControlInterceptor(control))
+    from mission_planner.ports.run_control import RunControl
+    planner.registry.bind_run_control(RunControl(check=control, progress=progress,
+        cancelled=lambda: bool(jobs.get(job_id)["requested"])))
+    versions = software_manifest(planner=planner)
+    manifest_path = directory / "manifest.json"
+    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
+    if previous and previous["versions"] != versions:
+        message = "Версии изменились; нужен новый run вместо resume"
+        previous.update(state="FAILED", finished_at=utc_now())
+        atomic_json(manifest_path, previous)
+        atomic_json(directory / "error.json", {"code": "VERSION_MISMATCH", "error": message,
+                                                "current_versions": versions})
+        jobs.update(job_id, token, status="FAILED", error=message)
+        install_budget(None)
+        return
+    manifest = RunManifest(name=job_id, project_fingerprint=job["fingerprint"],
+                           scenario_hash=digest(project.get_item(job["object_name"]).to_dict()),
+                           provenance={'execution_kind': kind},
+                           started_at=previous["started_at"] if previous else utc_now(), versions=versions,
+                           pipeline={"operation": job["operation"], "obj": job["object_name"], **job["attributes"]})
+    atomic_json(directory / "pipeline.json", manifest.pipeline)
+    jobs.update(job_id, token, pid=os.getpid())
+
+    atomic_json(directory / "engine-lock.json", planner.registry.describe())
+    manifest.state = "EVALUATING"
+    atomic_json(manifest_path, manifest.to_dict())
+    try:
+        attributes = {key: value for key, value in job["attributes"].items() if key != "compute_budget"}
+        result = getattr(planner, job["operation"])(project.get_item(job["object_name"]), **attributes)
+        control()
+        atomic_json(directory / "output-project.json", project.to_dict())
+        from mission_planner.app.evaluation_measurements import publish_measurements
+        publish_measurements(store, job['project_id'], directory, manifest, result)
+        # В рабочую версию добавляются только новые immutable результаты. Исходная
+        # конфигурация running snapshot не перезаписывает правки пользователя.
+        def merge(current):
+            """Single-writer commit результатов; collision с иным содержимым запрещён."""
+            names = {item.name for item in current.get_items()}
+            for item in project.get_items():
+                if item.name in initial_names:
+                    continue
+                if item.name in names:
+                    if current.get_item(item.name).to_dict() != item.to_dict():
+                        raise PlannerError("RESULT_COLLISION", "Имя результата занято другим содержимым")
+                else:
+                    current.add_item(item)
+            current.add_item(manifest)
+        manifest.state, manifest.finished_at = "COMPLETE", utc_now()
+        from mission_planner.app.run_artifacts import publish_run_evidence
+        publish_run_evidence(store, job['project_id'], directory, manifest,
+                             [item for item in project.get_items() if item.name not in initial_names], result=result)
+        store.mutate(job["project_id"], merge)
+        atomic_json(manifest_path, manifest.to_dict())
+        jobs.update(job_id, token, status="COMPLETE", result_name=getattr(result, "name", None))
+    except JobInterrupted as error:
+        manifest.state = error.state
+        jobs.update(job_id, token, status=error.state)
+    except Exception as error:
+        manifest.state, manifest.finished_at = "FAILED", utc_now()
+        atomic_json(directory / "error.json", {"error": str(error), "traceback": traceback.format_exc()})
+        jobs.update(job_id, token, status="FAILED", error=str(error))
+    finally:
+        journal = directory / "journal.json"
+        if journal.exists():
+            manifest.journal_sha256 = file_digest(journal)
+        atomic_json(manifest_path, manifest.to_dict())
+        atomic_json(directory / "metrics.json", planner.metrics.snapshot())
+        install_budget(None)
+
+
+def main():
+    """Entrypoint вызывается worker supervisor с серверным data root и claim token."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-root", required=True)
+    parser.add_argument("--job", required=True)
+    parser.add_argument("--token", required=True)
+    arguments = parser.parse_args()
+    execute_job(arguments.data_root, arguments.job, arguments.token)
+
+
+if __name__ == "__main__":
+    main()

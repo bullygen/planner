@@ -1,0 +1,85 @@
+--- a/include/gds/scheduling.hpp
++++ b/include/gds/scheduling.hpp
+@@ -74,6 +74,9 @@
+     double log_suitability = 0.0;
+     bool omitted = false;
+ };
++
++/** Пригодность точного размещения, без усреднения по занимаемым слотам. */
++using PlacementSuitability = std::function<double(const Placement&)>;
+ 
+ /** Отношение между окончанием первого и началом второго действия. */
+ struct Precedence {
+@@ -179,6 +182,8 @@
+     /** Запрещает вставку других групп внутрь блока указанной группы на одном аппарате. */
+     void add_contiguous_group(const std::string& group);
+     /** Задаёт парную функцию для двух действий; вызывается только при компиляции. */
++    /** Добавляет функцию отдельного размещения; вызывается при компиляции. */
++    void add_placement_suitability(int action, PlacementSuitability function);
+     void add_pair_suitability(int first, int second, PairSuitability function);
+     /** Устанавливает внешний расчёт длительности действий и версию модели. */
+     /** Регистрирует n-арное правило; локальный repair использует участников нарушений. */
+@@ -208,6 +213,7 @@
+     std::vector<Quota> quotas_;
+     std::vector<std::string> contiguous_;
+     std::vector<std::tuple<int, int, PairSuitability>> pair_functions_;
++    std::vector<std::pair<int, PlacementSuitability>> placement_functions_;
+     ScheduleValidator schedule_validator_;
+     std::string schedule_validator_version_;
+     DurationProvider duration_provider_, transition_provider_, exact_transition_provider_;
+--- a/src/scheduling.cpp
++++ b/src/scheduling.cpp
+@@ -171,6 +171,12 @@
+ /** Запрещает вставку других групп внутрь блока указанной группы на одном аппарате. */
+ void Problem::add_contiguous_group(const std::string& group) { contiguous_.push_back(group); }
+ /** Задаёт парную функцию для двух действий; вызывается только при компиляции. */
++void Problem::add_placement_suitability(int action, PlacementSuitability function) {
++    require(action >= 0 && action < static_cast<int>(actions_.size()), "Неизвестное действие функции пригодности.");
++    require(static_cast<bool>(function), "Функция пригодности размещения не задана.");
++    placement_functions_.emplace_back(action, std::move(function));
++}
++/** Задаёт парную функцию пригодности. */
+ void Problem::add_pair_suitability(int first, int second, PairSuitability function) {
+     require(static_cast<bool>(function), "Парная функция пригодности не задана.");
+     pair_functions_.emplace_back(first, second, std::move(function));
+@@ -276,7 +282,17 @@
+                 }
+                 for (std::size_t r = 0; r < p.resources_.size(); ++r)
+                     if (demand(mode, static_cast<int>(r)) > p.resources_[r].capacity) allowed = false;
+-                if (allowed) domain.push_back({static_cast<int>(i), static_cast<int>(m), t, end, mode.resource, duration.seconds, score, false});
++                if (allowed) {
++                    Placement place{static_cast<int>(i), static_cast<int>(m), t, end, mode.resource, duration.seconds, score, false};
++                    for (const auto& entry : p.placement_functions_) if (entry.first == static_cast<int>(i)) {
++                        const double value = entry.second(place);
++                        require(std::isfinite(value) && value >= 0., "Пригодность размещения должна быть конечной и неотрицательной.");
++                        if (value == 0.) { allowed = false; break; }
++                        place.log_suitability += std::log(value);
++                        require(std::isfinite(place.log_suitability), "Переполнение суммарного логарифма пригодности.");
++                    }
++                    if (allowed) domain.push_back(place);
++                }
+             }
+         }
+         if (a.optional) domain.push_back({static_cast<int>(i), -1, -1, -1, -1, 0, 0, true});
+--- a/bindings/scheduling_problem.cpp
++++ b/bindings/scheduling_problem.cpp
+@@ -17,6 +17,8 @@
+         .def("add_contiguous_group", &Problem::add_contiguous_group, "Задаёт непрерывный блок группы.")
+         .def("set_schedule_validator", &Problem::set_schedule_validator, py::arg("validator"), py::arg("version"),
+              "Проверяет полное размещение при каждом evaluate и во время repair; возвращает список Violation.")
++        .def("add_placement_suitability", &Problem::add_placement_suitability, py::arg("action"), py::arg("function"),
++             "Пригодность фактического размещения; ноль исключает размещение, omitted не вызывается.")
+         .def("add_pair_suitability", &Problem::add_pair_suitability, py::arg("first"), py::arg("second"), py::arg("function"), "Задаёт парную функцию пригодности перед компиляцией.")
+         .def("set_duration_provider", &Problem::set_duration_provider, py::arg("provider"), py::arg("version"), "Подключает внешний расчёт длительности действий.")
+         .def("set_transition_provider", &Problem::set_transition_provider, py::arg("provider"), py::arg("version"), py::arg("initial") = false, "Подключает внешний расчёт переходов.")
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -5,7 +5,7 @@
+ 
+ [project]
+ name = "asc-gds"
+-version = "0.1.0+aps.2"
++version = "0.1.0+aps.3"
+ description = "Библиотека планирования GDS с ядром C++ и интерфейсом Python"
+ readme = "README.md"
+ requires-python = ">=3.10"

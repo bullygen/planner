@@ -1,0 +1,13 @@
+<section id="failure-comparison" class="panel" hidden>
+  <h3>Сравнение отказов</h3>
+  <label id="failure-comparison-source-label">Сохранённая оценка <select id="failure-comparison-source"></select></label>
+  <button id="failure-comparison-load" type="button">Показать сравнение</button>
+  <label>Научная метрика <select id="failure-comparison-metric" disabled></select></label>
+  <p id="failure-comparison-message"></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Сценарий</th><th>Вероятность / вес</th><th>Успешных / известных / всего</th><th>Доверительный интервал</th><th>L3 подтверждён</th><th>Данные подтверждены</th><th>Номинал</th><th>После отказа</th><th>Потеря</th><th>Пар / всего</th><th>Причины отказа</th></tr></thead>
+    <tbody id="failure-comparison-rows"></tbody>
+  </table></div>
+  <div class="toolbar"><button id="failure-comparison-prev" type="button" disabled>Назад</button><span id="failure-comparison-page"></span><button id="failure-comparison-next" type="button" disabled>Далее</button></div>
+  <a href="/reference/manual/docs/usage/FAILURE_COMPARISON.html" target="_blank" rel="noopener">Как читать сравнение</a>
+</section>

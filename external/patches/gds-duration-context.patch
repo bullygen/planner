@@ -1,0 +1,126 @@
+--- a/include/gds/scheduling.hpp
++++ b/include/gds/scheduling.hpp
+@@ -109,6 +109,8 @@
+     Vector3 to_pointing{1, 0, 0};
+     std::vector<double> state;
+     std::string model_version;
++    std::vector<double> context; ///< Контекст полного размещения; пуст при compile.
++    std::string context_version; ///< Непустая версия отличает evaluate от compile.
+ };
+ 
+ /** Ответ внешнего расчёта; метаданные не восстанавливаются из весов сети. */
+@@ -124,6 +126,10 @@
+ 
+ /** Единый контракт прямого расчёта внешней длительности. */
+ using DurationProvider = std::function<DurationResult(const DurationRequest&)>;
++/** Конечный детерминированный контекст полного размещения, один вызов на evaluate.
++ * Входит в cache key внешней модели. При compile отсутствует: там номинальный контракт.
++ */
++using DurationContextProvider = std::function<std::vector<double>(const std::vector<Placement>&)>;
+ /** Предикат допустимости при заданной длительности в секундах. */
+ using DurationPredicate = std::function<DurationStatus(const DurationRequest&, double)>;
+ 
+@@ -188,6 +194,7 @@
+     /** Устанавливает внешний расчёт длительности действий и версию модели. */
+     /** Регистрирует n-арное правило; локальный repair использует участников нарушений. */
+     void set_schedule_validator(ScheduleValidator validator, const std::string& version);
++    void set_duration_context_provider(DurationContextProvider provider, const std::string& version);
+     void set_duration_provider(DurationProvider provider, const std::string& version);
+     /** Устанавливает расчёт соседних переходов, включая начальный переход при initial=true. */
+     void set_transition_provider(DurationProvider provider, const std::string& version, bool initial = false);
+@@ -216,6 +223,8 @@
+     std::vector<std::pair<int, PlacementSuitability>> placement_functions_;
+     ScheduleValidator schedule_validator_;
+     std::string schedule_validator_version_;
++    DurationContextProvider duration_context_provider_;
++    std::string duration_context_version_;
+     DurationProvider duration_provider_, transition_provider_, exact_transition_provider_;
+     std::string duration_version_, transition_version_, exact_version_;
+     bool initial_transition_ = false;
+--- a/src/scheduling.cpp
++++ b/src/scheduling.cpp
+@@ -188,6 +188,11 @@
+     schedule_validator_ = std::move(validator); schedule_validator_version_ = version;
+ }
+ 
++void Problem::set_duration_context_provider(DurationContextProvider provider, const std::string& version) {
++    require(static_cast<bool>(provider) && !version.empty(), "Нужны провайдер контекста и его версия.");
++    duration_context_provider_ = std::move(provider); duration_context_version_ = version;
++}
++/** Контекст evaluate передаётся отдельно от состояния последовательной линии. */
+ void Problem::set_duration_provider(DurationProvider provider, const std::string& version) {
+     require(static_cast<bool>(provider) && !version.empty(), "Нужны провайдер и версия модели.");
+     duration_provider_ = std::move(provider); duration_version_ = version;
+@@ -339,6 +344,9 @@
+     for (double v : request.to_pointing) key << ':' << v;
+     key << ":состояние:" << request.state.size();
+     for (double v : request.state) key << ':' << v;
++    key << ":context-version:" << request.context_version.size() << ':' << request.context_version;
++    key << ":context:" << request.context.size();
++    for (double value : request.context) key << ':' << value;
+     const auto found = cache_.find(key.str());
+     if (found != cache_.end()) { ++hits_; return found->second; }
+     ++calls_;
+@@ -370,6 +378,11 @@
+         const auto place = domains_[i][assignment[i]]; out.placements.push_back(place);
+         if (place.omitted) out.objectives[0] += p.actions_[i].priority;
+         else out.objectives[3] -= place.log_suitability;
++    }
++    std::vector<double> duration_context;
++    if (p.duration_context_provider_) {
++        duration_context = p.duration_context_provider_(out.placements);
++        for (double value : duration_context) require(std::isfinite(value), "Контекст длительности должен быть конечным.");
+     }
+     if (p.schedule_validator_) {
+         for (auto item : p.schedule_validator_(out.placements)) {
+@@ -458,6 +471,7 @@
+                 request.start_seconds = previous_end; request.slot_seconds = p.quantum_; request.state = state;
+                 request.from_pointing = pointing; request.to_pointing = a.pointing;
+                 request.model_version = exact && p.exact_transition_provider_ ? p.exact_version_ : p.transition_version_;
++                request.context = duration_context; request.context_version = p.duration_context_version_;
+                 const auto transition = query(request, exact);
+                 ready = previous_end + duration_slots(transition.status == DurationStatus::Feasible ? transition.seconds : 0, p.quantum_) * p.quantum_;
+                 if (transition.status != DurationStatus::Feasible || ready > x.start * p.quantum_ + 1e-12) {
+@@ -481,6 +495,7 @@
+             request.after = x.action; request.mode = x.mode; request.resource = static_cast<int>(r);
+             request.start_seconds = x.start * p.quantum_; request.slot_seconds = p.quantum_; request.nominal_seconds = mode.duration;
+             request.state = resource.sequence ? state : resource.initial_state; request.to_pointing = a.pointing; request.model_version = p.duration_version_;
++            request.context = duration_context; request.context_version = p.duration_context_version_;
+             const auto actual = query(request, exact);
+             if (actual.status != DurationStatus::Feasible || actual.seconds <= 0 || actual.seconds > (x.end - x.start) * p.quantum_ + 1e-12) {
+                 violation("duration", "Точная длительность действия не подтверждена или превышает резерв.", {x.action}, x.start, x.end);
+--- a/bindings/scheduling_results.cpp
++++ b/bindings/scheduling_results.cpp
+@@ -21,7 +21,9 @@
+         .def_readwrite("from_pointing", &DurationRequest::from_pointing)
+         .def_readwrite("to_pointing", &DurationRequest::to_pointing)
+         .def_readwrite("state", &DurationRequest::state)
+-        .def_readwrite("model_version", &DurationRequest::model_version);
++        .def_readwrite("model_version", &DurationRequest::model_version)
++        .def_readonly("context", &DurationRequest::context)
++        .def_readonly("context_version", &DurationRequest::context_version);
+     py::class_<DurationResult>(m, "DurationResult", "Статус, длительность и сертификат внешнего расчёта.")
+         .def(py::init<>())
+         .def_readwrite("status", &DurationResult::status)
+--- a/bindings/scheduling_problem.cpp
++++ b/bindings/scheduling_problem.cpp
+@@ -20,6 +20,8 @@
+         .def("add_placement_suitability", &Problem::add_placement_suitability, py::arg("action"), py::arg("function"),
+              "Пригодность фактического размещения; ноль исключает размещение, omitted не вызывается.")
+         .def("add_pair_suitability", &Problem::add_pair_suitability, py::arg("first"), py::arg("second"), py::arg("function"), "Задаёт парную функцию пригодности перед компиляцией.")
++        .def("set_duration_context_provider", &Problem::set_duration_context_provider, py::arg("provider"), py::arg("version"),
++             "Контекст полного размещения в duration/transition callbacks и cache key; compile остаётся номинальным.")
+         .def("set_duration_provider", &Problem::set_duration_provider, py::arg("provider"), py::arg("version"), "Подключает внешний расчёт длительности действий.")
+         .def("set_transition_provider", &Problem::set_transition_provider, py::arg("provider"), py::arg("version"), py::arg("initial") = false, "Подключает внешний расчёт переходов.")
+         .def("set_exact_transition_provider", &Problem::set_exact_transition_provider, py::arg("provider"), py::arg("version"), "Подключает точную проверку переходов.")
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -5,7 +5,7 @@
+ 
+ [project]
+ name = "asc-gds"
+-version = "0.1.0+aps.3"
++version = "0.1.0+aps.4"
+ description = "Библиотека планирования GDS с ядром C++ и интерфейсом Python"
+ readme = "README.md"
+ requires-python = ">=3.10"

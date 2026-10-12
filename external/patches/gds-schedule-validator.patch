@@ -1,0 +1,112 @@
+--- a/include/gds/scheduling.hpp
++++ b/include/gds/scheduling.hpp
+@@ -147,6 +147,21 @@
+ /** Оценивает минимум, максимум и среднее методом трапеций, без гарантии между узлами. */
+ SlotSample sample_slot(const std::function<double(double)>& function, double begin, double end,
+                        int samples = 17, double aliasing_ratio = 4.0);
++
++/** Нарушение с участниками и временной областью для локального исправления. */
++struct Violation {
++    std::string kind;
++    std::string message;
++    std::vector<int> actions;
++    int begin = -1;
++    int end = -1;
++    double magnitude = 1.0;
++};
++/** Общее правило полного расписания; вызывается при каждой evaluate, без кэша.
++ * Возвращаемые actions адресуют исходные заявки, включая optional/omitted.
++ * Границы нарушения заданы в слотах; (-1,-1) означает отсутствие области.
++ */
++using ScheduleValidator = std::function<std::vector<Violation>(const std::vector<Placement>&)>;
+ 
+ /** Настраиваемая постановка; после изменения следует заново вызвать compile(). */
+ class Problem {
+@@ -166,6 +181,8 @@
+     /** Задаёт парную функцию для двух действий; вызывается только при компиляции. */
+     void add_pair_suitability(int first, int second, PairSuitability function);
+     /** Устанавливает внешний расчёт длительности действий и версию модели. */
++    /** Регистрирует n-арное правило; локальный repair использует участников нарушений. */
++    void set_schedule_validator(ScheduleValidator validator, const std::string& version);
+     void set_duration_provider(DurationProvider provider, const std::string& version);
+     /** Устанавливает расчёт соседних переходов, включая начальный переход при initial=true. */
+     void set_transition_provider(DurationProvider provider, const std::string& version, bool initial = false);
+@@ -191,20 +208,13 @@
+     std::vector<Quota> quotas_;
+     std::vector<std::string> contiguous_;
+     std::vector<std::tuple<int, int, PairSuitability>> pair_functions_;
++    ScheduleValidator schedule_validator_;
++    std::string schedule_validator_version_;
+     DurationProvider duration_provider_, transition_provider_, exact_transition_provider_;
+     std::string duration_version_, transition_version_, exact_version_;
+     bool initial_transition_ = false;
+ };
+ 
+-/** Нарушение с участниками и временной областью для локального исправления. */
+-struct Violation {
+-    std::string kind;
+-    std::string message;
+-    std::vector<int> actions;
+-    int begin = -1;
+-    int end = -1;
+-    double magnitude = 1.0;
+-};
+ /** Полоса диаграммы Гантта: действие, переход либо свободный интервал. */
+ struct Segment {
+     std::string kind;
+--- a/src/scheduling.cpp
++++ b/src/scheduling.cpp
+@@ -176,6 +176,12 @@
+     pair_functions_.emplace_back(first, second, std::move(function));
+ }
+ /** Устанавливает внешний расчёт длительности действий и версию модели. */
++void Problem::set_schedule_validator(ScheduleValidator validator, const std::string& version) {
++    require(static_cast<bool>(validator), "Проверяющий callback не задан.");
++    require(!version.empty(), "Нужна версия проверяющего callback.");
++    schedule_validator_ = std::move(validator); schedule_validator_version_ = version;
++}
++
+ void Problem::set_duration_provider(DurationProvider provider, const std::string& version) {
+     require(static_cast<bool>(provider) && !version.empty(), "Нужны провайдер и версия модели.");
+     duration_provider_ = std::move(provider); duration_version_ = version;
+@@ -349,6 +355,18 @@
+         if (place.omitted) out.objectives[0] += p.actions_[i].priority;
+         else out.objectives[3] -= place.log_suitability;
+     }
++    if (p.schedule_validator_) {
++        for (auto item : p.schedule_validator_(out.placements)) {
++            require(!item.kind.empty() && !item.message.empty(), "Callback должен описать нарушение.");
++            require(std::isfinite(item.magnitude) && item.magnitude > 0., "Некорректная величина нарушения callback.");
++            require((item.begin == -1 && item.end == -1) ||
++                    (item.begin >= 0 && item.end >= item.begin && item.end <= p.horizon_),
++                    "Некорректная временная область нарушения callback.");
++            for (int action : item.actions)
++                require(action >= 0 && action < static_cast<int>(p.actions_.size()), "Неизвестный участник нарушения callback.");
++            out.violations.push_back(std::move(item));
++        }
++    }
+     for (const auto& pair : forbidden_) if (assignment[pair.var_a] == pair.val_a && assignment[pair.var_b] == pair.val_b)
+         violation("pair", "Нарушены совместимость ресурсов или предшествование.", {pair.var_a, pair.var_b},
+                   std::min(domains_[pair.var_a][pair.val_a].start, domains_[pair.var_b][pair.val_b].start),
+--- a/bindings/scheduling_problem.cpp
++++ b/bindings/scheduling_problem.cpp
+@@ -15,6 +15,8 @@
+         .def("add_precedence", &Problem::add_precedence, "Добавляет зависимость действий.")
+         .def("add_quota", &Problem::add_quota, "Добавляет квоту группы.")
+         .def("add_contiguous_group", &Problem::add_contiguous_group, "Задаёт непрерывный блок группы.")
++        .def("set_schedule_validator", &Problem::set_schedule_validator, py::arg("validator"), py::arg("version"),
++             "Проверяет полное размещение при каждом evaluate и во время repair; возвращает список Violation.")
+         .def("add_pair_suitability", &Problem::add_pair_suitability, py::arg("first"), py::arg("second"), py::arg("function"), "Задаёт парную функцию пригодности перед компиляцией.")
+         .def("set_duration_provider", &Problem::set_duration_provider, py::arg("provider"), py::arg("version"), "Подключает внешний расчёт длительности действий.")
+         .def("set_transition_provider", &Problem::set_transition_provider, py::arg("provider"), py::arg("version"), py::arg("initial") = false, "Подключает внешний расчёт переходов.")
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -5,7 +5,7 @@
+ 
+ [project]
+ name = "asc-gds"
+-version = "0.1.0+aps.1"
++version = "0.1.0+aps.2"
+ description = "Библиотека планирования GDS с ядром C++ и интерфейсом Python"
+ readme = "README.md"
+ requires-python = ">=3.10"

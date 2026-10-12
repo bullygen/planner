@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "КРСДБ §21: запись наблюдения",
+  "type": "object",
+  "required": ["schema_version", "level", "scan_id", "target_id", "band", "time_utc", "time_s", "start_s", "end_s", "spacecraft_state", "ground_station_id", "u_lambda", "v_lambda", "w_lambda", "frequency_hz", "visibility_real", "visibility_imag", "sigma_visibility", "usable"],
+  "properties": {
+    "schema_version": {"const": "svlbi-observation-1.0"},
+    "level": {"enum": ["geometry_only", "visibility_and_image"]},
+    "scan_id": {"type": "string", "minLength": 1},
+    "target_id": {"type": "string", "minLength": 1},
+    "band": {"type": "string", "minLength": 1},
+    "ground_station_id": {"type": "string", "minLength": 1},
+    "time_utc": {"type": "string", "pattern": "Z$"},
+    "time_s": {"type": "number"},
+    "start_s": {"type": "number"},
+    "end_s": {"type": "number"},
+    "u_lambda": {"type": "number"},
+    "v_lambda": {"type": "number"},
+    "w_lambda": {"type": "number"},
+    "frequency_hz": {"type": "number", "exclusiveMinimum": 0},
+    "visibility_real": {"type": ["number", "null"], "description": "Jy; null в geometry_only"},
+    "visibility_imag": {"type": ["number", "null"], "description": "Jy; null в geometry_only"},
+    "sigma_visibility": {"type": ["number", "null"], "exclusiveMinimum": 0, "description": "Thermal σ каждой quadrature в Jy, дополнительная covariance хранится в dataset arrays"},
+    "usable": {"type": "boolean"},
+    "spacecraft_state": {
+      "type": "object", "required": ["frame", "position_m", "velocity_m_s", "scope", "source"],
+      "properties": {
+        "frame": {"const": "GCRF"}, "scope": {"const": "translational"},
+        "source": {"const": "L3_position_velocity_Hermite"},
+        "position_m": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+        "velocity_m_s": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
+      }
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"level": {"const": "geometry_only"}}},
+     "then": {"properties": {"visibility_real": {"type": "null"}, "visibility_imag": {"type": "null"}, "sigma_visibility": {"type": "null"}}},
+     "else": {"required": ["sigma_visibility_scope"], "properties": {
+       "visibility_real": {"type": "number"}, "visibility_imag": {"type": "number"}, "sigma_visibility": {"type": "number", "exclusiveMinimum": 0},
+       "sigma_visibility_scope": {"const": "thermal_per_quadrature"}
+     }}}
+  ]
+}
