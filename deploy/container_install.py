@@ -154,7 +154,11 @@ def main():
     except OSError:
         raise SystemExit('Запускайте bash deploy/container-install.sh') from None
     if args.finalize_soap:
-        finalize_soap(state)
+        try:
+            finalize_soap(state)
+        except subprocess.CalledProcessError as exc:
+            raise SystemExit(f'Проверка SOAP не завершена (код {exc.returncode}); причина указана выше. '
+                             'После исправления входов повторите --finalize-soap.') from None
     else:
         install(state, Path(os.environ.get('APS_DATA_ROOT', REPOSITORY / 'data')),
                 soap=not args.without_soap, build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')))

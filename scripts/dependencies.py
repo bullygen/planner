@@ -66,10 +66,10 @@ def sync_sources(lock):
 
 
 def verify_assets(runtime, *, group=None):
-    """Сверить Files и/или libs с SHA-256; сборка проверяет только библиотеки."""
+    """Закреплены только libs; Files — пользовательские входы с фактическими hashes."""
     configuration = json.loads((MANIFESTS / "soap-assets.lock.json").read_text())
     assets = {name: expected for name, expected in configuration["assets"].items()
-              if group is None or Path(name).parts[0] == group}
+              if Path(name).parts[0] == "libs" and group in (None, "libs")}
     failed = []
     for relative, expected in assets.items():
         path = runtime / relative
@@ -81,8 +81,27 @@ def verify_assets(runtime, *, group=None):
         if actual != expected["sha256"]:
             failed.append(relative)
     if failed:
-        raise RuntimeError(f"Не совпали или отсутствуют SOAP inputs/libs: {failed}")
-    return {"verified_assets": len(assets)}
+        raise RuntimeError(f"Не совпали или отсутствуют библиотеки SOAP: {failed}")
+    result = {"verified_assets": len(assets)}
+    if group in (None, "Files"):
+        from mission_planner.plugins.twin.soap_adapter.payload import DEFAULT_INPUT_FILES
+        # Это входы коротких native certificates. Дополнительные модели,
+        # орбиты и геометрия нужны лишь тем сценариям, которые их используют.
+        missing = ["Files/" + name for name in DEFAULT_INPUT_FILES.values()
+                   if not (runtime / "Files" / name).is_file()]
+        empty = ["Files/" + name for name in DEFAULT_INPUT_FILES.values()
+                 if (runtime / "Files" / name).is_file() and (runtime / "Files" / name).stat().st_size == 0]
+        if missing or empty:
+            raise RuntimeError(f"Входы SOAP: отсутствуют {missing}; пустые файлы {empty}. "
+                               f"Каталог: {runtime / 'Files'}. Скопируйте входы и повторите --finalize-soap.")
+        inputs = {}
+        for path in sorted((runtime / "Files").rglob("*")):
+            if path.is_file():
+                with path.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                inputs[path.relative_to(runtime).as_posix()] = {"size_bytes": path.stat().st_size, "sha256": digest}
+        result.update(verified_assets=len(assets) + len(inputs), input_assets=inputs)
+    return result
 
 
 def install_soap_libraries(runtime):
@@ -227,13 +246,19 @@ def build_soap(lock, runtime, *, rebuild=False, prepare_only=False):
     # Непроверенный бинарник хранится отдельно и не попадает в active.
     with lifecycle._locked():
         install_soap_libraries(runtime)
-        if not prepare_only:
-            verify_assets(runtime)
+        inputs = verify_assets(runtime)["input_assets"] if not prepare_only else None
         active = lifecycle.status().get("active") or {}
         candidate = runtime / ".prepared-build" / "candidate"
         metadata_path = candidate / "metadata.json"
         if not rebuild and not candidate.exists() and active.get("certified") and matches(active, lifecycle.executable):
-            return lifecycle.status()
+            if prepare_only or active.get("certification_inputs") == inputs:
+                return lifecycle.status()
+            # Изменение научных данных не требует компиляции. Сертифицируем
+            # копию активной сборки, чтобы не менять её при неудачной проверке.
+            candidate.mkdir(parents=True)
+            shutil.copytree(lifecycle.source, candidate / "source", symlinks=True)
+            shutil.copytree(lifecycle.build, candidate / "build", symlinks=True)
+            metadata_path.write_text(json.dumps(dict(active, certified=False), ensure_ascii=False, indent=2) + "\n")
         try:
             metadata = json.loads(metadata_path.read_text())
         except (OSError, ValueError):
@@ -253,7 +278,9 @@ def build_soap(lock, runtime, *, rebuild=False, prepare_only=False):
         for folder in (candidate / "certification", candidate / "build" / "certification"):
             shutil.rmtree(folder, ignore_errors=True)
         lifecycle.builder._certify(candidate / "build" / "soap", candidate, metadata["reference_input"])
-        metadata.update(certified=True, installed_at=utc_now())
+        if verify_assets(runtime)["input_assets"] != inputs:
+            raise RuntimeError("Files изменились во время проверки SOAP; завершите копирование и повторите --finalize-soap")
+        metadata.update(certified=True, installed_at=utc_now(), certification_inputs=inputs)
         lifecycle._promote(candidate, metadata)
         shutil.rmtree(candidate.parent)
         return lifecycle.status()
@@ -286,4 +313,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None

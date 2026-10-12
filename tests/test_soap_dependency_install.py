@@ -9,6 +9,7 @@ import pytest
 
 from mission_planner.plugins.twin.soap_adapter.lifecycle import SoapBuilder, SoapLifecycle
 from mission_planner.plugins.twin.soap_adapter import native_patches, regression_certificates
+from mission_planner.plugins.twin.soap_adapter.payload import DEFAULT_INPUT_FILES
 
 
 @pytest.fixture
@@ -22,7 +23,7 @@ def installation(tmp_path, monkeypatch):
     manifests = tmp_path / 'external/dependency_manifests'
     manifests.mkdir()
     contents = {'libs/cspice.a': b'pinned library', 'libs/sofa/sofa.h': b'pinned header',
-                'Files/orbit.txt': b'provided orbit'}
+                **{'Files/' + name: b'provided input' for name in DEFAULT_INPUT_FILES.values()}}
     assets = {name: {'size_bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
               for name, data in contents.items()}
     for name, data in contents.items():
@@ -58,7 +59,7 @@ def installation(tmp_path, monkeypatch):
 
     def certify(self, executable, candidate, reference):
         calls.append('certify')
-        assert (self.root / 'Files/orbit.txt').read_bytes() == contents['Files/orbit.txt']
+        assert (self.root / 'Files/EGM2008.dat').read_bytes()
         (candidate / 'certification').mkdir()
         (candidate / 'build/certification').mkdir()
 
@@ -94,21 +95,21 @@ def test_build_without_inputs_then_upload_and_activate_without_recompiling(insta
     assert ready['active']['binary_sha256'] == prepared['prepared']['binary_sha256']
     assert calls == ['compile', 'certify']
     assert not (runtime / '.prepared-build').exists()
-    assert (runtime / 'source/Files/orbit.txt').read_bytes() == contents['Files/orbit.txt']
+    assert (runtime / 'source/Files/EGM2008.dat').read_bytes() == contents['Files/EGM2008.dat']
     module.build_soap(lock, runtime)
     assert calls == ['compile', 'certify']
 
 
-@pytest.mark.parametrize('input_data', [None, b'changed orbit'])
+@pytest.mark.parametrize('input_data', [None, b''])
 def test_inputs_checked_only_at_explicit_finalize(installation, input_data):
     module, lock, runtime, _, calls = installation
     (runtime / 'Files').mkdir(parents=True)
     if input_data is not None:
-        (runtime / 'Files/orbit.txt').write_bytes(input_data)
+        (runtime / 'Files/EGM2008.dat').write_bytes(input_data)
     module.build_soap(lock, runtime, prepare_only=True)
     if input_data is not None:
-        assert (runtime / 'Files/orbit.txt').read_bytes() == input_data
-    with pytest.raises(RuntimeError, match='Files/orbit.txt'):
+        assert (runtime / 'Files/EGM2008.dat').read_bytes() == input_data
+    with pytest.raises(RuntimeError, match='Files/EGM2008.dat'):
         module.build_soap(lock, runtime)
     assert calls == ['compile']
     assert SoapLifecycle(runtime).status()['active'] is None
@@ -163,3 +164,68 @@ def test_changed_lock_invalidates_prepared_build(installation, manifest):
     upload(runtime, contents)
     module.build_soap(module.read_lock(), runtime)
     assert calls == ['compile', 'compile', 'certify']
+
+
+def test_user_inputs_need_not_match_snapshot_and_unused_inputs_are_optional(installation):
+    module, lock, runtime, contents, calls = installation
+    upload(runtime, contents)
+    egm = runtime / 'Files/EGM2008.dat'
+    egm.write_bytes(b'user gravity model with different coefficients')
+    # Исторический комплект содержал и другие модели, но certificates их не читают.
+    manifest = module.MANIFESTS / 'soap-assets.lock.json'
+    config = json.loads(manifest.read_text())
+    config['assets']['Files/EGM96.dat'] = {'sha256': 'historical', 'size_bytes': 12}
+    manifest.write_text(json.dumps(config))
+    module.build_soap(lock, runtime, prepare_only=True)
+    verified = module.verify_assets(runtime)
+    assert verified['input_assets']['Files/EGM2008.dat'] == {
+        'size_bytes': egm.stat().st_size, 'sha256': hashlib.sha256(egm.read_bytes()).hexdigest()}
+    assert not (runtime / 'Files/EGM96.dat').exists()
+    ready = module.build_soap(lock, runtime)
+    assert ready['active']['certification_inputs'] == verified['input_assets']
+    assert calls == ['compile', 'certify']
+
+
+def test_changed_input_recertifies_active_binary_without_rebuilding(installation):
+    module, lock, runtime, contents, calls = installation
+    upload(runtime, contents)
+    original = module.build_soap(lock, runtime)
+    original_stamp = (runtime / 'build/soap').stat().st_mtime_ns
+    egm = runtime / 'Files/EGM2008.dat'
+    egm.write_bytes(b'other gravity model')
+    current = module.build_soap(lock, runtime)
+    assert calls == ['compile', 'certify', 'certify']
+    assert current['active']['certification_inputs'] != original['active']['certification_inputs']
+    assert current['active']['binary_sha256'] == original['active']['binary_sha256']
+    assert (runtime / 'build/soap').stat().st_mtime_ns == original_stamp
+    module.build_soap(lock, runtime)
+    assert calls == ['compile', 'certify', 'certify']
+
+
+def test_old_active_receipt_can_be_certified_without_reinstall_or_rebuild(installation):
+    module, lock, runtime, contents, calls = installation
+    upload(runtime, contents)
+    module.build_soap(lock, runtime)
+    status_file = runtime / 'status.json'
+    status = json.loads(status_file.read_text())
+    del status['active']['certification_inputs']
+    status_file.write_text(json.dumps(status))
+    result = module.build_soap(lock, runtime)
+    assert calls == ['compile', 'certify', 'certify']
+    assert result['active']['certification_inputs']['Files/EGM2008.dat']
+
+
+def test_input_change_during_certification_does_not_activate(installation, monkeypatch):
+    module, lock, runtime, contents, _ = installation
+    upload(runtime, contents)
+    original = module.build_soap(lock, runtime)
+    certify = SoapBuilder._certify
+
+    def changing_input(self, *args):
+        certify(self, *args)
+        (runtime / 'Files/EGM2008.dat').write_bytes(b'changed during certification')
+
+    monkeypatch.setattr(SoapBuilder, '_certify', changing_input)
+    with pytest.raises(RuntimeError, match='Files изменились'):
+        module.build_soap(lock, runtime, rebuild=True)
+    assert SoapLifecycle(runtime).status() == original

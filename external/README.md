@@ -12,7 +12,7 @@
 | [requirements-build.lock](dependency_manifests/requirements-build.lock) | Инструменты сборки |
 | [requirements-docs.lock](dependency_manifests/requirements-docs.lock) | Генератор документации |
 | [requirements-training-cpu.lock](dependency_manifests/requirements-training-cpu.lock) | CPU PyTorch и зависимости обучения |
-| [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json) | Размеры и SHA-256 научных данных и native библиотек SOAP |
+| [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json) | Обязательные SHA-256 native библиотек SOAP и справочный снимок прежних научных данных |
 
 Манифесты входят в Git приложения. Пути патчей внутри `sources.lock.json`
 считаются от корня репозитория; пути assets — от runtime-каталога SOAP.
@@ -37,8 +37,10 @@ GDS импортируется из установленного wheel, не ч�
 остаётся неизменным. Полный набор четырёх patches указан в lock;
 [сборка и значения счётчиков](../docs/development/upstream/gds/GDS_PATCHES.md).
 SOAP выполняется из `data/system/simulators/soap/build/soap`. Его runtime,
-input assets и history лежат в видимом `data/`; содержимое assets зафиксировано
-в [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json).
+input assets и history лежат в видимом `data/`. Пользовательские `Files/`
+можно заменять; [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json)
+строго закрепляет только библиотеки `libs/`. Фактические хеши данных
+сохраняются при сертификации и в паспортах расчётов.
 `SoapSimulator()` не проверяет сеть и не обновляет версии при запуске приложения.
 SOAP reference сверяется с Git blob и SHA-256; его известный отрицательный
 результат validation и парные проверки описаны в
