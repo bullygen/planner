@@ -44,6 +44,13 @@ podman cp ИМЯ_КОНТЕЙНЕРА:/workspace/svlbi/repository/deploy/host-pu
 python3 /tmp/aps-host-publish-port.py --container ИМЯ_КОНТЕЙНЕРА
 ```
 
+Если старая версия остановилась с `Unit name aps-port-8080@.service is neither
+a valid invocation ID nor unit name`, обновите файл в checkout контейнера,
+затем повторите **обе** команды `podman cp` и `python3` выше. В `/tmp` находится
+самостоятельная копия: `git pull` внутри контейнера её не обновляет.
+Этот сбой возникает при проверке до записи units, поэтому удалять файлы или
+переустанавливать окружение планировщика не нужно.
+
 Здесь нужен только системный Python 3 на хосте, уже установленный Podman и
 systemd; pip/apt и пакеты проекта на хосте не используются. `enable-linger`
 сохраняет пользовательский systemd после выхода и запускает его при загрузке.

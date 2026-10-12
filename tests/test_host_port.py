@@ -109,6 +109,10 @@ def host(tmp_path, monkeypatch):
             output = '[' + output + ']'
         elif 'show-user' in args:
             output = 'yes'
+        elif 'show' in args and any(arg.endswith('@.service') for arg in args):
+            # systemctl show принимает экземпляр, но не голое имя шаблона.
+            raise subprocess.CalledProcessError(1, args, stderr=
+                'Failed to get properties: Unit name is neither a valid invocation ID nor unit name.')
         elif 'is-active' in args:
             code = 1 if check is False else 0
         return subprocess.CompletedProcess(args, code, output, '')
@@ -145,6 +149,32 @@ def test_install_pins_identity_and_does_not_mutate_container(host):
     with pytest.raises(RuntimeError, match='другую настройку'):
         host_port.install('planner', '127.0.0.1', port, 8080)
     assert socket_path.read_text() == 'another service\n'
+
+
+def test_foreign_template_is_rejected_before_writing_units(host, monkeypatch):
+    root, calls, _ = host
+    original = host_port.run
+    def foreign_template(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if 'show' in args and any('@' in arg and arg.endswith('.service') for arg in args):
+            result.stdout = '/usr/lib/systemd/user/aps-port-8080@.service\n'
+        return result
+    monkeypatch.setattr(host_port, 'run', foreign_template)
+    with pytest.raises(RuntimeError, match='уже используется'):
+        host_port.install('planner', '127.0.0.1', 8080, 8080)
+    assert not (root / 'systemd').exists()
+    assert not any('enable' in call for call in calls)
+
+
+def test_install_again_keeps_same_units(host):
+    root, calls, _ = host
+    with listen() as probe:
+        port = probe.getsockname()[1]
+    host_port.install('planner', '127.0.0.1', port, 8080)
+    units = {path: path.read_bytes() for path in (root / 'systemd/user').iterdir()}
+    host_port.install('planner', '127.0.0.1', port, 8080)
+    assert all(path.read_bytes() == content for path, content in units.items())
+    assert len([call for call in calls if 'enable' in call]) == 2
 
 
 def test_linger_required_before_installing_anything(host, monkeypatch):

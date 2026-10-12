@@ -141,7 +141,11 @@ def install(container, bind, listen_port, target_port):
         if path.exists() and path.read_text() != content:
             raise RuntimeError(f'{path} уже содержит другую настройку. Выберите другой --port '
                                'или сначала удалите прежний проброс по инструкции.')
-        loaded = run(*control, 'show', filename, '--property=FragmentPath', '--value').stdout.strip()
+        # show читает свойства экземпляра, а голый шаблон @.service отклоняет.
+        # Проверочный экземпляр не запускается; FragmentPath указывает на шаблон
+        # (либо на конфликтующий файл конкретного экземпляра).
+        lookup = filename.replace('@.service', '@aps-port-check.service')
+        loaded = run(*control, 'show', lookup, '--property=FragmentPath', '--value').stdout.strip()
         if loaded and Path(loaded) != path:
             raise RuntimeError(f'Имя {filename} уже используется: {loaded}')
     name = f'aps-port-{listen_port}.socket'
