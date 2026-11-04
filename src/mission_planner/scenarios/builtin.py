@@ -22,6 +22,11 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from mission_planner.plugins.scheduler.antenna_windows import AntennaWindowScheduler
     from mission_planner.plugins.science.antennaarray import EopObservationEngine, FisherScienceEngine
     from mission_planner.plugins.science.spacecraft import SingleDishObservationEngine, SingleDishScienceEngine
+    from mission_planner.plugins.science.radiometer import RadiometerObservationEngine, RadiometerScienceEngine
+    from mission_planner.plugins.science.delivery_metrics import DataFreshnessScienceEngine
+    from mission_planner.plugins.science.solar_events import SolarEventScienceEngine
+    from mission_planner.plugins.science.solar_observation import SolarObservationEngine
+    from mission_planner.plugins.science.packet_observation import PacketDeliveryObservationEngine
     from mission_planner.plugins.science.spacecraft_mission import MissionObservationEngine, MissionScienceEngine
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
     from mission_planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine
@@ -30,7 +35,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     spacecraft_twin = SoapTwin(artifact_store=artifact_store, project_id=project_id)
     for engine in (GdsScheduler(spacecraft_twin=spacecraft_twin), SvlbiWindowScheduler(spacecraft_twin), AntennaWindowScheduler(), AntennaTwin(), spacecraft_twin, EopObservationEngine(), FisherScienceEngine(),
                    VisibilityObservationEngine(), VisibilityScienceEngine(), GeometryObservationEngine(), GeometryScienceEngine(), SingleDishObservationEngine(),
-                   SingleDishScienceEngine(), MissionObservationEngine(registry), MissionScienceEngine(registry), OuterOptimizer()):
+                   SingleDishScienceEngine(), RadiometerObservationEngine(), RadiometerScienceEngine(), PacketDeliveryObservationEngine(), DataFreshnessScienceEngine(), SolarObservationEngine(), SolarEventScienceEngine(), MissionObservationEngine(registry), MissionScienceEngine(registry), OuterOptimizer()):
         registry.register(engine)
 
 
@@ -104,6 +109,7 @@ def configure_planner(planner):
 
 def application_plugin():
     """Штатная поставка: классы сценарных операций зарегистрированы внутри плагина."""
+    from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
     from mission_planner.app.extensions import ApplicationPlugin, AssessmentMode
     from mission_planner.scenarios.antenna_report_task import AntennaReport, AntennaQuality
     from mission_planner.scenarios.svlbi_report_task import SvlbiReport
@@ -116,6 +122,15 @@ def application_plugin():
     from mission_planner.scenarios.mission_tasks import TASKS as MISSION
     from mission_planner.scenarios.calibration_tasks import TASKS as CALIBRATION
     from mission_planner.scenarios.orbit_tasks import TASKS as ORBIT
+    from mission_planner.scenarios.parameter_passports import TASKS as PARAMETER_PASSPORTS
+    from mission_planner.scenarios.transition_tasks import TASKS as TRANSITION_TASKS
+    from mission_planner.plugins.twin.ledger_task import EvaluateResourceLedger
+    from mission_planner.plugins.experiment_tasks import TASKS as EXPERIMENT_TASKS
+    from mission_planner.plugins.experiment_execution import TASKS as EXPERIMENT_EXECUTION
+    from mission_planner.plugins.intent_experiment import IntentEvaluationFamily
+    from mission_planner.plugins.asset_studies import TASKS as ASSET_STUDIES
+    from mission_planner.plugins.science_channels import TASKS as SCIENCE_CHANNELS
+    from mission_planner.plugins.receiver_collection import TASKS as RECEIVER_COLLECTION
     from mission_planner.scenarios.orbit_views import CANDIDATE_VIEW
     from mission_planner.scenarios.examples import templates, SCENARIO_LABELS
     from mission_planner.scenarios.runtime_provenance import provenance_inputs
@@ -138,6 +153,7 @@ def application_plugin():
     from mission_planner.plugins.scheduler.spacecraft_routines import SoapActionRoutine
     from mission_planner.plugins.twin.soap_adapter.payload import CONFIGURATION_FILES, CONFIGURATION_FILE_KEYS
     return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
+        planning_metric_providers=(schedule_metrics,),
         configuration_files=CONFIGURATION_FILES, configuration_file_keys=CONFIGURATION_FILE_KEYS,
         training_domains={'antennaarray': AntennaTrainingDomain(), 'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()},
         examples=templates(), scenario_labels=SCENARIO_LABELS,
@@ -145,7 +161,8 @@ def application_plugin():
         assessment_annotations=(attach_network_availability,),
         routine_compilers=(AntennaScanRoutine, SoapActionRoutine), configuration_entries=configuration_entries, operation_defaults=operation_defaults,
         configure_planner=configure_planner, provenance_inputs=provenance_inputs, data_views={"orbit-windows-1.0": CANDIDATE_VIEW},
-        tasks=(*ANTENNA, AntennaReport, AntennaQuality, SvlbiReport, SpacecraftReport, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
+        tasks=(*ANTENNA, AntennaReport, AntennaQuality, SvlbiReport, SpacecraftReport, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
+        experiment_families={'intent_evaluation': IntentEvaluationFamily()},
         measurement_scopes={'gds': lambda: measure_gds('instrumented_GDS_calls_inside_evaluate')},
         assessment_modes={'antenna_recovery': AssessmentMode(validate_configuration, assess_antenna_recovery),
                           'recovery': AssessmentMode(validate_recovery, assess_recovery)},

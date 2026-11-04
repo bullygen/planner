@@ -92,7 +92,9 @@ enabled=False принудительно запускает исходный sim
         from mission_planner.app.registry import implementation_manifest
         implementation = {'simulator': implementation_manifest(type(self.simulator)),
                           'cache': implementation_manifest(type(self))}
+        from mission_planner.plugins.twin.soap_adapter.provenance import installation_assets
         return digest({'format': 2, 'payload': prepared, 'inputs_sha256': files,
+            'installation_assets': installation_assets(self.simulator.root, hasher=self._sha),
             'binary_sha256': self._sha(self.simulator.lifecycle.executable),
             'installation': self.simulator.lifecycle.status().get('active'),
             'adapter_sha256': implementation})

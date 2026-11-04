@@ -48,6 +48,7 @@ class GdsScheduler:
                             "conditions": '../../domain/routine_conditions.py', "antenna_callbacks": 'antenna_callbacks.py',
                             "observation_predicates": "../../scenarios/spacecraft_predicates.py",
                             "spacecraft_callbacks": 'spacecraft_callbacks.py', "antenna_conditions": '../twin/antenna_routines.py',
+                            "transition_evidence": '../twin/spacecraft_transition.py',
                             "spacecraft_controls": 'spacecraft_controls.py',
                             "concurrent_resources": 'concurrent_resources.py',
                             "resource_contract": '../../domain/concurrent_resources.py',
@@ -62,6 +63,13 @@ class GdsScheduler:
                             "antenna_visits": 'antenna_visits.py', "visit_rules": 'antenna_visit_rules.py'}
 
     def __init__(self, spacecraft_twin=None, *, physical_checks=True):
+        required = {"search_statistics": 1, "schedule_validator": 1, "placement_suitability": 1,
+                    "duration_context": 1, "network_weights": 2, "initial_assignment": 1,
+                    "empty_domain_error": 1, "run_diagnostics": 1, "comparison_policy": 1}
+        capabilities = gds.capabilities()
+        if gds.API_VERSION != 2 or any(capabilities.get(key, 0) < value for key, value in required.items()):
+            raise PlannerError("ENGINE_CAPABILITY_REQUIRED", "Нужен GDS API 2 с контрактами планирования",
+                               required=required, available=capabilities)
         self.spacecraft_twin = spacecraft_twin
         self.physical_checks = physical_checks
         self.spec = engine_spec(type(self), "scheduler", "gds" if physical_checks else "gds_structure_teacher", repair=True,
@@ -72,7 +80,7 @@ class GdsScheduler:
                                 local_window=True, local_quantum=True, block_configuration_revalidation=physical_checks,
                                 external_durations=physical_checks, physical_checks=physical_checks,
                                 automatic_momentum_scenarios=["spacecraft", "svlbi"] if physical_checks else [],
-                                upstream_commit="25fd7cbece5335f95e9acd97daf370b9ba650fb8")
+                                gds_version=gds.__version__, gds_api_version=gds.API_VERSION)
 
     def check(self, schedule, *, twin, revalidate_block_configuration=False, dynamics=True):
         """Проверка включает физику; F0 явно запрашивает только структуру."""
@@ -362,11 +370,7 @@ class GdsScheduler:
         audit = ProblemAudit()
         try:
             compiled = audit.compile(problem)
-        except ValueError as error:
-            # Pinned GDS сообщает пустой обязательный domain как ValueError.
-            # Это не сбой worker: окно неразрешимо при заданных ограничениях.
-            if not str(error).startswith("Пустая область допустимых размещений действия:"):
-                raise
+        except gds.EmptyDomainError as error:
             from mission_planner.domain import Violation
             return ScheduleCandidate(name=f"infeasible-{intent.name}", scenario=intent.scenario.clone(),
                 goals=intent.goals.clone(), blocks=[b.clone() for b in intent.blocks],
@@ -374,6 +378,8 @@ class GdsScheduler:
                 status="INFEASIBLE", violations=[Violation(name="empty-domain", code="GDS_DOMAIN_EMPTY",
                     message=str(error))],
                 diagnostics={"engine": self.spec.to_dict(), "gds_feasible": False,
+                    "empty_domain": {"code": error.code, "reason": error.reason,
+                                     "action_indices": error.action_indices, "action_ids": error.action_ids},
                     "stop_reason": "empty_required_domain", "gds_grid_cells": problem.horizon * len(goals),
                     "planning_quantum_s": problem.slot_seconds,
                     "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s]})
@@ -452,18 +458,17 @@ class GdsScheduler:
                                                                      "reserved_duration_s": math.ceil(s.metadata.seconds / problem.slot_seconds) * problem.slot_seconds,
                                                                      "duration_basis": "confirmed_grid_deadline"} if s.kind == "transition" else {})}
                                                                 for s in solved.segments]})
+        if "spacecraft" in report:
+            report["spacecraft"].assert_model_unchanged()
         checked = check_schedule(candidate, dynamics=self.physical_checks, spacecraft_twin=self.spacecraft_twin,
                                  revalidate_block_configuration=revalidate_block_configuration)
         if "spacecraft" in report:
             probes = report["spacecraft"]
-            hints = {}
-            for outcome in probes.cache.values():
-                for name, duration in outcome.get("realized_durations", {}).items():
-                    hints[name] = max(hints.get(name, 0.), duration)
             # Это предложения следующего поиска, не сертификат нового плана:
             # разные prefix могут иметь разные Δv. Финальный L3 обязателен.
-            checked.diagnostics.update(physical_probe_violation_codes=sorted({code for outcome in probes.cache.values()
-                for code in outcome.get("violations", [])}), physical_duration_hints=hints,
+            checked.diagnostics.update(physical_probe_violation_codes=sorted(probes.violation_codes),
+                physical_duration_hints=dict(probes.duration_hints),
+                unconfirmed_probe_statuses=sorted(probes.unconfirmed_statuses),
                 native_prefix_evaluations=probes.native_evaluations)
         if not solved.feasible and checked.status == "FEASIBLE":
             checked.status, checked.checked_hash = "TIMEOUT", None

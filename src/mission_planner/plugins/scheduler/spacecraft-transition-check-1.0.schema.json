@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "operation", "request_id", "intent", "prefix", "prefix_ref", "state", "action", "constraints", "options"],
+  "properties": {
+    "schema_version": {"const": "spacecraft-transition-check-1.0"},
+    "operation": {"const": "check_transition"},
+    "request_id": {"type": "string", "minLength": 1},
+    "intent": {"type": "object"}, "prefix": {"type": ["object", "null"]},
+    "prefix_ref": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "state": {"type": "object", "additionalProperties": false, "required": ["time", "expected"],
+      "properties": {"time": {"type": "string"}, "expected": {"type": ["object", "null"]}}},
+    "action": {"type": "object", "additionalProperties": false,
+      "required": ["type", "goal_id", "target_quaternion", "requested_duration_s"],
+      "properties": {"type": {"const": "slew_to_target"}, "goal_id": {"type": "string", "minLength": 1},
+        "target_quaternion": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+        "requested_duration_s": {"type": "number", "exclusiveMinimum": 0}}},
+    "constraints": {"type": "object", "additionalProperties": false, "required": ["required_momentum_margin"],
+      "properties": {"required_momentum_margin": {"anyOf": [{"type": "null"}, {
+        "type": "object", "additionalProperties": false, "required": ["value", "unit"],
+        "properties": {"value": {"type": "number", "minimum": 0}, "unit": {"type": "string", "minLength": 1}}
+      }]}}},
+    "options": {"type": "object", "additionalProperties": false, "required": ["mode", "timeout_seconds"],
+      "properties": {"mode": {"const": "prefix_replay"}, "timeout_seconds": {"type": "number", "exclusiveMinimum": 0}}},
+    "from_target": {"type": ["string", "null"]}, "to_target": {"type": "string"},
+    "earliest_start_utc": {"type": "string"}
+  }
+}

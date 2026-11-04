@@ -177,10 +177,11 @@ class Infer(PlannerOperation):
         return self.keep(self.engine("science", obj.scenario).infer(self.planner.materialize(obj)))
 
 
-def objective_values(schedule, science, twin, robustness=None, *, observation=None):
+def objective_values(schedule, science, twin, robustness=None, *, observation=None, plugins=None):
     """Выбрать метрики и перевести из объявленных L3/L4 единиц в единицы цели."""
     objective_units(schedule.scenario)
     values = {}
+    planning = None
     for spec in schedule.scenario.config.get("objectives", []):
         source, key = spec["source"], spec["metric"]
         if source == "science":
@@ -190,11 +191,15 @@ def objective_values(schedule, science, twin, robustness=None, *, observation=No
             unit = science.metric_units.get(key)
         elif source == "planning":
             from mission_planner.domain.preferences import soft_preferences, preference_report
-            if key != "negative_log_suitability":
-                raise PlannerError("OBJECTIVE_INVALID", "Неизвестная метрика плановых предпочтений", metric=key)
-            preferences = soft_preferences(schedule.scenario, schedule.goals.get_items(), schedule.blocks)
-            value = preference_report(preferences, schedule.actions)[key]
-            unit = "1"
+            if key == "negative_log_suitability":
+                preferences = soft_preferences(schedule.scenario, schedule.goals.get_items(), schedule.blocks)
+                value = preference_report(preferences, schedule.actions)[key]
+                unit = "1"
+            else:
+                if planning is None:
+                    from mission_planner.app.extensions import planning_metric_values
+                    planning = planning_metric_values(schedule, plugins)
+                value, unit = planning.get(key, (None, None))
         elif source == "execution":
             from mission_planner.plugins.twin.uncertainty import exposure_seconds
             value = {"completed_exposure_s": sum(a.duration_s for a in twin.executed_actions),
@@ -226,7 +231,7 @@ def objective_values(schedule, science, twin, robustness=None, *, observation=No
         else:
             raise PlannerError("OBJECTIVE_INVALID", "Неизвестный источник objective", source=source)
         if value is None:
-            raise PlannerError("OBJECTIVE_UNAVAILABLE", "Научная модель не выдала требуемую метрику", metric=key)
+            raise PlannerError("OBJECTIVE_UNAVAILABLE", "Выбранный источник не выдал требуемую метрику", metric=key)
         values[spec["name"]] = convert_value(value, unit, spec["unit"], field=key)
     return values
 
@@ -301,7 +306,7 @@ class Evaluate(PlannerOperation):
         if assessment:
             robustness = self.planner.assess(plan, **assessment).summary
         objectives = objective_values(plan, science, self.planner.materialize(execution), robustness,
-                                      observation=observation_engine)
+                                      observation=observation_engine, plugins=self.planner.registry.application_plugins())
         intervals = {}
         if robustness.get("success_interval"):
             for spec in plan.scenario.config.get("objectives", []):

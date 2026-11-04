@@ -29,6 +29,7 @@ def test_registry_rejects_cross_scenario_science_and_twin():
     registry = default_registry()
     scenario = demo_intent().scenario
     assert registry.resolve("twin", scenario).spec.scenarios == ["antennaarray"]
+    scenario.profile.observation, scenario.profile.science = "eop", "fisher"
     scenario.scenario = "svlbi"
     for kind in ("twin", "observation", "science"):
         with pytest.raises(PlannerError, match="ENGINE_SCENARIO_MISMATCH"):
@@ -57,6 +58,10 @@ project.add_item(intent)
 assert MissionPlanner(project).evaluate(intent).feasible
 assert 'mission_planner.plugins.twin.spacecraft_resources' not in sys.modules
 assert 'mission_planner.plugins.twin._resource_core' not in sys.modules
+assert 'ariadna' not in sys.modules
 """
-    result = subprocess.run([sys.executable, "-c", script, scheduler], capture_output=True, text=True, env=os.environ, timeout=30)
+    from pathlib import Path
+    import mission_planner
+    environment = dict(os.environ, PYTHONPATH=str(Path(mission_planner.__file__).resolve().parents[1]))
+    result = subprocess.run([sys.executable, "-c", script, scheduler], capture_output=True, text=True, env=environment, timeout=30)
     assert result.returncode == 0, result.stderr

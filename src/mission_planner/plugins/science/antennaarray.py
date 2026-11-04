@@ -13,35 +13,40 @@ baselines и scans. Нельзя считать каждую задержку н
 import itertools
 import math
 from copy import deepcopy
+from typing import ClassVar
 
 import erfa
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg import cho_factor, cho_solve, cholesky, solve_triangular
 
 from mission_planner.app.registry import engine_spec
-from mission_planner.ports.execution_measurements import measured_engine_method
 from mission_planner.domain import ScienceEvaluation, SyntheticDataset
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.physics.atmosphere import clock_covariance, niell_wet, wet_covariance
-from mission_planner.physics.geometry import C_M_S, az_el, eop_partials, eop_values, geometric_delay
+from mission_planner.physics.geometry import C_M_S, az_el, eop_values
+from mission_planner.physics.linear_gaussian import whitened_gaussian_estimate
 from mission_planner.physics.statistics import covariance_matrix, gaussian_sample
-from mission_planner.plugins.science.antenna_metrics import eop_information_curve
-from mission_planner.plugins.science.antenna_metrics import observation_speed
-from mission_planner.plugins.science.antenna_metrics import observation_target
-from mission_planner.plugins.science.antenna_quality import METRIC_UNITS as QUALITY_UNITS
-from mission_planner.plugins.science.antenna_quality import antenna_quality
-from mission_planner.plugins.science.antenna_quality import coverage_configuration
-from mission_planner.plugins.science.antenna_scope import observation_model_scope
+from mission_planner.plugins.science.ariadna_eop import AriadnaEopProgram
 from mission_planner.plugins.science.antenna_masks import failed_scan_mask
+from mission_planner.plugins.science.antenna_metrics import (
+    eop_information_curve,
+    eop_rank_cutoff,
+    observation_speed,
+    observation_target,
+)
 from mission_planner.plugins.science.antenna_progress import observation_progress
+from mission_planner.plugins.science.antenna_quality import METRIC_UNITS as QUALITY_UNITS
+from mission_planner.plugins.science.antenna_quality import antenna_quality, coverage_configuration
+from mission_planner.plugins.science.antenna_scope import observation_model_scope
+from mission_planner.ports.execution_measurements import measured_engine_method
 
 
 class EopObservationEngine:
     """Генератор измерений; фоновые ошибки не влияют на механический success flag."""
 
     SCENARIOS = ('antennaarray',)
-    IMPLEMENTATION_FILES = {"configuration_units": 'eop_units.py', "metrics": 'antenna_metrics.py', "quality": 'antenna_quality.py', "model_scope": 'antenna_scope.py', "observation_masks": 'antenna_masks.py', "progress": 'antenna_progress.py', "execution_measurements": '../../ports/execution_measurements.py'}
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": 'antenna_metrics.py', "quality": 'antenna_quality.py', "model_scope": 'antenna_scope.py', "observation_masks": 'antenna_masks.py', "progress": 'antenna_progress.py', "execution_measurements": '../../ports/execution_measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'geometry': '../../physics/geometry.py', 'atmosphere': '../../physics/atmosphere.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
     def configuration_unit(self, path, scenario):
@@ -64,6 +69,12 @@ class EopObservationEngine:
         """Создать synthetic delays только для successful scan/baseline из L3."""
         scenario = execution.schedule.scenario
         config = scenario.config
+        science_config = config.get('science', {})
+        if (not isinstance(science_config, dict) or not isinstance(science_config.get('delay_model'), dict) or
+                science_config['delay_model'].get('engine') != 'ariadna'):
+            raise PlannerError('DELAY_MODEL_REQUIRED', 'Для научных задержек требуется полная внешняя ARIADNA')
+        if 'forward_model' in science_config:
+            raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Модель выбирается через science.delay_model')
         observation_target(config)  # Ошибку единицы обнаруживаем до выделения covariance.
         coverage_configuration(config)
         from mission_planner.physics.geometry import source_coordinates
@@ -75,6 +86,12 @@ class EopObservationEngine:
         nuisance = [f"clock_offset:{s}" for s in station_ids[1:]] + [f"clock_drift:{s}" for s in station_ids[1:]] + [f"zwd:{s}" for s in station_ids]
         scales = np.asarray(config["science"]["parameter_scales"], dtype=float)
         names = ["xp_rad", "yp_rad", "ut1_s", *nuisance]
+        model = 'ariadna'
+        physical_truth = np.asarray(config['science']['true_parameter_offsets'], dtype=float)
+        if physical_truth.shape != (len(names),) or not np.isfinite(physical_truth).all():
+            raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'Нужны конечные true_parameter_offsets всех параметров')
+        if np.any(physical_truth[3:] != 0):
+            raise PlannerError('DELAY_MODEL_PARAMETER_UNSUPPORTED', 'Python API ARIADNA не задаёт произвольные clock/ZWD truth offsets')
         from mission_planner.plugins.science.antenna_memory import require_eop_memory
         exposure_ids = set(self.exposure_actions(execution.schedule))
         failure_mask = failed_scan_mask(execution.schedule)
@@ -90,19 +107,33 @@ class EopObservationEngine:
                 for key in action.resources:
                     participating[key] += count - 1
         memory = require_eop_memory(baseline_count, participating.values(), len(names), config["science"])
-        if scales.shape != (len(names),) or np.any(scales <= 0):
+        if scales.shape != (len(names),) or not np.isfinite(scales).all() or np.any(scales <= 0):
             raise PlannerError("SCIENCE_PARAMETERS_INVALID", "Нужны масштабы всех EOP/nuisance параметров")
         eop = eop_values(config)
-        records, rows, geometric, observation_times = [], [], [], []
+        native_program = None
+        if baseline_count:
+            native_program = AriadnaEopProgram(scenario, [a for a in execution.executed_actions if a.name in usable_exposure_ids])
+            reference_model = native_program.calculate()
+            positive_models, negative_models = [], []
+            for index, step in enumerate(native_program.steps):
+                offsets = [0., 0., 0.]
+                offsets[index] = step
+                positive_models.append(native_program.calculate(offsets))
+                offsets[index] = -step
+                negative_models.append(native_program.calculate(offsets))
+            truth_model = native_program.calculate(physical_truth[:3]) if np.any(physical_truth[:3]) else reference_model
+        records, rows, reference_delays, observation_times = [], [], [], []
         for action in execution.executed_actions:
             if action.name not in usable_exposure_ids:
                 continue
             source = sources[action.target_id]
             time_s = action.start_s + action.duration_s / 2
             for left, right in itertools.combinations(action.resources, 2):
-                a, b = stations[left], stations[right]
                 row = np.zeros(len(names))
-                row[:3] = eop_partials(source, a, b, scenario.epoch_utc, time_s, eop)
+                for index, step in enumerate(native_program.steps):
+                    plus = native_program.delay(positive_models[index], action.target_id, left, right, time_s)
+                    minus = native_program.delay(negative_models[index], action.target_id, left, right, time_s)
+                    row[index] = (plus - minus) / (2 * step)
                 for key, sign in ((left, -1), (right, 1)):
                     station = stations[key]
                     _, lat, _ = erfa.gc2gd(1, station["ecef_m"])
@@ -111,23 +142,25 @@ class EopObservationEngine:
                         row[names.index(f"clock_offset:{key}")] = sign
                         row[names.index(f"clock_drift:{key}")] = sign * time_s
                     row[names.index(f"zwd:{key}")] = sign * niell_wet(lat, math.radians(elevation)) / C_M_S
-                geom = geometric_delay(source, a, b, scenario.epoch_utc, time_s, eop)
+                reference_delay = native_program.delay(reference_model, action.target_id, left, right, time_s)
                 records.append({"scan_id": action.name, "source_id": action.target_id, "station_a": left,
                                 "station_b": right, "time_s": time_s, "scan_start_s": action.start_s,
-                                "scan_end_s": action.get_end_s(), "geometric_delay_s": geom, "usable": True})
+                                "scan_end_s": action.get_end_s(), "reference_delay_s": reference_delay, "usable": True})
                 rows.append(row * scales)
-                geometric.append(geom)
+                reference_delays.append(reference_delay)
                 observation_times.append(time_s)
         count = len(rows)
         quality = antenna_quality(execution, records)
         progress = observation_progress(execution, records)
         provenance = {'seed': seed, 'engine': self.spec.clone(), 'memory_estimate': memory,
-                      'model_scope': observation_model_scope(), 'observation_failures': failures}
+                      'model_scope': observation_model_scope(model), 'observation_failures': failures,
+                      'delay_model_calls': native_program.provenance if native_program else [],
+                      'executed_cfx': native_program.cfx if native_program else None}
         if not count:
             return SyntheticDataset(name=f"data-{execution.name}", scenario=scenario, schedule_hash=schedule_hash(execution.schedule),
                                     arrays={"empty": True, "speed_metrics": observation_speed(execution, records),
                                             "antenna_quality": quality, "observation_progress": progress}, records=[],
-                                    fidelity='synthetic_geometric_vlbi', provenance=provenance)
+                                    fidelity='synthetic_ariadna_vlbi', provenance=provenance)
         sigma = config["science"]["delay_sigma_ps"] * 1e-12
         if sigma <= 0:
             raise PlannerError("SCIENCE_PARAMETERS_INVALID", "Нужен положительный delay_sigma_ps")
@@ -155,31 +188,38 @@ class EopObservationEngine:
                     "clock_variance_s2": np.diag(clock).tolist(), "zwd_variance_m2": np.diag(wet).tolist()}
             del clock, wet, block
         covariance = covariance_matrix(covariance, positive_definite=True)
-        truth = np.asarray(config["science"]["true_parameter_offsets"], dtype=float) / scales
+        truth = physical_truth / scales
         if truth.shape != scales.shape:
             raise PlannerError("SCIENCE_PARAMETERS_INVALID", "Размерность truth не совпадает с параметрами")
         design = np.asarray(rows)
         noise = gaussian_sample(covariance, np.random.default_rng(seed))[0]
-        residual = design @ truth + noise
+        linearized = design @ truth
+        expected = np.asarray([native_program.delay(truth_model, r['source_id'], r['station_a'], r['station_b'], r['time_s'])
+                               - reference_delays[index] for index, r in enumerate(records)])
+        residual = expected + noise
         for index, record in enumerate(records):
-            record["observed_delay_s"] = geometric[index] + float(residual[index])
+            record["observed_delay_s"] = reference_delays[index] + float(residual[index])
             record["sigma_delay_s"] = float(np.sqrt(covariance[index, index]))
+            record['expected_delay_s'] = reference_delays[index] + float(expected[index])
+            record['linearization_remainder_s'] = float(expected[index] - linearized[index])
             record["partials"] = dict(zip(names[:3], (design[index] / scales)[:3].tolist()))
         return SyntheticDataset(name=f"data-{execution.name}", scenario=scenario,
                                 schedule_hash=schedule_hash(execution.schedule), records=records,
                                 arrays={"design": design.tolist(), "covariance": covariance.tolist(),
                                         "residual": residual.tolist(), "truth_scaled": truth.tolist(),
+                                        'expected_residual_s': expected.tolist(), 'forward_model': model,
+                                        'linearization_remainder_s': (expected - linearized).tolist(),
                                         "parameter_names": names, "parameter_scales": scales.tolist(),
                                         "noise_components": components, "speed_metrics": observation_speed(execution, records),
                                         "antenna_quality": quality, "observation_progress": progress},
-                                fidelity="synthetic_geometric_vlbi", provenance=provenance)
+                                fidelity="synthetic_ariadna_vlbi", provenance=provenance)
 
 
 class FisherScienceEngine:
     """GLS с явно заданным Gaussian prior и nuisance marginalization."""
 
     SCENARIOS = ('antennaarray',)
-    IMPLEMENTATION_FILES = {"configuration_units": 'eop_units.py', "metrics": 'antenna_metrics.py', "quality": 'antenna_quality.py', "progress": 'antenna_progress.py', 'label_sources': 'label_sources.py'}
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": 'antenna_metrics.py', "quality": 'antenna_quality.py', "progress": 'antenna_progress.py', 'label_sources': 'label_sources.py', 'estimator': '../../physics/linear_gaussian.py', 'covariance': '../../physics/statistics.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
     def configuration_unit(self, path, scenario):
@@ -187,7 +227,7 @@ class FisherScienceEngine:
         from mission_planner.plugins.science.eop_units import configuration_unit
         return configuration_unit(path, scenario)
     # L4 antennaarray: scaled Fisher относится к явно заданным scales параметров.
-    METRIC_UNITS = {
+    METRIC_UNITS: ClassVar = {
         **QUALITY_UNITS,
         "scans_total": "1", "physically_completed_scans": "1", "failed_scans": "1",
         "observations": "1", "fisher_logdet_scaled": "1", "fisher_condition_number": "1",
@@ -198,6 +238,11 @@ class FisherScienceEngine:
         "median_source_switch_interval_s": "s", "p90_source_switch_interval_s": "s",
         "mean_slew_time_s": "s", "science_duty_cycle": "1", "idle_fraction": "1",
         "time_to_eop_information_threshold_s": "s",
+        'science_ready_time_s': 's',
+        'identifiable': '1', 'data_rank': '1', 'posterior_rank': '1', 'data_identifiable': '1', 'posterior_identifiable': '1',
+        'data_dof': '1', 'data_chi_square': '1', 'reduced_chi_square': '1',
+        'sampling_sigma_xp_rad': 'rad', 'sampling_sigma_yp_rad': 'rad', 'sampling_sigma_ut1_s': 's',
+        'error_xp_rad': 'rad', 'error_yp_rad': 'rad', 'error_ut1_s': 's',
     }
 
     def __init__(self):
@@ -218,11 +263,12 @@ class FisherScienceEngine:
         """Training §20: full-covariance L4 и отдельные геометрические proxy."""
         from mission_planner.plugins.science.label_sources import declare
         return declare(self._infer(data, retain_curve=retain_curve), data,
-                       producer='antennaarray.geometric_gls', kind='validated_science_outcome',
-                       information=('fisher_effective_scaled', 'fisher_data_scaled', 'covariance', 'information_accumulation'),
-                       quality=('estimate', 'residuals_s', 'truth', 'parameter_names'),
+                       producer='antennaarray.eop_gls', kind='validated_science_outcome',
+                       information=('fisher_effective_scaled', 'fisher_data_scaled', 'fisher_prior_scaled', 'covariance', 'sampling_covariance', 'information_accumulation'),
+                       quality=('estimate', 'residuals_s', 'truth', 'parameter_names', 'estimate_errors'),
                        information_metrics=('fisher_eigenvalues', 'fisher_logdet_scaled', 'fisher_condition_number',
                                             'sigma_xp_rad', 'sigma_yp_rad', 'sigma_ut1_s'),
+                       quality_metrics=('error_xp_rad', 'error_yp_rad', 'error_ut1_s'),
                        overrides={name: 'fast_estimate' for name in data.arrays.get('antenna_quality', {}).get('metrics', {})})
 
     def _infer(self, data, *, retain_curve=True):
@@ -234,6 +280,8 @@ class FisherScienceEngine:
         if not data.records:
             information = eop_information_curve(data, retain_curve=retain_curve)
             return ScienceEvaluation(name=f"science-{data.name}", metrics={**speed, "observations": 0, "identifiable": False,
+                                     'data_rank': 0, 'posterior_rank': None, 'data_identifiable': False, 'posterior_identifiable': None,
+                                     'science_ready_time_s': None,
                                      "time_to_eop_information_threshold_s": information["time_to_threshold_s"]},
                                      metric_units=dict(self.METRIC_UNITS),
                                      inference={**progress, "antenna_quality": quality, "information_accumulation": information,
@@ -242,51 +290,99 @@ class FisherScienceEngine:
                                                  "model_scope": deepcopy(data.provenance.get("model_scope"))},
                                      fidelity=data.fidelity, applicability=["Нет пригодных научных задержек"])
         arrays = data.arrays
-        design, residual = np.asarray(arrays["design"]), np.asarray(arrays["residual"])
-        covariance = covariance_matrix(arrays["covariance"], positive_definite=True)
-        noise_factor = cho_factor(covariance)
-        information = eop_information_curve(data, noise_factor=noise_factor, retain_curve=retain_curve)
-        speed = {**speed, "time_to_eop_information_threshold_s": information["time_to_threshold_s"]}
-        fisher_data = design.T @ cho_solve(noise_factor, design)
-        fisher = fisher_data.copy()
-        prior = data.scenario.config["science"].get("prior_covariance_scaled")
-        if prior is not None:
-            prior = covariance_matrix(prior, size=design.shape[1], positive_definite=True)
-            fisher += cho_solve(cho_factor(prior), np.eye(len(prior)))
-        # Оценивать rank/conditioning в заданных dimensionless scales.
-        eigenvalues = np.linalg.eigvalsh(fisher)
-        if eigenvalues[0] <= max(eigenvalues[-1], 1e-300) * 1e-13:
-            return ScienceEvaluation(name=f"science-{data.name}", metrics={**speed, "observations": len(residual), "identifiable": False,
-                                     "fisher_eigenvalues": eigenvalues.tolist()}, fidelity=data.fidelity,
-                                     metric_units=dict(self.METRIC_UNITS),
-                                     inference={**progress, "antenna_quality": quality, "information_accumulation": information,
-                                                "data_latency": {"status": "not_modeled"}},
-                                     provenance={"eop_information_status": information["status"],
-                                                 "model_scope": deepcopy(data.provenance.get("model_scope"))},
-                                     applicability=["Параметры неидентифицируемы при заданной геометрии/prior"])
-        posterior = cho_solve(cho_factor(fisher), np.eye(len(fisher)))
-        estimate = posterior @ design.T @ cho_solve(noise_factor, residual)
-        effective = fisher[:3, :3] - fisher[:3, 3:] @ np.linalg.solve(fisher[3:, 3:], fisher[3:, :3])
-        scales = np.asarray(arrays["parameter_scales"])
+        design, residual = np.asarray(arrays["design"], dtype=float), np.asarray(arrays["residual"], dtype=float)
+        scales = np.asarray(arrays["parameter_scales"], dtype=float)
+        if (design.ndim != 2 or design.shape[1] < 3 or len(data.records) != design.shape[0]
+                or residual.shape != (design.shape[0],) or not np.isfinite(design).all() or not np.isfinite(residual).all()
+                or scales.shape != (design.shape[1],) or not np.isfinite(scales).all() or np.any(scales <= 0)
+                or any(not isinstance(name, str) or not name for name in arrays['parameter_names'])
+                or len(arrays["parameter_names"]) != design.shape[1]
+                or len(set(arrays["parameter_names"])) != design.shape[1]):
+            raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'Нужны согласованные записи, design и масштабы всех EOP/nuisance параметров')
+        covariance = covariance_matrix(arrays["covariance"], size=len(data.records), positive_definite=True)
+        factor = cholesky(covariance, lower=True)
+        white_design = solve_triangular(factor, design, lower=True)
+        white_residual = solve_triangular(factor, residual, lower=True)
+        expected = arrays.get('expected_residual_s')
+        if expected is not None:
+            expected = np.asarray(expected, dtype=float)
+            if expected.shape != residual.shape or not np.isfinite(expected).all():
+                raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'Неверный вектор ожидаемых задержек')
+            expected = solve_triangular(factor, expected, lower=True)
+        config = data.scenario.config["science"]
+        cutoff = eop_rank_cutoff(config)
+        solved = whitened_gaussian_estimate(white_design, white_residual,
+            parameter_scales=np.ones(len(scales)), rank_rtol=math.sqrt(cutoff),
+            prior_covariance=config.get('prior_covariance_scaled'), prior_precision=config.get('prior_precision_scaled'),
+            prior_mean=config.get('prior_mean_scaled'), expected_measurements=expected)
+        information = eop_information_curve(data, noise_factor=(factor, True), whitened_design=white_design, retain_curve=retain_curve)
+        metrics = {**speed, "time_to_eop_information_threshold_s": information["time_to_threshold_s"],
+            'science_ready_time_s': None,
+            'observations': len(residual), 'identifiable': solved['identifiable'],
+            'data_rank': solved['data_rank'], 'posterior_rank': solved['posterior_rank'],
+            'data_identifiable': solved['data_identifiable'], 'posterior_identifiable': solved['identifiable'],
+            'data_dof': solved['data_dof'], 'data_chi_square': solved['chi_square'],
+            'reduced_chi_square': solved['reduced_chi_square']}
+        inference = {**progress, 'antenna_quality': quality, 'information_accumulation': information,
+            'parameter_names': arrays['parameter_names'], 'fisher_data_scaled': solved['fisher_data'],
+            'fisher_prior_scaled': solved['fisher_prior'], 'data_rank': solved['data_rank'],
+            'posterior_rank': solved['posterior_rank'], 'prior_rank': solved['prior_rank'], 'fisher_rank_rtol': cutoff,
+            'data_condition_scaled': solved['data_condition_scaled'], 'posterior_condition_scaled': solved['condition_scaled'],
+            'data_singular_values_scaled': solved['data_singular_values_scaled'], 'posterior_singular_values_scaled': solved['singular_values_scaled'],
+            'parameter_scales': scales.tolist(), 'prior_mean_scaled': solved['prior_mean'],
+            'prior_penalty': solved['prior_penalty'], 'status': solved['status'],
+            'estimate': None, 'covariance': None, 'sampling_covariance': None, 'estimate_errors': None,
+            'data_latency': {'status': 'not_modeled', 'reason': 'Модель транспорта и коррелятора не подключена'}}
+        provenance = {'engine': self.spec.clone(), 'prior_explicit': solved['prior_explicit'],
+            'prior_mean_defaulted_to_zero': solved['prior_used'] and config.get('prior_mean_scaled') is None,
+            'model_scope': deepcopy(data.provenance.get('model_scope')), 'eop_information_status': information['status'],
+            'identifiability_scope': 'declared inverse problem including an explicit prior; data rank reported separately',
+            'covariance_scope': 'linearized Gaussian posterior' if solved['prior_used'] else 'linearized known-noise GLS',
+            'sampling_covariance_scope': 'repeated data noise at fixed truth and fixed prior mean; excludes shrinkage bias'}
+        provenance['expected_error_scope'] = ('declared forward mean including linearization remainder'
+            if expected is not None else 'linearized mean assumption' if arrays.get('forward_model', 'linearized_control') == 'linearized_control'
+            else 'not_available; forward expectation missing')
+        applicability = ['Геометрическая задержка без полной релятивистской VLBI модели',
+            'Не включены source structure, station tides и деформации антенн',
+            'Covariance относится к линеаризованной обратной задаче; независимый forward может давать дополнительное смещение',
+            'Posterior sigma и условная sampling sigma различаются при prior; RMSE включает смещение']
+        if not solved['data_identifiable'] and solved['prior_used']:
+            applicability.append('Полный набор EOP/nuisance неидентифицируем по одним наблюдениям; конечная posterior covariance опирается на явно заданный prior')
+        if not solved['identifiable']:
+            spectrum = np.asarray(solved['singular_values_scaled'])**2
+            metrics['fisher_eigenvalues'] = np.r_[np.zeros(len(scales) - len(spectrum)), np.sort(spectrum)].tolist()
+            return ScienceEvaluation(name=f"science-{data.name}", fidelity=data.fidelity, metric_units=dict(self.METRIC_UNITS),
+                metrics=metrics, inference=inference, provenance=provenance,
+                applicability=[*applicability, 'Неидентифицируемо при объявленных данных/prior и численном допуске'])
+        posterior = np.asarray(solved['covariance'])
+        estimate = np.asarray(solved['estimate'])
+        effective = cho_solve(cho_factor(posterior[:3, :3]), np.eye(3))
         physical_covariance = posterior * scales[:, None] * scales[None, :]
+        sampling_covariance = np.asarray(solved['sampling_covariance']) * scales[:, None] * scales[None, :]
+        truth = arrays.get('truth_scaled')
+        errors = bias = None
+        if truth is not None:
+            truth = np.asarray(truth, dtype=float)
+            if truth.shape != scales.shape or not np.isfinite(truth).all():
+                raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'Неверный truth; отсутствие задаётся null, а не фиктивными числами')
+            errors = (estimate - truth) * scales
+            if solved['expected_estimate'] is not None:
+                bias = (np.asarray(solved['expected_estimate']) - truth) * scales
+            elif arrays.get('forward_model', 'linearized_control') == 'linearized_control':
+                centre = np.asarray(solved['prior_mean']) if solved['prior_used'] else np.zeros(len(scales))
+                bias = ((np.eye(len(scales)) - np.asarray(solved['resolution_scaled'])) @ (centre - truth)) * scales
         sign, logdet = np.linalg.slogdet(effective)
-        return ScienceEvaluation(name=f"science-{data.name}", fidelity=data.fidelity,
-                                 metric_units=dict(self.METRIC_UNITS),
-                                 metrics={**speed, "observations": len(residual), "identifiable": True,
-                                          "fisher_logdet_scaled": float(logdet) if sign > 0 else None,
-                                          "fisher_condition_number": float(np.linalg.cond(effective)),
-                                          "sigma_xp_rad": float(np.sqrt(physical_covariance[0, 0])),
-                                          "sigma_yp_rad": float(np.sqrt(physical_covariance[1, 1])),
-                                          "sigma_ut1_s": float(np.sqrt(physical_covariance[2, 2]))},
-                                 inference={**progress, "antenna_quality": quality, "estimate": (estimate * scales).tolist(), "covariance": physical_covariance.tolist(),
-                                            "fisher_effective_scaled": effective.tolist(), "fisher_data_scaled": fisher_data.tolist(),
-                                            "residuals_s": (residual - design @ estimate).tolist(),
-                                            "truth": (np.asarray(arrays["truth_scaled"]) * scales).tolist(),
-                                            "parameter_names": arrays["parameter_names"],
-                                            "information_accumulation": information,
-                                            "data_latency": {"status": "not_modeled", "reason": "Модель транспорта и коррелятора не подключена"}},
-                                 applicability=["Геометрическая задержка без полной релятивистской VLBI модели",
-                                                "Не включены source structure, station tides и деформации антенн"],
-                                 provenance={"engine": self.spec.clone(), "prior_explicit": prior is not None,
-                                             "model_scope": deepcopy(data.provenance.get("model_scope")),
-                                             "eop_information_status": information["status"]})
+        metrics.update(fisher_logdet_scaled=float(logdet) if sign > 0 else None,
+                       fisher_condition_number=float(np.linalg.cond(effective)))
+        for index, suffix in enumerate(('xp_rad', 'yp_rad', 'ut1_s')):
+            metrics['sigma_' + suffix] = float(np.sqrt(physical_covariance[index, index]))
+            metrics['sampling_sigma_' + suffix] = float(np.sqrt(sampling_covariance[index, index]))
+            metrics['error_' + suffix] = float(errors[index]) if errors is not None else None
+        inference.update(estimate=(estimate * scales).tolist(), covariance=physical_covariance.tolist(),
+            sampling_covariance=sampling_covariance.tolist(), fisher_effective_scaled=effective.tolist(),
+            residuals_s=(residual - design @ estimate).tolist(), truth=(truth * scales).tolist() if truth is not None else None,
+            estimate_errors=errors.tolist() if errors is not None else None,
+            expected_bias_given_truth=bias.tolist() if bias is not None else None,
+            expected_mse_given_truth=(np.diag(sampling_covariance) + bias**2).tolist() if bias is not None else None)
+        return ScienceEvaluation(name=f"science-{data.name}", fidelity=data.fidelity, metric_units=dict(self.METRIC_UNITS),
+                                 metrics=metrics, inference=inference, applicability=applicability, provenance=provenance)

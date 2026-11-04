@@ -20,8 +20,6 @@ def install_network_weights(problem, provider, *, version):
         return
     if not callable(provider) or not isinstance(version, str) or not version.strip():
         raise PlannerError('NETWORK_WEIGHT_PROVIDER_INVALID', 'Нужны функция весов и версия её реализации')
-    if not hasattr(problem, 'set_network_weight_provider'):
-        raise PlannerError('ENGINE_CAPABILITY_REQUIRED', 'Для динамических весов требуется GDS aps.6')
 
     def calculate(compiled, state):
         """Считать реальные вызовы, включая завершившиеся исключением."""

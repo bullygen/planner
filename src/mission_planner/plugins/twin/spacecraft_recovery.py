@@ -58,6 +58,8 @@ def validate_event(scenario, registry, event, *, window_s, schedule=None):
 def _rules(candidate, selected):
     """Точные необходимые условия доступности; общего science score здесь нет."""
     config = candidate.scenario.config
+    from mission_planner.physics.instrument_bands import cryogenic_groups
+    cold = cryogenic_groups(config['resources']) if any(fault['type'] == 'cryocooler_failure' for fault in config.get('hardware_failures', [])) else ()
     for goal in candidate.goals.get_items():
         if goal.name not in selected or not (goal.parameters.get('produces_observations') or goal.kind in CALIBRATIONS):
             continue
@@ -69,7 +71,7 @@ def _rules(candidate, selected):
             elif goal.target_id in fault['source_ids'] and (fault['type'] != 'calibrator_unavailable' or goal.kind in CALIBRATIONS):
                 bad.append([fault['start_s'], fault['end_s']])
         for fault in config.get('hardware_failures', []):
-            lost_band = set(goal.parameters.get('bands', [])) & disabled_bands([fault], fault['at_s'])
+            lost_band = set(goal.parameters.get('bands', [])) & disabled_bands([fault], fault['at_s'], cryogenic=cold)
             lost_write = fault['type'] == 'formatter_storage_group_failure' and any(
                 any(stream['group_fractions'][i] > 0 for i in fault['group_indices'])
                 for stream in goal.parameters.get('recording_streams', []))

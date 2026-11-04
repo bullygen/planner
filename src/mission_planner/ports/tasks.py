@@ -12,6 +12,20 @@ class ScenarioTask:
     """Очередь и бюджет вычислительного шага: worker или trainer; задаёт плагин."""
     INPUT_FORMATS = {}
 
+    @classmethod
+    def submission_budget(cls, obj, attributes):
+        """Optional fixed budget read from the immutable input before enqueue.
+
+        Return None for ordinary tasks. A declared budget is authoritative:
+        conflicting caller overrides are rejected rather than silently changed.
+        """
+        return None
+
+    @classmethod
+    def execution_requirements(cls, obj, attributes):
+        """Optional trusted process requirements; never Python paths from JSON."""
+        return {}
+
     def __init__(self, planner):
         self.planner = planner
 

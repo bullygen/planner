@@ -7,9 +7,10 @@
 import math
 
 import numpy as np
-from scipy.linalg import cholesky, cho_factor, cho_solve, solve_triangular
+from scipy.linalg import cho_factor, cho_solve, cholesky, solve_triangular
 
 from mission_planner.errors import PlannerError
+from mission_planner.physics.linear_gaussian import gaussian_prior_root, root_information
 from mission_planner.physics.statistics import covariance_matrix
 
 
@@ -76,7 +77,14 @@ def observation_speed(execution, records):
     }
 
 
-def eop_information_curve(data, *, noise_factor=None, retain_curve=True):
+def eop_rank_cutoff(science):
+    cutoff = science.get('fisher_rank_rtol', 1e-13)
+    if type(cutoff) not in (int, float) or not math.isfinite(cutoff) or not 0 < cutoff < 1:
+        raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'fisher_rank_rtol должен лежать между 0 и 1')
+    return cutoff
+
+
+def eop_information_curve(data, *, noise_factor=None, whitened_design=None, retain_curve=True):
     """Первое достижение заданных sigma после завершения скана, с тем же prior.
 
     C=L Lᵀ, A_w=L⁻¹ A. Для хронологического prefix первых n наблюдений
@@ -111,11 +119,16 @@ def eop_information_curve(data, *, noise_factor=None, retain_curve=True):
     else:
         covariance = covariance_matrix(data.arrays["covariance"], positive_definite=True)
         factor = cholesky(covariance[np.ix_(order, order)], lower=True)
-    whitened = solve_triangular(factor, design, lower=True)
-    prior = data.scenario.config["science"].get("prior_covariance_scaled")
+    whitened = (whitened_design if whitened_design is not None and np.array_equal(order, np.arange(len(order)))
+                else solve_triangular(factor, design, lower=True))
+    science = data.scenario.config['science']
+    prior = science.get("prior_covariance_scaled")
     size = design.shape[1]
-    fisher = np.zeros((size, size)) if prior is None else cho_solve(cho_factor(
-        covariance_matrix(prior, size=size, positive_definite=True)), np.eye(size))
+    prior_root, _ = gaussian_prior_root(size, covariance=prior, precision=science.get('prior_precision_scaled'),
+                                       mean=science.get('prior_mean_scaled'))
+    cutoff = eop_rank_cutoff(science)
+    tolerance = math.sqrt(cutoff)
+    posterior_root, data_root = prior_root, np.empty((0, size))
     scales = np.asarray(data.arrays["parameter_scales"][:3])
     curve, previous, reached = [], 0, None
     ordered_times = times[order]
@@ -123,12 +136,15 @@ def eop_information_curve(data, *, noise_factor=None, retain_curve=True):
         count = int(np.searchsorted(ordered_times, end, side="right"))
         if count > previous:
             block = whitened[previous:count]
-            fisher += block.T @ block
-        eigenvalues = np.linalg.eigvalsh(fisher)
-        identifiable = eigenvalues[0] > max(eigenvalues[-1], 1e-300) * 1e-13
+            # R.T R preserves accumulated information without forming normal
+            # equations for rank/covariance. QR works on at most m + block rows.
+            posterior_root = np.linalg.qr(np.vstack((posterior_root, block)), mode='r')
+            data_root = np.linalg.qr(np.vstack((data_root, block)), mode='r')
+        rank, _, covariance_scaled = root_information(posterior_root, rank_rtol=tolerance)
+        data_rank, _, _ = root_information(data_root, rank_rtol=tolerance)
+        identifiable = covariance_scaled is not None
         sigmas, effective, logdet = None, None, None
         if identifiable:
-            covariance_scaled = cho_solve(cho_factor(fisher), np.eye(size))
             sigmas = dict(zip(names, (np.sqrt(np.diag(covariance_scaled)[:3]) * scales).tolist()))
             if retain_curve:
                 # Marginal covariance EOP: обратная матрица совпадает с Schur
@@ -141,10 +157,12 @@ def eop_information_curve(data, *, noise_factor=None, retain_curve=True):
         if retain_curve:
             curve.append({"time_s": end, "observations": count, "sigma": sigmas, "threshold_reached": accepted,
                           "fisher_eop_scaled": effective.tolist() if effective is not None else None,
-                          "fisher_logdet_scaled": logdet})
+                          "fisher_logdet_scaled": logdet, 'data_rank': data_rank, 'posterior_rank': rank,
+                          'data_identifiable': data_rank == size, 'posterior_identifiable': identifiable})
         previous = count
     return {"status": "not_configured" if thresholds is None else "reached" if reached is not None else "not_reached",
             "schema_version": "eop-information-2.0", "time_to_threshold_s": reached,
             "thresholds": thresholds or {}, "prior_alone": reached == 0. and bool(np.all(times > 0.)), "curve": curve,
             "parameter_scales": scales.tolist(), "parameter_units": ['rad', 'rad', 's'],
-            "includes_prior": prior is not None, "curve_retained": retain_curve}
+            "includes_prior": prior is not None or science.get('prior_precision_scaled') is not None,
+            'fisher_rank_rtol': cutoff, 'information_accumulation': 'whitened_prefix_QR', "curve_retained": retain_curve}

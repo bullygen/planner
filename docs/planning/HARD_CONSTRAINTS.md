@@ -135,9 +135,8 @@ GDS получает native правило присутствия/порядка
 `domain/expressions.py`. Компиляция: `plugins/scheduler/formulas.py`,
 `gds_adapter.py`, `window.py`. Независимый checker и `hierarchy.py`
 проверяют фактические действия, а `plans.py` защищает downstream.
-Для unary фильтра нужен pinned GDS `0.1.0+aps.3`; дополнительный патч
-GDS для парного разрыва не требуется. Native API и его ограничения описаны
-в [GDS_UPSTREAM_ISSUES.md](../development/upstream/gds/GDS_UPSTREAM_ISSUES.md).
+Unary и pair ограничения задаются через публичный Python API GDS 0.2.0;
+[контракты подключения](../development/upstream/gds/README.md).
 
 Hard формула не является полной физической проверкой. Изменение состояния,
 фактической длительности или параметров при L3 требует соответствующего

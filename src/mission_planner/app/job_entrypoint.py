@@ -2,6 +2,16 @@
 
 import os
 import runpy
+from pathlib import Path
+
+
+def verify_package_root():
+    """A child must use the supervisor's package, even with an inherited PYTHONPATH."""
+    actual = Path(__file__).resolve().parents[1]
+    expected = os.environ.get('MISSION_PLANNER_EXPECTED_PACKAGE_ROOT')
+    if expected is not None and actual != Path(expected).resolve():
+        raise RuntimeError('Worker imported a different APS package than its supervisor')
+    return actual
 
 
 def apply_cpu_allocation(count):
@@ -18,6 +28,7 @@ def apply_cpu_allocation(count):
 
 
 if __name__ == '__main__':
+    verify_package_root()
     selected = apply_cpu_allocation(int(os.environ['MISSION_PLANNER_PROCESS_CPUS']))
     print(f'Выделенные CPU: {selected}', flush=True)
     runpy.run_module('mission_planner.app.run_controller', run_name='__main__')

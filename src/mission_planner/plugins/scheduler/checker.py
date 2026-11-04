@@ -195,7 +195,9 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
         # SOAP принимает только структурно проверенный immutable input. Полный
         # статус и hash публикуются ниже, после физического forward pass.
         result.status, result.checked_hash = "FEASIBLE", schedule_hash(result)
-        twin_result = (spacecraft_twin or SoapTwin()).simulate_nominal(result, scenario.seed)
+        selected_twin = spacecraft_twin or SoapTwin()
+        full_rollout = getattr(selected_twin, "recheck_full_plan", selected_twin.simulate_nominal)
+        twin_result = full_rollout(result, scenario.seed)
         errors.extend(twin_result.feedback.violations)
         from mission_planner.plugins.twin.spacecraft_recovery import data_violations
         errors.extend(data_violations(twin_result))

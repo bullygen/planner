@@ -7,6 +7,9 @@ from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
 from mission_planner.errors import PlannerError
 from mission_planner.storage.local_project_store import digest, file_digest
 
@@ -33,6 +36,38 @@ def content_hash(path):
     return value
 
 
+def dependency_versions(root='asc-mission-planner'):
+    """Installed versions of declared dependencies, including root optional extras.
+
+    Follow local distribution metadata and applicable environment markers only;
+    never resolve/download packages. Missing optional/required distributions stay
+    explicit nulls. Unrelated packages in the environment do not enter the hash.
+    """
+    extras = metadata.metadata(root).get_all('Provides-Extra') or []
+    pending = [(root, frozenset(extras))]
+    visited, versions = set(), {}
+    while pending:
+        name, requested_extras = pending.pop()
+        name = canonicalize_name(name)
+        identity = name, requested_extras
+        if identity in visited:
+            continue
+        visited.add(identity)
+        key = 'msb_arch' if name == 'msb-arch' else name  # Preserve the public v3 key.
+        try:
+            versions[key] = metadata.version(name)
+            requirements = metadata.requires(name) or []
+        except metadata.PackageNotFoundError:
+            versions[key] = None
+            continue
+        for text in requirements:
+            requirement = Requirement(text)
+            if requirement.marker is None or any(requirement.marker.evaluate({'extra': extra})
+                                                  for extra in ('', *sorted(requested_extras))):
+                pending.append((requirement.name, frozenset(requirement.extras)))
+    return dict(sorted(versions.items()))
+
+
 def software_manifest(*, data_root=None, registry=None, planner=None):
     """Изменение любого локального физического/доменного модуля меняет cache key."""
     if planner is not None:
@@ -41,7 +76,7 @@ def software_manifest(*, data_root=None, registry=None, planner=None):
     root = Path(__file__).resolve().parents[1]
     sources = {str(path.relative_to(root)): content_hash(path) for path in sorted(root.rglob("*"))
                if path.is_file() and path.suffix in (".py", ".cpp", ".so")}
-    versions = {package: metadata.version(package) for package in ("msb_arch", "jsonschema", "referencing")}
+    versions = dependency_versions()
     checkout_lock = Path(__file__).resolve().parents[3] / "external" / "dependency_manifests" / "sources.lock.json"
     source_lock = (json.loads(checkout_lock.read_text()) if checkout_lock.is_file()
                    else json.loads(files("mission_planner").joinpath("data/sources.lock.json").read_text()))

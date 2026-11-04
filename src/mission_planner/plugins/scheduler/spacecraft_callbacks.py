@@ -61,6 +61,11 @@ class SpacecraftCallbacks:
         self.twin = twin or SoapTwin()
         self.cache = {}
         self.transition_ready = {}
+        self._model_identity = None
+        self._identity_observed = False
+        self.duration_hints = {}
+        self.violation_codes = set()
+        self.unconfirmed_statuses = set()
         self.native_evaluations = 0
         self.counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
         # Полный контекст проверяется один раз. Каждый causal prefix содержит
@@ -73,16 +78,64 @@ class SpacecraftCallbacks:
             soft_preferences(scenario, context_goals)
             snapshot_formulas(scenario, context_goals)
             snapshot_precedences(scenario, context_goals)
-        transition = scenario.config["transition"]
-        self.grid = sorted(set(float(v) for v in transition["duration_grid_s"]))
+        transition = scenario.config.get("transition")
+        if not isinstance(transition, dict):
+            raise PlannerError("TRANSITION_CONFIG_INVALID", "Нужна конфигурация переходов")
+        grid = transition.get("duration_grid_s")
+        def positive(value):
+            try:
+                return type(value) in (int, float) and math.isfinite(value) and value > 0
+            except OverflowError:
+                return False
+        if not isinstance(grid, (list, tuple)) or not grid or not all(positive(value) for value in grid):
+            raise PlannerError("TRANSITION_GRID_INVALID", "Нужна конечная положительная сетка сроков")
+        self.grid = sorted(set(float(v) for v in grid))
         if not self.grid or any(not math.isfinite(v) or v <= 0 or abs(v / scenario.time_quantum_s - round(v / scenario.time_quantum_s)) > 1e-8 for v in self.grid):
             raise PlannerError("TRANSITION_GRID_INVALID", "Сетка slew должна состоять из положительных кратных time_quantum_s")
         # Физический срок лежит на базовой сетке исполнения, а локальный GDS
         # резервирует ceil(seconds / slot_seconds) слотов. Отбрасывать короткий
         # переход при coarse planning grid нельзя: в остатке идёт idle/hold.
-        self.budget = int(transition["max_native_evaluations"])
-        if self.budget < 1 or transition["angular_rate_tolerance_rad_s"] <= 0:
+        self.budget = transition.get("max_native_evaluations")
+        if type(self.budget) is not int or self.budget < 1 or not positive(transition.get("angular_rate_tolerance_rad_s")):
             raise PlannerError("TRANSITION_CONFIG_INVALID", "Нужны положительные бюджет и допуск угловой скорости")
+
+    def model_identity(self):
+        """Переиспользовать физический ответ только при явно объявленных входах twin."""
+        provider = getattr(self.twin, "transition_cache_identity", None)
+        if callable(provider):
+            model = provider(self.scenario)
+        else:
+            provider = getattr(self.twin, "provenance_inputs", None)
+            model = provider() if callable(provider) else None
+        if model is None:
+            return None
+        return digest({"model": model, "twin_type": type(self.twin).__module__ + "." + type(self.twin).__qualname__,
+                       "scenario": self.scenario.to_dict(), "goals": [goal.to_dict() for goal in self.goals],
+                       "constraint_goals": [goal.to_dict() for goal in self.constraint_goals],
+                       "prefix": self.prefix.to_dict() if self.prefix is not None else None,
+                       "origin_s": self.origin_s, "forecast_end_s": self.forecast_end_s,
+                       "parallel": self.parallel, "revalidate": self.revalidate_block_configuration})
+
+    def assert_model_unchanged(self):
+        """Остановить изменённый input задачи: внутренний кэш GDS тоже мог его видеть."""
+        identity = self.model_identity()
+        if self._identity_observed and identity != self._model_identity:
+            self.cache.clear()
+            self.transition_ready.clear()
+            raise PlannerError("PROVENANCE_INPUT_CHANGED", "Модель, эпоха или файлы изменились внутри поиска L2")
+        self._model_identity, self._identity_observed = identity, True
+        return identity
+
+    @staticmethod
+    def duration_status(result):
+        """Сбой вычисления не является доказательством физической невозможности."""
+        if result["success"]:
+            return gds.DurationStatus.FEASIBLE
+        if result.get("computation_status") == "TIMEOUT":
+            return gds.DurationStatus.TIMEOUT
+        if result.get("computation_status") not in ("SUCCESS", "INFEASIBLE", "STRUCTURAL_INVALID"):
+            return gds.DurationStatus.UNKNOWN
+        return gds.DurationStatus.INFEASIBLE
 
     def records(self, state):
         """Восстановить конечные тройки журнала, проверяя его внутренний контракт."""
@@ -97,7 +150,7 @@ class SpacecraftCallbacks:
         """GDS принимает finite vector<double>; здесь сохранены только действия."""
         return [1., *(float(value) for record in records for value in record)]
 
-    def replay(self, records, horizon_s, context=(), *, suffix=(), blocks=()):
+    def replay(self, records, horizon_s, context=(), *, suffix=(), blocks=(), evidence=False, measurement_start_s=0.):
         """Пересчитать весь prefix, включая idle, ресурсы, наведение и ограничения."""
         from mission_planner.plugins.scheduler.checker import check_schedule
         # GDS возвращает state как double: 0 и 0.0 обозначают один индекс.
@@ -105,9 +158,11 @@ class SpacecraftCallbacks:
         if any(not math.isfinite(record[0]) or int(record[0]) != record[0] for record in records):
             raise PlannerError("GDS_STATE_INVALID", "Индекс цели в prefix должен быть целым")
         records = [(int(index), float(start), float(duration)) for index, start, duration in records]
+        identity = self.assert_model_unchanged()
         key = digest({"records": records, "horizon_s": float(horizon_s), 'context': list(context),
-                      'suffix': [a.to_dict() for a in suffix], 'blocks': [b.to_dict() for b in blocks]})
-        if key in self.cache:
+                      'suffix': [a.to_dict() for a in suffix], 'blocks': [b.to_dict() for b in blocks],
+                      'model_identity': identity, 'evidence': evidence, 'measurement_start_s': measurement_start_s})
+        if identity is not None and key in self.cache:
             return self.cache[key]
         if self.native_evaluations >= self.budget:
             raise PlannerError("COMPUTE_BUDGET", "Исчерпан явный бюджет SOAP prefix replay; допустимость задачи не установлена",
@@ -175,20 +230,45 @@ class SpacecraftCallbacks:
         if checked.status != "FEASIBLE":
             # Structural errors are exact, but are not SOAP certificates.
             answer = {"success": False, "final_state": {}, "certificate": key,
+                      "computation_status": "STRUCTURAL_INVALID", "model_identity": identity,
                       "violations": [v.code for v in checked.violations]}
         else:
             self.native_evaluations += 1
             result = self.twin.simulate_nominal(checked, scenario.seed)
             from mission_planner.plugins.twin.spacecraft_recovery import data_violations
             data_errors = data_violations(result)
+            native = result.provenance.get("soap_result") or {}
+            computation = native.get("status", "SUCCESS" if result.success else "INFEASIBLE")
+            missing_evidence = {"SOAP_OUTPUT_INVALID", "SOAP_TRACE_INCOMPLETE", "TELEMETRY_MISSING",
+                                "DUMP_TELEMETRY_MISSING", "STABILIZATION_TELEMETRY_MISSING",
+                                "MOUNT_DYNAMICS_UNKNOWN", "SHIELD_GEOMETRY_UNCONFIRMED"}
+            if computation == "SUCCESS" and any(v.severity == "unknown" or v.code in missing_evidence
+                                                 for v in result.feedback.violations):
+                computation = "OUTPUT_INVALID"
             answer = {"success": result.success and not data_errors, "final_state": result.final_state,
+                      "computation_status": computation, "model_identity": identity,
                       "certificate": key, "violations": [v.code for v in [*result.feedback.violations, *data_errors]],
                       "realized_durations": dict(result.feedback.realized_durations)}
+            if computation not in ("SUCCESS", "INFEASIBLE"):
+                answer["success"] = False
+                self.unconfirmed_statuses.add(computation)
+            if evidence:
+                from mission_planner.plugins.twin.spacecraft_transition import native_evidence, sampled_margins
+                answer["evidence"] = native_evidence(result)
+                answer["margins"] = sampled_margins(result, start_s=measurement_start_s)
+                answer["violation_details"] = [v.to_dict() for v in [*result.feedback.violations, *data_errors]]
+                answer["schedule"] = checked.to_dict()
             if self.preference_policy is not None:
                 from mission_planner.plugins.scheduler.spacecraft_preference_metrics import summarize
                 answer['preference_metrics'] = summarize(result, self.constraint_goals, self.preference_policy,
                     origin_s=self.origin_s, locked_actions=self.scenario.config.get('locked_actions', []))
-        self.cache[key] = answer
+        self.assert_model_unchanged()
+        self.violation_codes.update(answer["violations"])
+        if answer["computation_status"] in ("SUCCESS", "INFEASIBLE", "STRUCTURAL_INVALID"):
+            for name, duration in answer.get("realized_durations", {}).items():
+                self.duration_hints[name] = max(self.duration_hints.get(name, 0.), duration)
+            if identity is not None:
+                self.cache[key] = answer
         return answer
 
     def operation(self, request):
@@ -202,6 +282,8 @@ class SpacecraftCallbacks:
             answer.status = gds.DurationStatus.FEASIBLE
             answer.certificate = "nominal-duration-only; physical-prefix-evaluation-required"
             return answer
+        if self._identity_observed:
+            self.assert_model_unchanged()
         start = self.origin_s + request.start_seconds
         context = tuple(request.context) if self.parallel else ()
         body = []
@@ -216,7 +298,7 @@ class SpacecraftCallbacks:
                     answer.certificate = 'auxiliary-covered-by-body-context'
                     return answer
                 result = self.replay([], self.forecast_end_s, context)
-                answer.status = gds.DurationStatus.FEASIBLE if result['success'] else gds.DurationStatus.INFEASIBLE
+                answer.status = self.duration_status(result)
                 answer.certificate, answer.diagnostic = result['certificate'], ', '.join(result['violations'])
                 return answer
         prior_records = self.records(request.state)
@@ -235,7 +317,7 @@ class SpacecraftCallbacks:
         if body and request.after == max(body, key=lambda record: (record[1], record[0]))[0]:
             horizon = self.forecast_end_s
         result = self.replay(records, horizon, context)
-        answer.status = gds.DurationStatus.FEASIBLE if result["success"] else gds.DurationStatus.INFEASIBLE
+        answer.status = self.duration_status(result)
         answer.certificate, answer.diagnostic = result["certificate"], ", ".join(result["violations"])
         if result["success"]:
             answer.end_state = self.state(records)
@@ -244,7 +326,10 @@ class SpacecraftCallbacks:
     def aligned(self, state, goal):
         """Нулевой переход допустим по quaternion и фактической угловой скорости."""
         quaternion, rate = state.get("quaternion_wxyz"), state.get("angular_velocity_body_rad_s")
-        if quaternion is None or rate is None:
+        if (not isinstance(quaternion, (list, tuple)) or len(quaternion) != 4
+                or not isinstance(rate, (list, tuple)) or len(rate) != 3
+                or any(type(value) not in (int, float) or not math.isfinite(value) for value in (*quaternion, *rate))
+                or abs(math.sqrt(sum(value * value for value in quaternion)) - 1.) > 1e-6):
             return False
         error = (Rotation.from_quat(goal.parameters["target_quaternion_wxyz"], scalar_first=True).inv() *
                  Rotation.from_quat(quaternion, scalar_first=True)).magnitude()
@@ -256,6 +341,8 @@ class SpacecraftCallbacks:
         self.counters["transition_provider_calls"] += 1
         count_gds(transition_provider_calls=1)
         answer, goal = gds.DurationResult(), self.goals[request.after]
+        if self._identity_observed:
+            self.assert_model_unchanged()
         records = self.records(request.state)
         context = tuple(request.context) if self.parallel else ()
         start = self.origin_s + request.start_seconds
@@ -272,6 +359,10 @@ class SpacecraftCallbacks:
         else:
             prior = self.replay(records, start, context)
             state, prior_success = prior["final_state"], prior["success"]
+            if not prior_success:
+                answer.status = self.duration_status(prior)
+                answer.certificate, answer.diagnostic = prior["certificate"], ", ".join(prior["violations"])
+                return answer
         if prior_success and self.aligned(state, goal):
             answer.status, answer.certificate = gds.DurationStatus.FEASIBLE, "actual-state-already-aligned"
             return answer
@@ -280,6 +371,10 @@ class SpacecraftCallbacks:
                 continue
             candidate = [*records, (-request.after - 1, start, duration)]
             result = self.replay(candidate, start + duration, context)
+            if self.duration_status(result) not in (gds.DurationStatus.FEASIBLE, gds.DurationStatus.INFEASIBLE):
+                answer.status = self.duration_status(result)
+                answer.certificate, answer.diagnostic = result["certificate"], ", ".join(result["violations"])
+                return answer
             if result["success"] and self.aligned(result["final_state"], goal):
                 answer.seconds, answer.status = duration, gds.DurationStatus.FEASIBLE
                 answer.end_state, answer.certificate = self.state(candidate), result["certificate"]

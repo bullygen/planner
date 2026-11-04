@@ -35,7 +35,7 @@ def fake_build(tmp_path, monkeypatch):
     root = tmp_path / 'checkout with spaces'
     manifests = root / 'external/dependency_manifests'
     manifests.mkdir(parents=True)
-    (manifests / 'requirements.lock').write_text('asc-gds==0.1.0+aps.6\nnumpy==2.3.3\n')
+    (manifests / 'requirements.lock').write_text('asc-gds==0.2.0\nnumpy==2.3.3\n')
     (manifests / 'sources.lock.json').write_text('{}')
     state = root / 'build/container'
     state.mkdir(parents=True)

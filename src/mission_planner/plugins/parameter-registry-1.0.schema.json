@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Паспорт параметров плагина для одной конфигурации",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "registry_id", "configuration_id", "revision", "model_fidelity", "validity_scope", "parameters"],
+  "properties": {
+    "schema_version": {"const": "parameter-registry-1.0"},
+    "registry_id": {"type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 200},
+    "configuration_id": {"type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 200},
+    "revision": {"type": "integer", "minimum": 1},
+    "model_fidelity": {"const": "parameter_only"},
+    "validity_scope": {"const": "structural"},
+    "parameters": {"type": "array", "minItems": 1, "maxItems": 10000, "items": {"$ref": "#/$defs/parameter"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "minLength": 1},
+    "nullableText": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parameter_id", "label", "quantity", "unit", "value", "parameter_bounds", "source_kind", "calibration_status", "coverage", "model_assumptions", "source_url_or_ref", "retrieval_date"],
+      "properties": {
+        "parameter_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.:-]*$", "maxLength": 200},
+        "label": {"$ref": "#/$defs/text"},
+        "quantity": {"$ref": "#/$defs/text"},
+        "unit": {"$ref": "#/$defs/text"},
+        "value": {"type": ["number", "null"]},
+        "parameter_bounds": {"anyOf": [{"type": "null"}, {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": ["number", "null"]}}]},
+        "allowed_values": {"anyOf": [{"type": "null"}, {"type": "array", "minItems": 1, "maxItems": 10000, "items": {"type": "number"}}]},
+        "source_kind": {"enum": ["flight_confirmed", "project_published", "heritage", "literature", "synthetic", "user_assumption", "unknown"]},
+        "calibration_status": {"$ref": "#/$defs/text"},
+        "coverage": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+        "model_assumptions": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "source_url_or_ref": {"$ref": "#/$defs/nullableText"},
+        "retrieval_date": {"$ref": "#/$defs/nullableText"},
+        "unknown_reason": {"$ref": "#/$defs/nullableText"},
+        "confirmation_ref": {"$ref": "#/$defs/nullableText"}
+      }
+    }
+  }
+}

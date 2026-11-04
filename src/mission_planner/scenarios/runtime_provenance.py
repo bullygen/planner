@@ -17,5 +17,7 @@ def provenance_inputs(*, data_root=None):
         versions["torch"] = None
     distribution = metadata.distribution("asc-gds")
     gds_binaries = {str(path): content_hash(distribution.locate_file(path)) for path in distribution.files or [] if str(path).endswith(".so")}
+    from mission_planner.plugins.science.ariadna import runtime_manifest
     return {"packages": versions, "gds_binary_sha256": gds_binaries,
+            "ariadna": runtime_manifest(),
             "soap_active": soap_manifest(soap_installation_root(data_root))}

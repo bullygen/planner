@@ -124,7 +124,7 @@ JSON содержит рабочую копию. «Сохранить новую
 
 | Входы | Где применяются | Документация |
 | --- | --- | --- |
-| `gds`, `objectives`, координаты и эпоха | Общие контракты L1–L4 | [Физика и метрики](../reference/PHYSICS.md), [счётчики GDS](../development/upstream/gds/GDS_PATCHES.md) |
+| `gds`, `objectives`, координаты и эпоха | Общие контракты L1–L4 | [Физика и метрики](../reference/PHYSICS.md), [счётчики GDS](../development/upstream/gds/README.md) |
 | Станции, начальные положения/скорости, слежение | antennaarray, L2/L3 | [Кинематика](../scenarios/antenna/ANTENNA_MOTION.md) |
 | Часы, влажная тропосфера, prior, пороги ПВЗ | antennaarray, L4 | [Антенная сеть](../scenarios/antenna/ANTENNAARRAY.md) |
 | АКБ, группы SSD, тепло, мощности, топливо | spacecraft/svlbi, L3 | [Физика ресурсов](../reference/PHYSICS.md) |

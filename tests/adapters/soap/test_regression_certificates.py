@@ -112,7 +112,7 @@ def test_mismatch_or_invalid_late_row_is_not_accepted(tmp_path, values, times, c
         certificates.compare_table_files(a, b)
 
 
-def test_reference_repeat_and_independent_console_contract(tmp_path, monkeypatch):
+def test_reference_and_repeated_requests_use_python_adapter(tmp_path, monkeypatch):
     from mission_planner.plugins.twin.soap_adapter.runner import SoapRunner
     args = setup_case(tmp_path)
     calls = []
@@ -123,12 +123,11 @@ def test_reference_repeat_and_independent_console_contract(tmp_path, monkeypatch
     monkeypatch.setattr(SoapRunner, 'run', wrapped)
     result = certificates.certify_regressions(*args)
     assert result['status'] == 'passed'
-    # Console действительно обходит SoapRunner: 1 validate + 2 adapter runs.
+    # Все три обращения проходят единый adapter runner: validate + два propagate.
     assert len(calls) == 3 and calls[0][1] is True
     case = result['cases']['short']
     assert case['adapter']['run_id'] != case['repeat']['run_id']
-    assert case['repeat']['parent_run_id'] == case['adapter']['run_id']
-    for name in ('repeatability', 'console_vs_adapter'):
+    for name in ('repeatability',):
         assert case[name]['ephemeris.txt']['rows'] == case[name]['telemetry.txt']['rows'] == 2
         assert case[name]['output_info.txt']['rows'] == 0
     validation = result['reference_validation']
@@ -158,7 +157,7 @@ def test_known_invalid_upstream_does_not_claim_native_validation(tmp_path, monke
     assert result['status'] == 'reference_rejected_as_expected'
     assert result['reference_requirement_met'] is False
     assert result['reference_validation']['status'] == 'INPUT_INVALID'
-    assert result['cases']['short']['console_vs_adapter']['telemetry.txt']['rows'] == 2
+    assert result['cases']['short']['repeatability']['telemetry.txt']['rows'] == 2
 
 
 def test_unexpected_validation_outcome_stops_certificate(tmp_path):
@@ -183,24 +182,13 @@ def test_changed_reference_fails_before_process_launch(tmp_path, monkeypatch):
 @pytest.mark.parametrize('damage,error', [
     ("p = Path(outputs['telemetry_path']); p.write_text(p.read_text().rsplit(' 0', 1)[0] + ' 1\\n')", 'SOAP_REGRESSION_VALUE'),
     ("Path(outputs['output_info_path']).write_text('START_TIME MODE FLAG DURATION ACTUAL_DURATION MOMENTUM FUEL\\n2026-01-01T00:00:00 stop 1 1 1 0\\n')", 'SOAP_REGRESSION_ACTIONS'),
-    ("print('#1110_interval failure', file=sys.stderr)", 'SOAP_CONSOLE_FAILED'),
-    ("Path(payload['filenames']['input']['eop_path']).write_text('changed')", 'SOAP_REGRESSION_INPUT_CHANGED'),
+    ("print('#1110_interval failure', file=sys.stderr)", 'SOAP_REPEAT_FAILED'),
+    ("Path(payload['filenames']['input']['eop_path']).write_text('changed')", 'SOAP_REPEAT_FAILED'),
 ])
-def test_console_difference_or_failed_input_is_recorded(tmp_path, damage, error):
-    program = FAKE_SOAP + '\nif Path.cwd().name == "console":\n    ' + damage + '\n'
+def test_repeat_difference_or_changed_input_is_recorded(tmp_path, damage, error):
+    program = FAKE_SOAP + '\nif payload["simulation"]["interval"] > 0:\n    marker = Path.cwd().parent / "repeat-marker"\n    if marker.exists():\n        ' + damage + '\n    marker.touch()\n'
     args = setup_case(tmp_path, program)
     with pytest.raises(ValueError, match=error):
         certificates.certify_regressions(*args)
     report = json.loads((args[3] / 'report.json').read_text())
     assert report['status'] == 'failed' and error in report['error']
-    if error in ('SOAP_REGRESSION_VALUE', 'SOAP_REGRESSION_ACTIONS'):
-        assert report['cases']['short']['repeatability']['ephemeris.txt']['rows'] == 2
-
-
-def test_independent_console_timeout_terminates_process(tmp_path):
-    import subprocess
-    executable = tmp_path / 'wait-soap'
-    executable.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(5)\n')
-    executable.chmod(0o755)
-    with pytest.raises(subprocess.TimeoutExpired):
-        certificates._console_run(executable, {}, tmp_path, timeout_seconds=.1)

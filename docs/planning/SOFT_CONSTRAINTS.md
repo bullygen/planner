@@ -147,9 +147,9 @@ FROZEN/REFERENCE/past. Оно проверяется по тем же опред
 | `plugins/scheduler/preferences.py` | Привязка unary/pair функций к GDS L2 |
 | `operations/workflow.py` | Отдельная плановая цель L1 |
 | `ui/preferences.js` | Отображение уже рассчитанного отчёта |
-| `external/patches/gds-placement-suitability.patch` | Общий native callback размещения, без сценарной физики |
+| `gds.Problem.add_placement_suitability` | Общий native callback размещения, без сценарной физики |
 
-Нужна закреплённая сборка [GDS aps.3](../development/upstream/gds/GDS_PATCHES.md). Native unary callback
+Нужна закреплённая сборка [GDS 0.2.0](../development/upstream/gds/README.md). Native unary callback
 оценивается при компиляции каждого размещения, с последующим использованием
 обычного GDS log suitability в сети/solver/evaluate. Парные правила используют
 существующий upstream `add_pair_suitability`. Их таблицы могут расти квадратично
@@ -170,7 +170,7 @@ FROZEN/REFERENCE/past. Оно проверяется по тем же опред
 оценки и поиск, checker, границы окна, служебный prefix, вложенные блоки,
 обновление старого отчёта, единицы L1, иерархия, native счётчики и выдача JS.
 Пик памяти этих тестов — 261685248 байт (249,6 МиБ), swap/OOM отсутствовали.
-Отдельно прошли GJS DOM-контракт интерфейса, воспроизведение G07,
+Отдельно прошли GJS DOM-контракт интерфейса, проверка пригодности размещения,
 [учебный пример](../../tutorials/30_soft_constraints.py) и `pip check`.
 Настоящий браузер, длительные сеансы и серверное развёртывание этим не проверены.
 Итоговый receipt с hashes: `build/certification/gds-preferences-2026-10-10/final.json`.

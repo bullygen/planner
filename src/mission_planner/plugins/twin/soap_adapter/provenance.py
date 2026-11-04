@@ -38,7 +38,22 @@ def soap_manifest(root):
         assets = root / "Files"
         soap["actual_assets_sha256"] = {path.relative_to(assets).as_posix(): content_hash(path)
                                         for path in _asset_files(assets)} if assets.is_dir() else {}
+        libraries = root / "libs"
+        soap["actual_libraries_sha256"] = {path.relative_to(libraries).as_posix(): content_hash(path)
+                                           for path in _asset_files(libraries)} if libraries.is_dir() else {}
     return soap
+
+
+def installation_assets(root, *, hasher=content_hash):
+    """Фактические Files/libs даже у ещё не сертифицированной тестовой установки.
+
+    Отсутствие каталога остаётся null, пустой каталог — пустым отображением.
+    Эта опись не объявляет установку READY и не меняет её lifecycle.
+    """
+    root = Path(root)
+    return {name: {path.relative_to(root / name).as_posix(): hasher(path)
+                   for path in _asset_files(root / name)} if (root / name).is_dir() else None
+            for name in ("Files", "libs")}
 
 
 def external_data_manifest(payload):

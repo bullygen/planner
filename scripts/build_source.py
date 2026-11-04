@@ -12,7 +12,7 @@ def source_tree_hash(root):
     """Содержимое поставляемого кода; проверяет перенос паспорта через sdist."""
     root = Path(root)
     paths = [p for p in (root / 'src/mission_planner').rglob('*') if p.is_file()
-             and p.suffix in ('.py', '.cpp', '.json', '.js', '.css', '.html') and p.name != 'build-source.json']
+             and p.suffix in ('.py', '.cpp', '.json', '.js', '.css', '.html', '.cmake') and p.name != 'build-source.json']
     paths += [root / name for name in ('setup.py', 'pyproject.toml', 'scripts/build_source.py') if (root / name).is_file()]
     hashes = {}
     for path in sorted(paths):

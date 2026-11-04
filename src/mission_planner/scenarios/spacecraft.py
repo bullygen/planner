@@ -188,13 +188,13 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
               "transition": {"duration_grid_s": [10., 30., 60., 120.], "angular_rate_tolerance_rad_s": 1e-5,
                              "max_native_evaluations": 100, "routine_parameters": {"additional_power_w": 0.}},
               "gds": {"iterations": 30, "restarts": 1, "repair_steps": 20}, "constraints": [],
-              "objectives": [{"name": "completion", "source": "science", "metric": "science_completion", "direction": "max", "unit": "1"},
+              "planning_metrics": {"action_kinds": ["point"]},
+              "objectives": [{"name": "scheduled_time", "source": "planning", "metric": "scheduled_time_s", "direction": "max", "unit": "s"},
                              {"name": "battery_margin", "source": "telemetry", "metric": "battery_reserve_margin_ah",
                               "reduction": "min", "direction": "max", "unit": "Ah"}]}
     scenario = ScenarioSnapshot(frame="ICRF", goal_reference_fields=goal_reference_fields("spacecraft"), name="spacecraft-demo", scenario="spacecraft", epoch_utc=epoch, horizon_s=horizon,
                                 time_quantum_s=1., seed=seed, config=config, sandbox=True,
-                                profile=EngineProfile(name="spacecraft", twin="soap", observation="single_dish",
-                                                      science="single_dish_completion"))
+                                profile=EngineProfile(name="spacecraft", twin="soap"))
     goals = Goals(name="spacecraft-demo-goals")
     for index in range(scan_count):
         start = float(2 + index * (exposure_s + 2))

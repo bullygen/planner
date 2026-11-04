@@ -120,7 +120,7 @@ native длительностей. Значения `sd_time_s` сохраняю
 Единица `fuel_raw` в текстовом OutputInfo не объявлена: parser оставляет её
 неопределённой, отдельно от явно именованного канала `propellant_used_kg`.
 Подробнее: [разгрузки](DUMP_STABILIZATION.md) и
-[формат результатов SOAP](../../development/upstream/soap/adapter/README.md#статусы-результата).
+[формат результатов SOAP](../../development/upstream/soap/adapter/README.md#результаты).
 
 ## Ошибки, отсечка и перенос
 

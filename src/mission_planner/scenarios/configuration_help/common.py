@@ -69,11 +69,14 @@ def entries():
             "enabled": ("Разрешено ли использовать источник для будущих наблюдений.", None),
             "provenance": ("Происхождение записи и статус данных: синтетические, каталожные или подтверждённые измерениями.", None),
         }),
-        *section(**common, prefix="config.gds", layer="L2", guide="development/upstream/gds/GDS_PATCHES.md", fields={
+        *section(**common, prefix="config.gds", layer="L2", guide="development/upstream/gds/README.md", fields={
             "seed": ("Seed native поиска; одинаковый seed задаёт воспроизводимые случайные выборки при тех же входах и версии.", None),
             "iterations": ("Максимум шагов сети на один старт. Это лимит, а не число фактически выполненных шагов.", "шаги"),
             "restarts": ("Максимальное число стартов сети, включая первый. Фактические повторные старты считает network_restarts.", "старты"),
             "repair_steps": ("Максимум шагов одного min-conflicts исправления; общий расход всех попыток может быть больше.", "шаги"),
+        }),
+        *section(**common, prefix="config.planning_metrics", layer="L1/L2", guide="planning/OBJECTIVES.md", fields={
+            "action_kinds": ("Виды действий для критериев расписания: число и длительность назначений, ресурсо-время, число ресурсов и целей. Генератор научных данных не требуется.", None),
         }),
         *section(**common, prefix="config.objectives.*", layer="L1", guide="reference/PHYSICS.md", fields={
             "name": ("Уникальное имя компоненты целевого вектора; используется в отчётах и выборе целей оптимизации.", None),

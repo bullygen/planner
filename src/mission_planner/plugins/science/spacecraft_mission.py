@@ -209,7 +209,8 @@ class MissionObservationEngine:
             arrays={'single_dish': sd.to_dict(), 'svlbi_sessions': datasets}, fidelity='mixed_single_dish_and_visibility',
             provenance={'engine': self.spec.clone(), 'seed': seed, 'parent_execution': execution.name,
                         'observation_assessment': None if any(a is None for a in assessments) else {
-                            'success': all(a['success'] is not False for a in assessments),
+                            'success': False if any(a['success'] is False for a in assessments) else
+                                       None if any(a['success'] is None for a in assessments) else True,
                             'usable_exposure_s': sum(a['usable_exposure_s'] for a in assessments)}})
 
 

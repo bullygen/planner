@@ -39,6 +39,8 @@ def execute_job(data_root, job_id, token):
     if job["token"] != token or job["status"] != "RUNNING":
         raise PlannerError("JOB_CLAIM_LOST", "Некорректный worker claim")
     directory = store.project_path(job["project_id"]) / "runs" / job_id
+    from mission_planner.app.execution_receipt import write_environment
+    write_environment(directory)
     from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
     from mission_planner.ports.runtime_budget import install_budget
     kind = job['execution_kind']

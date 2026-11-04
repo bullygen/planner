@@ -120,9 +120,9 @@ bash deploy/container-install.sh
 - устанавливает закреплённые `uv`/pip и Python **3.12.12** в
   `build/container/`, создаёт отдельный venv для этой сборки;
 - устанавливает CMake 3.31.6 и Ninja в venv из отдельного build lock;
-  для SRP нужен CMake ≥3.23, поэтому старый системный CMake не используется;
-- получает GDS/SOAP/SRP/HighFive/HiGHS из exact commits, применяет проверяемые
-  patches, собирает GDS и APS wheels;
+  используется закреплённый CMake окружения модуля;
+- получает GDS/SOAP из exact commits,
+  собирает GDS и APS wheels;
 - устанавливает Python runtime, документацию и CPU PyTorch из lock-файлов;
 - собирает справку и проверяет установленный пакет, затем собирает SOAP;
   `libs/` (SOFA/CSPICE) автоматически копируются из закреплённого checkout SOAP;

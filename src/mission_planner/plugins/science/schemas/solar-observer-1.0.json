@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "context", "source_model"],
+  "properties": {
+    "schema_version": {"const": "solar-observer-1.0"},
+    "context": {"type": "object"},
+    "source_model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "target_id", "band", "receiver_id", "signal_segments", "noise_sigma_parameter", "noise_reference_exposure_parameter", "source_ref", "assumptions"],
+      "properties": {
+        "kind": {"const": "piecewise_constant_white_gaussian"},
+        "target_id": {"type": "string", "minLength": 1},
+        "band": {"type": "string", "minLength": 1},
+        "receiver_id": {"type": "string", "minLength": 1},
+        "noise_sigma_parameter": {"type": "string", "minLength": 1},
+        "noise_reference_exposure_parameter": {"type": "string", "minLength": 1},
+        "source_ref": {"type": "string", "minLength": 1},
+        "assumptions": {"type": "string", "minLength": 1},
+        "signal_segments": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["start_s", "end_s", "value_parameter"],
+          "properties": {
+            "start_s": {"type": "number"}, "end_s": {"type": "number"},
+            "value_parameter": {"type": "string", "minLength": 1}
+          }
+        }}
+      }
+    }
+  }
+}

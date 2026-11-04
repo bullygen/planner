@@ -67,5 +67,5 @@ def render_plot(entity, kind, *, field=None, plugins=None):
         else:
             raise PlannerError("PLOT_KIND_INVALID", "Неизвестный вид графика")
         stream = BytesIO()
-        figure.savefig(stream, format="png", metadata={"Software": "ASC Mission Planner / Matplotlib"})
+        figure.savefig(stream, format="png", metadata={"Software": "Matplotlib"})
         return stream.getvalue()

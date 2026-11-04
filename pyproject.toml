@@ -15,12 +15,14 @@ dependencies = [
   "astropy-healpix==2.0.1",
   "jsonschema==4.25.1",
   "referencing==0.37.0",
-  "asc-gds==0.1.0+aps.6",
+  "packaging==26.3",
+  "asc-gds==0.2.0",
 ]
 
 [project.optional-dependencies]
 test = ["pytest==8.4.2", "httpx==0.28.1", "hypothesis>=6.100", "ruff>=0.12"]
 training = ["torch==2.8.0"]
+publication = ["pyarrow==21.0.0"]
 docs = ["pdoc==15.0.4"]
 
 [project.scripts]
@@ -33,8 +35,10 @@ namespaces = true
 
 [tool.setuptools.package-data]
 mission_planner = ["ui/*", "data/*.json"]
+"mission_planner.plugins" = ["*.schema.json"]
+"mission_planner.plugins.scheduler" = ["*.schema.json"]
 "mission_planner.scenarios" = ["ui/*.js", "ui/*.html", "schemas/*.json"]
-"mission_planner.plugins.twin.soap_adapter" = ["examples/*.json", "STATUS_CODES.md"]
+"mission_planner.plugins.twin.soap_adapter" = ["examples/*.json", "STATUS_CODES.md", "*.cmake"]
 "mission_planner.plugins.training" = ["schemas/*.json"]
 "mission_planner.plugins.science" = ["schemas/*.json"]
 "scenarios" = ["*/README.md"]

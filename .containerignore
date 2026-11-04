@@ -12,9 +12,6 @@
 build
 external/gds
 external/soap
-external/srp
-external/highfive
-external/highs
 data
 articles
 misc_texts
@@ -24,3 +21,5 @@ docs/sources/texts
 *.key
 .env
 src/mission_planner/data/build-source.json
+
+external/interferometer_delay_model

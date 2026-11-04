@@ -143,7 +143,7 @@ def catalogue_demo_intent(*, seed=42):
 
 
 def demo_intent(*, seed=42, scan_count=6, service_s=2.):
-    """Короткий исполняемый image sandbox с SOAP, тремя станциями и GP3.
+    """Короткое расписание с SOAP, тремя станциями и GP3, без генератора данных.
 
 Источник, stations/SEFD, sky и post-calibration assumptions синтетические.
 Это проверка цепочки, не готовая программа наблюдений Sgr A* или 2–3 суток.
@@ -151,7 +151,6 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
     import math
 
     import erfa
-    import numpy as np
 
     from mission_planner.domain import EngineProfile, ExperimentIntent
     from mission_planner.physics.geometry import apparent_direction, earth_matrix
@@ -162,7 +161,7 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
     from mission_planner.scenarios.goal_references import goal_reference_fields
     scenario.scenario, scenario.name = "svlbi", "svlbi-demo"
     scenario.goal_reference_fields = goal_reference_fields("svlbi")
-    scenario.profile = EngineProfile(name="svlbi", twin="soap", observation="visibility", science="image")
+    scenario.profile = EngineProfile(name="svlbi", twin="soap")
     source = scenario.config["sources"][0]
     source["source_id"] = "synthetic-image-source"
     calibrator = deepcopy(source)
@@ -197,21 +196,9 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
                                    "available": True, "min_elevation_deg": 10., "sefd_jy": {"GP3": 2000. + i * 100.},
                                    "provenance": {"synthetic": True}}
                                   for i, (dl, dp) in enumerate(((-.2, -.1), (.1, .1), (.2, -.1)))]
-    y, x = np.indices((7, 7))
-    image = np.exp(-.5 * ((np.hypot(x - 3, y - 3) - 2) / .5)**2)
-    image /= image.sum()
-    scenario.config["science"] = {
-        "sky_model": {"source_id": source["source_id"], "image_jy_per_pixel": image.tolist(),
-                      "pixel_direction_cosine": 5e-12, "max_dense_pixels": 1024,
-                      "reference_frequency_hz": 100e9, "spectral_index": 0.,
-                      "provenance": {"synthetic": True, "description": "unit-Jy static ring, не измерение Sgr A*"}},
-        "bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9, "coherence_time_s": 5., "correlator_efficiency": .88}},
-        "spacecraft_sefd_jy": {"GP3": 7000.}, "calibration_covariance_jy2": None,
-        "time_quadrature_order": 3, "frequency_quadrature_order": 3,
-        "dense_budget": {"max_visibilities": 2000, "max_operator_elements": 2000000, "max_covariance_elements": 16000000},
-        "reconstruction": {"ridge_precision_jy_minus2": 1., "tolerance": 1e-8, "max_iterations": 200},
-        "provenance": {"synthetic": True, "ideal_calibration": True, "flight_validated": False}}
+    scenario.config.pop("science", None)
+    scenario.config["planning_metrics"] = {"action_kinds": ["science_scan"]}
     scenario.config["objectives"] = [
-        {"name": "image_nrmse", "source": "science", "metric": "image_nrmse", "direction": "min", "unit": "1"},
+        {"name": "scheduled_time", "source": "planning", "metric": "scheduled_time_s", "direction": "max", "unit": "s"},
         {"name": "battery_margin", "source": "telemetry", "metric": "battery_reserve_margin_ah", "reduction": "min", "direction": "max", "unit": "Ah"}]
     return ExperimentIntent(name="svlbi-demo", scenario=scenario, goals=goals, seed=seed)

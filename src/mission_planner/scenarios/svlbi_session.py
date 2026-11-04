@@ -76,8 +76,6 @@ def multiday_demo_intent(orbit_receipt, *, shared_bus_capacity_bps, seed=42):
                        "sefd_and_availability": "synthetic example inputs"}}
     config["array_id"] = "ALMA-site-example"
     config["stations"] = [station]
-    config["science"]["sky_model"].update(source_id=source["source_id"], pixel_direction_cosine=5e-11,
-        provenance={"synthetic": True, "description": "static unit-Jy ring; not measured M87 image"})
     request = {"role": "phase", "bands": ["GP3"], "max_separation_deg": 15., "minimum_flux_jy": {"GP3": 1.},
         "minimum_compactness": .8, "max_fractional_variability": .1, "max_measurement_age_days": 30.,
         "required_station_ids": [station["station_id"]]}

@@ -216,7 +216,7 @@ python3 ~/deploy.py up --config ~/server.json
 Локальные изменения checkout, несовпадающий origin или другая ветка останавливают
 обновление. Launcher не выполняет reset/clean и не удаляет пользовательские данные.
 
-После получения source builder сам клонирует внешние GDS/SOAP/SRP/HighFive на
+После получения source builder сам клонирует внешние GDS/SOAP на
 commits из `external/dependency_manifests/sources.lock.json`, собирает wheels и устанавливает Python lock.
 C++ `resource_core` входит в wheel приложения. Перед активацией выполняются
 pytest в builder, отдельная проверка установленного runtime и native SOAP

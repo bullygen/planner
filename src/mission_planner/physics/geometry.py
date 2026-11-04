@@ -122,26 +122,6 @@ def az_el(source: dict, station: dict, epoch_utc: str, offset_s: float, eop: tup
     return math.degrees(math.atan2(terrestrial @ east, terrestrial @ north)) % 360, math.degrees(math.asin(np.clip(terrestrial @ up, -1, 1)))
 
 
-def geometric_delay(source: dict, station_a: dict, station_b: dict, epoch_utc: str, offset_s: float, eop: tuple) -> float:
-    """τ_b−τ_a=−b·s/c для плоской волны; знак согласован с nuisance b−a."""
-    ra, dec = source_coordinates(source)
-    baseline = np.asarray(station_b["ecef_m"]) - np.asarray(station_a["ecef_m"])
-    direction = apparent_direction(ra, dec, epoch_utc, offset_s, eop[2])
-    return float(-baseline @ earth_matrix(epoch_utc, offset_s, *eop) @ direction / C_M_S)
-
-
-def eop_partials(source: dict, a: dict, b: dict, epoch: str, offset: float, eop: tuple) -> np.ndarray:
-    """Центральные производные задержки по xp [rad], yp [rad], UT1 [s]."""
-    result = []
-    for index, epsilon in enumerate((1e-7, 1e-7, 0.1)):
-        left, right = list(eop), list(eop)
-        left[index] -= epsilon
-        right[index] += epsilon
-        result.append((geometric_delay(source, a, b, epoch, offset, tuple(right)) -
-                       geometric_delay(source, a, b, epoch, offset, tuple(left))) / (2 * epsilon))
-    return np.asarray(result)
-
-
 def uvw(baseline_m, ra_rad: float, dec_rad: float, wavelength_m: float):
     """Проекция базы в касательную плоскость (u восток, v север), в λ."""
     if wavelength_m <= 0:

@@ -48,15 +48,20 @@ def supervise_job(store, jobs, current):
     directory = store.project_path(current["project_id"]) / "runs" / current["id"]
     kind = current['execution_kind']
     limits = resolve_limits(current["attributes"].get("compute_budget"), data_root=store.root, kind=kind, snapshot=True)
+    from mission_planner.app.execution_receipt import process_requirements, publish_receipt
+    requirements = process_requirements(directory, limits)
     marker = uuid.uuid4().hex
     atomic_json(directory / "process-claim.json", {"marker": marker, "limits": limits})
     forced = None
     with (directory / "worker.log").open("ab") as log:
         environment = dict(os.environ, MISSION_PLANNER_DATA=str(store.root), MISSION_PLANNER_JOB_MARKER=marker,
+                           MISSION_PLANNER_EXPECTED_PACKAGE_ROOT=str(Path(__file__).resolve().parents[1]),
                            MISSION_PLANNER_PROCESS_CPUS=str(int(limits["cpu_count"])),
                            MPLCONFIGDIR=str(store.root / "system" / "matplotlib"))
-        environment.update({key: str(int(limits["cpu_count"])) for key in
+        environment.update({key: str(requirements.get('blas_threads', int(limits["cpu_count"]))) for key in
             ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "CMAKE_BUILD_PARALLEL_LEVEL")})
+        if requirements.get('gpu_count') == 0:
+            environment['CUDA_VISIBLE_DEVICES'] = ''
         process = subprocess.Popen([sys.executable, "-m", "mission_planner.app.job_entrypoint",
             "--data-root", str(store.root), "--job", current["id"], "--token", current["token"]],
             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
@@ -91,8 +96,8 @@ def supervise_job(store, jobs, current):
             usage = monitor.sample()
             monitor.terminate()  # включая native setsid после завершения Python parent
             process.wait()
-            atomic_json(directory / "usage.json", usage | {"exit_code": process.returncode,
-                "forced_stop": forced[1] if forced else None})
+            usage = usage | {"exit_code": process.returncode, "forced_stop": forced[1] if forced else None}
+            atomic_json(directory / "usage.json", usage)
         final = jobs.get(current["id"])
         if forced or final["status"] == "RUNNING":
             status, error = forced or ("PAUSED", f"Процесс прерван (exit={process.returncode}); доступен resume")
@@ -104,6 +109,7 @@ def supervise_job(store, jobs, current):
                 manifest.update(state=status, finished_at=utc_now())
                 manifest["provenance"] = dict(manifest.get("provenance", {}), supervisor_stop=error)
                 atomic_json(manifest_path, manifest)
+        publish_receipt(store, current, jobs.get(current['id']), directory, usage, requirements=requirements)
 
 
 def run_worker(data_root, *, kind="worker", once=False, job_id=None):

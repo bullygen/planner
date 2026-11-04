@@ -1,4 +1,4 @@
-"""L3 spacecraft/svlbi: серверная приёмка SOAP reference и console/adapter.
+"""L3 spacecraft/svlbi: серверная проверка входов и повторяемости Python SoapAdapter.
 
 Это проверки конкретной сборки, не оценка точности физической модели.
 Модуль ничего не запускает при импорте. Реальная динамика вызывается только
@@ -15,15 +15,14 @@ from pathlib import Path
 import subprocess
 
 from mission_planner.app.provenance import content_hash
-from mission_planner.plugins.twin.soap_adapter.issues import parse_soap_issues
 from mission_planner.plugins.twin.soap_adapter.output_info import parse_output_info
-from mission_planner.plugins.twin.soap_adapter.outputs import inspect_artifacts, iter_table_rows
+from mission_planner.plugins.twin.soap_adapter.outputs import iter_table_rows
 from mission_planner.plugins.twin.soap_adapter.payload import load_payload, prepare_payload
 from mission_planner.plugins.twin.soap_adapter.provenance import external_data_manifest
 
 
 def reference_from_checkout(source, release):
-    """Сверить test.json с Git blob exact commit до применения локальных patches."""
+    """Сверить test.json с Git blob exact commit с закреплённым источником."""
     source = Path(source)
     blob = subprocess.run(['git', 'show', release.commit + ':test.json'], cwd=source,
                           capture_output=True, check=True, timeout=10).stdout
@@ -97,42 +96,15 @@ class _StagedLifecycle:
         return self.status()
 
 
-def _console_run(executable, payload, directory, *, timeout_seconds):
-    """Независимый console entry: без SoapRunner и мониторинга adapter outputs."""
-    from mission_planner.ports.runtime_budget import consume_simulator_call
-    from mission_planner.plugins.twin.soap_adapter.runner import SoapRunner
-
-    input_path = directory / 'input.json'
-    _write(input_path, payload)
-    consume_simulator_call()
-    with (directory / 'stdout.txt').open('wb') as stdout, (directory / 'stderr.txt').open('wb') as stderr:
-        process = subprocess.Popen([str(Path(executable).resolve()), input_path.name], cwd=directory,
-                                   stdin=subprocess.PIPE, stdout=stdout, stderr=stderr,
-                                   shell=False, start_new_session=True)
-        try:
-            process.communicate((input_path.name + '\n').encode(), timeout=timeout_seconds)
-        finally:
-            if process.poll() is None:
-                # Общая только очистка process group, не путь запуска/приёмки.
-                SoapRunner._terminate(process)
-            process.wait()
-    issues = parse_soap_issues((directory / 'stdout.txt').read_text(errors='replace'),
-                              (directory / 'stderr.txt').read_text(errors='replace'),
-                              exit_code=process.returncode)
-    report = inspect_artifacts(directory, payload)
-    if any(issue.severity == 'error' for issue in issues) or not report.complete:
-        raise ValueError(f'SOAP_CONSOLE_FAILED: {issues + report.issues}')
-    return {'command': [str(Path(executable).resolve()), input_path.name],
-            'exit_code': process.returncode}
-
-
 def certify_regressions(executable, source, files_dir, directory, reference, fixtures):
-    """Reference validate и три независимых запуска каждой короткой fixture.
+    """Reference validate и повторяемые запросы каждой короткой fixture.
 
 fixtures: имена → исходные JSON файлы уже пройденных native certificates.
 Сохраняются inputs, outputs и отчёт; ошибка запрещает активацию кандидата.
 """
     from mission_planner.plugins.twin.soap_adapter.simulator import SoapSimulator
+    from mission_planner.plugins.twin.soap_adapter.adapter import SoapAdapter
+    from mission_planner.ports.simulator import SimulatorRequest
 
     directory = Path(directory).resolve()
     directory.mkdir(parents=True, exist_ok=False)
@@ -151,10 +123,11 @@ fixtures: имена → исходные JSON файлы уже пройден�
         report['executable_sha256'] = binary_hash
         simulator = SoapSimulator(root=directory / 'adapter', auto_update=False,
                                   lifecycle=_StagedLifecycle(executable, reference))
+        adapter = SoapAdapter(simulator)
         payload, source_dir = load_payload(original)
         prepared, _ = prepare_payload(payload, source_dir=source_dir, run_dir=directory,
                                       files_dir=files_dir)
-        reference_result = simulator.validate(prepared, native=True)
+        reference_result = adapter.run(SimulatorRequest(simulator='soap', operation='validate', payload=prepared))
         report['reference_validation'] = reference_result.to_dict()
         report['reference_archive_path'] = reference_result.run_directory.relative_to(directory).as_posix()
         report['reference_requirement_met'] = reference_result.ok
@@ -178,33 +151,28 @@ fixtures: имена → исходные JSON файлы уже пройден�
             if any(value['sha256'] is None for value in before.values()):
                 raise ValueError('SOAP_REGRESSION_INPUT_MISSING: внешние inputs недоступны')
             case['external_data'] = before
-            first = simulator.run(prepared, timeout_seconds=120)
+            request = SimulatorRequest(simulator='soap', operation='propagate', payload=prepared,
+                                       options={'timeout_seconds': 120})
+            first = adapter.run(request)
             case['adapter'] = first.to_dict()
             if not first.ok:
                 raise ValueError(f'SOAP_ADAPTER_FAILED: {first.issues}')
-            second = simulator.rerun(first.run_id)
+            second = adapter.run(request)
             case['repeat'] = second.to_dict()
             if not second.ok:
                 raise ValueError(f'SOAP_REPEAT_FAILED: {second.issues}')
-            console_dir = case_dir / 'console'
-            console_dir.mkdir()
-            console, _ = prepare_payload(prepared, source_dir=source_dir, run_dir=console_dir,
-                                        files_dir=files_dir)
-            case['console'] = _console_run(executable, console, console_dir, timeout_seconds=120)
             case['archive_paths'] = {
                 label: path.relative_to(directory).as_posix() for label, path in (
-                    ('adapter', first.run_directory), ('repeat', second.run_directory), ('console', console_dir))}
+                    ('adapter', first.run_directory), ('repeat', second.run_directory))}
             # Сравниваются реально переданные native JSON; игнорируются только
-            # три output path, необходимые для изоляции файлов процессов.
+            # output paths, необходимые для изоляции файлов процессов.
             for result in (first, second):
                 actual = json.loads(Path(result.artifacts['input']).read_text())
                 if _physical_input(actual) != case['physical_input']:
                     raise ValueError('SOAP_REGRESSION_PAYLOAD: adapter изменил физические inputs')
-            actual_console = json.loads((console_dir / 'input.json').read_text())
-            if (_physical_input(actual_console) != case['physical_input'] or
-                    content_hash(executable) != binary_hash or external_data_manifest(prepared) != before):
+            if content_hash(executable) != binary_hash or external_data_manifest(prepared) != before:
                 raise ValueError('SOAP_REGRESSION_INPUT_CHANGED: сборка или inputs изменились')
-            for label, other in (('repeatability', second.run_directory), ('console_vs_adapter', console_dir)):
+            for label, other in (('repeatability', second.run_directory),):
                 comparisons = {}
                 for filename in ('ephemeris.txt', 'telemetry.txt'):
                     comparisons[filename] = compare_table_files(first.run_directory / filename, other / filename)

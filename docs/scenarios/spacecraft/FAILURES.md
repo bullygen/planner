@@ -298,7 +298,7 @@ result = planner.assess(checked_plan, configuration={
 native input contract. Шаг/частота вывода/горизонт не являются аппаратными
 возмущениями. Орбитальный `state_vector` в эту модель не входит: подготовленная
 орбитальная таблица может заменять его. Поля с неподтверждёнными единицами
-`acc_speed`/`dump_speed` также не принимаются; см. [разбор SOAP](../../development/upstream/soap/SOAP_UPSTREAM_ISSUES.md).
+`acc_speed`/`dump_speed` также не принимаются; см. [разбор SOAP](../../development/upstream/soap/README.md).
 
 Матрица проходит PSD-проверку и полный перевод единиц до F0/F1. Недопустимые
 draws сохраняют свой вес и ошибку, не обрезаются и не выбираются повторно.

@@ -11,7 +11,7 @@
 | `SIMULATOR_OPTIONS_INVALID` | Проверить options выбранной операции, timeout и команды actions |
 | `SIMULATOR_RESULT_INVALID` | Исправить backend/тестовый double: он должен вернуть нормализованный `SimulationResult` |
 
-Формат и различие `request_id`/`run_id` описаны в [API](README.md#api).
+Формат и различие `request_id`/`run_id` описаны в [API](README.md#запросы).
 
 `INSTALL_FAILED` означает, что сертифицированного active ещё нет. Проверьте
 доступ к GitHub, затем установите зависимости через `setup_ubuntu.sh` и снова

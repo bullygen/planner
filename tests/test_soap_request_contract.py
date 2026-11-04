@@ -281,6 +281,15 @@ def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
     Path(third['result']['artifacts']['telemetry']).write_text('corrupted output')
     fourth = probe()
     assert not cache.last_hit and fourth['result']['run_id'] != third['result']['run_id']
+    # W02: даже не выбранные текущим payload Files/libs входят в модельный hash.
+    library = tmp_path / 'libs' / 'fixture-library'
+    library.parent.mkdir(exist_ok=True)
+    library.write_text('first library bytes')
+    fifth = probe()
+    assert not cache.last_hit and fifth['result']['run_id'] != fourth['result']['run_id']
+    library.write_text('changed library bytes')
+    sixth = probe()
+    assert not cache.last_hit and sixth['result']['run_id'] != fifth['result']['run_id']
 
 
 def test_request_entry_through_existing_runner_preserves_artifacts(tmp_path):

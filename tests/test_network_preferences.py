@@ -27,7 +27,7 @@ def test_plugin_provider_reaches_native_solver_and_counters():
     assert counts.result()['complete']
 
 
-def test_provider_exception_records_attempt_and_incomplete_native_cost():
+def test_provider_exception_records_attempt_and_measured_partial_native_cost():
     with measure_gds() as counts:
         value = problem()
         def fail(domains, state):
@@ -38,7 +38,9 @@ def test_provider_exception_records_attempt_and_incomplete_native_cost():
             audit.solve('solve_gds', gds.solve_gds, audit.compile(value), gds.SolverOptions())
     report = counts.result()
     assert report['network_weight_provider_calls'] == 1
-    assert report['native_solver_failures'] == 1 and not report['native_counts_complete']
+    assert report['native_solver_failures'] == 1 and report['native_counts_complete']
+    assert report['actual_restarts'] == 0 and report['network_starts'] == 1
+    assert report['last_native_failure']['status'] == 'partial' and not report['complete']
 
 
 def test_scheduler_extension_gets_exact_local_time_contract(monkeypatch):
@@ -69,7 +71,8 @@ def test_invalid_configuration_rejected(provider, version):
         install_network_weights(problem(), provider, version=version)
 
 
-def test_missing_native_api_is_not_silently_static():
+def test_missing_native_capability_is_rejected_before_scheduling(monkeypatch):
+    monkeypatch.setattr(gds, 'capabilities', lambda: {})
     with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_REQUIRED'):
-        install_network_weights(SimpleNamespace(), lambda *_: weights(), version='v1')
+        GdsScheduler()
     install_network_weights(SimpleNamespace(), None, version='v1')

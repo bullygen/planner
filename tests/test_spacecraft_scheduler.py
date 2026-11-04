@@ -34,6 +34,10 @@ class ReplayFixture:
     def __init__(self, fail_second=False):
         self.calls, self.fail_second = [], fail_second
 
+    def provenance_inputs(self):
+        """Явно объявленные входы подставной модели для безопасного кэша L2."""
+        return {"source_kind": "synthetic", "fail_second": self.fail_second, "slew_threshold_s": 2.}
+
     def simulate_nominal(self, schedule, seed):
         """Состояние возникает из полного prefix; второй scan может исчерпать ресурс."""
         self.calls.append(schedule.clone())

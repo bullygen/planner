@@ -37,7 +37,7 @@ L4 и также пропускают научную стадию. Если ук
 ## Сохранённая граница
 
 Для SOAP действует `SoapAdapter.ensure_ready/capabilities/run(request)` из
-[контракта адаптера](../../development/upstream/soap/adapter/README.md#api).
+[контракта адаптера](../../development/upstream/soap/adapter/README.md#запросы).
 Учебный адаптер КА отправляет `operation="validate"`, `options.native=true`
 для каждого уникального сочетания template и паспорта twin в пределах batch.
 Отрицательный preflight сохраняет нормализованный результат и останавливает

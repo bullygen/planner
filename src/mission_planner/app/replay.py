@@ -1,6 +1,7 @@
 """Воспроизводимое повторение сохранённого MSB journal в отдельной копии проекта."""
 
 import json
+from contextlib import nullcontext
 
 from msb_arch import RequestJournal
 
@@ -16,9 +17,17 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     root = store.project_path(source_id)
     directory = safe_path(root / "runs", run_id)
     manifest = json.loads((directory / "manifest.json").read_text())
+    from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
+    from mission_planner.ports.runtime_budget import budget_scope
     journal_file = directory / "journal.json"
     if file_digest(journal_file) != manifest["journal_sha256"]:
         raise PlannerError("JOURNAL_CORRUPTED", "Журнал изменён относительно паспорта расчёта")
+    entries = json.loads(journal_file.read_text())
+    saved_limits = manifest.get('pipeline', {}).get('compute_budget')
+    if saved_limits is None and entries:
+        raise PlannerError('REPLAY_BUDGET_MISSING', 'В исходном manifest отсутствует вычислительный бюджет')
+    limits = resolve_limits(saved_limits, data_root=store.root,
+                            kind=manifest.get('provenance', {}).get('execution_kind', 'worker'), snapshot=True) if saved_limits is not None else None
     project = MissionProject.from_dict(json.loads((directory / "input-project.json").read_text()))
     # Recorded MSB paths имеют имя исходного корня. Меняем его только после replay.
     run_directory = store.project_path(target_id) / "runs" / "replay"
@@ -26,6 +35,10 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
         """Recorded paths сохраняют source name, а blob I/O направляется только в копию."""
 
         root = store.root
+
+        @property
+        def quota_bytes(self):
+            return store.quota_bytes
 
         def project_path(self, _project_id):
             return store.project_path(target_id)
@@ -47,18 +60,27 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     # До проверки версий target не создаётся. Clone переносит content-addressed inputs.
     store.clone(source_id, target_id)
     run_directory.mkdir()
-    entries = json.loads(journal_file.read_text())
     failures = []
     # MSB 3.1.2 разрешает все object paths до начала одного replay DAG. В нашем
     # журнале следующие inputs создаются предыдущими операциями, поэтому public
     # replay вызывается последовательно для каждой записи уже существующего графа.
     # Это также сохраняет исходный порядок завершения nested MSB requests.
-    for index, entry in enumerate(entries):
-        journal = RequestJournal.from_entries([entry], fingerprints=True)
-        run = planner.replay(journal)
-        if run.failed:
-            failures.append({"index": index, "operation": entry["operation"], "steps": run.failed})
-            break
+    # L4 preflight records the declared memory budget in its immutable dataset.
+    # Losing that context changes result identities even with identical numbers,
+    # and subsequent journal references no longer resolve.
+    scope = budget_scope(RuntimeBudget(run_directory, limits)) if limits is not None else nullcontext()
+    with scope as budget:
+        if budget is not None:
+            planner.control = budget.check
+            from mission_planner.ports.run_control import RunControl
+            planner.registry.bind_run_control(RunControl(check=budget.check, cancelled=lambda: False, progress=lambda value: None))
+        for index, entry in enumerate(entries):
+            budget.check()
+            journal = RequestJournal.from_entries([entry], fingerprints=True)
+            run = planner.replay(journal)
+            if run.failed:
+                failures.append({"index": index, "operation": entry["operation"], "steps": run.failed})
+                break
     project.name = target_id
     store.save(target_id, project)
     expected = directory / "output-project.json"

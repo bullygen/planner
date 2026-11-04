@@ -86,7 +86,7 @@ def test_native_exception_records_actual_provider_calls_but_not_fabricated_resta
     assert not sum_gds([{"gds": result}])["complete"]
 
 
-def test_unpatched_api_and_missing_method_are_not_silently_accepted():
+def test_incomplete_result_and_missing_method_are_not_silently_accepted():
     with measure_gds() as counters:
         audit = ProblemAudit()
         problem = audit.compile(gds.make_parallel_jobs(1, 1, [1], capacity=1))
@@ -97,7 +97,7 @@ def test_unpatched_api_and_missing_method_are_not_silently_accepted():
 
 
 def test_compile_rejection_has_zero_native_restarts_and_unknown_internal_cache():
-    def rejects():
+    def rejects(*, diagnostics):
         count_gds(operation_provider_calls=1)
         raise ValueError("empty domain")
     with measure_gds() as counters:
@@ -107,3 +107,48 @@ def test_compile_rejection_has_zero_native_restarts_and_unknown_internal_cache()
     assert result["actual_restarts"] == 0 and result["native_counts_complete"]
     assert result["model_calls"] is None and not result["complete"]
     assert result["operation_provider_calls"] == 1
+
+
+@pytest.mark.parametrize("fail_at", [1, 4])
+def test_public_diagnostics_preserve_measured_work_on_native_failure(fail_at):
+    problem = gds.make_parallel_jobs(1, 1, [1, 1], capacity=1)
+    calls = []
+    error = LookupError("provider failure")
+    def provider(compiled, state):
+        calls.append(state)
+        if len(calls) == fail_at:
+            raise error
+        return gds.NetworkWeights()
+    problem.set_network_weight_provider(provider, "fixture")
+    with measure_gds() as counters:
+        audit = ProblemAudit()
+        compiled = audit.compile(problem)
+        with pytest.raises(LookupError) as caught:
+            audit.solve("solve_gds", gds.solve_gds, compiled, options())
+    assert caught.value is error and len(calls) == fail_at
+    result = counters.result()
+    diagnostics = result["last_native_failure"]
+    assert diagnostics["status"] == "partial"
+    assert diagnostics["failed_operation"] == "network_weight_provider"
+    assert result["native_counts_complete"] and not result["complete"]
+    assert result["actual_restarts"] == diagnostics["search_statistics"]["network_restarts"]
+    assert result["network_steps"] == diagnostics["search_statistics"]["network_steps"]
+    assert result["network_weight_updates"] == fail_at - 1
+
+
+def test_compile_callback_failure_keeps_public_diagnostics_and_exception():
+    problem = gds.make_parallel_jobs(1, 2, [1])
+    error = LookupError("duration")
+    def broken(request):
+        raise error
+    problem.set_duration_provider(broken, "fixture")
+    with measure_gds() as counters:
+        with pytest.raises(LookupError) as caught:
+            ProblemAudit().compile(problem)
+    assert caught.value is error
+    result = counters.result()
+    assert result["actual_restarts"] == 0
+    assert result["last_native_failure"]["search_statistics"]["model_calls"] == 1
+    assert result["model_calls"] == 1 and result["model_cache_hits"] is None
+    assert sum_gds([{"gds": result}])["model_calls"] == 1
+    assert result["last_native_failure"]["failed_operation"] == "duration_provider"

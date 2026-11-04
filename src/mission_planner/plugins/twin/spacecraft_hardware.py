@@ -8,7 +8,7 @@
 import math
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.instrument_bands import RECEIVER_GROUPS
+from mission_planner.physics.instrument_bands import cryogenic_groups, declared_receiver_groups
 from mission_planner.plugins.twin.spacecraft_links import CHANNEL_FAULTS, channel_bindings
 
 KINDS = ('cryocooler_failure', 'one_receiver_group_failure', 'formatter_storage_group_failure', *CHANNEL_FAULTS)
@@ -29,6 +29,7 @@ def compile_events(scenario, failures, *, schedule=None, prefix=False):
     """Проверить события до интегрирования; prefix не меняет исходную ось времени."""
     times = {}
     groups = len(scenario.config['resources']['storage']['capacity_bytes'])
+    receiver_groups = declared_receiver_groups(scenario.config['resources'].get('formatter', {}))
     from mission_planner.plugins.twin.spacecraft_resources import _profile_edges
     for event in failures:
         if not isinstance(event, dict) or event.get('type') not in KINDS:
@@ -47,7 +48,7 @@ def compile_events(scenario, failures, *, schedule=None, prefix=False):
         if at in times and times[at] != event['load_w']:
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Одновременные отказы требуют одинакового полного load_w для их совместного состояния')
         times[at] = event['load_w']
-        if 'band' in event and (not isinstance(event['band'], str) or event['band'] not in RECEIVER_GROUPS):
+        if 'band' in event and (not isinstance(event['band'], str) or event['band'] not in receiver_groups):
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Неизвестная группа приёмников')
         if 'group_indices' in event:
             value = event['group_indices']
@@ -69,13 +70,13 @@ def compile_events(scenario, failures, *, schedule=None, prefix=False):
     return sorted(failures, key=lambda event: event['at_s'])
 
 
-def disabled_bands(events, time_s):
-    """Отказ криоконтура отключает только GP4/GP5; каждый приёмник независим."""
+def disabled_bands(events, time_s, *, cryogenic=('GP4', 'GP5')):
+    """Отключить только объявленные зависимые группы; radio default сохранён."""
     result = set()
     for event in events:
         if event['at_s'] <= time_s:
             if event['type'] == 'cryocooler_failure':
-                result.update(('GP4', 'GP5'))
+                result.update(cryogenic)
             elif event['type'] == 'one_receiver_group_failure':
                 result.add(event['band'])
     return result
@@ -84,9 +85,10 @@ def disabled_bands(events, time_s):
 def data_losses(schedule, events):
     """Отсутствие данных отключённого приёмника не отменяет движение корпуса."""
     result = []
+    cold = cryogenic_groups(schedule.scenario.config['resources']) if any(event['type'] == 'cryocooler_failure' for event in events) else ()
     for action in schedule.actions:
         for band in action.parameters.get('bands', []):
-            starts = [event['at_s'] for event in events if band in disabled_bands([event], event['at_s'])]
+            starts = [event['at_s'] for event in events if band in disabled_bands([event], event['at_s'], cryogenic=cold)]
             if starts:
                 start, end = max(action.start_s, min(starts)), min(action.get_end_s(), schedule.scenario.horizon_s)
                 if start < end:

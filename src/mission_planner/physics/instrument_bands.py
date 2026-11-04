@@ -12,6 +12,28 @@ from mission_planner.errors import PlannerError
 RECEIVER_GROUPS = ('GP2', 'GP3', 'GP4', 'GP5')
 
 
+def declared_receiver_groups(formatter):
+    """Explicit generic payload groups; the existing radio profile keeps its defaults."""
+    groups = formatter.get('receiver_groups', RECEIVER_GROUPS)
+    if (not isinstance(groups, (list, tuple)) or not groups
+            or any(not isinstance(name, str) or not name.strip() for name in groups)
+            or len(set(groups)) != len(groups)):
+        raise PlannerError('BAND_INVALID', 'Нужны уникальные непустые имена групп прибора')
+    return tuple(groups)
+
+
+def cryogenic_groups(resources):
+    """A new payload explicitly declares its cold-chain dependencies, including []."""
+    formatter = resources.get('formatter', {})
+    if 'receiver_groups' in formatter and 'cryogenic_receiver_groups' not in resources:
+        raise PlannerError('PHYSICAL_INPUT_MISSING', 'Новый прибор должен задать cryogenic_receiver_groups; [] означает отсутствие зависимости')
+    result = resources.get('cryogenic_receiver_groups', ['GP4', 'GP5'])
+    if (not isinstance(result, list) or any(not isinstance(name, str) for name in result)
+            or len(result) != len(set(result)) or not set(result) <= set(declared_receiver_groups(formatter))):
+        raise PlannerError('BAND_INVALID', 'Криогенные группы должны входить в объявленный состав прибора')
+    return tuple(result)
+
+
 def default_receiver_bands():
     """Новая независимая конфигурация по vision_svlbi §3; GP5 default 300–373 GHz."""
     return {name: {'rf_range_ghz': list(pair), 'max_bandwidth_hz': 4e9}

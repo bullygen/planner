@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "request_id", "request_hash", "status", "feasible", "validity_scope", "start_epoch", "prefix_ref", "start_state", "end_state", "state_units", "requested_duration", "realized_duration", "required_duration", "duration_s", "duration_unit", "margin", "dynamic_margins", "required_auxiliary_actions", "issues", "binary_hash", "model_identity", "native_run_ids", "measurement_source", "twin_evaluations", "recheck_full_plan_required"],
+  "properties": {
+    "schema_version": {"const": "spacecraft-transition-result-1.0"},
+    "request_id": {"type": "string"}, "request_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "status": {"enum": ["VALID", "INVALID", "UNKNOWN", "NOT_AVAILABLE"]}, "feasible": {"type": "boolean"},
+    "validity_scope": {"enum": ["structural", "SOAP_dynamic"]}, "start_epoch": {"type": "string"},
+    "prefix_ref": {"type": ["string", "null"]}, "start_state": {"type": ["object", "null"]},
+    "end_state": {"type": ["object", "null"]}, "state_units": {"type": "object"},
+    "requested_duration": {"type": "number", "exclusiveMinimum": 0},
+    "realized_duration": {"type": ["number", "null"], "minimum": 0},
+    "required_duration": {"type": ["number", "null"], "minimum": 0},
+    "duration_s": {"type": ["number", "null"], "minimum": 0}, "duration_unit": {"const": "s"},
+    "margin": {"type": ["object", "null"]}, "dynamic_margins": {"type": "object"},
+    "required_auxiliary_actions": {"type": ["array", "null"]}, "issues": {"type": "array"},
+    "binary_hash": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "model_identity": {"type": ["string", "null"]}, "native_run_ids": {"type": "array", "items": {"type": "string"}},
+    "measurement_source": {"type": "object"}, "twin_evaluations": {"type": "integer", "minimum": 0},
+    "recheck_full_plan_required": {"const": true}
+  },
+  "allOf": [{"if": {"properties": {"status": {"const": "VALID"}}},
+    "then": {"properties": {"feasible": {"const": true}, "validity_scope": {"const": "SOAP_dynamic"},
+      "binary_hash": {"type": "string"}, "realized_duration": {"type": "number"}, "duration_s": {"type": "number"}}},
+    "else": {"properties": {"feasible": {"const": false}}}}]
+}

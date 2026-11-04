@@ -219,7 +219,7 @@ UTC с календарным переносом и без экспоненци�
 новый `orbit_grid`: шаг 0,5 s, час с шагом 60 s через полночь, дробный конечный
 шаг, CRLF, пропущенный отсчёт и отсутствие `META_STOP`. Проверяются реальные
 native координаты/скорости и коды отказа. Исходный checkout `external/soap`
-остаётся неизменным; patch и hash видны в `external/dependency_manifests/sources.lock.json` и status установки.
+остаётся неизменным; commit и hash видны в `external/dependency_manifests/sources.lock.json` и status установки.
 
 ## Запускаемый пример
 

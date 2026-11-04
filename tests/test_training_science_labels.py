@@ -166,6 +166,11 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
     engine = {'antenna': FisherScienceEngine, 'single_dish': SingleDishScienceEngine, 'svlbi': VisibilityScienceEngine}[engine_name]()
     result = ScienceEvaluation(name='literal', fidelity='declared_model', metric_units={'observations': '1', 'fisher_rank': '1', 'image_ssim': '1'},
         metrics={'observations': 2, 'fisher_rank': 1, 'image_ssim': .8}, inference={'estimate': [.5], 'fisher_image': [[1.]]})
+    if engine_name == 'single_dish':
+        # The label wrapper also attaches the declared program denominator.
+        data.arrays['goals'] = []
+        result.metrics['observation_completion'] = {}
+        result.metric_units['observation_completion'] = '1'
     monkeypatch.setattr(engine, '_infer', lambda *args, **kwargs: result)
     checked = engine.infer(data)
     sources = metadata(checked, data)
@@ -181,14 +186,15 @@ def test_composite_mission_preserves_child_fidelity_and_exact_paths(input_factor
     from mission_planner.plugins.science.svlbi import VisibilityScienceEngine
     planner, make = input_factory
     intent, _ = make()
-    child = SyntheticDataset(name='child', scenario=intent.scenario, schedule_hash='child-plan')
+    child = SyntheticDataset(name='child', scenario=intent.scenario, schedule_hash='child-plan', arrays={'goals': []})
     child.scenario.profile.science = 'single_dish_completion'
     visibility = child.clone()
     visibility.scenario.profile.science = 'image'
     data = SyntheticDataset(name='parent', scenario=intent.scenario, schedule_hash='parent-plan',
         arrays={'single_dish': child.to_dict(), 'svlbi_sessions': {'session.with.dots': visibility.to_dict()}})
     monkeypatch.setattr(SingleDishScienceEngine, '_infer', lambda *args: ScienceEvaluation(
-        name='completion', fidelity='proxy', metrics={'completion': .5}, metric_units={'completion': '1'}))
+        name='completion', fidelity='proxy', metrics={'completion': .5, 'observation_completion': {}},
+        metric_units={'completion': '1', 'observation_completion': '1'}))
     monkeypatch.setattr(VisibilityScienceEngine, '_infer', lambda *args: ScienceEvaluation(
         name='image', fidelity='visibility_and_image', metrics={'image_ssim': .8}, metric_units={'image_ssim': '1'},
         inference={'fisher_image': [[1.]], 'solver_message': 'literal'}))
@@ -198,7 +204,9 @@ def test_composite_mission_preserves_child_fidelity_and_exact_paths(input_factor
     assert sources['svlbi:session.with.dots:image_ssim']['fidelity'] == 'visibility_and_image'
     _, summary = summarize(planner, data, evaluated)
     assert summary['science_metrics'] == {'svlbi:session.with.dots:image_ssim': .8}
-    assert summary['fast_estimate'] == {'completion': .5}
+    # The visibility stub declares no program denominator: the composite must
+    # not promote the empty Single Dish denominator to the whole mission.
+    assert summary['fast_estimate'] == {'completion': .5, 'observation_completion': {}}
     entry = summary['fisher_or_information_metrics']['svlbi:session.with.dots:fisher_image']
     assert entry['path'] == ['inference', 'svlbi_sessions', 'session.with.dots', 'inference', 'fisher_image']
     science = hydrate(ScienceEvaluation.from_dict(read_json(planner, entry['reference'])), planner.artifact_store, planner.project.name)

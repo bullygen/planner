@@ -52,7 +52,8 @@ class SoapSimulator:
     ADAPTER_VERSION = '1.0'
     IMPLEMENTATION_FILES = {name: name + '.py' for name in (
         'actions', 'payload', 'outputs', 'output_info', 'issues', 'runner', 'lifecycle', 'orbit_files',
-        'provenance', 'native_patches', 'native_certificates', 'native_propulsion', 'regression_certificates')}
+        'provenance', 'installation', 'native_certificates', 'regression_certificates')}
+    IMPLEMENTATION_FILES['build_paths'] = 'runtime_paths.cmake'
     IMPLEMENTATION_FILES['status_catalogue'] = 'STATUS_CODES.md'
 
     def __init__(

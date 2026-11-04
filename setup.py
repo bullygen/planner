@@ -24,9 +24,9 @@ class BuildMetadata(egg_info):
     def find_sources(self):
         super().find_sources()
         self.filelist.extend(str(path) for path in sorted(MANIFESTS.iterdir()) if path.is_file())
-        self.filelist.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / "external/patches").glob("*.patch")))
         self.filelist.append("scripts/dependencies.py")
-        self.filelist.append("scripts/reproduce_gds_issues.py")
+        self.filelist.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / "external/python").rglob("*"))
+                             if path.is_file() and "__pycache__" not in path.parts)
         self.filelist.append("scripts/check_runtime.py")
         self.filelist.append("scripts/build_source.py")
         self.filelist.sort()

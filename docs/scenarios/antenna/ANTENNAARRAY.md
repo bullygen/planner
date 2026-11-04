@@ -79,11 +79,15 @@ walk и measurement noise), `optional_systematics` (включённые сис�
 
 В `config.eop` задаются `xp_rad`, `yp_rad`, `dut1_s`. В `config.science` —
 `delay_sigma_ps`, `parameter_scales`, `true_parameter_offsets` и необязательная
-`prior_covariance_scaled`. Порядок параметров: xp, yp, UT1, clock offset всех
+`prior_covariance_scaled` либо `prior_precision_scaled`, а также
+`prior_mean_scaled` и численный `fisher_rank_rtol`. При отсутствии prior
+регуляризация не добавляется. Порядок параметров: xp, yp, UT1, clock offset всех
 станций кроме первой, clock drift тех же станций, ZWD всех станций. Для N
 станций это `3N+1` параметров. Scales имеют физические единицы соответствующих
 параметров; covariance prior относится к параметрам, разделённым на scales.
 Первая станция — опорные часы. При смене состава массива согласуйте размерности.
+Ранг данных, posterior/sampling covariance и границы времени результата:
+[оценивание ПВЗ](EOP_ESTIMATION.md).
 Математика и источники: [PHYSICS.md](../../reference/PHYSICS.md).
 Состояние оси внутри перенаведения и границы применения при событиях:
 [ANTENNA_MOTION.md](ANTENNA_MOTION.md).

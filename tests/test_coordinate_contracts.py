@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.geometry import az_el, geometric_delay, source_coordinates, unit_direction
+from mission_planner.physics.geometry import az_el, source_coordinates, unit_direction
 from mission_planner.physics.orbits import OrbitTable
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.antennaarray import EopObservationEngine
@@ -29,8 +29,6 @@ def test_unknown_frame_is_not_treated_as_icrf(frame):
     # Пустые station dictionaries подтверждают отказ до Earth transform.
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         az_el(target, {}, "2020-01-01T00:00:00Z", 0., (0., 0., 0.))
-    with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
-        geometric_delay(target, {}, {}, "2020-01-01T00:00:00Z", 0., (0., 0., 0.))
     # Даже короткое пустое окно не превращает неизвестный frame в valid input.
     table = object.__new__(OrbitTable)
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
@@ -46,12 +44,11 @@ def test_catalogue_requires_numeric_radian_coordinates(changes):
         source_coordinates(target)
 
 
-def test_known_icrf_geometry_preserves_analytic_direction_and_delay_sign():
+def test_known_icrf_geometry_preserves_analytic_direction_and_angles():
     target = source()
     np.testing.assert_array_equal(unit_direction(*source_coordinates(target)), [1., 0., 0.])
-    a, b = {"ecef_m": [6378137., 0., 0.]}, {"ecef_m": [0., 6378137., 0.]}
+    a = {"ecef_m": [6378137., 0., 0.]}
     args = "2020-01-01T00:00:00Z", 0., (0., 0., 0.)
-    assert geometric_delay(target, a, b, *args) == pytest.approx(-geometric_delay(target, b, a, *args))
     azimuth, elevation = az_el(target, a, *args)
     assert 0 <= azimuth < 360 and -90 <= elevation <= 90
 
@@ -60,15 +57,18 @@ def test_known_icrf_geometry_preserves_analytic_direction_and_delay_sign():
 def test_gds_rejects_unknown_source_frame_before_allocating_problem(scenario_name, monkeypatch):
     import mission_planner.plugins.scheduler.gds_adapter as adapter
     monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
-    scenario = SimpleNamespace(scenario=scenario_name, config={"sources": [source() | {"frame": "GCRS"}]})
+    from importlib import import_module
+    intent = import_module("mission_planner.scenarios." + scenario_name).demo_intent(scan_count=1)
+    intent.scenario.config["sources"][0]["frame"] = "GCRS"
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
-        GdsScheduler().compile(SimpleNamespace(scenario=scenario))
+        GdsScheduler().compile(intent)
 
 
 def test_l3_and_l4_reject_source_before_states_or_science_arrays():
     schedule = SimpleNamespace(scenario=SimpleNamespace(config={"sources": [source() | {"frame": "Galactic"}]}))
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         antenna_trace(schedule)
+    schedule.scenario.config["science"] = {"delay_model": {"engine": "ariadna"}}
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         EopObservationEngine().generate(SimpleNamespace(schedule=schedule), seed=1)
 
@@ -77,11 +77,15 @@ def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
     from mission_planner.plugins.science.svlbi import observation_geometry
     import mission_planner.scenarios.svlbi_sequence as sequence
     import mission_planner.scenarios.svlbi_calibration as calibration
-    monkeypatch.setattr(sequence, "sequence_violations", lambda _: [])
+    monkeypatch.setattr(sequence, "sequence_violations", lambda *_, **__: [])
     monkeypatch.setattr(sequence, "execution_dependencies", lambda *_: ([], {}))
     monkeypatch.setattr(calibration, "resolved_sources", lambda _: {"fixture": source(frame="ITRS")})
-    scenario = SimpleNamespace(config={"science": {}, "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.}})
-    execution = SimpleNamespace(schedule=SimpleNamespace(scenario=scenario), executed_actions=[])
+    from mission_planner.scenarios.svlbi import demo_intent
+    scenario = demo_intent(scan_count=1).scenario
+    scenario.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
+    from mission_planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult
+    execution = TwinRunResult(name="frame-check", schedule=ScheduleCandidate(name="empty", scenario=scenario,
+        goals=Goals(name="none"), actions=[]), success=True, feedback=DynamicConstraintFeedback(name="none"))
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         observation_geometry(execution, {})
 

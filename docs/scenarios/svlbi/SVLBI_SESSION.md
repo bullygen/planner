@@ -158,7 +158,7 @@ L3 проверяет все исходные отсчёты телеметри�
 Протокольные регрессии: `tests/test_svlbi_windows.py`; проверка равенства
 геометрии, leap-second границы и одиночного нарушения на стыке пакетов:
 `tests/test_geometry_batches.py`. Ошибки native SOAP и способы воспроизведения
-собраны отдельно в [SOAP_UPSTREAM_ISSUES.md](../../development/upstream/soap/SOAP_UPSTREAM_ISSUES.md).
+собраны отдельно в [README.md](../../development/upstream/soap/README.md).
 
 В примере два отдельных действия БРТК и отдельное удержание корпуса. Окна
 доступности, мощность 25 W на канал и приём на ALMA остаются учебными

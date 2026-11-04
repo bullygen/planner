@@ -131,8 +131,7 @@ adapter; training не обращается к `Control`/`Satellite` C++ нап�
 и `satellite.cpp`, а не из названия поля. Раздельные физические величины скорости
 rad/s, инерции kg m² и момента N m также приведены в
 [контракте Basilisk](https://avslab.github.io/basilisk/Documentation/architecture/msgPayloadDefC/RWConfigLogMsgPayload.html).
-Различие выражений длительности при разных шагах SOAP ещё требует исправления
-и отдельного воспроизведения; см. [разбор для разработчика](../SOAP_UPSTREAM_ISSUES.md).
+Длительности принимаются по фактическому результату запроса SoapAdapter.
 Явное число не означает подтверждённую характеристику реального привода.
 
 Внутренний `Control::getMinSlewTime` участвует в native планировании slew;

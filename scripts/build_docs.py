@@ -122,8 +122,7 @@ def build_guides(output, repository):
     sources += [repository / name for name in (
         "external/README.md", "Containerfile", "deploy/deploy.py", "deploy/server.example.json",
         "deploy/container-install.sh", "deploy/container-start.sh", "deploy/container_install.py", "deploy/container_service.py",
-        "scripts/dependencies.py", "scripts/reproduce_gds_issues.py", "scripts/check_runtime.py")]
-    sources += sorted((repository / "external/patches").glob("*.patch"))
+        "scripts/dependencies.py", "scripts/check_runtime.py")]
     sources = [p.resolve() for p in sources if p.is_file() and not p.is_symlink()]
     targets = {p: output / "manual" / p.relative_to(repository).with_suffix(".html") for p in sources}
     styles = output / "manual" / "guide.css"

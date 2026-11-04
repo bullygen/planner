@@ -71,6 +71,17 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
         entry_states = {key: dict(value) for key, value in states.items()}
         answer.seconds, answer.status = goal.duration_s, gds.DurationStatus.FEASIBLE
         start, end = origin_s + request.start_seconds, origin_s + request.start_seconds + goal.duration_s
+        # Compilation asks about the whole horizon before applying action.windows.
+        # Reject only clearly outside intervals before costly astrometry/tracking.
+        # A few ULPs make this an over-approximation; exact compiled windows and
+        # the final checker remain authoritative, including their boundary rules.
+        windows = getattr(goal, 'windows', ())
+        if windows and not any(
+                window.start_s - 4 * math.ulp(max(1., abs(start), abs(window.start_s))) <= start
+                and end <= window.end_s + 4 * math.ulp(max(1., abs(end), abs(window.end_s)))
+                for window in windows):
+            answer.status = gds.DurationStatus.INFEASIBLE
+            return answer
         source = sources[goal.target_id]
         try:
             if not observing_available(source, start, end):

@@ -2,15 +2,12 @@
 
 from mission_planner.domain.formula_constraints import formula_satisfied
 from mission_planner.domain.precedence import precedence_satisfied
-from mission_planner.errors import PlannerError
 
 
 def install_formula_constraints(problem, rules, goals, *, origin_s, quantum_s):
     """False исключает конкретное размещение; omitted не является действием."""
     if not rules:
         return
-    if not hasattr(problem, 'add_placement_suitability'):
-        raise PlannerError('ENGINE_CAPABILITY_REQUIRED', 'Для обязательных формул нужен GDS aps.3')
     indices = {goal.name: index for index, goal in enumerate(goals)}
     for rule in rules:
         for key in rule.goal_ids:

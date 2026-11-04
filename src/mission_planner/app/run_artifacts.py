@@ -18,3 +18,20 @@ def publish_run_evidence(store, project_id, directory, manifest, outputs, *, res
         items[result.name] = result
     manifest.provenance = {**manifest.provenance, 'outputs': [
         {'name': item.name, 'fingerprint': item.fingerprint()} for item in items.values()]}
+    # The supervisor must not materialize a large output project to measure its
+    # retained artifacts. Record compact references while the child owns it.
+    references = {}
+    def visit(value):
+        if isinstance(value, dict):
+            if value.get('type') == 'ArtifactRef':
+                references[value['sha256']] = value['size_bytes']
+            else:
+                for child in value.values():
+                    visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    for item in items.values():
+        visit(item.to_dict())
+    from mission_planner.storage.local_project_store import atomic_json
+    atomic_json(directory / 'retained-output-artifacts.json', references)

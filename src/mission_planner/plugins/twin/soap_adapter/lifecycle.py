@@ -19,7 +19,6 @@ from typing import Any, Iterator, Mapping, Protocol
 from urllib.request import Request, urlopen
 
 from mission_planner.plugins.twin.soap_adapter.issues import parse_soap_issues
-from mission_planner.plugins.twin.soap_adapter.native_patches import apply_patches
 from mission_planner.plugins.twin.soap_adapter.outputs import inspect_artifacts
 from mission_planner.plugins.twin.soap_adapter.payload import load_payload
 from mission_planner.plugins.twin.soap_adapter.payload import prepare_payload
@@ -28,9 +27,6 @@ from mission_planner.plugins.twin.soap_adapter.runner import SoapRunner
 REPOSITORY_URL = "https://github.com/afraerman/soap_development.git"
 RELEASES_API = (
     "https://api.github.com/repos/afraerman/soap_development/releases?per_page=100"
-)
-SRP_REPOSITORY_URL = (
-    "https://github.com/paulzap/Real-Time-Solar-Radiation-Pressure-Modeling.git"
 )
 _VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
@@ -163,17 +159,6 @@ class SoapBuilder:
                 f"release tag {release.tag} resolved to {actual}, expected {release.commit}"
             )
 
-    def _clone_srp(self, destination: Path) -> str:
-        commit = _remote_commit(SRP_REPOSITORY_URL, "refs/heads/main")
-        _run_command(["git", "init", str(destination)])
-        _run_command(["git", "remote", "add", "origin", SRP_REPOSITORY_URL], cwd=destination)
-        _run_command(["git", "fetch", "--depth", "1", "origin", commit], cwd=destination, timeout=300)
-        _run_command(["git", "checkout", "--detach", commit], cwd=destination)
-        actual = _run_command(["git", "rev-parse", "HEAD"], cwd=destination).stdout.strip()
-        if actual != commit:
-            raise RuntimeError(f"SRP checkout mismatch: {actual} != {commit}")
-        return commit
-
     def _connect_assets(self, source_dir: Path) -> None:
         for name in ("Files", "libs"):
             target = source_dir / name
@@ -183,7 +168,7 @@ class SoapBuilder:
                 shutil.rmtree(target)
             target.symlink_to((self.root / name).resolve(), target_is_directory=True)
 
-    def _compile(self, source_dir: Path, srp_dir: Path, candidate: Path) -> Path:
+    def _compile(self, source_dir: Path, candidate: Path) -> Path:
         compile_dir = candidate / "cmake-build"
         output_dir = candidate / "build"
         output_dir.mkdir(parents=True)
@@ -200,14 +185,15 @@ class SoapBuilder:
                 "-DSM3D_ENABLE_CUDA=OFF",
                 "-DSM3D_ENABLE_OPTIX=OFF",
                 "-DSM3D_ENABLE_PYTHON=OFF",
-                f"-DFETCHCONTENT_SOURCE_DIR_SRP={srp_dir}",
+                f"-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={Path(__file__).with_name('runtime_paths.cmake')}",
+                f"-DAPS_SOAP_RUNTIME_ROOT={self.root}",
                 *self.cmake_options,
             ],
             timeout=300,
         )
         build = _run_command(
             ["cmake", "--build", str(compile_dir), "--config", "Release", "--parallel",
-             os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "2")],
+             os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "1")],
             timeout=1800,
         )
         executable = compile_dir / "soap"
@@ -349,27 +335,22 @@ class SoapBuilder:
 
     def stage(self, release: ReleaseInfo, candidate: Path) -> dict[str, Any]:
         source_dir = candidate / "source"
-        srp_dir = candidate / "srp"
         self._clone_release(release, source_dir)
         from mission_planner.plugins.twin.soap_adapter.regression_certificates import reference_from_checkout
         reference = reference_from_checkout(source_dir, release)
-        patches = [apply_patches(source_dir)]
         self._connect_assets(source_dir)
-        srp_commit = self._clone_srp(srp_dir)
-        executable = self._compile(source_dir, srp_dir, candidate)
+        executable = self._compile(source_dir, candidate)
         self._certify(executable, candidate, reference)
-        shutil.rmtree(srp_dir)
         shutil.rmtree(source_dir / ".git")
         return {
             "release": release.tag,
             "commit": release.commit,
-            "srp_commit": srp_commit,
+            "source_policy": "upstream",
             "published_at": release.published_at,
             "release_url": release.html_url,
             "installed_at": _utc_now(),
             "certified": True,
             "binary_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
-            "patches": patches,
             "reference_input": reference,
         }
 
@@ -420,6 +401,8 @@ class SoapLifecycle:
             value.update(state="STATUS_INVALID", message="status.json is unreadable")
         if value.get("active") and not self.executable.is_file():
             value.update(state="ACTIVE_MISSING", message="active SOAP executable is missing")
+        elif value.get("active") and value["active"].get("source_policy") != "upstream":
+            value.update(state="SOURCE_MISMATCH", message="SOAP installation requires an upstream source receipt")
         return value
 
     def _write_status(self, value: Mapping[str, Any]) -> None:
@@ -499,6 +482,8 @@ class SoapLifecycle:
         with self._locked():
             current = self.status()
             active = current.get("active") if self.executable.is_file() else None
+            if active and active.get("source_policy") != "upstream":
+                active = None
             if not check_updates and active:
                 return current
             if not check_updates:
@@ -570,6 +555,8 @@ class SoapLifecycle:
             previous = current.get("previous")
             previous_source = self.previous / "source"
             previous_build = self.previous / "build"
+            if previous and previous.get("source_policy") != "upstream":
+                raise SoapUnavailableError("previous SOAP installation has no upstream source receipt")
             if not active or not previous or not previous_source.is_dir() or not (previous_build / "soap").is_file():
                 raise SoapUnavailableError("no previous certified SOAP installation is available")
             swap = self.root / ".rollback-swap"

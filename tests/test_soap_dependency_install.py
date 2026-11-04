@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from mission_planner.plugins.twin.soap_adapter.lifecycle import SoapBuilder, SoapLifecycle
-from mission_planner.plugins.twin.soap_adapter import native_patches, regression_certificates
+from mission_planner.plugins.twin.soap_adapter import regression_certificates
 from mission_planner.plugins.twin.soap_adapter.payload import DEFAULT_INPUT_FILES
 
 
@@ -36,7 +36,7 @@ def installation(tmp_path, monkeypatch):
     (source / 'Files/default.txt').write_text('upstream input')
     reference = {'sha256': 'reference', 'size_bytes': 1}
     lock = {'repositories': {name: {'commit': name, 'tag': 'v0.2.0'}
-                             for name in ('soap', 'srp', 'highfive', 'highs')}}
+                             for name in ('soap',)}}
     lock['repositories']['soap']['reference_inputs'] = {'test.json': reference}
     (manifests / 'sources.lock.json').write_text(json.dumps(lock))
     (manifests / 'soap-assets.lock.json').write_text(json.dumps({'assets': assets}))
@@ -44,11 +44,10 @@ def installation(tmp_path, monkeypatch):
     monkeypatch.setattr(module, 'MANIFESTS', manifests)
     monkeypatch.setattr(module, 'SOURCE_LOCK', manifests / 'sources.lock.json')
     monkeypatch.setattr(module, 'source_state', lambda *args: {'state': 'locked'})
-    monkeypatch.setattr(native_patches, 'apply_patches', lambda source: {'patch': 'fixture'})
     monkeypatch.setattr(regression_certificates, 'reference_from_checkout', lambda *args: reference)
     calls = []
 
-    def compile_soap(self, source, srp, candidate):
+    def compile_soap(self, source, candidate):
         calls.append('compile')
         assert (source / 'libs/cspice.a').read_bytes() == contents['libs/cspice.a']
         assert (source / 'Files').resolve() == self.root / 'Files'

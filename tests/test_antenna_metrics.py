@@ -11,6 +11,9 @@ from mission_planner.scenarios.antennaarray import demo_intent
 
 def correlated_data():
     scenario = demo_intent(scan_count=2).scenario
+    scenario.profile.observation, scenario.profile.science = "eop", "fisher"
+    scenario.config["science"] = {}
+    scenario.config["objectives"] = [{"name":"sigma_ut1", "source":"science", "metric":"sigma_ut1_s", "direction":"min", "unit":"s"}]
     scenario.config["science"]["prior_covariance_scaled"] = (np.eye(3)*100).tolist()
     scenario.config["science"]["eop_sigma_thresholds"] = {"sigma_xp_rad": .85, "sigma_yp_rad": .85, "sigma_ut1_s": .85}
     covariance = np.eye(6) * .8 + .2
@@ -101,14 +104,16 @@ def test_invalid_or_old_target_cannot_silently_select_a_different_observation(co
     with pytest.raises(PlannerError, match='OBSERVATION_TARGET_INVALID'):
         observation_target(config)
     with pytest.raises(PlannerError, match='OBSERVATION_TARGET_INVALID'):
-        EopObservationEngine().generate(NS(schedule=NS(scenario=NS(config=config))))
+        configured = {**config, 'science': {'delay_model': {'engine': 'ariadna'}}}
+        EopObservationEngine().generate(NS(schedule=NS(scenario=NS(config=configured))))
 
 
 @pytest.mark.parametrize("externalized", [False, True])
 def test_unreached_selected_time_objective_excludes_candidate_without_fake_penalty(tmp_path, externalized):
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import MissionProject
-    intent = demo_intent(scan_count=3)
+    from ariadna_cases import scientific_intent
+    intent = scientific_intent(scan_count=3)
     intent.scenario.config["science"]["eop_sigma_thresholds"] = {
         "sigma_xp_rad": 1e-30, "sigma_yp_rad": 1e-30, "sigma_ut1_s": 1e-30}
     intent.scenario.config["objectives"] = [{"name":"arrival", "source":"science",

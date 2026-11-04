@@ -203,7 +203,7 @@ target обязан совпасть с исходным числом L4 пос�
 - Single Dish completion — `fast_estimate`, fidelity `proxy`; физические
   SNR/Fisher остаются неизвестными.
 - Антенная сеть — результат полного геометрического L4 с ковариацией и GLS,
-  `validated_science_outcome` в пределах `synthetic_geometric_vlbi`.
+  `validated_science_outcome` в пределах `synthetic_ariadna_vlbi`.
   Fisher/σ здесь описывают условную точность модели, а не измеренную ошибку
   настоящего ПВЗ. Геометрические показатели из `antenna_quality` отдельно
   помечены `fast_estimate` и не заменяют оценку ПВЗ.

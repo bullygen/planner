@@ -10,14 +10,14 @@ from mission_planner.domain import Goals, ObservationGoal, TimeWindow
 from mission_planner.errors import PlannerError
 
 
-def apply_recording_bus(goal, resource):
+def apply_recording_bus(goal, resource, *, parameter_registry=None):
     """Запись занимает шину своим явным цифровым потоком, в bit/s."""
     from mission_planner.plugins.twin.spacecraft_resources import recording_rates
     streams = goal.parameters.get('recording_streams', [])
     if not streams:
         return
     groups = len(streams[0]['group_fractions'])
-    rate = float(sum(recording_rates(streams, groups))) * 8
+    rate = float(sum(recording_rates(streams, groups, parameter_registry=parameter_registry))) * 8
     if resource not in goal.resources:
         goal.resources = [*goal.resources, resource]
     goal.parameters['recording_bus_resource'] = resource

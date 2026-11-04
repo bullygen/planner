@@ -42,6 +42,10 @@ class ApplicationPlugin:
     """Разрешённые имена установленных входных файлов; не пути сервера и не загрузчики."""
     configuration_file_keys: tuple[str, ...] = ()
     """Предметные JSON-ключи файлов, дополняющие общие path/filename/*_path/*_file."""
+    experiment_families: dict = field(default_factory=dict)
+    """Trusted case executors; protocol/family interfaces belong to the research plugin."""
+    planning_metric_providers: tuple = ()
+    """Функции schedule -> {metric: (value, unit)}; без запуска L3/L4."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +146,22 @@ def installed_plugins():
     return validate_plugins(tuple(provider() for provider in providers))
 
 
+def planning_metric_values(schedule, plugins=None):
+    """Собрать объявленные метрики доверенных плагинов без выбора предметного кода."""
+    values = {}
+    for plugin in installed_plugins() if plugins is None else plugins:
+        for provider in plugin.planning_metric_providers:
+            supplied = provider(schedule)
+            if not isinstance(supplied, dict):
+                raise PlannerError('PLANNING_METRICS_INVALID', 'Провайдер должен вернуть словарь метрик')
+            for key, measurement in supplied.items():
+                if (not isinstance(key, str) or not key or key in values or
+                        not isinstance(measurement, (tuple, list)) or len(measurement) != 2):
+                    raise PlannerError('PLANNING_METRICS_INVALID', 'Нужны уникальные метрики с value/unit', metric=key)
+                values[key] = measurement
+    return values
+
+
 def validate_plugins(plugins):
     """Ошибки состава обнаруживаются до регистрации операций и запуска движков."""
     result = tuple(plugins)
@@ -152,10 +172,23 @@ def validate_plugins(plugins):
     default_example = None
     web_names = set()
     training_domains = set()
+    experiment_families = set()
     for plugin in result:
         if not isinstance(plugin, ApplicationPlugin) or not plugin.name or plugin.name in names:
             raise PlannerError('PLUGIN_INVALID', 'Нужно расширение с уникальным непустым именем')
         names.add(plugin.name)
+        if (not isinstance(plugin.planning_metric_providers, tuple) or
+                any(not callable(provider) for provider in plugin.planning_metric_providers)):
+            raise PlannerError('PLUGIN_INVALID', 'Нужен кортеж провайдеров метрик расписания')
+        if not isinstance(plugin.experiment_families, dict):
+            raise PlannerError('PLUGIN_EXPERIMENT_INVALID', 'Нужен словарь исполнителей эксперимента')
+        for name, family in plugin.experiment_families.items():
+            if (not isinstance(name, str) or not name or name in experiment_families
+                    or not callable(getattr(family, 'run_case', None))
+                    or not callable(getattr(family, 'validate', None))
+                    or getattr(family, 'execution_kind', None) not in ('worker', 'trainer')):
+                raise PlannerError('PLUGIN_EXPERIMENT_INVALID', 'Нужен уникальный доверенный исполнитель семейства')
+            experiment_families.add(name)
         for values in (plugin.configuration_files, plugin.configuration_file_keys):
             if (not isinstance(values, tuple) or any(not isinstance(value, str)
                     or not re.fullmatch(r'[\w.-]+', value) or value in {'.', '..'} for value in values)

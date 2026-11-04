@@ -1,5 +1,14 @@
 # Расширение плагинов: уровни и сценарии
 
+Исследовательские повторы подключаются через `ApplicationPlugin.experiment_families`:
+доверенный объект объявляет `execution_kind`, `validate(protocol)` и
+`run_case(planner, protocol, case, method, seed)`. Общие ScenarioTask формируют
+матрицу, исполняют ячейку и связывают результат с RunManifest/ресурсным receipt.
+Новые MSB операции или HTTP routes не нужны.
+[Полный контракт и маршрут очереди](../reference/EXPERIMENT_PROTOCOLS.md#реальные-ячейки-через-существующую-очередь).
+Необязательные `ScenarioTask.submission_budget` и `execution_requirements`
+фиксируются при enqueue под project lock; обычные шаги сохраняют прежнее поведение.
+
 Для функций пригодности, зависящих от текущего расписания и состояния
 прибора, используйте [динамические связи GDS](upstream/gds/DYNAMIC_WEIGHTS.md).
 Точка расширения `GdsScheduler.network_weight_provider` находится в L2;
@@ -155,6 +164,23 @@ return declare(result, dataset, producer='my_instrument.inference',
 этой границы означает неизвестный счётчик. Специальные счётчики плагина
 регистрируются через `measurement_scopes`, без изменений ядра.
 
+## Потоковая ресурсная модель
+
+Необязательный `twin.resource_ledger(**configuration)` возвращает реализацию
+`plugins.twin.resource_ledger.ResourceLedger`. Метод `evaluate(schedule,
+sample_sink=..., violation_sink=..., control_check=...)` выдаёт строки общей
+временной оси и возвращает `ResourceLedgerReport` со статусом, coverage,
+единицами, конечным состоянием и ограниченной страницей нарушений.
+`control_check` должен вызываться до следующего шага; исключение отмены не
+превращается в label физического отказа.
+
+`EvaluateResourceLedger` регистрируется через обычный `ApplicationPlugin.tasks`.
+Он сохраняет полные JSONL-потоки в ProjectStore CAS и публикует `DataProduct`.
+В generic task нет имён приборов и их ресурсов. Данные новых моделей не
+заполняются полями АКБ/SSD; неизвестный лабораторный прибор проверен отдельно.
+Ресурсная допустимость относится к объявленной модели и не заменяет L2/L3/L4.
+Пример модели КА и границы streaming — [ресурсы](../scenarios/spacecraft/RESOURCES.md#потоковый-ресурсный-контур).
+
 ## Имена входных файлов прибора
 
 Файлы модели и её нестандартные JSON-ключи объявляет установленный плагин:
@@ -238,7 +264,7 @@ API-каталог, UI-справку и паспорт расчёта. `EngineR
 | L3 `twin/spacecraft_label_sources.py` | spacecraft, svlbi | Раздельные паспорта SOAP, ресурсов и инженерных ограничений |
 | L3 `twin/antenna_label_sources.py` | только antennaarray | Источники кинематики наземной сети |
 | L3 `twin/spacecraft_thermal.py` | spacecraft, svlbi | Входы теплового узла до SOAP; проверка чисел не подтверждает калибровку реального аппарата |
-| L3 `twin/spacecraft_propulsion.py` | spacecraft, svlbi | Перенос native расхода топлива, неизвестный хвост, запрет двойного учёта; C++ исполнение через SOAP/HiGHS |
+| L3 `twin/spacecraft_propulsion.py` | spacecraft, svlbi | Перенос native расхода топлива, неизвестный хвост, запрет двойного учёта; результат Python SoapAdapter |
 | L3 `twin/spacecraft_dump_feedback.py` | spacecraft, svlbi | Измеренные импульс/остаточный момент/скорость; длительность стабилизации и причинный запрет последующей науки |
 | L3 `twin/spacecraft_dump_failures.py` | spacecraft, svlbi | Именованное проектное требование 3600 s после выбранных разгрузок; передача длительности в общий recovery, без изменения команд и native измерений |
 | L3 `twin/spacecraft_wheels.py` | spacecraft, svlbi | Проверка исходных I_z ω до первого выходного шага SOAP; нарушение в прошлом нельзя исправить будущей разгрузкой |

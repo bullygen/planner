@@ -104,6 +104,13 @@ mapped zenith wet delays и baseline measurement noise. Для атмосфер�
 
 ## Калибровочные источники
 
+Для Single Dish действует отдельная [радиометрическая модель](../scenarios/spacecraft/RADIOMETRY.md):
+`sigma = SEFD / (eta * sqrt(npol * B * t))`, с явными приборными параметрами
+и фиксированным шумом системы в объявленной рабочей точке. Полная covariance
+калибровки сохраняется в Gaussian оценивателе; коррелированная ошибка не
+усредняется как независимая. Этот профиль не использует interferometric
+множитель `sqrt(2)` как универсальную константу одиночного приёмника.
+
 Seed-кандидаты не объявляются стабильными по одному имени. Нужны история потока,
 частотный диапазон, epoch измерений и angular structure из
 [ALMA Calibrator Catalogue](https://almascience.eso.org/portal/alma-data/calibrator-catalogue).
@@ -162,7 +169,7 @@ production downlink без подтверждённой динамической
 по заданной пользователем сетке длительностей. Результат — первый проверенный
 элемент сетки, а не доказанный непрерывный минимум. Все переходы сохраняются
 явно в ScheduleCandidate; финальная проверка повторяет полный план.
-Исправления самого SOAP описаны в [SOAP_PATCHES.md](../development/upstream/soap/SOAP_PATCHES.md).
+Подключение SOAP описано в [Python API адаптера](../development/upstream/soap/README.md).
 
 ## Атмосфера, часовые процессы и ансамбли
 
@@ -187,7 +194,12 @@ Cn [m^(-1/3)], H [m], ENU-ветер [m/s] обязательны; значен�
 `Cov(I(s),I(t)) = min(s,t)²(3max(s,t)−min(s,t))/6`.
 Интенсивности имеют соответственно единицы s²/s и s²/s³. Общая станционная
 ошибка входит во все baseline delays со знаками, что сохраняется в полной R.
-GLS использует `HᵀR⁻¹H` и явный prior; Schur complement исключает nuisance.
+Информация GLS равна `HᵀR⁻¹H`; prior задаётся отдельно. Численно оценка
+решается по отбелённой матрице через least squares/SVD, а prefix информации
+накапливается QR-фактором. Marginal covariance ПВЗ берётся из полного блока;
+её обратная эквивалентна Schur complement nuisance. Ранги данных и posterior,
+posterior-σ, sampling-σ и ошибки относительно truth разделены в
+[контракте оценивания](../scenarios/antenna/EOP_ESTIMATION.md).
 Singular geometry не исправляется скрытым ridge или jitter.
 
 Ансамбль оценивает bias/RMSE и coverage относительно известной synthetic truth.

@@ -328,7 +328,8 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                     counter = getattr(adapter, 'assessment_native_calls', None)
                     if counter is not None:
                         label['full_native_calls'] += counter(robustness)
-                label['objectives'] = objective_values(schedule, science, execution, robustness, observation=observation)
+                label['objectives'] = objective_values(schedule, science, execution, robustness, observation=observation,
+                                                       plugins=planner.registry.application_plugins())
                 label['objective_units'] = objective_units(schedule.scenario)
             except PlannerError as error:
                 if error.code in PROVENANCE_ERRORS:

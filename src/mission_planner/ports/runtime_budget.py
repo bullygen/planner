@@ -5,6 +5,10 @@ API без worker лимит не устанавливается; собстве
 реализацию тем же способом. Здесь нет зависимостей от приложения или web.
 """
 
+from contextlib import contextmanager
+
+from mission_planner.errors import PlannerError
+
 _budget = None
 
 
@@ -12,6 +16,20 @@ def install_budget(budget):
     """Один worker child исполняет один job; threads разделяют его счётчик."""
     global _budget
     _budget = budget
+
+
+@contextmanager
+def budget_scope(budget):
+    """Restore the surrounding budget, and never reset an active job's counters."""
+    previous = _budget
+    if previous is not None and previous.limits != budget.limits:
+        raise PlannerError('COMPUTE_BUDGET_CONTEXT', 'Вложенный расчёт требует другой бюджет; нужен отдельный job')
+    active = previous if previous is not None else budget
+    install_budget(active)
+    try:
+        yield active
+    finally:
+        install_budget(previous)
 
 
 def consume_simulator_call():

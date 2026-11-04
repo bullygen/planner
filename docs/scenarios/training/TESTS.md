@@ -21,15 +21,14 @@
 
 | Требование | Текущее свидетельство | Остаток |
 | --- | --- | --- |
-| Upstream reference `test.json` проходит validate | Exact Git blob, размер и SHA-256 закреплены; `test_regression_certificates.py` проверяет точные bytes и все девять ошибок validation | Требование не выполнено: недопустимая инерция ротора и старые поля восьми двигателей. Отрицательный контроль не считается успешной validation. Нужны корректные исходные характеристики; [описание для разработчика](../../development/upstream/soap/SOAP_UPSTREAM_ISSUES.md#upstream-testjson) |
-| Одинаковый payload численно воспроизводим | Серверный `certify_regressions` вызывает run/rerun двух коротких certified fixtures, сверяет физические inputs, binary/assets и все строки при atol=rtol=0. Контракты сравнения и отказов проверены на заданных строках | Код приёмки реализован. Нужен реальный парный native результат на сервере; fake outputs не доказывают численную воспроизводимость физики |
+| Validation входов SOAP | Точная reference fixture, ожидаемый статус и поля задаются source lock; API проверяется в `test_regression_certificates.py` | Физическая приёмка требует запуска подготовленного модуля |
+| Одинаковый payload численно воспроизводим | Серверный `certify_regressions` повторяет запрос propagate двух коротких certified fixtures, сверяет физические inputs, binary/assets и все строки при atol=rtol=0. Контракты сравнения и отказов проверены на заданных строках | Код приёмки реализован. Нужен реальный парный native результат на сервере; fake outputs не доказывают численную воспроизводимость физики |
 | Outputs разных workers изолированы | `SimulatorHistoryTests::test_parallel_fake_workers_never_share_output_paths` в `tests/adapters/soap/test_simulator_history.py`: два fake процесса, разные каталоги, пользовательский output-файл не тронут | Контракт проверен; это не нагрузка и не физический расчёт |
 | Exact build provenance | `SimulatorHistoryTests::test_actual_run_passport_records_override_files_parser_and_upstream`: commit/release, hash исполняемого файла, inputs и adapter; изменения связанного файла меняют provenance | Контракт проверен на подставной установке. Сборку целевого сервера проверяют по реальным checkout/build receipts |
-| Console-vs-adapter regression | Стадия сборки запускает независимый console subprocess и публичный adapter, сравнивает ephemeris/telemetry/OutputInfo; проверены различие чисел/сетки/колонок/длины, повреждения, изменение inputs и ошибки/timeout | Механизм проверен на подставной программе. Настоящее парное сравнение на сервере ещё не выполнено; [критерии и отчёты](../../development/upstream/soap/CERTIFICATION.md) |
 
 Локальные проверки не вызывают lifecycle-сборку или native dynamics.
-Инструкция для разработчика SOAP —
-[SOAP_UPSTREAM_ISSUES.md](../../development/upstream/soap/SOAP_UPSTREAM_ISSUES.md).
+Контракт Python-адаптера —
+[README.md](../../development/upstream/soap/README.md).
 
 ## Модель
 

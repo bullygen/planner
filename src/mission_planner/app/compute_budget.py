@@ -37,11 +37,12 @@ def validate_limits(config):
     if not isinstance(config, dict) or set(config) - DEFAULT_LIMITS.keys():
         raise PlannerError("COMPUTE_BUDGET_INVALID", "Неизвестное поле вычислительного бюджета")
     try:
-        invalid = any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0 for value in config.values())
+        invalid = any(type(value) not in (int, float) or not math.isfinite(value)
+                      or (value < 0 if key == 'simulator_calls' else value <= 0) for key, value in config.items())
     except OverflowError:
         invalid = True
     if invalid:
-        raise PlannerError("COMPUTE_BUDGET_INVALID", "Пределы бюджета должны быть положительными конечными числами")
+        raise PlannerError("COMPUTE_BUDGET_INVALID", "Нужны положительные конечные пределы; simulator_calls допускает ноль")
     if any(key in config and int(config[key]) != config[key] for key in ("rss_bytes", "simulator_calls", "cpu_count")):
         raise PlannerError("COMPUTE_BUDGET_INVALID", "RAM, CPU и число запусков задаются целыми числами")
 
@@ -82,6 +83,7 @@ class RuntimeBudget:
         self.previous_wall = json.loads(usage.read_text()).get("wall_time_s", 0.) if usage.exists() else 0.
         path = directory / "simulator-calls.json"
         self.calls = json.loads(path.read_text())["count"] if path.exists() else 0
+        atomic_json(path, {"count": self.calls, "limit": limits["simulator_calls"], "includes_validation": True})
         self.lock = threading.Lock()
 
     def check(self):

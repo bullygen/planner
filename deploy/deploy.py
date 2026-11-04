@@ -267,7 +267,7 @@ def build(repository, revision, config):
 def unit_text(role, image, config):
     """Rootless Quadlet: общие данные, отдельные процессы и ограничения CPU/RAM."""
     data = Path(config["install_root"]) / "data"
-    lines = ["[Unit]", f"Description=ASC mission planner {role}", "", "[Container]", f"Image={image}",
+    lines = ["[Unit]", f"Description=Scientific experiments: {role}", "", "[Container]", f"Image={image}",
              "Pull=never", f"ContainerName=aps-{role}", "User=10001", "Group=10001", "UserNS=keep-id:uid=10001,gid=10001",
              f'Volume="{data}:/data:rw,z"', "ReadOnly=true", "NoNewPrivileges=true", "DropCapability=all",
              "Environment=MISSION_PLANNER_DATA=/data", "Environment=OMP_NUM_THREADS=1", "Environment=OPENBLAS_NUM_THREADS=1"]

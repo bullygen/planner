@@ -64,10 +64,15 @@ F_{e,\mathrm{eff}}=F_{ee}-F_{ez}F_{zz}^{-1}F_{ze}
 Это стандартное блочное обращение; Gaussian marginal covariance — нужный
 блок полной covariance. Соотношения сверены по авторскому
 [Rasmussen & Williams, Appendix A, (A.6), (A.13), (A.17)](https://gaussianprocess.org/gpml/chapters/RWA.pdf).
-Численно используются Cholesky solves. При неидентифицируемости сохраняется
+Полная covariance наблюдений отбеливается через Cholesky. Prefix накапливается
+QR-фактором; SVD даёт ранг и covariance без потери слабых направлений при
+формировании нормальных уравнений. Data/posterior rank сохраняются раздельно.
+При неидентифицируемости сохраняется
 `null`, без искусственного нуля или регуляризации. Сравнивайте logdet при
 одинаковых параметрах, scales и prior; это не сумма геометрических весов.
 В графике σ физические единицы восстанавливаются из `parameter_scales`.
+Смысл prior и отличие posterior-σ от разброса оценки и RMSE:
+[EOP_ESTIMATION.md](EOP_ESTIMATION.md).
 
 ## Счётчики и время
 

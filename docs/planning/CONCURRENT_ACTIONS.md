@@ -71,7 +71,7 @@ resource traces нужны при явно включённой модели п�
 матрица, включая допустимое соседство с автоматически добавляемыми
 `slew`/`attitude_hold`. Команды корпуса обязаны занимать ресурс `spacecraft`.
 
-Патч GDS [duration context](../development/upstream/gds/GDS_PATCHES.md)
+Публичный GDS API [duration context](../development/upstream/gds/README.md)
 передаёт размещения всего кандидата в физические callbacks и включает их
 в ключ кэша. Перенос соседнего действия пересчитывает связанные prefix.
 Последняя операция корпуса проверяет остаток горизонта со всеми передачами;

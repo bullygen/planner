@@ -36,7 +36,7 @@ def entries():
             "data_latency": ("Статус модели доставки данных и коррелятора. not_modeled означает, что задержка не рассчитана.", None),
             "data_latency.status": ("Явная отметка моделирования доставки данных; not_modeled нельзя интерпретировать как нулевую задержку.", None),
             "antenna_execution": ("Подтверждённая история и состояние после события. Создаются операцией обработки события, со ссылками и hash.", None),
-            "science": ("Модель задержек, prior и параметров оценивания ПВЗ для антенной сети.", None),
+            "science": ("Необязательная научная часть ПВЗ; генерация задержек требует полного внешнего модуля ARIADNA и его входов.", None),
         }),
         *section(**antenna, prefix="config.stations.*", layer="L2/L3", guide="scenarios/antenna/ANTENNA_MOTION.md", fields={
             "station_id": ("Уникальный ID станции; используется в назначениях и событиях недоступности.", None),
@@ -85,9 +85,10 @@ def entries():
             "quadrature_order": ("Число узлов квадратуры Гаусса по высоте, не менее четырёх.", "узлы"),
         }),
         *section(**antenna, prefix="config.science", layer="L4", guide="scenarios/antenna/ANTENNAARRAY.md", fields={
+            "delay_model": ("Внешняя ARIADNA: ephemeris_path, eop_path, CFX параметры станций и шаги производных. При отсутствии модели научные метрики не вычисляются.", None),
             "sky_coverage": ("Распределение выполненных сканов по HEALPix в ICRF и az/el. Требует явные nside и window_s; не заменяет оценку ПВЗ.", None),
             "parameter_scales": ("Положительные масштабы параметров в порядке design matrix: xp, yp, UT1, часы/дрейфы и ZWD. Единицы соответствуют каждому параметру.", None),
-            "true_parameter_offsets": ("Истинные смещения синтетических параметров в том же порядке и физических единицах, что parameter_scales.", None),
+            "true_parameter_offsets": ("Истинные xp, yp, UT1 пересчитываются полной ARIADNA. Clock/ZWD truth offsets должны быть нулевыми: их ввод не поддерживается выбранным внешним API.", None),
             "delay_sigma_ps": ("Стандартное отклонение независимой компоненты ошибки задержки до добавления коррелированных часов и тропосферы.", "ps"),
             "prior_covariance_scaled": ("Положительно определённая prior covariance нормированных параметров: физические параметры делятся на parameter_scales.", "1"),
             "eop_sigma_thresholds": ("Пороги неопределённости xp, yp, UT1 для кривой времени достижения точности; все три должны быть заданы.", None),

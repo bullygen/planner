@@ -1,0 +1,13 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "asc-ariadna-runtime"
+version = "0.1.0+1eb9cb7688c4"
+description = "Linux packaging of the upstream ARIADNA Python API"
+requires-python = ">=3.12"
+
+[tool.scikit-build]
+wheel.packages = ["ariadna_data"]
+sdist.include = ["CMakeLists.txt", "source_list.py", "ariadna_data/__init__.py", "pyproject.toml"]

@@ -43,6 +43,7 @@ CONFIGURATION_UNITS = {
        "max_temperature_k", "sink_temperature_k", "tolerance_k")},
     "resources.thermal.heat_capacity_j_k": "J/K", "resources.thermal.radiator_area_m2": "m2",
     "resources.thermal.external_heat_w": "W", "resources.thermal.max_step_s": "s",
+    "resources.thermal.event_time_tolerance_s": "s",
     "resources.thermal.emissivity": "1", "resources.thermal.electrical_heat_fraction": "1",
     "orientation.safety_buffer_deg": "deg", "orientation.max_anti_body_angle_deg.*": "deg",
     "orientation.shield_face_constraints.*.minimum_incidence_angle_deg": "deg",
@@ -54,7 +55,7 @@ def telemetry_units(wheel_count, orientation):
     return {
         "time_s": "s", "end_s": "s",
         "battery_charge_ah": "A h", "battery_reserve_margin_ah": "A h",
-        "storage_used_bytes": "byte", "memory_free_bytes": "byte", "sent_bytes": "byte",
+        "storage_used_bytes": "byte", "storage_free_bytes": "byte", "memory_free_bytes": "byte", "sent_bytes": "byte",
         "generated_bytes": "byte", "recorded_bytes": "byte",
         "downlink_a_bytes": "byte", "downlink_b_bytes": "byte",
         "formatter_power_w": "W", "load_w": "W", "solar_w": "W", "load_current_a": "A",

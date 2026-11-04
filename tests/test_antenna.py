@@ -9,7 +9,7 @@ from mission_planner.domain.plans import edit_schedule, require_checked
 from mission_planner.errors import PlannerError
 from mission_planner.physics.antenna import axis_duration, wrap_target
 from mission_planner.physics.atmosphere import clock_covariance, niell_wet, wet_covariance
-from mission_planner.physics.geometry import earth_matrix, geometric_delay
+from mission_planner.physics.geometry import earth_matrix
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.antennaarray import EopObservationEngine, FisherScienceEngine
@@ -42,7 +42,8 @@ def test_noise_covariances():
 @pytest.fixture(scope="module")
 def evaluated():
     """Единый настоящий короткий прогон GDS → twin → synthetic delays → inference."""
-    intent = demo_intent()
+    from ariadna_cases import scientific_intent
+    intent = scientific_intent(scan_count=8)
     plan = GdsScheduler().plan(intent)
     assert plan.status == "FEASIBLE", [v.to_dict() for v in plan.violations]
     twin = AntennaTwin().simulate_nominal(plan)
@@ -55,7 +56,6 @@ def test_geometry_and_end_to_end(evaluated):
     intent, plan, twin, data, science = evaluated
     stations, source = intent.scenario.config["stations"], intent.scenario.config["sources"][0]
     args = (intent.scenario.epoch_utc, 60., (0., 0., 0.))
-    assert geometric_delay(source, stations[0], stations[1], *args) == pytest.approx(-geometric_delay(source, stations[1], stations[0], *args))
     matrix = earth_matrix(args[0], args[1], *args[2])
     np.testing.assert_allclose(matrix @ matrix.T, np.eye(3), atol=1e-14)
     assert twin.success and len(twin.executed_actions) == 8

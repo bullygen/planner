@@ -10,33 +10,19 @@ import time
 from collections import defaultdict
 
 import numpy as np
-from scipy.stats import t
 
 from mission_planner.app.provenance import software_manifest
 from mission_planner.domain import BenchmarkRun
 from mission_planner.errors import PlannerError
 from mission_planner.operations.workflow import configured_science, objective_values
 from mission_planner.domain.objectives import objective_units
-from mission_planner.physics.statistics import binomial_interval
+from mission_planner.physics.statistics import binomial_interval, family_interval
 from mission_planner.plugins.scheduler.statistics import measure_gds, sum_gds
 from mission_planner.storage.local_project_store import atomic_json, digest, safe_path
 from mission_planner.plugins.training.dataset import control_progress, restore_plan
 from mission_planner.plugins.training.execution_metrics import execution_summary, measured_outcomes, search_flag, size_strata
 from mission_planner.plugins.training.runtime import runtime_scheduler, native_calls
 from mission_planner.plugins.training.storage import by_role, iter_records, publish_json, read_json, require_storage
-
-
-def family_interval(values, confidence):
-    """Двусторонний Student interval mean±t*s/√n; n — число независимых families."""
-    array = np.asarray(values, dtype=float)
-    if not len(array) or not np.isfinite(array).all():
-        return {"families": len(array), "mean": None, "interval": None}
-    mean = float(array.mean())
-    if len(array) < 2:
-        return {"families": len(array), "mean": mean, "interval": None}
-    delta = float(t.ppf((1 + confidence) / 2, len(array) - 1) * array.std(ddof=1) / math.sqrt(len(array)))
-    return {"families": len(array), "mean": mean, "interval": [mean - delta, mean + delta],
-            "confidence": confidence, "method": "t_interval_independent_family_means"}
 
 
 class CountingTwin:
@@ -94,7 +80,7 @@ def evaluate_plan(planner, plan, seed, twin, *, requested_goal_ids=None):
             robustness = assess_configuration(plan, registry, plan.scenario.config["robustness"], control=planner.control)
             output["robustness_ref"] = publish_json(planner, "benchmark-robustness", robustness).to_dict()
         output["objectives"] = objective_values(plan, science, execution, robustness,
-                                                 observation=observation)
+                                                 observation=observation, plugins=planner.registry.application_plugins())
         output["objective_units"] = objective_units(plan.scenario)
     return output
 

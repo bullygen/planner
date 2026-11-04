@@ -1,15 +1,12 @@
 """Общие предпочтения L2 → native GDS; сценарная физика здесь не рассчитывается."""
 
 from mission_planner.domain.preferences import action_suitability, pair_suitability
-from mission_planner.errors import PlannerError
 
 
 def install_preferences(problem, preferences, goals, *, origin_s, quantum_s, window=None):
     """Точные unary/pair функции; внешние immutable действия окна — константы."""
     if not preferences:
         return
-    if not hasattr(problem, 'add_placement_suitability'):
-        raise PlannerError('ENGINE_CAPABILITY_REQUIRED', 'Для soft constraints требуется GDS aps.3')
     indices = {goal.name: index for index, goal in enumerate(goals)}
     outside = {a.goal_id: a for a in window.preserved if a.goal_id not in indices} if window else {}
     for preference in preferences:

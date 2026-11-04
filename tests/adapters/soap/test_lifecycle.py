@@ -12,6 +12,7 @@ from mission_planner.plugins.twin.soap_adapter.lifecycle import (
     GitHubReleaseSource,
     ReleaseInfo,
     SoapLifecycle,
+    SoapUnavailableError,
 )
 
 
@@ -48,7 +49,7 @@ class FakeBuilder:
         return {
             "release": release.tag,
             "commit": release.commit,
-            "srp_commit": "f" * 40,
+            "source_policy": "upstream",
             "certified": True,
         }
 
@@ -58,6 +59,18 @@ def release(tag: str, character: str) -> ReleaseInfo:
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_execution_requires_upstream_source_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            lifecycle = SoapLifecycle(temporary, release_source=FakeSource(release("v1.0.0", "a")),
+                                      builder=FakeBuilder())
+            lifecycle.ensure_ready()
+            saved = json.loads(lifecycle.status_path.read_text())
+            saved['active'].pop('source_policy')
+            lifecycle.status_path.write_text(json.dumps(saved))
+            self.assertEqual(lifecycle.status()['state'], 'SOURCE_MISMATCH')
+            with self.assertRaises(SoapUnavailableError):
+                lifecycle.ensure_ready(check_updates=False)
+
     def test_only_stable_semantic_github_releases_are_candidates(self) -> None:
         releases = [
             {"tag_name": "v9.0.0", "draft": True, "prerelease": False},

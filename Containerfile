@@ -7,7 +7,7 @@ ENV APS_BUILD_GIT_COMMIT=${APS_BUILD_GIT_COMMIT}
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 ENV CMAKE_BUILD_PARALLEL_LEVEL=${BUILD_JOBS} MAKEFLAGS=-j${BUILD_JOBS} OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential cmake git openssh-client pkg-config libjsoncpp-dev libhdf5-dev ca-certificates \
+    build-essential cmake git openssh-client pkg-config libjsoncpp-dev ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
@@ -39,7 +39,7 @@ ENTRYPOINT ["python"]
 FROM ${PYTHON_IMAGE} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libstdc++6 libgomp1 libjsoncpp25 libhdf5-103-1 fonts-dejavu-core ca-certificates \
+    libstdc++6 libgomp1 libjsoncpp25 fonts-dejavu-core ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 planner \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /data planner

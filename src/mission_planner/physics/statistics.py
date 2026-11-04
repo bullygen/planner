@@ -1,9 +1,39 @@
 """Проверяемые covariance, Gaussian sampling и интервалы биномиальной вероятности."""
 
+import math
+from numbers import Real
+
 import numpy as np
-from scipy.stats import beta
+from scipy.stats import beta, t
 
 from mission_planner.errors import PlannerError
+
+
+def family_interval(values, confidence):
+    """Student CI среднего по независимым семейным средним; один family не даёт CI.
+
+    Независимость и применимость Student approximation задаёт эксперимент.
+    Само различие ID семейств не доказывает эти предпосылки.
+    """
+    if not isinstance(confidence, Real) or isinstance(confidence, bool) or not 0 < confidence < 1:
+        raise PlannerError("STATISTICS_INPUT_INVALID", "Нужен confidence между 0 и 1")
+    array = np.asarray(values, dtype=float)
+    if array.ndim != 1:
+        raise PlannerError("STATISTICS_INPUT_INVALID", "Нужен вектор средних независимых единиц")
+    if not len(array) or not np.isfinite(array).all():
+        return {"families": len(array), "mean": None, "interval": None}
+    scale = float(np.max(np.abs(array))) or 1.
+    scaled = array / scale
+    mean = float(scaled.mean()) * scale
+    if len(array) < 2:
+        return {"families": len(array), "mean": mean, "interval": None}
+    delta = float(t.ppf((1 + confidence) / 2, len(array) - 1) * scaled.std(ddof=1) / math.sqrt(len(array))) * scale
+    interval = [mean - delta, mean + delta]
+    result = {"families": len(array), "mean": mean, "interval": interval if all(map(math.isfinite, interval)) else None,
+              "confidence": float(confidence), "method": "t_interval_independent_family_means"}
+    if result["interval"] is None:
+        result["interval_unavailable_reason"] = "numeric_range_exceeded"
+    return result
 
 
 def covariance_matrix(value, *, size=None, positive_definite=False):

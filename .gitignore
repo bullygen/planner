@@ -19,10 +19,8 @@
 # Установки симуляторов, внешние data, проекты и локальные вычисления.
 /data/
 /external/gds/
+/external/interferometer_delay_model/
 /external/soap/
-/external/srp/
-/external/highfive/
-/external/highs/
 /results/
 /.venv/
 __pycache__/

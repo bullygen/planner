@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "parameter_registry", "receivers", "sources", "data_location", "noise", "rank_rtol", "measurement_assumptions"],
+  "properties": {
+    "schema_version": {"const": "single-dish-radiometry-1.0"},
+    "parameter_registry": {"type": "object"},
+    "data_location": {"enum": ["acquired", "ground"]},
+    "rank_rtol": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+    "memory_budget_bytes": {"type": "integer", "minimum": 1},
+    "measurement_assumptions": {"const": "unpolarized_unresolved_constant_flux; known_subtracted_baseline; fixed_system_noise_at_operating_point"},
+    "receivers": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["sefd", "bandwidth", "polarizations", "efficiency"],
+        "properties": {
+          "sefd": {"type": "string", "minLength": 1}, "bandwidth": {"type": "string", "minLength": 1},
+          "polarizations": {"type": "string", "minLength": 1}, "efficiency": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "sources": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["target_id", "band", "flux_parameter"],
+        "properties": {
+          "target_id": {"type": "string", "minLength": 1}, "band": {"type": "string", "minLength": 1},
+          "flux_parameter": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "noise": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["type", "source_ref"],
+         "properties": {"type": {"const": "independent"}, "source_ref": {"type": "string", "minLength": 1}}},
+        {"type": "object", "additionalProperties": false,
+         "required": ["type", "source_ref", "observation_keys", "covariance", "unit"],
+         "properties": {
+           "type": {"const": "additive_covariance"}, "source_ref": {"type": "string", "minLength": 1},
+           "unit": {"type": "string", "minLength": 1},
+           "covariance": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+           "observation_keys": {"type": "array", "minItems": 1,
+             "items": {"type": "object", "additionalProperties": false, "required": ["action_id", "band"],
+               "properties": {"action_id": {"type": "string", "minLength": 1}, "band": {"type": "string", "minLength": 1}}}}
+         }}
+      ]
+    }
+  }
+}

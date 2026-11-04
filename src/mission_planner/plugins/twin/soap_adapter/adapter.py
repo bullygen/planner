@@ -23,6 +23,14 @@ class SoapAdapter:
     def __init__(self, simulator):
         self.simulator = simulator
 
+    @staticmethod
+    def install(*, source, runtime, configuration, source_lock, assets_lock,
+                rebuild=False, prepare_only=False):
+        """Явная установка из закреплённого источника; обычный запуск её не вызывает."""
+        from mission_planner.plugins.twin.soap_adapter.installation import install_from_checkout
+        return install_from_checkout(source=source, runtime=runtime, configuration=configuration,
+            source_lock=source_lock, assets_lock=assets_lock, rebuild=rebuild, prepare_only=prepare_only)
+
     def ensure_ready(self, *, force_check=False):
         return self.simulator.ensure_ready(force_check=force_check)
 

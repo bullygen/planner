@@ -64,16 +64,12 @@ def check(docs_root=None, *, expected_revision=None):
     import gds._core
     if Path(gds._core.__file__).resolve() not in gds_files:
         raise RuntimeError("Native GDS импортирован вне проверенного wheel")
-    if not hasattr(gds.Schedule(), "search_statistics"):
-        raise RuntimeError("В GDS отсутствует закреплённый API счётчиков")
-    if not hasattr(gds.Problem, "set_schedule_validator"):
-        raise RuntimeError("В GDS отсутствует закреплённый API проверки полного расписания")
-    if not hasattr(gds.Problem, "add_placement_suitability"):
-        raise RuntimeError("В GDS отсутствует закреплённый API пригодности размещения")
-    if not hasattr(gds.Problem, 'set_duration_context_provider') or not hasattr(gds.DurationRequest(), 'context_version'):
-        raise RuntimeError('В GDS отсутствует закреплённый API полного контекста физической модели')
-    if not hasattr(gds.Problem, 'set_network_weight_provider') or not hasattr(gds.CompiledProblem, 'refresh_network_weights'):
-        raise RuntimeError('В GDS отсутствует закреплённый API динамических весов расписания')
+    required = {"search_statistics": 1, "schedule_validator": 1, "placement_suitability": 1,
+                "duration_context": 1, "network_weights": 2, "initial_assignment": 1,
+                "empty_domain_error": 1, "run_diagnostics": 1, "comparison_policy": 1}
+    capabilities = gds.capabilities()
+    if gds.API_VERSION != 2 or any(capabilities.get(key, 0) < value for key, value in required.items()):
+        raise RuntimeError("GDS не предоставляет требуемые публичные контракты API 2")
     package = Path(sys.modules["mission_planner"].__file__).resolve().parent
     from mission_planner.app.source_version import source_version
     application_source = source_version()
@@ -120,7 +116,7 @@ def check(docs_root=None, *, expected_revision=None):
                 raise RuntimeError("Неполный каталог справки или сценарных плагинов")
             if docs_root is not None:
                 for page in ("index.html", "manual/README.html", "manual/docs/deployment/SERVER.html",
-                             "manual/docs/development/upstream/gds/GDS_UPSTREAM_ISSUES.html", "manual/docs/development/upstream/soap/SOAP_UPSTREAM_ISSUES.html"):
+                             "manual/docs/development/upstream/gds/README.html", "manual/docs/development/upstream/soap/README.html"):
                     response = client.get("/reference/" + page)
                     if response.status_code != 200 or "unsafe-inline" in response.headers["content-security-policy"]:
                         raise RuntimeError(f"Недоступна автономная справка: {page}")

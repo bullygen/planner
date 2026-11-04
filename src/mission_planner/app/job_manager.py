@@ -84,20 +84,40 @@ class JobManager:
             raise PlannerError("OPERATION_NOT_HEAVY", "Эта операция не является worker job")
         from mission_planner.app.compute_budget import resolve_limits
         kind = self.execution_kind(operation, attributes)
-        attributes = dict(attributes, compute_budget=resolve_limits(attributes.get("compute_budget"),
-                          data_root=self.store.root, kind=kind))
+        attributes = dict(attributes)
         job_id, now = uuid.uuid4().hex, utc_now()
         with self.store.lock(project_id) as root:
             project = self.store.open(project_id)
             if project.fingerprint() != expected_fingerprint:
                 raise PlannerError("REVISION_CONFLICT", "Исходный проект уже изменён")
-            project.get_item(object_name)
+            subject = project.get_item(object_name)
+            requirements = {}
+            requested = attributes.get("compute_budget")
+            if operation == 'run_task':
+                from mission_planner.storage.payloads import hydrate
+                task = self.registry.task(attributes['task'])
+                subject = hydrate(subject, self.store, project_id)
+                declared = task.submission_budget(subject, attributes)
+                requirements = task.execution_requirements(subject, attributes)
+                from mission_planner.app.execution_receipt import validate_requirements
+                validate_requirements(requirements)
+                if declared is not None:
+                    from mission_planner.app.compute_budget import validate_limits
+                    validate_limits(declared)
+                    validate_limits(requested or {})
+                    if any(key in declared and value != declared[key] for key, value in (requested or {}).items()):
+                        raise PlannerError('TASK_BUDGET_CONFLICT', 'Бюджет закреплён входным протоколом')
+                    requested = (requested or {}) | declared
+            attributes['compute_budget'] = resolve_limits(requested, data_root=self.store.root, kind=kind)
+            from mission_planner.app.execution_receipt import admit_requirements
+            admit_requirements(requirements, attributes['compute_budget'])
             directory = root / "runs" / job_id
             directory.mkdir()
             atomic_json(directory / "input-project.json", project.to_dict())
             atomic_json(directory / "request.json", {"operation": operation, "object_name": object_name,
                                                        "attributes": attributes, "owner": owner,
                                                        "execution_kind": kind,
+                                                       "execution_requirements": requirements,
                                                        "project_fingerprint": expected_fingerprint})
             with self.connect() as connection:
                 connection.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,NULL,NULL,?,NULL,?,?,?,NULL,NULL)",

@@ -47,7 +47,7 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv build-essential \
-    git openssh-client pkg-config libjsoncpp-dev libhdf5-dev ca-certificates fonts-dejavu-core
+    git openssh-client pkg-config libjsoncpp-dev ca-certificates fonts-dejavu-core
 python3 -m venv "$APS_CONTAINER_STATE/bootstrap"
 "$APS_CONTAINER_STATE/bootstrap/bin/python" -m pip install \
     -r "$APS_REPOSITORY/external/dependency_manifests/container-bootstrap.lock"

@@ -78,6 +78,10 @@ class SoapTwin:
 
     SCENARIOS = ('spacecraft', 'svlbi')
     IMPLEMENTATION_FILES = {"units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
+                            "transition_measurements": 'spacecraft_transition.py',
+                            "parameter_passport": 'spacecraft_passport.py',
+                            "parameter_registry": '../parameters.py',
+                            "parameter_schema": '../parameter-registry-1.0.schema.json',
                             'program_labels': '../../scenarios/spacecraft_programs.py',
                             'program_metrics': '../outer/spacecraft_programs.py',
                             "receiver_groups": '../../physics/instrument_bands.py',
@@ -97,8 +101,11 @@ class SoapTwin:
                             "orientation": '../../physics/orientation.py', "instrument": 'spacecraft_instrument.py',
                             "sky_field": '../../physics/sky_field.py',
                             "resource_balance": 'spacecraft_resources.py', "thermal_inputs": 'spacecraft_thermal.py',
+                            "battery_inputs": 'spacecraft_battery.py',
+                            "resource_ledger": 'spacecraft_ledger.py', "ledger_contract": 'resource_ledger.py',
                             "execution_metrics": '../outer/spacecraft_metrics.py',
-                            "downlink_streams": 'spacecraft_downlink.py',
+                            "downlink_streams": 'spacecraft_downlink.py', "delivery_clock": 'spacecraft_delivery_clock.py',
+                            "fifo_clock": '../../physics/fluid_fifo.py', "freshness_inputs": '../../physics/freshness.py',
                             "routine_conditions": '../../domain/routine_conditions.py', "condition_feedback": 'routine_monitor.py'}
 
     def configuration_unit(self, path, scenario):
@@ -117,21 +124,28 @@ class SoapTwin:
         from mission_planner.plugins.twin import spacecraft_recovery
         return spacecraft_recovery
 
+    def resource_ledger(self, **configuration):
+        """Отдельная модель балансов; не выдаёт resource-only расчёт за SOAP dynamics."""
+        from mission_planner.plugins.twin.spacecraft_ledger import SpacecraftResourceLedger
+        return SpacecraftResourceLedger(**configuration)
+
     def __init__(self, simulator=None, *, artifact_store=None, project_id=None):
         self._simulator = simulator
         self._owns_simulator = simulator is None
         self.artifact_store, self.project_id = artifact_store, project_id
         self.cancelled = None
+        self.resource_control_check = None
         self.last_native_result = None
         from mission_planner.plugins.twin.spacecraft_failures import SUPPORTED
         self.spec = engine_spec(type(self), "twin", "soap", configuration_units=True, stateful=False, prefix_replay=True,
                                 fault_models=list(SUPPORTED),
-                                wheel_momenta=True, transition=True, routine_conditions=True, routine_abort="forecast_cut",
+                                wheel_momenta=True, transition=True, resource_ledger=True, routine_conditions=True, routine_abort="forecast_cut",
                                 routine_state_sources=["clock", "soap_telemetry", "soap_ephemeris", "spacecraft_resources"])
 
     def bind_run_control(self, control):
         """Native runner получает общий сигнал остановки выбранного задания."""
         self.cancelled = control.cancelled
+        self.resource_control_check = getattr(control, "check", None)
 
     @property
     def simulator(self):
@@ -168,6 +182,42 @@ class SoapTwin:
         """Объявить только реальные свойства текущего адаптера и активной установки."""
         return {**self.spec.capabilities, **self.adapter.capabilities()}
 
+    def transition_cache_identity(self, scenario):
+        """Полная идентичность физического oracle, включая actual binary/Files/libs."""
+        from mission_planner.app.provenance import content_hash
+        from mission_planner.app.registry import implementation_manifest
+        from mission_planner.plugins.twin.soap_adapter.provenance import installation_assets
+        backend = self.simulator
+        from mission_planner.plugins.twin.soap_adapter.cache import CachedSoapSimulator
+        if isinstance(backend, CachedSoapSimulator):
+            backend = backend.simulator
+        executable = getattr(getattr(backend, "lifecycle", None), "executable", None)
+        if executable is None or not Path(executable).is_file() or getattr(backend, "root", None) is None:
+            # Пользовательский backend без проверяемой установки не получает
+            # память-кэш L2. Его обычный execute/preflight сохраняется.
+            return None
+        return {"twin": implementation_manifest(type(self)), "inputs": self.provenance_inputs(),
+                "assets": installation_assets(backend.root),
+                "external": self.scenario_provenance_inputs(scenario),
+                "actual_binary_sha256": content_hash(executable)}
+
+    def recheck_full_plan(self, schedule, seed=42):
+        """Новый полный native rollout: не принимать cache prefix за финальный прогон."""
+        from copy import copy
+        from mission_planner.plugins.twin.soap_adapter.cache import CachedSoapSimulator
+        if not isinstance(self._simulator, CachedSoapSimulator):
+            return self.simulate_nominal(schedule, seed)
+        fresh = copy(self)
+        fresh._simulator = copy(self._simulator)
+        fresh._simulator.enabled = False
+        self.last_native_result = fresh.last_native_result = None
+        try:
+            return fresh.simulate_nominal(schedule, seed)
+        finally:
+            # Recorder после ошибки parser должен видеть именно этот вызов,
+            # а не старый prefix, оставшийся на исходном экземпляре twin.
+            self.last_native_result = fresh.last_native_result
+
     def scenario_provenance_inputs(self, scenario):
         """Внешние overrides и орбита данного instance входят в ключ учебного кэша."""
         from mission_planner.plugins.twin.soap_adapter.payload import prepare_payload
@@ -187,6 +237,8 @@ class SoapTwin:
         """Непрерывный rollout: вывод SOAP и hard resource violations определяют execution masks."""
         self.last_native_result = None
         require_checked(schedule)
+        from mission_planner.plugins.twin.spacecraft_passport import validate_attached_passport
+        validate_attached_passport(schedule.scenario)
         config = schedule.scenario.config
         from mission_planner.plugins.twin.spacecraft_wheels import validated_wheel_limits
         limits, wheel_count = validated_wheel_limits(config)
@@ -194,6 +246,8 @@ class SoapTwin:
         validate_post_cryo(schedule.scenario.config)
         from mission_planner.plugins.twin.spacecraft_thermal import validate_thermal
         validate_thermal(schedule.scenario)
+        from mission_planner.plugins.twin.spacecraft_battery import validate_battery
+        validate_battery(schedule.scenario)
         from mission_planner.plugins.twin.spacecraft_hardware import cryocooler_available
         cryocooler_available(config)
         from mission_planner.plugins.outer.spacecraft_metrics import normalization, summarize
@@ -231,12 +285,17 @@ class SoapTwin:
         if not result.ok or any(not violation.activity_ids for violation in errors):
             failed_links.update(action.name for action in schedule.actions if action.kind.startswith("downlink"))
         resource_errors, resource_trace, resource_state = spacecraft_resource_trace(schedule, failed_downlinks=failed_links,
-                                                                                    native_telemetry=telemetry)
+                                                                                    native_telemetry=telemetry,
+                                                                                    control_check=self.resource_control_check)
         errors.extend(resource_errors)
         from mission_planner.plugins.twin.spacecraft_dump_feedback import confirm_recovery_execution
         from mission_planner.plugins.twin.spacecraft_dump_feedback import dump_feedback
         propulsion_errors, realized_durations, momentum_dumps = dump_feedback(schedule, telemetry)
         errors.extend(propulsion_errors)
+        from mission_planner.plugins.twin.spacecraft_transition import action_duration_feedback
+        duration_errors, duration_hints, native_durations = action_duration_feedback(schedule, result)
+        errors.extend(duration_errors)
+        realized_durations.update(duration_hints)
         if not result.ok:
             errors.append(Violation(name="soap-result", code=f"SOAP_{result.status.value}",
                                     message="SOAP не подтвердил полное исполнение последовательности",
@@ -340,6 +399,7 @@ class SoapTwin:
                              feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=resource_trace,
                                                                 realized_durations=realized_durations),
                              fidelity="F1", provenance={"engine": self.spec.clone(), "seed": seed, "soap_result": result.to_dict(),
+                                                        "native_action_durations": native_durations,
                                                         'failed_downlinks': sorted(failed_links)},
                              applicability=["SOAP certified console; wheel dynamics из native telemetry",
                                             "Ресурсы: заданные bus efficiencies, formatter routing и thermal coefficients",
