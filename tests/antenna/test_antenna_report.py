@@ -198,7 +198,7 @@ def test_restored_engine_provenance_is_json_and_old_rule_receipt_is_not_accepted
 
 def test_all_31_required_metrics_match_the_vision_and_embedded_mc_keeps_provenance():
     import re
-    vision = Path('scenarios/vision_antennaarray.md').read_text().split('24. **')[1].split('25. **')[0]
+    vision = Path('docs/sources/requirements/vision_antennaarray.md').read_text().split('24. **')[1].split('25. **')[0]
     required = set(re.findall(r'- `([^`]+)`', vision))
     evaluation = fixture(); ensemble = mc(evaluation)
     evaluation.robustness = ensemble.summary

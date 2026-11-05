@@ -1,7 +1,7 @@
 # Именованные отказы антенной сети
 
 Обычный `assess` принимает `configuration.fault_strata[].failures` по §11
-[антенного сценария](../../../scenarios/vision_antennaarray.md). Это реализация
+[антенного сценария](../../sources/requirements/vision_antennaarray.md). Это реализация
 отказов для оценки **фиксированного** расписания. Оценка с локальным repair
 выполняется отдельным режимом [ANTENNA_RECOVERY.md](ANTENNA_RECOVERY.md).
 

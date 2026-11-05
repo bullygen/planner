@@ -33,3 +33,29 @@
 [Доставка продуктов и возраст информации](DELIVERY.md): FIFO, часы приёма, пригодность и сроки.
 
 [Солнечные измерения и события](SOLAR.md): экспозиция, явный шум, обнаружение и доставка.
+
+## Запуск
+
+Сначала подготовьте [SOAP и данные](../../deployment/DEPENDENCIES.md).
+Полный учебный пример содержит два наблюдения по 1200 s; короткий контроль:
+
+```bash
+mission-planner scenario spacecraft --data-root data --options '{"exposure_s": 3, "scan_count": 2}'
+mission-planner scenario spacecraft --data-root data --project my-mission --intent mission.json
+```
+
+`--soap-root` указывает на установленный код, например
+`external/spacecraft/soap_runtime`; данные и история находятся отдельно.
+`--attributes budget.json` передаёт параметры операции и compute_budget.
+Научный профиль подключается явно. Короткая экспозиция проверяет программный
+маршрут и не удостоверяет двадцатиминутную научную программу или полётную модель.
+
+L2 строит причинный SOAP replay и проверяет переходы; L3 объединяет ориентацию
+с балансами энергии, памяти, тепла и топлива. L4 выбирается согласно прибору:
+[наблюдения](OBSERVATIONS.md), [радиометрия](RADIOMETRY.md).
+[Каталог и обзоры](SPACECRAFT_MISSION.md), [защищённые блоки](../../planning/HIERARCHY.md)
+и [событийный пересчёт](SPACECRAFT_EVENTS.md) используют общие операции.
+
+Примеры: [24-точечный обзор](../../../tutorials/spacecraft/11_spacecraft_spectral_survey.py),
+[повторное использование калибровки](../../../tutorials/spacecraft/10_spacecraft_calibration.py).
+Полная годовая программа требует отдельной проверки.

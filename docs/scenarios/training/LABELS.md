@@ -1,6 +1,6 @@
 # Источники учебных меток
 
-[Training §21](../../../scenarios/vision_training.md) разделяет быстрые оценки
+[Training §21](../../sources/requirements/vision_training.md) разделяет быстрые оценки
 L2 и результаты L3/L4. `build_dataset` записывает источник каждого target
 в episode и [DatasetManifest](DATASET_MANIFEST.md). После обучения
 [ModelContract](MODEL_REGISTRY.md) фиксирует, какие выходы действительно

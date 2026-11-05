@@ -4,6 +4,7 @@
 """
 
 import pytest
+from copy import deepcopy
 
 from mission_planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult, Violation
 from mission_planner.domain.plans import require_checked
@@ -32,8 +33,13 @@ class TwinFixture:
                 message="Отказ тестового oracle")] if failed else []))
 
 
-def planned():
+def planned(*, scientific=False):
     intent = catalogue_demo_intent()
+    if scientific:
+        from svlbi_cases import scientific_execution
+        reference = scientific_execution(station_count=3)
+        intent.scenario.profile.observation, intent.scenario.profile.science = 'visibility', 'image'
+        intent.scenario.config['science'] = deepcopy(reference.schedule.scenario.config['science'])
     return GdsScheduler(TwinFixture()).plan(intent)
 
 
@@ -91,7 +97,12 @@ def test_physical_oracle_rejection_continues_to_next_catalogue_source():
     ("coordinates", "CALIBRATION_SOURCE_CONFLICT"),
 ])
 def test_manual_recheck_and_l4_cannot_bypass_calibration_requirements(mutation, code):
+    from svlbi_cases import visibility_settings
     result = planned()
+    result.scenario.profile.observation, result.scenario.profile.science = 'visibility', 'image'
+    # Complete instrument/sky settings reach the sequence gate. There is no
+    # delay model: invalid calibration must be rejected before native science.
+    result.scenario.config['science'] = visibility_settings('synthetic-image-source')
     cal = next(a for a in result.actions if a.kind == "calibration_scan")
     config = result.scenario.config
     if mutation == "power":
@@ -174,8 +185,10 @@ def test_frozen_mission_session_preserves_catalogue_and_l4_contract():
     from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as sd_intent
     from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
 
-    source = planned()
+    source = planned(scientific=True)
     mission = sd_intent(exposure_s=3., scan_count=1)
+    mission.scenario.profile.observation = 'single_dish'
+    mission.scenario.profile.science = 'single_dish_completion'
     mission.scenario.horizon_s = 200.
     mission.scenario.config["fixed_svlbi_sessions"] = [{"session_id": "calibrated-session", "mission_year": 1,
         "start_s": 0., "end_s": 180., "locked": True}, {"session_id": "future-session", "mission_year": 1,
@@ -187,9 +200,13 @@ def test_frozen_mission_session_preserves_catalogue_and_l4_contract():
     schedule = ScheduleCandidate(name="mission-fixture", scenario=imported.scenario, goals=imported.goals,
                                  actions=actions, blocks=imported.blocks)
     rows = [{"table": "ephemeris", "time_s": t, "coord_x": 100000. + t * .1, "coord_y": 200000., "coord_z": 50000.,
-             "vel_x": .1, "vel_y": 0., "vel_z": 0.} for t in (0., 200.)]
+             "vel_x": .1, "vel_y": 0., "vel_z": 0.} for t in range(-20, 201)]
+    units = {'time_s': 's', **{f'coord_{a}': 'km' for a in 'xyz'}, **{f'vel_{a}': 'km/s' for a in 'xyz'}}
     run = TwinRunResult(name="protocol-only", schedule=schedule, success=True, executed_actions=actions,
-                       telemetry=rows, feedback=DynamicConstraintFeedback(name="fixture"))
+                       telemetry=rows, telemetry_units=units, fidelity='synthetic_contract_input',
+                       feedback=DynamicConstraintFeedback(name="fixture"))
     scopes = list(MissionObservationEngine()._scopes(run))
     _, view, observer = scopes[-1]
-    assert len(observer.generate(view).records) == 18
+    dataset = observer.generate(view)
+    assert len(dataset.records) == 18
+    assert dataset.provenance['delay_model']['model'] == 'Interferometer_Delay_Model'

@@ -18,6 +18,7 @@ articles
 misc_texts
 docs/sources/articles
 docs/sources/texts
+docs/sources/requirements
 *.tar.gz
 *.key
 .env

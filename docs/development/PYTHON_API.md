@@ -166,7 +166,7 @@ HTML-ссылки. Внешние сайты и файлы проектов пр
 - `tutorials/spacecraft/11_spacecraft_spectral_survey.py` — 24 точки, сравнение рестартов и перенос обзора;
 - `tutorials/12_fixed_svlbi_session.py` — [импорт сеанса, общий SOAP и отдельное изображение](../scenarios/spacecraft/FIXED_SESSIONS.md);
 - `tutorials/13_svlbi_orbit_window.py` — [фактическая орбита, окна и native grid](../scenarios/svlbi/ORBIT_WINDOWS.md);
-- `python -m scenarios.antennaarray`, `.spacecraft`, `.svlbi`, `.training` —
+- `mission-planner scenario <имя>`, где имя — `antennaarray`, `spacecraft`, `svlbi` или `training`, —
   сохраняемые workflows в тех же worker процессах, что web.
 
 Для генерации документации всех Python модулей:

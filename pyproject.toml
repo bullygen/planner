@@ -30,8 +30,8 @@ docs = ["pdoc==15.0.4"]
 mission-planner = "mission_planner.adapters.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src", "."]
-include = ["mission_planner*", "scenarios", "scenarios.antennaarray", "scenarios.spacecraft", "scenarios.svlbi", "scenarios.training"]
+where = ["src"]
+include = ["mission_planner*"]
 namespaces = true
 
 [tool.setuptools.package-data]
@@ -46,7 +46,6 @@ mission_planner = ["ui/*", "data/*.json"]
 "mission_planner.plugins.training" = ["schemas/*.json"]
 "mission_planner.plugins.science" = ["schemas/*.json"]
 "mission_planner.plugins.science.spacecraft" = ["schemas/*.json"]
-"scenarios" = ["*/README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

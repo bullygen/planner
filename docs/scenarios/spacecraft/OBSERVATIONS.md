@@ -1,6 +1,6 @@
 # Контракт и статусы наблюдений КА
 
-Требования [vision_spacecraft §§4–5](../../../scenarios/vision_spacecraft.md)
+Требования [vision_spacecraft §§4–5](../../sources/requirements/vision_spacecraft.md)
 представлены через общую `ObservationGoal`, её `parameters`, каталог снимка
 и результаты L2–L4. Отдельного класса `ObservationIntent` или операции MSB
 для КА нет. Сценарные имена и проекция находятся в

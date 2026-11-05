@@ -112,7 +112,6 @@ def build_guides(*, output, repository):
 """
     from pdoc import markdown2
     sources = [repository / "README.md", *sorted((repository / "docs").rglob("*.md")),
-               *sorted((repository / "scenarios").rglob("*.md")),
                *sorted((repository / "tutorials").rglob("*.py")),
                *sorted((repository / "tutorials").rglob("*.md"))]
     sources += [repository / "external" / "dependency_manifests" / name for name in (
@@ -206,7 +205,7 @@ def main():
     environment = dict(os.environ, MPLCONFIGDIR=os.environ.get("MPLCONFIGDIR", "/tmp/aps-docs-matplotlib"))
     # SOAP задаёт узкий __all__; опциональную cache-обёртку документируем
     # явно, не меняя импортируемый интерфейс и installation fingerprint.
-    subprocess.run([sys.executable, "-m", "pdoc", "mission_planner", "soap_adapter", "scenarios",
+    subprocess.run([sys.executable, "-m", "pdoc", "mission_planner", "soap_adapter",
                     "!.*__main__", "--docformat", "google", "--no-show-source", "-o", str(output)],
                    check=True, env=environment)
     build_guides(output=output, repository=Path(__file__).resolve().parents[1])

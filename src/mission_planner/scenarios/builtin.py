@@ -11,9 +11,10 @@ def decision_handlers():
     from mission_planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
     from mission_planner.plugins.outer.svlbi_decisions import SvlbiBatchTiming
     from mission_planner.plugins.outer.svlbi_structure import SvlbiBatchCount
+    from mission_planner.plugins.outer.svlbi_receivers import SvlbiReceiverMode
     return {'source_choice': AntennaChoice(), 'station_subset_choice': AntennaChoice(), 'roll': SpacecraftRoll(),
             'svlbi_scan_duration': SvlbiBatchTiming(), 'svlbi_gap_duration': SvlbiBatchTiming(),
-            'svlbi_scan_count': SvlbiBatchCount()}
+            'svlbi_scan_count': SvlbiBatchCount(), 'svlbi_receiver_mode': SvlbiReceiverMode()}
 
 
 def register_engines(registry, *, artifact_store=None, project_id=None):

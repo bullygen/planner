@@ -1,6 +1,6 @@
 # Разделение train, validation, test и OOD
 
-[Training §23](../../../scenarios/vision_training.md) требует разделять данные
+[Training §23](../../sources/requirements/vision_training.md) требует разделять данные
 минимум по `instance_family_id`. Prefixes одного episode нельзя случайно
 распределять между train и test. В APS split назначается семейству при создании
 входов, а остальные записи наследуют это назначение.

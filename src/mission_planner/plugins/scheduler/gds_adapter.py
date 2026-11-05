@@ -58,6 +58,8 @@ class GdsScheduler:
                             "downlink_goals": '../../scenarios/spacecraft/spacecraft_downlink.py',
                             "spacecraft_calibration": '../../scenarios/spacecraft/spacecraft_calibration.py',
                             "svlbi_calibration": '../../scenarios/svlbi_calibration.py',
+                            "svlbi_sequence": '../../scenarios/svlbi_sequence.py',
+                            "svlbi_receivers": '../../scenarios/svlbi_receivers.py',
                             "roll_contract": '../../scenarios/spacecraft/spacecraft_roll.py',
                             "antenna_counters": '../../physics/antenna/antenna_counters.py',
                             "antenna_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py',

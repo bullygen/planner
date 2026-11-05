@@ -10,7 +10,7 @@ import math
 from mission_planner.domain import Violation
 
 KINDS = {"science_scan", "calibration_scan", "service_scan"}
-LINK_FIELDS = ("batch_anchor_goal_id", "scan_index", "service_goal_id", "services_goal_id",
+LINK_FIELDS = ("batch_anchor_goal_id", "scan_index", "service_goal_id", "services_goal_id", "receiver_mode",
                "calibration_goal_id", "calibrates_goal_ids", "calibration_request")
 
 
@@ -30,7 +30,8 @@ def sequence_violations(schedule, *, allow_pending=False, geometry_only=False):
     actions = sequence_actions(schedule)
     by_goal = {a.goal_id: a for a in actions}
     goals = {g.name: g for g in schedule.goals.get_items()}
-    errors, batches = [], {}
+    from mission_planner.scenarios.svlbi_receivers import mode_violations
+    errors, batches = mode_violations(schedule), {}
 
     def fail(code, message, action):
         errors.append(Violation(name=f"svlbi-sequence-{len(errors)}", code=code, message=message,

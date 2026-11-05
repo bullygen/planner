@@ -34,6 +34,10 @@ def parser():
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
     sub.add_parser("catalogue", help="Публичные типы, поля, операции и движки")
+    scenario = sub.add_parser('scenario', help='Запустить объявленный сценарный маршрут через общую очередь')
+    scenario.add_argument('workflow_name', help='Имя установленного маршрута')
+    scenario.add_argument('workflow_arguments', nargs=argparse.REMAINDER,
+                          help='Параметры маршрута; после имени можно передать --help')
     sub.add_parser("projects", help="Список сохранённых проектов")
     create = sub.add_parser("create", help="Новый проект")
     create.add_argument("project_id")
@@ -83,6 +87,9 @@ def main(argv=None):
 
 def dispatch(args):
     """CLI адаптирует транспорт, а не реализует вторую копию вычислительного workflow."""
+    if args.command == 'scenario':
+        from mission_planner.app.scenario_runner import main as run_workflow
+        return run_workflow(args.workflow_name, argv=['--data-root', str(args.data_root), *args.workflow_arguments])
     if args.command == "serve":
         import uvicorn
 

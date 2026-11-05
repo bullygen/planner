@@ -250,6 +250,7 @@ class VisibilityObservationEngine:
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": '../../scenarios/svlbi_ground.py',
                             'scan_sequence': '../../scenarios/svlbi_sequence.py',
+                            'receiver_modes': '../../scenarios/svlbi_receivers.py',
                             'calibration_contract': '../../scenarios/svlbi_calibration.py',
                             "station_availability": '../twin/spacecraft/spacecraft_links.py',
                             "ground_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py'}

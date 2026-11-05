@@ -32,8 +32,8 @@ L2 размещает связанные действия, L3 измеряет �
 
 ## Правило времени и измеряемые величины
 
-В [сценарии КА](../../../scenarios/vision_spacecraft.md) и
-[сценарии КРСДБ](../../../scenarios/vision_svlbi.md) задано проектное правило
+В [сценарии КА](../../sources/requirements/vision_spacecraft.md) и
+[сценарии КРСДБ](../../sources/requirements/vision_svlbi.md) задано проектное правило
 
 \[
 t_{stab}=70+14\Delta v_{mm/s}\quad[\mathrm{s}],

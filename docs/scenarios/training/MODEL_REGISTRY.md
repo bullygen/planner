@@ -1,6 +1,6 @@
 # Контракт и реестр моделей
 
-[Обучение](README.md) · [Требования §§33–34](../../../scenarios/vision_training.md)
+[Обучение](README.md) · [Требования §§33–34](../../sources/requirements/vision_training.md)
 
 Завершение обучения создаёт `TrainingRun`. Операция `register_model` проверяет
 его артефакты и успешный сохранённый benchmark, затем создаёт отдельную запись `ModelRegistryEntry` со статусом

@@ -1,7 +1,7 @@
 # Внеплановая цель в миссии spacecraft
 
 Операция `add_target_of_opportunity` реализует §30
-[vision_spacecraft](../../../scenarios/vision_spacecraft.md). Она доступна для
+[vision_spacecraft](../../sources/requirements/vision_spacecraft.md). Она доступна для
 физически проверенного `ScheduleCandidate` сценария `spacecraft`.
 Антенной сети этот модуль не нужен.
 

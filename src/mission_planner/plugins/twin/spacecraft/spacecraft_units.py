@@ -5,6 +5,21 @@
 """
 
 CONFIGURATION_UNITS = {
+    'receiver_modes.*.additional_power_w': 'W', 'receiver_modes.*.service_power_w': 'W',
+    'receiver_modes.*.service_duration_s': 's',
+    'receiver_modes.*.recording_streams.*.sample_rate_hz': 'Hz',
+    'receiver_modes.*.recording_streams.*.bits_per_sample': '1',
+    'receiver_modes.*.recording_streams.*.streams': '1',
+    'receiver_modes.*.recording_streams.*.group_fractions.*': '1',
+    'svlbi_calibration.contracts.*.receiver_modes.*.additional_power_w': 'W',
+    'svlbi_calibration.contracts.*.receiver_modes.*.duration_s': 's',
+    'svlbi_calibration.contracts.*.receiver_modes.*.windows_s.*.*': 's',
+    'svlbi_calibration.contracts.*.receiver_modes.*.roll_rad': 'rad',
+    'svlbi_calibration.contracts.*.receiver_modes.*.pointing_tolerance_rad': 'rad',
+    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.sample_rate_hz': 'Hz',
+    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.bits_per_sample': '1',
+    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.streams': '1',
+    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.group_fractions.*': '1',
     'receiver_bands.*.rf_range_ghz.*': 'GHz', 'receiver_bands.*.max_bandwidth_hz': 'Hz',
     'recovery_data_requirements.at_s': 's',
     'hardware_failures.*.at_s': 's',

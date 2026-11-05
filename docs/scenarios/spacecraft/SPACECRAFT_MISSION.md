@@ -1,6 +1,6 @@
 # Каталог и наблюдения одиночного космического телескопа
 
-Контракт задания: [vision_spacecraft](../../../scenarios/vision_spacecraft.md).
+Контракт задания: [vision_spacecraft](../../sources/requirements/vision_spacecraft.md).
 Модули ниже относятся к `spacecraft`. Антенной сети они не нужны; научный
 движок `svlbi` рассчитывает видимости и изображение отдельно от Single Dish.
 
@@ -316,10 +316,10 @@ SOAP; приборные данные во время удержания не с
 
 ```bash
 python tutorials/spacecraft/11_spacecraft_spectral_survey.py --write-inputs build/survey-inputs
-python -m scenarios.spacecraft --data-root data --project survey-example \
+mission-planner scenario spacecraft --data-root data --project survey-example \
   --intent build/survey-inputs/intent.json --operation plan_survey \
   --attributes build/survey-inputs/attributes.json \
-  --soap-root data/system/simulators/soap
+  --soap-root external/spacecraft/soap_runtime
 ```
 
 Фабрика `scenarios/spacecraft/spacecraft_surveys.py:demo_survey_inputs` создаёт 24 различных
@@ -384,7 +384,7 @@ Single Dish цепочек описаны в [CALIBRATION.md](CALIBRATION.md).
 priority/scientific_value не входят в обратную задачу. Ниже описан отдельный
 прежний профиль `single_dish` / `single_dish_completion` с fidelity `proxy`.
 
-L4 использует только `executed_actions`. По [§§8, 27 задания](../../../scenarios/vision_spacecraft.md)
+L4 использует только `executed_actions`. По [§§8, 27 задания](../../sources/requirements/vision_spacecraft.md)
 без физической модели источника и прибора допустим явно обозначенный proxy.
 Для запрошенной экспозиции `t_req` доля равна `min(1, exposure / t_req)`;
 если `partial_science_allowed=false`, неполная экспозиция имеет долю 0.

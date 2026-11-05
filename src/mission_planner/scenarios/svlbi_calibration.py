@@ -26,6 +26,23 @@ QUALITY_FIELDS = ("bands", "max_separation_deg", "minimum_flux_jy", "minimum_com
                   "max_fractional_variability", "max_measurement_age_days")
 
 
+def receiver_contract(contract, mode=None):
+    """Resolve an explicitly supplied calibrator mode without copying science defaults."""
+    if contract is None or mode is None:
+        return contract
+    if not isinstance(contract, dict) or not isinstance(contract.get('receiver_modes', {}), dict):
+        raise PlannerError('SVLBI_CALIBRATION_CONTRACT_INVALID', 'Нужны именованные режимы калибратора', mode=mode)
+    variant = contract.get('receiver_modes', {}).get(mode)
+    if variant is None:
+        return None
+    required = {'bands', 'recording_streams', 'additional_power_w', 'provenance'}
+    allowed = required | {'duration_s', 'windows_s', 'roll_rad', 'pointing_tolerance_rad'}
+    if (not isinstance(variant, dict) or not required <= set(variant) or set(variant) - allowed or
+            not isinstance(variant['provenance'], dict) or not variant['provenance']):
+        raise PlannerError('SVLBI_CALIBRATION_CONTRACT_INVALID', 'Нужны физические поля режима калибратора', mode=mode)
+    return {key: value for key, value in contract.items() if key != 'receiver_modes'} | deepcopy(variant)
+
+
 def catalogue(scenario):
     """Читать сохранённую версию; сетевых запросов внутри планирования нет."""
     raw = scenario.config.get("svlbi_calibration", {}).get("catalogue")
@@ -95,7 +112,7 @@ def calibration_options(scenario, goals, original):
         if request.get("source_id", sid) != sid or request["role"] not in source["roles"] or not source.get("enabled", True):
             rejected.append({"source_id": sid, "reasons": ["role_or_disabled_or_fixed_source"]})
             continue
-        contract = config.get("contracts", {}).get(sid)
+        contract = receiver_contract(config.get("contracts", {}).get(sid), original.parameters.get('receiver_mode'))
         if contract is None:
             rejected.append({"source_id": sid, "reasons": ["observation_contract_missing"]})
             continue
@@ -138,7 +155,7 @@ def calibration_options(scenario, goals, original):
         # Ссылки и требования принадлежат batch; все физические поля — контракту.
         goal.parameters = {k: deepcopy(original.parameters[k]) for k in
             ("batch_id", "batch_anchor_goal_id", "service_goal_id", "calibrates_goal_ids", "calibration_request", "fixed_session_id",
-             'compatibility_class', 'resource_demands')
+             'compatibility_class', 'resource_demands', 'receiver_mode')
             if k in original.parameters}
         goal.parameters.update(bands=deepcopy(bands), recording_streams=deepcopy(streams), additional_power_w=power,
             soap={"kind": "stop"}, requires_pointing=True, produces_observations=True,

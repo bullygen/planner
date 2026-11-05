@@ -1,6 +1,7 @@
 """Installed workflow declarations drive common CLI/project behavior without physics."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,11 @@ from mission_planner.app.extensions import ApplicationPlugin, ExampleTemplate, S
 from mission_planner.app.registry import EngineRegistry
 from mission_planner.domain import DataProduct, ScenarioGeneratorConfig
 from mission_planner.errors import PlannerError
+
+
+@pytest.fixture(autouse=True)
+def isolated_cli_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv('MISSION_PLANNER_DATA', str(tmp_path / 'default-data'))
 
 
 def product(**kwargs):
@@ -83,6 +89,7 @@ def test_wrong_input_and_missing_training_config_fail_before_mutation(tmp_path):
 
 
 def test_training_cli_spelling_and_budget_still_belong_to_training(tmp_path, monkeypatch, capsys):
+    from mission_planner.adapters.cli import main
     calls = fake_executor(monkeypatch)
     source = tmp_path / 'input.json'
     source.write_text(json.dumps(ScenarioGeneratorConfig(name='generator', config={'literal': True}).to_dict()))
@@ -90,12 +97,61 @@ def test_training_cli_spelling_and_budget_still_belong_to_training(tmp_path, mon
     configuration.write_text('{"literal":true}')
     attributes = tmp_path / 'attributes.json'
     attributes.write_text('{"compute_budget":{"cpu_count":1}}')
-    scenario_runner.main('training', argv=['--intent', str(source), '--training-config', str(configuration),
+    main(['scenario', 'training', '--intent', str(source), '--training-config', str(configuration),
         '--attributes', str(attributes), '--data-root', str(tmp_path / 'data')])
     assert [call[0] for call in calls] == ['dataset', 'train']
     assert calls[0][2]['compute_budget'] == calls[1][2]['compute_budget'] == {'cpu_count': 1}
     assert calls[1][2]['configuration'] == {'literal': True}
     assert json.loads(capsys.readouterr().out)['result_name'] == 'output-2'
+
+
+@pytest.mark.parametrize('scenario,domain_option', [
+    ('antennaarray', None), ('spacecraft', '--soap-root'),
+    ('svlbi', '--soap-root'), ('training', '--training-config')])
+def test_application_cli_delegates_help_without_creating_data(tmp_path, capsys, scenario, domain_option):
+    from mission_planner.adapters.cli import main
+    with pytest.raises(SystemExit) as error:
+        main(['scenario', scenario, '--help'])
+    assert error.value.code == 0
+    help_text = capsys.readouterr().out
+    assert f'mission-planner scenario {scenario}' in help_text
+    assert '--intent' in help_text and '--attributes' in help_text
+    if domain_option:
+        assert domain_option in help_text
+    if scenario == 'antennaarray':
+        assert '--soap-root' not in help_text and '--training-config' not in help_text
+    assert not (tmp_path / 'default-data').exists()
+
+
+@pytest.mark.parametrize('location', ['global', 'workflow', 'both', 'environment'])
+def test_application_cli_uses_selected_data_root_for_project_and_dependencies(tmp_path, monkeypatch, capsys, location):
+    from mission_planner.adapters.cli import main
+    selected = tmp_path / 'selected-data'
+    args = ['scenario', 'antennaarray', '--options', '{"scan_count":1}']
+    if location in ('global', 'both'):
+        args = ['--data-root', str(selected if location == 'global' else tmp_path / 'unused'), *args]
+    if location in ('workflow', 'both'):
+        args += ['--data-root', str(selected)]
+    if location == 'environment':
+        monkeypatch.setenv('MISSION_PLANNER_DATA', str(selected))
+    def capture(scenario, **kwargs):
+        assert scenario == 'antennaarray'
+        assert kwargs['data_root'].resolve() == selected
+        assert os.environ['MISSION_PLANNER_DATA'] == str(selected)
+        return {'result_name': 'captured'}
+    monkeypatch.setattr(scenario_runner, 'run', capture)
+    main(args)
+    assert json.loads(capsys.readouterr().out)['result_name'] == 'captured'
+    assert not selected.exists()
+
+
+def test_application_cli_reports_unknown_workflow_without_creating_data(tmp_path, capsys):
+    from mission_planner.adapters.cli import main
+    with pytest.raises(SystemExit) as error:
+        main(['scenario', 'unknown-workflow'])
+    assert error.value.code == 2
+    assert 'SCENARIO_WORKFLOW_UNAVAILABLE' in capsys.readouterr().err
+    assert not (tmp_path / 'default-data').exists()
 
 
 def test_duplicate_workflow_ids_and_unknown_selection_are_rejected():

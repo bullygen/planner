@@ -41,7 +41,7 @@
 Уточнение научных моделей, проверка качества и настоящие прогоны входят в новое
 ТЗ; место исполнения и границы доказательств учитываются отдельно.
 
-Источники: [общее видение](../../scenarios/vision_general.md), четыре сценария
+Источники: [общее видение](../sources/requirements/vision_general.md), четыре сценария
 ниже, [техническая спецификация 2.0](../sources/articles/mission_planner_technical_spec_msb.pdf)
 и указанные в видении статьи. Ошибочная подпись пункта 15 общего видения не
 исключает ни `vision_svlbi.md`, ни `vision_training.md`.
@@ -136,7 +136,7 @@ freeze сохраняет используемые версии, insert соби
 
 ### Антенная сеть
 
-Источник: [vision_antennaarray.md](../../scenarios/vision_antennaarray.md).
+Источник: [vision_antennaarray.md](../sources/requirements/vision_antennaarray.md).
 
 | Раздел | Требование | Строка источника | Статус итоговой сверки |
 | --- | --- | --- | --- |
@@ -435,7 +435,7 @@ freeze сохраняет используемые версии, insert соби
 
 ### Научная программа КА
 
-Источник: [vision_spacecraft.md](../../scenarios/vision_spacecraft.md).
+Источник: [vision_spacecraft.md](../sources/requirements/vision_spacecraft.md).
 
 | Раздел | Требование | Строка источника | Статус итоговой сверки |
 | --- | --- | --- | --- |
@@ -810,7 +810,7 @@ Receipt этого набора — `build/certification/spacecraft-acceptance/c
 
 ### Космическая РСДБ
 
-Источник: [vision_svlbi.md](../../scenarios/vision_svlbi.md).
+Источник: [vision_svlbi.md](../sources/requirements/vision_svlbi.md).
 
 | Раздел | Требование | Строка источника | Статус итоговой сверки |
 | --- | --- | --- | --- |
@@ -844,7 +844,7 @@ Receipt этого набора — `build/certification/spacecraft-acceptance/c
 
 ### Обучение
 
-Источник: [vision_training.md](../../scenarios/vision_training.md).
+Источник: [vision_training.md](../sources/requirements/vision_training.md).
 
 | Раздел | Требование | Строка источника | Статус итоговой сверки |
 | --- | --- | --- | --- |

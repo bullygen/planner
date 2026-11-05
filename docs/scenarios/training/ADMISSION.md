@@ -1,7 +1,7 @@
 # Допуск learned модели и ограничения первой версии
 
 [Обучение](README.md) · [Реестр моделей](MODEL_REGISTRY.md) ·
-[Требования §§49–51](../../../scenarios/vision_training.md)
+[Требования §§49–51](../../sources/requirements/vision_training.md)
 
 Обучение сохраняет TrainingRun. После успешного benchmark регистрация
 создаёт экспериментальную запись реестра. Для рабочего L1

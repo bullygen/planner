@@ -2,7 +2,7 @@
 
 Успешная операция `train` сохраняет в `TrainingRun.artifacts` JSON с ролью
 `training-result` и схемой `planner-training-run-result-1.0` из
-[Training §52](../../../scenarios/vision_training.md). Создание отчёта не
+[Training §52](../../sources/requirements/vision_training.md). Создание отчёта не
 регистрирует модель и не меняет её допуск. Без benchmark рекомендация —
 `MANUAL_REVIEW`.
 

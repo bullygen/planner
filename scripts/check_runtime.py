@@ -26,7 +26,7 @@ def installed_files(name):
     # Читаем сам RECORD, иначе потеря отдельного asset могла бы остаться незамеченной.
     for relative, checksum, _size in csv.reader(StringIO(distribution.read_text("RECORD") or "")):
         item = PurePosixPath(relative)
-        if item.parts[0] not in {"mission_planner", "scenarios", "gds", "soap_adapter"}:
+        if item.parts[0] not in {"mission_planner", "gds", "soap_adapter"}:
             continue
         path = Path(distribution.locate_file(item)).resolve()
         if not checksum:
@@ -58,8 +58,8 @@ def check(docs_root=None, *, expected_revision=None):
     modules = ("mission_planner", "mission_planner.adapters.web.api",
                "mission_planner.adapters.cli", "mission_planner.app.worker",
                "mission_planner.plugins.twin.spacecraft._resource_core",
-               "mission_planner.domain.configuration_help",
-               "scenarios.antennaarray", "scenarios.spacecraft", "scenarios.svlbi", "scenarios.training")
+               "mission_planner.domain.configuration_help", "mission_planner.scenarios.workflows",
+               "mission_planner.app.scenario_runner")
     for name in modules:
         module = importlib.import_module(name)
         if Path(module.__file__).resolve() not in files:

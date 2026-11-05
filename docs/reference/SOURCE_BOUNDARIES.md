@@ -31,16 +31,16 @@
 
 Проектные времена 20–30/30–40 s, предел высоты 10°, скорость 10°/s,
 ICRF3, цель 1400 наблюдений и минимум три антенны заданы
-[сценарием](../../scenarios/vision_antennaarray.md). Они не выдаются за
+[сценарием](../sources/requirements/vision_antennaarray.md). Они не выдаются за
 универсальные числа отчёта VLBI2010.
 
 ## Космический аппарат и КРСДБ
 
-Внутренние постановки: [общее видение](../../scenarios/vision_general.md),
+Внутренние постановки: [общее видение](../sources/requirements/vision_general.md),
 [описание КА](../sources/texts/natural_lang_spacecraft.md),
 [описание КРСДБ](../sources/texts/natural_lang_svlbi.md),
-[контракт КА](../../scenarios/vision_spacecraft.md),
-[контракт КРСДБ](../../scenarios/vision_svlbi.md).
+[контракт КА](../sources/requirements/vision_spacecraft.md),
+[контракт КРСДБ](../sources/requirements/vision_svlbi.md).
 Физика размещена в `physics` и L3/L4-плагинах, сценарные входы — в `scenarios`;
 эти постановки не добавляют предметных сущностей в общий `domain`.
 

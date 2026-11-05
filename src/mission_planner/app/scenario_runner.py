@@ -3,6 +3,7 @@
 import argparse
 from copy import deepcopy
 import json
+import os
 import time
 import uuid
 from pathlib import Path
@@ -88,8 +89,9 @@ def main(scenario, *, argv=None, plugins=None):
     """The installed workflow owns JSON loading, example inputs and optional CLI hooks."""
     registry = EngineRegistry(plugins=plugins)
     workflow = registry.scenario_workflow(scenario)
-    parser = argparse.ArgumentParser(description=f"Сценарий {scenario}: MSB → очередь → результаты проекта")
-    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser = argparse.ArgumentParser(prog=f"mission-planner scenario {scenario}",
+                                     description=f"Сценарий {scenario}: MSB → очередь → результаты проекта")
+    parser.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", "data")))
     parser.add_argument("--project", default=scenario + "-example")
     parser.add_argument("--intent", type=Path, help="JSON входа объявленного сценарного маршрута")
     parser.add_argument("--seed", type=int, default=42)
@@ -100,6 +102,7 @@ def main(scenario, *, argv=None, plugins=None):
     if workflow.configure_parser is not None:
         workflow.configure_parser(parser)
     args = parser.parse_args(argv)
+    os.environ["MISSION_PLANNER_DATA"] = str(args.data_root.resolve())
     if workflow.prepare_environment is not None:
         workflow.prepare_environment(args)
     source = (workflow.input_type.from_dict(json.loads(args.intent.read_text())) if args.intent else

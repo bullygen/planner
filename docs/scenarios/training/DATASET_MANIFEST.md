@@ -6,7 +6,7 @@ ID. В GUI выберите датасет на вкладке «Обучени�
 находится в JSON результата, поле `manifest`. В Python — `dataset.manifest`;
 для проверки используйте `plugins.training.manifests.validate_dataset_manifest`.
 
-Формат соответствует [Training §43](../../../scenarios/vision_training.md):
+Формат соответствует [Training §43](../../sources/requirements/vision_training.md):
 `planner-dataset-manifest-1.0`. Схема входит в установленный пакет:
 `plugins/training/schemas/dataset-manifest-1.0.json`.
 

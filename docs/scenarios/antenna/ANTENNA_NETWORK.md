@@ -1,7 +1,7 @@
 # Число доступных станций и структурный резерв
 
 Для каждого интервала доступности вычисляется требование
-[vision_antennaarray §31](../../../scenarios/vision_antennaarray.md):
+[vision_antennaarray §31](../../sources/requirements/vision_antennaarray.md):
 
 \[
 R(t)=N_{available}(t)-N_{min}.

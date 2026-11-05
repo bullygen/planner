@@ -43,7 +43,7 @@
 - `docs/reference/{PHYSICS,UNCERTAINTY,TIME_CONTRACT,COORDINATE_CONTRACT,METRIC_UNITS,SOURCE_BOUNDARIES}.md`;
 - `docs/scenarios/{antenna,svlbi,spacecraft,training}` и их сквозные `README`;
 - `docs/deployment/{SERVER,COMPUTE_BUDGETS,DEPENDENCIES}.md`, текущие скрипты `deploy/`;
-- все доступные `scenarios/vision_*.md` и документы `docs/sources/`, если их байты действительно присутствуют в checkout.
+- все доступные `docs/sources/requirements/vision_*.md` и документы `docs/sources/`, если их байты действительно присутствуют в checkout.
 
 Создай `docs/research/2026_10_implementation_inventory.md`: для каждого требуемого вычисления укажи реальные module/import path, entrypoint, вход/выход, тип фактической проверки, источник чисел, тест и статус `existing_verified / existing_unverified / partial / missing`. **Не переписывай уже реализованные части из-за несовпадения их имён с этим ТЗ.** Проверяй код и assertions — наличие документа/теста не является подтверждением научной работоспособности.
 

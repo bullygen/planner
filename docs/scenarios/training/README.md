@@ -38,3 +38,27 @@
 - [Рабочий цикл L1–L4, повторный repair и инженерные цели без L4](ADMISSION.md#контур-исполнения-51)
 - [Отчёт о качестве L1/L2 и допуске модели](BENCHMARK_REPORT.md)
 - [Проверка обучаемого L1 перед рабочим применением](L1_BENCHMARK.md)
+
+## Запуск
+
+Нужны закреплённые [зависимости обучения](../../deployment/DEPENDENCIES.md).
+Стандартный пример использует критерии расписания, science выключена:
+
+```bash
+mission-planner scenario training --data-root data
+mission-planner scenario training --data-root data --project model-study \
+  --intent dataset-generator.json --training-config training.json
+```
+
+Маршрут создаёт отдельные задания dataset и train и сохраняет TrainingRun.
+Четыре семейства примера разделены на train/validation/test/OOD. Benchmark,
+регистрация и production promotion выполняются отдельно; успешное обучение
+не означает допуска модели. Для собственного входа конфигурация обучения
+обязательна; только сбор датасета запускается с `--operation dataset`.
+
+`dataset-generator.json` содержит ScenarioGeneratorConfig, `training.json` —
+архитектуру и настройки стадий. Продолжение по сохранённому объекту использует
+`mission-planner run` или интерфейс с тем же checkpoint. Полный маршрут
+dataset → train → benchmark → register описан в [руководстве](TRAINING.md)
+и [Python-примере](../../../tutorials/training/01_training.py).
+Научные labels требуют отдельно выбранного L4 и его данных.

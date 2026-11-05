@@ -30,7 +30,8 @@
 
 Интерфейс: **http://193.232.4.137:8080** через уже опубликованный порт.
 Мониторинг на внешнем `8081` скрипты не меняют. Рабочее пространство
-открывается без пароля; всем подключившимся доступны управление проектами и ресурсами. Для КРСДБ заранее нужны SOAP `Files/libs` в data root.
+открывается без пароля; всем подключившимся доступны управление проектами и ресурсами. Для КРСДБ нужны установленный SOAP в `external/spacecraft/soap_runtime`
+и его входные данные в `data/system/simulators/soap/Files`.
 Проброс другого внутреннего порта, ресурсы, обновление и остановка — в
 [серверной инструкции](docs/deployment/SERVER.md).
 
@@ -54,10 +55,21 @@ mission-planner --data-root ./data verify demo
 локальный worker до выполнения этой задачи. Для сервера worker — отдельный
 сервис, браузер только управляет очередью.
 
+Полный объявленный маршрут можно запустить одной командой:
+
+```bash
+mission-planner scenario antennaarray --data-root ./data --options '{"scan_count": 1}'
+mission-planner scenario antennaarray --help
+```
+
+Доступны семейства `antennaarray`, `spacecraft`, `svlbi`, `training`;
+их входы и зависимости описаны в [руководствах сценариев](docs/scenarios/README.md).
+Код композиции находится в `src/mission_planner/scenarios/`.
+
 ```python
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 project = MissionProject(name="example")
 intent = demo_intent(seed=42, scan_count=4)
@@ -72,7 +84,7 @@ print(result.feasible, result.objectives)
 
 ## Исходники и версии зависимостей
 
-- [sources.lock.json](external/dependency_manifests/sources.lock.json): URL и exact commits GDS, SOAP, SRP, HighFive, HiGHS.
+- [sources.lock.json](external/dependency_manifests/sources.lock.json): URL и закреплённые версии GDS, SOAP и ARIADNA.
 - [external/](external/README.md): Git checkout и общая папка `dependency_manifests/` для всех lock-файлов.
 - [requirements.lock](external/dependency_manifests/requirements.lock): закреплённые Python packages.
 - [soap-assets.lock.json](external/dependency_manifests/soap-assets.lock.json): hashes научных inputs и native libraries.

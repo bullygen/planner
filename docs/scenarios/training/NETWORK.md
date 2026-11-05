@@ -1,6 +1,6 @@
 # Сеть планировщика и функции потерь
 
-Документ сопоставляет [Training §§2, 24–27](../../../scenarios/vision_training.md)
+Документ сопоставляет [Training §§2, 24–27](../../sources/requirements/vision_training.md)
 с `plugins/training/network.py`, `learning.py` и `inference.py`.
 Граф, признаки и внешние masks предоставляет [учебный адаптер](INSTANCES.md).
 Код сети не содержит моделей конкретного прибора. Вход из Python и GUI —
