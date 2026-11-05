@@ -95,7 +95,7 @@ png = render_plot(result, "resources", field="elevation_margin_deg")
 Запускаемый пример с антенным расчётом GDS/L3:
 
 ```bash
-python tutorials/09_telemetry_inspector.py --output build/telemetry-example
+python tutorials/antenna/09_telemetry_inspector.py --output build/telemetry-example
 ```
 
 Web API требует действующую сессию, как и просмотр проекта:
@@ -114,7 +114,7 @@ GET /api/projects/{project}/objects/{object}/plot/resources?field=storage_used_b
 обозначены описания полей antennaarray и spacecraft/svlbi; вычислительные
 плагины и C++ ресурсное ядро не импортируются. Единицы SOAP сверены с
 заголовками закреплённого `integrator.cpp`, ресурсные единицы — с контрактом
-`plugins/twin/spacecraft_resources.py`. Новых физических моделей инспектор
+`plugins/twin/spacecraft/spacecraft_resources.py`. Новых физических моделей инспектор
 не вводит.
 
 Смежные инструкции: [кампании](../scenarios/spacecraft/MISSION_CAMPAIGNS.md),
@@ -134,4 +134,4 @@ GET /api/projects/{project}/objects/{object}/plot/resources?field=storage_used_b
 «Скачать антенный отчёт (JSON)». Дополнительно выберите сохранённые MC, recovery
 и dataset для того же расписания. Экспорт доступен viewer и сохраняет единицы,
 происхождение метрик, неизвестные значения и ArtifactRef без загрузки массивов.
-[Контракт и ограничения](../scenarios/antenna/ANTENNA_REPORT.md), [пример 35](../../tutorials/35_antenna_report.py).
+[Контракт и ограничения](../scenarios/antenna/ANTENNA_REPORT.md), [пример 35](../../tutorials/antenna/35_antenna_report.py).

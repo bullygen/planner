@@ -128,7 +128,7 @@ with rollout_scope(rollout_recorder, plan, seed, context, evidence=row) as run:
 
 ## Проверенная область
 
-`tests/test_training_assessment_provenance.py` проверяет ансамбль/reference,
+`tests/training/test_training_assessment_provenance.py` проверяет ансамбль/reference,
 F1–F3 с reuse, generic recovery, MSB L3→L4, кэш, перенос, отмену, время жизни
 объектов и native hooks на готовых данных вымышленного прибора. Антенный
 recovery проверяется с заменённой физикой/repair/science. Статистические

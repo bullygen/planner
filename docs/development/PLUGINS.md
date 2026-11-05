@@ -94,9 +94,9 @@ graph/action contract отвергается до подготовки тенз�
 Общие [ёмкости и совместимость действий](../planning/CONCURRENT_ACTIONS.md)
 описаны без типов приборов в `domain/concurrent_resources.py`. Адаптер GDS
 лежит в `plugins/scheduler/concurrent_resources.py`; размещение бортовой
-аппаратуры относительно команд корпуса — в `plugins/scheduler/spacecraft_parallel.py`.
-Два БРТК создаются в `scenarios/spacecraft_downlink.py`, учёт копий данных
-находится в `plugins/twin/spacecraft_downlink.py`. Новый прибор добавляет
+аппаратуры относительно команд корпуса — в `plugins/scheduler/spacecraft/spacecraft_parallel.py`.
+Два БРТК создаются в `scenarios/spacecraft/spacecraft_downlink.py`, учёт копий данных
+находится в `plugins/twin/spacecraft/spacecraft_downlink.py`. Новый прибор добавляет
 свою модель в эти разрешённые зоны, используя существующие MSB цели/действия.
 
 L3 возвращает типизированные снимки. В `TwinRunResult.executed_actions`
@@ -110,7 +110,7 @@ L3 возвращает типизированные снимки. В `TwinRunRe
 `metric_units`. Общий L1 читает эти поля по `source=execution`, не импортируя
 модели отдельных приборов. Собственный twin заполняет их в своём плагине;
 неизвестные значения оставляет `None`. Антенный twin использует
-`outer/minimum_slew.py`, twin КА — `outer/spacecraft_metrics.py`.
+`outer/antenna/minimum_slew.py`, twin КА — `outer/spacecraft/spacecraft_metrics.py`.
 См. [определения метрик КА](../scenarios/spacecraft/OBJECTIVES.md).
 Новый показатель не требует MSB entity, routine или ветки в общем workflow.
 
@@ -154,7 +154,7 @@ return declare(result, dataset, producer='my_instrument.inference',
 `information_kind='fast_estimate'`. Добавьте `label_sources.py` в
 `IMPLEMENTATION_FILES` движка, чтобы его версия участвовала в паспорте.
 Составной плагин сохраняет descriptors дочерних результатов и уточняет пути
-до них, как `science/spacecraft_mission.py`. Новый прибор не дописывает MSB
+до них, как `science/spacecraft/spacecraft_mission.py`. Новый прибор не дописывает MSB
 операции, сущности `domain` или общие HTTP-маршруты.
 См. [полный контракт L4](../scenarios/training/LABELS.md#научные-метки-l4-20).
 
@@ -210,7 +210,7 @@ plugin = ApplicationPlugin(
 контракт. JSON пользователя не расширяет список файлов сервера.
 
 Штатные имена SOAP и ключ `vtk_coeffs` принадлежат
-`plugins/twin/soap_adapter/payload.py`; композиция `scenarios/builtin.py`
+`soap_adapter.payload`; композиция `scenarios/builtin.py`
 подключает их через тот же интерфейс. Другой прибор не изменяет `api.py`.
 Описание своих файлов в редакторе плагин добавляет через `configuration_entries`.
 `test_configuration_files.py` проверяет штатную декларацию, чужой прибор,
@@ -232,68 +232,68 @@ API-каталог, UI-справку и паспорт расчёта. `EngineR
 
 | Уровень / модуль внутри `plugins/` | Сценарии | Физическая ответственность |
 |---|---|---|
-| L1 `outer/mission.py` | только spacecraft | Назначение целей кампаний через MILP, резервирование внешних сеансов |
+| L1 `outer/spacecraft/mission.py` | только spacecraft | Назначение целей кампаний через MILP, резервирование внешних сеансов |
 | L1/L2 `outer/nsga.py`, `domain/block_decisions.py` | antennaarray, spacecraft, svlbi | [Поиск начала целого блока](../planning/BLOCK_SEARCH.md), сохранение вложенных версий и временной сетки; без модели ресурса или новой научной метрики |
 | L2 `scheduler/preferences.py`, `domain/preferences.py` | antennaarray, spacecraft, svlbi | Общие пользовательские [soft constraints](../planning/SOFT_CONSTRAINTS.md), native unary/pair callbacks и независимый отчёт; без физической модели |
 | L2 `scheduler/formulas.py`, `domain/formula_constraints.py`, `domain/precedence.py` | antennaarray, spacecraft, svlbi | Общие [hard формулы и разрывы](../planning/HARD_CONSTRAINTS.md), области snapshot/PlanNode и точные секунды; состояния приборов здесь нет |
-| L1 `outer/antenna.py` | только antennaarray | Назначение ScanIntent окнам по явным временным решениям; без оценки науки |
-| L1 `outer/minimum_slew.py` | только antennaarray | Подключаемые через execution objectives время самого медленного перенаведения и суммарный угловой путь из L3; путь не называется механической работой |
+| L1 `outer/antenna/antenna.py` | только antennaarray | Назначение ScanIntent окнам по явным временным решениям; без оценки науки |
+| L1 `outer/antenna/minimum_slew.py` | только antennaarray | Подключаемые через execution objectives время самого медленного перенаведения и суммарный угловой путь из L3; путь не называется механической работой |
 | L1 `outer/svlbi.py` | только svlbi | Явное назначение batch окнам фиксированного сеанса; без научной эвристики и SD MILP |
 | L1 `outer/learned.py` | antennaarray, spacecraft, svlbi | Экспериментальный value отбор offspring перед настоящими L2–L4; Pareto архив содержит только реальные оценки |
 | L1 `outer/nsga.py` | antennaarray, spacecraft, svlbi | Общий поиск по явно выбранным objective metrics; физика вызывается через L2–L4 |
-| L3 → L1 `outer/spacecraft_metrics.py` | spacecraft, svlbi | Сводки полного исполнения и явно нормированные ресурсные запасы; [определения](../scenarios/spacecraft/OBJECTIVES.md) |
-| Физика L3 `physics/reaction_wheels.py` | spacecraft, svlbi | [Импульс заклинивания ротора](../scenarios/spacecraft/WHEEL_FAILURE.md); самостоятельный переход, native событие SOAP пока не реализовано |
-| L1 `outer/antenna_decisions.py` | только antennaarray | Переменные выбора источника и состава сети, чтение фактического выбора L2 |
-| L1 `outer/spacecraft_decisions.py` | spacecraft, svlbi | Roll целей, scan reference и связанных калибровок; protected действия сохраняются |
+| L3 → L1 `outer/spacecraft/spacecraft_metrics.py` | spacecraft, svlbi | Сводки полного исполнения и явно нормированные ресурсные запасы; [определения](../scenarios/spacecraft/OBJECTIVES.md) |
+| Физика L3 `physics/spacecraft/reaction_wheels.py` | spacecraft, svlbi | [Импульс заклинивания ротора](../scenarios/spacecraft/WHEEL_FAILURE.md); самостоятельный переход, native событие SOAP пока не реализовано |
+| L1 `outer/antenna/antenna_decisions.py` | только antennaarray | Переменные выбора источника и состава сети, чтение фактического выбора L2 |
+| L1 `outer/spacecraft/spacecraft_decisions.py` | spacecraft, svlbi | Roll целей, scan reference и связанных калибровок; protected действия сохраняются |
 | L2 `scheduler/mission.py` | antennaarray, spacecraft, svlbi | Общий механизм последовательных окон и воспроизведение prefix; требования SOAP и управление моментом относятся только к КА |
-| L2 `scheduler/antenna_windows.py` | только antennaarray | Автоматический цикл локальных GDS окон с повторной проверкой истории приводов |
-| L2 `scheduler/antenna_visits.py` | только antennaarray | Native callback полного расписания для min/max revisit и серий секторов; общий с checker контракт в `plugins/scheduler/antenna_visit_rules.py`, без моделей ресурсов КА |
+| L2 `scheduler/antenna/antenna_windows.py` | только antennaarray | Автоматический цикл локальных GDS окон с повторной проверкой истории приводов |
+| L2 `scheduler/antenna/antenna_visits.py` | только antennaarray | Native callback полного расписания для min/max revisit и серий секторов; общий с checker контракт в `plugins/scheduler/antenna/antenna_visit_rules.py`, без моделей ресурсов КА |
 | L2 `scheduler/svlbi_windows.py` | только svlbi | Профиль многосуточного сеанса, локальные сетки и итоговая иерархия batch; [инструкция](../scenarios/svlbi/SVLBI_SESSION.md) |
-| L2 `scheduler/calibration.py` | только spacecraft | Выбор Single Dish калибратора из подтверждённого каталога с проверкой полной цепочки |
+| L2 `scheduler/spacecraft/calibration.py` | только spacecraft | Выбор Single Dish калибратора из подтверждённого каталога с проверкой полной цепочки |
 | L2 `scheduler/svlbi_calibration.py` | только svlbi | Выбор калибратора тройки, его service, качество каталога, станции и реальные перенаведения |
-| L2 `scheduler/momentum.py` | spacecraft, svlbi | Вставка разгрузок на явной сетке после native насыщения или по запросу L1; измеренное время стабилизации и полный повторный L3 |
+| L2 `scheduler/spacecraft/momentum.py` | spacecraft, svlbi | Вставка разгрузок на явной сетке после native насыщения или по запросу L1; измеренное время стабилизации и полный повторный L3 |
 | L2 `scheduler/learned.py` | antennaarray, spacecraft, svlbi | Общий learned policy/value, внешние masks, GDS repair/fallback; model contract ограничивает область применения |
 | L2 `scheduler/gds_adapter.py` | antennaarray, spacecraft, svlbi | Общая компиляция окон/целей/ресурсов в GDS и repair |
-| L2 `scheduler/antenna_callbacks.py` | только antennaarray | Видимость и время перемещения наземных антенн |
-| L2 `scheduler/spacecraft_callbacks.py` | spacecraft, svlbi | Причинный prefix replay SOAP, бюджет нативных проверок, явные перенаведения |
+| L2 `scheduler/antenna/antenna_callbacks.py` | только antennaarray | Видимость и время перемещения наземных антенн |
+| L2 `scheduler/spacecraft/spacecraft_callbacks.py` | spacecraft, svlbi | Причинный prefix replay SOAP, бюджет нативных проверок, явные перенаведения |
 | L2 `scheduler/checker.py` | общая структура + сценарные dynamic passes | Окна, mutex, обязательные цели, locked state, затем физические ограничения сценария |
-| L3 `twin/antennaarray.py` | только antennaarray | Приводы az/el, wrap, готовность станций и исполнение сканов |
-| L3 `twin/soap_twin.py` | spacecraft, svlbi | Ориентация, маховики, исполнение КА через SOAP; transition oracle |
-| L3 `twin/spacecraft_resources.py` | spacecraft, svlbi | Ресурсы КА; GP2–5/форматтер/SSD относятся к svlbi hardware profile |
+| L3 `twin/antenna/antennaarray.py` | только antennaarray | Приводы az/el, wrap, готовность станций и исполнение сканов |
+| L3 `twin/spacecraft/soap_twin.py` | spacecraft, svlbi | Ориентация, маховики, исполнение КА через SOAP; transition oracle |
+| L3 `twin/spacecraft/spacecraft_resources.py` | spacecraft, svlbi | Ресурсы КА; GP2–5/форматтер/SSD относятся к svlbi hardware profile |
 | L3 `twin/label_sources.py` | общий контракт | Явные числовые поля и происхождение; не знает приборов |
-| L3 `twin/spacecraft_label_sources.py` | spacecraft, svlbi | Раздельные паспорта SOAP, ресурсов и инженерных ограничений |
-| L3 `twin/antenna_label_sources.py` | только antennaarray | Источники кинематики наземной сети |
-| L3 `twin/spacecraft_thermal.py` | spacecraft, svlbi | Входы теплового узла до SOAP; проверка чисел не подтверждает калибровку реального аппарата |
-| L3 `twin/spacecraft_propulsion.py` | spacecraft, svlbi | Перенос native расхода топлива, неизвестный хвост, запрет двойного учёта; результат Python SoapAdapter |
-| L3 `twin/spacecraft_dump_feedback.py` | spacecraft, svlbi | Измеренные импульс/остаточный момент/скорость; длительность стабилизации и причинный запрет последующей науки |
-| L3 `twin/spacecraft_dump_failures.py` | spacecraft, svlbi | Именованное проектное требование 3600 s после выбранных разгрузок; передача длительности в общий recovery, без изменения команд и native измерений |
-| L3 `twin/spacecraft_wheels.py` | spacecraft, svlbi | Проверка исходных I_z ω до первого выходного шага SOAP; нарушение в прошлом нельзя исправить будущей разгрузкой |
-| L3 `twin/spacecraft_geometry.py` | spacecraft, svlbi | Углы телескопа/экрана и геодезический горизонт связи |
-| L3 `twin/native/resource_core.cpp` | spacecraft, svlbi | Численное ядро балансов; не используется антенной сетью |
-| L4 `science/antennaarray.py` | только antennaarray | Baseline delays, atmosphere/clocks, ПВЗ, GLS/Schur/FIM |
+| L3 `twin/spacecraft/spacecraft_label_sources.py` | spacecraft, svlbi | Раздельные паспорта SOAP, ресурсов и инженерных ограничений |
+| L3 `twin/antenna/antenna_label_sources.py` | только antennaarray | Источники кинематики наземной сети |
+| L3 `twin/spacecraft/spacecraft_thermal.py` | spacecraft, svlbi | Входы теплового узла до SOAP; проверка чисел не подтверждает калибровку реального аппарата |
+| L3 `twin/spacecraft/spacecraft_propulsion.py` | spacecraft, svlbi | Перенос native расхода топлива, неизвестный хвост, запрет двойного учёта; результат Python SoapAdapter |
+| L3 `twin/spacecraft/spacecraft_dump_feedback.py` | spacecraft, svlbi | Измеренные импульс/остаточный момент/скорость; длительность стабилизации и причинный запрет последующей науки |
+| L3 `twin/spacecraft/spacecraft_dump_failures.py` | spacecraft, svlbi | Именованное проектное требование 3600 s после выбранных разгрузок; передача длительности в общий recovery, без изменения команд и native измерений |
+| L3 `twin/spacecraft/spacecraft_wheels.py` | spacecraft, svlbi | Проверка исходных I_z ω до первого выходного шага SOAP; нарушение в прошлом нельзя исправить будущей разгрузкой |
+| L3 `twin/spacecraft/spacecraft_geometry.py` | spacecraft, svlbi | Углы телескопа/экрана и геодезический горизонт связи |
+| L3 `twin/spacecraft/native/resource_core.cpp` | spacecraft, svlbi | Численное ядро балансов; не используется антенной сетью |
+| L4 `science/astrometry/antennaarray.py` | только antennaarray | Baseline delays, atmosphere/clocks, ПВЗ, GLS/Schur/FIM |
 | L4 `science/label_sources.py` | общий контракт | Явные источники научных меток и ссылки на information/inference; без распознавания приборов |
 | Training `training/science_labels.py` | общий контракт | Проверка L4, сводка §20 и сохранение CAS; предметную семантику объявляет science-плагин |
-| L4 → L1 `science/antenna_quality.py` | только antennaarray | Участие станций, заданные quality weights, разреженные HEALPix распределения и энтропия; отдельно от точности ПВЗ |
-| L4 `science/antenna_scope.py` | только antennaarray | Сохраняемые моделируемые случайные ошибки, включённые систематики и пока отсутствующие эффекты |
-| L2–L4 `physics/antenna_horizon.py` | antennaarray и наземные станции svlbi | Локальная [маска горизонта](../scenarios/antenna/ANTENNA_HORIZON.md), без ресурсной модели КА |
-| L3/L4 `twin/antenna_failures.py` | только antennaarray | Реестр девяти типов отказов; изменение явных входов; data_link_outage остаётся not_modeled |
+| L4 → L1 `science/antenna/antenna_quality.py` | только antennaarray | Участие станций, заданные quality weights, разреженные HEALPix распределения и энтропия; отдельно от точности ПВЗ |
+| L4 `science/antenna/antenna_scope.py` | только antennaarray | Сохраняемые моделируемые случайные ошибки, включённые систематики и пока отсутствующие эффекты |
+| L2–L4 `physics/antenna/antenna_horizon.py` | antennaarray и наземные станции svlbi | Локальная [маска горизонта](../scenarios/antenna/ANTENNA_HORIZON.md), без ресурсной модели КА |
+| L3/L4 `twin/antenna/antenna_failures.py` | только antennaarray | Реестр девяти типов отказов; изменение явных входов; data_link_outage остаётся not_modeled |
 | L3 `twin/fault_dispatch.py` | любой установленный twin | Выбор адаптера именованных отказов через `failure_model()`, без списка приборов |
 | L3 `twin/parameter_sampling.py` | любой установленный twin | Общий preflight полного условного распределения страты, единицы и PSD |
-| L3 `twin/spacecraft_parameter_failures.py` | spacecraft, svlbi | Gaussian covariance только физических входов SOAP; отдельная от общих механических/научных распределений |
-| L3 `twin/spacecraft_failures.py` | spacecraft, svlbi | Энергетические входы, отключение аппаратуры и диспетчеризация масок данных; границы в FAILURES.md |
-| L3 `twin/spacecraft_hardware.py`, `spacecraft_storage.py` | spacecraft, svlbi | Явная мощность отключённого состояния, запись исправных полос, FIFO и происхождение потерь SSD |
-| L3/L4 `twin/spacecraft_links.py` | spacecraft, svlbi | Явные ID бортовых каналов и наземных станций, интервалы приёма/наблюдений и сохранение исправных baseline |
-| L4 `science/spacecraft_masks.py` | spacecraft, svlbi | Точные маски по времени и полосам, калибровки и экспозиция без усреднения полос |
+| L3 `twin/spacecraft/spacecraft_parameter_failures.py` | spacecraft, svlbi | Gaussian covariance только физических входов SOAP; отдельная от общих механических/научных распределений |
+| L3 `twin/spacecraft/spacecraft_failures.py` | spacecraft, svlbi | Энергетические входы, отключение аппаратуры и диспетчеризация масок данных; границы в FAILURES.md |
+| L3 `twin/spacecraft/spacecraft_hardware.py`, `spacecraft_storage.py` | spacecraft, svlbi | Явная мощность отключённого состояния, запись исправных полос, FIFO и происхождение потерь SSD |
+| L3/L4 `twin/spacecraft/spacecraft_links.py` | spacecraft, svlbi | Явные ID бортовых каналов и наземных станций, интервалы приёма/наблюдений и сохранение исправных baseline |
+| L4 `science/spacecraft/spacecraft_masks.py` | spacecraft, svlbi | Точные маски по времени и полосам, калибровки и экспозиция без усреднения полос |
 | L4 → L1 `science/degradation.py` | любой научный плагин со скалярными метриками | Парные разности в единицах модели, weighted mean/CVaR и явная масса неизвестной науки |
-| L4 `science/antenna_masks.py` | только antennaarray | Потеря пригодных задержек выбранного скана; физическое состояние L3 сохраняется |
-| L4 → L1 `science/antenna_statistics.py` | только antennaarray | Условные bias/std/RMSE/coverage из сохранённых параметров ПВЗ; не запускает ансамбль |
-| L4 `science/spacecraft.py` | только spacecraft | Single Dish exposure completion, явно proxy; SNR/Fisher остаются null |
-| L4 `science/spacecraft_mission.py` | только spacecraft | Делегирование сохранённым SD/SVLBI профилям, отдельные datasets и изображения фиксированных сеансов |
+| L4 `science/antenna/antenna_masks.py` | только antennaarray | Потеря пригодных задержек выбранного скана; физическое состояние L3 сохраняется |
+| L4 → L1 `science/antenna/antenna_statistics.py` | только antennaarray | Условные bias/std/RMSE/coverage из сохранённых параметров ПВЗ; не запускает ансамбль |
+| L4 `science/spacecraft/spacecraft.py` | только spacecraft | Single Dish exposure completion, явно proxy; SNR/Fisher остаются null |
+| L4 `science/spacecraft/spacecraft_mission.py` | только spacecraft | Делегирование сохранённым SD/SVLBI профилям, отдельные datasets и изображения фиксированных сеансов |
 | L4 `science/svlbi.py` | только svlbi | Visibility, uv, восстановление изображения, SSIM/NRMSE |
 | L3/L4 `twin/uncertainty.py` | общий MC; явно отмеченные антенные ветки | CRN, fault strata, CI/CVaR; EOP bias/RMSE только для ПВЗ-контракта |
-| L2–L4 → L1 `twin/antenna_recovery.py`, `antenna_metrics.py` | только antennaarray | Событие → native repair → L3/L4; взвешенные случаи и сохранение науки по [явному контракту](../scenarios/antenna/ANTENNA_RECOVERY.md) |
+| L2–L4 → L1 `twin/antenna/antenna_recovery.py`, `antenna_metrics.py` | только antennaarray | Событие → native repair → L3/L4; взвешенные случаи и сохранение науки по [явному контракту](../scenarios/antenna/ANTENNA_RECOVERY.md) |
 | L2–L4 → L1 `twin/recovery.py` | общий | Контракт `twin.recovery_model()`, локальный repair, парные скалярные метрики L4; [инструкция](../planning/RECOVERY.md) |
-| L2/L3 `twin/spacecraft_recovery.py` | spacecraft/svlbi | Защита прошлого, время доступности, FIFO и проверка данных будущих целей; не нужен другим приборам |
+| L2/L3 `twin/spacecraft/spacecraft_recovery.py` | spacecraft/svlbi | Защита прошлого, время доступности, FIFO и проверка данных будущих целей; не нужен другим приборам |
 
 Совместимость интерфейса не равна полной научной валидации сценария.
 Именованные отказы требуют явного `spec.capabilities.fault_models` выбранного
@@ -334,7 +334,7 @@ JSON-описание возможностей и границ модели. Н�
 `fault_variant`. Ошибки native реализации не вызывают повторной выборки.
 Сопоставление неопределённости с физическими параметрами, допустимость
 сочетаний отказов и запрет переписывания истории принадлежат адаптеру.
-Пример отдельного неизвестного прибора — `tests/test_parameter_failures.py`.
+Пример отдельного неизвестного прибора — `tests/spacecraft/test_parameter_failures.py`.
 
 Плагин без именованных отказов не обязан реализовывать этот метод. Его
 обычные номинальные расчёты и явные случайные параметры остаются доступны.
@@ -378,10 +378,10 @@ visibility для КРСДБ, включая fixed sessions внутри spacecr
 подключается к antennaarray; подробности в [SVLBI_SEQUENCE.md](../scenarios/svlbi/SVLBI_SEQUENCE.md).
 `scenarios/svlbi_calibration.py` задаёт отдельный от Single Dish контракт
 каталога и сканов; подробности в [SVLBI_CALIBRATION.md](../scenarios/svlbi/SVLBI_CALIBRATION.md).
-`scenarios/alma_flux.py` и `plugins/calibration/operations.py` загружают явно запрошенную
+`scenarios/astrometry/alma_flux.py` и `plugins/calibration/operations.py` загружают явно запрошенную
 версию flux для spacecraft/svlbi. Этот сетевой адаптер не вызывается внутри
 L2/L3 и не назначает характеристики компактности или стабильности.
-`scenarios/spacecraft_propulsion.py` задаёт связанный контракт разгрузки и
+`scenarios/spacecraft/spacecraft_propulsion.py` задаёт связанный контракт разгрузки и
 стабилизации для КА и КРСДБ; L2 проверяет порядок, L3 — фактическое состояние.
 Подробности и native tutorial: [DUMP_STABILIZATION.md](../scenarios/spacecraft/DUMP_STABILIZATION.md).
 Фактически проверенные возможности отмечаются в
@@ -449,13 +449,13 @@ L4 observation plugin явно реализует `exposure_actions(schedule)`: 
 `CandidateSearchResult`. Предметные фабрики и проверки не создают классы MSB.
 Формат и полный пример расширения описаны в [DATA_CONTRACTS.md](DATA_CONTRACTS.md).
 
-Антенный workflow не импортирует `twin/spacecraft_resources.py` и его C++
+Антенный workflow не импортирует `twin/spacecraft/spacecraft_resources.py` и его C++
 extension. Это проверяется отдельным Python process в тестах. Общие аппаратные
-описания, например границы диапазонов, лежат в `physics/instrument_bands.py`.
+описания, например границы диапазонов, лежат в `physics/instrumentation/instrument_bands.py`.
 Общие `MissionAllocation`, `MissionProgress` и хэш назначения находятся в
 `domain/mission.py`; каталог ICRF3 — в `scenarios/data_products.py`.
 Антенные L4 показатели темпа и накопления точности выделены в
-`plugins/science/antenna_metrics.py`. Они не являются метриками всех сценариев.
+`plugins/science/antenna/antenna_metrics.py`. Они не являются метриками всех сценариев.
 
 Для программы с фиксированными КРСДБ-сеансами сохраняется исходный профиль
 Single Dish и профиль каждого сеанса. Композитный L4 выбирает оба из registry,
@@ -479,8 +479,8 @@ Single Dish и профиль каждого сеанса. Композитны�
 отклоняется встроенным twin до native вызова; новое имя действия само по себе
 не добавляет физический эффект.
 
-`plugins/scheduler/antenna_routines.py` относится к antennaarray;
-`plugins/scheduler/spacecraft_routines.py` — к spacecraft/svlbi. Общая фабрика цели
+`plugins/scheduler/antenna/antenna_routines.py` относится к antennaarray;
+`plugins/scheduler/spacecraft/spacecraft_routines.py` — к spacecraft/svlbi. Общая фабрика цели
 находится в `plugins/scheduler/routine_common.py`, установленный registry — в
 `app/routines.py`. Команда `instantiate_routine` связывает сохранённую
 `RoutineDefinition` с обычным входом L2, не меняя ядро GDS. Модели ресурсов КА
@@ -494,7 +494,7 @@ Single Dish и профиль каждого сеанса. Композитны�
 и закрепляет новый исполнительный профиль. Сценарная композиция задаёт
 фактический дочерний контекст науки; компилятор проверяет его совместимость
 с моделью прибора. Отсутствие поддержки не обходится правкой provenance.
-См. `scenarios/spacecraft_session_routines.py` для композиции КА/SVLBI;
+См. `scenarios/spacecraft/spacecraft_session_routines.py` для композиции КА/SVLBI;
 код в `domain.routines` остаётся общим и не перечисляет эти сценарии.
 
 ## Условия процедур в собственном двойнике
@@ -540,9 +540,52 @@ Worker передаёт `RunControl` всем движкам с методом `
 остановку запущенного процесса; общее приложение не обращается к SOAP по ID.
 
 Параметры UI по умолчанию предоставляет `ApplicationPlugin.operation_defaults()`.
-CLI-композиция в `scenarios/cli.py` передаёт общей функции запуска фабрику входа,
-объявление аргументов и настройку окружения. Добавление физической опции CLI
-не требует менять `app/scenario_runner.py`.
+`ApplicationPlugin.scenario_workflows` объявляет маршруты общего запускателя.
+`ScenarioWorkflow` содержит `input_type`, `prepare` и необязательные
+`default_configuration`, `configure_parser`, `prepare_environment`.
+`prepare(name, source, operation, attributes, configuration)` возвращает
+непустую последовательность `(operation, JSON attributes)`; вычислений эта
+функция не выполняет. Тип входа, JSON параметров и конфигурация проверяются
+до создания проекта или задания. Каждый следующий шаг получает результат
+предыдущего и исполняется в роли worker/trainer, объявленной самой операцией.
+
+Пример доверенного плагина нового прибора:
+
+```python
+from mission_planner.app.extensions import ApplicationPlugin, ScenarioWorkflow
+from mission_planner.domain import DataProduct
+
+def prepare(name, source, operation, attributes, configuration):
+    return [("run_task", {"task": "prepare_instrument", **attributes}),
+            ("run_task", {"task": "evaluate_instrument", "configuration": configuration})]
+
+plugin = ApplicationPlugin(name="instrument", tasks=(PrepareInstrument, EvaluateInstrument),
+    scenario_workflows={"instrument": ScenarioWorkflow(input_type=DataProduct, prepare=prepare)})
+```
+
+Классы задач предоставляет тот же установленный plugin; worker должен иметь
+его пакет в своём окружении. Пример для CLI без `--intent` задаётся через
+`examples`. Общий JSON настройки передаётся как `--workflow-config`.
+Домен обучения дополнительно объявляет `--training-config` и состав
+`dataset → train`; домен аппарата — `--soap-root`. Общие MSB/HTTP операции
+и `app/scenario_runner.py` для нового прибора не меняются.
 
 Примеры, telemetry/plot providers и клиентские панели описаны в
 [контракте веб-расширений](WEB_EXTENSIONS.md).
+
+## Внешние входы оценки
+
+`ApplicationPlugin.evaluation_inputs(intent)` возвращает сериализуемые
+идентичности внешних входов конкретной задачи. Общий L1 cache добавляет их
+в ключ кандидата и сверяет после вычисления. Провайдер не запускает модель.
+Встроенный провайдер фиксирует EOP/JPL/каталоги ARIADNA только при выбранном
+научном профиле. На уровне optimizer эти identities также входят в checkpoint.
+
+## Связанные структурные решения L1
+
+Обработчик `DecisionCodec` может объявить `finalize(intent, variables)`:
+он вызывается один раз после присвоения всех обычных значений вектора.
+Метод `activity(intent, spec)` возвращает `ACTIVE` либо `INACTIVE` с непустой
+причиной. Запускатель сохраняет эти записи в `l1_variable_activity`; они
+описывают применимость параметра, а не подтверждение физики. Обработчик
+КРСДБ использует эти hooks для числа сканов и совместимости с длительностью/паузой.

@@ -15,18 +15,61 @@
 | `plugins/twin/` | L3: цифровые двойники, ресурсы, отказы и ансамбли |
 | `plugins/science/` | L4: измерения, covariance, inference и метрики |
 | `plugins/training/` | Учителя, признаки, обучение и проверка допуска моделей |
+| `plugins/experiment/` | Протокол, матрица запусков, сравнение, сбор и экспорт результатов |
 | `physics/` | Инженерные и математические модели, используемые уровнями |
 | `scenarios/` | Сборка эксперимента, его шаги, входы и представления |
 | `storage/`, `security/` | Артефакты, проекты, права и учётные записи |
 | `adapters/web/`, `ui/` | Общий транспорт и оболочка интерфейса |
 
-Внутри `plugins` нет директорий сценариев. Область применения файла задана
-его docstring и `SCENARIOS` движка. Например, `twin/antennaarray.py` не зависит
-от ресурсной модели аппарата `twin/spacecraft_resources.py`.
-SOAP-адаптер расположен в `plugins/twin/soap_adapter`; поставщики ALMA и ICRF3 —
-в `scenarios/alma_flux.py` и `physics/icrf3.py`. Ресурсная модель
-использует `twin/native/resource_core.cpp`; расширение собирается как
-`mission_planner.plugins.twin._resource_core`.
+Вычислительный уровень и предметный домен задаются двумя последовательными
+частями пути: `plugins/<уровень>/<домен>/<модуль>.py`. Уровни — `outer`,
+`scheduler`, `twin`, `science`, `training`, `experiment`. В каждом есть
+`spacecraft/` и `antenna/`; другие домены появляются там, где существует их код.
+Общие решатели и контракты остаются непосредственно в папке уровня.
+`experiment/` содержит протоколы, исполнение матрицы экспериментов, сравнение,
+сбор результатов и экспорт; он использует существующие L1–L4.
+
+| Домен | Содержание |
+| --- | --- |
+| `spacecraft` | Динамика и ресурсы аппарата, орбита, ориентация, бортовые приборы, SOAP |
+| `antenna` | Наземные приводы, горизонт, доступность и состав антенной сети |
+| `astrometry` | Время и системы координат, каталоги источников, атмосфера, ПВЗ, ARIADNA |
+| `instrumentation` | Частотные полосы, радиометрия, усреднение измерений |
+| `statistics` | Общие covariance, Gaussian/GLS и статистические вычисления |
+| `data_transport` | FIFO и возраст доставленной информации |
+| `telemetry` | Общие поля и нормализация телеметрии разных приборов |
+
+`physics/<домен>/` содержит модели; `scenarios/<домен>/` — сборку задач,
+их предметные представления, схемы и UI assets. `physics/units.py` остаётся
+общим контрактом единиц. Папка `other` не используется. `svlbi*.py`, общие
+сценарные реестры и другие композиции нескольких доменов пока остаются на
+уровне своей родительской папки. `SCENARIOS` по-прежнему объявляет применимость
+движка; расположение файла не меняет идентификаторы сценариев и API задач.
+
+`tests/<домен>/` и `tutorials/<домен>/` повторяют предметные границы.
+Общие проверки приложения и многодоменные примеры остаются в корне;
+контракты обучения и экспериментов собраны в `tests/training` и
+`tests/experiment`. Общие `domain`, `app`, `operations`, `ports`, `storage`,
+`security`, транспорт и оболочка UI разделяются по своей роли и не получают
+дублирующих веток приборов.
+
+Внешние зависимости также разделены по доменам:
+
+- `external/spacecraft/soap` — чистый Git checkout C++ SOAP;
+- `external/spacecraft/soap_adapter` — самостоятельная Python-библиотека;
+- `external/spacecraft/soap_runtime` — генерируемая установленная версия SOAP:
+  подготовленные исходники, библиотеки, бинарник и предыдущая версия;
+- `external/astrometry/interferometer_delay_model` — полный upstream ARIADNA;
+- `external/astrometry/ariadna` — его Linux packaging;
+- `external/optimization/gds` — общий планирующий решатель.
+
+Путь checkout объявляется полем `path` в общем source lock относительно
+`external/`. Папки `python/` между доменом и зависимостью нет.
+L3-коннектор библиотеки SOAP находится в
+`plugins/twin/spacecraft/soap_adapter`; модель ресурсов —
+`plugins/twin/spacecraft/spacecraft_resources.py`, её C++ ядро —
+`plugins/twin/spacecraft/native/resource_core.cpp`, Python import —
+`mission_planner.plugins.twin.spacecraft._resource_core`.
 
 `ScenarioSnapshot.scenario` — идентификатор, а не закрытый список приборов.
 Реальную совместимость проверяет выбранный `EngineSpec.scenarios`.
@@ -81,3 +124,8 @@ SOAP-адаптер расположен в `plugins/twin/soap_adapter`; пос�
 inputs SOAP. Компилируемые артефакты находятся в `build/`, метаданные Python-сборки
 `*.egg-info` — в `build/metadata/`, runtime данные — в `data/`. Эти каталоги не являются частями Python
 package. Подробности установки и обновления: [DEPENDENCIES.md](../deployment/DEPENDENCIES.md).
+
+`data/` хранит общие научные входы и проектный I/O: конфигурации, артефакты,
+историю, телеметрию и результаты. Исходники и исполняемые библиотеки/программы
+в данные не устанавливаются. Генерируемый `soap_runtime` исключён из Git;
+это установленный экземпляр, а не ещё один upstream repository.

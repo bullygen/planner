@@ -46,6 +46,10 @@ class ApplicationPlugin:
     """Trusted case executors; protocol/family interfaces belong to the research plugin."""
     planning_metric_providers: tuple = ()
     """Функции schedule -> {metric: (value, unit)}; без запуска L3/L4."""
+    evaluation_inputs: Callable | None = None
+    """Intent -> identities of explicit external inputs; no model execution."""
+    scenario_workflows: dict = field(default_factory=dict)
+    """Named typed inputs and operation sequences for the shared scenario runner."""
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,21 @@ class ExampleTemplate:
     factory: Callable
     instruction: str
     default: bool = False
+
+
+@dataclass(frozen=True)
+class ScenarioWorkflow:
+    """Trusted declaration of input type, preparation and optional CLI hooks.
+
+    prepare(name, source, operation, attributes, configuration) returns an
+    ordered sequence of (operation, JSON attributes). It performs no jobs.
+    """
+
+    input_type: type
+    prepare: Callable
+    default_configuration: Callable | None = None
+    configure_parser: Callable | None = None
+    prepare_environment: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -173,10 +192,23 @@ def validate_plugins(plugins):
     web_names = set()
     training_domains = set()
     experiment_families = set()
+    scenario_workflows = set()
     for plugin in result:
         if not isinstance(plugin, ApplicationPlugin) or not plugin.name or plugin.name in names:
             raise PlannerError('PLUGIN_INVALID', 'Нужно расширение с уникальным непустым именем')
         names.add(plugin.name)
+        if not isinstance(plugin.scenario_workflows, dict):
+            raise PlannerError('PLUGIN_WORKFLOW_INVALID', 'Нужен словарь сценарных маршрутов')
+        for name, workflow in plugin.scenario_workflows.items():
+            if (not isinstance(name, str) or not name.strip() or name in scenario_workflows
+                    or not isinstance(workflow, ScenarioWorkflow) or not isinstance(workflow.input_type, type)
+                    or not callable(getattr(workflow.input_type, 'from_dict', None)) or not callable(workflow.prepare)
+                    or any(value is not None and not callable(value) for value in
+                           (workflow.default_configuration, workflow.configure_parser, workflow.prepare_environment))):
+                raise PlannerError('PLUGIN_WORKFLOW_INVALID', 'Нужны уникальный маршрут, тип входа и callable обработчики')
+            scenario_workflows.add(name)
+        if plugin.evaluation_inputs is not None and not callable(plugin.evaluation_inputs):
+            raise PlannerError('PLUGIN_INVALID', 'Нужен callable провайдер входов оценки')
         if (not isinstance(plugin.planning_metric_providers, tuple) or
                 any(not callable(provider) for provider in plugin.planning_metric_providers)):
             raise PlannerError('PLUGIN_INVALID', 'Нужен кортеж провайдеров метрик расписания')

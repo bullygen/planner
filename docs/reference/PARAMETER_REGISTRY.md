@@ -46,7 +46,7 @@ native SOAP, научную оценку или пригодность обор�
 
 ## Раздельные пресеты
 
-Фабрика `mission_planner.scenarios.navigator_profiles.navigator_registry(id)`:
+Фабрика `mission_planner.scenarios.spacecraft.navigator_profiles.navigator_registry(id)`:
 
 | ID | Что задано |
 | --- | --- |
@@ -105,7 +105,7 @@ branch = planner.run_task(
 ```
 
 Численные настройки не переписываются. L3 адаптер
-`plugins/twin/spacecraft_passport.py` связывает только тождественные величины:
+`plugins/twin/spacecraft/spacecraft_passport.py` связывает только тождественные величины:
 площадь/КПД/деградацию СБ, заряд/напряжение АКБ, параметры одного теплового узла.
 Предельная заправка и масса платформы не становятся начальными native состояниями.
 Остальные записи получают `not_bound`; отсутствующее поле — `model_input_missing`.

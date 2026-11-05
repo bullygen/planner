@@ -1,0 +1,52 @@
+{
+  "url": "https://github.com/afraerman/soap_development.git",
+  "commit": "34eda75ac1a18e5ab63a90b88aa619a2bc740a15",
+  "tag": "v0.2.0",
+  "reference_inputs": {
+    "test.json": {
+      "sha256": "8d397f66404f8c37863fbdd9157b72fbfc5a5b09415864bdae3787e8d7ab52a9",
+      "size_bytes": 5439,
+      "expected_validation": {
+        "status": "INPUT_INVALID",
+        "errors": [
+          {
+            "code": "1461_reaction_wheels.parameters",
+            "message": "reaction_wheels[0]: Principal inertia must be positive and satisfy triangle inequalities"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[0]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[1]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[2]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[3]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[4]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[5]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[6]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          },
+          {
+            "code": "1451_pulse_engines.parameters",
+            "message": "pulse_engines[7]: Use explicit exhaust velocity, propellant mass and thrust limit"
+          }
+        ]
+      }
+    }
+  }
+}

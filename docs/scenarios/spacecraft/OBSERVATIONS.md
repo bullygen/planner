@@ -4,8 +4,8 @@
 представлены через общую `ObservationGoal`, её `parameters`, каталог снимка
 и результаты L2–L4. Отдельного класса `ObservationIntent` или операции MSB
 для КА нет. Сценарные имена и проекция находятся в
-`scenarios/spacecraft_observations.py`, привязка предикатов — в
-`scenarios/spacecraft_predicates.py`; L2 проверяет их через GDS/checker.
+`scenarios/spacecraft/spacecraft_observations.py`, привязка предикатов — в
+`scenarios/spacecraft/spacecraft_predicates.py`; L2 проверяет их через GDS/checker.
 
 ## Просмотр
 
@@ -29,7 +29,7 @@ report = planner.run_task(saved_object, task="spacecraft_observations",
 траектория наведения остаётся в параметрах цели; строка содержит её имя и
 число отсчётов. Отложенный ответ не меняет панель уже выбранного другого объекта.
 
-Учебный Python-пример без симулятора: [37_observation_contracts.py](../../../tutorials/37_observation_contracts.py).
+Учебный Python-пример без симулятора: [37_observation_contracts.py](../../../tutorials/spacecraft/37_observation_contracts.py).
 
 ## Поля контракта
 

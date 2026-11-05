@@ -68,6 +68,14 @@ def dependency_versions(root='asc-mission-planner'):
     return dict(sorted(versions.items()))
 
 
+def evaluation_input_manifest(intent, *, plugins=None):
+    """Content identities supplied by installed domains for this evaluation."""
+    from mission_planner.app.extensions import installed_plugins, validate_plugins
+    selected = installed_plugins() if plugins is None else validate_plugins(plugins)
+    return {plugin.name: plugin.evaluation_inputs(intent) for plugin in selected
+            if plugin.evaluation_inputs is not None}
+
+
 def software_manifest(*, data_root=None, registry=None, planner=None):
     """Изменение любого локального физического/доменного модуля меняет cache key."""
     if planner is not None:

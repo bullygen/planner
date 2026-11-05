@@ -18,9 +18,10 @@
 
 # Установки симуляторов, внешние data, проекты и локальные вычисления.
 /data/
-/external/gds/
-/external/interferometer_delay_model/
-/external/soap/
+/external/optimization/gds/
+/external/astrometry/interferometer_delay_model/
+/external/spacecraft/soap/
+/external/spacecraft/soap_runtime/
 /results/
 /.venv/
 __pycache__/
@@ -28,6 +29,7 @@ __pycache__/
 *.so
 *.egg-info/
 /build/
+/external/*/*/build/
 /dist/
 /src/mission_planner/data/sources.lock.json
 /src/mission_planner/data/build-source.json

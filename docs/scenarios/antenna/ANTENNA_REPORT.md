@@ -5,9 +5,9 @@
 Он собирает **сохранённые** результаты L1–L4; открытие отчёта не вызывает GDS,
 цифровой двойник, генерацию задержек или Monte Carlo.
 
-Это сценарный модуль `scenarios/antenna_report.py` с read-only шагом
-`scenarios/antenna_report_task.py`, вызываемым общей MSB-операцией `run_task`. Он не подключает ресурсную модель КА и SOAP.
-[JSON Schema](../../../src/mission_planner/scenarios/schemas/antennaarray-plan-result-1.0.schema.json)
+Это сценарный модуль `scenarios/antenna/antenna_report.py` с read-only шагом
+`scenarios/antenna/antenna_report_task.py`, вызываемым общей MSB-операцией `run_task`. Он не подключает ресурсную модель КА и SOAP.
+[JSON Schema](../../../src/mission_planner/scenarios/antenna/schemas/antennaarray-plan-result-1.0.schema.json)
 включена в пакет, вместе с кодом экспортёра.
 
 ## Python
@@ -34,7 +34,7 @@ Path("antenna-report.json").write_text(
 Можно вызвать экспортёр непосредственно:
 
 ```python
-from mission_planner.scenarios.antenna_report import antenna_plan_report
+from mission_planner.scenarios.antenna.antenna_report import antenna_plan_report
 report = antenna_plan_report(evaluation, ensemble=mc_result, recovery=recovery_result)
 ```
 
@@ -46,7 +46,7 @@ report = antenna_plan_report(evaluation, ensemble=mc_result, recovery=recovery_r
 также проверяется. Экспортёр отклоняет смешивание разных версий расписания.
 
 Воспроизводимый пример без расчёта миссии:
-[tutorial 35](../../../tutorials/35_antenna_report.py). Он создаёт только два заданных
+[tutorial 35](../../../tutorials/antenna/35_antenna_report.py). Он создаёт только два заданных
 скалярных показателя как уже сохранённый результат, затем экспортирует JSON.
 Предписания для локальных проверок разработчика: [MEMORY_USAGE.md](../../deployment/MEMORY_USAGE.md).
 
@@ -164,8 +164,8 @@ JSON attachment. Экспорт не создаёт job и не меняет в�
 
 ## Проверки
 
-`tests/test_antenna_report.py` проверяет полный набор имён из vision, единицы,
+`tests/antenna/test_antenna_report.py` проверяет полный набор имён из vision, единицы,
 порядок параметров MC, неизвестные значения и массу, привязку к плану, сеансы,
 MSB round-trip, read-only HTTP и запрет чтения payload/вызова engines.
-`tests/antenna_report_ui.js` проверяет выбор источников и URL экспорта.
+`tests/antenna/antenna_report_ui.js` проверяет выбор источников и URL экспорта.
 Используются только заданные числа, без получения каталогов и расчёта миссий.

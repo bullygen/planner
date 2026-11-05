@@ -12,11 +12,15 @@ from astropy.time import TimeDelta
 
 from mission_planner.domain import TimeWindow, Violation
 from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna import visibility
+from mission_planner.physics.antenna.antenna import visibility
 from mission_planner.scenarios.svlbi_ground import station_available, supports_band, validate_ground_array
-from mission_planner.physics.calibration import CalibrationSourceSelector, calibration_time, measurement_offsets, validate_calibration_requirements
-from mission_planner.physics.geometry import eop_values, unit_direction
-from mission_planner.physics.orientation import attitude_for_target
+from mission_planner.physics.astrometry.calibration import CalibrationSourceSelector
+from mission_planner.physics.astrometry.calibration import calibration_time
+from mission_planner.physics.astrometry.calibration import measurement_offsets
+from mission_planner.physics.astrometry.calibration import validate_calibration_requirements
+from mission_planner.physics.astrometry.geometry import eop_values
+from mission_planner.physics.astrometry.geometry import unit_direction
+from mission_planner.physics.spacecraft.orientation import attitude_for_target
 
 QUALITY_FIELDS = ("bands", "max_separation_deg", "minimum_flux_jy", "minimum_compactness",
                   "max_fractional_variability", "max_measurement_age_days")
@@ -26,7 +30,7 @@ def catalogue(scenario):
     """Читать сохранённую версию; сетевых запросов внутри планирования нет."""
     raw = scenario.config.get("svlbi_calibration", {}).get("catalogue")
     from mission_planner.scenarios.data_products import require_product, CALIBRATION
-    from mission_planner.scenarios.calibration_updates import validate_catalogue_frequencies
+    from mission_planner.scenarios.astrometry.calibration_updates import validate_catalogue_frequencies
     result = require_product(raw, CALIBRATION)
     validate_catalogue_frequencies(result, scenario.config.get('receiver_bands'))
     return result
@@ -141,9 +145,9 @@ def calibration_options(scenario, goals, original):
             target_quaternion_wxyz=quaternion, pointing_tolerance_rad=tolerance)
         bus = original.parameters.get('recording_bus_resource')
         if bus is not None:
-            from mission_planner.scenarios.spacecraft_downlink import apply_recording_bus
+            from mission_planner.scenarios.spacecraft.spacecraft_downlink import apply_recording_bus
             apply_recording_bus(goal, bus)
-        from mission_planner.scenarios.spacecraft_roll import calibration_roll
+        from mission_planner.scenarios.spacecraft.spacecraft_roll import calibration_roll
         calibration_roll(goal, scenario, original.parameters.get('roll_offset_rad'))
         support = service.clone()
         support.target_id = sid

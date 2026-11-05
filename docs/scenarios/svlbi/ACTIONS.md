@@ -50,10 +50,10 @@ native команду. Заданные мощность, потоки, огра
 | `science_scan` | Та же фабрика; запись выбранных bands, target quaternion и допуск, зависимости обслуживания/калибровки. L4 использует только доступные исполненные интервалы |
 | `calibration_scan` | Фабрика batch и `plugins/scheduler/svlbi_calibration.py`: отдельный источник, контракт качества и измерений, собственные service и запись |
 | `slew_spacecraft` | `parameters.soap={kind: slew, quaternion_wxyz: [...]}`; для подтверждения конечного наведения также `pointing_at_end`, target quaternion и допуск. Автоматические переходы L2 сейчас имеют `kind=slew`, `generated_transition=true` |
-| `hold_attitude` | `soap.kind=stop`, `requires_pointing=true`, target quaternion и допуск. Генератор `plugins/scheduler/spacecraft_controls.py` создаёт `kind=attitude_hold` по настройке `transition.idle_hold_parameters` |
-| `momentum_dump` | `scenarios/spacecraft_propulsion.py::dump_and_stabilize`; native dump и явная связанная стабилизация, контроль реального импульса и остатков |
+| `hold_attitude` | `soap.kind=stop`, `requires_pointing=true`, target quaternion и допуск. Генератор `plugins/scheduler/spacecraft/spacecraft_controls.py` создаёт `kind=attitude_hold` по настройке `transition.idle_hold_parameters` |
+| `momentum_dump` | `scenarios/spacecraft/spacecraft_propulsion.py::dump_and_stabilize`; native dump и явная связанная стабилизация, контроль реального импульса и остатков |
 | `stabilize_after_dump` | Та же связанная пара; удержание, время по выбранному правилу, контроль скорости/моментов и запрет зависимой науки до подтверждения |
-| `downlink_a` | `scenarios/spacecraft_downlink.py`, `plugins/twin/spacecraft_links.py`: канал A, выбранная станция, скорости, SSD routing и мощность |
+| `downlink_a` | `scenarios/spacecraft/spacecraft_downlink.py`, `plugins/twin/spacecraft/spacecraft_links.py`: канал A, выбранная станция, скорости, SSD routing и мощность |
 | `downlink_b` | Те же модули, отдельный канал B и его доступность |
 | `downlink_dual` | Явные channel IDs, independent/duplicate, обе линии и ограничения совместимости/шины. Параллельная радиолиния может иметь `soap.kind=none`; требуемое удержание корпуса оформляется отдельно |
 | `cooling_recovery` | **Не реализована физика восстановления.** `InstrumentAdapter` возвращает `COOLING_RECOVERY_UNSUPPORTED` при компиляции процедуры и перед вызовом SOAP. Обычный stop не считается криовосстановлением |

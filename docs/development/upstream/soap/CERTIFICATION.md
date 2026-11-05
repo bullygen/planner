@@ -30,4 +30,4 @@ reference fixture задан в source lock; отрицательный конт
 к артефактам. Изменение входов, вычислительного модуля или неполная выдача
 запрещают положительный результат. Контракты реализованы в
 `soap_adapter/regression_certificates.py`; тесты — в
-`tests/adapters/soap/test_regression_certificates.py`.
+`tests/spacecraft/soap/test_regression_certificates.py`.

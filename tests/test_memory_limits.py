@@ -5,7 +5,7 @@ import hashlib
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.antenna_memory import require_eop_memory
+from mission_planner.plugins.science.antenna.antenna_memory import require_eop_memory
 from mission_planner.storage.local_project_store import atomic_json, digest, iter_json_bytes, json_bytes
 
 
@@ -47,8 +47,8 @@ def test_diagnostic_retention_does_not_change_six_by_six_covariance():
     """Только генератор на шести строках: нет GDS, L3, суток или каталога."""
     import numpy as np
     from mission_planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
-    from mission_planner.plugins.science.antennaarray import EopObservationEngine
-    from mission_planner.scenarios.antennaarray import demo_intent
+    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from mission_planner.scenarios.antenna.antennaarray import demo_intent
     intent = demo_intent(scan_count=2)
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                       start_s=g.windows[0].start_s, duration_s=g.duration_s, resources=g.resources)

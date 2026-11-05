@@ -85,10 +85,10 @@ train, а существующие holdout records сохраняются. ID/ha
 | `TRAINING_HOLDOUT_FORBIDDEN` | Попытка использовать test/OOD как учебную эпоху |
 | `TRAINING_SPLIT_EMPTY` | В наборе для обучения нет одного из четырёх обязательных разделов |
 
-`tests/test_training_partitions.py` использует малые готовые JSON records.
+`tests/training/test_training_partitions.py` использует малые готовые JSON records.
 Проверяются разбиение всех holdouts, повтор физического входа под новыми
 именами/seeds, связность episode/prefix/ranking, нормировка, aggregation,
 SQLite cleanup и отказы до обучения/вызова сети. Генератор задач, solver,
 физические модели и optimizer не выполняются. Большой integration fixture
-`tests/test_training_pipeline.py` также объявляет все четыре splits, но его
+`tests/training/test_training_pipeline.py` также объявляет все четыре splits, но его
 реальные расчёты локально не запускались.

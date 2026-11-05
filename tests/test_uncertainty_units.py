@@ -9,7 +9,9 @@ import pytest
 
 from mission_planner.domain.parameter_units import configuration_unit, matched_unit, prepare_parameters
 from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics import covariance_matrix, gaussian_factor, gaussian_sample
+from mission_planner.physics.statistics.statistics import covariance_matrix
+from mission_planner.physics.statistics.statistics import gaussian_factor
+from mission_planner.physics.statistics.statistics import gaussian_sample
 from mission_planner.physics.units import physical_unit
 from test_metric_units import objects
 
@@ -101,13 +103,13 @@ def test_duplicate_paths_and_undeclared_or_disagreeing_plugins_are_rejected():
 
 
 def test_builtin_units_keep_scenarios_separate_and_cover_hardware_and_science():
-    from mission_planner.plugins.twin.antennaarray import AntennaTwin
-    from mission_planner.plugins.twin.soap_twin import SoapTwin
-    from mission_planner.plugins.science.antennaarray import EopObservationEngine
+    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    from mission_planner.plugins.twin.antenna_units import CONFIGURATION_UNITS as antenna
-    from mission_planner.plugins.twin.spacecraft_units import CONFIGURATION_UNITS as craft
-    from mission_planner.plugins.science.eop_units import CONFIGURATION_UNITS as eop
+    from mission_planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS as antenna
+    from mission_planner.plugins.twin.spacecraft.spacecraft_units import CONFIGURATION_UNITS as craft
+    from mission_planner.plugins.science.astrometry.eop_units import CONFIGURATION_UNITS as eop
     from mission_planner.plugins.science.svlbi_units import CONFIGURATION_UNITS as svlbi
     for mapping in (antenna, craft, eop, svlbi):
         for unit in mapping.values():
@@ -128,8 +130,8 @@ def test_builtin_units_keep_scenarios_separate_and_cover_hardware_and_science():
 
 
 def test_formatter_parameter_targets_the_actual_power_model():
-    from mission_planner.plugins.twin.soap_twin import SoapTwin
-    from mission_planner.plugins.twin.spacecraft_resources import FormatterComponentPowerModel
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
     plan, _, _ = objects()
     plan.scenario.config["resources"] = {"formatter": {"authoritative_mode_power_w": {"GP2": 600.}}}
     twin = object.__new__(SoapTwin)

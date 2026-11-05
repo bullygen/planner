@@ -29,7 +29,7 @@ def deployment(tmp_path, monkeypatch, *, previous=True, failure=None, rollback_f
     (units / "unrelated.container").write_text("unrelated workload")
     old_units = {name + ".container": deploy.unit_text(name[4:], "old-image", config) for name in deploy.SERVICE_NAMES}
     receipt = {"revision": "old-revision", "images": {"runtime": "old-image"}, "units": old_units}
-    native = root / "data/system/simulators/soap/status.json"
+    native = root / "external/spacecraft/soap_runtime/status.json"
     native.parent.mkdir(parents=True)
     if previous:
         for name, content in old_units.items():
@@ -38,6 +38,7 @@ def deployment(tmp_path, monkeypatch, *, previous=True, failure=None, rollback_f
         deploy.save_json(native, {"active": {"release": "old-native"}})
     # Пользовательские данные переживают как первую установку, так и обновление.
     project = root / "data/project-fixture.json"
+    project.parent.mkdir(parents=True, exist_ok=True)
     project.write_text('{"user_data":true}')
     running = {name: "old-image" if previous else None for name in deploy.SERVICE_NAMES}
     events = []

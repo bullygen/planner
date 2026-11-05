@@ -15,9 +15,9 @@ python -m scenarios.antennaarray --data-root data --options '{"scan_count": 8}'
   входным intent, без обязательной скаляризации.
 - L2: `plugins/scheduler/gds_adapter.py`, физическая часть
   `antenna_callbacks.py` и независимый checker.
-- L3: `plugins/twin/antennaarray.py`, `physics/antenna.py`: az/el, wrap,
+- L3: `plugins/twin/antenna/antennaarray.py`, `physics/antenna/antenna.py`: az/el, wrap,
   скорость/ускорение, settle, видимость на интервале, outage и число станций.
-- L4: `plugins/science/antennaarray.py`: задержки, clock RW/IRW, atmosphere,
+- L4: `plugins/science/astrometry/antennaarray.py`: задержки, clock RW/IRW, atmosphere,
   full covariance, WLS/Fisher/Schur и EOP uncertainty.
 
 Этот сценарий не использует SOAP или ресурсное ядро космического аппарата.
@@ -39,5 +39,5 @@ python -m scenarios.antennaarray --data-root data --project my-session --intent 
 через общий `mission-planner run`, поскольку исходный runner принимает intent.
 
 Python-композиция и иерархия показаны в
-[`tutorials/02_hierarchy.py`](../../tutorials/02_hierarchy.py).
+[`tutorials/antenna/02_hierarchy.py`](../../tutorials/antenna/02_hierarchy.py).
 Математика: [PHYSICS.md](../../docs/reference/PHYSICS.md).

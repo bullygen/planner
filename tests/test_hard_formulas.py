@@ -133,7 +133,8 @@ def test_production_release_and_old_check_receipt():
 
 
 def test_materialized_transition_is_filtered_before_twin_protocol_call():
-    from test_spacecraft_scheduler import intent as spacecraft_intent, ReplayFixture
+    from spacecraft.test_spacecraft_scheduler import intent as spacecraft_intent
+    from spacecraft.test_spacecraft_scheduler import ReplayFixture
     value, model = spacecraft_intent(), ReplayFixture()
     value.scenario.config['constraints'] = [hard('duration >= 2'), hard('start >= 13', goals=['obs-1']),
         soft_rule(goal_ids=['obs-1'], source='1')]
@@ -146,9 +147,9 @@ def test_materialized_transition_is_filtered_before_twin_protocol_call():
 
 @pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
 def test_prefix_projection_in_both_soap_scenarios_without_running_soap(scenario):
-    from test_spacecraft_scheduler import intent as spacecraft_intent
+    from spacecraft.test_spacecraft_scheduler import intent as spacecraft_intent
     from mission_planner.scenarios.svlbi import catalogue_demo_intent
-    from mission_planner.plugins.scheduler.spacecraft_callbacks import SpacecraftCallbacks
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
     from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult
     value = spacecraft_intent() if scenario == 'spacecraft' else catalogue_demo_intent()
     goals=value.goals.get_items(); last=goals[-1].name

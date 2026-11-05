@@ -12,7 +12,7 @@ from mission_planner.errors import PlannerError
 KINDS = {'svlbi_scan_duration', 'svlbi_gap_duration'}
 
 
-def batch_members(context, spec):
+def batch_members(context, spec, *, allow_single_gap=False):
     """Найти всю группу по первому научному goal, сохраняя порядок scan_index."""
     anchor = spec.get('goal_id')
     if (context.scenario.scenario != 'svlbi' or not isinstance(anchor, str) or not anchor
@@ -25,7 +25,7 @@ def batch_members(context, spec):
     scans.sort(key=lambda g: g.parameters['scan_index'])
     if scans[0].name != anchor or [g.parameters['scan_index'] for g in scans] != list(range(len(scans))):
         raise PlannerError('DECISION_INVALID', 'Нужен полный batch с последовательными scan_index от нуля')
-    if spec['kind'] == 'svlbi_gap_duration' and len(scans) < 2:
+    if spec['kind'] == 'svlbi_gap_duration' and len(scans) < 2 and not allow_single_gap:
         raise PlannerError('DECISION_INVALID', 'Для паузы нужны хотя бы два научных скана')
     return members, scans
 
@@ -104,16 +104,24 @@ class SvlbiBatchTiming:
 
     def repaired(self, spec, evaluation, requested):
         """Вернуть фактическое единое значение; неполный/разнородный phenotype отклоняется."""
-        _, scans = batch_members(evaluation.schedule, spec)
+        _, scans = batch_members(evaluation.schedule, spec, allow_single_gap=True)
         names = {g.name for g in scans}
         selected = [a for a in evaluation.schedule.actions if a.goal_id in names]
         actions = {a.goal_id: a for a in selected}
         if len(selected) != len(scans) or set(actions) != names:
             raise PlannerError('REPAIRED_DECISION_MISSING', 'L2 не сохранил полный batch')
         ordered = [actions[g.name] for g in scans]
+        if spec['kind'] == 'svlbi_gap_duration' and len(ordered) == 1:
+            return requested  # Applicability is explicitly INACTIVE in the decoded decision record.
         values = ([a.duration_s for a in ordered] if spec['kind'] == 'svlbi_scan_duration' else
                   [b.start_s - a.get_end_s() for a, b in zip(ordered, ordered[1:])])
         if (any(type(v) not in (int, float) or not math.isfinite(v) for v in values)
                 or any(not math.isclose(v, values[0], abs_tol=1e-8, rel_tol=0) for v in values)):
             raise PlannerError('REPAIRED_DECISION_MISSING', 'L2 не сохранил единое время batch')
         return values[0]
+
+    def activity(self, intent, spec):
+        _, scans = batch_members(intent, spec, allow_single_gap=True)
+        if spec['kind'] == 'svlbi_gap_duration' and len(scans) < 2:
+            return {'status': 'INACTIVE', 'reason': 'В выбранном batch один скан; межсканового интервала нет'}
+        return {'status': 'ACTIVE'}

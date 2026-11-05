@@ -4,8 +4,8 @@
 [Ресурсы](RESOURCES.md)
 
 Контракт относится к `spacecraft` и космическому сегменту `svlbi`.
-`physics/orientation.py` вычисляет геометрические углы;
-`plugins/twin/spacecraft_geometry.py` применяет проектные пределы к native
+`physics/spacecraft/orientation.py` вычисляет геометрические углы;
+`plugins/twin/spacecraft/spacecraft_geometry.py` применяет проектные пределы к native
 отсчётам SOAP. `spacecraft_instrument.py` задаёт требуемое наведение прибора,
 `spacecraft_trace_contract.py` проверяет полноту вывода и влияние нарушений
 на наблюдения. В общем `domain` этих физических моделей нет.
@@ -83,7 +83,7 @@ m_b=\theta_{max,b}-\arccos(\hat t\cdot(-\hat r_b))-\delta\ge0.
 повторно. Это поле меняется вместе с физическими параметрами через L1;
 ручная правка только числа не перестраивает наведение.
 
-`plugins/outer/spacecraft_decisions.py` поддерживает `point`, точки обзора,
+`plugins/outer/spacecraft/spacecraft_decisions.py` поддерживает `point`, точки обзора,
 `scan_bkna`, `scan_spacecraft`, научные и калибровочные сканы SVLBI, служебные удержания.
 Для калибровки Single Dish смещение хранится также в научной цели как
 `calibration_roll_offset_rad`. L2 восстанавливает ориентацию каждого выбранного

@@ -59,7 +59,7 @@
 
 ## Что сохраняется и что проверяется заново
 
-`scenarios/spacecraft_sessions.py` создаёт `PlanNode` уровня `session` с режимом
+`scenarios/spacecraft/spacecraft_sessions.py` создаёт `PlanNode` уровня `session` с режимом
 `FROZEN`. В него входят все исходные команды, включая удержания, перенаведения
 и калибровки. Новые ID и ссылки `hold_for`/`transition_to` назначает общий
 механизм [вставки блоков](../../planning/HIERARCHY.md#связи-при-вставке).
@@ -101,7 +101,7 @@ Dish, включая их frozen блоки. Создаётся новая ве�
 После успешного уточнения откройте расписание, выполните «Моделировать
 исполнение», затем «Сформировать измерения». Профиль импортированной программы
 использует `mission_observation` и `mission_science` из
-`plugins/science/spacecraft_mission.py`. Эти движки относятся только к сценарию
+`plugins/science/spacecraft/spacecraft_mission.py`. Эти движки относятся только к сценарию
 `spacecraft`; антенный twin и обычный Single Dish их не требуют.
 
 Исходный профиль Single Dish хранится в `profile.config.single_dish_profile`.

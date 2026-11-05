@@ -8,7 +8,7 @@ import pytest
 
 from mission_planner.app.registry import default_registry
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
 def test_shared_registry_keeps_learned_engines_bound_to_each_project():
@@ -49,15 +49,15 @@ def test_antenna_workflow_never_imports_spacecraft_resources(scheduler):
 import sys
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 project = MissionProject(name='isolation')
 intent = demo_intent(scan_count=4)
 intent.scenario.profile.scheduler = sys.argv[1]
 intent.scenario.config['antenna_windows'] = {'window_duration_s': 120.}
 project.add_item(intent)
 assert MissionPlanner(project).evaluate(intent).feasible
-assert 'mission_planner.plugins.twin.spacecraft_resources' not in sys.modules
-assert 'mission_planner.plugins.twin._resource_core' not in sys.modules
+assert 'mission_planner.plugins.twin.spacecraft.spacecraft_resources' not in sys.modules
+assert 'mission_planner.plugins.twin.spacecraft._resource_core' not in sys.modules
 assert 'ariadna' not in sys.modules
 """
     from pathlib import Path

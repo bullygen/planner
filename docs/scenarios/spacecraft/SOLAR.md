@@ -16,7 +16,7 @@
 ## Конфигурация прямой модели
 
 `scenario.config.science.solar` соответствует схеме
-`plugins/science/schemas/solar-observer-1.0.json` и содержит три поля:
+`plugins/science/spacecraft/schemas/solar-observer-1.0.json` и содержит три поля:
 `schema_version="solar-observer-1.0"`, `context`, `source_model`.
 
 `context` проверяется по схеме `solar-event-observations-1.0`. Здесь задаются

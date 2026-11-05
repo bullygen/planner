@@ -184,7 +184,7 @@ svlbi, генерация датасета, обучение, применени
 не объявляется полностью выполненным.
 
 Короткие проверки: `tests/test_configuration_help.py`,
-`tests/configuration_help_ui.js`, `tests/calibration_configuration_help_ui.js`
+`tests/configuration_help_ui.js`, `tests/astrometry/calibration_configuration_help_ui.js`
 `tests/operation_configuration_help_ui.js` и `tests/configuration_editor_ui.js`
 (GJS с DOM double). Они проверяют пути,
 экранирование строк, сценарные границы, единицы, незнакомые ключи, ошибки JSON

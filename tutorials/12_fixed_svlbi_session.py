@@ -14,7 +14,7 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject, TimeWindow
 from mission_planner.domain.hierarchy import node_hash
 from mission_planner.domain.plans import require_checked
-from mission_planner.scenarios.spacecraft import demo_intent as sd_intent
+from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as sd_intent
 from mission_planner.scenarios.svlbi import demo_intent as svlbi_intent, demo_resources
 
 

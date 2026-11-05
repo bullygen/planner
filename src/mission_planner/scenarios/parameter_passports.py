@@ -10,9 +10,12 @@ from typing import ClassVar
 
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.parameters import FORMAT, ParameterRegistry, read_registry, registry_product
-from mission_planner.plugins.twin.spacecraft_passport import BINDINGS, binding_report, configuration_value
+from mission_planner.plugins.twin.spacecraft.spacecraft_passport import BINDINGS
+from mission_planner.plugins.twin.spacecraft.spacecraft_passport import binding_report
+from mission_planner.plugins.twin.spacecraft.spacecraft_passport import configuration_value
 from mission_planner.ports.tasks import ScenarioTask
-from mission_planner.scenarios.navigator_profiles import DEFINITIONS, navigator_registry
+from mission_planner.scenarios.spacecraft.navigator_profiles import DEFINITIONS
+from mission_planner.scenarios.spacecraft.navigator_profiles import navigator_registry
 
 
 def attach_passport(intent, product):

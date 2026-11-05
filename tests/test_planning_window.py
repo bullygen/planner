@@ -6,7 +6,7 @@ from mission_planner.domain import DynamicConstraintFeedback
 from mission_planner.domain.plans import advance_horizon, edit_schedule
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
 def test_window_repair_uses_small_grid_and_preserves_past_and_suffix():

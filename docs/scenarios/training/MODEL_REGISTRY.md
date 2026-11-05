@@ -162,13 +162,13 @@ production = planner.promote_model(validated, state="PRODUCTION", benchmark="sav
 Полный DAG и replay проверены `test_training_workflow_contract.py` с
 заданными весами и исходами; это не обучение или научная приёмка.
 
-`tests/test_model_contract.py` проверяет producer контракта, отказы регистрации,
+`tests/training/test_model_contract.py` проверяет producer контракта, отказы регистрации,
 повторное открытие реестра, сохранение TrainingRun и явные переходы статусов.
-`tests/test_model_loading.py` проверяет порядок проверки метаданных,
+`tests/training/test_model_loading.py` проверяет порядок проверки метаданных,
 размер/тип/конечность tensor, бюджет и равенство выходов маленькой сети.
 Оптимизатор обучения и физические модели в этих проверках не запускаются.
 
-`tests/test_training_provenance.py` проверяет MSB журнал, связь с worker run,
+`tests/training/test_training_provenance.py` проверяет MSB журнал, связь с worker run,
 повторную регистрацию, повреждение evidence и перенос проекта. В этих
 проверках trainer заменён выдачей маленького fixture: реальное обучение не
 происходит. `tests/test_source_version.py` проверяет Git и паспорта сборки,

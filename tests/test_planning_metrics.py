@@ -10,7 +10,7 @@ from mission_planner.domain import Action, MissionProject, ScheduleCandidate
 from mission_planner.errors import PlannerError
 from mission_planner.operations.workflow import configured_science, objective_values
 from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
 def schedule():
@@ -63,8 +63,8 @@ def test_external_provider_declares_units_and_runs_once_per_evaluation():
 
 @pytest.mark.parametrize('scenario', ['antennaarray', 'spacecraft', 'svlbi'])
 def test_default_profiles_do_not_resolve_scientific_engines(scenario):
-    from importlib import import_module
-    intent = import_module('mission_planner.scenarios.' + scenario).demo_intent(scan_count=1)
+    from mission_planner.scenarios import demo
+    intent = demo(scenario, scan_count=1)
     def forbidden(*args):
         pytest.fail('Default profile must not resolve a scientific engine')
     assert configured_science(NS(resolve=forbidden), intent.scenario) == (None, None)
@@ -73,7 +73,7 @@ def test_default_profiles_do_not_resolve_scientific_engines(scenario):
 
 
 def test_tiny_network_evaluation_has_schedule_objectives_without_l4(monkeypatch, tmp_path):
-    from mission_planner.plugins.science.antennaarray import EopObservationEngine
+    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     def forbidden(*args):
         pytest.fail('No delay model or scientific generator may be called')
     monkeypatch.setattr(EopObservationEngine, 'generate', forbidden)

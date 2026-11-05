@@ -18,6 +18,11 @@ def fixture(*, level='block', nested=False, scenario='antennaarray'):
     source = intent(2)
     source.scenario.horizon_s = 20.
     source.scenario.scenario = scenario
+    if scenario == 'svlbi':
+        # The common block fixture still supplies the explicit ground-array contract.
+        source.scenario.config['array_id'] = 'literal-block-test-array'
+        for station in source.scenario.config['stations']:
+            station.update(bands=['GP3'], sefd_jy={'GP3': 2000.}, availability=[[0., 20.]])
     source.scenario.config['objectives'] = [
         {'name': 'begin', 'source': 'telemetry', 'metric': 'start_s', 'reduction': 'min', 'unit': 's', 'direction': 'min'},
         {'name': 'finish', 'source': 'telemetry', 'metric': 'end_s', 'reduction': 'max', 'unit': 's', 'direction': 'min'}]
@@ -204,7 +209,11 @@ def test_warm_start_never_serializes_old_trace_and_candidate_roundtrip_has_no_al
     assert old.state_trace[0]['old_trace']=='not-an-input-to-search'
 
 
-def test_preparation_operation_is_queued_and_preserves_source_without_physics(tmp_path):
+def test_preparation_operation_is_queued_and_preserves_source_without_physics(tmp_path, monkeypatch):
+    from pathlib import Path
+    import mission_planner
+    # The child must import the same selected package as the parent, including a wheel target.
+    monkeypatch.setenv('PYTHONPATH', str(Path(mission_planner.__file__).resolve().parents[1]))
     from fastapi.testclient import TestClient
     from mission_planner.adapters.web.api import create_app
     from mission_planner.storage.local_project_store import ProjectStore
@@ -235,7 +244,8 @@ def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,t
     import builtins
     from types import SimpleNamespace
     from mission_planner.plugins.outer.learned import LearnedOuterOptimizer
-    engine=LearnedOuterOptimizer(SimpleNamespace())
+    from mission_planner.app.registry import EngineRegistry
+    engine=LearnedOuterOptimizer(SimpleNamespace(registry=EngineRegistry()))
     real_import=builtins.__import__
     def guarded(name,*args,**kwargs):
         if name.startswith(('torch','mission_planner.plugins.training')):

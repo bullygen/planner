@@ -16,7 +16,7 @@ from mission_planner.domain import (DynamicConstraintFeedback, ExperimentIntent,
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.ports.execution_measurements import measure_engine_calls, measured_engine_method
-from test_antenna_report import fixture
+from antenna.test_antenna_report import fixture
 
 
 class Scheduler:
@@ -194,9 +194,9 @@ def test_nested_assessment_and_its_cache_count_actual_entries(monkeypatch):
     # doubles. Варианты тождественны исходному плану, scientific arrays отсутствуют.
     from mission_planner.plugins.twin import uncertainty
     monkeypatch.setattr(uncertainty, 'fault_variant', lambda schedule, *args, **kw: schedule.clone())
-    monkeypatch.setattr('mission_planner.physics.antenna_network.attach_network_availability', lambda result, scenario: result)
-    monkeypatch.setattr('mission_planner.physics.antenna_network.network_availability', lambda *a, **k: {})
-    monkeypatch.setattr('mission_planner.physics.antenna_network.summarize_network_samples', lambda rows: {})
+    monkeypatch.setattr('mission_planner.physics.antenna.antenna_network.attach_network_availability', lambda result, scenario: result)
+    monkeypatch.setattr('mission_planner.physics.antenna.antenna_network.network_availability', lambda *a, **k: {})
+    monkeypatch.setattr('mission_planner.physics.antenna.antenna_network.summarize_network_samples', lambda rows: {})
     # Без MC-системы параметров: здесь проверяется лишь реально выполненный путь.
     planner.registry.get('science', 'fisher').infer = lambda data: fixture().science
     plan = planner.schedule(intent)
@@ -255,7 +255,7 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
 
 
 def test_wrong_measurement_and_negative_counts_are_rejected():
-    from mission_planner.scenarios.antenna_report import antenna_plan_report
+    from mission_planner.scenarios.antenna.antenna_report import antenna_plan_report
     planner, intent = setup(); evaluation = planner.evaluate(intent)
     measured = deepcopy(planner.measurements.latest)
     measured['l3_simulator_calls'] = -1

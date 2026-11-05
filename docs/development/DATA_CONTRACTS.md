@@ -133,7 +133,7 @@ planner = MissionPlanner(project, artifact_store=store)
 result = planner.materialize(project.get_item("saved-result"))
 ```
 
-В `tests/test_payload_streaming.py` семь типов результатов проверяются на
+В `tests/spacecraft/test_payload_streaming.py` семь типов результатов проверяются на
 маленьких массивах с принудительным порогом 1 байт: сохранение и повторное
 открытие, чтение только нужных файлов, восстановление вложенных результатов
 и неизменность входа. Отдельные случаи проверяют кэшированную сериализацию

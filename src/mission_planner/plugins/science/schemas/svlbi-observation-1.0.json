@@ -17,6 +17,8 @@
     "u_lambda": {"type": "number"},
     "v_lambda": {"type": "number"},
     "w_lambda": {"type": "number"},
+    "delay_s": {"type": "number", "description": "Full external ARIADNA spacecraft-minus-ground delay"},
+    "delay_model": {"const": "ariadna"},
     "frequency_hz": {"type": "number", "exclusiveMinimum": 0},
     "visibility_real": {"type": ["number", "null"], "description": "Jy; null в geometry_only"},
     "visibility_imag": {"type": ["number", "null"], "description": "Jy; null в geometry_only"},

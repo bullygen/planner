@@ -60,9 +60,16 @@
 | `plugins/twin/` (L3) | SOAP adapter, механика, модель ресурсов КА, события, отказы, натурные ограничения; наземная сеть со своим twin. |
 | `plugins/science/` (L4) | Модели измерений, научные inverse problems, Fisher/GLS, imaging, EOP, солнечная информативность. |
 | `plugins/training/` | Данные учителя, GPU-обучение, моделирование episodes, checkpoint, модели и допуск. |
+| `plugins/experiment/` | Общие протоколы, матрицы запусков, сравнение и публикационные результаты. |
 | `physics/` | Сценарно независимые физические законы и проверенные утилиты с единицами. |
 | `scenarios/` | Композиции действий/моделей/настроек для BMSS Navigator, SVLBI, EOP, solar monitor, fleet, inverse design. |
 | `adapters/web/`, `ui/` | Транспорт и UI оболочка, представления и формы через существующую декларацию плагинов. |
+
+Уточнение владельца от 5 ноября: внутри уровней `plugins`, а также `physics` и
+`scenarios`, предметный код разделён на домены `spacecraft`, `antenna`,
+`astrometry` и другие содержательные категории. Многодоменные композиции
+остаются на родительском уровне. Тесты, tutorials и `external` следуют тем же
+границам; SOAP и SoapAdapter находятся рядом в `external/spacecraft`.
 
 `msb_arch==3.1.2` — закреплённая в снимке версия. Если текущий checkout содержит другую утверждённую версию — зарегистрируй её, не понижай автоматически. Общие действия запускаются через `run_task` / `ScenarioTask`, без новых специальных MSB операций и маршрутов HTTP для каждой статьи. Существующие registered `worker` и `trainer` сохраняются. Для нового прибора не править центральный `if scenario == ...`.
 
@@ -165,7 +172,7 @@ SOAP *Spacecraft Orbit and Attitude Prediction tool* — единственны�
 
 ```python
 from mission_planner.ports.simulator import SimulatorRequest
-from mission_planner.plugins.twin.soap_adapter import SoapAdapter, SoapSimulator
+from soap_adapter import SoapAdapter, SoapSimulator
 adapter = SoapAdapter(SoapSimulator(auto_update=False))
 adapter.ensure_ready()
 result = adapter.run(SimulatorRequest(
@@ -174,14 +181,14 @@ result = adapter.run(SimulatorRequest(
 ))
 ```
 
-`full_verified_payload` — **не заглушка**: получить действительную структуру из `docs/development/upstream/soap/adapter/PAYLOAD.md`, существующих fixture и кода. Поддерживаемые публичные операции snapshot: `validate` и `propagate`; action compilation `stop`, `scan`, `slew`, `dump`. `checkpoint_restore=false`, `stateful=false`; для перехода из произвольного состояния — воспроизведение prefix, а не выдуманная native snapshot API. Не выдумывать `SOAP.run_thrm` или несуществующие hooks. SOAP используется через Python API SoapAdapter; изменения C++ исходников со стороны планировщика не допускаются.
+`full_verified_payload` — **не заглушка**: получить действительную структуру из `docs/development/upstream/soap/adapter/PAYLOAD.md`, существующих fixture и кода. Поддерживаемые публичные операции snapshot: `validate` и `propagate`; action compilation `stop`, `scan`, `slew`, `dump`. `checkpoint_restore=false`, `stateful=false`; для перехода из произвольного состояния — воспроизведение prefix, а не выдуманная native snapshot API. Не выдумывать `SOAP.run_thrm` или несуществующие hooks. SOAP используется только через Python API SoapAdapter. Подготовка и проверка native реализации принадлежат адаптеру; код планировщика не изменяет и не запускает C++ самостоятельно.
 
 L3 должен возвращать состояние (позиция/скорость, quaternion wxyz, angular velocity, per-wheel momentum, fuel/impulses), фактически исполненные действия, trace, `SimulationIssue`, непрерывность горизонта, snapshot окружения, `SOAP build ID`, URL/file hashes, архив native input/output и время расчёта.
 
 ### 3.2. Сопряжение SOAP с ресурсными моделями
 
 Сохраняй и проверяй уже реализованное:
-- `twin/spacecraft_resources.py`, `twin/spacecraft_thermal.py`, downlink bookkeeping;
+- `twin/spacecraft/spacecraft_resources.py`, `twin/spacecraft/spacecraft_thermal.py`, downlink bookkeeping;
 - солнечные панели с принятой политикой **постоянного оптимального наведения на Солнце без затенения** — не заменять её случайной ориентацией;
 - АКБ/нагрузка, thermal one-node, температура, SSD-пулы/группы, две радиолинии и FIFO;
 - режимы форматтера, энергетические цены новых действий, отказы, отключение функций при отказе;
@@ -209,7 +216,7 @@ L3 должен возвращать состояние (позиция/скор
 
 ### W02 — L2↔L3 SOAP transition API и воспроизводимый дорогой oracle
 
-**Место:** `plugins/scheduler/`, `plugins/twin/soap_adapter/`.
+**Место:** `plugins/scheduler/`, `plugins/twin/spacecraft/soap_adapter/`.
 **Сделать:** полный публичный JSON переходов `start_state`, `end_state`, `start_epoch`, `prefix_ref`, `requested_duration`, `realized_duration`, `measurement_source`, `margin`, `issues`, `binary_hash`; поддержать кэш с правильной инвалидизацией; для всех допустимых кандидатов реальное probe и финальный full rollout. Не придумывать native resume.
 **Приёмка:** набор тестов для изменившегося quaternion/epoch/asset hash; нарушение полученной длительности приводит к repair; SOAP failure не становится «success».
 
@@ -257,7 +264,7 @@ L3 должен возвращать состояние (позиция/скор
 
 ### W10 — Parametric spacecraft geometry / SRP inverse design
 
-**Место:** `physics/` geometry+SRP, `plugins/outer/` design codec, `plugins/twin/soap_adapter` polygon payload compiler, `scenarios/` shape experiment.
+**Место:** `physics/` geometry+SRP, `plugins/outer/` design codec, `plugins/twin/spacecraft/soap_adapter` polygon payload compiler, `scenarios/` shape experiment.
 **Сделать:** versioned mesh parameterization (panels, folds, holes subject to constraints); compute polygon pressure and torque, collision/occultation/material/geometric feasibility; produce SOAP polygons/VTK in its real accepted format and measure moments from native SOAP over schedules. Optimization should consider several distinct observation plans and unknown albedo/optical coefficients rather than overfit one schedule.
 **Приёмка:** physically correct plate tests, same-shape identity, orientation flip/shadowing rule, material admissibility, science/thermal constraints, SOAP roundtrip and Pareto; result labelled concept-level, **not certified flight design**.
 
@@ -536,7 +543,7 @@ S(r)=S_{1AU}\left(\frac{1AU}{r_{\odot}}\right)^2.
  -\varepsilon\sigma A_{rad}F_{view}(T^4-T_{sink}^4).
 \]
 
-В **существующем одноузловом** `twin/spacecraft_thermal.py` это сокращается до:
+В **существующем одноузловом** `twin/spacecraft/spacecraft_thermal.py` это сокращается до:
 \[
  C\dot T=fP_{load}+Q_{ext}-\varepsilon\sigma A(T^4-T_{sink}^4),
 \]

@@ -70,7 +70,7 @@
 | Управляемые ресурсы GUI и сохранность заданий при смене ёмкости сервера | `app/resource_policy.py`, `app/compute_budget.py`, `app/job_manager.py`, `app/worker.py`, `ui/resources.js`; `build/certification/resource-transitions/final.json` | Проверены уменьшение RAM/CPU, сохранение политики/snapshot/checkpoint/счётчиков, отказ resume до изменения очереди и повторная проверка worker до Popen. Задание остаётся возобновляемым на PAUSED; новая политика не меняет архивный бюджет. Неверные настройки возвращают устойчивые коды. GUI учитывает текущую ёмкость и явные JSON overrides. [Контракт](../deployment/COMPUTE_BUDGETS.md). Научные операции и дочерние расчёты не запускались |
 | Модульность исполнения: новый шаг выбирает вычислительную службу без изменения общей очереди | `ports/tasks.py`, `app/extensions.py`, `app/job_manager.py`, `ui/resources.js`; `build/certification/task-queues/final.json` | `EXECUTION_KIND` принадлежит установленному плагину; GUI/HTTP/CLI/worker согласованы по сохранённому `execution_kind`. Проверены неизвестный прибор, разные бюджеты, claim/resume, смена декларации, контролируемые отказы и сохранение старого индекса. Исполнялась только запись одного literal поля в MSB объект; обучения, науки, native и дочерних процессов не было. [Контракт](../development/PLUGINS.md#очередь-и-бюджет-шага) |
 | PDF §2.6: неизвестные единицы/frame/time/capabilities/contracts отклоняются | `domain/models.py`, `app/registry.py`; предыдущие receipts UTC/координат/метрик/неопределённостей | Основные границы реализованы; остальные raw configuration/native границы требуют сверки |
-| PDF §4.5, §5.1: большие данные вне MSB root, ленивое чтение | `storage/payloads.py`, `app/manipulator.py::materialize`; `tests/test_payload_streaming.py`, `test_domain_contracts.py`, `test_core.py` | Проверены семь типов результатов и вложенные payload: открытие без чтения blobs, загрузка выбранного результата, SHA-256/размер, перенос и неизменность входа. [Контракт хранения](../development/DATA_CONTRACTS.md). Полнота всех производящих путей и свойства настоящих больших данных остаются вне этой проверки |
+| PDF §4.5, §5.1: большие данные вне MSB root, ленивое чтение | `storage/payloads.py`, `app/manipulator.py::materialize`; `tests/spacecraft/test_payload_streaming.py`, `test_domain_contracts.py`, `test_core.py` | Проверены семь типов результатов и вложенные payload: открытие без чтения blobs, загрузка выбранного результата, SHA-256/размер, перенос и неизменность входа. [Контракт хранения](../development/DATA_CONTRACTS.md). Полнота всех производящих путей и свойства настоящих больших данных остаются вне этой проверки |
 | PDF §9.2: полный отчёт о правилах в UI/API | `domain/constraint_coverage.py`, `operations/constraints.py`, `adapters/web/api.py`, `ui/constraint_coverage.js` | Общий отчёт доступен через Python и UI. Проверки и инструкция: [CONSTRAINT_COVERAGE.md](../planning/CONSTRAINT_COVERAGE.md) |
 | Автономная документация: ссылки открывают существующие файлы и разделы | `scripts/build_docs.py`, `tests/test_documentation_links.py`; `build/certification/documentation-links/final.json` | Проверены 533 HTML-страницы, ссылки с русскими/кодированными адресами заголовков, переходы внутри страницы и управляемый отказ сборки при неизвестном файле/разделе. Девять малых проверок валидатора прошли; внешний сайт и научный код не исполнялись. [Контракт сборки](../development/PYTHON_API.md#туториалы-и-справочник). Содержательная полнота документации учитывается по требованиям отдельно |
 | Сборка и независимая установка | `build/certification/svlbi-actions/final.json`; тематические свидетельства приведены в соответствующих разделах | Текущий wheel сверяется с точным составом Python/JS/HTML/CSS/JSON исходников. Из установленного wheel проверяются отображение действий КРСДБ и процедуры MSB, отказ неподдержанного криовосстановления до native, отсутствие лишнего перехода для пользовательского slew и учёт его длительности в L1/калибровках/обзоре. Малые GDS и подставной L3 проверяют связанные контракты. GJS проверяет общий клиент, расширения и выбор кандидатов. Runtime проверяет RECORD/API/UI без научных заданий; собираются API и инструкции, проверяются внутренние ссылки. Полный L3/потоковый parser, SOAP переходы, времена batch, экспорт КРСДБ, режимы холодной программы, RF/IF, наземный массив, орбитальная запись и learned L1/L2 имеют отдельные тематические свидетельства. Firefox не завершил assertions при защитном TasksMax=128, поэтому браузерная приёмка не заявляется. Это не годовая программа, обучение, native приёмка SOAP или приёмка целевого Podman-сервера |
@@ -176,8 +176,8 @@ freeze сохраняет используемые версии, insert соби
 
 ### Разбор антенных §§1–8
 
-- **§1.** `physics/icrf3.py`, `scenarios/antenna_tasks.py` и
-  `scenarios/antenna_candidates.py` связывают каталог с `ObservationGoal` и
+- **§1.** `physics/astrometry/icrf3.py`, `scenarios/antenna/antenna_tasks.py` и
+  `scenarios/antenna/antenna_candidates.py` связывают каталог с `ObservationGoal` и
   bounded списком кандидатов. Исходный файл/hash сохраняются, неизвестные
   flux/structure остаются `null`. `test_antenna_catalogue.py` проверяет реальные
   assertions преобразования координат, provenance, сохранения шаблона, min3,
@@ -191,7 +191,7 @@ freeze сохраняет используемые версии, insert соби
   `test_planning_window.py`: 24 ячейки локального окна, неизменная эпоха,
   сохранение prefix/suffix, ошибка при budget/разрывах/потере целей.
   Эти прежние проверки не перезапускались ради суточного горизонта.
-- **§3.** `physics/geometry.py` / `physics/antenna.py` используют ECEF/ICRF,
+- **§3.** `physics/astrometry/geometry.py` / `physics/antenna/antenna.py` используют ECEF/ICRF,
   механические limits, скорости/ускорения, settle и маску. Минимальная высота
   задаётся станцией, учебный профиль — 10°. **A03:** глобальный максимум маски
   заменён максимумом по азимутальной дуге сферической шапки между отсчётами.
@@ -203,7 +203,7 @@ freeze сохраняет используемые версии, insert соби
   геометрические и аппаратные измерения настоящих станций здесь не запускаются.
 - **§4.** `wrap_target` выбирает разрешённую ветвь; движение интегрируется
   отдельными профилями осей и синхронизируется. Ранее были только raw telemetry
-  и mean slew. Добавлен `outer/minimum_slew.py::MinimumSlew` с независимыми
+  и mean slew. Добавлен `outer/antenna/minimum_slew.py::MinimumSlew` с независимыми
   execution objectives сетевого времени и суммарного углового пути. Проверены
   units, пропуски/повторы станций, отказ twin, граница сценария и вход через L1.
   Работа/износ в физических единицах не выдумываются из углового пути.
@@ -215,7 +215,7 @@ freeze сохраняет используемые версии, insert соби
   Подключены независимые L1 science objectives числа/равномерности участия,
   заданного `quality.custom_weight` и распределения направлений. Стандартные
   HEALPix/энтропия, sparse карты ICRF и az/el всех станций/временных окон,
-  метрики и графики реализованы в `science/antenna_quality.py` и web adapter;
+  метрики и графики реализованы в `science/antenna/antenna_quality.py` и web adapter;
   [точные определения](../scenarios/antenna/ANTENNA_QUALITY.md) сохраняют отличие от качества ПВЗ.
   Добавлен счётчик завершённых длинных перенаведений с явным порогом суммы
   угловых путей осей. Без порога значение неизвестно; безусловного лимита нет.
@@ -278,8 +278,8 @@ freeze сохраняет используемые версии, insert соби
 
 Сверены текущие реализации; уже прошедшие тесты ради этого чтения не запускались.
 
-- **§§12–13.** `physics/antenna.py::initial_drive_state`,
-  `twin/antenna_state.py` и `test_antenna_state.py` сохраняют q/v, источник
+- **§§12–13.** `physics/antenna/antenna.py::initial_drive_state`,
+  `twin/antenna/antenna_state.py` и `test_antenna_state.py` сохраняют q/v, источник
   tracking, фазу, активный scan и накопленные счётчики, включая отсечку.
   Availability задаётся station `available`/`unavailable` и отдельно
   `observation_unavailable`. EOP/prior, clock/wet параметры, каталоги и seed
@@ -314,7 +314,7 @@ freeze сохраняет используемые версии, insert соби
   `antenna_statistics` возвращают требуемые семейства величин в разных
   объектах. Названия отличаются от итогового JSON vision, например
   `successful_scans`/`successful_baseline_delays`/`sigma_xp_rad`.
-  Отчёт находится в `scenarios/antenna_report.py`; read-only шаг вызывается через `run_task`,
+  Отчёт находится в `scenarios/antenna/antenna_report.py`; read-only шаг вызывается через `run_task`,
   HTTP/GUI экспорт и поставляемая JSON Schema. Все 31 поле соответствуют vision,
   единицы проверяются; MC/recovery/data связываются по schedule_hash, payload
   не материализуются. [Контракт](../scenarios/antenna/ANTENNA_REPORT.md), tutorial 35.
@@ -327,7 +327,7 @@ freeze сохраняет используемые версии, insert соби
   остаётся внешней научной приёмкой. `app/replay.py` воспроизводит MSB journal
   с проверкой версий/hash, но не является парсером неизвестного формата логов
   настоящих станций. Реальные данные на этой машине не запрашиваются.
-- **A31 — реализовано.** `physics/antenna_network.py` вычисляет
+- **A31 — реализовано.** `physics/antenna/antenna_network.py` вычисляет
   `N_available − N_min` по всему подключённому station pool и границам
   drive/observation outages. Повторно не вычитает одну станцию при пересечениях;
   учитывает явный legacy режим. Номинальный, MC и recovery отчёты отделены;
@@ -335,7 +335,7 @@ freeze сохраняет используемые версии, insert соби
   Ошибка `STATION_COUNT` скана больше не служит эвристикой состояния сети.
   Показатель — необходимое условие по числу станций, не вероятность/сертификат
   механики или науки. [Инструкция](../scenarios/antenna/ANTENNA_NETWORK.md), tutorial 33,
-  `tests/test_antenna_network.py`, `tests/antenna_network_ui.js`;
+  `tests/antenna/test_antenna_network.py`, `tests/antenna/antenna_network_ui.js`;
   receipts `antenna-network-2026-10-10`. Финальный browser E2E ещё впереди.
 - **§32.** `FisherScienceEngine` возвращает `data_latency.status=not_modeled`
   с причиной; модели транспорта/коррелятора не подключены. Их показатели
@@ -351,14 +351,14 @@ freeze сохраняет используемые версии, insert соби
   delay noise и ансамбль геодезических оценок), §2.2–2.3 (состав скана,
   slew, направления и переключения), §2.5–2.6 (атмосфера и размер сети),
   §6.3–6.4 (перепланирование при изменении сети и оценивание ПВЗ).
-  `science/antennaarray.py` сохраняет полную covariance clock/wet/delay
+  `science/astrometry/antennaarray.py` сохраняет полную covariance clock/wet/delay
   и оценивает xp/yp/UT1 с nuisance; `antenna_metrics.py` отделяет темп
   от GLS качества, `antenna_quality.py` описывает участие/HEALPix,
   `twin/uncertainty.py` и `antenna_statistics.py` — ансамбль и ошибки ПВЗ,
-  `scenarios/antenna_events.py`/recovery — изменение только будущего.
+  `scenarios/antenna/antenna_events.py`/recovery — изменение только будущего.
   Числа статьи относятся к её сетям/методам: программой не обещается
   фиксированный процент улучшения для любой пользовательской сети.
-  В `scenarios/antennaarray.py` указаны 10° минимальной высоты (отдельно
+  В `scenarios/antenna/antennaarray.py` указаны 10° минимальной высоты (отдельно
   от механического нижнего упора 5°), 10°/с и диапазон скана 20–30 с;
   `antenna_candidates.py` проверяет входную длительность по этому диапазону.
   Исторические 12 м, 32 Gbps, four-band 2–14 GHz и пятисекундный scan
@@ -373,10 +373,10 @@ freeze сохраняет используемые версии, insert соби
   `repaired` возвращает фактические назначения L2 и отвергает выход за bounds.
   `test_antenna_catalogue.py` явно проверяет неизменность исходника, сценарную
   границу, минимум станций и обратный индекс реально выбранного состава.
-- **§11.** `plugins/twin/antenna_failures.py` реализует versioned реестр и вход
+- **§11.** `plugins/twin/antenna/antenna_failures.py` реализует versioned реестр и вход
   `fault_strata[].failures`: интервальные station/weather/maintenance/source
   outages, заданные degraded slew, clock/wet/measurement-noise параметры,
-  отдельный `scan_failure`. `science/antenna_masks.py` исключает пригодные
+  отдельный `scan_failure`. `science/antenna/antenna_masks.py` исключает пригодные
   задержки перед выделением covariance, сохраняя физическое состояние L3.
   Декларации и schema сохраняются в отчёте; выбранный plugin обязан объявить
   поддержку. Полоса не переводится в sigma без модели; погодного прогноза
@@ -484,19 +484,19 @@ freeze сохраняет используемые версии, insert соби
 
 | Требование §21 | Исполняющая граница | Проверка и предел вывода |
 | --- | --- | --- |
-| Доступность источника по ориентации | `physics/orientation.py`, `twin/spacecraft_geometry.py` | `test_spacecraft_orientation_contracts.py`: anti-body/shield, полный след, границы масок; реальные геометрия экрана и трасса требуют проектных входов |
+| Доступность источника по ориентации | `physics/spacecraft/orientation.py`, `twin/spacecraft/spacecraft_geometry.py` | `test_spacecraft_orientation_contracts.py`: anti-body/shield, полный след, границы масок; реальные геометрия экрана и трасса требуют проектных входов |
 | Доступность прибора | `spacecraft_instrument.py`, `spacecraft_hardware.py`, маски L4 и `spacecraft_recovery.py` | Проверки аппаратных отказов и восстановленного плана; выключенный приёмник не создаёт пригодные данные, будущая ремонтируемая наука требует их доступности |
-| Допустимая длительность | `scenarios/spacecraft_observations.py`, L2 `checker.py` | Каталожные пределы, BKNA contract и недопустимое укорочение; внутреннее движение BKNA не моделируется как scan корпуса |
-| Выполнимый переход | `scheduler/spacecraft_callbacks.py` | `test_spacecraft_scheduler.py`: целый причинный prefix, measured transition и явный бюджет; структурный успех не заменяет L3 |
-| Пределы маховиков | `twin/spacecraft_wheels.py`, `soap_twin.py` | Исходный I_z ω и нарушения на границах заданной native трассы; полный отказ выбранного маховика ещё не реализован |
+| Допустимая длительность | `scenarios/spacecraft/spacecraft_observations.py`, L2 `checker.py` | Каталожные пределы, BKNA contract и недопустимое укорочение; внутреннее движение BKNA не моделируется как scan корпуса |
+| Выполнимый переход | `scheduler/spacecraft/spacecraft_callbacks.py` | `test_spacecraft_scheduler.py`: целый причинный prefix, measured transition и явный бюджет; структурный успех не заменяет L3 |
+| Пределы маховиков | `twin/spacecraft/spacecraft_wheels.py`, `soap_twin.py` | Исходный I_z ω и нарушения на границах заданной native трассы; полный отказ выбранного маховика ещё не реализован |
 | АКБ выше hard minimum | `spacecraft_resources.py`, `native/resource_core.cpp` | Начальное нарушение сохраняется; интегрируются I=P/V, КПД и действующая мощность; ёмкость сценария ≤70 Ah |
 | Память в пределах ёмкости | `spacecraft_resources.py`, `spacecraft_storage.py` | По каждой группе: запись, уникальный downlink, FIFO и потеря отказавшей группы; аппаратная разводка требует исходных данных |
 | Тепло и криосостояние | `spacecraft_thermal.py`, `spacecraft_resources.py` | Невалидные коэффициенты отвергаются до SOAP; начальные/текущие температурные нарушения и CRYO_UNAVAILABLE. Температура относится только к одному заданному узлу, не ко всем приборам |
-| Калибровки | `scenarios/spacecraft_calibration.py`, L2 callbacks, L4 `science/spacecraft.py` | Исполнение, контракт и пригодность данных проверяются отдельно; отсутствующая калибровка или потерянные данные дают нулевой зачёт зависимой науки |
-| Неизменность fixed/locked | `domain/plans.py`, `scheduler/window.py`, `scenarios/spacecraft_sessions.py` | Fixed sessions и события сохраняют даты/начатые команды; проверка импортированного блока не переносит старую L3 пригодность в новое окружение |
-| Неразрывность спектрального блока | `scenarios/spacecraft_surveys.py` | Чужая активность внутри блока отклоняется; явно заданные служебные удержания сохраняются |
+| Калибровки | `scenarios/spacecraft/spacecraft_calibration.py`, L2 callbacks, L4 `science/spacecraft/spacecraft.py` | Исполнение, контракт и пригодность данных проверяются отдельно; отсутствующая калибровка или потерянные данные дают нулевой зачёт зависимой науки |
+| Неизменность fixed/locked | `domain/plans.py`, `scheduler/window.py`, `scenarios/spacecraft/spacecraft_sessions.py` | Fixed sessions и события сохраняют даты/начатые команды; проверка импортированного блока не переносит старую L3 пригодность в новое окружение |
+| Неразрывность спектрального блока | `scenarios/spacecraft/spacecraft_surveys.py` | Чужая активность внутри блока отклоняется; явно заданные служебные удержания сохраняются |
 | Геометрия downlink | `spacecraft_geometry.py`, `spacecraft_downlink.py`, `spacecraft_links.py` | Геодезический горизонт, mounting, окна/станции и маски; неподтверждённая динамика ВИРК-М не выдаётся за физически принятый канал |
-| Совместимость параллельных действий | `domain/concurrent_resources.py`, `scheduler/spacecraft_parallel.py` | `test_concurrent_scheduling.py`: матрица совместимости, общий bus, соседние действия, две БРТК и ручной recheck |
+| Совместимость параллельных действий | `domain/concurrent_resources.py`, `scheduler/spacecraft/spacecraft_parallel.py` | `test_concurrent_scheduling.py`: матрица совместимости, общий bus, соседние действия, две БРТК и ручной recheck |
 | Неизменность прошлого | `domain/plans.py`, `scheduler/window.py`, `spacecraft_recovery.py` | Точный отсчёт состояния, сохранение начатых действий, повтор полного prefix и запрет частичного переписывания прошлого |
 
 Текущая проверка поставки — `build/certification/spacecraft-hard-constraints/final.json`.
@@ -512,7 +512,7 @@ freeze сохраняет используемые версии, insert соби
 
 **§23.** Общий `TwinRunResult` содержит `metrics` и `metric_units`, общий
 workflow принимает выбранные скаляры без импорта предметных моделей.
-`outer/spacecraft_metrics.py` рассчитывает сводку после полного успешного
+`outer/spacecraft/spacecraft_metrics.py` рассчитывает сводку после полного успешного
 L3: временные интервалы, расход топлива, число разгрузок, потоки данных,
 конечную память, минимальный заряд и максимум доли предела маховика.
 Начальные состояния входят в экстремумы. Пропуски трассы, неисполнение и
@@ -543,7 +543,7 @@ L3 независимо от данных L4; частичное исполне�
 ### Граница проверки отказов и научных потерь
 
 Для полного отказа выбранного маховика принята семантика заклинивания.
-`physics/reaction_wheels.py` реализует самостоятельный мгновенный переход:
+`physics/spacecraft/reaction_wheels.py` реализует самостоятельный мгновенный переход:
 сохранение полного момента, связь с исправными роторами и потерю энергии.
 Восемнадцать малых проверок `test_wheel_seizure.py` включают недиагональную
 инерцию, поворот координат, последовательные отказы и повтор события.
@@ -554,7 +554,7 @@ L3 независимо от данных L4; частичное исполне�
 `plugins/twin/fault_dispatch.py` выбирает модель выбранного twin, без
 антенного списка в общем preflight. Проверяется отсутствие необходимости
 добавлять новый MSB метод или сущность для лабораторного прибора.
-`plugins/twin/spacecraft_failures.py` реализует снижение мощности СБ и
+`plugins/twin/spacecraft/spacecraft_failures.py` реализует снижение мощности СБ и
 ёмкости АКБ с явным начальным зарядом и сохранением защитных порогов.
 `spacecraft_parameter_failures.py` задаёт полную условную covariance физических
 входов SOAP только в выбранной страте. Общий `parameter_sampling` проверяет
@@ -572,7 +572,7 @@ Receipt — `build/certification/parameter-failures/final.json`: 117 завер�
 FIFO: переданный префикс остаётся доступен, остаток отказавшей группы теряется,
 чтение/запись прекращаются. Тесты проверяют несколько шагов интегрирования,
 соседние участки очереди, анонимные исходные байты и исправные полосы.
-`science/spacecraft_masks.py` связывает потери с Single Dish и КРСДБ,
+`science/spacecraft/spacecraft_masks.py` связывает потери с Single Dish и КРСДБ,
 включая калибровки и перевод времени фиксированных сеансов. Общий observer hook
 проверен на лабораторном приборе без нового scenario-specific кода в domain.
 `twin/recovery.py` предоставляет общий обработчик событий выбранного twin,
@@ -614,15 +614,15 @@ MSB использует `run_task`/`assess`, новый прибор не ме�
 
 ### Граница сверки каталога и наблюдений КА
 
-`scenarios/spacecraft.py` задаёт выборку по телесному углу, исключение полюсов
-и непересекающиеся категории. `scenarios/spacecraft_catalogue.py` сохраняет
+`scenarios/spacecraft/spacecraft.py` задаёт выборку по телесному углу, исключение полюсов
+и непересекающиеся категории. `scenarios/spacecraft/spacecraft_catalogue.py` сохраняет
 параметры и экспозиции, экспортирует документ §31. Проверки
-`tests/test_spacecraft_catalogue_format.py` используют только 20 записей,
+`tests/spacecraft/test_spacecraft_catalogue_format.py` используют только 20 записей,
 сравнивают seed, интервалы экспозиций, доли и roundtrip, принудительно выносят
 малый массив в артефакт. Изменение пользовательской `data_schema` не отменяет
 валидацию потребителем. Инструкция: [каталог КА](../scenarios/spacecraft/SPACECRAFT_MISSION.md).
 
-**§§4–5:** `scenarios/spacecraft_observations.py` строит представление
+**§§4–5:** `scenarios/spacecraft/spacecraft_observations.py` строит представление
 `spacecraft-observations-1.0` из общей цели и сохранённых L2–L4 результатов.
 `spacecraft_predicates.py` привязывает группы к общим ConstraintSpec; GDS и
 checker отклоняют неизвестные, неоднозначные и чужие ссылки. Native пример
@@ -632,7 +632,7 @@ checker отклоняют неизвестные, неоднозначные и
 execution mask отвергаются. Сценарный клиент показывает страницы по 100 строк
 через общий read-only task API; поздний ответ не меняет новую выборку.
 Новых MSB сущностей, операций и HTTP-маршрутов нет.
-Тесты: `tests/test_spacecraft_observations.py`, `tests/extensions_ui.js`.
+Тесты: `tests/spacecraft/test_spacecraft_observations.py`, `tests/extensions_ui.js`.
 Инструкция: [контракт наблюдений](../scenarios/spacecraft/OBSERVATIONS.md).
 Полная приёмка браузера и физической программы этим не подменяется.
 
@@ -652,7 +652,7 @@ oracle переход 2 s сохраняется физически, резер�
 На четырёх масках проверены полный, разрешённый частичный и запрещённый
 частичный результаты, пропуск ToO, отдельные value/priority/urgency, число
 целых точек обзора и неизвестные компоненты. Метрики остаются proxy по §27.
-Код: `plugins/science/spacecraft.py`; тесты: `test_mission_constraint_scopes.py`,
+Код: `plugins/science/spacecraft/spacecraft.py`; тесты: `test_mission_constraint_scopes.py`,
 `test_mission_campaigns.py` (кроме годового каталога), `test_spacecraft_scheduler.py`,
 `test_single_dish_values.py`. Полный год, реальные каталоги и SOAP здесь не
 запускались. Инструкции: [кампании](../scenarios/spacecraft/MISSION_CAMPAIGNS.md)
@@ -662,7 +662,7 @@ oracle переход 2 s сохраняется физически, резер�
 
 **§9:** общий контейнер `DataProduct` не содержит физики калибраторов.
 Формат и роли заданы в `scenarios/data_products.py`, научные фильтры — в
-`physics/calibration.py`, выбор/привязки — в сценарных модулях L2.
+`physics/astrometry/calibration.py`, выбор/привязки — в сценарных модулях L2.
 Проверки используют малые сохранённые каталоги и подставной oracle;
 угловая близость не заменяет подтверждённую длительность перехода.
 Изменение данных, истечение срока, отключение источника и отказ калибровки
@@ -689,7 +689,7 @@ fixture, без сетевой загрузки. См. [калибровки](..
 
 ### Граница сверки ориентации и режимов КА
 
-**§§13–16:** `physics/orientation.py` и модули `plugins/twin/spacecraft_*`
+**§§13–16:** `physics/spacecraft/orientation.py` и модули `plugins/twin/spacecraft_*`
 проверяют полные кватернионы, три направления к телам, грани экрана и каждый
 опубликованный отсчёт. Нефинитные пределы и повторные имена граней не могут
 скрыть нарушение. Production требует непустой подтверждённый экран и пределы
@@ -702,7 +702,7 @@ native таблицы даёт `SOAP_TRACE_INCOMPLETE`, повреждённый
 отбора. L2 пересчитывает свободные автопереходы, L3 проверяет исполнение.
 Защищённые блоки/past не изменяются; roll сохраняется через повторное
 планирование и MSB mapping калибровочного блока. У БКНА PA задан от небесного
-севера к востоку; `physics/sky_field.py` переводит фиксированную небесную
+севера к востоку; `physics/spacecraft/sky_field.py` переводит фиксированную небесную
 ось поля в изменённый корпус. Направление независимо сверено с Astropy;
 устаревший вектор корпуса отвергается. Проверены малые GDS fixtures и L1 checkpoint с протокольным L3,
 а не реальный оптимум ориентации аппарата.
@@ -779,7 +779,7 @@ receipt поставки — `build/certification/parallel-scheduling/final.json
 
 ### Орбитальный адаптер, научный proxy и события КА
 
-**§26.** `plugins/twin/soap_adapter/orbit_files.py` материализует файл на
+**§26.** `plugins/twin/spacecraft/soap_adapter/orbit_files.py` материализует файл на
 сетке интегрирования SOAP, включая последний неполный шаг. Идентичность
 учитывает provenance интерполятора и источника, эпоху/горизонт/шаг; повторное
 использование проверяет SHA-256. Временные разрывы, выход за исходный OEM,
@@ -787,7 +787,7 @@ receipt поставки — `build/certification/parallel-scheduling/final.json
 `test_orbit_files.py` использует четыре исходных отсчёта линейной траектории
 и 16 строк результата; аналитическая позиция и скорость известны.
 
-**§27.** `plugins/science/spacecraft.py` создаёт данные только для
+**§27.** `plugins/science/spacecraft/spacecraft.py` создаёт данные только для
 подтверждённых L3 действий. Доля экспозиции явно помечена `exposure_proxy`,
 `predicted_snr=null`, отсутствующая модель прибора отражена quality flag.
 Научная ценность, priority и urgency сохраняются раздельно. Неполная
@@ -795,7 +795,7 @@ receipt поставки — `build/certification/parallel-scheduling/final.json
 обзора не превращаются в целиком завершённые. Assertions находятся в
 `test_single_dish_values.py` и проверках калибровок/миссионного L4.
 
-**§30.** `scenarios/spacecraft_events.py` требует точный сохранённый отсчёт
+**§30.** `scenarios/spacecraft/spacecraft_events.py` требует точный сохранённый отсчёт
 состояния в момент события, сохраняет начатые действия и фиксированное
 будущее. `run_task(add_target_of_opportunity)` записывает запрос, результат
 repair и scheduled/skipped/unconfirmed. Необязательный локальный Pareto
@@ -816,7 +816,7 @@ Receipt этого набора — `build/certification/spacecraft-acceptance/c
 | --- | --- | --- | --- |
 | 1 | Главные сущности и действия. | 13 | Частично: сопоставлены общие ScenarioSnapshot/ObservationGoal/Action/PlanNode и все 12 видов действий. Команды корпуса отделены от наведения ВИРК-М; сериализация и компиляция выполняются через прежние MSB контракты. Явный slew_spacecraft/пользовательский slew не получает лишний переход, а время вращения, выбор калибраторов и стоимость обзора определяются native mapping, не именем kind. Отсутствующая модель cooling_recovery теперь отклоняется до SOAP и при компиляции процедуры. Полный именованный formatter_mode и переключение ground_array_id отдельно для действия не реализованы: документация показывает точное размещение действующих настроек. [Сущности, действия и расширение](../scenarios/svlbi/ACTIONS.md); `test_svlbi_actions.py`, `test_execution_objectives.py`, `test_routines.py`, короткие контракты L2/калибровок/обзора; свидетельство `build/certification/svlbi-actions/final.json`. Без native физики и миссионных прогонов |
 | 2 | Временная модель. | 50 | Частично: общие t_on 10..300 s и точный end-to-start t_off batch подключены как сценарные переменные L1; service ≥1 s и калибровки сохраняются. Проверены границы, конфликтующие переменные, protected/past, released для production, малый GDS с заданным допустимым начальным планом, независимый checker и фактический repaired vector. Иерархия сеанс→окно→batch, исходная эпоха, локальные матрицы и продолжение проверены с протокольным L3. Свободный поиск на учебном лимите 50 итераций допустимого плана не нашёл; качество поиска не подтверждено. Полный автоматический выбор числа batch/сканов и их назначения окнам отсутствует. [Контракт переменных](../scenarios/svlbi/SVLBI_SEQUENCE.md#переменные-времени-l1), [окна](../scenarios/svlbi/SVLBI_SESSION.md); `test_svlbi_timing.py`, `test_svlbi_sequence.py`, `test_svlbi_windows.py`; свидетельство `build/certification/svlbi-timing/final.json` |
-| 3 | РСДБ-приёмный комплекс ГП2–ГП5. | 83 | Частично: RF/IF границы вынесены в config.receiver_bands; GP5 default 300–373 GHz, редактируемый диапазон и предел мгновенной полосы проверяются до научных массивов. ALMA update и L2 используют текущие границы, сохраняют provenance и отклоняют несовместимые частоты. Явные real/IQ, целое двухбитовое квантование и скорость записи проверены на заданных потоках. Формула сверена с NRAO/NI, публичные параметры — со страницей прибора. Аппаратный PDF отсутствует; соответствие разводки потоков реальному приёмнику не подтверждено. [Контракт и источники](../scenarios/svlbi/RECEIVERS.md); `tests/test_receiver_bands.py`; свидетельство `build/certification/receiver-bands/final.json` |
+| 3 | РСДБ-приёмный комплекс ГП2–ГП5. | 83 | Частично: RF/IF границы вынесены в config.receiver_bands; GP5 default 300–373 GHz, редактируемый диапазон и предел мгновенной полосы проверяются до научных массивов. ALMA update и L2 используют текущие границы, сохраняют provenance и отклоняют несовместимые частоты. Явные real/IQ, целое двухбитовое квантование и скорость записи проверены на заданных потоках. Формула сверена с NRAO/NI, публичные параметры — со страницей прибора. Аппаратный PDF отсутствует; соответствие разводки потоков реальному приёмнику не подтверждено. [Контракт и источники](../scenarios/svlbi/RECEIVERS.md); `tests/instrumentation/test_receiver_bands.py`; свидетельство `build/certification/receiver-bands/final.json` |
 | 4 | Память форматтера. | 112 | Семь групп, раздельный баланс, переполнение и FIFO с потерей только непереданных данных проверены короткими примерами; аппаратный mapping остаётся явным входом |
 | 5 | Два действия downlink. | 156 | Раздельные БРТК, матрица/availability/shared bus и общий physical context проверены на малых GDS примерах; unique independent/duplicate и отказ канала — на шестисекундном балансе. Геометрия относится к §10 |
 | 6 | Модель мощности форматтера. | 183 | Известные агрегаты имеют приоритет, неизвестные требуют inventory и помечены derived; схема PDF не подтверждена |
@@ -903,15 +903,15 @@ Receipt этого набора — `build/certification/spacecraft-acceptance/c
 
 Training §44: [паспорт расчёта](../scenarios/training/EVALUATION.md#паспорт-расчёта-44)
 и [native паспорт SOAP](../development/upstream/soap/adapter/README.md).
-`tests/test_training_evaluation_contract.py` проверяет hashes, фактические
+`tests/training/test_training_evaluation_contract.py` проверяет hashes, фактические
 экземпляры фабрики, статусы вызовов, отмену кэша при смене версии/входа и CAS.
-`tests/adapters/soap/test_simulator_history.py` использует подставной executable
+`tests/spacecraft/soap/test_simulator_history.py` использует подставной executable
 с заданными строками; проверяет input/upstream/parser, внешние overrides,
 снимки до/после вызова и неизменность history. Физическая модель не запускается.
-Вложенные вызовы: `tests/test_training_assessment_provenance.py` — отдельные
+Вложенные вызовы: `tests/training/test_training_assessment_provenance.py` — отдельные
 планы/seed/changes, F1 и парные ссылки с reuse, оба recovery пути, MSB L3→L4,
 кэш fault-only входа, перенос и время жизни малых объектов.
-`tests/test_soap_execution_contract.py` проверяет доступность native результата
+`tests/spacecraft/test_soap_execution_contract.py` проверяет доступность native результата
 при ошибке parser и сброс ссылки перед следующим вызовом, без native процесса.
 Инструкция — [паспорта вложенных расчётов](../scenarios/training/ROLLOUTS.md).
 Поставка — `build/certification/assessment-provenance/final.json`.
@@ -925,9 +925,9 @@ Training §44: [паспорт расчёта](../scenarios/training/EVALUATION.
 требований из общей цели. Настоящие миссии и обучение локально не запускаются.
 
 Подтверждение spacecraft §29 и training §§14–15:
-`tests/test_post_cryo_contract.py`, `tests/test_soap_execution_contract.py`,
+`tests/spacecraft/test_post_cryo_contract.py`, `tests/spacecraft/test_soap_execution_contract.py`,
 проверки payload и выбранные короткие idle-hold проверки L2.
-Общий контракт хранения проверяется `tests/test_payload_streaming.py`,
+Общий контракт хранения проверяется `tests/spacecraft/test_payload_streaming.py`,
 `tests/test_domain_contracts.py`, `tests/test_core.py` на небольших данных
 вымышленного прибора; реальные сценарии и генераторы данных не вызываются.
 Инструкции: [post-cryo](../scenarios/spacecraft/POST_CRYO.md),
@@ -935,23 +935,23 @@ Training §44: [паспорт расчёта](../scenarios/training/EVALUATION.
 Проверка поставки этого набора — `build/certification/simple-contracts/final.json`.
 Более широкая научная/серверная приёмка этими контрактами не подтверждается.
 
-Training §33 и проверенная часть §34: `tests/test_model_contract.py`,
-`tests/test_model_loading.py` и короткие проверки evidence/promotion из
-`tests/test_outer_benchmark.py`. Используются маленькие JSON и checkpoint,
+Training §33 и проверенная часть §34: `tests/training/test_model_contract.py`,
+`tests/training/test_model_loading.py` и короткие проверки evidence/promotion из
+`tests/training/test_outer_benchmark.py`. Используются маленькие JSON и checkpoint,
 без optimizer/train, генератора данных или физических расчётов.
 [Контракт и реестр моделей](../scenarios/training/MODEL_REGISTRY.md) описывают
 текущие проверки и открытые части воспроизводимости.
 Поставка — `build/certification/model-contracts/final.json`.
 
 Происхождение для §34: `tests/test_source_version.py`, `tests/test_deployment.py`,
-`tests/test_training_provenance.py` и прежние короткие проверки cache/replay
+`tests/training/test_training_provenance.py` и прежние короткие проверки cache/replay
 из `tests/test_provenance.py`. Git используется только в маленьких временных
 репозиториях; trainer выдаёт заранее заданный объект без обучения.
 Runtime сохраняет неизвестное происхождение явно и не выдумывает commit.
 Поставка — `build/certification/training-provenance/final.json`.
 
-Контракт последовательности §40: `tests/test_training_workflow_contract.py`
-и `tests/test_training_evaluation_contract.py`.
+Контракт последовательности §40: `tests/training/test_training_workflow_contract.py`
+и `tests/training/test_training_evaluation_contract.py`.
 Генераторы, solver, twin и построение датасета заменены подставными функциями;
 настоящие MSB pipeline/journal, очередь и файловое хранилище работают на малых
 данных. Проверены сохранённый JSON, запрет подмены шагов через параметры,
@@ -963,14 +963,14 @@ Runtime сохраняет неизвестное происхождение я�
 и [граница L3/L4](../scenarios/training/EVALUATION.md).
 Поставка — `build/certification/training-evaluation/final.json`.
 
-Контракт §43: `tests/test_dataset_manifest.py`. Сборщик индексов и aggregation
+Контракт §43: `tests/training/test_dataset_manifest.py`. Сборщик индексов и aggregation
 получают готовые малые записи; solver, генератор задач, L3/L4 и обучение не
 выполняются. Проверяются полная схема, источник версий, null/false, подсчёт всех
 входов, train-only статистика, cache/repeat, перенос и отказы при повреждении.
 Действующий формат: [DatasetManifest](../scenarios/training/DATASET_MANIFEST.md).
 Поставка — `build/certification/dataset-manifest/final.json`.
 
-Контракт §52: `tests/test_training_result.py` и связанные проверки регистрации,
+Контракт §52: `tests/training/test_training_result.py` и связанные проверки регистрации,
 MSB provenance/pipeline и контекстной справки. Используются сохранённые малые
 metrics/evidence и один tensor для roundtrip runtime metadata в безопасном
 checkpoint. Trainer подменён выдачей готового TrainingRun; настоящие обучение,
@@ -979,7 +979,7 @@ inference, benchmark поиска и L3/L4 не запускаются. Пров
 Формат и рабочий путь: [TrainingRun result](../scenarios/training/TRAINING_RESULT.md).
 Поставка — `build/certification/training-result/final.json`.
 
-Контракт §23: `tests/test_training_partitions.py`, `tests/test_dataset_manifest.py`
+Контракт §23: `tests/training/test_training_partitions.py`, `tests/training/test_dataset_manifest.py`
 на малых готовых записях. Генераторы, solver, обучение, inference и L3/L4 не
 вызываются; проверка некорректной ranking-пары завершается до вызова сети.
 Нормировка, сведение ID/family/split/hash, четыре обязательных раздела,
@@ -988,8 +988,8 @@ inference, benchmark поиска и L3/L4 не запускаются. Пров
 [разделение данных](../scenarios/training/DATA_PARTITIONS.md).
 Поставка — `build/certification/training-instances/final.json`.
 
-Контракты §§6/10: `tests/test_training_teacher_contract.py` и
-`tests/test_training_instance_contract.py`. Готовые планы неизвестного прибора
+Контракты §§6/10: `tests/training/test_training_teacher_contract.py` и
+`tests/training/test_training_instance_contract.py`. Готовые планы неизвестного прибора
 проходят общий MSB-вход, сохранение, повтор, структурную проверку и aggregation.
 Реальные solver, модели и L3/L4 не вызываются. Ключ кэша различает исходный blob,
 настройки/версии/дополнительные входы учителя и адаптера; изменённые действия
@@ -998,9 +998,9 @@ inference, benchmark поиска и L3/L4 не запускаются. Пров
 Поставка — `build/certification/training-teachers/final.json`.
 
 Контракт Training §50: [матрица всех десяти ограничений](../scenarios/training/ADMISSION.md).
-`tests/test_training_v1_contract.py` проверяет supervised-only вход, целочисленные
+`tests/training/test_training_v1_contract.py` проверяет supervised-only вход, целочисленные
 квоты без потери невыбранных планов и внешний repair proposals.
-`tests/test_benchmark_admission.py` — полный состав gates каждой роли,
+`tests/training/test_benchmark_admission.py` — полный состав gates каждой роли,
 численные интервалы/пороги, отдельную регрессию прежней модели, повреждения
 артефактов и fallback до загрузки весов. Проверки partitions, labels,
 parallel, network, registry и отчётов покрывают остальные строки матрицы.
@@ -1008,13 +1008,13 @@ parallel, network, registry и отчётов покрывают остальн�
 обучение и нагрузка не запускаются. Поставка и ссылки документации —
 `build/certification/training-admission/final.json`.
 
-Граница runtime в Training §10: `tests/test_training_runtime_contract.py`
+Граница runtime в Training §10: `tests/training/test_training_runtime_contract.py`
 проверяет неизвестный прибор, baseline/teacher, MSB propose/check/repair, L1
 screening и состав дочернего planner, парный L2 benchmark и предыдущую модель.
 Планы и исходы заданы; GDS/SOAP и обучение не запускаются. Выбор baseline
 и native счётчика находится в адаптерах, список поддержки learned engines —
 в составе plugins. Инструкция — [INSTANCES.md](../scenarios/training/INSTANCES.md).
-Контракт Training §3: `tests/test_training_inference_modes.py` проверяет
+Контракт Training §3: `tests/training/test_training_inference_modes.py` проверяет
 предварительный baseline, ранжирование и ограниченный repair, явные min/max
 предпочтения и policy_weight, нормированный score VGBS, encoder reuse,
 внешние masks/EOS, строгие квоты, повреждённый вывод и загрузку модели,
@@ -1024,7 +1024,7 @@ screening и состав дочернего planner, парный L2 benchmark 
 запрещён fixture неизвестного прибора. Поставка этого набора и документации —
 `build/certification/training-modes/final.json`.
 
-Границы Training §5: `tests/test_training_constraints.py` использует два действия
+Границы Training §5: `tests/training/test_training_constraints.py` использует два действия
 неизвестного прибора, общий структурный checker и заданные L3/L4 outcomes.
 Проверены hard/soft masks, EOS и locked, вложенные правила и параллельные
 размещения, передача блоков в repair/aggregation/restore, применение
@@ -1035,7 +1035,7 @@ screening и состав дочернего planner, парный L2 benchmark 
 Поставка и документация — `build/certification/training-constraints/final.json`.
 
 Границы Training §§35–37 сопоставлены с публичными входами и кодом.
-`tests/test_training_outer_fallback.py` проверяет L1 load/prediction/OOD
+`tests/training/test_training_outer_fallback.py` проверяет L1 load/prediction/OOD
 fallback, quota/cache/true archive и продолжение после checkpoint, в том
 числе после успешного learned поколения. Используются заданные ask/tell,
 готовые оценки и подставной teacher неизвестного прибора; генетический

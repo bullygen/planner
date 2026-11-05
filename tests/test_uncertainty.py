@@ -8,10 +8,10 @@ from mission_planner.domain import Action, BlockContract, Goals, MissionProject,
 from mission_planner.domain.hierarchy import configuration_hash
 from mission_planner.domain.plans import freeze_selection, insert_block
 from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics import binomial_interval
+from mission_planner.physics.statistics.statistics import binomial_interval
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.uncertainty import assess_ensemble
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
 @pytest.fixture

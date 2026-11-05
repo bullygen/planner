@@ -235,7 +235,7 @@ baseline; его фактический движок указан в `baseline_e
 отсутствующий или неоднозначный адаптер; `PLUGIN_TRAINING_INVALID` запрещает
 дублировать владельца scenario ID.
 
-`tests/test_training_instance_contract.py` проверяет обязательные поля,
+`tests/training/test_training_instance_contract.py` проверяет обязательные поля,
 повреждения, порядок целей после CAS, перенос без текущего плагина, разделение
 антенной/космической конфигурации и неизвестный лабораторный прибор. Для него
 готовый вход проходит общий writer, восстановление, структурный checker,
@@ -243,7 +243,7 @@ baseline; его фактический движок указан в `baseline_e
 вызываются. Эта проверка не подтверждает физическую точность модели прибора
 или качество обученной сети.
 
-`tests/test_training_runtime_contract.py` использует вымышленный прибор и
+`tests/training/test_training_runtime_contract.py` использует вымышленный прибор и
 готовые планы: выбор внешнего baseline/teacher, OOD fallback, MSB propose,
 check/repair, L1 screening, сохранение состава плагинов дочернего benchmark,
 L2 benchmark и прежняя модель. Native GDS запрещён тестовой подстановкой,

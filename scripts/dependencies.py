@@ -26,9 +26,17 @@ def read_lock():
     return json.loads(SOURCE_LOCK.read_text())
 
 
+def checkout_path(configuration):
+    """Checkout location belongs to the shared dependency manifest."""
+    relative = Path(configuration['path'])
+    if relative.is_absolute() or '..' in relative.parts:
+        raise RuntimeError('Checkout path must be relative to external/')
+    return REPOSITORY / 'external' / relative
+
+
 def source_state(name, configuration):
     """Сравнить checkout, remote origin и exact commit с декларацией зависимостей."""
-    directory = REPOSITORY / "external" / name
+    directory = checkout_path(configuration)
     if not (directory / ".git").exists():
         return {"name": name, "path": str(directory), "state": "missing"}
     commit = command(["git", "rev-parse", "HEAD"], cwd=directory)
@@ -43,7 +51,8 @@ def sync_sources(lock):
     """Скачать/переключить только заданные commits; local tracked edits требуют решения пользователя."""
     (REPOSITORY / "external").mkdir(exist_ok=True)
     for name, configuration in lock["repositories"].items():
-        directory = REPOSITORY / "external" / name
+        directory = checkout_path(configuration)
+        directory.parent.mkdir(parents=True, exist_ok=True)
         if not directory.exists():
             command(["git", "clone", "--no-checkout", configuration["url"], str(directory)])
         origin = command(["git", "remote", "get-url", "origin"], cwd=directory)
@@ -64,9 +73,9 @@ def sync_sources(lock):
         print(json.dumps(state, ensure_ascii=False))
 
 
-def verify_assets(runtime, *, group=None):
-    from mission_planner.plugins.twin.soap_adapter.installation import verify_assets as verify
-    return verify(runtime, manifest=MANIFESTS / "soap-assets.lock.json", group=group)
+def verify_assets(runtime, *, data_root=None, group=None):
+    from soap_adapter.installation import verify_assets as verify
+    return verify(runtime, data_root=data_root, manifest=MANIFESTS / "soap-assets.lock.json", group=group)
 
 
 def build_gds_wheel(lock):
@@ -74,8 +83,8 @@ def build_gds_wheel(lock):
     configuration = lock["repositories"]["gds"]
     if source_state("gds", configuration)["state"] != "locked":
         raise RuntimeError("GDS checkout не соответствует lock")
-    source = REPOSITORY / "external/gds"
-    build_directory = REPOSITORY / "build/dependencies" / ("gds-" + configuration["commit"]) / "cmake"
+    source = checkout_path(configuration)
+    build_directory = REPOSITORY / "build/dependencies/optimization" / ("gds-" + configuration["commit"]) / "cmake"
     destination = REPOSITORY / "build/wheels"
     destination.mkdir(parents=True, exist_ok=True)
     configuration = lock["repositories"]["gds"]
@@ -95,13 +104,29 @@ def build_gds_wheel(lock):
     return receipts
 
 
-def build_soap(lock, runtime, *, rebuild=False, prepare_only=False):
+def build_soap_adapter_wheel():
+    """Собрать самостоятельный Python API без C++ сборки и научных данных."""
+    reference = REPOSITORY / 'external/spacecraft/soap_adapter/src/soap_adapter/data/source.json'
+    locked = {key: value for key, value in read_lock()['repositories']['soap'].items() if key != 'path'}
+    if json.loads(reference.read_text()) != locked:
+        raise RuntimeError('Версия SOAP в самостоятельном модуле отличается от source lock')
+    destination = REPOSITORY / 'build/wheels'
+    destination.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation',
+                    '--wheel-dir', str(destination), str(REPOSITORY / 'external/spacecraft/soap_adapter')], check=True)
+    wheel = destination / 'asc_soap_adapter-0.2.0-py3-none-any.whl'
+    receipt = {'file': wheel.name, 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest()}
+    (destination / 'soap-adapter-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    return receipt
+
+
+def build_soap(lock, runtime, *, data_root, rebuild=False, prepare_only=False):
     """Передать закреплённый checkout публичному Python API SoapAdapter."""
-    from mission_planner.plugins.twin.soap_adapter import SoapAdapter
+    from soap_adapter import SoapAdapter
     configuration = lock["repositories"]["soap"]
     if source_state("soap", configuration)["state"] != "locked":
-        raise RuntimeError("Сначала синхронизируйте external/soap")
-    return SoapAdapter.install(source=REPOSITORY / "external/soap", runtime=runtime,
+        raise RuntimeError("Сначала синхронизируйте external/spacecraft/soap")
+    return SoapAdapter.install(source=checkout_path(configuration), runtime=runtime, data_root=data_root,
         configuration=configuration, source_lock=SOURCE_LOCK,
         assets_lock=MANIFESTS / "soap-assets.lock.json", rebuild=rebuild, prepare_only=prepare_only)
 
@@ -111,11 +136,11 @@ def build_ariadna_wheel(lock):
     configuration = lock["optional_repositories"]["interferometer_delay_model"]
     if source_state("interferometer_delay_model", configuration)["state"] != "locked":
         raise RuntimeError("Сначала выполните sync --with-science для полного модуля ARIADNA")
-    source = REPOSITORY / "external/interferometer_delay_model"
-    recipe = REPOSITORY / "external/python/ariadna"
+    source = checkout_path(configuration)
+    recipe = REPOSITORY / "external/astrometry/ariadna"
     destination = REPOSITORY / "build/wheels"
     destination.mkdir(parents=True, exist_ok=True)
-    build_directory = REPOSITORY / "build/dependencies" / ("ariadna-" + configuration["commit"]) / "cmake"
+    build_directory = REPOSITORY / "build/dependencies/astrometry" / ("ariadna-" + configuration["commit"]) / "cmake"
     with tempfile.TemporaryDirectory(prefix="ariadna-wheel-", dir=destination) as produced:
         subprocess.run([sys.executable, "-m", "pip", "wheel", "--verbose", "--no-deps", "--no-build-isolation",
                         "--config-settings=build-dir=" + str(build_directory),
@@ -137,9 +162,12 @@ def build_ariadna_wheel(lock):
 def main():
     """status/sync/wheel/soap/verify-assets доступны без ad-hoc путей в /tmp."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "sync", "wheel", "ariadna-wheel", "soap", "verify-assets"))
+    parser.add_argument("action", choices=("status", "sync", "wheel", "soap-adapter-wheel", "ariadna-wheel", "soap", "relocate-soap", "verify-assets"))
     parser.add_argument("--with-science", action="store_true", help="включить необязательные научные исходники в sync/status")
     parser.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", REPOSITORY / "data")))
+    parser.add_argument('--soap-root', type=Path,
+                        default=Path(os.environ.get('MISSION_PLANNER_SOAP_ROOT', REPOSITORY / 'external/spacecraft/soap_runtime')),
+                        help='Установка SOAP с исходниками/бинарником, вне каталога данных')
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--prepare-only", action="store_true",
                         help="собрать SOAP и библиотеки без Files; сертификация отдельным вызовом soap")
@@ -151,18 +179,26 @@ def main():
         if arguments.action not in ("sync", "status"):
             parser.error("--with-science используется только с sync/status")
         lock = {**lock, "repositories": {**lock["repositories"], **lock.get("optional_repositories", {})}}
-    runtime = arguments.data_root.resolve() / "system" / "simulators" / "soap"
+    runtime = arguments.soap_root.resolve()
+    data_root = arguments.data_root.resolve() / 'system/simulators/soap'
+    if arguments.action in {'soap', 'relocate-soap', 'verify-assets'} and runtime.is_relative_to(arguments.data_root.resolve()):
+        parser.error('--soap-root должен находиться вне --data-root')
     if arguments.action == "status":
         print(json.dumps([source_state(name, value) for name, value in lock["repositories"].items()], ensure_ascii=False, indent=2))
     elif arguments.action == "sync":
         sync_sources(lock)
     elif arguments.action == "verify-assets":
-        print(json.dumps(verify_assets(runtime), ensure_ascii=False))
+        print(json.dumps(verify_assets(runtime, data_root=data_root), ensure_ascii=False))
     elif arguments.action == "soap":
-        print(json.dumps(build_soap(lock, runtime, rebuild=arguments.rebuild,
+        print(json.dumps(build_soap(lock, runtime, data_root=data_root, rebuild=arguments.rebuild,
                                     prepare_only=arguments.prepare_only), ensure_ascii=False, indent=2))
+    elif arguments.action == 'relocate-soap':
+        from soap_adapter import SoapAdapter
+        print(json.dumps(SoapAdapter.relocate(old_root=data_root, runtime=runtime, data_root=data_root), indent=2))
     elif arguments.action == "ariadna-wheel":
         print(json.dumps(build_ariadna_wheel(lock), ensure_ascii=False, indent=2))
+    elif arguments.action == 'soap-adapter-wheel':
+        print(json.dumps(build_soap_adapter_wheel(), ensure_ascii=False, indent=2))
     elif arguments.action == "wheel":
         print(json.dumps(build_gds_wheel(lock), ensure_ascii=False, indent=2))
 

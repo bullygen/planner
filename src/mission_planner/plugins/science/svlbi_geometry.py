@@ -15,7 +15,7 @@ from mission_planner.app.registry import engine_spec
 from mission_planner.domain import ScienceEvaluation, SyntheticDataset
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.science import spacecraft_masks as masks
+from mission_planner.plugins.science.spacecraft import spacecraft_masks as masks
 from mission_planner.plugins.science.label_sources import declare
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, observation_geometry, validate_spectral_configuration
 from mission_planner.plugins.science.svlbi_records import RECORD_SCHEMA, RECORD_UNITS, validate_observation_record
@@ -92,7 +92,7 @@ class GeometryObservationEngine(VisibilityObservationEngine):
             for action in execution.schedule.actions if action.name in selected}
         return SyntheticDataset(name='uv-' + execution.name, scenario=scenario.clone(),
             schedule_hash=schedule_hash(execution.schedule), records=records, arrays=arrays, fidelity='geometry_only',
-            provenance={'engine': self.spec.clone(), 'records_schema': RECORD_SCHEMA, 'record_units': dict(RECORD_UNITS),
+            provenance={'engine': self.spec.clone(), 'delay_model': arrays.pop('delay_model_provenance'), 'records_schema': RECORD_SCHEMA, 'record_units': dict(RECORD_UNITS),
                 'sampling': {'location': 'interval_midpoint', 'maximum_interval_s': config['sample_interval_s'],
                              'time_bandwidth_smearing': 'not_modeled'},
                 'calibration_scope': 'executed_service_and_calibration_same_station; no_flux_snr_quality_claim',

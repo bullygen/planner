@@ -10,7 +10,7 @@ from numbers import Real
 import numpy as np
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics import covariance_matrix
+from mission_planner.physics.statistics.statistics import covariance_matrix
 from mission_planner.physics.units import convert_value, physical_unit
 
 

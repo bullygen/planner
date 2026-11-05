@@ -42,7 +42,7 @@ report = planner.assess(schedule, configuration={
 })
 ```
 
-Учебный [tutorials/28_antenna_recovery.py](../../../tutorials/28_antenna_recovery.py)
+Учебный [tutorials/antenna/28_antenna_recovery.py](../../../tutorials/antenna/28_antenna_recovery.py)
 показывает сохранение этой настройки через MSB. Его `main` проверяет только
 конфигурацию; научный расчёт запускается отдельным вызовом `planner.assess`.
 

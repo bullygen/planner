@@ -23,21 +23,21 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
     from mission_planner.domain.concurrent_resources import ConcurrentResources
     resource_policy = ConcurrentResources(scenario.config)
     if resource_policy.explicit and scenario.scenario in {'spacecraft', 'svlbi'}:
-        from mission_planner.plugins.scheduler.spacecraft_parallel import validate_lanes
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_lanes
         validate_lanes(result.actions)
     if scenario.scenario == 'spacecraft':
-        from mission_planner.scenarios.spacecraft_predicates import validate_predicate_bindings
-        from mission_planner.scenarios.spacecraft_post_cryo import validate_post_cryo
+        from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
+        from mission_planner.scenarios.spacecraft.spacecraft_post_cryo import validate_post_cryo
         try:
             validate_post_cryo(scenario.config)
             validate_predicate_bindings(scenario, result.goals.get_items(), result.blocks)
         except PlannerError as error:
             errors.append(Violation(name='observation-predicate', code=error.code, message=str(error)))
     if any(r.get('expression', {}).get('kind') == 'antenna_visit' for r in scenario.config.get('constraints', [])):
-        from mission_planner.plugins.scheduler.antenna_visit_rules import schedule_visit_violations
+        from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
         errors.extend(schedule_visit_violations(result))
     if scenario.scenario == "antennaarray":
-        from mission_planner.plugins.twin.antenna_execution import execution_checkpoint
+        from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
         execution_checkpoint(scenario)
     goals = {g.name: g for g in result.goals.get_items()}
     seen, activities = set(), {}
@@ -61,7 +61,8 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
             fail("LOCKED_PLAN", "Новое действие попало в зафиксированное прошлое", action)
         pending = False
         if allow_pending_auxiliary and scenario.scenario in {'spacecraft', 'svlbi'}:
-            from mission_planner.plugins.scheduler.spacecraft_parallel import auxiliary, validate_auxiliary
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_auxiliary
             pending = auxiliary(action)
             if pending:
                 validate_auxiliary(action)
@@ -100,7 +101,7 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
             fail("GOAL_DUPLICATE", f"Цель {goal.name} исполнена несколько раз")
     errors.extend(resource_policy.violations(result.actions))
     if scenario.scenario in {'spacecraft', 'svlbi'}:
-        from mission_planner.plugins.twin.spacecraft_downlink import duplicate_groups
+        from mission_planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
         try:
             duplicate_groups(result.actions, placed=True)
         except PlannerError as error:
@@ -175,15 +176,15 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
         fail(error.code, str(error))
     errors.extend(block_violations(result, revalidate_configuration=revalidate_block_configuration))
     if scenario.scenario == "spacecraft":
-        from mission_planner.scenarios.spacecraft_calibration import calibration_violations
+        from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_violations
         errors.extend(calibration_violations(result, allow_pending=allow_pending_calibration))
     if scenario.scenario in ("spacecraft", "svlbi"):
         from mission_planner.scenarios.svlbi_sequence import sequence_violations
         errors.extend(sequence_violations(result, allow_pending=allow_pending_calibration))
-        from mission_planner.scenarios.spacecraft_propulsion import propulsion_sequence_violations
+        from mission_planner.scenarios.spacecraft.spacecraft_propulsion import propulsion_sequence_violations
         errors.extend(propulsion_sequence_violations(result, allow_pending=allow_pending_controls))
     if dynamics and scenario.scenario == "antennaarray" and not errors:
-        from mission_planner.plugins.twin.antennaarray import antenna_trace
+        from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
         extra, trace, _, _ = antenna_trace(result)
         errors.extend(extra)
         result.state_trace = trace
@@ -191,7 +192,7 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
             from mission_planner.storage.local_project_store import digest
             result.diagnostics["antenna_trace_hash"] = digest(trace)
     elif dynamics and scenario.scenario in ("spacecraft", "svlbi") and not errors:
-        from mission_planner.plugins.twin.soap_twin import SoapTwin
+        from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
         # SOAP принимает только структурно проверенный immutable input. Полный
         # статус и hash публикуются ниже, после физического forward pass.
         result.status, result.checked_hash = "FEASIBLE", schedule_hash(result)
@@ -199,7 +200,7 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
         full_rollout = getattr(selected_twin, "recheck_full_plan", selected_twin.simulate_nominal)
         twin_result = full_rollout(result, scenario.seed)
         errors.extend(twin_result.feedback.violations)
-        from mission_planner.plugins.twin.spacecraft_recovery import data_violations
+        from mission_planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
         errors.extend(data_violations(twin_result))
         if not twin_result.success and not twin_result.feedback.violations:
             fail("TWIN_UNCONFIRMED", "Цифровой двойник не подтвердил исполнение")
@@ -210,7 +211,8 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
                                   momentum_dumps=twin_result.final_state.get("momentum_dumps", []))
     if dynamics and not errors and result.blocks:
         from mission_planner.domain.hierarchy import block_trace_violations
-        from mission_planner.physics.telemetry_samples import antenna_state_samples, spacecraft_state_samples
+        from mission_planner.physics.telemetry.telemetry_samples import antenna_state_samples
+        from mission_planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
         samples = (antenna_state_samples if scenario.scenario == "antennaarray" else spacecraft_state_samples)(scenario, result.state_trace)
         errors.extend(block_trace_violations(result, samples))
     result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")

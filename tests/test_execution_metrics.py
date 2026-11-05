@@ -94,7 +94,7 @@ def test_l2_failed_execution_retains_measurements_and_externalizes_plan(monkeypa
     from mission_planner.storage.local_project_store import ProjectStore
     from mission_planner.plugins.training.benchmark import evaluate_plan
     from mission_planner.plugins.training.storage import read_json
-    from test_antenna_state import checked_plan
+    from antenna.test_antenna_state import checked_plan
     plan = checked_plan(monkeypatch)
     store = ProjectStore(tmp_path / "data")
     project = store.create("metrics")

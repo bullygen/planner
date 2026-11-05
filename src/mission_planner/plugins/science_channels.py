@@ -10,7 +10,7 @@ from typing import ClassVar
 from mission_planner.domain import DataProduct, SyntheticDataset
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.intent_experiment import science_check
+from mission_planner.plugins.experiment.intent_experiment import science_check
 from mission_planner.ports.execution_measurements import measure_engine_calls
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest

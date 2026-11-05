@@ -5,7 +5,7 @@ import pytest
 
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.worker import run_worker
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 
 

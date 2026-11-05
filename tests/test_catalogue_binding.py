@@ -6,16 +6,20 @@ import pytest
 
 from mission_planner.domain import DataProduct, EngineProfile, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft import goals_from_catalogue
-from mission_planner.scenarios.spacecraft_catalogue import FORMAT, catalogue_rows, schema
-from mission_planner.scenarios.spacecraft_catalogue_identity import KEY, catalogue_identity, catalogue_report
-from mission_planner.scenarios.spacecraft_report import spacecraft_plan_report
+from mission_planner.scenarios.spacecraft.spacecraft import goals_from_catalogue
+from mission_planner.scenarios.spacecraft.spacecraft_catalogue import FORMAT
+from mission_planner.scenarios.spacecraft.spacecraft_catalogue import catalogue_rows
+from mission_planner.scenarios.spacecraft.spacecraft_catalogue import schema
+from mission_planner.scenarios.spacecraft.spacecraft_catalogue_identity import KEY
+from mission_planner.scenarios.spacecraft.spacecraft_catalogue_identity import catalogue_identity
+from mission_planner.scenarios.spacecraft.spacecraft_catalogue_identity import catalogue_report
+from mission_planner.scenarios.spacecraft.spacecraft_report import spacecraft_plan_report
 
 
 @pytest.fixture(autouse=True)
 def no_generator(monkeypatch):
     """Любая случайная генерация каталога считается ошибкой этой проверки."""
-    import mission_planner.scenarios.spacecraft as factory
+    import mission_planner.scenarios.spacecraft.spacecraft as factory
     monkeypatch.setattr(factory, 'generate_catalogue', lambda **kwargs: pytest.fail('Генератор запрещён'))
 
 
@@ -125,7 +129,7 @@ def test_bad_selection_fails_before_observation_compilation(selection):
 def test_public_task_builds_new_intent_without_changing_template_or_running_engines(monkeypatch):
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import ExperimentIntent, MissionProject
-    from mission_planner.scenarios.spacecraft_catalogue import CreateCatalogueIntent
+    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
     from mission_planner.app.extensions import ApplicationPlugin
     catalogue = product(); old = schedule(catalogue)
     template = ExperimentIntent(name='template', scenario=old.scenario, goals=old.goals,
@@ -152,7 +156,7 @@ def test_public_task_builds_new_intent_without_changing_template_or_running_engi
     {'template_name': 'template', 'contracts': {}, 'orientation': {}, 'optional': 'false'},
     {'template_name': 'template', 'contracts': {}, 'orientation': {}, 'unknown': 1}])
 def test_task_rejects_bad_attributes_before_project_lookup(attributes):
-    from mission_planner.scenarios.spacecraft_catalogue import CreateCatalogueIntent
+    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
     with pytest.raises(PlannerError, match='CATALOGUE_CONFIG'):
         CreateCatalogueIntent(None).run_dataproduct(product(), attributes)
 

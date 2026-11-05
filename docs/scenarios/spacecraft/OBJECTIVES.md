@@ -18,8 +18,8 @@
 
 Источник `execution` читает `TwinRunResult.metrics` и `metric_units`, которые
 заполняет плагин L3. Общий L1 не импортирует предметные агрегаторы. Сводка
-КА находится в `plugins/outer/spacecraft_metrics.py`, подключённом через
-`plugins/twin/soap_twin.py`. Она применима к `spacecraft` и `svlbi` и не
+КА находится в `plugins/outer/spacecraft/spacecraft_metrics.py`, подключённом через
+`plugins/twin/spacecraft/soap_twin.py`. Она применима к `spacecraft` и `svlbi` и не
 запускает повторное физическое моделирование.
 
 ## Исполнение и ресурсы
@@ -216,7 +216,7 @@ target, параметров, начала и полной длительнос�
 пропущенные ID; `ScienceEvaluation.provenance.program_completion` — состав,
 доли и знаменатели научной программы. Метаданные учебных меток отделяют
 факт исполнения L3 от completion proxy L4. Код категорий расположен в
-`scenarios/spacecraft_programs.py`, агрегаторы — в `plugins/outer` и
+`scenarios/spacecraft/spacecraft_programs.py`, агрегаторы — в `plugins/outer` и
 `plugins/science`; общие MSB операции и сущности не расширяются.
 
 ## Базовый вектор §23 и устойчивость
@@ -260,9 +260,9 @@ L2. Десять предпочтений §22 имеют отдельный
 Короткие проверки `tests/test_execution_objectives.py` проверяют сводку
 на заданных отсчётах, единицы, неизвестные значения, сериализацию MSB,
 произвольный новый прибор и шестисекундный ресурсный баланс с отказом SSD.
-`tests/test_spacecraft_orientation_contracts.py` проверяет подключение сводки
+`tests/spacecraft/test_spacecraft_orientation_contracts.py` проверяет подключение сводки
 к SoapTwin по сохранённым синтетическим native-файлам.
-`tests/test_spacecraft_program_objectives.py` проверяет категории, неполные
+`tests/spacecraft/test_spacecraft_program_objectives.py` проверяет категории, неполные
 команды, знаменатели, смешанную миссию, GUI metadata и парные потери L4 на
 двух заданных стратах. Общие единицы и связь robustness с L1 проверяются
 на лабораторном oracle. Это не физический прогон SOAP, статистическое

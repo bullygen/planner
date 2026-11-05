@@ -87,7 +87,7 @@ immutable blobs не являются опубликованным DatasetManife
 
 ```python
 from mission_planner.plugins.training.storage import read_json
-from mission_planner.plugins.twin.soap_adapter import SoapSimulator
+from soap_adapter import SoapSimulator
 
 label = read_json(planner, selected_row["evaluation_ref"])
 run_id = label["provenance"]["soap"]["run_id"]

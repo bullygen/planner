@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from mission_planner.domain import Goals, ObservationGoal, TimeWindow
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft_power import navigator_heritage_array
+from mission_planner.scenarios.spacecraft.spacecraft_power import navigator_heritage_array
 
 
 def demo_resources(horizon_s):
@@ -94,7 +94,7 @@ def scan_batch(science_source_id, calibrator_id, *, scan_count, scan_duration_s,
 
 def stabilization_after_dump(delta_v_mm_s, *, policy="nominal"):
     """Общее проектное правило spacecraft/svlbi; физический Δv измеряет L3."""
-    from mission_planner.scenarios.spacecraft_propulsion import stabilization_after_dump as requirement
+    from mission_planner.scenarios.spacecraft.spacecraft_propulsion import stabilization_after_dump as requirement
     return requirement(delta_v_mm_s, policy=policy)
 
 
@@ -153,8 +153,9 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
     import erfa
 
     from mission_planner.domain import EngineProfile, ExperimentIntent
-    from mission_planner.physics.geometry import apparent_direction, earth_matrix
-    from mission_planner.scenarios.spacecraft import demo_intent as spacecraft_demo
+    from mission_planner.physics.astrometry.geometry import apparent_direction
+    from mission_planner.physics.astrometry.geometry import earth_matrix
+    from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as spacecraft_demo
 
     base = spacecraft_demo(seed=seed, exposure_s=10., scan_count=1)
     scenario = base.scenario

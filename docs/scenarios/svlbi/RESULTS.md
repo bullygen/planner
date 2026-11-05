@@ -52,7 +52,7 @@ GET /api/projects/{project_id}/objects/{evaluation_name}/tasks/svlbi_report?ense
 Сценарий не вводит отдельные операции MSB, сущности `domain` или маршруты API.
 
 Общие поля космического сегмента собирает
-`scenarios/spacecraft_report_common.py`. Публичные функции `svlbi_report.py`
+`scenarios/spacecraft/spacecraft_report_common.py`. Публичные функции `svlbi_report.py`
 и `spacecraft_report.py` задают собственные схемы и научные сводки.
 Антенный сценарий и другие приборы этот ресурсный контракт не наследуют.
 

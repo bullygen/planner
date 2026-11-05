@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Проверка панелей результатов</title>
+<link rel="stylesheet" href="/ui/style.css"><script src="/ui/extensions.js"></script></head>
+<body><main style="padding:24px;max-width:1300px;margin:auto"><h1>Просмотр сохранённого результата</h1>
+<p id="receipt">Проверка интерфейса…</p><select id="plot-kind"><option value="resources">Телеметрия</option><option value="downlink_windows">Доступность</option></select>
+<select id="plot-field"><option value="virk_ground_elevation_deg">Высота</option><option value="virk_minimum_mean_direction_rate_deg_s">Необходимая скорость</option></select>
+<div id="extension-plot-controls"></div><div id="extension-telemetry-details"></div><div id="extension-science-details"></div></main>
+<script type="module">
+const checks=[];const check=(value,label)=>{if(!value)throw new Error(label);checks.push(label);};
+const until=async predicate=>{for(let i=0;i<80;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,25));}throw new Error('DOM update timeout');};
+try{
+ const $=id=>document.getElementById(id),node=(tag,text)=>{const element=document.createElement(tag);if(text!==undefined)element.textContent=text;return element;};
+ const state={selected:{type:'TwinRunResult',name:'saved',schedule:{scenario:{scenario:'svlbi'}}},projectId:'fixture',project:{items:{}},telemetry:{fields:[{field:'virk_ground_elevation_deg'},{field:'virk_minimum_mean_direction_rate_deg_s'}]}};
+ const loads=[],requests=[];let field=null,extensions;
+ const metric={name:'completion',metric:'completion_fraction',direction:'max',unit:'1'};
+ const row={name:'scenario <img src=x onerror=alert(1)>',probability:0,samples:2,conditional_success_interval:[0,1],
+  status_counts:{success:{successes:0,known:2},execution_success:{successes:2,known:2},observation_success:{successes:0,known:0}},
+  science:{reference_mean:0,realized_mean:null,signed_loss_mean:null,paired_samples:1,samples:2},failure_counts:{LOST:1}};
+ const host={$,state,node,bind:(id,action,event='click')=>$(id).addEventListener(event,action),current:()=>state.selected,
+  button:(text,action)=>{const element=node('button',text);element.addEventListener('click',action);return element;},
+  formatMetric:String,projectURL:path=>path,renderTelemetryField:()=>field=$('plot-field').value,
+  updatePlotControls:()=>extensions.emit('plotControls',$('plot-kind').value),loadPlot:async(...args)=>loads.push(args),
+  api:async url=>{if(!url.includes('/tasks/'))return fetch(url);requests.push(url);const offset=Number(new URL(url,location.origin).searchParams.get('offset'));return {status:'recorded',method:'stratified_monte_carlo',offset,limit:20,total:21,metrics:[metric],selected_metric:metric,rows:[row]};}};
+ extensions=UIExtensions.create();
+ await extensions.load([{name:'downlink',module:'/scenarios/spacecraft/ui/downlink.js',fragments:{'telemetry-details':'/scenarios/spacecraft/ui/downlink-details.html','plot-controls':'/scenarios/spacecraft/ui/downlink-plot-help.html','science-details':'/scenarios/spacecraft/ui/downlink-summary.html'}},
+  {name:'failure_comparison',module:'/scenarios/ui/failure-comparison.js',fragments:{'science-details':'/scenarios/ui/failure-comparison.html'}}],host);
+ extensions.emit('telemetryLoaded');
+ let buttons=$('downlink-telemetry-actions').querySelectorAll('button');
+ check(buttons.length===5&&!buttons[0].disabled&&buttons[1].disabled&&buttons[2].disabled&&!buttons[3].disabled,'real DOM disables absent geometry fields');
+ buttons[3].click();await until(()=>loads.length===1);check(field==='virk_minimum_mean_direction_rate_deg_s','real click selects stored rate field');
+ buttons[4].click();await until(()=>loads.length===2);check(loads[1][1]==='downlink_windows'&&!$('downlink-window-help').hidden,'window guidance visible after plot selection');
+ state.selected={type:'EnsembleResult',name:'mc & saved'};extensions.emit('renderSelection',state.selected);
+ check($('downlink-telemetry').hidden&&$('downlink-telemetry-actions').children.length===0,'selection clears old spacecraft controls');
+ $('failure-comparison-load').click();await until(()=>$('failure-comparison-rows').rows.length===1);
+ check(requests[0].includes('mc%20%26%20saved'),'object ID encoded in read-only request');
+ check(!$('failure-comparison-rows').querySelector('img'),'scenario label remains text');
+ const cells=$('failure-comparison-rows').rows[0].cells;
+ check(cells[1].textContent==='0'&&cells[6].textContent==='0'&&cells[7].textContent==='—','zero and unknown remain different');
+ $('failure-comparison-next').click();await until(()=>$('failure-comparison-page').textContent.includes('21–21'));
+ check(requests.at(-1).includes('offset=20')&&requests.at(-1).includes('metric=completion'),'real pagination preserves selected metric');
+ check($('failure-comparison-next').disabled&&!$('failure-comparison-prev').disabled,'last-page controls match result');
+ $('failure-comparison-prev').click();await until(()=>$('failure-comparison-page').textContent.includes('1–20'));
+ // Финальный screenshot содержит обе панели и инструкции, без новых запросов данных.
+ state.selected={type:'PlanEvaluation',name:'evaluation',schedule:{scenario:{scenario:'svlbi'},checked_hash:'same'}};
+ extensions.emit('telemetryLoaded');extensions.emit('plotControls','downlink_windows');
+ $('receipt').textContent='Проверок интерфейса: '+checks.length;
+ await fetch('/receipt',{method:'POST',body:JSON.stringify({passed:true,checks,scientific_jobs_started:0})});
+}catch(error){document.getElementById('receipt').textContent=String(error);await fetch('/receipt',{method:'POST',body:JSON.stringify({passed:false,error:String(error),checks})});}
+</script></body></html>

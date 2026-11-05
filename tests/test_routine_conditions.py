@@ -41,7 +41,7 @@ def spacecraft_result(condition, phase="abort"):
 
 
 def test_soap_abort_preserves_actual_cut_state_and_only_completed_science():
-    from mission_planner.plugins.twin.spacecraft_routine_monitor import monitor_spacecraft
+    from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
     condition = rule("charge < 5400", fields={"charge": "battery_charge_ah"}, units={"charge": "C"}, state_source="spacecraft_resources")
     schedule, result = spacecraft_result(condition)
     original = schedule.to_dict()
@@ -58,7 +58,7 @@ def test_soap_abort_preserves_actual_cut_state_and_only_completed_science():
 
 
 def test_dynamic_precondition_is_checked_at_entry_not_last_state():
-    from mission_planner.plugins.twin.spacecraft_routine_monitor import monitor_spacecraft
+    from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
     condition = rule("charge >= 2", fields={"charge": "battery_charge_ah"}, units={"charge": "A h"}, state_source="spacecraft_resources")
     schedule, result = spacecraft_result(condition, "precondition")
     result = monitor_spacecraft(schedule, result)
@@ -68,7 +68,7 @@ def test_dynamic_precondition_is_checked_at_entry_not_last_state():
 
 
 def test_missing_entry_sample_cannot_be_interpolated_or_treated_as_success():
-    from mission_planner.plugins.twin.spacecraft_routine_monitor import monitor_spacecraft
+    from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
     schedule, result = spacecraft_result(rule())
     result.telemetry = [row for row in result.telemetry if row.get("table") != "telemetry" or row["time_s"] != 1.]
     with pytest.raises(PlannerError, match="ROUTINE_STATE_UNAVAILABLE"):
@@ -106,9 +106,9 @@ def test_earliest_event_is_selected_across_overlapping_actions():
 
 
 def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(monkeypatch):
-    from test_antenna_state import checked_plan
+    from antenna.test_antenna_state import checked_plan
     from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.antennaarray import AntennaTwin
+    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from mission_planner.domain.plans import schedule_hash
     plan = checked_plan(monkeypatch)
     condition = rule("az > 5.05", fields={"az": "az_deg"}, units={"az": "deg"}, state_source="antenna_station", state_selector={"station_id": "*"})
@@ -127,8 +127,8 @@ def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(mon
 
 def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monkeypatch):
     import gds
-    from test_antenna_state import checked_plan
-    import mission_planner.plugins.scheduler.antenna_callbacks as callbacks
+    from antenna.test_antenna_state import checked_plan
+    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     plan = checked_plan(monkeypatch)
     monkeypatch.setattr(callbacks, "visibility", lambda *args, **kwargs: {"visible": True})
     goal = plan.goals.get("scan")
@@ -152,10 +152,10 @@ def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monke
 
 @pytest.mark.parametrize("threshold,feasible", [(4.9, True), (100., False)])
 def test_native_gds_checks_conditions_after_transition_not_during_domain_compilation(monkeypatch, threshold, feasible):
-    from test_antenna_state import checked_plan
+    from antenna.test_antenna_state import checked_plan
     from mission_planner.domain import ExperimentIntent
     from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
-    import mission_planner.plugins.scheduler.antenna_callbacks as callbacks
+    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     plan = checked_plan(monkeypatch)
     monkeypatch.setattr(callbacks, "visibility", lambda *args, **kwargs: {"visible": True})
     plan.goals.get("scan").parameters["routine_preconditions"] = [rule(f"az > {threshold}",

@@ -5,7 +5,7 @@
 отказов для оценки **фиксированного** расписания. Оценка с локальным repair
 выполняется отдельным режимом [ANTENNA_RECOVERY.md](ANTENNA_RECOVERY.md).
 
-Реестр `plugins/twin/antenna_failures.py` относится только к antennaarray. Для
+Реестр `plugins/twin/antenna/antenna_failures.py` относится только к antennaarray. Для
 других сценариев он не загружается, пока не запрошены именованные отказы;
 применить эти типы к spacecraft/svlbi нельзя. Пользовательские движки должны
 явно объявлять поддерживаемые `fault_models` в capabilities.
@@ -32,7 +32,7 @@ result = planner.assess(plan, configuration={
 непересекающиеся состояния с суммой вероятностей 1; несколько `failures`
 внутри одной страты действуют совместно. Вероятности не оцениваются по числу
 запусков. В GUI все поля имеют контекстную справку и единицы.
-Пример сохранения без расчёта: [tutorials/29_antenna_failures.py](../../../tutorials/29_antenna_failures.py).
+Пример сохранения без расчёта: [tutorials/antenna/29_antenna_failures.py](../../../tutorials/antenna/29_antenna_failures.py).
 
 ## Реестр и физический смысл
 

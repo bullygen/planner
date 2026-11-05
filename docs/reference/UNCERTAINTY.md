@@ -11,7 +11,7 @@ twin; встроенный SOAP-адаптер поддерживает лока
 затем передаёт в L4 только исполненные действия. Учебный пример:
 
 ```bash
-python tutorials/03_uncertainty.py
+python tutorials/antenna/03_uncertainty.py
 ```
 
 В браузере выберите проверенное расписание, введите параметры операции в JSON
@@ -369,7 +369,7 @@ rmse^2 = std^2 + bias^2                 # отдельно для каждой �
 физический шум. `coverage` — взвешенная доля истинных значений внутри
 симметричных Gaussian-интервалов по formal covariance при сохранённом confidence.
 Для оценки калибровки модели нужен отдельный научный ансамбль на сервере.
-Этот сценарный подсчёт выделен в `plugins/science/antenna_statistics.py`.
+Этот сценарный подсчёт выделен в `plugins/science/antenna/antenna_statistics.py`.
 
 Для расчёта robustness при каждом `evaluate` задайте
 `scenario.config.robustness = {"configuration": ..., "fidelity_policy": ...}`;

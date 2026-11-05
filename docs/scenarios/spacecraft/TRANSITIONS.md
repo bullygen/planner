@@ -126,9 +126,9 @@ helper для диагностики конечного quaternion. Его `feas
 import json
 import os
 from pathlib import Path
-from mission_planner.plugins.twin.soap_adapter import SoapAction, SoapSimulator
-from mission_planner.plugins.twin.soap_adapter.cache import CachedSoapSimulator
-from mission_planner.plugins.twin.soap_twin import SoapTransitionOracle
+from soap_adapter import SoapAction, SoapSimulator
+from soap_adapter.cache import CachedSoapSimulator
+from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
 
 root = Path(os.environ.get("MISSION_PLANNER_DATA", "data")) / "system/simulators/soap"
 payload = json.loads((root / "Files/mm.json").read_text())
@@ -185,15 +185,15 @@ TIMEOUT, CANCELLED, INPUT_INVALID и FAILED не кэшируются. Helper п
 Параметр `cancelled` передаёт callback существующему runner; отмена до первой
 пробы не запускает процесс.
 
-`tests/test_soap_request_contract.py` проверяет границу пробы, неизменность
+`tests/spacecraft/test_soap_request_contract.py` проверяет границу пробы, неизменность
 payload, отмену, статусы и реальное прохождение через adapter/cache с
 подставным executable, который пишет две строки. Проверки cache в
-`tests/adapters/soap/test_simulator_history.py` дополнительно меняют входы,
-binary и выходные файлы. `tests/test_spacecraft_scheduler.py` проверяет
+`tests/spacecraft/soap/test_simulator_history.py` дополнительно меняют входы,
+binary и выходные файлы. `tests/spacecraft/test_spacecraft_scheduler.py` проверяет
 причинный prefix, короткую сетку, ресурсы, бюджет и локальный repair с
 протокольным L3. Эти проверки не запускают настоящую физическую миссию.
 
-`tests/test_transition_api.py` проверяет JSON/MSB, ожидаемое состояние,
+`tests/spacecraft/test_transition_api.py` проверяет JSON/MSB, ожидаемое состояние,
 длительности→repair, покомпонентные запасы, invalidation и fresh full rollout.
 Локальная проверка установленного wheel: 147 tests, runtime/RECORD и HTTP
 на пустом проекте; [реестр W02](../../research/IMPLEMENTATION_LEDGER.md).

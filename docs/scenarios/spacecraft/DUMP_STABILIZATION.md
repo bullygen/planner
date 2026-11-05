@@ -81,7 +81,7 @@ L3 вычитает накопленные величины в начале и �
 Готовый пример настройки и исполнения:
 
 ```bash
-python tutorials/16_dump_stabilization.py
+python tutorials/spacecraft/16_dump_stabilization.py
 ```
 
 `momentum_dump` передаёт SOAP режим `dump`; `stabilize_after_dump` передаёт
@@ -158,7 +158,7 @@ SOAP v8 измерил `total Δv = 0.585254590173726 mm/s` и расход
   `.project.json`: native исполнения, входы, feedback и переносимый проект.
 - `build/certification/dump-stabilization-browser.json`: Firefox, настоящее
   задание очереди с SOAP и отображение изменения 70 → 79 s.
-- `tests/test_dump_stabilization.py`: границы телеметрии, два определения Δv,
+- `tests/spacecraft/test_dump_stabilization.py`: границы телеметрии, два определения Δv,
   пессимистическая политика, нарушения состояния/последовательности и перенос
   связей. `tests/test_workflow.py`: восстановление feedback и защита от старого hash.
 
@@ -252,7 +252,7 @@ variables = [{
 ## Native пример автоматического выбора
 
 ```bash
-python tutorials/17_automatic_momentum_dump.py
+python tutorials/spacecraft/17_automatic_momentum_dump.py
 ```
 
 Он использует момент солнечного давления установленного SOAP, удержание и
@@ -283,6 +283,6 @@ Receipt — `build/certification/automatic-momentum-native.json`, перенос
 проект с SHA blobs — соседний `automatic-momentum-native.tar.gz`. Его можно
 импортировать через раздел «Файлы», выбрать `automatic-dump-demo` и нажать
 «Построить расписание». Полные массивы не дублируются в проектном JSON.
-Контрактные тесты `tests/test_momentum_scheduler.py` дополнительно проверяют
+Контрактные тесты `tests/spacecraft/test_momentum_scheduler.py` дополнительно проверяют
 две разгрузки, ранний запрос, бюджет, frozen/local repair и перестановку сетки.
 Многодневное native исполнение с многими циклами остаётся отдельной приёмкой.

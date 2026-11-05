@@ -16,7 +16,8 @@ from mission_planner.plugins.parameters import (
     registry_product,
     registry_schema,
 )
-from mission_planner.scenarios.navigator_profiles import PRESETS, navigator_registry
+from mission_planner.scenarios.spacecraft.navigator_profiles import PRESETS
+from mission_planner.scenarios.spacecraft.navigator_profiles import navigator_registry
 from mission_planner.scenarios.parameter_passports import attach_passport, capture_existing_registry
 from mission_planner.storage.local_project_store import ProjectStore, digest
 
@@ -237,8 +238,8 @@ def test_oversized_legacy_number_is_a_typed_error_in_capture_and_attachment():
 def test_l3_rechecks_changed_values_before_resource_or_native_execution(consumer):
     from mission_planner.domain import ScheduleCandidate
     from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.soap_twin import SoapTwin
-    from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 
     class NoNative:
         def run_sequence(self, *args, **kwargs):
@@ -255,7 +256,7 @@ def test_l3_rechecks_changed_values_before_resource_or_native_execution(consumer
 
 
 def test_changed_passport_hash_and_missing_binding_are_not_accepted():
-    from mission_planner.plugins.twin.spacecraft_passport import validate_attached_passport
+    from mission_planner.plugins.twin.spacecraft.spacecraft_passport import validate_attached_passport
     current = attach_passport(intent(), registry_product(navigator_registry("synthetic_navigator_family")))
     current.scenario.config["parameter_registry"]["revision"] += 1
     with pytest.raises(PlannerError, match="PARAMETER_REGISTRY_CHANGED"):

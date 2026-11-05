@@ -7,11 +7,13 @@
 
 def decision_handlers():
     """Предметные переменные L1; новый прибор передаёт собственный набор codec."""
-    from mission_planner.plugins.outer.antenna_decisions import AntennaChoice
-    from mission_planner.plugins.outer.spacecraft_decisions import SpacecraftRoll
+    from mission_planner.plugins.outer.antenna.antenna_decisions import AntennaChoice
+    from mission_planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
     from mission_planner.plugins.outer.svlbi_decisions import SvlbiBatchTiming
+    from mission_planner.plugins.outer.svlbi_structure import SvlbiBatchCount
     return {'source_choice': AntennaChoice(), 'station_subset_choice': AntennaChoice(), 'roll': SpacecraftRoll(),
-            'svlbi_scan_duration': SvlbiBatchTiming(), 'svlbi_gap_duration': SvlbiBatchTiming()}
+            'svlbi_scan_duration': SvlbiBatchTiming(), 'svlbi_gap_duration': SvlbiBatchTiming(),
+            'svlbi_scan_count': SvlbiBatchCount()}
 
 
 def register_engines(registry, *, artifact_store=None, project_id=None):
@@ -19,19 +21,23 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from mission_planner.plugins.outer.nsga import OuterOptimizer
     from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
     from mission_planner.plugins.scheduler.svlbi_windows import SvlbiWindowScheduler
-    from mission_planner.plugins.scheduler.antenna_windows import AntennaWindowScheduler
-    from mission_planner.plugins.science.antennaarray import EopObservationEngine, FisherScienceEngine
-    from mission_planner.plugins.science.spacecraft import SingleDishObservationEngine, SingleDishScienceEngine
-    from mission_planner.plugins.science.radiometer import RadiometerObservationEngine, RadiometerScienceEngine
-    from mission_planner.plugins.science.delivery_metrics import DataFreshnessScienceEngine
-    from mission_planner.plugins.science.solar_events import SolarEventScienceEngine
-    from mission_planner.plugins.science.solar_observation import SolarObservationEngine
-    from mission_planner.plugins.science.packet_observation import PacketDeliveryObservationEngine
-    from mission_planner.plugins.science.spacecraft_mission import MissionObservationEngine, MissionScienceEngine
+    from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
+    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+    from mission_planner.plugins.science.spacecraft.radiometer import RadiometerObservationEngine
+    from mission_planner.plugins.science.spacecraft.radiometer import RadiometerScienceEngine
+    from mission_planner.plugins.science.spacecraft.delivery_metrics import DataFreshnessScienceEngine
+    from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+    from mission_planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
+    from mission_planner.plugins.science.spacecraft.packet_observation import PacketDeliveryObservationEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
     from mission_planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine
-    from mission_planner.plugins.twin.antennaarray import AntennaTwin
-    from mission_planner.plugins.twin.soap_twin import SoapTwin
+    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     spacecraft_twin = SoapTwin(artifact_store=artifact_store, project_id=project_id)
     for engine in (GdsScheduler(spacecraft_twin=spacecraft_twin), SvlbiWindowScheduler(spacecraft_twin), AntennaWindowScheduler(), AntennaTwin(), spacecraft_twin, EopObservationEngine(), FisherScienceEngine(),
                    VisibilityObservationEngine(), VisibilityScienceEngine(), GeometryObservationEngine(), GeometryScienceEngine(), SingleDishObservationEngine(),
@@ -46,7 +52,7 @@ def bind_project_artifacts(registry, store, project_id):
     автор плагина. Shared native simulator допустим, store/project context — нет.
     """
     from copy import copy
-    from mission_planner.plugins.twin.soap_twin import SoapTwin
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
     from mission_planner.plugins.scheduler.svlbi_windows import SvlbiWindowScheduler
 
@@ -79,7 +85,8 @@ def bind_project_artifacts(registry, store, project_id):
 def configure_planner(planner):
     """Контекст проекта для штатных композитных и обученных движков."""
     bind_project_artifacts(planner.registry, planner.artifact_store, planner.project.name)
-    from mission_planner.plugins.science.spacecraft_mission import MissionObservationEngine, MissionScienceEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
     for engine_class in (MissionObservationEngine, MissionScienceEngine):
         engine = engine_class(planner.registry)
         key = (engine.spec.kind, engine.spec.plugin_id)
@@ -111,56 +118,62 @@ def application_plugin():
     """Штатная поставка: классы сценарных операций зарегистрированы внутри плагина."""
     from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
     from mission_planner.app.extensions import ApplicationPlugin, AssessmentMode
-    from mission_planner.scenarios.antenna_report_task import AntennaReport, AntennaQuality
+    from mission_planner.scenarios.antenna.antenna_report_task import AntennaReport
+    from mission_planner.scenarios.antenna.antenna_report_task import AntennaQuality
     from mission_planner.scenarios.svlbi_report_task import SvlbiReport
-    from mission_planner.scenarios.spacecraft_report_task import SpacecraftReport
+    from mission_planner.scenarios.spacecraft.spacecraft_report_task import SpacecraftReport
     from mission_planner.scenarios.failure_comparison import FailureComparison
-    from mission_planner.scenarios.antenna_tasks import TASKS as ANTENNA
-    from mission_planner.scenarios.spacecraft_tasks import TASKS as SPACECRAFT
-    from mission_planner.scenarios.spacecraft_catalogue import GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent
-    from mission_planner.scenarios.spacecraft_observations import SpacecraftObservations
-    from mission_planner.scenarios.mission_tasks import TASKS as MISSION
-    from mission_planner.scenarios.calibration_tasks import TASKS as CALIBRATION
-    from mission_planner.scenarios.orbit_tasks import TASKS as ORBIT
+    from mission_planner.scenarios.antenna.antenna_tasks import TASKS as ANTENNA
+    from mission_planner.scenarios.spacecraft.spacecraft_tasks import TASKS as SPACECRAFT
+    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
+    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
+    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
+    from mission_planner.scenarios.spacecraft.spacecraft_observations import SpacecraftObservations
+    from mission_planner.scenarios.spacecraft.mission_tasks import TASKS as MISSION
+    from mission_planner.scenarios.astrometry.calibration_tasks import TASKS as CALIBRATION
+    from mission_planner.scenarios.spacecraft.orbit_tasks import TASKS as ORBIT
     from mission_planner.scenarios.parameter_passports import TASKS as PARAMETER_PASSPORTS
-    from mission_planner.scenarios.transition_tasks import TASKS as TRANSITION_TASKS
+    from mission_planner.scenarios.spacecraft.transition_tasks import TASKS as TRANSITION_TASKS
     from mission_planner.plugins.twin.ledger_task import EvaluateResourceLedger
-    from mission_planner.plugins.experiment_tasks import TASKS as EXPERIMENT_TASKS
-    from mission_planner.plugins.experiment_execution import TASKS as EXPERIMENT_EXECUTION
-    from mission_planner.plugins.intent_experiment import IntentEvaluationFamily
-    from mission_planner.plugins.asset_studies import TASKS as ASSET_STUDIES
+    from mission_planner.plugins.experiment.experiment_tasks import TASKS as EXPERIMENT_TASKS
+    from mission_planner.plugins.experiment.experiment_execution import TASKS as EXPERIMENT_EXECUTION
+    from mission_planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
+    from mission_planner.plugins.experiment.asset_studies import TASKS as ASSET_STUDIES
     from mission_planner.plugins.science_channels import TASKS as SCIENCE_CHANNELS
-    from mission_planner.plugins.receiver_collection import TASKS as RECEIVER_COLLECTION
-    from mission_planner.scenarios.orbit_views import CANDIDATE_VIEW
+    from mission_planner.plugins.experiment.receiver_collection import TASKS as RECEIVER_COLLECTION
+    from mission_planner.scenarios.spacecraft.orbit_views import CANDIDATE_VIEW
     from mission_planner.scenarios.examples import templates, SCENARIO_LABELS
-    from mission_planner.scenarios.runtime_provenance import provenance_inputs
+    from mission_planner.scenarios.workflows import workflows
+    from mission_planner.scenarios.runtime_provenance import provenance_inputs, evaluation_inputs
     from mission_planner.plugins.scheduler.statistics import measure_gds
-    from mission_planner.plugins.twin.antenna_recovery import validate_configuration, assess_antenna_recovery
+    from mission_planner.plugins.twin.antenna.antenna_recovery import validate_configuration
+    from mission_planner.plugins.twin.antenna.antenna_recovery import assess_antenna_recovery
     from mission_planner.plugins.twin.recovery import validate_configuration as validate_recovery, assess_recovery
     from mission_planner.scenarios.recovery_tasks import RecoverSchedule
     from mission_planner.plugins.training.results import TrainingResult
     from mission_planner.plugins.training.project import SaveTrainingProject
     from mission_planner.plugins.training.project_files import SaveTrainingFiles
     from mission_planner.plugins.training.input_adapters import AntennaTrainingDomain, SpacecraftTrainingDomain
-    from mission_planner.scenarios.antenna_views import provide_plot
-    from mission_planner.scenarios.spacecraft_link_views import provide_link_plot
+    from mission_planner.scenarios.antenna.antenna_views import provide_plot
+    from mission_planner.scenarios.spacecraft.spacecraft_link_views import provide_link_plot
     from mission_planner.scenarios.telemetry_views import provide_telemetry
     from mission_planner.scenarios.catalogue_views import provide_catalogue_plot
     from mission_planner.scenarios.svlbi_views import provide_visibility_plot
     from mission_planner.scenarios.web_views import extensions
-    from mission_planner.physics.antenna_network import attach_network_availability
-    from mission_planner.plugins.scheduler.antenna_routines import AntennaScanRoutine
-    from mission_planner.plugins.scheduler.spacecraft_routines import SoapActionRoutine
-    from mission_planner.plugins.twin.soap_adapter.payload import CONFIGURATION_FILES, CONFIGURATION_FILE_KEYS
+    from mission_planner.physics.antenna.antenna_network import attach_network_availability
+    from mission_planner.plugins.scheduler.antenna.antenna_routines import AntennaScanRoutine
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_routines import SoapActionRoutine
+    from soap_adapter.payload import CONFIGURATION_FILES, CONFIGURATION_FILE_KEYS
     return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
         planning_metric_providers=(schedule_metrics,),
         configuration_files=CONFIGURATION_FILES, configuration_file_keys=CONFIGURATION_FILE_KEYS,
         training_domains={'antennaarray': AntennaTrainingDomain(), 'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()},
-        examples=templates(), scenario_labels=SCENARIO_LABELS,
+        examples=templates(), scenario_labels=SCENARIO_LABELS, scenario_workflows=workflows(),
         web_extensions=extensions(),
         assessment_annotations=(attach_network_availability,),
         routine_compilers=(AntennaScanRoutine, SoapActionRoutine), configuration_entries=configuration_entries, operation_defaults=operation_defaults,
-        configure_planner=configure_planner, provenance_inputs=provenance_inputs, data_views={"orbit-windows-1.0": CANDIDATE_VIEW},
+        configure_planner=configure_planner, provenance_inputs=provenance_inputs, evaluation_inputs=evaluation_inputs,
+        data_views={"orbit-windows-1.0": CANDIDATE_VIEW},
         tasks=(*ANTENNA, AntennaReport, AntennaQuality, SvlbiReport, SpacecraftReport, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
         experiment_families={'intent_evaluation': IntentEvaluationFamily()},
         measurement_scopes={'gds': lambda: measure_gds('instrumented_GDS_calls_inside_evaluate')},

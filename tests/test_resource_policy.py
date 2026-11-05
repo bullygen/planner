@@ -98,7 +98,7 @@ def test_cgroup_fallback_obeys_parent_limits_with_missing_child_controller(monke
 
 
 def test_science_memory_preflight_uses_job_selection_without_allocating(tmp_path, capacity):
-    from mission_planner.plugins.science.antenna_memory import require_eop_memory
+    from mission_planner.plugins.science.antenna.antenna_memory import require_eop_memory
     from mission_planner.ports.runtime_budget import install_budget
     budget = RuntimeBudget(tmp_path, resolve_limits({'rss_bytes': 1024**3}, data_root=tmp_path))
     install_budget(budget)

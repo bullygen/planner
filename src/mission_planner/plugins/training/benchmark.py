@@ -16,7 +16,8 @@ from mission_planner.domain import BenchmarkRun
 from mission_planner.errors import PlannerError
 from mission_planner.operations.workflow import configured_science, objective_values
 from mission_planner.domain.objectives import objective_units
-from mission_planner.physics.statistics import binomial_interval, family_interval
+from mission_planner.physics.statistics.statistics import binomial_interval
+from mission_planner.physics.statistics.statistics import family_interval
 from mission_planner.plugins.scheduler.statistics import measure_gds, sum_gds
 from mission_planner.storage.local_project_store import atomic_json, digest, safe_path
 from mission_planner.plugins.training.dataset import control_progress, restore_plan

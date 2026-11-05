@@ -12,11 +12,6 @@
 
 ## Исходное состояние и сохраняемые контракты
 
-- До работы неотслеживаемыми были `docs/TZ_FULL.md` и
-  `src/mission_planner/plugins/twin/soap_adapter.zip`. Архив не распакован,
-  не подменяет действующий adapter и не включается в программную поставку.
-  При следующей проверке рабочего дерева архив уже отсутствовал; агент его
-  не изменял и не удалял. Это внешнее изменение исходного состояния.
 - `pyproject.toml`: APS `0.1.0`, `msb_arch==3.1.2`, GDS `0.2.0`.
   Эти версии также подтверждены локальной read-only introspection. NumPy
   `2.3.3`, SciPy `1.16.2`, Astropy `7.1.1`, PyERFA `2.0.1.5`,
@@ -106,7 +101,7 @@
 ```bash
 python3 scripts/local_check.py -- .venv/bin/python -m pytest -q \
   tests/test_msb_public_contract.py \
-  tests/test_spacecraft_thermal_contract.py \
+  tests/spacecraft/test_spacecraft_thermal_contract.py \
   tests/test_science_degradation.py \
   --junitxml=build/certification/research-w00/contracts.xml
 ```
@@ -130,13 +125,13 @@ Kernel cgroup подтвердил RAM **1073741824 B**, swap **0**. Отчёт 
 ```bash
 python3 scripts/local_check.py -- .venv/bin/python -m pytest -q \
   tests/test_core.py \
-  tests/test_spacecraft_resource_contracts.py::test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance \
-  tests/test_spacecraft_resource_contracts.py::test_storage_counts_unique_data_and_reports_downlink_state \
-  tests/test_spacecraft_resource_contracts.py::test_explicit_bus_power_profile_and_receiver_load_use_actual_boundaries \
-  tests/test_spacecraft_resource_contracts.py::test_interval_generator_yields_only_requested_prefix_and_keeps_events \
-  tests/test_training_network_contract.py::test_sparse_attention_matches_analytical_directed_neighbours_and_edge_bias \
-  tests/test_training_network_contract.py::test_hierarchical_policy_normalizes_groups_and_excludes_actions_and_eos \
-  tests/test_training_network_contract.py::test_unknown_action_type_fails_before_tensor_allocation \
+  tests/spacecraft/test_spacecraft_resource_contracts.py::test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance \
+  tests/spacecraft/test_spacecraft_resource_contracts.py::test_storage_counts_unique_data_and_reports_downlink_state \
+  tests/spacecraft/test_spacecraft_resource_contracts.py::test_explicit_bus_power_profile_and_receiver_load_use_actual_boundaries \
+  tests/spacecraft/test_spacecraft_resource_contracts.py::test_interval_generator_yields_only_requested_prefix_and_keeps_events \
+  tests/training/test_training_network_contract.py::test_sparse_attention_matches_analytical_directed_neighbours_and_edge_bias \
+  tests/training/test_training_network_contract.py::test_hierarchical_policy_normalizes_groups_and_excludes_actions_and_eos \
+  tests/training/test_training_network_contract.py::test_unknown_action_type_fails_before_tensor_allocation \
   --junitxml=build/certification/research-w00/layers.xml
 ```
 

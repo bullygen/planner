@@ -26,7 +26,7 @@ def installed_files(name):
     # Читаем сам RECORD, иначе потеря отдельного asset могла бы остаться незамеченной.
     for relative, checksum, _size in csv.reader(StringIO(distribution.read_text("RECORD") or "")):
         item = PurePosixPath(relative)
-        if item.parts[0] not in {"mission_planner", "scenarios", "gds"}:
+        if item.parts[0] not in {"mission_planner", "scenarios", "gds", "soap_adapter"}:
             continue
         path = Path(distribution.locate_file(item)).resolve()
         if not checksum:
@@ -51,9 +51,13 @@ def check(docs_root=None, *, expected_revision=None):
         raise RuntimeError("Проверка требует python -I без исходников в sys.path")
     version, files = installed_files("asc-mission-planner")
     gds_version, gds_files = installed_files("asc-gds")
+    soap_version, soap_files = installed_files("asc-soap-adapter")
+    import soap_adapter
+    if Path(soap_adapter.__file__).resolve() not in soap_files:
+        raise RuntimeError("SoapAdapter импортирован вне проверенного wheel")
     modules = ("mission_planner", "mission_planner.adapters.web.api",
                "mission_planner.adapters.cli", "mission_planner.app.worker",
-               "mission_planner.plugins.twin._resource_core",
+               "mission_planner.plugins.twin.spacecraft._resource_core",
                "mission_planner.domain.configuration_help",
                "scenarios.antennaarray", "scenarios.spacecraft", "scenarios.svlbi", "scenarios.training")
     for name in modules:
@@ -125,7 +129,7 @@ def check(docs_root=None, *, expected_revision=None):
     return {"schema": "installed-runtime-check-1.0", "status": "passed", "package_version": version,
             "application_source": application_source,
             "gds_version": gds_version, "package_root": str(package), "wheel_files_verified": len(files),
-            "gds_files_verified": len(gds_files), "configuration_entries": len(entries), "engines": len(engines),
+            "gds_files_verified": len(gds_files), "soap_adapter_version": soap_version, "soap_files_verified": len(soap_files), "configuration_entries": len(entries), "engines": len(engines),
             "docs_checked": docs_root is not None, "scientific_jobs_started": 0}
 
 

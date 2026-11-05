@@ -11,7 +11,7 @@
 | W01 | Частично реализована и проверена | Реестр, семь пресетов, источники/единицы/диапазоны, MSB migration и L3 preflight; осталось полное покрытие приборов/станций и научных входов |
 | W02 | Программный контракт проверен, native evidence открыт | JSON/API/MSB, причинный replay, model/Files/libs cache, статусы unknown, duration→repair и fresh full rollout; 147 проверок wheel |
 | W03 | Ресурсный контур реализован и проверен локально | Общий streaming protocol, CAS-потоки, балансы/невязки, crossing событий, паспортная АКБ; полный native/L4 поток и калибровка моделей остаются отдельными работами |
-| W04 | Не завершена | Добавлен ограниченный жадный координатор общих контактов; полная параметризация решений, multi-fidelity и baseline matrix ещё открыты |
+| W04 | Частично реализована | Число/длительность/паузы сканов КРСДБ, выбор сети, контакты и общий L1; остальные структурные решения, multi-fidelity и baseline matrix открыты |
 | W05 | Научные каналы частично реализованы и проверены локально | Радиометр/GLS, каталог получателя/AoI, solar observer/evaluator, несколько L4 каналов, композиция объектов; ПВЗ использует полную внешнюю ARIADNA, различает data/posterior rank и sampling error. Приёмка P1–P5 ещё открыта; receipts по этапам ниже |
 | W06 | Не завершена | Страты/интервалы, repair, sensitivity, ranking reversals |
 | W07 | Общий путь подтверждён в чистом runtime окружении | Два реальных worker jobs, fixed budgets, RunManifest/receipt, все export formats и standalone plotting; большие batches и научные P1–P8 матрицы ещё открыты |
@@ -23,7 +23,7 @@
 
 | Направление | experiment_executable по новому ТЗ | research_conclusion_supported | manuscript_ready | hardware_certified |
 | --- | --- | --- | --- | --- |
-| P1 КРСДБ imaging | Не доказано | Не доказано | Не доказано | Не заявляется |
+| P1 КРСДБ imaging | Короткие GDS/SOAP/ARIADNA/image цепочки и варианты числа сканов проверены; полная матрица исследования открыта | Не доказано | Не доказано | Не заявляется |
 | P2 Single Dish | Не доказано | Не доказано | Не доказано | Не заявляется |
 | P3 ПВЗ | Проверены ARIADNA, полный covariance/GLS и короткая связка с L2/L3; полная научная серия не доказана | Не доказано | Не доказано | Не заявляется |
 | P4 Солнце | Два независимых ресурсных→L4 пути main/ОАИМ проверены; физическая/native миссия не доказана | Не доказано | Не доказано | Не заявляется |
@@ -36,6 +36,134 @@
 сохранённой конфигурацией или старым receipt. Коммит всей выполненной задачи
 предусмотрен пользовательским запросом; этот реестр не заменяет реализацию.
 
+## Код установки отделён от данных
+
+Установленный SOAP перенесён в `external/spacecraft/soap_runtime`.
+`data/system/simulators/soap` содержит `Files` и `history`; source/build/libs,
+предыдущая версия и status находятся с установленным кодом. Python API,
+cache/provenance, установщики и контейнерные volumes используют отдельные
+пути к установке и I/O. Установка внутри каталога данных отклоняется.
+
+При переносе побайтово сверены 7780 файлов входов/истории, 4795160682 байта;
+содержимое не изменилось. У трёх научных файлов снят ненужный execute bit.
+Аудит всего `data` не нашёл исходников, библиотек или ELF; запускаемых файлов
+также нет. После переноса native certification прошла, установка `READY`.
+248 выбранных контрактов адаптера, lifecycle, provenance, установки и rollback
+пройдены. Артефакты: `build/certification/runtime-layout/`.
+
+## Число сканов как параметр внешнего поиска
+
+`svlbi_scan_count` выбирает целочисленный начальный фрагмент явно заданного
+пула batch. Согласованно меняются SCI/service/calibration, штатные связи
+порядка и состав goal_ids окон сеанса. Пользовательские правила, critical,
+locked/past и другие связанные процедуры не удаляются; несовместимый
+диапазон отклоняется. Длительность и gap сочетаются с count независимо
+от порядка переменных. При одном скане gap записывается как `INACTIVE`
+с причиной. Начальное приближение требует повторной проверки.
+
+Общий codec поддерживает завершающий этап структурных изменений и записи
+применимости параметров. Идентичность кандидата вычисляется из фактического
+входа после округления и преобразований: одинаковые целые количества и
+неактивные значения переиспользуют кэш. Малый внешний поиск с настоящим GDS
+сохраняет недопустимые количества отдельно и не выдаёт им научные objectives.
+
+Реальные короткие GDS → SOAP → ARIADNA/image контроли для 1/3 сканов дали
+10/30 s наблюдений, 2/6 visibility samples, без нарушений. Выполнено
+16 native-вызовов суммарно. Качество изображения сохранено как рассчитано;
+увеличение числа сканов не выдаётся за гарантированное улучшение.
+Это синтетические контроли цепочки, не статистическая исследовательская серия.
+
+Из установленного wheel пройдены 127 тестов, HTTP, реальный worker подготовки
+задачи и повторные GDS/SOAP/ARIADNA проверки 1/3 сканов. Проверены 470 файлов
+RECORD приложения, 1813 записей справки и 620 страниц документации.
+Wheel SHA-256: `58b830e6e6eac847e89ba67495b775b685f409da9a462712aa869adc448e1560`.
+
+Тесты: `tests/test_svlbi_count.py`, `tests/test_svlbi_timing.py`;
+артефакты — `build/certification/svlbi-count/`. Открыты остальные переменные
+состава/полос/политик и полная параметризация научных исследований.
+
+## Общий сценарный запускатель
+
+`ApplicationPlugin.scenario_workflows` и `ScenarioWorkflow` определяют тип
+входа, подготовку последовательности операций и необязательные CLI hooks.
+В `app/scenario_runner.py` нет ветки обучения или выбора конкретного
+сценарного типа. Подготовка проверяется до создания проекта/задания;
+последующие шаги получают предыдущий результат и используют уже объявленную
+worker/trainer роль. Обучение объявляет `dataset → train` в сценарном модуле,
+сохраняет явный бюджет и не регистрирует модель автоматически.
+Стандартный учебный пример использует `scheduled_time`, science выключена.
+
+Проверены неизвестный прибор с входом DataProduct, импорт JSON, сохранение
+receipts, ошибочные декларации без побочных записей, прежний
+`--training-config` и очереди. Из установленного wheel прошли 112 тестов,
+469 файлов RECORD, 24 движка и HTTP. Реальный CLI → worker → GDS/антенны
+контроль: `FEASIBLE`, scheduled_time=25 s, station_time=75 s, 1 цель,
+нет нарушений. Научный генератор, SOAP и обучение не запускались.
+
+Артефакты: `build/certification/scenario-workflows/{wheel-check,cli-control}.json`.
+Worker job: `63b06236ce4c4f4fa716b104614a3e28`; wheel SHA-256:
+`4720ffe1c7fc8d867464e9718e7a22848072099aa2d3ae12e07f52f1b8214cc1`.
+Общий маршрут не заменяет оставшиеся W04–W11 и исследовательские серии P1–P8.
+
+## Доменная структура и проверка установленной поставки
+
+Код сгруппирован по [предметным доменам](../development/ARCHITECTURE.md)
+внутри уровней plugins, physics и scenarios; общие протоколы исследования
+находятся в `plugins/experiment`. Тесты и tutorials следуют тем же границам.
+Композиции КРСДБ и общие сценарные модули остаются на родительском уровне.
+SOAP и самостоятельный Python-адаптер расположены рядом в
+`external/spacecraft`; `external/python` не используется. Native resource core
+импортируется из `mission_planner.plugins.twin.spacecraft._resource_core`.
+
+Проверка от 5 ноября 2026: 154 выбранных теста из установленного wheel,
+464 файла RECORD приложения, 24 файла SoapAdapter, 24 движка,
+1793 записи конфигурационной справки, HTTP и 614 страниц документации.
+Отдельно пройдены 99 проверок экспериментальных протоколов, орбитального
+времени, ARIADNA ПВЗ и ресурсных контрактов. Проверки UI extensions,
+антенных графиков, downlink и training dashboard пройдены.
+Реальный короткий GDS → SOAP → баланс остаётся `FEASIBLE`; SOAP повторно
+сертифицирован после переноса checkout. Файлы Python из wheel побайтово
+сверены с исходниками; старых файлов перемещённых модулей в wheel нет.
+
+Wheel SHA-256: `db98eeb37c9ceea7de7c5692c4fd076905e830583d30af06d7fae7a4a0315ffa`.
+Артефакты — `build/domain-refactor/`: `wheel-check.json`,
+`installed-contracts.xml`, `planner-control.json`, `soap-certification.log`,
+`import-audit.json`, `cleanup.json`. Три внешних checkout чистые и соответствуют
+source lock. Полная исследовательская и production приёмка не выполнена.
+
+## ARIADNA: наземные и космические базы
+
+Общая подготовка CFX/EOP находится в `plugins/science/astrometry/ariadna_cfx.py`.
+Наземный маршрут сохраняет полную ARIADNA и центральные производные xp/yp/UT1
+для GLS. `plugins/science/spacecraft/ariadna_orbit.py` передаёт отсчёты L3
+в тот же API для КРСДБ; UVW и delay используются в visibility/image и
+geometry/beam. Локальная проекция орбита–станция заменена внешними полиномами.
+Научная часть остаётся явно подключаемой.
+
+Проверены реальный SOAP → ARIADNA на трёх базах и малый сквозной
+GDS → SOAP → ARIADNA → visibility → image. Последний дал `FEASIBLE`,
+2 измерения, ранг Fisher 4 при 9 пикселях и `identifiable=false`.
+Это синтетический контроль маршрута, не приёмка изображения или миссии.
+80 проверок КРСДБ прошли, включая masks обслуживания/калибровки и станции,
+отдельный geometry-only, MSB roundtrip и графики. Наземные EOP/GLS проверки
+с полным native API также пройдены.
+
+Хеши JPL/EOP/станционных каталогов входят в L1 cache и checkpoint через
+общий `ApplicationPlugin.evaluation_inputs`. Замена файла по тому же пути
+инвалидирует оценку; изменение входов во время вычисления запрещает запись
+в кэш. Профиль без science не открывает эти входы. Проверки —
+`tests/astrometry/test_ariadna_input_identity.py`.
+
+Установленный wheel проверен отдельно через `python -I`: 130 выбранных тестов,
+467 файлов RECORD приложения, 24 файла SoapAdapter, 1812 записей справки
+конфигурации, 24 движка и HTTP. Source parity подтверждена; реальный
+GDS/SOAP/ARIADNA/image контроль запущен из установленного пакета.
+Wheel SHA-256: `a49e4f01e6770f160d35411e875698a285262bb1667a69203f3096e4830f95b7`.
+
+Receipts — `build/certification/ariadna-svlbi/{space-control,planner-control}.json`.
+Полные миссии P1/P3, многооконные серии, научные сравнения и серверная приёмка
+остаются открытой частью основного ТЗ.
+
 ## Внешние Python API: текущая поставка
 
 GDS — `asc-gds==0.2.0`, API 2, commit
@@ -44,12 +172,33 @@ GDS — `asc-gds==0.2.0`, API 2, commit
 Wheel собран штатным backend из чистого checkout; его SHA-256:
 `6b1aeb1ad4aae25808166ca556f88683aec15465ac56748ed67e66062a44b83a`.
 
-SOAP подключается через Python SoapAdapter. Установка из `soap_development`
-принадлежит адаптеру, а CLI передаёт ему source/asset manifests и runtime root.
-Принятая установка должна содержать `source_policy=upstream`.
-Отдельных source зависимостей SRP, HighFive и HiGHS и системных требований
-HDF5 в планировщике нет. Изменение C++ исходников в процессе поставки
-приложения не предусмотрено. Повторяемость проверяется запросами Python API.
+SOAP подключается через самостоятельный пакет `asc-soap-adapter==0.2.0`
+(import `soap_adapter`), без зависимости от планировщика. L3-коннектор
+преобразует общий request/result и подключает бюджет native-вызовов.
+Установка из `soap_development` принадлежит адаптеру; CLI передаёт ему
+source/asset manifests и runtime root. Runtime имеет
+`source_policy=adapter-managed`, hashes фактических исходников, рецепта,
+бинарного файла и входов. У CMake модуля собственные зависимости; отдельных
+checkout этих компонентов в планировщике нет.
+
+Проверено 5 ноября 2026 под guard 1 GiB / 60 s:
+
+- 235 контрактов SOAP, lifecycle, установки, cache, переходов и границ plugins;
+- 66 проверок самостоятельного API, орбитального ввода, provenance, времени,
+  бюджета вызовов и container installer;
+- реальные native проверки parser, сеток времени, scan, slew, полного тензора
+  маховиков и восьми вариантов расхода топлива/импульса; установка `READY`;
+- установленный внешний API при запрещённых импортах `mission_planner`:
+  validate, propagate 3 s, history и replay; все отсчёты повторного расчёта
+  совпали точно (4 строки эфемерид, 3 строки телеметрии);
+- короткий расчёт GDS → SOAP → ресурсный баланс: `FEASIBLE`, без нарушений,
+  scheduled_time=3 s, science выключена.
+
+Артефакты: `build/certification/soap-package/{certify.log,standalone-control.json}`,
+`build/certification/soap-upstream-api/planner-control.json` и
+`external/spacecraft/soap_runtime/build/certification/`. Это ограниченная локальная
+проверка реализации; полные миссии P1/P2/P4 и production приёмка остаются открыты.
+Научные тесты явно включают полный ARIADNA API.
 
 Проверено локально 4 ноября 2026:
 
@@ -108,13 +257,13 @@ SOAP/ресурсами — к L3, общий контракт — к файлу
 - `plugins/parameters.py` и `plugins/parameter-registry-1.0.schema.json`:
   `ParameterRecord` / `ParameterRegistry`, immutable коллекции, finite/units,
   coverage, source records, диапазоны/дискретные значения, hash и отказ на конфликт.
-- `scenarios/navigator_profiles.py`: generic, SM, Arka, Spectr-R, Spectr-RG,
+- `scenarios/spacecraft/navigator_profiles.py`: generic, SM, Arka, Spectr-R, Spectr-RG,
   heritage и synthetic presets. Неизвестные характеристики не заполнены
   средними/нулями; модельные SSD/БРТК не выданы за flight heritage.
 - `scenarios/parameter_passports.py` / `scenarios/builtin.py`: создание,
   привязка, сохранение прежних настроек и read-only просмотр. Старый intent
   и его численные поля сохраняются; результат — отдельная версия.
-- `plugins/twin/spacecraft_passport.py`, `soap_twin.py`,
+- `plugins/twin/spacecraft/spacecraft_passport.py`, `soap_twin.py`,
   `spacecraft_resources.py`: повторная сверка до native или ресурсного
   расчёта; новый код и схема включены в engine identity.
 - `pyproject.toml`: схема включена в wheel. API и первичные источники —
@@ -158,13 +307,13 @@ scientific/server/hardware acceptance не заявляется.
 
 Переиспользован `SpacecraftCallbacks.replay`, существующий `SoapTwin` и
 `SoapAdapter`; новая native операция не вводилась. Добавлены
-`plugins/scheduler/spacecraft_transition_api.py`, две поставляемые схемы,
-`scenarios/transition_tasks.py` и общий шаг `check_spacecraft_transition`.
+`plugins/scheduler/spacecraft/spacecraft_transition_api.py`, две поставляемые схемы,
+`scenarios/spacecraft/transition_tasks.py` и общий шаг `check_spacecraft_transition`.
 Вход фиксирует prefix/hash/state/time/goal/duration, выход сохраняет
 фактические состояния, источники, duration/margin/issues/binary hash.
 Неизвестные состояния и вычислительные сбои остаются UNKNOWN.
 
-`plugins/twin/spacecraft_transition.py` переносит native сроки в обычный
+`plugins/twin/spacecraft/spacecraft_transition.py` переносит native сроки в обычный
 feedback GDS. L2 cache учитывает полную объявленную модель; смена входов
 внутри поиска запрещает прежний cache. Адаптер также учитывает Files/libs.
 Полный динамический checker вызывает свежий rollout без изменения shared
@@ -271,7 +420,7 @@ families, явные priors, измеренные бюджеты и флаги p
 новую версию, анализируют выбранные records, читают сводку и экспортируют
 файлы. CI строится по средним families; дубли matrix slots запрещены,
 неполные пары и различия моделей/hardware учитываются отдельно. Общий
-`family_interval` перенесён из training benchmark в `physics/statistics.py`
+`family_interval` перенесён из training benchmark в `physics/statistics/statistics.py`
 с сохранением прежнего import API и проверкой численного диапазона.
 
 CSV, Parquet, JSON, TeX, SVG, PDF и PNG сохраняются в CAS вместе с hashes,
@@ -308,8 +457,8 @@ API и точный смысл статистики — [протоколы](../
 
 ## W05: физическая Single Dish модель
 
-Добавлены сценарно независимые `physics/radiometry.py` и
-`physics/linear_gaussian.py`, научные `radiometer_observation` / `radiometer_gls`,
+Добавлены сценарно независимые `physics/instrumentation/radiometry.py` и
+`physics/statistics/linear_gaussian.py`, научные `radiometer_observation` / `radiometer_gls`,
 поставляемая schema и паспортная конфигурация. На момент этой проверки реестр содержал
 20 engines. Старый completion proxy сохранён отдельным профилем.
 Новая метрика не зависит от priority/scientific_value и использует только
@@ -368,10 +517,10 @@ baseline matrix/robustness, остальные научные каналы и т
 
 ## W07: реальное исполнение ячейки и конечный ресурсный receipt
 
-`plugins/experiment_execution.py` подключает matrix view, worker/trainer case
+`plugins/experiment/experiment/experiment_execution.py` подключает matrix view, worker/trainer case
 и collector через прежний `run_task`. `ApplicationPlugin.experiment_families`
 принимает доверенного исполнителя; `intent_evaluation` из
-`plugins/intent_experiment.py` вызывает существующий MSB evaluate. Физический
+`plugins/experiment/experiment/intent_experiment.py` вызывает существующий MSB evaluate. Физический
 case snapshot не заменяется методом; метод выбирает scheduler/GDS options
 и repair_limit. Seed протокола назначается intent/scenario/GDS, отдельный
 method seed запрещён. Научные метрики берутся из фактического результата.
@@ -499,7 +648,7 @@ Protocol: `ace0fc9bfbf56383d092f1b5142ea1fee865bb7d088711956d1df0b1924754a2`.
 
 ## W05: часы получателя, пакетные продукты и AoI — 3 ноября 2026
 
-Общий `physics/fluid_fifo.py` строит причинное кусочно-линейное отображение
+Общий `physics/data_transport/fluid_fifo.py` строит причинное кусочно-линейное отображение
 времени производства в время передачи. `spacecraft_delivery_clock.py`
 читает явный параметр задержки из привязанного паспорта. `data_delivery_events`
 сохраняет время передачи и поступления; readout из FIFO сам по себе больше
@@ -551,7 +700,7 @@ wheel-check.json,wheel-check.log,build.log,install.log}`.
 паспортные единицы и общий FIFO receipt. Дополнительные HTTP/MSB операции
 и предметные классы domain не вводились.
 
-`physics/temporal_measurement.py` вычисляет средний кусочно-постоянный
+`physics/instrumentation/temporal_measurement.py` вычисляет средний кусочно-постоянный
 сигнал по пригодной экспозиции и RMS независимого белого шума. Временная
 кривая источника отделена от каталога событий и detector response. Пробел
 в измеряемой части кривой, неизвестные шум/источник остаются UNKNOWN.
@@ -623,7 +772,7 @@ GOAL и `docs/ux/SCENARIO_WORKSPACE.md`: общий UX крупных L1–L4/tr
 
 ## P4/P5: независимые объекты и совместный ресурсный допуск — 3 ноября 2026
 
-Добавлен общий `plugins/asset_studies.py`: immutable `asset-study-1.0`,
+Добавлен общий `plugins/experiment/experiment/asset_studies.py`: immutable `asset-study-1.0`,
 `create_asset_study` и `evaluate_asset_study` через прежний run_task.
 Несколько обычных ExperimentIntent сохраняют свои состояния/модели;
 совпадение эпохи/горизонта и hash проверяются при чтении. После независимого
@@ -631,7 +780,7 @@ GOAL и `docs/ux/SCENARIO_WORKSPACE.md`: общий UX крупных L1–L4/tr
 ёмкости и доступность. При конфликте полного исполнения планов нет.
 L2 по-прежнему может использовать собственные native transition probes.
 
-`scenarios/solar_monitor.py` собирает main/ОАИМ из явно подготовленных задач,
+`scenarios/spacecraft/solar_monitor.py` собирает main/ОАИМ из явно подготовленных задач,
 не назначая неизвестную аппаратуру или параметры связи. У двух приборов
 разные instrument_id. По умолчанию запрошен SOAP_dynamic; ресурсный control
 не удовлетворяет этому scope. Метрики/состояния сохраняются раздельно,
@@ -759,7 +908,7 @@ wheel-check.json,wheel-check.log,build.log,install.log}`.
 
 ## P5: общий каталог получателя и причинность начального AoI — 3 ноября 2026
 
-`plugins/receiver_collection.py` собирает delivery datasets сохранённых
+`plugins/experiment/experiment/receiver_collection.py` собирает delivery datasets сохранённых
 научных каналов одного asset-study. Проверяются ссылки/hashes study,
 результата, execution и dataset; альтернативные прогоны не смешиваются.
 Продукты объединяются по глобальному ID с проверкой содержания, streams
@@ -804,7 +953,7 @@ installed-worker.xml,wheel-check.json,worker-check.json}`.
 
 ## P3/W05: раздельная информация данных и prior — 3 ноября 2026
 
-Общий physics/linear_gaussian.py теперь поддерживает явно заданные Gaussian
+Общий physics/statistics/linear_gaussian.py теперь поддерживает явно заданные Gaussian
 covariance/PSD precision и mean prior. Матрицы отбеливаются полной covariance;
 оценка получается least squares, covariance — SVD. PSD precision с плоскими
 направлениями не заменяется большой выдуманной дисперсией. Roundoff-моды

@@ -45,6 +45,7 @@ def service_environment(data_root, docs_root, public_host, marker):
     env = {key: value for key, value in os.environ.items()
            if key not in {'PYTHONPATH', 'PYTHONHOME', 'MISSION_PLANNER_RESOURCE_CAPS', 'MISSION_PLANNER_SOAP_ROOT'}}
     env.update(MISSION_PLANNER_DATA=str(data_root), MISSION_PLANNER_DOCS_ROOT=str(docs_root),
+               MISSION_PLANNER_SOAP_ROOT=str(Path(__file__).resolve().parents[1] / 'external/spacecraft/soap_runtime'),
                MISSION_PLANNER_ALLOWED_HOSTS=','.join(dict.fromkeys([public_host, 'localhost', '127.0.0.1', '[::1]'])),
                ALLOW_INSECURE_LAN='true', MISSION_PLANNER_AUTH_MODE='none', PYTHONUNBUFFERED='1',
                MPLCONFIGDIR=str(data_root / 'system/matplotlib'))

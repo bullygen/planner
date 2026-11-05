@@ -4,7 +4,7 @@
 [Общий ансамбль L3/L4](../../reference/UNCERTAINTY.md)
 
 Именованные модели предоставляет выбранный `SoapTwin` через
-`plugins/twin/spacecraft_failures.py`. Они относятся только к spacecraft/svlbi.
+`plugins/twin/spacecraft/spacecraft_failures.py`. Они относятся только к spacecraft/svlbi.
 Названия и параметры не добавляются в `domain`, MSB операции или HTTP API.
 Контракт собственного прибора описан в [инструкции разработчика](../../development/PLUGINS.md).
 

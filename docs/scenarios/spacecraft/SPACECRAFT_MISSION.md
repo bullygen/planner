@@ -6,15 +6,15 @@
 
 | Задача | Код |
 |---|---|
-| Синтетический каталог | `scenarios/spacecraft.py:generate_catalogue` |
-| Версия каталога и новая задача по выбранным источникам | `scenarios/spacecraft_catalogue.py`, `spacecraft_catalogue_identity.py` |
-| Перевод источника в цель, обзоры | `scenarios/spacecraft_mission.py` |
+| Синтетический каталог | `scenarios/spacecraft/spacecraft.py:generate_catalogue` |
+| Версия каталога и новая задача по выбранным источникам | `scenarios/spacecraft/spacecraft_catalogue.py`, `spacecraft_catalogue_identity.py` |
+| Перевод источника в цель, обзоры | `scenarios/spacecraft/spacecraft_mission.py` |
 | Каталог калибраторов | `scenarios/data_products.py:calibration_catalogue` |
-| Качество калибратора и подтверждённый переход | `physics/calibration.py` |
+| Качество калибратора и подтверждённый переход | `physics/astrometry/calibration.py` |
 | L2 — окна, порядок, prefix oracle | `plugins/scheduler/gds_adapter.py`, `spacecraft_callbacks.py` |
-| L3 — прибор и reference trajectory | `plugins/twin/spacecraft_instrument.py` |
-| L3 — SOAP и ресурсы КА | `plugins/twin/soap_twin.py`, `spacecraft_resources.py` |
-| L4 — выполненная экспозиция и её ценность | `plugins/science/spacecraft.py` |
+| L3 — прибор и reference trajectory | `plugins/twin/spacecraft/spacecraft_instrument.py` |
+| L3 — SOAP и ресурсы КА | `plugins/twin/spacecraft/soap_twin.py`, `spacecraft_resources.py` |
+| L4 — выполненная экспозиция и её ценность | `plugins/science/spacecraft/spacecraft.py` |
 
 Поля наблюдения, предикаты L2 и вычисляемые статусы описаны в
 [контракте наблюдений](OBSERVATIONS.md). В интерфейсе они доступны на вкладке
@@ -123,7 +123,7 @@ point/scan, различие stop/scan и число фиксированных 
 Исполняемый пример одной 20-min экспозиции:
 
 ```bash
-python tutorials/05_spacecraft_catalogue.py
+python tutorials/spacecraft/05_spacecraft_catalogue.py
 ```
 
 SOAP предварительно собирается согласно [DEPENDENCIES](../../deployment/DEPENDENCIES.md).
@@ -168,7 +168,7 @@ contract = {
 
 Числа здесь учебные. `bands` выбирает аппаратную модель форматтера;
 `recording_streams` задаёт запись по SSD-группам в формате
-`plugins/twin/spacecraft_resources.py:recording_rates`. Пустой список означает
+`plugins/twin/spacecraft/spacecraft_resources.py:recording_rates`. Пустой список означает
 отсутствие такой записи, а не неизвестный поток. Дополнительная мощность
 прибора суммируется с базовой нагрузкой и форматтером.
 
@@ -225,7 +225,7 @@ L3 сравнивает всю доступную сетку ориентаци�
 Воспроизводимый native пример скана и автоматического перехода:
 
 ```bash
-python tutorials/06_spacecraft_scan_and_slew.py --output build/certification/scan-and-slew.json
+python tutorials/spacecraft/06_spacecraft_scan_and_slew.py --output build/certification/scan-and-slew.json
 ```
 
 Вторая часть намеренно использует две 3-s экспозиции для проверки связки
@@ -315,14 +315,14 @@ SOAP; приборные данные во время удержания не с
 Подготовить учебные входы без запуска симулятора:
 
 ```bash
-python tutorials/11_spacecraft_spectral_survey.py --write-inputs build/survey-inputs
+python tutorials/spacecraft/11_spacecraft_spectral_survey.py --write-inputs build/survey-inputs
 python -m scenarios.spacecraft --data-root data --project survey-example \
   --intent build/survey-inputs/intent.json --operation plan_survey \
   --attributes build/survey-inputs/attributes.json \
   --soap-root data/system/simulators/soap
 ```
 
-Фабрика `scenarios/spacecraft_surveys.py:demo_survey_inputs` создаёт 24 различных
+Фабрика `scenarios/spacecraft/spacecraft_surveys.py:demo_survey_inputs` создаёт 24 различных
 поднаправления учебного поля и явные контракты: 600 s на точку, GP2, один
 двухбитовый real-поток с sample_rate 4 GHz в первую группу SSD. Это отдельный
 synthetic fixture, а не реальные источники из миссионного каталога 1000 целей.
@@ -330,7 +330,7 @@ synthetic fixture, а не реальные источники из миссио
 считает L4 completion и повторно проверяет блок после сдвига на 10 s:
 
 ```bash
-python tutorials/11_spacecraft_spectral_survey.py --output build/certification/survey-native.json
+python tutorials/spacecraft/11_spacecraft_spectral_survey.py --output build/certification/survey-native.json
 ```
 
 Промежуточные native receipts пишутся рядом в `*.probes.jsonl`. Повторный запуск
@@ -344,12 +344,12 @@ Tutorial сохраняет готовый `MissionProject` в `*.project.json`,
 Для продолжения после прерывания укажите новое имя output и тот же cache:
 
 ```bash
-python tutorials/11_spacecraft_spectral_survey.py \
+python tutorials/spacecraft/11_spacecraft_spectral_survey.py \
   --output build/certification/survey-continued.json \
   --cache-directory build/certification/survey-soap-cache
 ```
 
-`plugins/twin/soap_adapter/cache.py:CachedSoapSimulator` повторно читает только успешные
+`soap_adapter.cache:CachedSoapSimulator` повторно читает только успешные
 native прогоны с совпадающими входами, бинарным файлом, installation manifest,
 исходниками адаптера и SHA входных файлов. Каждый output проверяется по SHA;
 повреждение даёт новый запуск. L3 заново вычисляет ресурсы, наведение и маски
@@ -430,8 +430,8 @@ L4 использует только `executed_actions`. По [§§8, 27 зад�
 контексты ограничений и сетки на нескольких синтетических действиях.
 Подставной L3 проверяет передачу контрактов, не динамику аппарата.
 
-Полные примеры `tutorials/05_spacecraft_catalogue.py`,
-`tutorials/06_spacecraft_scan_and_slew.py` и годовые кампании предназначены
+Полные примеры `tutorials/spacecraft/05_spacecraft_catalogue.py`,
+`tutorials/spacecraft/06_spacecraft_scan_and_slew.py` и годовые кампании предназначены
 для расчётного сервера. Их физическая приёмка требует актуальных входов,
 версий внешних библиотек и полного L3. Успех старого receipt не подтверждает
 новую версию кода или конфигурации. Текущее покрытие требований находится
@@ -439,7 +439,7 @@ L4 использует только `executed_actions`. По [§§8, 27 зад�
 
 ## Версионируемый документ каталога
 
-`scenarios/spacecraft_catalogue.py::generate_science_catalogue` сохраняет
+`scenarios/spacecraft/spacecraft_catalogue.py::generate_science_catalogue` сохраняет
 формат `spacecraft-synthetic-catalogue-1.0` из §31 внутри общего `DataProduct`.
 Это не новый тип MSB. Документ содержит `seed`, параметры генерации §2,
 `sources`, `survey_blocks` и `calibration_catalogue_ref`.
@@ -476,6 +476,6 @@ document = planner.run_task(product, task="export_science_catalogue")
 Schema сохраняются как описание, а не обрабатываются как массивы данных.
 Экспорт не содержит внутренних `content_fields`/`payload_refs`.
 
-[Короткий пример на 20 строках](../../../tutorials/36_spacecraft_catalogue_document.py)
+[Короткий пример на 20 строках](../../../tutorials/spacecraft/36_spacecraft_catalogue_document.py)
 не запускает симулятор или годовую программу. Крупные каталоги и научные
 расчёты выполняются на вычислительном сервере с выбранным бюджетом задания.

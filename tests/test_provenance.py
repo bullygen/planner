@@ -7,13 +7,13 @@ from pathlib import Path
 import pytest
 
 from mission_planner.app import provenance
-from mission_planner.plugins.twin.soap_adapter.provenance import soap_manifest
+from soap_adapter.provenance import soap_manifest
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.app.registry import EngineRegistry, engine_spec, implementation_manifest
 from mission_planner.domain import MissionProject, PlanEvaluation, ScheduleCandidate
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.nsga import EvaluationCache
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
 
 
@@ -22,11 +22,13 @@ def isolated_soap(tmp_path, monkeypatch):
     """Реальная установленная эфемерида не читается ни в одном из этих тестов."""
     root = tmp_path / "soap"
     (root / "build").mkdir(parents=True)
-    (root / "Files").mkdir()
+    (root / "data/Files").mkdir(parents=True)
     (root / "build/soap").write_bytes(b"fake-native-v1")
-    (root / "Files/ephemeris.txt").write_text("fixture-v1")
+    (root / "data/Files/ephemeris.txt").write_text("fixture-v1")
     atomic_json(root / "status.json", {"active": {"commit": "fixture", "installed_at": "old"}})
     monkeypatch.setenv("MISSION_PLANNER_SOAP_ROOT", str(root))
+    monkeypatch.setenv("MISSION_PLANNER_DATA", str(tmp_path / "app-data"))
+    monkeypatch.setattr("mission_planner.scenarios.runtime_provenance.soap_data_root", lambda *_: root / "data")
     return root
 
 
@@ -88,11 +90,11 @@ def test_same_input_hits_but_changed_dependency_misses(tmp_path, monkeypatch, is
     elif change == "binary":
         (isolated_soap / "build/soap").write_bytes(b"fake-native-v2")
     elif change == "asset":
-        (isolated_soap / "Files/ephemeris.txt").write_text("fixture-v2")
+        (isolated_soap / "data/Files/ephemeris.txt").write_text("fixture-v2")
     elif change == "asset_added":
-        (isolated_soap / "Files/new.txt").write_text("new fixture")
+        (isolated_soap / "data/Files/new.txt").write_text("new fixture")
     else:
-        (isolated_soap / "Files/ephemeris.txt").unlink()
+        (isolated_soap / "data/Files/ephemeris.txt").unlink()
     after = cached().evaluate(intent, evaluate)
     assert before[1] != after[1]
     assert len(calls) == 2
@@ -151,14 +153,15 @@ def test_soap_linked_assets_are_hashed_and_cycle_rejected(tmp_path, isolated_soa
     external = tmp_path / "versioned-assets"
     external.mkdir()
     (external / "table.txt").write_text("first")
-    (isolated_soap / "Files/linked").symlink_to(external, target_is_directory=True)
-    before = soap_manifest(isolated_soap)
+    (isolated_soap / "data/Files/linked").symlink_to(external, target_is_directory=True)
+    before = soap_manifest(isolated_soap, data_root=isolated_soap / 'data')
     assert "linked/table.txt" in before["actual_assets_sha256"]
     (external / "table.txt").write_text("second")
-    assert soap_manifest(isolated_soap) != before
-    (external / "cycle").symlink_to(isolated_soap / "Files", target_is_directory=True)
-    with pytest.raises(PlannerError, match="PROVENANCE_ASSET_CYCLE"):
-        soap_manifest(isolated_soap)
+    assert soap_manifest(isolated_soap, data_root=isolated_soap / 'data') != before
+    (external / "cycle").symlink_to(isolated_soap / "data/Files", target_is_directory=True)
+    from soap_adapter import SoapAdapterError
+    with pytest.raises(SoapAdapterError, match="PROVENANCE_ASSET_CYCLE"):
+        soap_manifest(isolated_soap, data_root=isolated_soap / 'data')
 
 
 def test_registry_order_and_transient_installation_dates_do_not_change_version(tmp_path, isolated_soap):
@@ -206,10 +209,13 @@ def test_soap_context_stable_after_lazy_creation_and_rebound_between_projects(tm
     before = twin.provenance_inputs()
     assert twin._simulator is None
     simulator = twin.simulator  # Создаёт только пустой history каталог; native не запускается.
-    assert simulator.root == (tmp_path / "one/system/simulators/soap").resolve()
+    assert simulator.data_root == (tmp_path / "one/system/simulators/soap").resolve()
+    assert not simulator.root.is_relative_to(simulator.data_root)
     assert twin.provenance_inputs() == before
     two = MissionPlanner(MissionProject(name="two"), artifact_store=ProjectStore(tmp_path / "two"), registry=one.registry)
-    assert two.registry.get("twin", "soap").simulator.root == (tmp_path / "two/system/simulators/soap").resolve()
+    second = two.registry.get("twin", "soap").simulator
+    assert second.data_root == (tmp_path / "two/system/simulators/soap").resolve()
+    assert second.root == simulator.root
     assert twin.simulator is simulator
 
 
@@ -227,7 +233,7 @@ def test_replay_version_gate_before_clone_and_empty_journal_roundtrip(tmp_path, 
         "journal_sha256": file_digest(directory / "journal.json")})
     report = replay_run(store, "source", "fixture", "same")
     assert report["same_output"] and not report["versions_changed"]
-    (isolated_soap / "Files/ephemeris.txt").write_text("fixture-v2")
+    (isolated_soap / "data/Files/ephemeris.txt").write_text("fixture-v2")
     with pytest.raises(PlannerError, match="VERSION_MISMATCH"):
         replay_run(store, "source", "fixture", "rejected")
     assert not store.project_path("rejected").exists()
@@ -249,7 +255,7 @@ def test_resume_rejects_changed_assets_before_operation(tmp_path, isolated_soap)
     directory = store.project_path("source") / "runs" / job["id"]
     atomic_json(directory / "manifest.json", {
         "versions": provenance.software_manifest(planner=MissionPlanner(project, artifact_store=store))})
-    (isolated_soap / "Files/ephemeris.txt").write_text("fixture-v2")
+    (isolated_soap / "data/Files/ephemeris.txt").write_text("fixture-v2")
     execute_job(store.root, job["id"], claim["token"])
     result = jobs.get(job["id"])
     assert result["status"] == "FAILED" and "Версии изменились" in result["error"]

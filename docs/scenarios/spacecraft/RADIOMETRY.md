@@ -10,7 +10,7 @@
 ## Вход и область применимости
 
 `scenario.config.science.radiometer` задаётся по поставляемой схеме
-`plugins/science/schemas/single-dish-radiometry-1.0.json`:
+`plugins/science/spacecraft/schemas/single-dish-radiometry-1.0.json`:
 
 | Поле | Смысл |
 | --- | --- |

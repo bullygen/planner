@@ -3,7 +3,7 @@
 Код расположен в `src/mission_planner/plugins/training`. Физические модели остаются в
 сценарных плагинах. Антенная сеть использует свой twin и оценку ПВЗ; spacecraft
 и SVLBI используют SOAP и ресурсную модель L3. Их разделение видно в
-`training/features/antennaarray.py`, `training/features/spacecraft.py` и
+`training/antenna/features.py`, `training/spacecraft/features.py` и
 `training/masks.py`. Общая сеть не требует от антенной задачи ресурсы КА.
 Учебный адаптер прибора подключается через `ApplicationPlugin.training_domains`:
 [канонический вход и graph/action контракт](INSTANCES.md),
@@ -33,7 +33,7 @@
 `external/dependency_manifests/requirements-training-cpu.lock`, выполните в контейнере:
 
 ```bash
-python tutorials/01_training.py --data-root /data/tutorial-training
+python tutorials/training/01_training.py --data-root /data/tutorial-training
 ```
 
 Пример создаёт четыре семейства антенных задач, по три запуска GDS на каждое,
@@ -117,7 +117,7 @@ result = planner.pipeline(json.loads(path.read_text())).output
 Проект должен содержать исходную конфигурацию с этим именем и её артефакты.
 Для переноса нужен экспорт проекта вместе с blobs; один `pipeline.json` их не
 заменяет. Выполняйте расчёт в подготовленном серверном контейнере. Учебный
-пример `tutorials/01_training.py` сохраняет такую последовательность, добавляет
+пример `tutorials/training/01_training.py` сохраняет такую последовательность, добавляет
 `train`, а при заданном `--benchmark-config` — `benchmark` и `register_model`;
 исполняется именно прочитанный JSON.
 
@@ -424,7 +424,7 @@ Checkpoint должен быть записан штатным `torch.save` в Z
 слоя. Чтение и проверка обращаются к страницам файла: mmap не означает нулевой
 расход RAM, а модель и промежуточные tensor по-прежнему входят в бюджет задания.
 Этот загрузчик относится к inference; [восстановление optimizer при обучении](STAGES.md)
-использует отдельный согласованный checkpoint. Малый тест `tests/test_model_loading.py` проверяет равенство
+использует отдельный согласованный checkpoint. Малый тест `tests/training/test_model_loading.py` проверяет равенство
 выходов и общий storage параметров без обучения модели.
 
 ## Текущая проверка и границы
@@ -433,15 +433,15 @@ Checkpoint должен быть записан штатным `torch.save` в Z
 загрузки небольшого checkpoint и сохранённого evidence допуска L1/L2.
 Обучение, генерация датасета и реальные сценарии локально не запускаются.
 
-`tests/test_training_workflow_contract.py` проверяет порядок и параметры стадий,
+`tests/training/test_training_workflow_contract.py` проверяет порядок и параметры стадий,
 сохранение/чтение JSON, journal replay, потоковый CAS в копии, остановку зависимых
 шагов и очередь trainer. Вычислительные функции заменены малыми заранее заданными
 результатами; эти проверки не подтверждают научную правильность labels.
-`tests/test_training_evaluation_contract.py` отдельно проверяет L3→CAS→L4
+`tests/training/test_training_evaluation_contract.py` отдельно проверяет L3→CAS→L4
 на готовой телеметрии неизвестного прибора, включая перенос проекта, частичный
 отказ и отмену. Номинальное исполнение L3 при отдельном вызове L4 не повторяется.
 
-`tests/test_training_pipeline.py` содержит интеграционные проверки цепочки
+`tests/training/test_training_pipeline.py` содержит интеграционные проверки цепочки
 GDS→twin→L4→dataset, split, стадий обучения, inference и aggregation;
 их наличие не означает повторную приёмку этой цепочки на текущем коде.
 Исследовательская и серверная приёмка учитываются отдельно в
@@ -714,7 +714,7 @@ producer и fidelity. Разные нормировки допустимы: infe
 модели, один instance и ограниченные `max_proposals_per_model` предложения.
 Это устройство хранения не является замером памяти большого расчёта.
 
-`tests/test_training_active_learning.py` проверяет заданные прогнозы 1 и 3 s
+`tests/training/test_training_active_learning.py` проверяет заданные прогнозы 1 и 3 s
 (выборочная дисперсия 2 s²), несовпадающие паспорта, OOD, точные предложения,
 порог окна, повторяемость, квоту и чередование двух семейств на трёх готовых
 входах. Обучение, реальные scientific/native вычисления и нагрузка не запускаются.

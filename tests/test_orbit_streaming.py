@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.orbits import OrbitTable
-from mission_planner.plugins.twin.soap_adapter import orbit_files
-from test_orbit_files import orbit_fixture
+from mission_planner.physics.spacecraft.orbits import OrbitTable
+from mission_planner.plugins.twin.spacecraft.soap_adapter import orbit_files
+from spacecraft.test_orbit_files import orbit_fixture
 
 
 PARAMETERS = {'epoch_utc': '2020-01-01T00:00:00Z', 'horizon_s': 7.25, 'step_s': .5}
@@ -99,24 +99,22 @@ def test_tiny_last_step_across_chunk_boundary_cannot_publish(tmp_path, monkeypat
     assert not list(tmp_path.glob('orbit-*.oem')) and not list(tmp_path.glob('orbit-*.tmp'))
 
 
-def test_l4_projection_uses_each_ground_station_and_wavelength_on_literal_telemetry():
-    from mission_planner.physics.geometry import C_M_S, earth_matrix, eop_values
+def test_l4_projection_uses_external_ariadna_and_declared_wavelength():
+    from astropy.time import Time
+    from mission_planner.plugins.science.astrometry.ariadna import PolynomialResult
+    from mission_planner.plugins.science.astrometry.ariadna_cfx import instant
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    from test_svlbi_sequence import plan, execution
-    schedule = plan(3)
-    dataset = VisibilityObservationEngine().generate(execution(schedule))
-    config = schedule.scenario.config
-    sources = {row['source_id']: row for row in config['sources']}
-    stations = {row['station_id']: row for row in config['stations']}
-    assert len(dataset.records) == 18
+    from svlbi_cases import scientific_execution
+    run = scientific_execution(station_count=3)
+    dataset = VisibilityObservationEngine().generate(run)
+    polynomials = PolynomialResult(dataset.arrays['delay_polynomials'], dataset.provenance['delay_model'])
+    assert len(dataset.records) == 6
+    names = {key: value['name'] for key, value in run.schedule.scenario.config['science']['delay_model']['stations'].items()}
+    assert {row['ground_station_id'] for row in dataset.records} == set(names)
+    epoch = Time(run.schedule.scenario.epoch_utc)
     for row in dataset.records:
-        source = sources[row['target_id']]
-        ra, dec = source['ra_rad'], source['dec_rad']
-        ray = np.array([np.cos(ra)*np.cos(dec), np.sin(ra)*np.cos(dec), np.sin(dec)])
-        position = 1000. * np.array([100000. + .1*row['time_s'], 200000., 50000.])
-        ground = earth_matrix(schedule.scenario.epoch_utc, row['time_s'], *eop_values(config)).T @ stations[row['ground_station_id']]['ecef_m']
-        baseline = position - ground
-        wavelength = C_M_S / row['frequency_hz']
-        u, v, w = (row[key] for key in ('u_lambda', 'v_lambda', 'w_lambda'))
-        assert np.hypot(u, v) == pytest.approx(np.linalg.norm(np.cross(baseline, ray)) / wavelength, rel=1e-12)
-        assert w == pytest.approx(baseline @ ray / wavelength, rel=1e-12)
+        mjd, utc, *_ = instant(epoch, row['time_s'])
+        expected = polynomials.baseline(names[row['ground_station_id']], 'RASTRON', 'source0', mjd=mjd, utc=utc)
+        actual = np.array([row[key] for key in ('u_lambda', 'v_lambda', 'w_lambda')])
+        np.testing.assert_array_equal(actual, np.array([expected[key] for key in ('u_s', 'v_s', 'w_s')]) * row['frequency_hz'])
+        assert row['delay_s'] == expected['delay_s']

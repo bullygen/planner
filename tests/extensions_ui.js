@@ -13,7 +13,7 @@ const host={$,state,node,button:(label,action)=>Object.assign(node('button',labe
   api:async()=>apiReply?apiReply():({text:async()=>'<p>Прибор</p>'}),projectURL:x=>x,formatMetric:String,canWrite:()=>true,current:()=>state.selected,items:()=>[],runOperation:()=>{},selectObject:()=>{},loadPlot:()=>Promise.resolve(),renderTelemetryField:()=>{},updatePlotControls:()=>{},operationInputAllowed:()=>true,statuses:{},notify:()=>{}};
 globalThis.document={createElement:tag=>{const x=node(tag);if(tag==='template')x.content=node('fragment');return x;}};
 const modules={};
-for(const name of ['antenna','spacecraft','svlbi','training','failure_comparison','downlink']){const code=read('src/mission_planner/scenarios/ui/'+(name==='failure_comparison'?'failure-comparison':name)+'.js');modules[name]={install:new Function(code.replace('export function install','function install')+';return install;')()};}
+for(const name of ['antenna','spacecraft','svlbi','training','failure_comparison','downlink']){const code=read('src/mission_planner/scenarios/'+(name==='antenna'?'antenna/':(['spacecraft','downlink'].includes(name)?'spacecraft/':''))+'ui/'+(name==='failure_comparison'?'failure-comparison':name)+'.js');modules[name]={install:new Function(code.replace('export function install','function install')+';return install;')()};}
 async function run(){
  const extensions=create({importModule:async name=>modules[name]});
  await extensions.load(Object.keys(modules).map(name=>({name,module:name,fragments:{}})),host);

@@ -128,7 +128,8 @@ def test_finalize_uses_installed_environment_and_saved_data_without_reinstalling
     args, env = calls[0]
     active = (state / 'active').resolve()
     assert args == [str(active / 'venv/bin/python'), 'scripts/dependencies.py', 'soap', '--data-root', str(data)]
-    assert 'PYTHONPATH' not in env and 'MISSION_PLANNER_SOAP_ROOT' not in env
+    assert 'PYTHONPATH' not in env
+    assert env['MISSION_PLANNER_SOAP_ROOT'] == str(installer.REPOSITORY / 'external/spacecraft/soap_runtime')
     assert env['MISSION_PLANNER_DATA'] == str(data)
     assert json.loads((active / 'installation.json').read_text())['soap_status'] == status
 
@@ -189,7 +190,8 @@ def test_all_roles_use_same_installed_python_data_and_no_proxy_trust(tmp_path, m
     assert env['MISSION_PLANNER_ALLOWED_HOSTS'].split(',')[0] == '193.232.4.137'
     assert env['MISSION_PLANNER_AUTH_MODE'] == 'none'
     assert env['ALLOW_INSECURE_LAN'] == 'true' and env[service.MARKER] == 'test-id'
-    assert 'MISSION_PLANNER_RESOURCE_CAPS' not in env and 'MISSION_PLANNER_SOAP_ROOT' not in env
+    assert 'MISSION_PLANNER_RESOURCE_CAPS' not in env
+    assert env['MISSION_PLANNER_SOAP_ROOT'] == str(Path(service.__file__).resolve().parents[1] / 'external/spacecraft/soap_runtime')
     commands = service.role_commands('/fixed/venv/bin/python', tmp_path, '0.0.0.0', 8080)
     assert commands['web'][-2:] == ['--proxy-trusted-ips', '']
     assert commands['web'][commands['web'].index('--port') + 1] == '8080'

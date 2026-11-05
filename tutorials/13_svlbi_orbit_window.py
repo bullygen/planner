@@ -18,11 +18,13 @@ from astropy.time import TimeDelta
 import erfa
 import numpy as np
 
-from mission_planner.plugins.twin.soap_adapter import SoapAdapter, SoapSimulator
+from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
+from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
 from mission_planner.ports.simulator import SimulatorRequest
-from mission_planner.plugins.twin.soap_adapter.orbit_files import prepare_orbit_file, with_orbit_file
-from mission_planner.plugins.twin.soap_adapter.outputs import parse_table, parse_timestamp
-from mission_planner.physics.orbits import OrbitTable
+from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
+from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
+from soap_adapter.outputs import parse_table, parse_timestamp
+from mission_planner.physics.spacecraft.orbits import OrbitTable
 
 TARGETS = {
     'M87': ('12h30m49.42338414s', '+12d23m28.0436859s', 'https://simbad.cds.unistra.fr/simbad/sim-id?Ident=M87', '2020A&A...644A.159C'),
@@ -61,7 +63,7 @@ def main(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2))
     if args.native:
-        payload = json.loads(files('mission_planner.plugins.twin.soap_adapter').joinpath('examples/spectrr_short.json').read_text())
+        payload = json.loads(files('soap_adapter').joinpath('examples/spectrr_short.json').read_text())
         payload['simulation'].update(start_time=epoch_utc.removesuffix('Z'), interval=args.window_s,
                                      step=args.soap_step_s, output_step=args.soap_step_s)
         payload['forces'] = {key: False for key in payload['forces']}

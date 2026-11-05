@@ -47,7 +47,7 @@ ensemble = planner.assess(checked_plan, configuration=assessment_configuration)
 `MISSION_PLANNER_SOAP_ROOT` используется его каталог `Files`.
 Старый путь `modules/simulators/spacecraft/soap` из исходного видения не
 является рабочим путём установки. Код адаптера расположен в
-`plugins/twin/soap_adapter`; получение закреплённых исходников и данных
+`plugins/twin/spacecraft/soap_adapter`; получение закреплённых исходников и данных
 описано в [установке зависимостей](../../deployment/DEPENDENCIES.md).
 
 В `scenario.config.soap_payload` передаётся содержимое базового JSON;
@@ -75,7 +75,7 @@ hash, сетку и шаг по [контракту орбиты](../svlbi/ORBIT
 
 Каталог науки и генерация целей находятся в `scenarios`, планирование
 downlink — в L2, а память форматтера, баланс питания и тепловой узел —
-в `plugins/twin/spacecraft_resources.py` и физических модулях `physics`.
+в `plugins/twin/spacecraft/spacecraft_resources.py` и физических модулях `physics`.
 Они читают исходы/телеметрию SOAP, но их настройки не добавляются в native
 JSON как якобы поддержанные SOAP ресурсы. Возможности и ограничения тепловой
 модели, включая `not_modeled` и неподтверждённые коэффициенты, описаны

@@ -1,6 +1,8 @@
 # Внешние зависимости
 
-Здесь находятся Git checkout `gds/`, `soap/` и
+Здесь находятся Git checkout `optimization/gds/`, `spacecraft/soap/`,
+`astrometry/interferometer_delay_model/`, Python-библиотека
+`spacecraft/soap_adapter/`, packaging `astrometry/ariadna/` и
 каталог `dependency_manifests/` с декларациями версий. Каждый checkout
 имеет `.git`, известный origin и exact commit из [sources.lock.json](dependency_manifests/sources.lock.json).
 Исходники не подменяются копией без истории или каталогом `/tmp`.
@@ -31,8 +33,11 @@ certification, затем сохранить lock и отчёт проверки
 GDS импортируется из установленного `asc-gds==0.2.0`. Обычный wheel
 собирается штатным backend из чистого закреплённого checkout;
 [публичный API](../docs/development/upstream/gds/README.md).
-SOAP выполняется из `data/system/simulators/soap/build/soap`. Его runtime,
-input assets и history лежат в видимом `data/`. Пользовательские `Files/`
+Python API SOAP поставляется отдельным wheel `asc-soap-adapter` из
+`external/spacecraft/soap_adapter`; он работает без установки планировщика.
+Сборка: `python scripts/dependencies.py soap-adapter-wheel`.
+SOAP выполняется из `data/system/simulators/soap/build/soap`. Его установленный код лежит в `external/spacecraft/soap_runtime`, а
+input assets и history — в `data/system/simulators/soap`. Пользовательские `Files/`
 можно заменять; [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json)
 строго закрепляет только библиотеки `libs/`. Фактические хеши данных
 сохраняются при сертификации и в паспортах расчётов.
@@ -50,3 +55,7 @@ Python 3.12.12 внутри существующего Ubuntu-контейнер
 
 `dependency_manifests/requirements-container-build.lock` закрепляет CMake/Ninja
 для этого venv независимо от версии системного CMake Ubuntu.
+
+`spacecraft/soap_runtime/` — генерируемая установка, исключённая из Git.
+Она содержит подготовленные C++ исходники, `build/soap`, `libs`, `previous`
+и status/receipts. Данные и история SOAP находятся отдельно в `data/`.

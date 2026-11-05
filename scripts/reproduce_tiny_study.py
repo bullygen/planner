@@ -12,7 +12,7 @@ from pathlib import Path
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.app.worker import run_worker
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore, atomic_json
 
 PROJECT = 'tiny-antenna-study'

@@ -54,7 +54,7 @@ walk и measurement noise), `optional_systematics` (включённые сис�
 Для данных другого генератора без такого описания значение остаётся `null`:
 встроенная модель ему не приписывается. Эти записи доступны в JSON результата;
 текстовые applicability также сохраняются и показываются в GUI.
-Реестры эффектов находятся в `plugins/science/antenna_scope.py`, только для
+Реестры эффектов находятся в `plugins/science/antenna/antenna_scope.py`, только для
 антенной сети. Реальный каталог не включает автоматически отсутствующие модели.
 
 В `scenario.config.stations` задаются реальные данные каждой станции:
@@ -163,7 +163,7 @@ Scan duration проверяется по `scan_duration_range_s`. Для осн
 окна, slew, wrap, доступность и геометрию; L4 оценивает полученные задержки.
 `max_candidates` ограничивает число предложений до выделения списка.
 Для суточной программы используйте ограниченные окна GDS. Локальное перепланирование:
-[HIERARCHY.md](../../planning/HIERARCHY.md), `tutorials/04_planning_window.py`.
+[HIERARCHY.md](../../planning/HIERARCHY.md), `tutorials/antenna/04_planning_window.py`.
 
 ## Последовательное планирование программы
 
@@ -218,7 +218,7 @@ GDS выделяет матрицу только текущего окна. L3 �
 
 ## Минимизация перенаведений на L1
 
-Отдельный компонент `plugins/outer/minimum_slew.py::MinimumSlew` относится только
+Отдельный компонент `plugins/outer/antenna/minimum_slew.py::MinimumSlew` относится только
 к `antennaarray` и использует рассчитанную L3 трассу. В `config.objectives`
 можно независимо включить время и путь:
 
@@ -320,7 +320,7 @@ sigma к её пределу: уровень 1 соответствует пор
 Локально проверены три строки ICRF3, короткие ScanIntent и аналитический
 correlated GLS. Полный каталог, суточные реальные кампании и ПВЗ реальной сети
 на рабочей машине не рассчитываются. Полные задачи ставьте в очередь сервера.
-Пример Python-композиции: [tutorial 22](../../../tutorials/22_antenna_catalogue.py).
+Пример Python-композиции: [tutorial 22](../../../tutorials/antenna/22_antenna_catalogue.py).
 
 ## Оперативные события
 

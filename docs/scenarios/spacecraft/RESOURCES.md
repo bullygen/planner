@@ -3,9 +3,9 @@
 [Сценарий КА](README.md) · [Физические модели](../../reference/PHYSICS.md)
 
 Этот контракт применяется к `spacecraft` и `svlbi`. Антенная сеть не подключает
-ресурсную модель КА. Балансы находятся в `plugins/twin/spacecraft_resources.py`
-и `plugins/twin/native/resource_core.cpp`, солнечная формула — в
-`physics/solar.py`, проектные параметры — в `scenarios/spacecraft_power.py`.
+ресурсную модель КА. Балансы находятся в `plugins/twin/spacecraft/spacecraft_resources.py`
+и `plugins/twin/spacecraft/native/resource_core.cpp`, солнечная формула — в
+`physics/spacecraft/solar.py`, проектные параметры — в `scenarios/spacecraft/spacecraft_power.py`.
 Все входы хранятся в `ScenarioSnapshot.config.resources`; новых MSB типов и
 операций для них нет.
 
@@ -186,7 +186,7 @@ C\frac{dT}{dt}=fP_{load}+Q_{ext}-\epsilon\sigma A(T^4-T_{sink}^4).
 | `tolerance_k`, `max_step_s` | K, s | Положительные допуск локальной ошибки и максимальный шаг интегратора |
 
 Все поля обязательны при наличии `thermal`; строки, bool, NaN и бесконечности
-отвергаются. Проверка выполняется в `plugins/twin/spacecraft_thermal.py` до
+отвергаются. Проверка выполняется в `plugins/twin/spacecraft/spacecraft_thermal.py` до
 запуска SOAP и при отдельном расчёте ресурсов. Температура за рабочим пределом
 сохраняется вместе с `TEMPERATURE_LIMIT`, в том числе в начальном состоянии.
 Она не обрезается до допустимой границы.
@@ -239,7 +239,7 @@ GUI всегда показывает карточки памяти, махов�
 Для подготовленного плана Python API:
 
 ```python
-from mission_planner.plugins.twin.spacecraft_ledger import SpacecraftResourceLedger
+from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
 
 report = SpacecraftResourceLedger(max_violation_records=128).evaluate(
     plan, sample_sink=write_sample, violation_sink=write_violation,

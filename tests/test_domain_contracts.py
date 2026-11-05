@@ -112,7 +112,7 @@ def test_scenario_vocabulary_stays_outside_common_application():
     for path in (root / 'ui').glob('*'):
         if path.suffix in {'.js', '.html', '.css'}:
             assert not any(word in path.read_text() for word in vocabulary), path
-    assert {p.name for p in (root / 'plugins').iterdir() if p.is_dir() and p.name != '__pycache__'} == {'outer', 'scheduler', 'twin', 'science', 'training'}
+    assert {p.name for p in (root / 'plugins').iterdir() if p.is_dir() and p.name != '__pycache__'} == {'outer', 'scheduler', 'twin', 'science', 'training', 'experiment'}
 
 
 def test_schema_properties_are_not_treated_as_payload_instructions(tmp_path):

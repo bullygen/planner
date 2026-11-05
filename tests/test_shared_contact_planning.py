@@ -3,11 +3,15 @@
 from copy import deepcopy
 
 import pytest
-from test_asset_studies import FixedScheduler, make_study, planner
+from experiment.test_asset_studies import FixedScheduler
+from experiment.test_asset_studies import make_study
+from experiment.test_asset_studies import planner
 
 from mission_planner.domain import DataProduct, TimeWindow
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.asset_studies import read_study, shared_bookings, study_product
+from mission_planner.plugins.experiment.asset_studies import read_study
+from mission_planner.plugins.experiment.asset_studies import shared_bookings
+from mission_planner.plugins.experiment.asset_studies import study_product
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.shared_contacts import coordinate_contacts
 from mission_planner.storage.local_project_store import digest

@@ -71,7 +71,7 @@ def test_check_is_owned_by_selected_l2_and_uses_selected_twin():
 def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_path, monkeypatch):
     from mission_planner.app import run_controller
     from mission_planner.app.job_manager import JobManager
-    from mission_planner.plugins.twin.soap_adapter import provenance as soap_provenance
+    from soap_adapter import provenance as soap_provenance
     from mission_planner.storage.local_project_store import ProjectStore
 
     def forbidden(*args, **kwargs):
@@ -117,7 +117,7 @@ def test_failed_f1_uses_selected_checker_and_plugin_annotations():
 
 def test_window_schedulers_delegate_independent_check_without_running_a_mission():
     from types import SimpleNamespace
-    from mission_planner.plugins.scheduler.antenna_windows import AntennaWindowScheduler
+    from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
     from mission_planner.plugins.scheduler.svlbi_windows import SvlbiWindowScheduler
     for cls in (AntennaWindowScheduler, SvlbiWindowScheduler):
         calls = []

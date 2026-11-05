@@ -139,7 +139,7 @@ L3 учитывает калибровочное действие в `executed_a
 ## Пример и модули
 
 ```bash
-python tutorials/10_spacecraft_calibration.py \
+python tutorials/spacecraft/10_spacecraft_calibration.py \
   --output build/certification/calibration-native.json
 ```
 
@@ -151,12 +151,12 @@ execution mask, источник с дробной изменчивостью 0.
 
 | Уровень | Модуль |
 |---|---|
-| Общий quality filter | `physics/calibration.py` |
-| Контракт spacecraft для L2 и L4 | `scenarios/spacecraft_calibration.py` |
-| L2: варианты назначений | `plugins/scheduler/calibration.py` |
+| Общий quality filter | `physics/astrometry/calibration.py` |
+| Контракт spacecraft для L2 и L4 | `scenarios/spacecraft/spacecraft_calibration.py` |
+| L2: варианты назначений | `plugins/scheduler/spacecraft/calibration.py` |
 | L2: сетка, проверка, границы окна | `gds_adapter.py`, `checker.py`, `window.py` |
-| L3: execution mask | `plugins/twin/soap_twin.py` |
-| L4: зачёт исполненной цепочки | `plugins/science/spacecraft.py` |
+| L3: execution mask | `plugins/twin/spacecraft/soap_twin.py` |
+| L4: зачёт исполненной цепочки | `plugins/science/spacecraft/spacecraft.py` |
 
 `ExperimentIntent.initial_schedule` теперь типизирован как
 `ScheduleCandidate | None`: передавайте объект расписания в Python, его обычное
@@ -172,7 +172,7 @@ MSB представление — в JSON. Такое начальное при
 повторной проверки: он не расширяет окно доступности калибратора.
 
 ```bash
-python tutorials/10_spacecraft_calibration.py --reuse-block \
+python tutorials/spacecraft/10_spacecraft_calibration.py --reuse-block \
   --output build/certification/calibration-reuse.json \
   --project-output build/certification/calibration-reuse.project.json
 ```

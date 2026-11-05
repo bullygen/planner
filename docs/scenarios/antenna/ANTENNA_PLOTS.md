@@ -121,7 +121,7 @@ Fisher engine объявляет `compact_ensemble_inference`. В MC/recovery о
 не навязывается. Whitening использует уже вычисленный Cholesky factor, без
 копии всей треугольной матрицы.
 
-[Пример 34](../../../tutorials/34_antenna_plots.py) использует шесть заданных линейных
+[Пример 34](../../../tutorials/antenna/34_antenna_plots.py) использует шесть заданных линейных
 уравнений и готовые ошибки, без GDS, SOAP, настоящих станций, обучения и Monte
 Carlo. Проверки сравнивают prefix с независимым correlated solve, исключение
 nuisance — с итоговой оценкой; HTTP тест запрещает чтение посторонних blobs.

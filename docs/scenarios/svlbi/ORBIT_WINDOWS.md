@@ -106,7 +106,7 @@ L2 → L3 → L4 и настроенный ансамбль, если он вк�
 space–geocentre; короткая проекция сама по себе не удостоверяет изображение.
 
 ```python
-from mission_planner.physics.orbits import OrbitTable
+from mission_planner.physics.spacecraft.orbits import OrbitTable
 
 orbit = OrbitTable("data/system/simulators/soap/Files/final_orbit370.txt",
                    max_gap_s=3600.01)
@@ -171,7 +171,7 @@ native SOAP и нагрузочные тесты для этой сверки н
 SOAP получает отдельную производную OEM в GCRF на точной сетке интегратора:
 
 ```python
-from mission_planner.plugins.twin.soap_adapter.orbit_files import (
+from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import (
     prepare_orbit_file, with_orbit_file,
 )
 
@@ -218,7 +218,7 @@ UTC с календарным переносом и без экспоненци�
 Перед активацией новой сборки выполняются прежние scan/slew сертификаты и
 новый `orbit_grid`: шаг 0,5 s, час с шагом 60 s через полночь, дробный конечный
 шаг, CRLF, пропущенный отсчёт и отсутствие `META_STOP`. Проверяются реальные
-native координаты/скорости и коды отказа. Исходный checkout `external/soap`
+native координаты/скорости и коды отказа. Исходный checkout `external/spacecraft/soap`
 остаётся неизменным; commit и hash видны в `external/dependency_manifests/sources.lock.json` и status установки.
 
 ## Запускаемый пример

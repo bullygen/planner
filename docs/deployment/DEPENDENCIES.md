@@ -23,14 +23,16 @@
 |---|---|---|
 | MSB | 3.1.2 | PyPI `msb_arch` |
 | HEALPix | astropy-healpix 2.0.1 | [PyPI](https://pypi.org/project/astropy-healpix/2.0.1/), [исходники Astropy](https://github.com/astropy/astropy-healpix); равновеликие ячейки для отчётов покрытия |
-| GDS | 0.2.0, commit `7841700dd96c18b2e03ce7fabc1948ce13c3e7e5` | `external/gds`, GitHub bullygen/GDS; [Python API](../development/upstream/gds/README.md) |
-| SOAP | v0.2.0, commit `34eda75ac1a18e5ab63a90b88aa619a2bc740a15` | `external/soap`, GitHub afraerman/soap_development |
+| GDS | 0.2.0, commit `7841700dd96c18b2e03ce7fabc1948ce13c3e7e5` | `external/optimization/gds`, GitHub bullygen/GDS; [Python API](../development/upstream/gds/README.md) |
+| SOAP | v0.2.0, commit `34eda75ac1a18e5ab63a90b88aa619a2bc740a15` | `external/spacecraft/soap`, GitHub afraerman/soap_development |
+| SoapAdapter | 0.2.0 | Самостоятельный wheel `asc-soap-adapter`, исходники `external/spacecraft/soap_adapter` |
 
-`external/{gds,soap}` — Git checkout. В них можно запускать
+`external/optimization/gds` и `external/spacecraft/soap` — Git checkout. В них можно запускать
 `git log`, `git remote -v`, `git status`. Код приложения импортирует GDS из wheel;
 `sys.path` на external checkout не модифицируется. Native SOAP используется
-через `mission_planner.plugins.twin.soap_adapter`, установка находится в видимом
-`data/system/simulators/soap`. Старого пакета `modules` и зависимостей от него нет.
+через `soap_adapter`. Установленный код находится в
+`external/spacecraft/soap_runtime`, данные и I/O — в
+`data/system/simulators/soap`. Эти каталоги задаются отдельно.
 
 `build/metadata/asc_mission_planner.egg-info/` — автоматически создаваемые
 метаданные собственного Python-пакета: его имя, версия, зависимости, команды
@@ -80,7 +82,7 @@ Wheel сопровождается `build/wheels/receipts.json`: SHA-256 фай�
 commit и параметры сборки. Версия в `pyproject.toml` и Python lock совпадает
 с версией публичного пакета. GDS импортируется из установленного wheel.
 
-`external/gds` — чистый checkout закреплённого commit. Скрипт вызывает
+`external/optimization/gds` — чистый checkout закреплённого commit. Скрипт вызывает
 стандартный build backend GDS; промежуточные CMake файлы находятся в
 `build/dependencies/gds-<commit>/cmake`. По умолчанию используется один
 compiler process; сервер задаёт `CMAKE_BUILD_PARALLEL_LEVEL` через `BUILD_JOBS`.
@@ -95,7 +97,7 @@ data root **после установки зависимостей и сборк
 и не заменяются фиктивными данными; имеющиеся файлы установщик не меняет.
 
 `libs/` содержит SOFA/CSPICE headers и static libraries, уже включённые в
-закреплённый Git checkout `external/soap`. Команда сборки проверяет их hashes
+закреплённый Git checkout `external/spacecraft/soap`. Команда сборки проверяет их hashes
 и автоматически копирует в runtime `libs/`; вручную переносить библиотеки не
 нужно. [`soap-assets.lock.json`](../../external/dependency_manifests/soap-assets.lock.json)
 фиксирует отдельно пути `Files/` и `libs/`. Хеши `libs/` обязательны; записи
@@ -142,8 +144,10 @@ python scripts/dependencies.py soap --data-root /data
 | Что | Где |
 | --- | --- |
 | Рабочие научные данные SOAP | `data/system/simulators/soap/Files/` или `<APS_DATA_ROOT>/system/simulators/soap/Files/` |
-| Установленные SOFA/CSPICE | `data/system/simulators/soap/libs/` |
-| Исходники внешних библиотек | `external/soap/`, `external/gds/` |
+| Установленный SOAP | `external/spacecraft/soap_runtime/build/soap` |
+| История входов и выходов SOAP | `data/system/simulators/soap/history/` |
+| Установленные SOFA/CSPICE | `external/spacecraft/soap_runtime/libs/` |
+| Исходники внешних библиотек | `external/spacecraft/soap/`, `external/optimization/gds/` |
 | URL, версии и commits | `external/dependency_manifests/sources.lock.json` |
 | Python-зависимости | `external/dependency_manifests/requirements*.lock`; установка в `build/container/active/venv/` |
 | Хеши библиотек и справочный снимок прежних данных | `external/dependency_manifests/soap-assets.lock.json` |
@@ -166,7 +170,7 @@ python scripts/dependencies.py soap --data-root /data
 
 Модель для конкретного сценария выбирается в
 `scenario.config.soap_payload.filenames.input.egm_path`. Чтобы выбрать EGM96,
-скопируйте её в runtime `Files/EGM96.dat` и дополните существующий SOAP JSON:
+скопируйте её в `data/system/simulators/soap/Files/EGM96.dat` и дополните существующий SOAP JSON:
 
 ```json
 {

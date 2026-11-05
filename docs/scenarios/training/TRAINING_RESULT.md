@@ -102,7 +102,7 @@ benchmark отклоняются. Даже `VALIDATED` в отчёте не вы
 
 ## Проверка контракта
 
-`tests/test_training_result.py` проверяет producer/schema, выбранную эпоху,
+`tests/training/test_training_result.py` проверяет producer/schema, выбранную эпоху,
 null вместо отсутствующих измерений, resume metadata, публикацию из `train`,
 benchmark identity/hash/gates, MSB task, перенос проекта и HTTP/worker путь.
 Данные и свойства GPU в этих проверках подставные; обучение, benchmark поиска

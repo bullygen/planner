@@ -1,6 +1,6 @@
 """КРСДБ §25: экспорт сохранённого L1–L4 через общий код космического сегмента."""
 
-from mission_planner.scenarios.spacecraft_report_common import space_segment_report
+from mission_planner.scenarios.spacecraft.spacecraft_report_common import space_segment_report
 
 OBJECTIVES = ('uv_quality', 'image_quality_proxy', 'science_score', 'robustness_score')
 

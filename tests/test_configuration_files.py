@@ -25,7 +25,7 @@ def test_invalid_plugin_file_declarations_are_rejected(field, values):
 
 def test_server_has_no_soap_file_vocabulary_and_builtin_declares_existing_inputs():
     from mission_planner.scenarios.builtin import application_plugin
-    from mission_planner.plugins.twin.soap_adapter.payload import DEFAULT_INPUT_FILES
+    from soap_adapter.payload import DEFAULT_INPUT_FILES
     plugin = application_plugin()
     validate_plugins((plugin, LAB))
     assert set(DEFAULT_INPUT_FILES.values()) <= set(plugin.configuration_files)

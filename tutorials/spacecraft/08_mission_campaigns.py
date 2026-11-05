@@ -1,0 +1,114 @@
+"""Spacecraft: назначение 1000 целей на год и native уточнение двух коротких окон.
+
+python tutorials/spacecraft/08_mission_campaigns.py --mode all --output build/certification/campaigns.json
+Годовой пример проверяет только assignment: окна и экспозиции синтетические,
+физические контракты нужно заполнить. Native часть использует учебный SOAP
+payload и две экспозиции по 1200 s с шагами GDS 1 s и 60 s.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.domain import Goals, MissionProject, ObservationGoal, TimeWindow
+from mission_planner.domain.plans import require_checked
+from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from mission_planner.scenarios.spacecraft.spacecraft import generate_catalogue
+from mission_planner.scenarios.spacecraft.spacecraft_campaigns import campaign_windows
+from mission_planner.scenarios.svlbi import demo_resources
+
+
+def year_program():
+    """Явные учебные окна не утверждают видимость неба или готовность приборов."""
+    intent = demo_intent()
+    day = 86400.
+    intent.name = "year-program"
+    intent.scenario.horizon_s, intent.scenario.time_quantum_s = 365 * day, 60.
+    sources = generate_catalogue()
+    intent.scenario.config["sources"] = sources
+    sessions = [{"session_id": f"external-vlbi-{i}", "mission_year": 1,
+                 "start_s": d * day, "end_s": (d + 1) * day, "locked": True,
+                 "provenance": {"synthetic_calendar_example": True}} for i, d in enumerate((100, 200, 300))]
+    intent.scenario.config["fixed_svlbi_sessions"] = sessions
+    survey = [s["source_id"] for s in sources if s["mode"] == "spectral_survey"]
+    groups = [{"group_id": f"survey-{i}", "goal_ids": survey[i * 25:(i + 1) * 25], "minimum_span_s": 14400.} for i in range(2)]
+    intent.goals = Goals(name="year-goals")
+    for index, source in enumerate(sources):
+        start = (index % 330) * day
+        if source["source_id"] in survey:
+            start = (50 if survey.index(source["source_id"]) < 25 else 150) * day
+        duration = 1200. if source["mode"] == "point" else 600. if source["mode"] == "spectral_survey" else 3660.
+        intent.goals.add(ObservationGoal(name=source["source_id"], target_id=source["source_id"], kind=source["mode"],
+            duration_s=duration, resources=["spacecraft"], priority=source["priority"], optional=source["low_priority_too"],
+            windows=[TimeWindow(name="declared-window", start_s=start, end_s=start + 10 * day)],
+            parameters={"scientific_value": source["scientific_value"], "urgency": source["urgency"],
+                        "physical_contract_pending": True, "low_priority_too": source["low_priority_too"]}))
+    intent.provenance = {"synthetic": True, "scope": "calendar_assignment_only", "visibility_confirmed": False}
+    windows = campaign_windows([{"campaign_id": "cold", "mission_year": 1, "start_s": 0., "end_s": 365 * day,
+        "allowed_modes": ["point", "scan_bkna", "scan_spacecraft", "spectral_survey"]}], fixed_sessions=sessions)
+    return intent, windows, groups
+
+
+def native_program():
+    """Весь prefix остаётся в исходной эпохе; первый старт 2 s не кратен 60 s."""
+    intent = demo_intent(exposure_s=1200., scan_count=2)
+    intent.name = "native-campaign-program"
+    intent.scenario.horizon_s = 2520.
+    intent.scenario.config["resources"] = demo_resources(2520.)
+    goals = intent.goals.get_items()
+    goals[0].windows = [TimeWindow(name="first", start_s=2., end_s=1202.)]
+    goals[1].windows = [TimeWindow(name="second", start_s=1320., end_s=2520.)]
+    windows = [{"window_id": name, "campaign_id": name, "mission_year": 1, "start_s": a, "end_s": b,
+                "quantum_s": q, "allowed_modes": ["point"]}
+               for name, a, b, q in (("fine", 0., 1260., 1.), ("coarse", 1260., 2520., 60.))]
+    return intent, windows
+
+
+def main(mode, output, project_output=None):
+    project = MissionProject(name="campaign-tutorial")
+    planner = MissionPlanner(project)
+    receipt = {}
+    if mode in ("all", "calendar"):
+        intent, windows, groups = year_program()
+        project.add_item(intent)
+        allocation = planner.run_task(intent, windows=windows, groups=groups, objective="scientific_value", task='allocate_mission')
+        assert allocation.status == "ALLOCATED" and allocation.summary["assigned_goal_count"] == 1000
+        receipt["year_assignment"] = allocation.summary | {"status": allocation.status, "window_count": len(windows),
+                                                           "name": allocation.name}
+    if mode in ("all", "native"):
+        intent, windows = native_program()
+        project.add_item(intent)
+        allocation = planner.run_task(intent, windows=windows, task='allocate_mission')
+        first = planner.run_task(allocation, task='refine_mission')
+        require_checked(first.schedule)
+        second = planner.run_task(first, task='refine_mission')
+        require_checked(second.schedule)
+        assert second.status == "REFINED" and second.schedule.actions[0].start_s == 2.
+        execution = planner.simulate(second.schedule)
+        science = planner.infer(planner.synthesize(execution))
+        assert execution.success
+        receipt["native_windows"] = {"status": second.status, "history": second.history,
+            "epoch_preserved": first.schedule.scenario.epoch_utc == second.schedule.scenario.epoch_utc,
+            "base_quantum_s": second.schedule.scenario.time_quantum_s,
+            "fine_grid_cells": first.schedule.diagnostics["gds_grid_cells"],
+            "coarse_grid_cells": second.schedule.diagnostics["gds_grid_cells"],
+            "actions": [{"name": a.name, "start_s": a.start_s, "duration_s": a.duration_s, "locked": a.locked} for a in second.schedule.actions],
+            "twin_success": execution.success, "science_metrics": science.metrics,
+            "soap_result": execution.provenance["soap_result"], "name": second.name}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
+    if project_output:
+        project_output.parent.mkdir(parents=True, exist_ok=True)
+        project_output.write_text(json.dumps(project.to_dict(), ensure_ascii=False))
+    print(json.dumps({"output": str(output), "year_status": receipt.get("year_assignment", {}).get("status"),
+                      "native_status": receipt.get("native_windows", {}).get("status")}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("all", "calendar", "native"), default="all")
+    parser.add_argument("--output", type=Path, default=Path("build/certification/campaigns.json"))
+    parser.add_argument("--project-output", type=Path)
+    args = parser.parse_args()
+    main(args.mode, args.output, args.project_output)

@@ -9,9 +9,10 @@ def entries():
     ground = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L2/L4", guide="scenarios/svlbi/GROUND_ARRAY.md")
     return [
         *section(owner="operation:optimize", scenarios=("svlbi",), layer="L1", guide="scenarios/svlbi/SVLBI_SEQUENCE.md", prefix="variables.*", fields={
-            "kind": ("Общие виды DecisionCodec; дополнительно svlbi_scan_duration меняет одинаковую экспозицию всех science scan batch, svlbi_gap_duration задаёт точный end-to-start интервал между ними, включая обслуживание и калибровку. Roll задаётся отдельно. Число batch/сканов эти переменные не меняют.", None),
-            "goal_id": ("Для svlbi_scan_duration/svlbi_gap_duration — ID первого science scan (batch_anchor_goal_id). Нельзя менять защищённый batch; конфликтующая одиночная duration отклоняется.", None),
-            "bounds": ("Две возрастающие конечные границы: svlbi_scan_duration в секундах внутри 10..300; svlbi_gap_duration в секундах ≥0. Слишком короткую для обслуживания/калибровки/перенаведения паузу отвергает L2. Для других видов действуют их единицы, например rad у roll.", None),
+            "kind": ("svlbi_scan_count выбирает начальную часть заданного пула сканов с нужными service/калибровками; svlbi_scan_duration меняет экспозицию группы; svlbi_gap_duration задаёт точный интервал между соседними сканами. Для одного выбранного скана пауза отмечается INACTIVE.", None),
+            "goal_id": ("Для переменных svlbi_* — ID первого science scan (batch_anchor_goal_id). Locked/past и защищённые блоки не меняются; ссылки других процедур и пользовательских ограничений сохраняются.", None),
+            "type": ("Для svlbi_scan_count требуется int. Размер пула — число заранее заданных сканов batch; поиск выбирает целое число внутри него.", None),
+            "bounds": ("Две возрастающие границы: count — целые от 1 до размера пула; duration — секунды 10..300; gap — секунды ≥0. Недостаточную паузу отвергает L2. Диапазон count не может удалять critical цели или цели других переменных/ограничений.", None),
             "approval_state": ("Для svlbi_gap_duration — состояние согласования создаваемого hard ограничения: draft по умолчанию, reviewed или released. Production требует released до начала поиска; переменная сохраняет этот статус в каждом кандидате.", None),
         }),
         *section(owner="task:svlbi_report", scenarios=("svlbi",), layer="L1–L4", guide="scenarios/svlbi/RESULTS.md", prefix="", fields={
@@ -35,7 +36,8 @@ def entries():
             "provenance": ("Происхождение входов. Для production: synthetic=false и непустые ссылки coordinates, availability, sefd, bands. Проверка ссылок не удостоверяет истинность данных.", None),
         }),
         *section(**science, prefix="config.science", fields={
-            "geometry": ("Настройки самостоятельного geometry_only: profile.observation=uv_geometry, profile.science=uv_beam. Нужны частоты science.bands, но не sky image, SEFD или covariance.", None),
+            "geometry": ("Настройки geometry_only: profile.observation=uv_geometry, profile.science=uv_beam. Нужны полная ARIADNA и частоты science.bands; sky image, SEFD и covariance не требуются.", None),
+            "delay_model": ("Полная ARIADNA для задержек и UVW: EOP, JPL, станции и покрывающая опорные узлы орбита L3.", None),
             "sky_model": ("Модель яркости источника на опорной частоте, используемая для синтетических visibility.", None),
             "bands": ("Частота, полоса, когерентное время и эффективность по каждому GP диапазону.", None),
             "spacecraft_sefd_jy": ("SEFD космического телескопа для каждого используемого GP диапазона.", "Jy"),

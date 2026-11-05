@@ -154,7 +154,7 @@ result = planner.run_task(
 | `ANTENNA_HISTORY_NOT_MATERIALIZED` | В Python загрузить историю через `planner.materialize` |
 | `ARTIFACT_CORRUPTED` | Восстановить CAS из проверенной резервной копии |
 
-`tests/test_antenna_events.py` проверяет прерывание, торможение, историю,
+`tests/antenna/test_antenna_events.py` проверяет прерывание, торможение, историю,
 сериализацию, малый GDS repair и передачу управления L1/L4 на искусственной
 геометрии. Для маршрута Pareto L1/L4 заменены тестовыми объектами: это проверка
 композиции, не научной точности. Настоящие ПВЗ, обучение и нагрузочные тесты

@@ -12,11 +12,11 @@ import json
 from jsonschema import Draft202012Validator
 from mission_planner.errors import PlannerError
 
-from mission_planner.physics.time import utc_time
+from mission_planner.physics.astrometry.time import utc_time
 
 
 RECORD_SCHEMA = 'svlbi-observation-1.0'
-RECORD_UNITS = {'u_lambda': '1', 'v_lambda': '1', 'w_lambda': '1',
+RECORD_UNITS = {'delay_s': 's', 'u_lambda': '1', 'v_lambda': '1', 'w_lambda': '1',
                 'visibility_real': 'Jy', 'visibility_imag': 'Jy', 'sigma_visibility': 'Jy',
                 'frequency_hz': 'Hz', 'time_s': 's', 'start_s': 's', 'end_s': 's',
                 'spacecraft_state.position_m': 'm', 'spacecraft_state.velocity_m_s': 'm/s'}

@@ -111,7 +111,7 @@ def test_timing_help_is_scoped_and_does_not_change_generic_instrument_variables(
     from mission_planner.domain.configuration_help import configuration_help
     rows = [r for r in configuration_help()['entries'] if r['owner'] == 'operation:optimize'
             and r['path'][:2] == ['variables', '*'] and r['scenarios'] == ['svlbi']]
-    assert {r['path'][-1] for r in rows} == {'kind', 'goal_id', 'bounds', 'approval_state'}
+    assert {r['path'][-1] for r in rows} == {'kind', 'goal_id', 'type', 'bounds', 'approval_state'}
     assert all(r['guide'] == 'scenarios/svlbi/SVLBI_SEQUENCE.md' for r in rows)
 
 

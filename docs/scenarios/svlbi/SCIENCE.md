@@ -4,7 +4,7 @@
 
 Документ сопоставляет КРСДБ §§15/21 и КА §28 с L4. Код находится в
 `plugins/science/svlbi.py`, `svlbi_geometry.py`, `svlbi_records.py`,
-`svlbi_image_metrics.py` и `spacecraft_mission.py`; геометрия/единицы — в `physics`. Добавление научной
+`svlbi_image_metrics.py` и `spacecraft/spacecraft_mission.py`; геометрия/единицы — в `physics`. Добавление научной
 модели другого прибора не требует изменений общих MSB операций.
 
 ## Путь данных
@@ -15,6 +15,11 @@
 | --- | --- | --- | --- |
 | `geometry_only` | `uv_geometry` | `uv_beam` | Проекции баз и геометрическая диаграмма |
 | `visibility_and_image` | `visibility` | `image` | Синтетические visibility, шум и восстановление |
+
+Оба научных режима используют полный внешний Python API
+[ARIADNA](../../development/upstream/ariadna/README.md). Нужны явная
+`science.delay_model` и покрывающая опорные узлы телеметрия L3.
+Стандартный пример планирования не включает L4 и не требует этих файлов.
 
 Публичные операции обоих режимов работают с сохранённым исполнением:
 

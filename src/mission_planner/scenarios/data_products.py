@@ -22,7 +22,7 @@ def _schema(*fields):
 
 
 def _calibration_valid(product):
-    from mission_planner.physics.calibration import measurement_evidence
+    from mission_planner.physics.astrometry.calibration import measurement_evidence
     try:
         ids = [s["source_id"] for s in product.data["sources"]]
         if len(ids) != len(set(ids)) or any(not isinstance(v, str) or not v for v in ids):

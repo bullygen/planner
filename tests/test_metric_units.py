@@ -173,8 +173,8 @@ def test_cache_checks_custom_evaluator_and_saved_unit_metadata(tmp_path):
 
 
 def test_builtin_l3_units_are_scenario_specific(monkeypatch):
-    from mission_planner.plugins.twin import antennaarray
-    from mission_planner.plugins.twin.spacecraft_units import telemetry_units
+    from mission_planner.plugins.twin.antenna import antennaarray
+    from mission_planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
     plan, _, _ = objects()
     plan.scenario.scenario = 'antennaarray'
     monkeypatch.setattr(antennaarray, "require_checked", lambda _: None)
@@ -190,7 +190,7 @@ def test_builtin_l3_units_are_scenario_specific(monkeypatch):
 
 
 def test_eop_output_converts_true_parameter_units_and_empty_output_has_contract():
-    from mission_planner.plugins.science.antennaarray import FisherScienceEngine
+    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     plan, _, twin = objects(metric="sigma_ut1_s", unit="ms")
     plan.scenario.config["science"] = {}
     data = SyntheticDataset(name="eop", scenario=plan.scenario, schedule_hash="fixture", records=[{}] * 3,
@@ -206,7 +206,7 @@ def test_eop_output_converts_true_parameter_units_and_empty_output_has_contract(
 
 
 def test_mission_l4_preserves_custom_child_metric_units():
-    from mission_planner.plugins.science.spacecraft_mission import MissionScienceEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
     plan, _, _ = objects()
     sd = SyntheticDataset(name="sd", scenario=plan.scenario, schedule_hash="fixture")
     svlbi = SyntheticDataset(name="svlbi", scenario=plan.scenario, schedule_hash="fixture")

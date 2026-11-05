@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft import validate_mission_events
+from mission_planner.scenarios.spacecraft.spacecraft import validate_mission_events
 
 
 def calendar():

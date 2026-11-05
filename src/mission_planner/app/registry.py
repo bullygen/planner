@@ -69,6 +69,13 @@ class EngineRegistry:
         """Имена предоставляют установленные модели; ядро не перечисляет приборы."""
         return {key: value for plugin in self.application_plugins() for key, value in plugin.examples.items()}
 
+    def scenario_workflow(self, name):
+        """Resolve a trusted typed workflow without recognizing built-in scenario IDs."""
+        for plugin in self.application_plugins():
+            if name in plugin.scenario_workflows:
+                return plugin.scenario_workflows[name]
+        raise PlannerError('SCENARIO_WORKFLOW_UNAVAILABLE', 'Сценарный маршрут не установлен', workflow=name)
+
     def default_example(self):
         templates = self.example_templates()
         return next((key for key, value in templates.items() if value.default), None)

@@ -59,7 +59,7 @@ class SvlbiWindowScheduler:
     SCENARIOS = ("svlbi",)
 
     def __init__(self, spacecraft_twin=None):
-        from mission_planner.plugins.twin.soap_twin import SoapTwin
+        from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
         self.twin = spacecraft_twin or SoapTwin()
         self.local = GdsScheduler(spacecraft_twin=self.twin)
         self.spec = engine_spec(type(self), "scheduler", "svlbi_windows", repair=True,

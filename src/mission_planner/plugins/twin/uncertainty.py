@@ -17,7 +17,8 @@ import numpy as np
 
 from mission_planner.domain.plans import require_checked, schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics import binomial_interval, gaussian_factor
+from mission_planner.physics.statistics.statistics import binomial_interval
+from mission_planner.physics.statistics.statistics import gaussian_factor
 from mission_planner.physics.units import convert_value, converted_values, physical_unit
 from mission_planner.plugins.outer.nsga import assign_path
 from mission_planner.plugins.scheduler.checker import check_schedule
@@ -36,7 +37,7 @@ def exposure_seconds(schedule, observation, executed_actions=None):
     ids = observation.exposure_actions(schedule)
     history = []
     if schedule.scenario.scenario == 'antennaarray':
-        from mission_planner.plugins.twin.antenna_execution import completed_history_actions
+        from mission_planner.plugins.twin.antenna.antenna_execution import completed_history_actions
         history = completed_history_actions(schedule.scenario)
     planned = {a.name: a for a in [*history, *schedule.actions]}
     if len(ids) != len(set(ids)) or not set(ids) <= planned.keys():
@@ -168,7 +169,8 @@ def fault_variant(schedule, changes, *, remove_failed_stations=False, failures=N
     for change in changes:
         assign_path(variant.scenario.config, change["path"], deepcopy(change["value"]))
     if remove_failed_stations and variant.scenario.scenario == "antennaarray":
-        from mission_planner.physics.antenna import available, observing_available
+        from mission_planner.physics.antenna.antenna import available
+        from mission_planner.physics.antenna.antenna import observing_available
         stations = {s['station_id']: s for s in variant.scenario.config['stations']}
         failed = {s["station_id"] for s in variant.scenario.config["stations"] if not s.get("available", True)}
         for goal in variant.goals.get_items():
@@ -300,7 +302,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                     variant = fault_variant(schedule, changes, remove_failed_stations=configuration.get("remove_failed_stations", False),
                                             failures=sampling_plan['failures'], registry=registry)
                     if schedule.scenario.scenario == 'antennaarray':
-                        from mission_planner.physics.antenna_network import network_availability
+                        from mission_planner.physics.antenna.antenna_network import network_availability
                         row['network_availability'] = network_availability(variant.scenario, include_intervals=False)
                     if variant.status != "FEASIBLE":
                         row["violations"] = [v.to_dict() for v in variant.violations]
@@ -406,13 +408,13 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         from mission_planner.plugins.twin.failure_comparison import group as comparison_group
         comparisons_by_stratum.append(comparison_group(stratum['name'], probability, local, comparisons, interval=interval))
         if schedule.scenario.scenario == 'antennaarray':
-            from mission_planner.physics.antenna_network import summarize_network_samples
+            from mission_planner.physics.antenna.antenna_network import summarize_network_samples
             summary.update(summarize_network_samples(local))
         summaries.append(summary)
     # Только ПВЗ-контракт имеет estimate/truth/covariance параметров xp/yp/UT1.
     inference = {}
     if schedule.scenario.scenario == "antennaarray":
-        from mission_planner.plugins.science.antenna_statistics import summarize_eop_errors
+        from mission_planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
         inference = summarize_eop_errors(rows, confidence)
     result = {"success_probability": success_probability, "success_interval": [interval_low, interval_high],
               "metric_units": {"success_probability": "1", "success_interval": "1", "confidence": "1",
@@ -461,5 +463,5 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         # Нижний хвост запасов = минус CVaR верхнего хвоста отрицательных запасов.
         result["cvar_margin"][key] = {"unit": spec["unit"], "value": -weighted_cvar(-np.asarray(values), weights, configuration.get("cvar_alpha", .95)) if usable else None,
                                     "available_probability_mass": sum(weights)}
-    from mission_planner.physics.antenna_network import attach_network_availability
+    from mission_planner.physics.antenna.antenna_network import attach_network_availability
     return attach_network_availability(result, schedule.scenario)

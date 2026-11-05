@@ -3,9 +3,9 @@
 [Космический аппарат](README.md) · [Космическая РСДБ](../svlbi/README.md) · [Отказы каналов и станций](FAILURES.md#каналы-передачи-и-наземные-станции)
 
 Это модель бортового прибора spacecraft/SVLBI. Геометрия находится в
-`physics/orientation.py`, проверка трассы — в
-`plugins/twin/spacecraft_geometry.py`, ресурсный баланс — в
-`plugins/twin/spacecraft_resources.py`. Она не подключает модель приводов
+`physics/spacecraft/orientation.py`, проверка трассы — в
+`plugins/twin/spacecraft/spacecraft_geometry.py`, ресурсный баланс — в
+`plugins/twin/spacecraft/spacecraft_resources.py`. Она не подключает модель приводов
 наземного сценария antennaarray и не добавляет сущностей MSB.
 
 ## Входы и геометрия
@@ -74,7 +74,7 @@ link/action, сохраняя одну предыдущую опору межд�
 
 ## Данные и проверка
 
-`scenarios/spacecraft_downlink.py::paired_downlinks` создаёт отдельные цели
+`scenarios/spacecraft/spacecraft_downlink.py::paired_downlinks` создаёт отдельные цели
 `downlink_a` и `downlink_b`, каждую с `channel_rates_bps=[600e6]` и своим
 ресурсом `brtk_a`/`brtk_b`. У каждой есть собственная геометрия станции и
 мощность. `soap.kind="none"` использует фактическую ориентацию корпуса;

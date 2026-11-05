@@ -1,7 +1,7 @@
 # Payload и действия
 
 Рабочий редактируемый пример —
-[`spectrr_short.json`](../../../../../src/mission_planner/plugins/twin/soap_adapter/examples/spectrr_short.json). Payload можно
+[`spectrr_short.json`](../../../../../external/spacecraft/soap_adapter/src/soap_adapter/examples/spectrr_short.json). Payload можно
 передать как `dict` или путь к JSON.
 
 Обязательные блоки:
@@ -84,11 +84,11 @@ Training использует этот же `SoapTwin` в
 raw outputs задаёт `SpacecraftTrainingDomain` в `input_adapters.py`.
 Отдельный L4 читает сохранённое исполнение. Здесь нет второй SOAP-схемы в общем
 `domain` и без прямого запуска бинарного файла. Короткие проверки
-`tests/test_soap_execution_contract.py` проходят путь до границы исполнения
+`tests/spacecraft/test_soap_execution_contract.py` проходят путь до границы исполнения
 адаптера, проверяют вложенную неизменность базы, замену старых команд,
 времена, quaternion, velocity и два варианта idle. Они не выполняют SOAP
 rollout и не подтверждают физическую точность scan/slew. Отдельные контрактные
-проверки `tests/test_spacecraft_scheduler.py` покрывают сохранение, replay
+проверки `tests/spacecraft/test_spacecraft_scheduler.py` покрывают сохранение, replay
 и repair автоматически добавленных удержаний.
 
 ## Входы аппарата для Training §13

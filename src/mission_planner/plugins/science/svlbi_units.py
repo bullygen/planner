@@ -1,6 +1,11 @@
 """Входы L4 SVLBI: видности и восстановление изображения; не ресурсная модель КА."""
 
 CONFIGURATION_UNITS = {
+    'science.delay_model.block_s': 's', 'science.delay_model.sample_s': 's',
+    'science.delay_model.orbit_max_gap_s': 's',
+    'science.delay_model.stations.*.velocity_m_per_year.*': 'm/yr',
+    'science.delay_model.stations.*.coordinate_epoch_mjd': 'd',
+    'science.delay_model.stations.*.axis_offset_m': 'm',
     "receiver_bands.*.rf_range_ghz.*": "GHz", "receiver_bands.*.max_bandwidth_hz": "Hz",
     "eop.xp_rad": "rad", "eop.yp_rad": "rad", "eop.dut1_s": "s",
     "stations.*.visibility_numerics.angular_speed_bound_rad_s": "rad/s",

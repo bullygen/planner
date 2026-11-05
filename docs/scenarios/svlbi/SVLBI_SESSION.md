@@ -58,7 +58,7 @@ from mission_planner.domain import MissionProgress
 from mission_planner.plugins.outer.svlbi import allocate_session
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
-from mission_planner.plugins.twin.soap_twin import SoapTwin
+from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
 allocation = allocate_session(intent, intent.scenario.config["session_windows"])
 twin = SoapTwin()
@@ -157,7 +157,7 @@ L3 проверяет все исходные отсчёты телеметри�
 
 Протокольные регрессии: `tests/test_svlbi_windows.py`; проверка равенства
 геометрии, leap-second границы и одиночного нарушения на стыке пакетов:
-`tests/test_geometry_batches.py`. Ошибки native SOAP и способы воспроизведения
+`tests/astrometry/test_geometry_batches.py`. Ошибки native SOAP и способы воспроизведения
 собраны отдельно в [README.md](../../development/upstream/soap/README.md).
 
 В примере два отдельных действия БРТК и отдельное удержание корпуса. Окна

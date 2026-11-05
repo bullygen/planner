@@ -10,7 +10,8 @@ from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, V
 from mission_planner.scenarios.svlbi import catalogue_demo_intent, demo_intent
 from mission_planner.scenarios.svlbi_calibration import calibration_request
 from mission_planner.scenarios.svlbi_ground import station_available, validate_ground_array
-from test_svlbi_sequence import execution, plan
+from test_svlbi_sequence import execution
+from svlbi_cases import scientific_plan as plan
 
 
 @pytest.mark.parametrize('field,value', [
@@ -100,6 +101,7 @@ def test_l2_does_not_infer_band_support_from_extra_sefd():
 def test_l2_and_l4_reject_unavailable_required_calibration_station():
     from test_svlbi_calibration import planned
     schedule = planned()
+    schedule.scenario.config['science'] = deepcopy(plan().scenario.config['science'])
     station = schedule.scenario.config['stations'][0]
     station['availability'] = []
     assert 'SVLBI_CALIBRATION_VISIBILITY' in {v.code for v in check_schedule(schedule).violations}

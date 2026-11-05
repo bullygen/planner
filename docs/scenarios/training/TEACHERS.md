@@ -116,7 +116,7 @@ policy имеют `NEURAL_POLICY` и hash весов модели.
 boolean `physical_checks`. `TEACHER_CONTRACT_INVALID` означает нарушение
 контракта адаптера, несовместимый паспорт или неправильный результат.
 
-`tests/test_training_teacher_contract.py` использует вымышленный прибор,
+`tests/training/test_training_teacher_contract.py` использует вымышленный прибор,
 готовые действия и подставные предложения policy. Проверяются MSB-вызов,
 передача режима/параметров, сохранение всех restarts, повтор и инвалидирование
 кэша, ошибки до solver/публикации и удаление устаревших labels. Настоящие solver,

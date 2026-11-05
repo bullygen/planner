@@ -25,7 +25,7 @@ with open("spacecraft-result.json", "w", encoding="utf-8") as stream:
     json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
 ```
 
-Функция `mission_planner.scenarios.spacecraft_report.spacecraft_plan_report`
+Функция `mission_planner.scenarios.spacecraft.spacecraft_report.spacecraft_plan_report`
 принимает сам `PlanEvaluation` и необязательный `ensemble=EnsembleResult`.
 Авторизованный HTTP-клиент использует существующий маршрут
 `GET /api/projects/{project}/objects/{evaluation}/tasks/spacecraft_report`,
@@ -107,7 +107,7 @@ SHA256 учитывает содержимое и его схему, исклю�
 
 ## Границы проверки
 
-JSON Schema поставляется как `scenarios/schemas/spacecraft-plan-result-1.0.schema.json`.
+JSON Schema поставляется как `scenarios/spacecraft/schemas/spacecraft-plan-result-1.0.schema.json`.
 Короткие проверки используют готовые числовые результаты: все обязательные
 поля, единицы, пропуски, разные версии плана, сохранение CAS-ссылок,
 неизменность проекта и авторизованный HTTP. Отдельно проверяется выбор

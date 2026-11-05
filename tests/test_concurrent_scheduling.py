@@ -102,7 +102,7 @@ def test_auxiliary_only_still_checks_whole_horizon():
 
 
 def test_auxiliary_preserves_body_command_sequence():
-    from mission_planner.plugins.twin.soap_twin import action_sequence
+    from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
     source = example()
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
         start_s=start, duration_s=g.duration_s, resources=g.resources, parameters=g.parameters)

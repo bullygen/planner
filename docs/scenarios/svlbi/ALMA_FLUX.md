@@ -34,7 +34,7 @@ snapshot = planner.run_task(
 Отдельный запуск без SOAP:
 
 ```bash
-python tutorials/20_alma_flux_snapshot.py \
+python tutorials/astrometry/20_alma_flux_snapshot.py \
   --source J0854+2006 --date 2015-06-01 --frequency-hz 233e9
 ```
 

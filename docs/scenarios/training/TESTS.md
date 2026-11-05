@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | Validation входов SOAP | Точная reference fixture, ожидаемый статус и поля задаются source lock; API проверяется в `test_regression_certificates.py` | Физическая приёмка требует запуска подготовленного модуля |
 | Одинаковый payload численно воспроизводим | Серверный `certify_regressions` повторяет запрос propagate двух коротких certified fixtures, сверяет физические inputs, binary/assets и все строки при atol=rtol=0. Контракты сравнения и отказов проверены на заданных строках | Код приёмки реализован. Нужен реальный парный native результат на сервере; fake outputs не доказывают численную воспроизводимость физики |
-| Outputs разных workers изолированы | `SimulatorHistoryTests::test_parallel_fake_workers_never_share_output_paths` в `tests/adapters/soap/test_simulator_history.py`: два fake процесса, разные каталоги, пользовательский output-файл не тронут | Контракт проверен; это не нагрузка и не физический расчёт |
+| Outputs разных workers изолированы | `SimulatorHistoryTests::test_parallel_fake_workers_never_share_output_paths` в `tests/spacecraft/soap/test_simulator_history.py`: два fake процесса, разные каталоги, пользовательский output-файл не тронут | Контракт проверен; это не нагрузка и не физический расчёт |
 | Exact build provenance | `SimulatorHistoryTests::test_actual_run_passport_records_override_files_parser_and_upstream`: commit/release, hash исполняемого файла, inputs и adapter; изменения связанного файла меняют provenance | Контракт проверен на подставной установке. Сборку целевого сервера проверяют по реальным checkout/build receipts |
 
 Локальные проверки не вызывают lifecycle-сборку или native dynamics.

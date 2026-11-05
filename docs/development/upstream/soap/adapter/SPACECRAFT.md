@@ -1,14 +1,15 @@
 # Симуляторы космического аппарата
 
-Публичный адаптер находится в `mission_planner.plugins.twin.soap_adapter`, контракты —
-в `mission_planner.ports.simulator`. Плагин L3 использует этот адаптер.
-Старый пакет `modules` удалён; compatibility imports не предусмотрены.
+Публичный адаптер находится в `soap_adapter`, контракты —
+в `soap_adapter.contracts`. Плагин L3 преобразует их в общий контракт
+`mission_planner.ports.simulator` и подключает бюджет native-вызовов.
 
 ```python
-from mission_planner.plugins.twin.soap_adapter import SoapSimulator
+from soap_adapter import SoapAdapter
 
-soap = SoapSimulator(auto_update=False)
-result = soap.run(payload, timeout_seconds=120)
+soap = SoapAdapter(root="external/spacecraft/soap_runtime",
+                      data_root="data/system/simulators/soap")
+result = soap.propagate(payload, timeout_seconds=120)
 ```
 
 Общие неизменяемые контракты — `SimulationStatus`, `SimulationIssue` и

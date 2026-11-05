@@ -141,7 +141,7 @@ wall time и native вызовы.
 нужно заменить настоящим именем локального ресурса в задачах:
 
 ```python
-from mission_planner.scenarios.solar_monitor import solar_monitor_study
+from mission_planner.scenarios.spacecraft.solar_monitor import solar_monitor_study
 
 study = solar_monitor_study(
     main, oaim, study_id="solar-comparison",
@@ -165,7 +165,7 @@ result = planner.run_task(study, task="evaluate_asset_study")
 
 ## Проверка и оставшийся объём
 
-`test_asset_studies.py` использует MSB save/open/run_task, структурный
+`test_experiment/asset_studies.py` использует MSB save/open/run_task, структурный
 checker, реальный шестисекундный ресурсный расчёт и солнечные L4 модели.
 Тестовый планировщик фиксирует окна; twin явно имеет fidelity
 `resource_model_control`, без native dynamics. Получены разные состояния

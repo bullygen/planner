@@ -173,7 +173,7 @@ production downlink без подтверждённой динамической
 
 ## Атмосфера, часовые процессы и ансамбли
 
-В `physics/atmosphere.py` wet mapping — Niell (1996), коэффициенты wet
+В `physics/astrometry/atmosphere.py` wet mapping — Niell (1996), коэффициенты wet
 latitude table сверены с [реализацией Orekit](https://www.orekit.org/site-orekit-9.3/jacoco/org.orekit.models.earth/NiellMappingFunctionModel.java.html)
 и [формулой ESA Navipedia](https://gssc.esa.int/navipedia/index.php?title=Mapping_of_Niell).
 Она нормирована к единице в зените. Это не функция `1/sin(e)` без поправок.

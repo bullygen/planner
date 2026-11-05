@@ -9,7 +9,7 @@ import math
 
 from mission_planner.domain.parameter_units import prepare_parameters
 from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics import covariance_matrix
+from mission_planner.physics.statistics.statistics import covariance_matrix
 from mission_planner.physics.units import physical_unit
 from mission_planner.plugins.twin.fault_dispatch import selected_model, validate_faults
 

@@ -16,7 +16,7 @@
 | Scan 10–300 s | `sequence_violations`: диапазон длительности science scan и равные длительности внутри batch. Экспозиция calibration задаётся отдельно |
 | Service ≥1 s перед scan | Взаимные ссылки service/scan, тот же target/quaternion/ресурсы, конец service совпадает с началом scan. Service удерживает наведение, не пишет научные данные |
 | Calibration после трёх science scans | Последовательные индексы и общая калибровка тройки после её последнего scan и до следующего. Prefix допускает будущую калибровку только пока не началась следующая тройка; L4 требует фактически исполненную калибровку |
-| Ориентация Sun/Earth/Moon | `spacecraft_geometry.py` и `physics/orientation.py`: заданные угловые пределы и геометрия экрана по отсчётам SOAP; [условия](../spacecraft/ORIENTATION.md) |
+| Ориентация Sun/Earth/Moon | `spacecraft_geometry.py` и `physics/spacecraft/orientation.py`: заданные угловые пределы и геометрия экрана по отсчётам SOAP; [условия](../spacecraft/ORIENTATION.md) |
 | Завершение slew/settle | `SpacecraftCallbacks` воспроизводит причинный prefix и проверяет quaternion/угловую скорость; срок выбирается из заданной сетки. L3 проверяет исполнение команд, наведение и телеметрию; [граница oracle](../spacecraft/TRANSITIONS.md) |
 | Маховики в пределах | `SoapTwin`: начальное состояние и опубликованные моменты каждого ротора против явных положительных пределов; неполная native трасса не подтверждает исполнение |
 | Память не переполняется | `spacecraft_resource_trace`: начальное состояние, запись/передача и ёмкость каждой группы, включая причинные события. Точный FIFO при отказе — [FAILURES.md](../spacecraft/FAILURES.md) |

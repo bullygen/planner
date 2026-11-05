@@ -13,23 +13,24 @@ from functools import lru_cache
 @lru_cache(maxsize=1)
 def _entries():
     """Только встроенные декларации; нет импорта Torch, SOAP или кода проекта."""
-    from mission_planner.scenarios.configuration_help import antenna
-    from mission_planner.scenarios.configuration_help import calibration
+    from mission_planner.scenarios.antenna import configuration_help as antenna
+    from mission_planner.scenarios.astrometry import calibration_help as calibration
+    from mission_planner.scenarios.astrometry import delay_help
     from mission_planner.scenarios.configuration_help import common
     from mission_planner.scenarios.configuration_help import failures
     from mission_planner.scenarios.configuration_help import models
     from mission_planner.scenarios.configuration_help import operations
     from mission_planner.scenarios.configuration_help import preferences
-    from mission_planner.scenarios.configuration_help import propulsion
+    from mission_planner.scenarios.spacecraft import propulsion_help as propulsion
     from mission_planner.scenarios.configuration_help import recovery
     from mission_planner.scenarios.configuration_help import scenario_operations
-    from mission_planner.scenarios.configuration_help import spacecraft
+    from mission_planner.scenarios.spacecraft import configuration_help as spacecraft
     from mission_planner.scenarios.configuration_help import svlbi
     from mission_planner.scenarios.configuration_help import training
     from mission_planner.scenarios.configuration_help import uncertainty
     entries = [*common.entries(), *preferences.entries(), *antenna.entries(), *spacecraft.entries(), *svlbi.entries(),
                *training.entries(), *uncertainty.entries(), *models.entries(),
-               *calibration.entries(), *propulsion.entries(), *recovery.entries(), *failures.entries(), *operations.entries(), *scenario_operations.entries()]
+               *calibration.entries(), *delay_help.entries(), *propulsion.entries(), *recovery.entries(), *failures.entries(), *operations.entries(), *scenario_operations.entries()]
     entries += operations.argument_aliases(entries)
     identities = [(row["owner"], tuple(row["path"]), tuple(row["scenarios"])) for row in entries]
     if len(identities) != len(set(identities)):

@@ -89,14 +89,14 @@ runtime ещё не сохраняются в нужном объёме. Это 
 MSB-операции и сущности для панели не вводятся. Физические поля приборов панель
 не интерпретирует.
 
-`tests/training_dashboard_ui.js` проверяет фактические функции клиента на готовых
+`tests/training/training_dashboard_ui.js` проверяет фактические функции клиента на готовых
 данных: пропуски и нули, страницы, выбранный epoch, L1/L2 подписи, сохранённые
 критерии, исходный статус модели, очередь текущего проекта и очистку при смене
-выбора. `tests/test_training_ui_assets.py` проверяет авторизацию viewer и запрет
+выбора. `tests/training/test_training_ui_assets.py` проверяет авторизацию viewer и запрет
 необъявленных файлов через общую HTTP-поверхность.
 
-Для проверки в Firefox подготовлены `tests/training_dashboard_browser.html` и
-`tests/training_dashboard_browser.py`. Runner получает путь установленного wheel,
+Для проверки в Firefox подготовлены `tests/training/training_dashboard_browser.html` и
+`tests/training/training_dashboard_browser.py`. Runner получает путь установленного wheel,
 каталог результата и путь самого ELF-бинарника Firefox; использует изолированный
 профиль, loopback и готовые данные. Desktop/Snap launcher не используется, чтобы
 процесс наследовал локальные cgroup-ограничения. **В текущем окружении браузерная

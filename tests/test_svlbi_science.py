@@ -8,7 +8,7 @@ import pytest
 from mission_planner.domain import SyntheticDataset
 from mission_planner.plugins.science.svlbi import (VisibilityScienceEngine, averaged_operator,
                                                   baseline_noise_jy, image_grid, spectral_factors)
-from mission_planner.scenarios.spacecraft import demo_intent
+from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
 from mission_planner.plugins.science.svlbi_image_metrics import image_fidelity
 
 

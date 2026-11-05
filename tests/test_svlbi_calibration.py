@@ -38,8 +38,8 @@ def planned():
 
 
 def test_selected_calibration_recomputes_recording_bus_demand():
-    from mission_planner.scenarios.spacecraft_downlink import apply_recording_bus
-    from mission_planner.plugins.twin.spacecraft_resources import recording_rates
+    from mission_planner.scenarios.spacecraft.spacecraft_downlink import apply_recording_bus
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
     intent = catalogue_demo_intent()
     goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     apply_recording_bus(goal, 'shared_bus')
@@ -170,9 +170,9 @@ def test_station_without_required_band_is_not_treated_as_participating():
 def test_frozen_mission_session_preserves_catalogue_and_l4_contract():
     from mission_planner.domain import ScheduleCandidate
     from mission_planner.domain.hierarchy import template_actions_at_placement
-    from mission_planner.plugins.science.spacecraft_mission import MissionObservationEngine
-    from mission_planner.scenarios.spacecraft import demo_intent as sd_intent
-    from mission_planner.scenarios.spacecraft_sessions import import_fixed_session
+    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
+    from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as sd_intent
+    from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
 
     source = planned()
     mission = sd_intent(exposure_s=3., scan_count=1)

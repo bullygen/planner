@@ -18,7 +18,7 @@ from mission_planner.plugins.outer.svlbi import allocate_session
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
 from mission_planner.plugins.scheduler.svlbi_windows import session_hierarchy
-from mission_planner.plugins.twin.soap_twin import SoapTwin
+from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from mission_planner.scenarios.svlbi_session import multiday_demo_intent
 from mission_planner.storage.local_project_store import ProjectStore, atomic_json, digest
 from mission_planner.storage.payloads import externalize, hydrate

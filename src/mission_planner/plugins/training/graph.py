@@ -10,7 +10,7 @@ import math
 import numpy as np
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.geometry import unit_direction
+from mission_planner.physics.astrometry.geometry import unit_direction
 from mission_planner.plugins.training.features import initial_state, measured_state
 
 FEATURE_SCHEMA = "planning-graph-1.2"
@@ -70,7 +70,7 @@ def common_graph(intent):
     stations = {s["station_id"]: s for s in scenario.config.get("stations", [])}
     checkpoint = None
     if scenario.scenario == "antennaarray":
-        from mission_planner.plugins.twin.antenna_execution import execution_checkpoint
+        from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
         checkpoint = execution_checkpoint(scenario)
     hubs = {}
     for resource in resources:

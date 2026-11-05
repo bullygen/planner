@@ -21,7 +21,7 @@ publication = planner.run_task(analysis, task="export_experiment")
 ```
 
 `protocol_data` — полный JSON по схеме
-`plugins/experiment-protocol-1.0.schema.json`, а имена запусков относятся
+`plugins/experiment/experiment/experiment-protocol-1.0.schema.json`, а имена запусков относятся
 к сохранённым `experiment-run-1.0` данного проекта. Новые вычислительные
 шаги используют обычную worker очередь; просмотр read-only.
 

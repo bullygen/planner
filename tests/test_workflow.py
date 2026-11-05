@@ -7,7 +7,7 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 from mission_planner.plugins.outer.nsga import OuterOptimizer
 from mission_planner.plugins.twin.uncertainty import assess_ensemble, weighted_cvar
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +69,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
     from mission_planner.domain import DynamicConstraintFeedback, ScheduleCandidate, Violation
     from mission_planner.domain.plans import schedule_hash
     from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
-    from mission_planner.scenarios.spacecraft_propulsion import demo_intent as recovery_demo
+    from mission_planner.scenarios.spacecraft.spacecraft_propulsion import demo_intent as recovery_demo
 
     class RecordingScheduler(GdsScheduler):
         """Изолировать передачу feedback; физический repair проверяет native tutorial 16."""

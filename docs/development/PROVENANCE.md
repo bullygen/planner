@@ -42,7 +42,7 @@ SOAP выбирается из `MISSION_PLANNER_SOAP_ROOT`, если перем�
 Функция возвращает версионирующие данные своей поставки. При пустом составе
 плагинов отсутствующая установка чужого прибора не читается и не требуется.
 Штатная поставка объявляет зависимости в `scenarios/runtime_provenance.py`,
-проверка файлов SOAP находится в `plugins/twin/soap_adapter/provenance.py`.
+проверка файлов SOAP находится в `soap_adapter.provenance`.
 
 ## Git revision приложения
 

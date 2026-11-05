@@ -220,7 +220,7 @@ SOAP, поскольку native checkpoint не объявлен. Это сох�
 ## Воспроизводимые проверки
 
 ```bash
-python tutorials/08_mission_campaigns.py --mode all \
+python tutorials/spacecraft/08_mission_campaigns.py --mode all \
   --output build/certification/campaigns.json
 ```
 
@@ -236,7 +236,7 @@ Native часть отдельно подтвердила две 1200-s эксп
 Эпоха сохранена, первый старт не изменился, обе экспозиции подтверждены L3.
 Это проверка двух окон, а не годовой native rollout.
 
-`tests/test_mission_campaigns.py` проверяет годовой assignment, цельные группы,
+`tests/spacecraft/test_mission_campaigns.py` проверяет годовой assignment, цельные группы,
 неразрешимые вместимости, разные сетки, сохранение прошлого при отказе L3,
 пропущенный внешний сеанс и replay материализованных фиксированных блоков.
 Тестовый twin в этих контрактных тестах отделён от настоящего native примера.

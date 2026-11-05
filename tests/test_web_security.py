@@ -199,7 +199,7 @@ def test_paths_upload_trash_optimistic_concurrency(server):
 def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server):
     """Web summary видит externalized trace, основной project JSON остаётся компактным."""
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.scenarios.antennaarray import demo_intent
+    from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
     app, client = server
     assert client.get("/api/projects/lazy/objects/result/telemetry").status_code == 401

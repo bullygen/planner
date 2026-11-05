@@ -81,7 +81,7 @@ python3 scripts/local_check.py -- .venv/bin/python \
 
 Результат: 281 passed из wheel, включая прежние регрессии; точные hashes
 и RSS — [реестр W07](IMPLEMENTATION_LEDGER.md#w07-зафиксированные-протоколы-и-сохранённый-анализ).
-Тесты `tests/test_experiment_protocol.py` и `tests/test_experiment_export.py`
+Тесты `tests/experiment/test_experiment_protocol.py` и `tests/experiment/test_experiment/experiment_export.py`
 используют literal records с двумя families и явными отрицательными исходами.
 Они проверяют единицы, неизвестности, leakage, пары/CI, MSB save/reopen,
 неизменяемость источников, CSV/Parquet/TeX и три графических формата.
@@ -196,7 +196,7 @@ hardware acceptance. Сведения о пакете и входах — в
 В основном `.venv` выполнены настоящий короткий расчёт полиномов с DE440t,
 контроль EOP-производных и mean через полную модель, и условная цепочка
 GDS → antenna twin → ARIADNA → GLS. Научная и аппаратная приёмка не заявляются.
-Контракты находятся в `tests/test_eop_forward.py`, `tests/ariadna_cases.py`;
+Контракты находятся в `tests/astrometry/test_eop_forward.py`, `tests/astrometry/ariadna_cases.py`;
 без необязательного модуля или DE440t эти native проверки явно пропускаются.
 Ни обычная работа, ни тесты сами не скачивают научные данные.
 
@@ -208,9 +208,9 @@ GDS → antenna twin → ARIADNA → GLS. Научная и аппаратная
 python3 scripts/local_check.py -- env PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
   PYTHONPATH=src:tests .venv/bin/python -m pytest -c /dev/null \
   --rootdir=. --confcutdir=tests --import-mode=importlib -q \
-  tests/test_temporal_measurement.py tests/test_solar_observation.py \
-  tests/test_solar_events.py tests/test_packet_observation.py \
-  tests/test_payload_resources.py tests/test_delivery_clock.py
+  tests/instrumentation/test_temporal_measurement.py tests/spacecraft/test_solar_observation.py \
+  tests/spacecraft/test_solar_events.py tests/spacecraft/test_packet_observation.py \
+  tests/spacecraft/test_payload_resources.py tests/spacecraft/test_delivery_clock.py
 ```
 
 Аргументы файлов относительные из-за `[` в имени локального каталога.

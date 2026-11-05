@@ -175,7 +175,7 @@ reference и исполнения после repair. Их входы, outputs и
 Оба метода должны быть детерминированными, возвращать конечный JSON и не
 запускать расчёт. Не включайте runtime counters или случайный run ID.
 Общий pipeline использует эти паспорта в ключах кэша; SOAP-специфика остаётся
-в `plugins/twin/soap_twin.py` и учебном адаптере КА.
+в `plugins/twin/spacecraft/soap_twin.py` и учебном адаптере КА.
 
 Учебный адаптер может предоставить необязательные методы:
 
@@ -209,12 +209,12 @@ SOAP validation и политика хранения его raw файлов р�
 
 ## Доказательства
 
-`tests/test_training_workflow_contract.py` проверяет JSON/MSB/journal/replay,
+`tests/training/test_training_workflow_contract.py` проверяет JSON/MSB/journal/replay,
 сохранение промежуточных результатов, отдельные отказы L3/L4 и очередь trainer.
-`tests/test_training_evaluation_contract.py` проверяет передачу готовой
+`tests/training/test_training_evaluation_contract.py` проверяет передачу готовой
 телеметрии неизвестного прибора через CAS, перенос проекта, раздельный кэш,
 ошибки/отмену, частичное исполнение и SOAP hooks с подставной validation.
-`tests/adapters/soap/test_simulator_history.py` проверяет actual input,
+`tests/spacecraft/soap/test_simulator_history.py` проверяет actual input,
 upstream/parser и изменение внешнего файла подставным executable,
 который пишет две заданные строки вместо физического расчёта.
 Это проверка программного контракта; реальные симуляторы, научные модели,

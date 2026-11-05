@@ -10,11 +10,11 @@ from copy import deepcopy
 
 import erfa
 
-from mission_planner.plugins.twin.soap_adapter.orbit_files import with_orbit_file
+from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
 from mission_planner.domain import Goals, ObservationGoal, TimeWindow
 from mission_planner.scenarios.data_products import calibration_catalogue
-from mission_planner.physics.geometry import unit_direction
-from mission_planner.physics.orientation import attitude_for_target
+from mission_planner.physics.astrometry.geometry import unit_direction
+from mission_planner.physics.spacecraft.orientation import attitude_for_target
 from mission_planner.scenarios.svlbi import demo_intent
 from mission_planner.scenarios.svlbi import demo_resources
 from mission_planner.scenarios.svlbi import scan_batch
@@ -119,13 +119,13 @@ def multiday_demo_intent(orbit_receipt, *, shared_bus_capacity_bps, seed=42):
             goals.add(goal)
         constraints.extend(rules)
         contracts.append([cursor+2., start+1700.])
-        from mission_planner.scenarios.spacecraft_downlink import paired_downlinks
+        from mission_planner.scenarios.spacecraft.spacecraft_downlink import paired_downlinks
         link = {'station_ecef_m': station['ecef_m'], 'mount': mount}
         links = paired_downlinks(f'downlink-day-{day}', start_s=start+1800., end_s=end,
             ground_links=[link, link], group_fractions=[0., .5, .5, 0., 0., 0., 0.],
             additional_power_w=[25., 25.], bus_resource='shared_bus')
         # Общая шина обслуживает и запись science, и чтение на БРТК.
-        from mission_planner.scenarios.spacecraft_downlink import apply_recording_bus
+        from mission_planner.scenarios.spacecraft.spacecraft_downlink import apply_recording_bus
         for goal in batch.get_items():
             apply_recording_bus(goals.get(goal.name), 'shared_bus')
         for goal in links.get_items():

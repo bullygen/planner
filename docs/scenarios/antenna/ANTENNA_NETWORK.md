@@ -74,7 +74,7 @@ recovery samples используется существующая кнопка 
 ## Python и стоимость
 
 ```python
-from mission_planner.physics.antenna_network import network_availability
+from mission_planner.physics.antenna.antenna_network import network_availability
 
 report = network_availability(scenario)
 after_event = network_availability(scenario, begin_s=event_time_s,
@@ -88,7 +88,7 @@ after_event = network_availability(scenario, begin_s=event_time_s,
 даёт один интервал. Соседние интервалы с одинаковым числом станций объединяются;
 список участников из этого сжатого счётчика восстанавливать нельзя.
 
-[Короткий пример](../../../tutorials/33_antenna_network.py),
-`tests/test_antenna_network.py` и `tests/antenna_network_ui.js` проверяют
+[Короткий пример](../../../tutorials/antenna/33_antenna_network.py),
+`tests/antenna/test_antenna_network.py` и `tests/antenna/antenna_network_ui.js` проверяют
 счётчик и его отображение на искусственных данных. Они не подтверждают
 научную точность настоящей сети.

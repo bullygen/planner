@@ -98,8 +98,9 @@ prefix; сеть сама не добавляет туда низкую predicte
             checked = check_schedule(plan)
             codes.extend(v.code for v in checked.violations)
             if not codes and scenario.scenario == "antennaarray":
-                from mission_planner.physics.antenna import available, visibility
-                from mission_planner.physics.geometry import eop_values
+                from mission_planner.physics.antenna.antenna import available
+                from mission_planner.physics.antenna.antenna import visibility
+                from mission_planner.physics.astrometry.geometry import eop_values
                 stations = {s["station_id"]: s for s in scenario.config["stations"]}
                 if source is None:
                     codes.append("SOURCE_UNAVAILABLE")
@@ -111,7 +112,7 @@ prefix; сеть сама не добавляет туда низкую predicte
                                 step_s=scenario.config.get("geometry_step_s", scenario.time_quantum_s), retain_samples=False)["visible"]:
                             codes.append("STATION_NOT_VISIBLE")
             elif not codes and scenario.scenario in ("spacecraft", "svlbi") and "resources" in scenario.config:
-                from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+                from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
                 plan.actions = [*prefix, action]
                 plan.scenario = scenario.clone()
                 plan.scenario.horizon_s = max(scenario.time_quantum_s, action.get_end_s())

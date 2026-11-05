@@ -11,7 +11,7 @@ from mission_planner.domain.plans import insert_block
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.scenarios.svlbi import demo_intent, scan_batch
 from mission_planner.scenarios.svlbi_sequence import execution_dependencies, sequence_violations
 
@@ -25,10 +25,13 @@ def plan(count=3):
 
 
 def execution(schedule):
+    scientific = 'delay_model' in schedule.scenario.config.get('science', {})
+    grid = range(int(schedule.scenario.horizon_s) + 1) if scientific else (0., schedule.scenario.horizon_s)
     rows = [{"table": "ephemeris", "time_s": t, "coord_x": 100000. + t * .1, "coord_y": 200000., "coord_z": 50000.,
-             "vel_x": .1, "vel_y": 0., "vel_z": 0.} for t in (0., schedule.scenario.horizon_s)]
+             "vel_x": .1, "vel_y": 0., "vel_z": 0.} for t in grid]
     return TwinRunResult(name="fixture", schedule=schedule, success=True, executed_actions=schedule.actions,
-        telemetry=rows, feedback=DynamicConstraintFeedback(name="fixture"))
+        telemetry=rows, telemetry_units={'time_s': 's', **{f'coord_{a}': 'km' for a in 'xyz'},
+                                          **{f'vel_{a}': 'km/s' for a in 'xyz'}}, feedback=DynamicConstraintFeedback(name="fixture"))
 
 
 def test_explicit_service_and_calibration_use_real_durations_and_recording_balance():
@@ -92,7 +95,8 @@ def test_failed_support_removes_only_dependent_scans_and_l4_checks_station_calib
     science = [a for a in usable if a.kind == "science_scan"]
     assert len(science) == 3 and all(a.parameters["scan_index"] >= 3 for a in science)
     assert {v.code for v in errors} == {"SVLBI_SERVICE_NOT_EXECUTED", "SVLBI_CALIBRATION_NOT_EXECUTED"}
-    single = plan()
+    from svlbi_cases import scientific_plan
+    single = scientific_plan()
     observer = VisibilityObservationEngine()
     run = execution(single)
     full = observer.generate(run)

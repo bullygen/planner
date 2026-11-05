@@ -98,13 +98,16 @@ def test_evaluate_saves_deterministic_comparison_and_report_preserves_unknown_sc
     assert report['decision_changes']['entries']
     clone = first.clone()
     clone.provenance['decision_changes']['schedule_hash'] = 'wrong'
-    from mission_planner.scenarios.antenna_report import antenna_plan_report
+    from mission_planner.scenarios.antenna.antenna_report import antenna_plan_report
     with pytest.raises(PlannerError, match='REPORT_SOURCE_MISMATCH'):
         antenna_plan_report(clone)
 
 
-def test_plugin_tree_has_only_four_levels_and_training():
+def test_plugin_tree_has_computation_levels_training_and_experiments():
     root = Path('src/mission_planner/plugins')
     assert {p.name for p in root.iterdir() if p.is_dir() and p.name != '__pycache__'} == {
-        'outer', 'scheduler', 'twin', 'science', 'training'}
-    assert not [p for p in root.rglob('*') if p.is_dir() and p.name in {'antennaarray', 'spacecraft'}]
+        'outer', 'scheduler', 'twin', 'science', 'training', 'experiment'}
+    for layer in ('outer', 'scheduler', 'twin', 'science', 'training', 'experiment'):
+        assert all((root / layer / domain / '__init__.py').is_file() for domain in ('antenna', 'spacecraft'))
+        assert not list((root / layer).glob('spacecraft*.py'))
+        assert not list((root / layer).glob('antenna*.py'))

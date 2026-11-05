@@ -20,7 +20,7 @@
 ```
 
 Отсутствие поля означает то же отключённое состояние. Если поле задано,
-оно должно соответствовать [JSON Schema](../../../src/mission_planner/scenarios/schemas/spacecraft-post-cryo-1.0.json).
+оно должно соответствовать [JSON Schema](../../../src/mission_planner/scenarios/spacecraft/schemas/spacecraft-post-cryo-1.0.json).
 Неполный контракт, строка вместо boolean, удаление блокеров и посторонние
 поля отвергаются с `POST_CRYO_CONFIG_INVALID`. `enabled=true` отвергается с
 `POST_CRYO_DISABLED`, в том числе при наличии непустых строк с именами
@@ -34,7 +34,7 @@
 Python-интерфейс:
 
 ```python
-from mission_planner.scenarios.spacecraft_post_cryo import (
+from mission_planner.scenarios.spacecraft.spacecraft_post_cryo import (
     disabled_program, validate_post_cryo,
 )
 
@@ -44,7 +44,7 @@ assert validate_post_cryo(config)["enabled"] is False
 
 Проверка действует при распределении миссии, независимой проверке ручного
 расписания, создании переходных callbacks L2 и перед исполнением L3.
-`tests/test_post_cryo_contract.py` проверяет эти границы без SOAP, генерации
+`tests/spacecraft/test_post_cryo_contract.py` проверяет эти границы без SOAP, генерации
 каталога, расчёта траектории или обучения. После определения настоящих
 исходных данных потребуются собственный контракт программы и его проверка;
 добавление случайного файла не снимает текущих ограничений.

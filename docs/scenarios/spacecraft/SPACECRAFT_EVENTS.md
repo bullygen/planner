@@ -131,7 +131,7 @@ robustness, она тоже выполняется. Общий бюджет dura
 ## Проверка реализации
 
 ```bash
-python tutorials/07_spacecraft_target_event.py \
+python tutorials/spacecraft/07_spacecraft_target_event.py \
   --output build/certification/target-event.json
 ```
 
@@ -141,7 +141,7 @@ Native SOAP подтвердил событие на 600 s во время за�
 экспозиции; SNR и Fisher остаются `null`, поскольку физическая модель источника
 и приёмника здесь не задана. Использованы учебные параметры аппарата.
 
-`tests/test_spacecraft_events.py` дополнительно проверяет сохранение будущего,
+`tests/spacecraft/test_spacecraft_events.py` дополнительно проверяет сохранение будущего,
 защиту конфигурации, отсутствие точного отсчёта, допустимый пропуск и реальный
 NSGA/GDS поиск нескольких стартов с тестовым L3. Последний тест подтверждает
 контракт управления, а не динамику аппарата. Годовая программа и полётные

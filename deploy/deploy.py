@@ -267,9 +267,12 @@ def build(repository, revision, config):
 def unit_text(role, image, config):
     """Rootless Quadlet: общие данные, отдельные процессы и ограничения CPU/RAM."""
     data = Path(config["install_root"]) / "data"
+    soap_runtime = Path(config['install_root']) / 'external/spacecraft/soap_runtime'
     lines = ["[Unit]", f"Description=Scientific experiments: {role}", "", "[Container]", f"Image={image}",
              "Pull=never", f"ContainerName=aps-{role}", "User=10001", "Group=10001", "UserNS=keep-id:uid=10001,gid=10001",
              f'Volume="{data}:/data:rw,z"', "ReadOnly=true", "NoNewPrivileges=true", "DropCapability=all",
+             f'Volume="{soap_runtime}:/opt/aps/external/spacecraft/soap_runtime:ro,z"',
+             'Environment=MISSION_PLANNER_SOAP_ROOT=/opt/aps/external/spacecraft/soap_runtime',
              "Environment=MISSION_PLANNER_DATA=/data", "Environment=OMP_NUM_THREADS=1", "Environment=OPENBLAS_NUM_THREADS=1"]
     memory = config.get(role + "_memory", "2G" if role == "web" else "8G")
     cpus = config.get(role + "_cpus", 2 if role == "web" else 4)
@@ -361,11 +364,15 @@ def initialize(config, images, root):
     """SOAP build и первый admin выполняются однократно/явно, не в startup web/worker."""
     data = root / "data"
     data.mkdir(exist_ok=True)
+    soap_runtime = root / 'external/spacecraft/soap_runtime'
+    soap_runtime.mkdir(parents=True, exist_ok=True)
     common = ["podman", "run", *build_resources(config), *build_environment(config), "--rm",
-              "--userns=keep-id:uid=10001,gid=10001", "--user=10001:10001", "--network=none", "-v", f"{data}:/data:rw,z"]
+              "--userns=keep-id:uid=10001,gid=10001", "--user=10001:10001", "--network=none", "-v", f"{data}:/data:rw,z",
+              '-v', f'{soap_runtime}:/opt/aps/external/spacecraft/soap_runtime:rw,z']
     if config.get("soap", True):
-        # Native compilation не пишет в /opt/aps checkout, её staging находится под /data.
-        command([*common, images["builder"], "scripts/dependencies.py", "soap", "--data-root", "/data", "--rebuild"])
+        # Code/staging and scientific I/O have distinct persistent volumes.
+        command([*common, images["builder"], "scripts/dependencies.py", "soap", "--data-root", "/data",
+                 '--soap-root', '/opt/aps/external/spacecraft/soap_runtime', "--rebuild"])
     password = config.get("bootstrap_password_file")
     if not (data / "system" / "auth.sqlite").exists():
         if not password or not Path(password).is_file():
@@ -416,7 +423,7 @@ def up(config, root):
     previous = json.loads(receipt_path.read_text()) if receipt_path.exists() else None
     old_units = read_units()
     source_lock_sha256 = hashlib.sha256((repository / "external" / "dependency_manifests" / "sources.lock.json").read_bytes()).hexdigest()
-    native_status = root / "data" / "system" / "simulators" / "soap" / "status.json"
+    native_status = root / 'external/spacecraft/soap_runtime/status.json'
     old_native = json.loads(native_status.read_text()).get("active") if native_status.is_file() else None
     stop_services()
     try:
@@ -438,8 +445,10 @@ def up(config, root):
             new_native = json.loads(native_status.read_text()).get("active") if native_status.is_file() else None
             if old_native and new_native != old_native:
                 command(["podman", "run", *build_resources(config), *build_environment(config), "--rm", "--network=none", "--userns=keep-id:uid=10001,gid=10001", "--user=10001:10001",
-                         "-v", f"{root / 'data'}:/data:rw,z", "--entrypoint", "python", images["runtime"], "-c",
-                         "from mission_planner.plugins.twin.soap_adapter import SoapSimulator; SoapSimulator(auto_update=False).rollback()"])
+                         "-v", f"{root / 'data'}:/data:rw,z",
+                         '-v', f"{root / 'external/spacecraft/soap_runtime'}:/opt/aps/external/spacecraft/soap_runtime:rw,z",
+                         "--entrypoint", "python", images["runtime"], "-c",
+                         "from soap_adapter import SoapSimulator; SoapSimulator(auto_update=False).rollback()"])
                 if json.loads(native_status.read_text()).get("active") != old_native:
                     raise RuntimeError("Native rollback не восстановил исходную установку; службы не запускаются")
             restore_units(old_units)

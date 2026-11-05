@@ -5,7 +5,8 @@
       "url": "https://github.com/bullygen/GDS.git",
       "commit": "7841700dd96c18b2e03ce7fabc1948ce13c3e7e5",
       "package": "asc-gds",
-      "package_version": "0.2.0"
+      "package_version": "0.2.0",
+      "path": "optimization/gds"
     },
     "soap": {
       "url": "https://github.com/afraerman/soap_development.git",
@@ -57,7 +58,8 @@
             ]
           }
         }
-      }
+      },
+      "path": "spacecraft/soap"
     }
   },
   "policy": "Exact commit required; explicit lock update and certification before activation",
@@ -84,7 +86,8 @@
       "commit": "1eb9cb7688c433254627fb32331122c5ac2b3c6a",
       "package": "asc-ariadna-runtime",
       "package_version": "0.1.0+1eb9cb7688c4",
-      "python_module": "ariadna"
+      "python_module": "ariadna",
+      "path": "astrometry/interferometer_delay_model"
     }
   }
 }

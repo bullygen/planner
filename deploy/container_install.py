@@ -42,6 +42,7 @@ def install(state, data, *, soap=True, build_jobs=2):
                CMAKE_BUILD_PARALLEL_LEVEL=str(build_jobs), MAKEFLAGS=f'-j{build_jobs}',
                OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1',
                MISSION_PLANNER_DATA=str(data), MPLCONFIGDIR=str(state / 'matplotlib'),
+               MISSION_PLANNER_SOAP_ROOT=str(REPOSITORY / 'external/spacecraft/soap_runtime'),
                PIP_DISABLE_PIP_VERSION_CHECK='1')
 
     def run(*args, capture=False):
@@ -69,9 +70,11 @@ def install(state, data, *, soap=True, build_jobs=2):
         if hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
             raise RuntimeError('SHA256 GDS wheel не соответствует receipt')
         shutil.copy2(path, wheels / path.name)
+    run(python, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels,
+        REPOSITORY / 'external/spacecraft/soap_adapter')
     pypi = release / 'requirements-pypi.lock'
     pypi.write_text('\n'.join(line for line in (manifests / 'requirements.lock').read_text().splitlines()
-                               if not line.startswith('asc-gds==')) + '\n')
+                               if not line.startswith(('asc-gds==', 'asc-soap-adapter=='))) + '\n')
     run(python, '-m', 'pip', 'wheel', '--wheel-dir', wheels, '-r', pypi)
     run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels,
         '-r', manifests / 'requirements.lock')
@@ -124,6 +127,7 @@ def finalize_soap(state):
     python = active / 'venv/bin/python'
     env.update(VIRTUAL_ENV=str(active / 'venv'), MISSION_PLANNER_DATA=receipt['data_root'],
                PATH=str(python.parent) + os.pathsep + env.get('PATH', ''),
+               MISSION_PLANNER_SOAP_ROOT=str(REPOSITORY / 'external/spacecraft/soap_runtime'),
                OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
     status = json.loads(command([python, 'scripts/dependencies.py', 'soap', '--data-root', receipt['data_root']],
                                 env=env, capture=True))

@@ -14,7 +14,8 @@ from mission_planner.app.registry import engine_spec
 from mission_planner.domain import Action, ExperimentIntent, ScheduleCandidate
 from mission_planner.domain.hierarchy import flatten_node
 from mission_planner.errors import PlannerError
-from mission_planner.physics.geometry import source_coordinates, unit_direction
+from mission_planner.physics.astrometry.geometry import source_coordinates
+from mission_planner.physics.astrometry.geometry import unit_direction
 
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.statistics import ProblemAudit
@@ -26,41 +27,41 @@ class GdsScheduler:
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
     IMPLEMENTATION_FILES = {"routine_guard": 'routine_callbacks.py', "routine_contract": '../../domain/routines.py',
-                            "receiver_bands": '../../physics/instrument_bands.py',
-                            "calibration_frequencies": '../../scenarios/calibration_updates.py',
+                            "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
+                            "calibration_frequencies": '../../scenarios/astrometry/calibration_updates.py',
                             "ground_array": '../../scenarios/svlbi_ground.py',
-                            "post_cryo": '../../scenarios/spacecraft_post_cryo.py',
-                            "post_cryo_schema": '../../scenarios/schemas/spacecraft-post-cryo-1.0.json',
-                            "recovery_data": '../twin/spacecraft_recovery.py',
-                            "dump_requirements": '../twin/spacecraft_dump_failures.py',
+                            "post_cryo": '../../scenarios/spacecraft/spacecraft_post_cryo.py',
+                            "post_cryo_schema": '../../scenarios/spacecraft/schemas/spacecraft-post-cryo-1.0.json',
+                            "recovery_data": '../twin/spacecraft/spacecraft_recovery.py',
+                            "dump_requirements": '../twin/spacecraft/spacecraft_dump_failures.py',
                             "soft_preferences": 'preferences.py', "preference_contract": '../../domain/preferences.py',
                             "network_preferences": 'network_preferences.py',
-                            "spacecraft_preferences": 'spacecraft_preferences.py',
-                            "spacecraft_preference_metrics": 'spacecraft_preference_metrics.py',
-                            "spacecraft_preference_policy": '../../scenarios/spacecraft_preferences.py',
-                            'program_labels': '../../scenarios/spacecraft_programs.py',
+                            "spacecraft_preferences": 'spacecraft/spacecraft_preferences.py',
+                            "spacecraft_preference_metrics": 'spacecraft/spacecraft_preference_metrics.py',
+                            "spacecraft_preference_policy": '../../scenarios/spacecraft/spacecraft_preferences.py',
+                            'program_labels': '../../scenarios/spacecraft/spacecraft_programs.py',
                             "formula_language": '../../domain/expressions.py',
                             "planning_window": 'window.py', "checker": 'checker.py', "plan_validation": '../../domain/plans.py',
                             "hard_formulas": 'formulas.py', "formula_contract": '../../domain/formula_constraints.py',
                             "precedence_contract": '../../domain/precedence.py',
                             "block_decisions": '../../domain/block_decisions.py', "hierarchy": '../../domain/hierarchy.py',
                             "block_model": '../../domain/models.py',
-                            "conditions": '../../domain/routine_conditions.py', "antenna_callbacks": 'antenna_callbacks.py',
-                            "observation_predicates": "../../scenarios/spacecraft_predicates.py",
-                            "spacecraft_callbacks": 'spacecraft_callbacks.py', "antenna_conditions": '../twin/antenna_routines.py',
-                            "transition_evidence": '../twin/spacecraft_transition.py',
-                            "spacecraft_controls": 'spacecraft_controls.py',
+                            "conditions": '../../domain/routine_conditions.py', "antenna_callbacks": 'antenna/antenna_callbacks.py',
+                            "observation_predicates": '../../scenarios/spacecraft/spacecraft_predicates.py',
+                            "spacecraft_callbacks": 'spacecraft/spacecraft_callbacks.py', "antenna_conditions": '../twin/antenna/antenna_routines.py',
+                            "transition_evidence": '../twin/spacecraft/spacecraft_transition.py',
+                            "spacecraft_controls": 'spacecraft/spacecraft_controls.py',
                             "concurrent_resources": 'concurrent_resources.py',
                             "resource_contract": '../../domain/concurrent_resources.py',
-                            "spacecraft_parallel": 'spacecraft_parallel.py',
-                            "downlink_streams": '../twin/spacecraft_downlink.py',
-                            "downlink_goals": '../../scenarios/spacecraft_downlink.py',
-                            "spacecraft_calibration": '../../scenarios/spacecraft_calibration.py',
+                            "spacecraft_parallel": 'spacecraft/spacecraft_parallel.py',
+                            "downlink_streams": '../twin/spacecraft/spacecraft_downlink.py',
+                            "downlink_goals": '../../scenarios/spacecraft/spacecraft_downlink.py',
+                            "spacecraft_calibration": '../../scenarios/spacecraft/spacecraft_calibration.py',
                             "svlbi_calibration": '../../scenarios/svlbi_calibration.py',
-                            "roll_contract": '../../scenarios/spacecraft_roll.py',
-                            "antenna_counters": '../../physics/antenna_counters.py',
-                            "antenna_geometry": '../../physics/antenna.py', "horizon_mask": '../../physics/antenna_horizon.py',
-                            "antenna_visits": 'antenna_visits.py', "visit_rules": 'antenna_visit_rules.py'}
+                            "roll_contract": '../../scenarios/spacecraft/spacecraft_roll.py',
+                            "antenna_counters": '../../physics/antenna/antenna_counters.py',
+                            "antenna_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py',
+                            "antenna_visits": 'antenna/antenna_visits.py', "visit_rules": 'antenna/antenna_visit_rules.py'}
 
     def __init__(self, spacecraft_twin=None, *, physical_checks=True):
         required = {"search_statistics": 1, "schedule_validator": 1, "placement_suitability": 1,
@@ -97,7 +98,7 @@ class GdsScheduler:
         """
         if intent.scenario.config.get('scheduling_preferences') is None or not self.physical_checks:
             return None
-        from mission_planner.plugins.scheduler.spacecraft_preferences import SpacecraftPreferenceProvider
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_preferences import SpacecraftPreferenceProvider
         if physical_callbacks is None:
             raise PlannerError('PHYSICAL_MODEL_REQUIRED', 'Ресурсные предпочтения требуют подключённой модели КА')
         return SpacecraftPreferenceProvider(physical_callbacks, quantum_s=quantum_s, window=window)
@@ -109,17 +110,17 @@ class GdsScheduler:
         intent = prepare_block_starts(intent)
         if window is not None and intent is not original:
             raise PlannerError('BLOCK_MOVE_WINDOW_INVALID', 'Перенос блока выполняйте отдельным L1 поиском; локальный repair сохраняет protected действия')
-        from mission_planner.plugins.scheduler.spacecraft_controls import prepare_controls
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_controls import prepare_controls
         intent = prepare_controls(intent, window)
         scenario, config = intent.scenario, intent.scenario.config
-        from mission_planner.scenarios.spacecraft_preferences import validate as validate_preferences
+        from mission_planner.scenarios.spacecraft.spacecraft_preferences import validate as validate_preferences
         validate_preferences(scenario, intent.goals.get_items())
-        from mission_planner.scenarios.spacecraft_programs import validate as validate_programs
+        from mission_planner.scenarios.spacecraft.spacecraft_programs import validate as validate_programs
         validate_programs(scenario, intent.goals.get_items())
         from mission_planner.domain.routines import validate_routine_bindings
         validate_routine_bindings(intent)
         if scenario.scenario == 'spacecraft':
-            from mission_planner.scenarios.spacecraft_predicates import validate_predicate_bindings
+            from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
             validate_predicate_bindings(scenario, intent.goals.get_items(), intent.blocks)
         from mission_planner.domain.preferences import soft_preferences
         preferences = soft_preferences(scenario, intent.goals.get_items(), intent.blocks)
@@ -132,7 +133,7 @@ class GdsScheduler:
         for source in config["sources"]:
             source_coordinates(source)
         if scenario.scenario == "antennaarray":
-            from mission_planner.plugins.twin.antenna_execution import execution_checkpoint
+            from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
             checkpoint = execution_checkpoint(scenario)
             if checkpoint and (window is None or window.start_s < checkpoint["resume_s"]):
                 raise PlannerError("ANTENNA_EVENT_WINDOW_INVALID", "Для событийного продолжения нужно окно после окончания торможения", resume_s=checkpoint["resume_s"])
@@ -168,7 +169,8 @@ class GdsScheduler:
         constraints = list(config.get("constraints", [])) + nested_precedences
         block_members = {key for block in intent.blocks for key in block.goal_map.values()}
         if scenario.scenario == "spacecraft":
-            from mission_planner.scenarios.spacecraft_calibration import calibration_constraints, calibration_sources
+            from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_constraints
+            from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_sources
             constraints.extend(calibration_constraints(intent.goals))
             for source in calibration_sources(scenario):
                 previous = sources.get(source["source_id"])
@@ -182,10 +184,10 @@ class GdsScheduler:
                            and rule['expression']['after'] in preserved_ids}
         prefix = window.prefix() if window else None
         if scenario.scenario == "antennaarray":
-            from mission_planner.plugins.scheduler.antenna_callbacks import scheduler_state_vector
+            from mission_planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
             resource.initial_state = scheduler_state_vector(stations, sources)
             if prefix is not None and self.physical_checks:
-                from mission_planner.plugins.twin.antennaarray import antenna_trace
+                from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
                 structural = check_schedule(prefix)
                 if structural.status != "FEASIBLE":
                     raise PlannerError("WINDOW_PREFIX_INVALID", "Предшествующие действия нарушают ограничения", violations=[v.to_dict() for v in structural.violations])
@@ -200,9 +202,10 @@ class GdsScheduler:
         auxiliaries, auxiliary_resource = set(), None
         primary_names = {}
         if scenario.scenario in {'spacecraft', 'svlbi'}:
-            from mission_planner.plugins.scheduler.spacecraft_parallel import auxiliary, validate_auxiliary
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_auxiliary
             if 'concurrent_actions' in config:
-                from mission_planner.plugins.scheduler.spacecraft_parallel import validate_lanes
+                from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_lanes
                 validate_lanes(goals)
             auxiliaries = {i for i, goal in enumerate(goals) if auxiliary(goal)}
             if auxiliaries:
@@ -276,7 +279,7 @@ class GdsScheduler:
             problem.add_action(action)
         concurrency.install(problem, goals, origin_s=origin, quantum_s=quantum)
         if scenario.scenario in {'spacecraft', 'svlbi'}:
-            from mission_planner.plugins.scheduler.spacecraft_parallel import install_duplicate_streams
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import install_duplicate_streams
             install_duplicate_streams(problem, goals)
         from mission_planner.plugins.scheduler.formulas import install_formula_constraints
         from mission_planner.plugins.scheduler.formulas import install_precedence
@@ -294,7 +297,7 @@ class GdsScheduler:
                 if window and (expression["before"] not in ids or expression["after"] not in ids):
                     continue  # boundary_limits учитывает внешние immutable времена.
                 install_precedence(problem, expression, goals, ids, origin_s=origin, quantum_s=quantum)
-        from mission_planner.plugins.scheduler.antenna_visits import install_visit_validator
+        from mission_planner.plugins.scheduler.antenna.antenna_visits import install_visit_validator
         install_visit_validator(problem, scenario, goals, origin_s=origin, quantum_s=quantum, window=window)
         wrapper = None
         physical_callbacks = None
@@ -305,12 +308,12 @@ class GdsScheduler:
             if not self.physical_checks:
                 problem.set_duration_provider(wrapper(nominal_duration), "routine-time-1.0")
         if self.physical_checks and scenario.scenario == "antennaarray":
-            from mission_planner.plugins.scheduler.antenna_callbacks import install_callbacks
+            from mission_planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
             counters = install_callbacks(problem, scenario, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper)
             if _callback_report is not None:
                 _callback_report["counters"] = counters
         elif self.physical_checks:
-            from mission_planner.plugins.scheduler.spacecraft_callbacks import install_callbacks
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import install_callbacks
             callback_scenario = scenario
             if window:
                 callback_scenario = scenario.clone()
@@ -342,11 +345,11 @@ class GdsScheduler:
             return rejected
         if window is not None and intent is not original:
             raise PlannerError('BLOCK_MOVE_WINDOW_INVALID', 'Перенос блока выполняйте отдельным L1 поиском; локальный repair сохраняет protected действия')
-        from mission_planner.plugins.scheduler.spacecraft_controls import prepare_controls
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_controls import prepare_controls
         intent = prepare_controls(intent, window)
         if intent.scenario.scenario == "spacecraft" and not _calibration_choices_bound:
-            from mission_planner.plugins.scheduler.calibration import plan_calibrations
-            from mission_planner.plugins.scheduler.calibration import calibration_targets
+            from mission_planner.plugins.scheduler.spacecraft.calibration import plan_calibrations
+            from mission_planner.plugins.scheduler.spacecraft.calibration import calibration_targets
             needed = calibration_targets(intent, window)
         elif intent.scenario.scenario == "svlbi" and not _calibration_choices_bound:
             from mission_planner.plugins.scheduler.svlbi_calibration import plan_calibrations
@@ -359,7 +362,7 @@ class GdsScheduler:
                 raise PlannerError("CALIBRATION_PHYSICS_REQUIRED", "Выбор калибратора требует физической проверки L3")
             return plan_calibrations(self, intent, window=window, revalidate_block_configuration=revalidate_block_configuration)
         if intent.scenario.config.get("momentum_management") is not None and not _momentum_choices_bound:
-            from mission_planner.plugins.scheduler.momentum import plan_momentum
+            from mission_planner.plugins.scheduler.spacecraft.momentum import plan_momentum
             return plan_momentum(self, intent, window=window,
                 revalidate_block_configuration=revalidate_block_configuration,
                 calibration_choices_bound=_calibration_choices_bound)
@@ -429,15 +432,15 @@ class GdsScheduler:
                                   locked=False, block_id=block_id))
         candidate_goals = type(intent.goals).from_dict(intent.goals.to_dict())
         if intent.scenario.scenario in ("spacecraft", "svlbi"):
-            from mission_planner.plugins.scheduler.spacecraft_callbacks import goal_for_transition
-            from mission_planner.plugins.scheduler.spacecraft_callbacks import transition_action
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import transition_action
             for segment in solved.segments:
                 if segment.kind == "transition" and segment.end > segment.begin:
                     action = transition_action(goals[segment.action], origin + segment.begin, segment.end - segment.begin,
                                                intent.scenario.config)
                     actions.append(action)
                     candidate_goals.add(goal_for_transition(action))
-            from mission_planner.plugins.scheduler.spacecraft_controls import idle_hold_actions
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
             for hold in idle_hold_actions(actions, intent.scenario.config, start_s=origin,
                                           end_s=window.end_s if window else intent.scenario.horizon_s):
                 actions.append(hold)

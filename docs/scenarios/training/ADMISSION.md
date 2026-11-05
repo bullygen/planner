@@ -166,9 +166,9 @@ classical = planner.configure(planner.project, entity=entity)
 store.save(project.name, project)
 ```
 
-[Пример с независимым выбором уровней](../../../tutorials/39_disable_learned.py)
+[Пример с независимым выбором уровней](../../../tutorials/training/39_disable_learned.py)
 принимает ID движков и сохраняет новую версию; сам файл не запускает расчёт.
-`tests/test_training_disable.py` проверяет три штатных профиля и неизвестный
+`tests/training/test_training_disable.py` проверяет три штатных профиля и неизвестный
 прибор через MSB, сохранение и переоткрытие. L2/физические исходы заданы,
 классический L1 выполняет только одно поколение из четырёх вариантов. В
 отдельном процессе импорты Torch и neural inference/network запрещены.

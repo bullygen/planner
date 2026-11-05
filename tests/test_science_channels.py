@@ -4,17 +4,18 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
-from test_asset_studies import inputs, planner
-from test_packet_observation import resource_execution
-from test_solar_observation import solar_plan
+from experiment.test_asset_studies import inputs
+from experiment.test_asset_studies import planner
+from spacecraft.test_packet_observation import resource_execution
+from spacecraft.test_solar_observation import solar_plan
 
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.asset_studies import read_study
-from mission_planner.plugins.science.delivery_metrics import DataFreshnessScienceEngine
+from mission_planner.plugins.experiment.asset_studies import read_study
+from mission_planner.plugins.science.spacecraft.delivery_metrics import DataFreshnessScienceEngine
 from mission_planner.plugins.science_channels import read_channel_result, validate_channels
-from mission_planner.scenarios.solar_monitor import solar_monitor_study
+from mission_planner.scenarios.spacecraft.solar_monitor import solar_monitor_study
 from mission_planner.storage.local_project_store import ProjectStore
 
 CHANNELS = [

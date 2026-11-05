@@ -10,11 +10,11 @@ from mission_planner.domain.plans import require_checked, schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
-from mission_planner.plugins.twin import spacecraft_recovery
+from mission_planner.plugins.twin.spacecraft import spacecraft_recovery
 from mission_planner.plugins.twin.recovery import assess_recovery, repair_case, validate_configuration
-from mission_planner.plugins.twin.spacecraft_failures import SUPPORTED
+from mission_planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
 from test_science_degradation import fixture as lab_fixture
-from test_spacecraft_events import context
+from spacecraft.test_spacecraft_events import context
 
 
 class LabRecovery:
@@ -175,10 +175,11 @@ def test_recovery_requires_exact_state_and_refuses_rewriting_history(context):
 
 
 def test_fifo_loss_before_failure_is_not_recreated_by_full_prefix_replay():
-    from test_spacecraft_resource_contracts import schedule
-    from test_spacecraft_data_failures import recording, fault
-    from mission_planner.plugins.twin.spacecraft_failures import apply_failures
-    from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+    from spacecraft.test_spacecraft_resource_contracts import schedule
+    from spacecraft.test_spacecraft_data_failures import recording
+    from spacecraft.test_spacecraft_data_failures import fault
+    from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule()
     plan.actions = [recording('past', 0., 2.), recording('future', 2., 6.)]
     apply_failures(plan, [fault(at=4., group_indices=[0])])
@@ -228,10 +229,11 @@ def test_msb_task_and_assessment_dispatch_reuse_generic_operations(context):
 
 
 def test_later_hardware_fault_retains_prior_failure_and_fifo_history():
-    from test_spacecraft_resource_contracts import schedule
-    from test_spacecraft_data_failures import recording, fault
-    from mission_planner.plugins.twin.spacecraft_failures import apply_failures
-    from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+    from spacecraft.test_spacecraft_resource_contracts import schedule
+    from spacecraft.test_spacecraft_data_failures import recording
+    from spacecraft.test_spacecraft_data_failures import fault
+    from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule(); plan.actions = [recording('scan', 0., 6., ('GP4',))]
     apply_failures(plan, [fault('one_receiver_group_failure', at=2., band='GP4')])
     plan.scenario.config['past_until_s'] = 4.
@@ -246,10 +248,11 @@ def test_later_hardware_fault_retains_prior_failure_and_fifo_history():
 @pytest.mark.parametrize('optional', [False, True])
 def test_native_repair_after_receiver_failure_uses_actual_short_resource_balance(optional):
     """20 s, реальный C++ баланс/GDS; только ориентация задаётся тестовым oracle."""
-    from test_spacecraft_scheduler import intent, ReplayFixture
-    from test_spacecraft_resource_contracts import schedule as resource_plan
+    from spacecraft.test_spacecraft_scheduler import intent
+    from spacecraft.test_spacecraft_scheduler import ReplayFixture
+    from spacecraft.test_spacecraft_resource_contracts import schedule as resource_plan
     from mission_planner.domain import Goals
-    from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     source = intent()
     source.scenario.profile.observation = 'single_dish'
     source.scenario.profile.science = 'single_dish_completion'

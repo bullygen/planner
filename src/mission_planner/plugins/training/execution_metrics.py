@@ -2,7 +2,9 @@
 
 import math
 
-from mission_planner.physics.telemetry_fields import ANTENNA_FIELDS, SPACECRAFT_FIELDS, spacecraft_field
+from mission_planner.physics.telemetry.telemetry_fields import ANTENNA_FIELDS
+from mission_planner.physics.telemetry.telemetry_fields import SPACECRAFT_FIELDS
+from mission_planner.physics.telemetry.telemetry_fields import spacecraft_field
 from mission_planner.plugins.training.episodes import physical_components
 
 

@@ -12,8 +12,9 @@ from mission_planner.domain.routine_conditions import first_termination
 from mission_planner.domain.routines import validate_routine_bindings
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
-from mission_planner.plugins.science.spacecraft_mission import MissionObservationEngine, MissionScienceEngine
-from mission_planner.scenarios.spacecraft_sessions import import_fixed_session
+from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
+from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
+from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
 from test_fixed_svlbi_sessions import inputs, refined, TwinFixture
 from test_routines import SCHEMA
 
@@ -86,7 +87,7 @@ def test_transfer_recompiles_both_contexts_preserves_clock_and_runs_separate_l4(
     result = MissionScienceEngine().infer(observer.generate(execution))
     assert result.metrics['completed_goals'] == 1
     assert result.metrics['svlbi:session-one:observations'] > 0
-    from mission_planner.plugins.twin.spacecraft_routine_monitor import monitor_spacecraft
+    from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
     observed = execution.clone()
     observed.telemetry += [dict(table='telemetry', time_s=action.start_s + dt,
                                 omega_x=0., omega_y=0., omega_z=0.) for dt in (0., 1., 2.)]
@@ -155,7 +156,7 @@ def test_public_task_keeps_existing_frozen_sd_procedure_and_revalidates_its_cont
 
 def test_compiler_cannot_change_physical_contract_while_rebinding():
     from mission_planner.app.routines import RoutineRegistry
-    from mission_planner.plugins.scheduler.spacecraft_routines import SoapActionRoutine
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_routines import SoapActionRoutine
 
     class ChangedDuration(SoapActionRoutine):
         def recompile_bound(self, definition, goal, scenario, *, engines):

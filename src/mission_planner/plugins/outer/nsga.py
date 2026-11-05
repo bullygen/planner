@@ -23,7 +23,7 @@ from pymoo.core.problem import Problem
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 from pymoo.util.ref_dirs import get_reference_directions
 
-from mission_planner.app.provenance import software_manifest
+from mission_planner.app.provenance import software_manifest, evaluation_input_manifest
 from mission_planner.app.registry import engine_spec
 from mission_planner.domain import PlanEvaluation
 from mission_planner.domain.objectives import checked_evaluation, objective_units
@@ -62,7 +62,9 @@ class DecisionCodec:
         self.handlers = dict(handlers)
         if (set(self.handlers) & {'block_start', 'preferred_start', 'duration', 'config', 'decision'}
                 or any(not isinstance(name, str) or not name or not callable(getattr(handler, 'apply', None))
-                       or not callable(getattr(handler, 'repaired', None)) for name, handler in self.handlers.items())):
+                       or not callable(getattr(handler, 'repaired', None))
+                       or any(getattr(handler, method, None) is not None and not callable(getattr(handler, method))
+                              for method in ('finalize', 'activity')) for name, handler in self.handlers.items())):
             raise PlannerError('DECISION_INVALID', 'Обработчики требуют собственные имена и методы apply/repaired')
         for handler in self.handlers.values():
             if hasattr(handler, 'validate'):
@@ -105,10 +107,34 @@ class DecisionCodec:
                 self.handlers[kind].apply(result, spec, value)
             else:
                 raise PlannerError("DECISION_INVALID", "Неподдерживаемый тип decision")
+        # Coupled structural changes run once after ordinary value assignments.
+        for handler in {id(value): value for value in self.handlers.values()}.values():
+            finalize = getattr(handler, 'finalize', None)
+            if finalize is not None:
+                finalize(result, self.variables)
+        activity = []
+        for index, spec in enumerate(self.variables):
+            describe = getattr(self.handlers.get(spec['kind']), 'activity', None)
+            if describe is None:
+                continue
+            state = describe(result, spec)
+            if (not isinstance(state, dict) or state.get('status') not in {'ACTIVE', 'INACTIVE'} or
+                    state['status'] == 'INACTIVE' and (not isinstance(state.get('reason'), str) or not state['reason'].strip())):
+                raise PlannerError('DECISION_INVALID', 'Обработчик должен явно объяснить неактивную переменную')
+            activity.append({'variable_index': index, 'kind': spec['kind'],
+                             **({'goal_id': spec['goal_id']} if 'goal_id' in spec else {}), **deepcopy(state)})
+        result.decisions.pop('l1_variable_activity', None)
+        if activity:
+            result.decisions['l1_variable_activity'] = activity
         # Декларация путей сохраняется без каталогов choices и вычислительных массивов.
         result.provenance['decision_variables'] = [
             {key: deepcopy(spec[key]) for key in ('kind', 'path', 'goal_id', 'goal_ids', 'placement_id') if key in spec}
             for spec in self.variables]
+        # Integer/quantized and inactive proposals may describe the same physical input.
+        # Their names must not force separate expensive evaluations of that input.
+        identity = result.to_dict()
+        identity.pop('name', None)
+        result.name = f'intent-{digest(identity)[:16]}'
         return result
 
     def repaired(self, vector, evaluation):
@@ -148,15 +174,19 @@ class DecisionCodec:
 class EvaluationCache:
     """Каждая полная оценка хранится отдельно; ключ учитывает seeds, sources, engines."""
 
-    def __init__(self, root, *, versions=None):
+    def __init__(self, root, *, versions=None, input_provider=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.versions = software_manifest() if versions is None else deepcopy(versions)
+        self.input_provider = input_provider or evaluation_input_manifest
 
     def evaluate(self, intent, evaluator):
         """Повторный кандидат не запускает SOAP или синтез, если версии идентичны."""
         objective_units(intent.scenario)
-        key = digest({"intent": intent.to_dict(), "versions": self.versions})
+        inputs = self.input_provider(intent)
+        if 'evaluation_inputs' in self.versions and self.versions['evaluation_inputs'] != inputs:
+            raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оптимизации')
+        key = digest({"intent": intent.to_dict(), "versions": self.versions, "inputs": inputs})
         path = self.root / f"{key}.json"
         if path.exists():
             payload = json.loads(path.read_text())
@@ -172,6 +202,8 @@ class EvaluationCache:
             np.random.set_state(numpy_state)
             random.setstate(python_state)
         result = checked_evaluation(result, intent.scenario)
+        if self.input_provider(intent) != inputs:
+            raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оценки')
         value = result.to_dict()
         atomic_json(path, {"evaluation": value, "sha256": digest(value)})
         return result, key
@@ -268,7 +300,8 @@ class OuterOptimizer:
             raise PlannerError("OBJECTIVE_INVALID", "Нужны имена метрик и направления min/max")
         codec = DecisionCodec(intent, variables, handlers=self.decision_handlers)
         cache = EvaluationCache(directory / "evaluations", versions={
-            'software': self.version_provider(), 'decisions': self.provenance_inputs()})
+            'software': self.version_provider(), 'decisions': self.provenance_inputs(),
+            'evaluation_inputs': evaluation_input_manifest(intent)})
         problem = Problem(n_var=len(variables), n_obj=len(specs), n_ieq_constr=1, xl=codec.lower, xu=codec.upper)
         if len(specs) == 1:
             algorithm = GA(pop_size=population, n_offsprings=population * offspring_multiplier)

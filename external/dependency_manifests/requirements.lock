@@ -73,3 +73,5 @@ typing_extensions==4.16.0
 uvicorn==0.37.0
 wheel==0.48.0
 wrapt==2.5.0
+
+asc-soap-adapter==0.2.0

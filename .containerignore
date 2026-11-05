@@ -10,8 +10,9 @@
 **/*.o
 **/*.egg-info
 build
-external/gds
-external/soap
+external/optimization/gds
+external/spacecraft/soap
+external/spacecraft/soap_runtime
 data
 articles
 misc_texts
@@ -22,4 +23,4 @@ docs/sources/texts
 .env
 src/mission_planner/data/build-source.json
 
-external/interferometer_delay_model
+external/astrometry/interferometer_delay_model

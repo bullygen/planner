@@ -15,16 +15,19 @@ from skimage.metrics import normalized_root_mse, structural_similarity
 
 from mission_planner.app.registry import engine_spec
 from mission_planner.domain import ScienceEvaluation, SyntheticDataset
-from mission_planner.physics.instrument_bands import validate_frequency, validate_receiver_bands
+from mission_planner.physics.instrumentation.instrument_bands import validate_frequency
+from mission_planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.science import spacecraft_masks as masks
-from mission_planner.plugins.science import spacecraft_programs as programs
+from mission_planner.plugins.science.spacecraft import spacecraft_masks as masks
+from mission_planner.plugins.science.spacecraft import spacecraft_programs as programs
 from mission_planner.plugins.science.svlbi_image_metrics import image_fidelity
 from mission_planner.plugins.science.svlbi_records import geometry_record, RECORD_SCHEMA, RECORD_UNITS
-from mission_planner.plugins.twin.spacecraft_links import station_intervals
-from mission_planner.physics.geometry import C_M_S, earth_matrix, eop_values, source_coordinates, uvw
-from mission_planner.physics.statistics import covariance_matrix, gaussian_sample
+from mission_planner.plugins.twin.spacecraft.spacecraft_links import station_intervals
+from mission_planner.physics.astrometry.geometry import eop_values
+from mission_planner.physics.astrometry.geometry import source_coordinates
+from mission_planner.physics.statistics.statistics import covariance_matrix
+from mission_planner.physics.statistics.statistics import gaussian_sample
 
 
 def baseline_noise_jy(sefd_a_jy, sefd_b_jy, bandwidth_hz, integration_s, efficiency):
@@ -108,7 +111,7 @@ def observation_geometry(execution, model=None, *, geometry=None):
     плотной covariance. Полная модель сохраняет прежнюю квадратуру time/band.
     """
     geometry_only = geometry is not None
-    from mission_planner.physics.antenna import visibility
+    from mission_planner.physics.antenna.antenna import visibility
     from mission_planner.scenarios.svlbi_ground import station_available, supports_band, validate_ground_array
     validate_ground_array(execution.schedule.scenario, require_sensitivity=not geometry_only)
     validate_spectral_configuration(execution.schedule.scenario.config, geometry_only=geometry_only)
@@ -143,7 +146,7 @@ def observation_geometry(execution, model=None, *, geometry=None):
     tn, tw = np.polynomial.legendre.leggauss(orders[0])
     fn, fw = np.polynomial.legendre.leggauss(orders[1])
     weights = (tw[:, None] * fw[None, :] / 4).ravel()
-    records, centers, coordinates, frequencies, sigmas = [], [], [], [], []
+    records, centers, coordinates, frequencies, sigmas, pending = [], [], [], [], [], []
     budget = {'max_visibilities': geometry['max_samples']} if geometry_only else science["dense_budget"]
     pixels = 0 if geometry_only else np.asarray(model["image_jy_per_pixel"]).size
     source_id = geometry['source_id'] if geometry_only else model['source_id']
@@ -181,7 +184,7 @@ def observation_geometry(execution, model=None, *, geometry=None):
                 for begin, end in intervals:
                     count = math.ceil((end-begin) / coherence)
                     for part in range(count):
-                        size = len(records) + 1
+                        size = len(pending) + 1
                         if size > budget["max_visibilities"] or not geometry_only and (
                                 size * pixels > budget["max_operator_elements"] or 4 * size**2 > budget["max_covariance_elements"]):
                             message = ("Превышен science.geometry.max_samples; измените шаг, бюджет или интервал анализа"
@@ -192,31 +195,45 @@ def observation_geometry(execution, model=None, *, geometry=None):
                         integration = part_end - part_start
                         mid = (part_start + part_end) / 2
                         tgrid, fgrid = mid + tn * integration / 2, frequency + fn * bandwidth / 2
-                        sample_coordinates = []
-                        for moment in (() if geometry_only else tgrid):
-                            ground = earth_matrix(scenario.epoch_utc, float(moment), *eop).T @ np.asarray(station["ecef_m"])
-                            for nu in fgrid:
-                                sample_coordinates.append(uvw(orbit(moment) - ground, source["ra_rad"], source["dec_rad"], C_M_S / nu))
-                        ground = earth_matrix(scenario.epoch_utc, mid, *eop).T @ np.asarray(station["ecef_m"])
-                        center = uvw(orbit(mid) - ground, source["ra_rad"], source["dec_rad"], C_M_S / frequency)
                         sigma = None if geometry_only else baseline_noise_jy(science["spacecraft_sefd_jy"][band], station["sefd_jy"][band],
                                                                             bandwidth, integration, instrument["correlator_efficiency"])
-                        record = geometry_record(scenario=scenario, action=action, station=station, band=band,
-                            begin=part_start, end=part_end, frequency=frequency, uvw=center, orbit=orbit,
-                            calibration=calibration, level='geometry_only' if geometry_only else 'visibility_and_image')
-                        if not geometry_only:
-                            record.update(bandwidth_hz=bandwidth, coherent_integration_s=integration,
-                                          sigma_visibility=sigma, sigma_visibility_scope='thermal_per_quadrature')
-                        records.append(record)
-                        if not geometry_only:
-                            coordinates.append(sample_coordinates)
-                            frequencies.append(np.tile(fgrid, len(tgrid)))
-                        centers.append(center)
-                        if not geometry_only:
-                            sigmas.append(sigma)
+                        pending.append((action, station, band, part_start, part_end, frequency, bandwidth,
+                                        tgrid, fgrid, calibration, sigma))
+    model_arrays = {'delay_model_provenance': None, 'delay_polynomials': {}}
+    if pending:
+        from mission_planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
+        actions, members = {}, {}
+        for action, station, *_ in pending:
+            actions[action.name] = action
+            members.setdefault(action.name, set()).add(station['station_id'])
+        program = AriadnaSpaceProgram(execution, list(actions.values()),
+            station_members={key: sorted(value) for key, value in members.items()}, sources=sources)
+        polynomials = program.calculate()
+        model_arrays = {'delay_model_provenance': program.provenance, 'delay_polynomials': polynomials.stations}
+        for action, station, band, begin, end, frequency, bandwidth, tgrid, fgrid, calibration, sigma in pending:
+            mid, integration = (begin + end) / 2, end - begin
+            baseline = program.baseline(polynomials, action.target_id, station['station_id'], mid)
+            center = np.asarray([baseline[key] for key in ('u_s', 'v_s', 'w_s')]) * frequency
+            sample_coordinates = []
+            for moment in (() if geometry_only else tgrid):
+                sample = program.baseline(polynomials, action.target_id, station['station_id'], float(moment))
+                spatial = np.asarray([sample[key] for key in ('u_s', 'v_s', 'w_s')])
+                sample_coordinates.extend((spatial * nu).tolist() for nu in fgrid)
+            record = geometry_record(scenario=scenario, action=action, station=station, band=band,
+                begin=begin, end=end, frequency=frequency, uvw=center, orbit=orbit,
+                calibration=calibration, level='geometry_only' if geometry_only else 'visibility_and_image')
+            record.update(delay_s=baseline['delay_s'], delay_model='ariadna')
+            if not geometry_only:
+                record.update(bandwidth_hz=bandwidth, coherent_integration_s=integration,
+                              sigma_visibility=sigma, sigma_visibility_scope='thermal_per_quadrature')
+                coordinates.append(sample_coordinates)
+                frequencies.append(np.tile(fgrid, len(tgrid)))
+                sigmas.append(sigma)
+            records.append(record)
+            centers.append(center)
     if geometry_only:
-        return records, None, {'uvw_lambda': np.asarray(centers).tolist()}
-    return records, sigmas, {"uvw_lambda": np.asarray(centers).tolist(), "uvw_quadrature_lambda": np.asarray(coordinates).tolist(),
+        return records, None, {**model_arrays, 'uvw_lambda': np.asarray(centers).tolist()}
+    return records, sigmas, {**model_arrays, "uvw_lambda": np.asarray(centers).tolist(), "uvw_quadrature_lambda": np.asarray(coordinates).tolist(),
                             "frequency_quadrature_hz": np.asarray(frequencies).tolist(),
                             "quadrature_weights": np.broadcast_to(weights, (len(records), len(weights))).tolist()}
 
@@ -225,15 +242,17 @@ class VisibilityObservationEngine:
     """L4 использует реальные sampled SC positions из успешно исполненного L3."""
 
     SCENARIOS = ('svlbi',)
-    IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', "observation_masks": 'spacecraft_masks.py',
-                            'program_completion': 'spacecraft_programs.py', 'program_labels': '../../scenarios/spacecraft_programs.py',
+    IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', "observation_masks": 'spacecraft/spacecraft_masks.py',
+                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../../scenarios/spacecraft/spacecraft_programs.py',
+                            'delay_input': 'astrometry/ariadna_cfx.py', 'delay_api': 'astrometry/ariadna.py',
+                            'orbit_input': 'spacecraft/ariadna_orbit.py',
                             'records': 'svlbi_records.py', 'record_schema': 'schemas/svlbi-observation-1.0.json',
-                            "receiver_bands": '../../physics/instrument_bands.py',
+                            "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": '../../scenarios/svlbi_ground.py',
                             'scan_sequence': '../../scenarios/svlbi_sequence.py',
                             'calibration_contract': '../../scenarios/svlbi_calibration.py',
-                            "station_availability": '../twin/spacecraft_links.py',
-                            "ground_geometry": '../../physics/antenna.py', "horizon_mask": '../../physics/antenna_horizon.py'}
+                            "station_availability": '../twin/spacecraft/spacecraft_links.py',
+                            "ground_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py'}
 
     observation_assessment = staticmethod(masks.data_assessment)
 
@@ -254,7 +273,7 @@ class VisibilityObservationEngine:
 
     def generate(self, execution, seed=42):
         """Создать thermal/covariance noise; duty gaps и неуспешные scans не дают uv samples."""
-        from mission_planner.scenarios.spacecraft_programs import validate
+        from mission_planner.scenarios.spacecraft.spacecraft_programs import validate
         validate(execution.schedule.scenario, execution.schedule.goals.get_items())
         scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
         from mission_planner.scenarios.svlbi_ground import validate_ground_array
@@ -276,7 +295,8 @@ class VisibilityObservationEngine:
         # Частный L4 остаётся доступен, общая доля с неполным знаменателем — нет.
         completion = (programs.exposure_completion(execution.schedule, requested, intervals)
                       if all(g.kind == 'science_scan' and g.target_id == model['source_id'] for g in requested) else None)
-        provenance = {"seed": seed, "engine": self.spec.clone(), 'records_schema': RECORD_SCHEMA,
+        provenance = {"seed": seed, "engine": self.spec.clone(),
+                      "delay_model": geometry.pop("delay_model_provenance"), 'records_schema': RECORD_SCHEMA,
                       'record_units': dict(RECORD_UNITS), 'complex_covariance_order': 'all_real_then_all_imag',
                       'ground_array': {'array_id': config['array_id'],
                                        'station_ids': [s['station_id'] for s in config['stations']],
@@ -315,9 +335,9 @@ class VisibilityScienceEngine:
 
     SCENARIOS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', 'label_sources': 'label_sources.py',
-                            'program_completion': 'spacecraft_programs.py', 'program_labels': '../../scenarios/spacecraft_programs.py',
+                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../../scenarios/spacecraft/spacecraft_programs.py',
                             'image_fidelity': 'svlbi_image_metrics.py',
-                            "receiver_bands": '../../physics/instrument_bands.py',
+                            "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": '../../scenarios/svlbi_ground.py'}
 
     def configuration_unit(self, path, scenario):

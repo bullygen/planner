@@ -8,8 +8,8 @@
 import math
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna import available
-from mission_planner.plugins.science.spacecraft_masks import union
+from mission_planner.physics.antenna.antenna import available
+from mission_planner.plugins.science.spacecraft.spacecraft_masks import union
 
 
 def _finite(value):

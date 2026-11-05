@@ -13,14 +13,15 @@ from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, Tim
 from mission_planner.domain.hierarchy import node_hash, template_actions_at_placement
 from mission_planner.domain.plans import move_block, require_checked
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.mission import allocate_mission
+from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
-from mission_planner.plugins.science.spacecraft import SingleDishObservationEngine
-from mission_planner.plugins.science.spacecraft_mission import MissionObservationEngine, MissionScienceEngine
-from mission_planner.scenarios.spacecraft import demo_intent as sd_intent
+from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
+from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
+from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as sd_intent
 from mission_planner.scenarios.svlbi import demo_intent as svlbi_intent
-from mission_planner.scenarios.spacecraft_sessions import import_fixed_session
+from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
 
 
 class TwinFixture:
@@ -150,7 +151,7 @@ def test_mission_l4_uses_actual_orbit_and_failed_execution_masks():
 
 def test_fixed_session_resource_effects_persist_into_later_single_dish():
     """Около ста ресурсных интервалов; без SOAP, годового расчёта и обучения."""
-    from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
+    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     from mission_planner.scenarios.svlbi import demo_resources
     mission, source = inputs()
     plan, _ = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
@@ -194,7 +195,7 @@ def test_custom_l4_profiles_are_preserved_and_resolved_in_planner_registry():
     from mission_planner.app.registry import default_registry, engine_spec
     from mission_planner.domain import MissionProject
     from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.science.spacecraft import SingleDishScienceEngine
+    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
 
     class Extension:

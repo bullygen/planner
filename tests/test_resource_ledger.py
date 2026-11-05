@@ -4,14 +4,14 @@ import json
 from copy import deepcopy
 
 import pytest
-from test_spacecraft_resource_contracts import schedule
+from spacecraft.test_spacecraft_resource_contracts import schedule
 
 from mission_planner.domain import Action, ExperimentIntent
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
-from mission_planner.plugins.twin.spacecraft_ledger import SpacecraftResourceLedger
-from mission_planner.plugins.twin.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.twin.spacecraft_thermal import thermal_interval
+from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
+from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
 from mission_planner.scenarios.parameter_passports import attach_passport
 
 
@@ -49,7 +49,7 @@ def test_radiative_event_uses_original_nonlinear_model():
     crossing = result["crossings"][0]
     low, high = crossing["time_bracket_s"]
     assert high - low <= 1e-6 and crossing["method"] == "existing_rk4_bisection"
-    from mission_planner.plugins.twin import _resource_core
+    from mission_planner.plugins.twin.spacecraft import _resource_core
     middle = _resource_core.thermal_step(330., 0., 1000., .8, 2., 3., crossing["time_offset_s"], 1e-9, .5)
     assert middle == pytest.approx(329., abs=1e-6)
     assert result["violations"][0]["start_offset_s"] == 0.
@@ -95,7 +95,7 @@ def test_full_energy_ledger_includes_efficiencies_and_curtailment(surplus, initi
 
 
 def test_independent_conservation_check_rejects_inconsistent_step_output(monkeypatch):
-    from mission_planner.plugins.twin import spacecraft_ledger
+    from mission_planner.plugins.twin.spacecraft import spacecraft_ledger
     actual = spacecraft_ledger.spacecraft_resource_trace
     def corrupted(*args, **kwargs):
         violations, trace, final = actual(*args, **kwargs)
@@ -235,7 +235,7 @@ def test_long_horizon_does_not_allocate_regular_grid_before_cancellation():
 
 def test_registered_task_publishes_streams_and_keeps_input_without_soap(tmp_path, monkeypatch):
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.plugins.twin.soap_twin import SoapTwin
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from mission_planner.storage.local_project_store import ProjectStore
     def forbidden(*args, **kwargs):
         pytest.fail("Resource-only task must not invoke native SOAP")

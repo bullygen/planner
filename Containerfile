@@ -15,10 +15,11 @@ WORKDIR /opt/aps
 COPY . .
 RUN python -m pip install -r external/dependency_manifests/requirements-build.lock \
     && python scripts/dependencies.py sync \
-    && python scripts/dependencies.py wheel
+    && python scripts/dependencies.py wheel \
+    && python scripts/dependencies.py soap-adapter-wheel
 # GDS берётся исключительно из собранного wheel с receipt, не из одноимённого PyPI release.
 RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
-    && python -c "from pathlib import Path; Path('/tmp/pypi.lock').write_text('\n'.join(x for x in Path('external/dependency_manifests/requirements.lock').read_text().splitlines() if not x.startswith('asc-gds==')))" \
+    && python -c "from pathlib import Path; Path('/tmp/pypi.lock').write_text('\n'.join(x for x in Path('external/dependency_manifests/requirements.lock').read_text().splitlines() if not x.startswith(('asc-gds==', 'asc-soap-adapter=='))))" \
     && python -m pip wheel --wheel-dir /opt/wheels -r /tmp/pypi.lock \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements.lock \
     && python -m pip wheel --wheel-dir /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
@@ -52,6 +53,7 @@ COPY --from=builder /opt/aps/docs /opt/aps/docs
 COPY --from=builder /opt/aps/build/api /opt/aps/docs/api
 COPY --from=builder /opt/aps/scripts/check_runtime.py /opt/aps/check_runtime.py
 ENV PATH=/opt/venv/bin:$PATH MISSION_PLANNER_DATA=/data PYTHONUNBUFFERED=1 \
+    MISSION_PLANNER_SOAP_ROOT=/opt/aps/external/spacecraft/soap_runtime \
     MPLCONFIGDIR=/tmp/matplotlib XDG_CACHE_HOME=/tmp/cache
 WORKDIR /data
 USER 10001:10001

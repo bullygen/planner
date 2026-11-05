@@ -2,7 +2,9 @@
 
 from itertools import chain
 from mission_planner.app.extensions import TelemetryView
-from mission_planner.physics.telemetry_fields import ANTENNA_FIELDS, is_wheel_margin, spacecraft_field
+from mission_planner.physics.telemetry.telemetry_fields import ANTENNA_FIELDS
+from mission_planner.physics.telemetry.telemetry_fields import is_wheel_margin
+from mission_planner.physics.telemetry.telemetry_fields import spacecraft_field
 
 _ANTENNA_END_FIELDS = {"az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s", "cumulative_slew_deg", "long_slew_count"}
 
@@ -11,7 +13,7 @@ def describe(field, scenario):
     """Метаданные величины и её собственного момента отсчёта."""
     kind = getattr(scenario, "scenario", None)
     if kind in {"spacecraft", "svlbi"}:
-        from mission_planner.scenarios.spacecraft_link_views import description
+        from mission_planner.scenarios.spacecraft.spacecraft_link_views import description
         link = description(field)
         if link is not None:
             return link
@@ -59,7 +61,7 @@ def _group_label(key):
 
 def group_metadata(row, component):
     """Ключ ряда и подпись физически независимого канала."""
-    from mission_planner.scenarios.spacecraft_link_views import group_metadata as link_group
+    from mission_planner.scenarios.spacecraft.spacecraft_link_views import group_metadata as link_group
     link = link_group(row, component)
     if link is not None:
         return link
@@ -69,7 +71,7 @@ def group_metadata(row, component):
 
 def include_antenna_history(rows, scenario):
     """Итератор не копирует массив истории ради визуализации."""
-    from mission_planner.plugins.twin.antenna_execution import execution_checkpoint
+    from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
     checkpoint = execution_checkpoint(scenario, require_history=True)
     return chain(checkpoint["history"]["telemetry"], rows) if checkpoint else rows
 
@@ -79,7 +81,7 @@ def provide_telemetry(scenario):
     kind = getattr(scenario, "scenario", None)
     if kind not in ("antennaarray", "spacecraft", "svlbi"):
         return None
-    from mission_planner.scenarios.spacecraft_link_views import project_rows
+    from mission_planner.scenarios.spacecraft.spacecraft_link_views import project_rows
     return TelemetryView(describe=describe, group=group_metadata,
         augment_schedule_rows=include_antenna_history if kind == "antennaarray" else None,
         excluded_fields=("time_s", "start_s", "end_s", "slew_start_s", "link_index", "mount_solution_index"),

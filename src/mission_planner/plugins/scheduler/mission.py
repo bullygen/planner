@@ -116,7 +116,8 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     snapshot_precedences(expected_scenario, context_goals)
     soft_preferences(expected_scenario, context_goals)
     if expected_scenario.scenario == 'spacecraft':
-        from mission_planner.scenarios.spacecraft_predicates import retain_predicate_context, validate_predicate_bindings
+        from mission_planner.scenarios.spacecraft.spacecraft_predicates import retain_predicate_context
+        from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
         validate_predicate_bindings(allocation.intent.scenario, allocation.intent.goals.get_items(), allocation.intent.blocks)
         retain_predicate_context(expected_scenario, allocation.intent.goals.get_items())
     if previous is not None:

@@ -23,7 +23,7 @@ class BuiltinTrainingDomain:
     IMPLEMENTATION_FILES = {'graph': 'graph.py', 'masks': 'masks.py', 'checker': '../scheduler/checker.py',
                             'input_contract': 'instance_contract.py', 'input_schema': 'schemas/training-instance-1.0.json',
                             'teachers': 'teachers.py', 'teacher_solver': '../scheduler/gds_adapter.py',
-                            'antenna_features': 'features/antennaarray.py', 'spacecraft_features': 'features/spacecraft.py'}
+                            'antenna_features': 'antenna/features.py', 'spacecraft_features': 'spacecraft/features.py'}
 
     def teacher(self, planner, intent, *, restart, physical_checks):
         """Штатный GDS teacher: его seed/settings не относятся к общему pipeline."""
@@ -83,19 +83,19 @@ class AntennaTrainingDomain(BuiltinTrainingDomain):
 
     def initial_features(self, scenario):
         """Ресурсы космического аппарата для наземной сети не импортируются."""
-        from mission_planner.plugins.training.features.antennaarray import state_features
+        from mission_planner.plugins.training.antenna.features import state_features
         return state_features(scenario.config)
 
     def measured_features(self, scenario, row):
         """Наземные каналы не интерпретируются как ресурсные каналы КА."""
-        from mission_planner.plugins.training.features.antennaarray import telemetry_features
+        from mission_planner.plugins.training.antenna.features import telemetry_features
         return telemetry_features(row)
 
 
 class SpacecraftTrainingDomain(BuiltinTrainingDomain):
     """Только spacecraft/svlbi: входы SOAP, состояния АКБ/SSD/тепла/топлива."""
 
-    IMPLEMENTATION_FILES = BuiltinTrainingDomain.IMPLEMENTATION_FILES | {'physical_labels': 'spacecraft_labels.py'}
+    IMPLEMENTATION_FILES = BuiltinTrainingDomain.IMPLEMENTATION_FILES | {'physical_labels': 'spacecraft/spacecraft_labels.py'}
 
     def input_bindings(self, intent):
         """Показать заданные состояния без интегрирования, преобразования единиц и defaults."""
@@ -123,17 +123,17 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
 
     def initial_features(self, scenario):
         """Известные decoder features ресурсной модели КА."""
-        from mission_planner.plugins.training.features.spacecraft import state_features
+        from mission_planner.plugins.training.spacecraft.features import state_features
         return state_features(scenario.config)
 
     def measured_features(self, scenario, row):
         """Преобразование уже сохранённой телеметрии SOAP, без вызова симулятора."""
-        from mission_planner.plugins.training.features.spacecraft import telemetry_features
+        from mission_planner.plugins.training.spacecraft.features import telemetry_features
         return telemetry_features(scenario.config, row)
 
     def provenance_inputs(self):
         """Закрепить также реально загруженный C++ resource core; не запускать модель."""
-        from mission_planner.plugins.twin import _resource_core
+        from mission_planner.plugins.twin.spacecraft import _resource_core
         from pathlib import Path
         from mission_planner.storage.local_project_store import file_digest
         return {'resource_core_sha256': file_digest(Path(_resource_core.__file__))}
@@ -184,7 +184,7 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
             if saved['inputs_unchanged'] is not True or saved['before']['input_sha256'] != label['provenance']['soap_payload_hash']:
                 raise PlannerError('PROVENANCE_INPUT_CHANGED', 'Вход или версия SOAP не совпадают с фактическим native вызовом')
         from mission_planner.plugins.training.storage import read_json
-        from mission_planner.plugins.training.spacecraft_labels import rollout_summary
+        from mission_planner.plugins.training.spacecraft.spacecraft_labels import rollout_summary
         outcomes = outputs.get('action_outcomes', {}).get('reference')
         label['physical_summary'] = rollout_summary(execution, result,
             read_json(planner, outcomes) if outcomes is not None else None, outputs)

@@ -149,7 +149,7 @@ schedule=...)` и `prepare(schedule, event, window_s=..., goal_ids=...)`.
 Предметная семантика остаётся в плагинах и сценариях. MSB использует прежние
 `run_task`, `assess`, `ScheduleCandidate`; новый прибор не добавляет сущность,
 операцию или HTTP-маршрут. Встроенный адаптер КА —
-`plugins/twin/spacecraft_recovery.py`, регистрация — `scenarios/builtin.py`.
+`plugins/twin/spacecraft/spacecraft_recovery.py`, регистрация — `scenarios/builtin.py`.
 
 Проверки `tests/test_recovery.py` используют тестовый прибор, настоящий GDS
 с подменённой ориентацией и ресурсный баланс на 6–20 s. Это контрактная проверка;

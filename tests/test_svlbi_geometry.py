@@ -1,4 +1,4 @@
-"""КРСДБ §21: 18 заданных samples/3×3 beam, без native, миссий и каталогов."""
+"""КРСДБ §21: 18 заданных samples/3×3 beam, с полным native ARIADNA; без SOAP и длительных миссий."""
 
 from copy import deepcopy
 from types import SimpleNamespace as NS
@@ -10,14 +10,15 @@ from mission_planner.errors import PlannerError
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
 from mission_planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine, dirty_beam
 from mission_planner.plugins.science.svlbi_records import geometry_record, validate_observation_record
-from test_svlbi_sequence import execution, plan
+from test_svlbi_sequence import execution
+from svlbi_cases import scientific_plan as plan
 
 
 def geometry_execution():
     schedule = plan(3)
     config = schedule.scenario.config
     source = config['science']['sky_model']['source_id']
-    config['science'] = {'bands': {'GP3': {'frequency_hz': 100e9}}, 'geometry': {
+    config['science'] = {'delay_model': deepcopy(config['science']['delay_model']), 'bands': {'GP3': {'frequency_hz': 100e9}}, 'geometry': {
         'source_id': source, 'sample_interval_s': 5., 'max_samples': 18,
         'beam_weighting': 'equal_samples',
         'beam_grid': {'shape': [3, 3], 'pixel_direction_cosine': 1e-8, 'max_pixels': 9}}}
@@ -39,7 +40,8 @@ def test_geometry_only_never_constructs_noise_image_covariance_or_solver(monkeyp
         monkeypatch.setattr(svlbi, name, forbidden)
     dataset = GeometryObservationEngine().generate(data)
     assert len(dataset.records) == 18 and dataset.fidelity == 'geometry_only'
-    assert dataset.arrays.keys() == {'uvw_lambda'}
+    assert dataset.arrays.keys() == {'uvw_lambda', 'delay_polynomials'}
+    assert dataset.provenance['delay_model']['model'] == 'Interferometer_Delay_Model'
     assert data.to_dict() == before
     assert GeometryObservationEngine().generate(data, seed=999).to_dict() == dataset.to_dict()
     for row in dataset.records:

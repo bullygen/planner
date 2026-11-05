@@ -137,7 +137,7 @@ Instance и его static graph хранятся один раз. Episode сод
 | `TRAINING_EPISODE_SOURCE_MISMATCH` | Labels или состояния относятся к другой задаче, последовательности, seed или версии плана. Использовать соответствующие источники |
 | `TRAINING_MASK_INVALID` | Неверные shape, размер base64, padding или неодинаковая ширина строк. Восстановить запись из исходных внешних масок |
 
-`tests/test_training_episode_contract.py` использует готовые планы, состояния и
+`tests/training/test_training_episode_contract.py` использует готовые планы, состояния и
 labels с подставным расчётом. Проверяются обязательные поля, смысл `null/false`,
 ссылки и перенос проекта, повреждения масок до allocation, потоковая упаковка,
 запись параметров teacher и один вызов модели на episode. Это подтверждает

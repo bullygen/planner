@@ -183,8 +183,8 @@ MSB сохраняет intent, schedule, execution, dataset и science в пер
 | Уровень | Модуль и ответственность |
 |---|---|
 | Каталог | `scenarios/data_products.py`: общий формат SD/КРСДБ |
-| Общий фильтр | `physics/calibration.py`: измерения, возраст, угловое расстояние |
+| Общий фильтр | `physics/astrometry/calibration.py`: измерения, возраст, угловое расстояние |
 | Контракт КРСДБ | `scenarios/svlbi_calibration.py`: пары, качество, видимость |
 | L2 | `plugins/scheduler/svlbi_calibration.py`: перебор с GDS/SOAP |
-| L3 | `plugins/twin/soap_twin.py`: реальные переходы и execution mask |
+| L3 | `plugins/twin/spacecraft/soap_twin.py`: реальные переходы и execution mask |
 | L4 | `plugins/science/svlbi.py`: проверка и visibility только исполненной цепочки |

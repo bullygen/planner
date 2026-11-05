@@ -12,7 +12,7 @@ from mission_planner.domain.plans import (advance_horizon, edit_schedule, freeze
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
-from mission_planner.scenarios.antennaarray import demo_intent
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
 @pytest.fixture

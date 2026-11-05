@@ -2,7 +2,7 @@
 
 Эти показатели описывают исполненные наблюдения `antennaarray` и доступны как
 независимые цели L1. Они не заменяют covariance ПВЗ, Fisher/GLS и проверку
-устойчивости. Модуль `plugins/science/antenna_quality.py` не использует ресурсную
+устойчивости. Модуль `plugins/science/antenna/antenna_quality.py` не использует ресурсную
 модель КА или SOAP. Требования: `vision_antennaarray.md` §§5.4, 10, 23, 24.
 
 ## Настройка
@@ -105,14 +105,14 @@ L2 → L3 → L4 и откройте «Результаты». Графики «
 `source="science"`. Непосредственный расчёт сводки по готовому исполнению:
 
 ```python
-from mission_planner.plugins.science.antenna_quality import antenna_quality
+from mission_planner.plugins.science.antenna.antenna_quality import antenna_quality
 report = antenna_quality(execution, data.records)
 ```
 
 Этот вызов вычисляет только счётчики и необходимые горизонтальные направления;
 SOAP, native поиск и stochastic delay generation он не запускает.
 Пример создания новой задачи MSB без выполнения сценария:
-`python tutorials/26_antenna_quality.py`.
+`python tutorials/antenna/26_antenna_quality.py`.
 HTTP каталог `/api/projects/{project}/objects/{object}/tasks/antenna_quality` требует
 входа и возвращает только названия станций/метрики. Карты не передаются в
 браузер; PNG строится сервером из сохранённого результата.
@@ -124,12 +124,12 @@ HTTP каталог `/api/projects/{project}/objects/{object}/tasks/antenna_qual
 
 ## Проверка реализации
 
-`tests/test_antenna_quality.py` проверяет несколько ячеек/сканов, обе системы
+`tests/antenna/test_antenna_quality.py` проверяет несколько ячеек/сканов, обе системы
 координат, короткие интервалы, нулевое участие, неизвестные веса, единицы L1,
 перенос через inference, HTTP и PNG. Отдельный случай проверяет высокое nside
 при трёх сканах без плотной карты. Одна короткая интеграционная проверка
 использует synthetic L3 scan → 3 baseline delays → L4; GDS поиск не запускается.
-GUI selector проверен DOM-тестом `tests/antenna_quality_ui.js`.
+GUI selector проверен DOM-тестом `tests/antenna/antenna_quality_ui.js`.
 
 Receipt `build/certification/tasks/antenna_quality-2026-10-10.json`: 34 pytest,
 GJS и `pip check` прошли; 6.96 с весь набор, 205 MiB peak RAM, swap/OOM 0.
