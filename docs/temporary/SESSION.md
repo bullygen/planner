@@ -53,7 +53,8 @@ example-scipy-spectrum, импорт scipy_spectrum_example. Он генерир
 контроли, не полная научная приёмка. После установки core в .venv прошли
 сверка файлов, 83 проверки API и HTTP. Учебное расширение остаётся отдельным.
 
-Текущая сборка/установка: build/documentation-rework/external-l4.
+Активная установка — .venv; актуальные wheel и протоколы находятся в
+build/documentation-rework/external-l4. Распакованные installed-копии удалены.
 Протоколы: api-check.json, training-api-check.json, examples-check.json,
 worker-check.json, ariadna-compatibility.json, main-install-check.json.
 При проверке отдельной установки PYTHONPATH дочернего worker указывает
@@ -81,8 +82,9 @@ worker-check.json, ariadna-compatibility.json, main-install-check.json.
 - Общие L3-порты: PlanningTwinEngine, GdsDynamicsAdapter/Context,
   checked_twin_result. GDS использует публичный API; ненулевой переход
   требует transition_action. Неизвестный сценарий без L3 не получает
-  динамического подтверждения. Прежние установленные core в external-l1/2/3
-  не являются текущими; текущий — external-l4 и основная .venv.
+  динамического подтверждения. Повторные установленные core в external-l1/2/3/4
+  удалены при очистке; используется основная .venv. Изолированную проверочную
+  установку нужно заново создавать из wheel и удалять после проверки.
 - MSB history/replay работают с обычным и DurableJournal; чужой журнал
   переводится в данные. Сам MSB не менялся. Руководство — external/MSB.md.
 
@@ -112,6 +114,21 @@ SOAP-проверки находятся в soap-probe и svlbi-guides; адап
 не выполнен; старый сбор 4008 тестов не доказывает их успешное выполнение.
 
 ## Ограничения инструментов
+
+По просьбе владельца очищен сборочный мусор: 235 путей примерно на 631 МиБ,
+211 пустых каталогов. Удалены старые build/dependencies до предметного
+разделения, повторные wheel/installed/package-build, копии упаковки,
+HTML-справка и кэши. Сохранены рабочая .venv, SOAP runtime, научные входы,
+сохранённые проекты/телеметрия, одна база компиляции release/package-build,
+актуальные пакеты и KaTeX. Список — build/cleanup-receipt.json.
+После очистки прошли 83 API-проверки/HTTP и импорты GDS/ARIADNA;
+SOAP READY. Протокол — build/cleanup-runtime-check.json.
+
+Перед очисткой начат обзор L5: ApplicationPlugin пока предоставляет только
+training_domains, Train принимает DatasetManifest, RegisterModel/Propose
+и ModelBundle привязаны к встроенной архитектуре. Новый провайдер ещё
+не реализован. Рассмотрен публичный PPO API Stable-Baselines3/Gymnasium;
+библиотеки для примера пока не устанавливались, обучение не запускалось.
 
 Проверки/сборки последовательны под local_check: 1 GiB, swap 0, CPU 1,
 128 задач, 60 s. Поиски тоже под guard, timeout, rg --no-config --threads 1,
