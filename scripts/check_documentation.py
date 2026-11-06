@@ -48,6 +48,7 @@ TITLES = {
     '21_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
     '22_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
     '22_antenna_catalogue.py': 'Импорт каталога источников ICRF3',
+    'plugin_example.py': 'Расширение приложения: показатель расписания и сохранённый отчёт',
     '23_antenna_axis_motion.py': 'Смена цели и торможение оси антенны',
     '24_constraint_coverage.py': 'Проверка полноты заданных ограничений',
     '25_routines.py': 'Использование библиотечных процедур',
@@ -110,11 +111,15 @@ def tutorial_index(root=ROOT):
         '[публичный API GDS](external/GDS.md),',
         '[расписание и перепланирование](L2/optimization/gds.md),',
         '[публичный API SOAP](external/SOAP.md),',
+        '[объекты, журнал и повтор операций MSB](external/MSB.md),',
         '[физическое исполнение аппарата](L3/spacecraft/simulator.md),',
         '[накопители и поступление данных](L3/spacecraft/storage.md),',
         '[исполнение наземной сети](L3/antenna/simulator.md),',
         '[антенные окна и события](L2/antenna/network.md),',
         '[выбор источников и состава сети](L1/antenna/network.md),',
+        '[общий многокритериальный поиск](L1/optimization/search.md),',
+        '[параметры и порядок пачек КРСДБ](L1/spacecraft/interferometry.md),',
+        '[наблюдения, калибровки и окна аппарата](L2/spacecraft/observations.md),',
         '[доставка и возраст данных](L4/data_transport/delivery.md).', '']
     seen = set()
     for group, label in SUBJECTS.items():

@@ -86,6 +86,32 @@ class MissionPlanner(Manipulator):
         for operation in TRAINING_OPERATIONS:
             self.register_operation(operation(self))
 
+    def history(self, name=None, changed_only=False):
+        """Прочитать журнал запросов в памяти или на диске через public MSB.
+
+        Атрибут journal остаётся объектом для существующего Python API;
+        у базового Manipulator одноимённый метод возвращает этот объект.
+        """
+        journal = self.journal.inner if isinstance(self.journal, DurableJournal) else self.journal
+        entries = journal.changed() if changed_only else journal.entries
+        return entries if name is None else [entry for entry in entries if entry.get('object') == name]
+
+    def replay(self, journal=None, skip_failures=True, concurrent=False):
+        """Повторить запросы средствами MSB в проекте этого планировщика.
+
+        journal — записи, RequestJournal или DurableJournal; без аргумента
+        используется собственный журнал. Для независимого повторения нужно
+        передать записи новому MissionPlanner с отдельным исходным проектом.
+        """
+        journal = self.journal if journal is None else journal
+        if isinstance(journal, DurableJournal):
+            journal = journal.inner
+        # Повторение переносит записи, а не ссылки на живые объекты другого
+        # планировщика. Восстановление адресов выполняет сам публичный MSB API.
+        if isinstance(journal, RequestJournal):
+            journal = journal.entries
+        return super().replay(journal, skip_failures=skip_failures, concurrent=concurrent)
+
     def get_catalogue(self) -> dict:
         """Формы и доступные операции происходят из модели самого MSB."""
         from mission_planner.domain.documentation import model_field_descriptions

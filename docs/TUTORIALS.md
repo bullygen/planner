@@ -21,8 +21,15 @@
 [публичный API GDS](external/GDS.md),
 [расписание и перепланирование](L2/optimization/gds.md),
 [публичный API SOAP](external/SOAP.md),
+[объекты, журнал и повтор операций MSB](external/MSB.md),
 [физическое исполнение аппарата](L3/spacecraft/simulator.md),
 [накопители и поступление данных](L3/spacecraft/storage.md),
+[исполнение наземной сети](L3/antenna/simulator.md),
+[антенные окна и события](L2/antenna/network.md),
+[выбор источников и состава сети](L1/antenna/network.md),
+[общий многокритериальный поиск](L1/optimization/search.md),
+[параметры и порядок пачек КРСДБ](L1/spacecraft/interferometry.md),
+[наблюдения, калибровки и окна аппарата](L2/spacecraft/observations.md),
 [доставка и возраст данных](L4/data_transport/delivery.md).
 
 ## Наземные антенны
@@ -91,8 +98,8 @@
 | --- | --- | --- |
 | [КРСДБ-сеанс внутри программы аппарата](../tutorials/scenarios/12_fixed_svlbi_session.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
 | [Орбита и поиск окон наблюдения](../tutorials/scenarios/13_svlbi_orbit_window.py) | [OrbitTable](../src/mission_planner/physics/spacecraft/orbits.py); [SoapAdapter](../src/mission_planner/plugins/twin/spacecraft/soap_adapter/__init__.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
-| [Сканы, обслуживание и калибровки КРСДБ](../tutorials/scenarios/14_svlbi_service_chain.py) | [VisibilityObservationEngine](../src/mission_planner/plugins/science/svlbi.py); [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
-| [Выбор калибратора из каталога](../tutorials/scenarios/18_svlbi_calibrator_selection.py) | [VisibilityObservationEngine](../src/mission_planner/plugins/science/svlbi.py); [catalogue_demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
+| [Сканы, обслуживание и калибровки КРСДБ](../tutorials/scenarios/14_svlbi_service_chain.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
+| [Выбор калибратора из каталога](../tutorials/scenarios/18_svlbi_calibrator_selection.py) | [catalogue_demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
 | [Разбиение многосуточного сеанса на окна](../tutorials/scenarios/19_svlbi_multiday_session.py) | [allocate_session](../src/mission_planner/plugins/outer/svlbi.py); [refine_next_window](../src/mission_planner/plugins/scheduler/mission.py) | `--orbit-receipt`, `--output`, `--resume`, `--max-windows`, другие — в файле |
 | [Создание задачи по орбитальному окну](../tutorials/scenarios/21_orbit_window_workflow.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--orbit`, другие — в файле |
 | [Подготовка вариантов приёмников и записи](../tutorials/scenarios/22_svlbi_receiver_modes.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |

@@ -73,6 +73,63 @@ def test_grouped_msb_edit_is_atomic_and_preserves_identity_after_rejection():
         assert (window.start_s, window.end_s) == (10., 12.)
 
 
+@pytest.mark.parametrize('durable', [False, True])
+def test_planner_history_reads_success_failure_and_changed_objects(tmp_path, durable):
+    """Одинаковое чтение журнала для блокнота и сохранённой сессии."""
+    import json
+    from mission_planner.app.manipulator import MissionPlanner
+    from mission_planner.domain import DataProduct, MissionProject, TimeWindow
+
+    project = MissionProject(name='journal-project')
+    window = TimeWindow(name='window', start_s=0, end_s=10)
+    project.add_item(window)
+    path = tmp_path / 'journal.json'
+    planner = MissionPlanner(project, plugins=(), journal_path=path if durable else None)
+    data = DataProduct(name='input', format_id='literal', data={'value': 1})
+    planner.configure(project, entity=data.to_dict())
+    assert planner.inspect(window, get='start_s') == 0
+    failed = planner.configure(project, entity=data.to_dict(), raise_on_error=False)
+    assert not failed.ok
+    history = planner.history()
+    assert [entry['status'] for entry in history] == [True, True, False]
+    assert planner.history(project.name) == [history[0], history[2]]
+    assert planner.history(window.name) == [history[1]]
+    assert planner.history('unknown-object') == []
+    assert [entry['operation'] for entry in planner.history(changed_only=True)] == ['configure']
+    if durable:
+        assert json.loads(path.read_text()) == history
+        reopened = MissionPlanner(MissionProject.from_dict(project.to_dict()), plugins=(), journal_path=path)
+        assert reopened.history() == history
+
+
+@pytest.mark.parametrize('durable', [False, True])
+def test_planner_default_replay_and_replay_in_an_independent_project(tmp_path, durable):
+    """Реплика получает свои объекты; исходный проект и его журнал не меняются."""
+    from mission_planner.app.manipulator import MissionPlanner
+    from mission_planner.domain import DataProduct, MissionProject, TimeWindow
+
+    project = MissionProject(name='replayed-project')
+    window = TimeWindow(name='window', start_s=2, end_s=10)
+    project.add_item(window)
+    planner = MissionPlanner(project, plugins=(), journal_path=tmp_path / 'journal.json' if durable else None)
+    assert planner.inspect(window, get='start_s') == 2
+    repeated = planner.replay()
+    assert not repeated.failed
+    assert repeated.output == 2
+    planner.configure(project, entity=DataProduct(name='input', format_id='literal', data={'value': 2}).to_dict())
+    original, entries = project.to_dict(), planner.history()
+    target = MissionProject(name=project.name)
+    target.add_item(window.clone())
+    replica = MissionPlanner(target, plugins=())
+    outcome = replica.replay(planner.journal)
+    assert not outcome.failed
+    assert replica.project.to_dict() == original
+    assert replica.project.get_item('input') is not project.get_item('input')
+    replica.project.get_item('input').data['value'] = 9
+    assert project.to_dict() == original
+    assert planner.history() == entries
+
+
 def test_super_dispatches_existing_base_handler_for_new_subclass():
     """Расширению не нужен второй dispatcher или новый метод для каждого подтипа."""
     from msb_arch import Super
