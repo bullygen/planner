@@ -10,7 +10,20 @@
 
 Самостоятельные короткие примеры с объяснениями и формулами:
 [приёмники, шум и запись](physics/instrumentation/receivers.md),
-[линейное оценивание и статистика](physics/statistics/estimation.md).
+[паспорт физических параметров](physics/parameters.md),
+[форматы входов и результатов](architecture/DATA.md),
+[линейное оценивание и статистика](physics/statistics/estimation.md),
+[радиометрия одиночного телескопа](L4/spacecraft/radiometry.md),
+[солнечные измерения и события](L4/spacecraft/solar.md),
+[определение ПВЗ](L4/astrometry/eop.md),
+[полная модель задержек ARIADNA](external/ARIADNA.md),
+[видности и изображение КРСДБ](L4/spacecraft/interferometry.md),
+[публичный API GDS](external/GDS.md),
+[расписание и перепланирование](L2/optimization/gds.md),
+[публичный API SOAP](external/SOAP.md),
+[физическое исполнение аппарата](L3/spacecraft/simulator.md),
+[накопители и поступление данных](L3/spacecraft/storage.md),
+[доставка и возраст данных](L4/data_transport/delivery.md).
 
 ## Наземные антенны
 
@@ -29,6 +42,7 @@
 | [Резерв доступных станций](../tutorials/antenna/33_antenna_network.py) | [network_availability](../src/mission_planner/physics/antenna/antenna_network.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
 | [Графики результатов антенных наблюдений](../tutorials/antenna/34_antenna_plots.py) | [observation_progress](../src/mission_planner/plugins/science/antenna/antenna_progress.py); [summarize_eop_errors](../src/mission_planner/plugins/science/antenna/antenna_statistics.py) | См. функции в файле |
 | [Экспорт сохранённого антенного результата](../tutorials/antenna/35_antenna_report.py) | [antenna_plan_report](../src/mission_planner/scenarios/antenna/antenna_report.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [Выбор источника и состава сети без генерации научных данных](../tutorials/antenna/network_search_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
 
 ## Космический аппарат
 
@@ -45,11 +59,14 @@
 | [Выбор ранней разгрузки маховиков](../tutorials/spacecraft/17_automatic_momentum_dump.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [OuterOptimizer](../src/mission_planner/plugins/outer/optimization/nsga.py) | `--output` |
 | [Документ каталога космического телескопа](../tutorials/spacecraft/36_spacecraft_catalogue_document.py) | [ExportScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py); [GenerateScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py) | См. функции в файле |
 | [Условия пригодности научного наблюдения](../tutorials/spacecraft/37_observation_contracts.py) | [SingleDishScienceEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py); [SpacecraftObservations](../src/mission_planner/scenarios/spacecraft/spacecraft_observations.py) | См. функции в файле |
-| [Состояние и установка SoapAdapter](../tutorials/spacecraft/soap/01_status_and_install.py) | [SoapSimulator](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Проверка входных данных SOAP](../tutorials/spacecraft/soap/02_validate_payload.py) | [SimulatorRequest](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Расчёт орбиты и ориентации через SoapAdapter](../tutorials/spacecraft/soap/03_run_propagation.py) | [SimulatorRequest](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [Короткая экспозиция SOAP с учебной радиометрией](../tutorials/spacecraft/radiometer_example.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [ParameterRecord](../src/mission_planner/plugins/parameters.py) | `--output` |
+| [Состояние установки SoapAdapter](../tutorials/spacecraft/soap/01_status_and_install.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [Проверка входных данных SOAP](../tutorials/spacecraft/soap/02_validate_payload.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [Расчёт орбиты и ориентации через SoapAdapter](../tutorials/spacecraft/soap/03_run_propagation.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
 | [Исполнение одной команды аппарата](../tutorials/spacecraft/soap/04_run_single_action.py) | [SoapAction](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
 | [Исполнение последовательности команд аппарата](../tutorials/spacecraft/soap/05_run_sequence.py) | [SoapAction](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [Короткий ввод и временная история SoapAdapter](../tutorials/spacecraft/soap/short_example.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [soap_data_root](../external/spacecraft/soap_adapter/src/soap_adapter/paths.py) | См. функции в файле |
+| [Пороговое обнаружение событий и задержка результата](../tutorials/spacecraft/solar_event_example.py) | [SolarEventScienceEngine](../src/mission_planner/plugins/science/spacecraft/solar_events.py); [solar_dataset](../src/mission_planner/plugins/science/spacecraft/solar_events.py) | См. функции в файле |
 
 ## Астрометрия и каталоги
 
@@ -80,6 +97,7 @@
 | [Создание задачи по орбитальному окну](../tutorials/scenarios/21_orbit_window_workflow.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--orbit`, другие — в файле |
 | [Подготовка вариантов приёмников и записи](../tutorials/scenarios/22_svlbi_receiver_modes.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
 | [Геометрическое покрытие и диаграмма РСДБ](../tutorials/scenarios/38_svlbi_geometry.py) | Самостоятельный пример | См. функции в файле |
+| [Один скан SOAP и ARIADNA с комплексными видностями](../tutorials/scenarios/svlbi_image_example.py) | [visibility](../src/mission_planner/physics/antenna/antenna.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--ephemeris`, `--eop`, `--output` |
 
 ## Обучение
 

@@ -181,13 +181,17 @@ def test_transition_oracle_uses_bounded_envelope_without_unverified_memory_cache
     assert result['feasible'] and result['duration_s'] == 1. and result['result']['request_id']
     assert result['check_level'] == 'native_endpoint_pointing' and not result['physical_transition_confirmed']
     assert result['probe_end_s'] == 2. and result['search_complete']
-    assert data.calls[0][1][0]['simulation'] == {**payload['simulation'], 'interval': 2.}
+    assert data.calls[0][1][0]['simulation'] == {**payload['simulation'], 'interval': 1.}
+    assert data.calls[1][1][0]['simulation'] == {**payload['simulation'], 'interval': 2.}
     assert payload == before
-    assert len(data.calls) == 1 and data.calls[0][0] == 'run_sequence'
-    assert data.calls[0][1][1] == [SoapAction.stop(0., 1.), SoapAction.slew(1., 1., [1., 0., 0., 0.])]
+    assert len(data.calls) == 2 and all(call[0] == 'run_sequence' for call in data.calls)
+    assert data.calls[0][1][1] == [SoapAction.stop(0., 1.)]
+    assert data.calls[1][1][1] == [SoapAction.stop(0., 1.), SoapAction.stop(1., 1.)]
+    assert result['command_kind'] == 'stop' and result['initial_attitude_source'] == 'native_prefix'
+    assert result['prefix_result']['ok']
     repeated = oracle.probe(payload, [SoapAction.stop(0., 1.)], [1., 0., 0., 0.], **arguments)
     assert repeated['result']['request_id'] != result['result']['request_id']
-    assert len(data.calls) == 2
+    assert len(data.calls) == 4
 
 
 @pytest.mark.parametrize('change', [
@@ -213,7 +217,8 @@ def test_probe_grid_is_sorted_and_each_deadline_preserves_original_initial_condi
     data = adapter_fixture; calls = []
     def run(payload, actions, **kwargs):
         calls.append((deepcopy(payload), actions))
-        return replace(data.result, final_state={'quaternion_wxyz': [0., 1., 0., 0.] if len(calls) == 1 else [1., 0., 0., 0.]})
+        # Сначала состояние префикса, затем неудачный и успешный сроки манёвра.
+        return replace(data.result, final_state={'quaternion_wxyz': [0., 1., 0., 0.] if len(calls) <= 2 else [1., 0., 0., 0.]})
     data.backend.run_sequence = run
     payload = {'simulation': {'interval': 999., 'start_time': '2026-01-01T00:00:00', 'orbit_file': 'original.oem'},
         'spacecraft': {'quaternion': [0., 1., 0., 0.], 'angular_velocity': [0., 0., .1]},
@@ -222,10 +227,65 @@ def test_probe_grid_is_sorted_and_each_deadline_preserves_original_initial_condi
     report = SoapTransitionOracle(data.backend).probe(payload, [SoapAction.stop(0., 1.)], [1., 0., 0., 0.],
         start_s=1., duration_grid_s=[3., 2., 1., 2.], tolerance_rad=1e-6, timeout_s=5.)
     assert report['duration_s'] == 2. and report['tried_count'] == 2
-    assert [call[0]['simulation']['interval'] for call in calls] == [2., 3.]
+    assert [call[0]['simulation']['interval'] for call in calls] == [1., 2., 3.]
     assert all(call[0] == {**before, 'simulation': {**before['simulation'], 'interval': end}}
-               for call, end in zip(calls, [2., 3.]))
+               for call, end in zip(calls, [1., 2., 3.], strict=True))
+    assert all(call[1][-1].kind == 'slew' for call in calls[1:])
+    assert report['command_kind'] == 'slew'
     assert payload == before
+
+
+@pytest.mark.parametrize('target', [[1., 0., 0., 0.], [-1., 0., 0., 0.]])
+def test_initially_aligned_probe_executes_real_hold_instead_of_zero_axis_slew(adapter_fixture, target):
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    data = adapter_fixture
+    payload = {'simulation': {'interval': 1000.}, 'spacecraft': {'quaternion': [1., 0., 0., 0.]}}
+    original = deepcopy(payload)
+    result = SoapTransitionOracle(data.backend).probe(payload, [], target,
+        start_s=0., duration_grid_s=[1., 2.], tolerance_rad=1e-6, timeout_s=5.)
+    assert result['feasible'] and result['duration_s'] == 1.
+    assert not result['physical_transition_confirmed']
+    assert result['command_kind'] == 'stop' and result['initial_attitude_source'] == 'declared_initial_state'
+    assert len(data.calls) == 1 and data.calls[0][1][1] == [SoapAction.stop(0., 1.)]
+    assert payload == original
+
+
+def test_initial_alignment_does_not_replace_native_endpoint_evidence(adapter_fixture):
+    from dataclasses import replace
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    data = adapter_fixture
+    calls = []
+    def drifted(payload, actions, **kwargs):
+        calls.append(actions)
+        return replace(data.result, final_state={'quaternion_wxyz': [0., 1., 0., 0.]})
+    data.backend.run_sequence = drifted
+    result = SoapTransitionOracle(data.backend).probe(
+        {'simulation': {}, 'spacecraft': {'quaternion': [1., 0., 0., 0.]}}, [], [1., 0., 0., 0.],
+        start_s=0., duration_grid_s=[1., 2.], tolerance_rad=1e-6, timeout_s=5.)
+    assert not result['feasible'] and result['search_complete'] and result['status'] == 'INFEASIBLE'
+    assert all(commands[-1].kind == 'stop' for commands in calls) and len(calls) == 2
+    assert all(attempt['pointing_error_rad'] > 1e-6 for attempt in result['tried'])
+
+
+@pytest.mark.parametrize('status,quaternion,expected', [
+    (SimulationStatus.TIMEOUT, [1., 0., 0., 0.], 'TIMEOUT'),
+    (SimulationStatus.SUCCESS, None, 'OUTPUT_INVALID'),
+    (SimulationStatus.SUCCESS, [2., 0., 0., 0.], 'OUTPUT_INVALID'),
+])
+def test_unconfirmed_prefix_stops_before_a_new_maneuver(adapter_fixture, status, quaternion, expected):
+    from dataclasses import replace
+    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    data = adapter_fixture
+    calls = []
+    def unconfirmed(payload, actions, **kwargs):
+        calls.append(actions)
+        return replace(data.result, ok=status == SimulationStatus.SUCCESS, status=status,
+                       final_state={'quaternion_wxyz': quaternion})
+    data.backend.run_sequence = unconfirmed
+    result = SoapTransitionOracle(data.backend).probe({'simulation': {}}, [SoapAction.stop(0., 1.)],
+        [1., 0., 0., 0.], start_s=1., duration_grid_s=[1., 2.], tolerance_rad=1e-6, timeout_s=5.)
+    assert result['status'] == expected and not result['search_complete'] and not result['feasible']
+    assert result['tried'] == [] and calls == [[SoapAction.stop(0., 1.)]]
 
 
 @pytest.mark.parametrize('status', [SimulationStatus.TIMEOUT, SimulationStatus.CANCELLED,

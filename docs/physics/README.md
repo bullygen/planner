@@ -7,6 +7,7 @@
 - [Время и координаты](astrometry/coordinates.md).
 - [Атмосферные и часовые ошибки](astrometry/atmosphere.md).
 - [Явные единицы и их преобразование](units.md).
+- [Паспорт физических параметров](parameters.md).
 - [Ориентация и геометрические ограничения аппарата](spacecraft/orientation.md).
 - [Энергия, память, температура и топливо](spacecraft/resources.md).
 - [Движение антенны](antenna/motion.md).

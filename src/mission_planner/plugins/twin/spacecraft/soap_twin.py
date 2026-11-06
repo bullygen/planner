@@ -466,29 +466,60 @@ class SoapTransitionOracle:
         scope = {'method': 'grid_prefix_replay', 'check_level': 'native_endpoint_pointing',
                  'physical_transition_confirmed': False}
         tried = []
+
+        def pointing_error(quaternion):
+            if (not isinstance(quaternion, (list, tuple)) or len(quaternion) != 4
+                    or not all(type(v) in (int, float) and math.isfinite(v) for v in quaternion)
+                    or abs(math.sqrt(sum(v*v for v in quaternion)) - 1.) > 1e-6):
+                return None
+            return float((Rotation.from_quat(target, scalar_first=True).inv() *
+                          Rotation.from_quat(quaternion, scalar_first=True)).magnitude())
+
+        if cancelled is not None and cancelled():
+            return {**scope, 'feasible': False, 'search_complete': False, 'status': 'CANCELLED',
+                    'tried': tried, 'reason': 'Проверка отменена'}
+        if start_s > 0:
+            # Ориентация на границе получается из того же полного префикса.
+            # Она нужна только для выбора stop/slew; начальный payload не меняется.
+            preceding = deepcopy(payload)
+            preceding['simulation']['interval'] = start_s
+            initial = self.adapter.run(propagation_request(preceding, prefix, timeout_seconds=timeout_s),
+                                       cancelled=cancelled)
+            initial_error = pointing_error(initial.final_state.get('quaternion_wxyz'))
+            if not initial.ok or initial.status != SimulationStatus.SUCCESS or initial_error is None:
+                return {**scope, 'feasible': False, 'search_complete': False,
+                        'status': initial.status.value if initial.status != SimulationStatus.SUCCESS else 'OUTPUT_INVALID',
+                        'tried': tried, 'prefix_result': initial.to_dict(),
+                        'reason': 'Не подтверждена ориентация в конце префикса'}
+            scope['initial_attitude_source'] = 'native_prefix'
+            scope['prefix_result'] = initial.to_dict()
+        else:
+            body = payload.get('spacecraft')
+            initial_error = pointing_error(body.get('quaternion')) if isinstance(body, dict) else None
+            scope['initial_attitude_source'] = 'declared_initial_state' if initial_error is not None else 'unavailable'
+        scope['initial_pointing_error_rad'] = initial_error
+        aligned = initial_error is not None and initial_error <= tolerance_rad
         for duration in sorted(set(duration_grid_s)):
             if cancelled is not None and cancelled():
                 return {**scope, 'feasible': False, 'search_complete': False, 'status': 'CANCELLED',
                         'tried': tried, 'reason': 'Проверка отменена'}
-            action = SoapAction.slew(start_s, duration, target)
+            # Для уже достигнутого наведения проверяется удержание настоящим SOAP.
+            # Нулевой поворот не требует задания неопределённой оси манёвра.
+            action = SoapAction.stop(start_s, duration) if aligned else SoapAction.slew(start_s, duration, target)
             actions = [*prefix, action]
             bounded = deepcopy(payload)
             bounded['simulation']['interval'] = start_s + duration
             request = propagation_request(bounded, actions, timeout_seconds=timeout_s)
             result = self.adapter.run(request, cancelled=cancelled)
-            final, error = result.final_state.get('quaternion_wxyz'), None
-            if (isinstance(final, (list, tuple)) and len(final) == 4
-                    and all(type(v) in (int, float) and math.isfinite(v) for v in final)
-                    and abs(math.sqrt(sum(v*v for v in final)) - 1.) <= 1e-6):
-                error = float((Rotation.from_quat(target, scalar_first=True).inv() *
-                               Rotation.from_quat(final, scalar_first=True)).magnitude())
+            error = pointing_error(result.final_state.get('quaternion_wxyz'))
             feasible = result.ok and result.status == SimulationStatus.SUCCESS and error is not None and error <= tolerance_rad
             # Это ссылка на конкретную пробу; сами native файлы и их hashes
             # проверяет adapter/cache, а ресурсную допустимость — полный L3.
             key = digest({'payload': request.payload, 'options': request.options, 'run_id': result.run_id,
                           'commit': result.commit, 'release': result.release, 'tolerance_rad': tolerance_rad})
             answer = {'feasible': feasible, 'duration_s': duration, 'probe_end_s': start_s + duration,
-                      'pointing_error_rad': error, 'result': result.to_dict(), 'certificate': key}
+                      'pointing_error_rad': error, 'command_kind': action.kind,
+                      'result': result.to_dict(), 'certificate': key}
             tried.append(answer)
             if feasible:
                 return {**scope, **answer, 'search_complete': True, 'status': 'SUCCESS', 'tried_count': len(tried)}

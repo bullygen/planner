@@ -1,18 +1,15 @@
-"""Edit PAYLOAD to validate another SOAP configuration."""
-
-from __future__ import annotations
-
+"""Проверка учебного ввода SOAP; импорт файла не запускает вычисление."""
 import json
 from importlib.resources import files
-
-from soap_adapter import SimulatorRequest
-
 from soap_adapter import SoapAdapter
-from soap_adapter import SoapSimulator
 
 
-PAYLOAD = files('soap_adapter').joinpath('examples/spectrr_short.json')
-adapter = SoapAdapter(SoapSimulator(auto_update=False))
-result = adapter.run(SimulatorRequest(simulator="soap", operation="validate",
-    payload=json.loads(PAYLOAD.read_text()), options={"native": True}))
-print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+def validate_example(*, native=True, adapter=None):
+    """Проверить JSON из комплекта адаптера; native=True вызывает проверку SOAP."""
+    payload = json.loads(files('soap_adapter').joinpath('examples/spectrr_short.json').read_text())
+    return (adapter or SoapAdapter()).validate(payload, native=native)
+
+
+if __name__ == '__main__':
+    result = validate_example()
+    print(result.status.value, [issue.code for issue in result.issues])

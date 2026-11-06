@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import math
 import unittest
 from copy import deepcopy
 from importlib.resources import files
@@ -18,8 +19,41 @@ from soap_adapter.payload import (
     with_actions,
 )
 from mission_planner.ports.simulator import SimulationStatus
+import pytest
 
 EXAMPLE = files("soap_adapter").joinpath("examples/spectrr_short.json")
+
+
+def test_native_payload_uses_unit_quaternions_without_changing_orientation_or_input(tmp_path):
+    from scipy.spatial.transform import Rotation
+    from soap_adapter.payload import prepare_payload
+    payload, source = load_payload(EXAMPLE)
+    initial = payload['spacecraft']['quaternion']
+    target = (Rotation.from_quat(initial, scalar_first=True) *
+              Rotation.from_rotvec([1e-4, 2e-4, 3e-4])).as_quat(scalar_first=True)
+    payload = with_actions(payload, [SoapAction.slew(0, 1, target * (1 + 2e-7))])
+    original = deepcopy(payload)
+    prepared, _ = prepare_payload(payload, source_dir=source, run_dir=tmp_path, files_dir=tmp_path / 'Files')
+    for before, after in ((initial, prepared['spacecraft']['quaternion']),
+            (payload['attitude_modes']['slew_motion']['parameters'][0]['quaternion'],
+             prepared['attitude_modes']['slew_motion']['parameters'][0]['quaternion'])):
+        assert math.isclose(math.hypot(*after), 1., rel_tol=0., abs_tol=2e-16)
+        rotation = Rotation.from_quat(before, scalar_first=True).inv() * Rotation.from_quat(after, scalar_first=True)
+        assert rotation.magnitude() < 1e-15
+    assert payload == original
+    assert {k: v for k, v in prepared['spacecraft'].items() if k != 'quaternion'} == {
+        k: v for k, v in original['spacecraft'].items() if k != 'quaternion'}
+    assert not validate_payload(prepared)
+
+
+@pytest.mark.parametrize('quaternion', [[2., 0., 0., 0.], [0., 0., 0., 0.], [1., 0., 0.]])
+def test_preparation_does_not_turn_invalid_quaternion_into_valid_input(tmp_path, quaternion):
+    from soap_adapter.payload import prepare_payload
+    payload, source = load_payload(EXAMPLE)
+    payload['spacecraft']['quaternion'] = quaternion
+    prepared, _ = prepare_payload(payload, source_dir=source, run_dir=tmp_path, files_dir=tmp_path / 'Files')
+    assert prepared['spacecraft']['quaternion'] == quaternion
+    assert any(issue.code == '1241_quaternion' for issue in validate_payload(prepared))
 
 
 class PayloadTests(unittest.TestCase):

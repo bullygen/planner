@@ -481,6 +481,28 @@ def prepare_payload(
 
     result = deepcopy(dict(payload))
     warnings: list[SimulationIssue] = []
+    # Входной допуск нормы описывает ту же ориентацию. Перед native расчётом
+    # передаём единичное представление: иначе acos относительного кватерниона
+    # может получить значение больше единицы даже для малого поворота.
+    def unit_quaternion(values):
+        try:
+            numbers = _vector(values, 4, 'quaternion')
+            norm = math.hypot(*numbers)
+        except (TypeError, ValueError, OverflowError):
+            return values
+        if abs(norm - 1.) > 1e-6:
+            return values  # Неверный ввод сохраняется для обычной проверки.
+        return [value / norm for value in numbers]
+
+    body = result.get('spacecraft', {})
+    if isinstance(body, dict) and 'quaternion' in body:
+        body['quaternion'] = unit_quaternion(body['quaternion'])
+    modes = result.get('attitude_modes')
+    slew = modes.get('slew_motion') if isinstance(modes, dict) else None
+    commands = slew.get('parameters') if isinstance(slew, dict) else None
+    for command in commands if isinstance(commands, (list, tuple)) else ():
+        if isinstance(command, dict) and 'quaternion' in command:
+            command['quaternion'] = unit_quaternion(command['quaternion'])
     simulation = result.setdefault("simulation", {})
     input_statistics = simulation.get("input_statistics")
     if input_statistics is True or input_statistics in ("true", "True", 1):

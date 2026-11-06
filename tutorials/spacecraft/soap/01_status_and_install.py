@@ -1,11 +1,13 @@
-"""Print installed SOAP status without installation or network access."""
-
-from __future__ import annotations
-
-import json
-
-from soap_adapter import SoapSimulator
+"""Состояние установки SOAP через публичный адаптер, без установки и сети."""
+from soap_adapter import SoapAdapter
 
 
-simulator = SoapSimulator()
-print(json.dumps(simulator.status(), ensure_ascii=False, indent=2))
+def installation_status(*, adapter=None):
+    """Вернуть состояние установки и доступность её библиотек; расчёт не запускается."""
+    return (adapter or SoapAdapter()).status()
+
+
+if __name__ == '__main__':
+    status = installation_status()
+    print('Состояние:', status['state'])
+    print('Исполняемые файлы доступны:', status['runtime']['ok'])

@@ -121,11 +121,14 @@ class ParameterRecord:
 
     @classmethod
     def from_dict(cls, data):
-        """Структурно проверить отдельную запись тем же контрактом, что весь реестр."""
+        """Прочитать запись в её собственных областях применимости, без выбора реестра."""
         document = {"schema_version": FORMAT, "registry_id": "record-check", "configuration_id": "record-check",
                     "revision": 1, "model_fidelity": "parameter_only", "validity_scope": "structural",
                     "parameters": [deepcopy(data)]}
-        return ParameterRegistry.from_dict(document).parameters[0]
+        _validate_structure(document)
+        # Конструктор проверит единицы и содержимое самой записи. Принадлежность
+        # выбранной конфигурации проверяется при помещении записи в реестр.
+        return cls(**document["parameters"][0])
 
     def require_value(self, unit=None):
         """Получить явное число; unknown и диапазон без выбранного числа дают отказ."""

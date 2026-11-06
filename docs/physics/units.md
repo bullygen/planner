@@ -33,7 +33,7 @@ assert not charge.is_equivalent(physical_unit('J'))
 ## `convert_value(value, source_unit, target_unit, *, field)`
 
 Функция переводит один конечный скаляр между совместимыми единицами.
-Для линейного преобразования с множителем $k$ применяется
+Для линейного преобразования с множителем k применяется
 
 $$
 x_{\mathrm{target}}=k x_{\mathrm{source}}.

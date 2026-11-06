@@ -4,9 +4,11 @@
 """
 import argparse
 import ast
+import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +19,11 @@ SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Кос�
             'astrometry': 'Астрометрия и каталоги', 'optimization': 'Оптимизация и ограничения',
             'scenarios': 'Сценарии нескольких предметных областей', 'training': 'Обучение'}
 TITLES = {
+    'network_search_example.py': 'Выбор источника и состава сети без генерации научных данных',
+    'short_example.py': 'Короткий ввод и временная история SoapAdapter',
+    'svlbi_image_example.py': 'Один скан SOAP и ARIADNA с комплексными видностями',
+    'solar_event_example.py': 'Пороговое обнаружение событий и задержка результата',
+    'radiometer_example.py': 'Короткая экспозиция SOAP с учебной радиометрией',
     'eop_example.py': 'Один скан с полной ARIADNA и явной моделью ошибок',
     '01_training.py': 'Подготовка данных и обучение модели',
     '02_hierarchy.py': 'Блок наблюдений и перенос сеанса',
@@ -58,7 +65,7 @@ TITLES = {
     '37_observation_contracts.py': 'Условия пригодности научного наблюдения',
     '38_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
     '39_disable_learned.py': 'Отключение обученной модели в новой задаче',
-    '01_status_and_install.py': 'Состояние и установка SoapAdapter',
+    '01_status_and_install.py': 'Состояние установки SoapAdapter',
     '02_validate_payload.py': 'Проверка входных данных SOAP',
     '03_run_propagation.py': 'Расчёт орбиты и ориентации через SoapAdapter',
     '04_run_single_action.py': 'Исполнение одной команды аппарата',
@@ -92,7 +99,23 @@ def tutorial_index(root=ROOT):
         '· [Внешние библиотеки](external/README.md).', '',
         'Самостоятельные короткие примеры с объяснениями и формулами:',
         '[приёмники, шум и запись](physics/instrumentation/receivers.md),',
-        '[линейное оценивание и статистика](physics/statistics/estimation.md).', '']
+        '[паспорт физических параметров](physics/parameters.md),',
+        '[форматы входов и результатов](architecture/DATA.md),',
+        '[линейное оценивание и статистика](physics/statistics/estimation.md),',
+        '[радиометрия одиночного телескопа](L4/spacecraft/radiometry.md),',
+        '[солнечные измерения и события](L4/spacecraft/solar.md),',
+        '[определение ПВЗ](L4/astrometry/eop.md),',
+        '[полная модель задержек ARIADNA](external/ARIADNA.md),',
+        '[видности и изображение КРСДБ](L4/spacecraft/interferometry.md),',
+        '[публичный API GDS](external/GDS.md),',
+        '[расписание и перепланирование](L2/optimization/gds.md),',
+        '[публичный API SOAP](external/SOAP.md),',
+        '[физическое исполнение аппарата](L3/spacecraft/simulator.md),',
+        '[накопители и поступление данных](L3/spacecraft/storage.md),',
+        '[исполнение наземной сети](L3/antenna/simulator.md),',
+        '[антенные окна и события](L2/antenna/network.md),',
+        '[выбор источников и состава сети](L1/antenna/network.md),',
+        '[доставка и возраст данных](L4/data_transport/delivery.md).', '']
     seen = set()
     for group, label in SUBJECTS.items():
         files = sorted((root / 'tutorials' / group).rglob('*.py'))
@@ -117,7 +140,8 @@ def tutorial_index(root=ROOT):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'add_argument':
                     arguments += [arg.value for arg in node.args if isinstance(arg, ast.Constant) and
                                   isinstance(arg.value, str) and arg.value.startswith('--')]
-            references.sort(key=lambda row: (not ('.scenarios.' in row[0] or '.physics.' in row[0] or '.plugins.' in row[0]), row[0], row[1]))
+            references.sort(key=lambda row: (row[0] == 'mission_planner.plugins.parameters',
+                not ('.scenarios.' in row[0] or '.physics.' in row[0] or '.plugins.' in row[0]), row[0], row[1]))
             refs = []
             for module, name, target in references:
                 value = f'[{name}]({os.path.relpath(target, docs)})'
@@ -164,6 +188,7 @@ def check(root=ROOT):
             continue  # Предоставленные исходники сохраняются без редакторских изменений.
         text = path.read_text()
         relative = path.relative_to(docs)
+        errors.extend(f'{relative}: {error}' for error in math_format_errors(text))
         normative = len(relative.parts) > 1 and relative.parts[0] not in {'goal', 'temporary', 'sources'}
         if re.search(r'\b[0-9a-fA-F]{16,64}\b', text):
             errors.append(f'Длинный служебный идентификатор: {relative}')
@@ -185,6 +210,72 @@ def check(root=ROOT):
     if errors:
         raise ValueError('\n'.join(errors))
     return {'documents': len(list(docs.rglob('*.md'))), 'tutorials': len(list((root / 'tutorials').rglob('*.py')))}
+
+
+def math_format_errors(text):
+    """Формулы руководства — только отдельные блоки $$ с пустыми строками."""
+    prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+', '', text, flags=re.S)
+    errors = []
+    if re.search(r'\\[()\[\]]', prose):
+        errors.append('Используйте отдельный блок $$ вместо разделителей LaTeX в тексте')
+    opened = False
+    lines = prose.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() == '$$':
+            if line != '$$':
+                errors.append('Разделитель $$ должен начинаться в начале строки')
+            neighbor = index + 1 if opened else index - 1
+            if 0 <= neighbor < len(lines) and lines[neighbor].strip():
+                errors.append('Формула должна отделяться от текста пустой строкой')
+            opened = not opened
+        elif '$' in line:
+            errors.append('Не размещайте формулы внутри строки или таблицы; используйте отдельный блок $$')
+    if opened:
+        errors.append('Не закрыт блок формулы $$')
+    for block in re.findall(r'\$\$(.*?)\$\$', prose, flags=re.S):
+        for literal in re.finditer(r'\\(?:text|texttt|textrm|textbf|textit)\{([^{}]*)\}', block):
+            if re.search(r'(?<!\\)(?:\\\\)*_', literal[1]):
+                errors.append(r'В текстовой команде формулы экранируйте подчёркивание как \_ (требование KaTeX)')
+    return list(dict.fromkeys(errors))
+
+
+def check_katex(module, root=ROOT):
+    """Проверить формулы настоящим KaTeX без сохранения HTML-страниц.
+
+    module — путь к установленному для разработки пакету KaTeX или его JS-файлу.
+    Node/KaTeX не нужны для обычной проверки структуры и Python-примеров.
+    """
+    blocks = []
+    docs = root / 'docs'
+    for path in sorted(docs.rglob('*.md')):
+        if path.is_relative_to(docs / 'sources'):
+            continue
+        prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+',
+                       lambda match: '\n' * match[0].count('\n'), path.read_text(), flags=re.S)
+        for match in re.finditer(r'^\$\$\s*\n(.*?)\n\$\$$', prose, flags=re.M | re.S):
+            blocks.append({'file': str(path.relative_to(root)),
+                           'line': prose[:match.start()].count('\n') + 1, 'formula': match[1]})
+    javascript = r'''
+const katex = require(process.argv[1]);
+const blocks = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const errors = [];
+for (const entry of blocks) {
+    try {
+        katex.renderToString(entry.formula, {
+            displayMode: true, throwOnError: true, strict: 'ignore', trust: false,
+        });
+    } catch (error) {
+        errors.push(`${entry.file}:${entry.line}: ${error.message}`);
+    }
+}
+process.stdout.write(JSON.stringify({katex_version: katex.version, formulas: blocks.length, errors}));
+'''
+    result = subprocess.run(['node', '-e', javascript, str(Path(module).resolve(strict=True))],
+                            input=json.dumps(blocks), text=True, capture_output=True, check=True)
+    report = json.loads(result.stdout)
+    if report['errors']:
+        raise ValueError('\n'.join(report['errors']))
+    return {key: report[key] for key in ('katex_version', 'formulas')}
 
 
 def check_examples(paths, root=ROOT):
@@ -209,11 +300,14 @@ def check_examples(paths, root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--update-tutorials', action='store_true')
+    parser.add_argument('--katex-module', type=Path, help='Путь к локальному пакету KaTeX для проверки формул через Node')
     parser.add_argument('--examples', nargs='+', metavar='DOC', help='Проверить помеченные Python-примеры; пути относительно docs')
     args = parser.parse_args()
     if args.update_tutorials:
         (ROOT / 'docs/TUTORIALS.md').write_text(tutorial_index())
     print(check())
+    if args.katex_module is not None:
+        print('Проверка KaTeX:', check_katex(args.katex_module))
     if args.examples:
         checked = check_examples(args.examples)
         print('Проверены самостоятельные примеры:', len(checked))
