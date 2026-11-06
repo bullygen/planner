@@ -99,7 +99,7 @@ def test_wrong_source_schedule_is_rejected(monkeypatch):
         return data
     monkeypatch.setattr(observer, 'generate', changed_source)
     response = mp.run_task(execution, task='analyze_execution_channels', channels=CHANNELS, raise_on_error=False)
-    assert not response.ok and 'SCIENCE_CHANNEL_OUTPUT_INVALID' in response.error
+    assert not response.ok and 'OBSERVATION_RESULT_MISMATCH' in response.error
 
 
 def test_duplicate_engines_and_extra_execution_fields_cannot_be_channels():

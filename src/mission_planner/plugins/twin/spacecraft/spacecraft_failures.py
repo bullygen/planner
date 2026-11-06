@@ -83,12 +83,14 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
             # Общий sampler переведёт единицы и выдаст конкретные changes.
             continue
         if kind in DATA_FAULTS:
-            if registry is not None and kind not in registry.resolve('observation', scenario).spec.capabilities.get('fault_models', []):
+            if (registry is not None and scenario.profile.observation
+                    and kind not in registry.resolve('observation', scenario).spec.capabilities.get('fault_models', [])):
                 raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Выбранный L4 не поддерживает эту маску данных', type=kind)
             data_events.extend(compile_events(scenario, [fault], schedule=schedule))
             continue
         if kind in HARDWARE_FAULTS:
-            if registry is not None and not registry.resolve('observation', scenario).spec.capabilities.get('hardware_data_masks'):
+            if (registry is not None and scenario.profile.observation
+                    and not registry.resolve('observation', scenario).spec.capabilities.get('hardware_data_masks')):
                 raise PlannerError('ENGINE_CAPABILITY_MISSING', 'L4 должен поддерживать маски данных аппаратных отказов')
             hardware_events.append(fault)
             continue
@@ -151,7 +153,9 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
         compile_dumps(scenario, dump_events, schedule=schedule)
         events = [*scenario.config.get('dump_stabilization_failures', []), *dump_events]
         operations.append((['dump_stabilization_failures'], compile_dumps(scenario, events, schedule=schedule, prefix=True)))
-    if registry is not None and (data_events or hardware_events or station_events):
+    # Доступность наблюдений и аппаратуры ограничивает L2/L3 и при выключенной науке.
+    # Если L4 выбран, он обязан подтвердить поддержку соответствующих масок данных.
+    if registry is not None and scenario.profile.observation and (data_events or hardware_events or station_events):
         observer = registry.resolve('observation', scenario)
         validator = getattr(observer, 'validate_data_faults', None)
         if callable(validator):

@@ -72,10 +72,13 @@ class FixtureTrainingDomain:
 
 
 def fixture_registry(version='1.0'):
+    def metadata_only(*args, **kwargs):
+        raise AssertionError('Этот fixture объявляет происхождение; вычислитель должен быть задан тестом явно')
     registry = EngineRegistry(plugins=(ApplicationPlugin(name='fixture', training_domains={'laboratory': FixtureTrainingDomain()}),))
     for kind in ('scheduler', 'twin', 'observation', 'science'):
         registry.register(NS(spec=EngineSpec(name=kind, kind=kind, plugin_id='fixture-' + kind, plugin_version=version,
-            implementation_digest=digest([kind, version]), scenarios=['laboratory'])))
+            implementation_digest=digest([kind, version]), scenarios=['laboratory']),
+            plan=metadata_only, check=metadata_only, repair=metadata_only, generate=metadata_only, infer=metadata_only))
     return registry
 
 

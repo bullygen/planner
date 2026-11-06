@@ -1,6 +1,6 @@
 """Recovery: короткие контракты неизвестного прибора и КА, без реального SOAP."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
 
 import pytest
 
@@ -34,11 +34,23 @@ class LabScheduler:
     SCENARIOS = ('laboratory',)
 
     def __init__(self):
+        self.twin = None
         self.spec = engine_spec(type(self), 'scheduler', 'gds', physical_checks=True,
                                 local_window=True, block_configuration_revalidation=True)
 
+    def with_twin(self, twin):
+        result = copy(self)
+        result.twin = twin
+        return result
+
+    def plan(self, intent):
+        raise NotImplementedError('Fixture восстанавливает только существующий план')
+
+    def check(self, draft, *, twin, revalidate_block_configuration=False):
+        return check_schedule(draft, dynamics=True, twin=twin)
+
     def repair(self, draft, feedback, **options):
-        return check_schedule(draft, dynamics=True)
+        return self.check(draft, twin=self.twin)
 
 
 def laboratory():
@@ -63,7 +75,8 @@ def test_recovery_unknown_instrument_uses_paired_science_without_domain_extensio
     assert result['science_loss.delay.cvar'] == pytest.approx(2000.)
     assert result['metric_units']['science_loss.delay.mean'] == 'ms'
     assert plan.to_dict() == before
-    assert registry.resolve('twin', plan.scenario).calls == [(0., 53), (0., 53), (2., 53)]
+    # Физическая проверка repair (seed snapshot) предшествует научной паре (seed опыта).
+    assert registry.resolve('twin', plan.scenario).calls == [(0., 53), (0., 42), (0., 53), (2., 42), (2., 53)]
     assert all(row['decision_changes'] == [] for row in result['samples'])
 
 
@@ -104,7 +117,7 @@ def test_protected_repair_keeps_unknown_science_probability_mass(code):
     row = result['samples'][1]
     assert row['error']['code'] == code and row['error_phase'] == 'repair'
     assert not row['repair_success'] and row['decision_changes'] is None
-    assert registry.resolve('twin', plan.scenario).calls == [(0., 53), (0., 53)]
+    assert registry.resolve('twin', plan.scenario).calls == [(0., 53), (0., 42), (0., 53)]
 
 
 def test_invalid_recovery_plugin_feedback_is_not_hidden_as_repair_failure():

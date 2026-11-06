@@ -34,7 +34,13 @@ class FixedScheduler:
     SCENARIOS = ('spacecraft',)
 
     def __init__(self):
-        self.spec = engine_spec(type(self), 'scheduler', 'fixed-study-control')
+        self.spec = engine_spec(type(self), 'scheduler', 'fixed-study-control', physical_checks=False)
+
+    def check(self, schedule, *, twin, revalidate_block_configuration=False):
+        return check_schedule(schedule)
+
+    def repair(self, schedule, feedback):
+        raise NotImplementedError('Fixture фиксированных размещений не выполняет ремонт')
 
     def plan(self, intent):
         actions = [Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,

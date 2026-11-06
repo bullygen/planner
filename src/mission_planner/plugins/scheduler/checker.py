@@ -1,22 +1,27 @@
-"""L2, общая структурная проверка antennaarray/spacecraft/svlbi/learned/manual.
+"""L2: общие ограничения и проверка через явно переданный цифровой двойник.
 
-Окна, mutex, goal и locked state общие. Блок в конце выбирает физическую
-проверку по scenario.scenario; модель наземных приводов относится только к
-antennaarray. Расширение новым сценарием требует его собственного dynamic pass.
+Окна, ресурсы, цели и защищённое прошлое общие. Без явного twin остаются
+штатные проверки известных сценариев; неизвестному сценарию динамическое
+подтверждение без исполнителя не выдаётся.
 """
 
 from mission_planner.domain import Violation
+from mission_planner.domain.dynamics import checked_twin_result
 from mission_planner.errors import PlannerError
 from mission_planner.domain.plans import schedule_hash
 
 
-def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate_block_configuration=False,
+def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None, revalidate_block_configuration=False,
                    allow_pending_calibration=False, allow_pending_controls=False, allow_pending_auxiliary=False):
     """Проверить структуру, окна, mutex, обязательные цели и доменные ограничения."""
+    if twin is not None and spacecraft_twin is not None and twin is not spacecraft_twin:
+        raise PlannerError('TWIN_BINDING_CONFLICT', 'Переданы разные исполнители динамики')
+    selected_twin = (twin if twin is not None else spacecraft_twin
+                     if schedule.scenario.scenario in {'spacecraft', 'svlbi'} else None)
     result = schedule.clone()
     from mission_planner.domain.routines import routine_allowed, validate_routine_bindings
     validate_routine_bindings(result)
-    for key in ("dynamic_feedback", "feedback_schedule_hash", "momentum_dumps", "antenna_trace_hash"):
+    for key in ("dynamic_feedback", "feedback_schedule_hash", "momentum_dumps", "antenna_trace_hash", "dynamic_twin"):
         result.diagnostics.pop(key, None)
     errors = []
     scenario = result.scenario
@@ -183,7 +188,7 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
         errors.extend(sequence_violations(result, allow_pending=allow_pending_calibration))
         from mission_planner.scenarios.spacecraft.spacecraft_propulsion import propulsion_sequence_violations
         errors.extend(propulsion_sequence_violations(result, allow_pending=allow_pending_controls))
-    if dynamics and scenario.scenario == "antennaarray" and not errors:
+    if dynamics and selected_twin is None and scenario.scenario == "antennaarray" and not errors:
         from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
         extra, trace, _, _ = antenna_trace(result)
         errors.extend(extra)
@@ -191,30 +196,30 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
         if not extra:
             from mission_planner.storage.local_project_store import digest
             result.diagnostics["antenna_trace_hash"] = digest(trace)
-    elif dynamics and scenario.scenario in ("spacecraft", "svlbi") and not errors:
-        from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-        # SOAP принимает только структурно проверенный immutable input. Полный
-        # статус и hash публикуются ниже, после физического forward pass.
-        result.status, result.checked_hash = "FEASIBLE", schedule_hash(result)
-        selected_twin = spacecraft_twin or SoapTwin()
-        full_rollout = getattr(selected_twin, "recheck_full_plan", selected_twin.simulate_nominal)
-        twin_result = full_rollout(result, scenario.seed)
-        errors.extend(twin_result.feedback.violations)
-        from mission_planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
-        errors.extend(data_violations(twin_result))
-        if not twin_result.success and not twin_result.feedback.violations:
-            fail("TWIN_UNCONFIRMED", "Цифровой двойник не подтвердил исполнение")
-        result.state_trace = twin_result.telemetry
-        saved_feedback = twin_result.feedback.to_dict()
-        saved_feedback["resource_profiles"] = []  # Полная трасса уже сохранена в state_trace.
-        result.diagnostics.update(dynamic_feedback=saved_feedback, feedback_schedule_hash=schedule_hash(result),
-                                  momentum_dumps=twin_result.final_state.get("momentum_dumps", []))
+    elif dynamics and not errors:
+        if selected_twin is None and scenario.scenario in ('spacecraft', 'svlbi'):
+            from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+            selected_twin = SoapTwin()
+        if selected_twin is None:
+            fail('TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
+        else:
+            _check_selected_twin(result, selected_twin, errors, fail)
     if dynamics and not errors and result.blocks:
         from mission_planner.domain.hierarchy import block_trace_violations
-        from mission_planner.physics.telemetry.telemetry_samples import antenna_state_samples
-        from mission_planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
-        samples = (antenna_state_samples if scenario.scenario == "antennaarray" else spacecraft_state_samples)(scenario, result.state_trace)
-        errors.extend(block_trace_violations(result, samples))
+        reader = getattr(selected_twin, 'state_samples', None) if selected_twin is not None else None
+        if callable(reader):
+            samples = reader(scenario, result.state_trace)
+        elif scenario.scenario == 'antennaarray':
+            from mission_planner.physics.telemetry.telemetry_samples import antenna_state_samples
+            samples = antenna_state_samples(scenario, result.state_trace)
+        elif scenario.scenario in {'spacecraft', 'svlbi'}:
+            from mission_planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
+            samples = spacecraft_state_samples(scenario, result.state_trace)
+        else:
+            samples = None
+            fail('TWIN_STATE_READER_REQUIRED', 'Для проверки состояний блоков нужен state_samples выбранного двойника')
+        if samples is not None:
+            errors.extend(block_trace_violations(result, samples))
     result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")
     if revalidate_block_configuration:
         result.diagnostics["block_contract_reuse"] = False
@@ -232,3 +237,38 @@ def check_schedule(schedule, *, dynamics=False, spacecraft_twin=None, revalidate
     result.violations = errors
     result.checked_hash = None if errors else schedule_hash(result)
     return result
+
+
+def _check_selected_twin(result, selected_twin, errors, fail):
+    """Принять только ответ выбранной модели для неизменённого входного плана."""
+    scenario = result.scenario
+    simulate = getattr(selected_twin, 'simulate_nominal', None)
+    if not callable(simulate):
+        raise PlannerError('TWIN_CONTRACT_INVALID', 'Цифровой двойник должен предоставлять simulate_nominal')
+    full_rollout = getattr(selected_twin, 'recheck_full_plan', simulate)
+    if not callable(full_rollout):
+        raise PlannerError('TWIN_CONTRACT_INVALID', 'recheck_full_plan должен быть вызываемым методом')
+    identity = schedule_hash(result)
+    # Модели получают структурно проверенный вход; динамическое подтверждение
+    # публикуется только после настоящего расчёта и проверки его ответа.
+    result.status, result.checked_hash = 'FEASIBLE', identity
+    twin_result = checked_twin_result(full_rollout(result, scenario.seed), result, expected_hash=identity)
+    errors.extend(twin_result.feedback.violations)
+    if scenario.scenario in ('spacecraft', 'svlbi'):
+        from mission_planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
+        errors.extend(data_violations(twin_result))
+    if not twin_result.success and not twin_result.feedback.violations:
+        fail('TWIN_UNCONFIRMED', 'Цифровой двойник не подтвердил исполнение')
+    result.state_trace = twin_result.telemetry
+    saved_feedback = twin_result.feedback.to_dict()
+    saved_feedback['resource_profiles'] = []
+    spec = getattr(selected_twin, 'spec', None)
+    description = (spec.to_dict() if callable(getattr(spec, 'to_dict', None)) else
+                   {'implementation': type(selected_twin).__module__ + '.' + type(selected_twin).__qualname__})
+    result.diagnostics.update(dynamic_feedback=saved_feedback, feedback_schedule_hash=identity,
+                              dynamic_twin=description)
+    if scenario.scenario in ('spacecraft', 'svlbi'):
+        result.diagnostics['momentum_dumps'] = twin_result.final_state.get('momentum_dumps', [])
+    if getattr(spec, 'capabilities', {}).get('state_trace_format') == 'antenna-drive-1.0' and not errors:
+        from mission_planner.storage.local_project_store import digest
+        result.diagnostics['antenna_trace_hash'] = digest(result.state_trace)

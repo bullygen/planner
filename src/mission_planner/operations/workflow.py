@@ -90,7 +90,8 @@ class Schedule(PlannerOperation):
         obj, rejected = prepare_block_candidate(obj)
         if rejected is not None:
             return self.keep(rejected)
-        return self.keep(self.engine("scheduler", obj.scenario).plan(obj))
+        from mission_planner.app.scheduling import planning_engine, run_scheduler
+        return self.keep(run_scheduler(planning_engine(self.planner, obj.scenario), 'plan', obj))
 
 
 class Check(PlannerOperation):
@@ -100,10 +101,10 @@ class Check(PlannerOperation):
     def _check_schedulecandidate(self, obj, attributes):
         """Полный пересчёт состояния по временной оси, включая downstream после правки."""
         obj = self.planner.materialize(obj)
-        checker = getattr(self.engine("scheduler", obj.scenario), "check", None)
-        if not callable(checker):
-            raise PlannerError("ENGINE_CAPABILITY_MISSING", "Выбранный L2 не предоставляет независимую проверку плана")
-        return self.keep(checker(obj, twin=self.engine("twin", obj.scenario),
+        from mission_planner.app.scheduling import planning_engine, run_scheduler
+        engine = planning_engine(self.planner, obj.scenario)
+        twin = None if engine.spec.capabilities.get('physical_checks') is False else self.engine('twin', obj.scenario)
+        return self.keep(run_scheduler(engine, 'check', obj, twin=twin,
             revalidate_block_configuration=attributes.get("revalidate_block_configuration", False)))
 
 
@@ -132,7 +133,8 @@ class Repair(PlannerOperation):
                 feedback = DynamicConstraintFeedback(name="manual", violations=obj.violations)
         elif isinstance(feedback, dict):
             feedback = DynamicConstraintFeedback.from_dict(feedback)
-        engine = self.engine("scheduler", obj.scenario)
+        from mission_planner.app.scheduling import planning_engine, run_scheduler
+        engine = planning_engine(self.planner, obj.scenario)
         options = {}
         if "window_s" in attributes:
             if not engine.spec.capabilities.get("local_window", False):
@@ -144,7 +146,7 @@ class Repair(PlannerOperation):
                 options["quantum_s"] = attributes["quantum_s"]
         elif "goal_ids" in attributes:
             raise PlannerError("PLANNING_WINDOW_INVALID", "Для выбора целей задайте window_s")
-        return self.keep(engine.repair(obj, feedback, **options))
+        return self.keep(run_scheduler(engine, 'repair', obj, feedback.clone(), **options))
 
 
 class Simulate(PlannerOperation):
@@ -155,7 +157,11 @@ class Simulate(PlannerOperation):
         """Seed передаётся явно и остаётся в журнале MSB."""
         obj = self.planner.materialize(obj)
         require_checked(obj)
-        return self.keep(self.engine("twin", obj.scenario).simulate_nominal(obj, attributes.get("seed", obj.scenario.seed)))
+        from mission_planner.domain.dynamics import checked_twin_result
+        supplied = obj.clone()
+        identity = schedule_hash(supplied)
+        result = self.engine('twin', obj.scenario).simulate_nominal(supplied, attributes.get('seed', obj.scenario.seed))
+        return self.keep(checked_twin_result(result, supplied, expected_hash=identity))
 
 
 class Synthesize(PlannerOperation):
@@ -165,7 +171,9 @@ class Synthesize(PlannerOperation):
     def _synthesize_twinrunresult(self, obj, attributes):
         """Частичный отказ L3 не запрещает анализ реально полученных измерений."""
         obj = self.planner.materialize(obj)
-        return self.keep(self.engine("observation", obj.schedule.scenario).generate(obj, attributes.get("seed", obj.schedule.scenario.seed)))
+        from mission_planner.app.science import run_science
+        return self.keep(run_science(self.engine('observation', obj.schedule.scenario), 'generate', obj,
+                                    seed=attributes.get('seed', obj.schedule.scenario.seed)))
 
 
 class Infer(PlannerOperation):
@@ -174,7 +182,8 @@ class Infer(PlannerOperation):
 
     def _infer_syntheticdataset(self, obj, attributes):
         """Нет скрытого quality score: результат engine содержит интерпретируемые метрики."""
-        return self.keep(self.engine("science", obj.scenario).infer(self.planner.materialize(obj)))
+        from mission_planner.app.science import run_science
+        return self.keep(run_science(self.engine('science', obj.scenario), 'infer', self.planner.materialize(obj)))
 
 
 def objective_values(schedule, science, twin, robustness=None, *, observation=None, plugins=None):

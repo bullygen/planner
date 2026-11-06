@@ -38,6 +38,9 @@ class Scheduler:
         count_gds(transition_provider_calls=2)
         return plan.clone()
 
+    def check(self, plan, *, twin, revalidate_block_configuration=False):
+        raise NotImplementedError('Этот измерительный fixture не вызывает check')
+
 
 class Twin:
     SCENARIOS = ('antennaarray',)
@@ -218,6 +221,7 @@ def test_proven_zero_calls_on_structurally_rejected_plan():
     planner, intent = setup()
     def rejected(value):
         plan = fixture().schedule; plan.status = 'INFEASIBLE'
+        plan.checked_hash = None
         return plan
     planner.registry.get('scheduler', 'gds').plan = rejected
     result = planner.evaluate(intent)

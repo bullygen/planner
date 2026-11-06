@@ -86,8 +86,9 @@ def repair_case(schedule, registry, case):
     feedback = provider(draft) if callable(provider) else DynamicConstraintFeedback(name='recovery')
     if not isinstance(feedback, DynamicConstraintFeedback):
         raise PlannerError('RECOVERY_MODEL_INVALID', 'repair_feedback должен вернуть DynamicConstraintFeedback')
-    result = registry.resolve('scheduler', draft.scenario).repair(draft,
-        feedback, window_s=case['window_s'], goal_ids=case['goal_ids'],
+    from mission_planner.app.scheduling import run_scheduler, selected_scheduler
+    result = run_scheduler(selected_scheduler(registry, draft.scenario), 'repair', draft,
+        feedback.clone(), window_s=case['window_s'], goal_ids=case['goal_ids'],
         revalidate_block_configuration=True)
     result.diagnostics['recovery'] = deepcopy(receipt) | {
         'outcome': 'confirmed' if result.status == 'FEASIBLE' else 'unconfirmed'}

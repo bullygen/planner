@@ -13,6 +13,7 @@
 - [Радиометрия одиночного телескопа](spacecraft/radiometry.md).
 - [Солнечные события](spacecraft/solar.md).
 - [Доставка и возраст данных](data_transport/delivery.md).
+- [Внешний генератор и обработчик: спектр источника через SciPy](antenna/external_spectrum.md).
 
 Несколько научных каналов могут обрабатывать одно сохранённое исполнение
 через `AnalyzeExecutionChannels`.
@@ -21,6 +22,8 @@
 
 | Модуль | Определения в исходном коде |
 | --- | --- |
+| [app.science](../../src/mission_planner/app/science.py) | `science_contract`, `run_science` |
+| [domain.science](../../src/mission_planner/domain/science.py) | `checked_observations`, `checked_inference`, `science_identity` |
 | [plugins.science_channels](../../src/mission_planner/plugins/science_channels.py) | `validate_channels`, `channel_engines`, `read_channel_result`, `AnalyzeExecutionChannels`, `ScienceChannelsView` |
 
 Ссылка на модуль открывает исходное определение для сверки реализации.

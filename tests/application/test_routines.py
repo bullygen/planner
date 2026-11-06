@@ -306,6 +306,10 @@ def test_created_science_procedure_uses_same_msb_l2_l3_l4_pipeline():
         SCENARIOS = ("spacecraft",)
         def __init__(self):
             self.spec = engine_spec(type(self), "scheduler", "fixture")
+        def check(self, plan, *, twin, revalidate_block_configuration=False):
+            return check_schedule(plan)
+        def repair(self, plan, feedback):
+            raise NotImplementedError('Fixture проверяет создание процедуры, не ремонт')
         def plan(self, intent):
             goal = intent.goals.get("created")
             action = Action(name="created", goal_id=goal.name, target_id=goal.target_id,

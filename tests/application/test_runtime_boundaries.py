@@ -28,6 +28,12 @@ class LaboratoryScheduler:
         self.spec = engine_spec(type(self), 'scheduler', 'laboratory')
         self.calls = []
 
+    def plan(self, intent):
+        raise NotImplementedError('Fixture только проверяет заданный план')
+
+    def repair(self, plan, feedback):
+        raise NotImplementedError('Fixture не выполняет поиск')
+
     def check(self, schedule, *, twin, revalidate_block_configuration=False, dynamics=True):
         self.calls.append((twin, revalidate_block_configuration))
         result = schedule.clone()

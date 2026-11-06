@@ -130,6 +130,7 @@ class AntennaTwin:
 
     def __init__(self):
         self.spec = engine_spec(type(self), "twin", "antenna", configuration_units=True, transition=True, stateful=False,
+                                state_trace_format='antenna-drive-1.0',
                                 fault_models=['station_outage', 'station_degraded_slew', 'source_unavailable', 'weather_station_outage', 'maintenance_window'],
                                 full_mechanical_flexibility=False, drive_model="continuous-tracking-v3",
                                 routine_conditions=True, routine_abort="forecast_cut", routine_state_sources=["clock", "antenna_station"])

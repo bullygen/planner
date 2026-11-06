@@ -132,6 +132,12 @@ class EngineRegistry:
         if engine.spec.kind == 'outer':
             from mission_planner.app.optimization import optimizer_contract
             optimizer_contract(engine)
+        if engine.spec.kind == 'scheduler':
+            from mission_planner.app.scheduling import scheduler_contract
+            scheduler_contract(engine)
+        if engine.spec.kind in {'observation', 'science'}:
+            from mission_planner.app.science import science_contract
+            science_contract(engine)
         self.engines[key] = engine
 
     def get(self, kind: str, plugin_id: str):

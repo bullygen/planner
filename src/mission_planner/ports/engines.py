@@ -65,6 +65,10 @@ class SchedulerEngine(Protocol):
 
     spec: EngineSpec
 
+    def with_twin(self, twin: "TwinEngine") -> "SchedulerEngine":
+        """Вернуть отдельный L2, использующий этот L3 для своих физических проверок."""
+        ...
+
     def check(self, schedule: ScheduleCandidate, *, twin, revalidate_block_configuration=False, dynamics=True) -> ScheduleCandidate:
         """Независимая проверка структуры и динамики после ручного изменения."""
         ...

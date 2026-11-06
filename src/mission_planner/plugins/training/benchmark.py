@@ -64,7 +64,9 @@ def evaluate_plan(planner, plan, seed, twin, *, requested_goal_ids=None):
     output["violations"] += [v.to_dict() for v in execution.feedback.violations]
     output["execution_ref"] = publish_json(planner, "benchmark-execution", execution.to_dict()).to_dict()
     if execution.success:
-        science = scientific.infer(observation.generate(execution, seed)) if scientific is not None else None
+        from mission_planner.app.science import run_science
+        science = (run_science(scientific, 'infer', run_science(observation, 'generate', execution, seed=seed))
+                   if scientific is not None else None)
         if science is not None:
             output["science_metrics"] = science.metrics
             output['science_ref'] = publish_json(planner, 'benchmark-science', science.to_dict()).to_dict()

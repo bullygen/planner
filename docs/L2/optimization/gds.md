@@ -14,14 +14,34 @@ GDS работает с конечными вариантами размещен
 ## Конструктор и область действия
 
 ```python
-GdsScheduler(spacecraft_twin=None, *, physical_checks=True)
+GdsScheduler(spacecraft_twin=None, *, physical_checks=True, twin=None,
+             dynamics_adapter=None, scenarios=None, plugin_id=None)
 ```
 
-Поддерживаются сценарии `antennaarray`, `spacecraft`, `svlbi`.
+Штатные сценарии — `antennaarray`, `spacecraft`, `svlbi`.
 Для наземной сети подключаются модели движения и видимости антенн;
 для аппарата и КРСДБ — исполнение через SOAP и ресурсные модели.
 `spacecraft_twin` позволяет передать соответствующий объект L3 явно.
 При обычной работе его подключает приложение.
+
+Для нового физического объекта используются `twin`, `dynamics_adapter`,
+список `scenarios` и отдельный `plugin_id`. Параметр `twin` является общей
+формой передачи L3; `spacecraft_twin` сохраняет прежнее назначение для
+аппарата. Разные объекты в обоих аргументах дают `TWIN_BINDING_CONFLICT`.
+`with_twin(twin)` возвращает отдельный связанный экземпляр L2, не меняя реестр.
+
+Адаптер реализует `prepare(scenario, goals, twin=..., origin_s=...,
+planning_quantum_s=..., prefix=..., forecast_end_s=..., constraint_goals=...)`.
+Его контекст задаёт конечное `initial_state`, `resource_name` и
+`install(problem, operation_wrapper=...)`. Для ненулевых переходов требуется
+`transition_action(goal, start_s, duration_s)`, возвращающий действие и цель.
+`diagnostics()` и `assert_model_unchanged()` могут предоставлять сведения
+о пробах и проверку неизменности модели. Происхождение кода адаптера
+включается в описание вычислителя.
+
+Новому предметному сценарию не навязывается каталог астрономических источников.
+Физику выбирает его динамический адаптер. Подробный пример —
+[MuJoCo и механизм с шарниром](../../L3/mechanics/mujoco.md).
 
 `physical_checks=True` — основной режим. Значение `False` используется
 для явно структурной оценки, зарегистрированной как `gds_structure_teacher`.

@@ -20,6 +20,13 @@ class AntennaWindowScheduler:
             local_window=True, local_quantum=True, block_configuration_revalidation=True,
             physical_checks=True, external_durations=True, hierarchical_session=True)
 
+    def with_twin(self, twin):
+        """Окна и итоговая проверка используют один выбранный исполнитель."""
+        from copy import copy
+        bound = copy(self)
+        bound.twin, bound.local = twin, self.local.with_twin(twin)
+        return bound
+
     def check(self, schedule, *, twin, revalidate_block_configuration=False, dynamics=True):
         """Проверить результат выбранным локальным L2 и переданным L3."""
         return self.local.check(schedule, twin=twin, dynamics=dynamics,

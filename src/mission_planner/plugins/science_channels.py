@@ -83,7 +83,8 @@ class AnalyzeExecutionChannels(ScenarioTask):
         for channel, (observer, estimator) in zip(channels, engines, strict=True):
             _check(self.planner)
             with measure_engine_calls() as calls:
-                data = observer.generate(execution, seed=seed)
+                from mission_planner.app.science import run_science
+                data = run_science(observer, 'generate', execution, seed=seed)
             if execution.fingerprint() != source_hash:
                 raise PlannerError('SCIENCE_SOURCE_MUTATED', 'L4 observer изменил исходное исполнение')
             if not isinstance(data, SyntheticDataset) or data.schedule_hash != plan_hash:

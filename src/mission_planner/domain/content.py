@@ -15,7 +15,8 @@ def schema_fields(value):
     kind = value.get("type")
     if not isinstance(kind, str):
         return ()
-    return {"DataProduct": ("data_schema",), "RoutineDefinition": ("parameters_schema",)}.get(kind, ())
+    return {"DataProduct": ("data_schema",), "RoutineDefinition": ("parameters_schema",),
+            "EngineSpec": ("capabilities",)}.get(kind, ())
 
 
 def content_fields(value):

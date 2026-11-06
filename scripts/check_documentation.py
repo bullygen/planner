@@ -17,7 +17,10 @@ SECTIONS = {'L1', 'L2', 'L3', 'L4', 'architecture', 'deployment', 'experiment',
 ROOT_FILES = {'README.md', 'PROGRESS.md', 'TUTORIALS.md', 'TZ_FULL.md'}
 SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Космический аппарат',
             'astrometry': 'Астрометрия и каталоги', 'optimization': 'Оптимизация и ограничения',
-            'scenarios': 'Сценарии нескольких предметных областей', 'training': 'Обучение'}
+            'scenarios': 'Сценарии нескольких предметных областей', 'training': 'Обучение',
+            'mechanics': 'Механика и внешние цифровые двойники'}
+INDEX_START = '<!-- tutorials: generated:start -->'
+INDEX_END = '<!-- tutorials: generated:end -->'
 TITLES = {
     'network_search_example.py': 'Выбор источника и состава сети без генерации научных данных',
     'short_example.py': 'Короткий ввод и временная история SoapAdapter',
@@ -50,6 +53,9 @@ TITLES = {
     '22_antenna_catalogue.py': 'Импорт каталога источников ICRF3',
     'plugin_example.py': 'Расширение приложения: показатель расписания и сохранённый отчёт',
     'external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
+    'external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
+    'external_spectrum.py': 'Внешний L4: радиометрические измерения и спектральный индекс через SciPy',
+    'mujoco_example.py': 'Новый внешний симулятор MuJoCo и физические пробы GDS',
     '23_antenna_axis_motion.py': 'Смена цели и торможение оси антенны',
     '24_constraint_coverage.py': 'Проверка полноты заданных ограничений',
     '25_routines.py': 'Использование библиотечных процедур',
@@ -111,10 +117,12 @@ def tutorial_index(root=ROOT):
         '[видности и изображение КРСДБ](L4/spacecraft/interferometry.md),',
         '[публичный API GDS](external/GDS.md),',
         '[расписание и перепланирование](L2/optimization/gds.md),',
+        '[замена алгоритма L2 внешним пакетом SciPy](L2/optimization/external.md),',
         '[публичный API SOAP](external/SOAP.md),',
         '[объекты, журнал и повтор операций MSB](external/MSB.md),',
         '[подключение модулей и границы пяти уровней](architecture/EXTENSIONS.md),',
         '[физическое исполнение аппарата](L3/spacecraft/simulator.md),',
+        '[новый цифровой двойник через MuJoCo API](L3/mechanics/mujoco.md),',
         '[накопители и поступление данных](L3/spacecraft/storage.md),',
         '[исполнение наземной сети](L3/antenna/simulator.md),',
         '[антенные окна и события](L2/antenna/network.md),',
@@ -124,6 +132,8 @@ def tutorial_index(root=ROOT):
         '[параметры и порядок пачек КРСДБ](L1/spacecraft/interferometry.md),',
         '[наблюдения, калибровки и окна аппарата](L2/spacecraft/observations.md),',
         '[доставка и возраст данных](L4/data_transport/delivery.md).', '']
+    default_intro = '\n'.join(lines)
+    lines = []
     seen = set()
     for group, label in SUBJECTS.items():
         files = sorted((root / 'tutorials' / group).rglob('*.py'))
@@ -168,7 +178,18 @@ def tutorial_index(root=ROOT):
     lines += ['Указатель обновляется командой `python scripts/check_documentation.py --update-tutorials`.',
               'Ссылки Python API ведут к исходным определениям. Физический смысл, формулы,',
               'входы, результаты и примеры описываются в главах Markdown-руководства.', '']
-    return '\n'.join(lines)
+    generated = '\n'.join(lines)
+    path = docs / 'TUTORIALS.md'
+    if path.is_file():
+        current = path.read_text()
+        if current.count(INDEX_START) != 1 or current.count(INDEX_END) != 1:
+            raise ValueError('TUTORIALS.md требует одну пару границ автоматически обновляемых таблиц')
+        intro, _, tail = current.partition(INDEX_START)
+        _, separator, after = tail.partition(INDEX_END)
+        if not separator:
+            raise ValueError('Нарушен порядок границ таблиц TUTORIALS.md')
+        return intro + INDEX_START + '\n\n' + generated + '\n' + INDEX_END + after
+    return default_intro + '\n' + INDEX_START + '\n\n' + generated + '\n' + INDEX_END + '\n'
 
 
 def check(root=ROOT):

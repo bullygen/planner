@@ -1,0 +1,292 @@
+# Новый внешний цифровой двойник: механизм в MuJoCo
+
+В этом примере подключается самостоятельная библиотека MuJoCo с её
+существующим Python API. Объект — жёсткое тело на одном шарнире с приводом
+момента. Численное интегрирование выполняет MuJoCo; адаптер переводит
+начальное состояние и команды расписания в вызовы библиотеки и возвращает
+измеренные ею состояния.
+
+Класс `MujocoTwin` не наследуется от моделей антенны или аппарата.
+Внешний модуль подключается через обычный `ApplicationPlugin`, а GDS
+получает его физические прогнозы через `GdsDynamicsAdapter`.
+Полный код — [mujoco_example.py](../../../tutorials/mechanics/mujoco_example.py).
+Описание нативных классов и функций находится в
+[официальном Python API MuJoCo](https://mujoco.readthedocs.io/en/stable/python.html).
+
+## Физическая постановка
+
+Центр масс тела находится на расстоянии от оси шарнира. Положительное
+направление вращения задаётся осью Y, сила тяжести направлена вдоль
+отрицательной оси Z. Начальные угол и угловая скорость задаются явно.
+Момент инерции относительно шарнира:
+
+$$
+I=I_c+m\ell^2.
+$$
+
+В принятой одностепенной модели движение описывается соотношением:
+
+$$
+I\ddot\theta+d\dot\theta+mg\ell\sin\theta=\tau(t).
+$$
+
+Здесь `I_c` — момент инерции тела относительно параллельной оси через
+центр масс, `m` — масса, `ell` — расстояние до центра масс, `d` — коэффициент
+вязкого сопротивления, `tau` — заданный момент привода. Формула объясняет
+параметры модели; собственного интегратора этого уравнения в адаптере нет.
+
+Для MuJoCo создаётся описание тела с явными массой и инерцией. Визуальная
+геометрия не используется для их автоматического определения. Контактные
+взаимодействия отключены, привод идеальный: команда момента меняется
+на границе заданного интервала, а угол и скорость определяются динамикой.
+
+## Входы `scenario.config['mechanism']`
+
+| Поле | Единицы | Содержание |
+| --- | --- | --- |
+| `length_m` | м | Расстояние от шарнира до центра масс, положительное |
+| `mass_kg` | кг | Масса тела, положительная |
+| `inertia_com_kg_m2` | кг·м² | Положительный момент инерции через центр масс; диагональный тензор примера изотропен |
+| `gravity_m_s2` | м/с² | Положительный модуль ускорения тяжести |
+| `damping_nm_s` | Н·м·с/рад | Неотрицательный коэффициент сопротивления вращению |
+| `initial_angle_rad` | рад | Начальный угол |
+| `initial_velocity_rad_s` | рад/с | Начальная угловая скорость |
+| `step_s` | с | Положительный шаг интегрирования |
+| `max_abs_angle_rad` | рад | Положительный предел модуля угла для признания программы допустимой |
+| `max_abs_velocity_rad_s` | рад/с | Положительный предел модуля угловой скорости |
+| `max_steps` | отсчёты | Целый бюджет интегрирования от 1 до 100000 |
+| `max_prefix_evaluations` | вызовы | Целый бюджет физических прогнозов одного поиска, от 1 до 100 |
+
+Все физические числа конечны. Горизонт, начала и концы команд должны
+лежать на сетке интегратора. Сетка L2 также задаётся явно через
+`scenario.time_quantum_s`; в учебном входе она равна 0.05 с,
+а шаг MuJoCo — 0.01 с.
+
+`example_intent(seed=42)` создаёт вход с горизонтом 1 с и двумя командами
+по 0.2 с. Их моменты равны 0.1 и −0.1 Н·м, времена размещения выбираются
+из разрешённых окон. Масса равна 1 кг, расстояние до центра масс — 1 м,
+начальный угол — 0.1 рад. Все параметры относятся к учебному объекту.
+
+## Команды и передача в существующий API
+
+Каждая команда имеет `kind='apply_torque'`, `target_id='hinge'`,
+`resources=['drive']` и числовое `parameters['torque_nm']`.
+Начало и длительность находятся в общих полях `Action`.
+Команды одного привода не пересекаются.
+
+Адаптер использует `mujoco.MjModel.from_xml_string`, `mujoco.MjData`,
+`mujoco.mj_forward` и `mujoco.mj_step`. Начальные данные передаются в
+`data.qpos` и `data.qvel`, управляющий момент — в `data.ctrl`.
+На каждом шаге читаются время, угол и скорость. Числа копируются в записи
+результата, поэтому последующее изменение массивов MuJoCo не переписывает
+прошлую телеметрию. Этот принцип важен для API, предоставляющего изменяемые
+представления внутренней памяти. [Описание семантики массивов MuJoCo](https://mujoco.readthedocs.io/en/stable/python.html#structs)
+
+После конца команды момент становится нулевым. На интервале без команды
+сохраняется естественное движение тела под действием тяжести и сопротивления.
+Начальное состояние не устанавливается заново перед каждой командой.
+
+## `simulate_nominal(schedule, seed=42)`
+
+Метод получает проверенный `ScheduleCandidate` и возвращает `TwinRunResult`.
+Каждый вызов создаёт собственные модель и состояние MuJoCo из входов
+сценария. `seed` сохраняется в происхождении; случайный шум в этой модели
+не добавляется.
+
+`success=True` означает, что расчёт завершился и заданные пределы выдержаны
+на отсчётах интегратора. Контроль между отсчётами не заявляется.
+При нарушении предела расчёт останавливается; сохраняются доступные
+состояния и причина. Выполненными считаются только команды, закончившиеся
+до отказа.
+
+В `telemetry` находятся строки со следующими полями:
+
+| Поле | Содержание |
+| --- | --- |
+| `time_s` | Время состояния относительно исходной эпохи |
+| `angle_rad`, `velocity_rad_s` | Угол и скорость, рассчитанные MuJoCo |
+| `command_torque_nm` | Команда момента для интервала, начинающегося в данном отсчёте |
+| `table`, `joint` | Название таблицы и шарнира |
+
+`telemetry_units` хранит единицы. `final_state` содержит последнее доступное
+подтверждённое состояние. Предупреждение численного ядра или нечисловые
+значения дают `MUJOCO_UNCONFIRMED`; подозрительный отсчёт не заменяется
+нулевым состоянием. Если достоверного состояния нет, сохраняется `None`.
+
+`provenance` содержит версию библиотеки, шаг, число выполненных вызовов
+`mj_step`, seed и описание выбранного вычислителя. Поле `native_runs`
+самого адаптера считает попытки запуска вычислителя, включая пробы L2
+и ошибки создания нативной модели. Общий `consume_simulator_call` проверяет
+бюджет до запуска; нулевой бюджет не позволяет создавать физическую модель.
+`bind_run_control` подключает остановку worker, которая проверяется также
+внутри цикла интегрирования. Время и память дополнительно ограничивает
+общий процесс исполнения.
+
+## Физическая проверка на простом предельном случае
+
+Для малого начального угла, нулевой начальной скорости, отсутствующих
+момента привода и сопротивления полезен независимый линейный предел:
+
+$$
+\omega_0=\sqrt{\frac{mg\ell}{I_c+m\ell^2}},\qquad
+\theta(t)\simeq\theta_0\cos(\omega_0t).
+$$
+
+Это способ сравнить численный выход с известным пределом физической задачи.
+Для большого угла приближение не является точным решением; основной расчёт
+остаётся нативным расчётом MuJoCo.
+
+## Прогноз префикса для L2
+
+`forecast_prefix(schedule, seed=42)` рассчитывает физику переданных команд
+до указанного горизонта. Его вход и результат остаются `DRAFT`, без
+`checked_hash`; `fidelity='native_prefix'`. Такой результат не является
+разрешением исполнить полную программу или использовать его как научный
+результат проверенного сеанса.
+
+`MechanismPlanningAdapter.prepare(...)` получает выбранный `twin`, цели,
+начало окна, его сетку, предшествующий план и конец прогноза. Возвращаемый
+`MechanismContext` подключает через публичный GDS два метода:
+
+- `operation(request)` подтверждает команду реальным прогнозом всей
+  предшествующей последовательности и предложенной команды;
+- `transition(request)` описывает изменение команды идеального привода.
+  Его нулевая длительность относится к переключению момента. Угол
+  и скорость продолжают рассчитываться MuJoCo.
+
+При размещении последней обязательной команды проверяется также движение
+до конца горизонта. При локальном исправлении передаётся сохранённый
+префикс; эпоха и начальное физическое состояние остаются исходными.
+Тело не начинает движение заново с границы исправляемого окна.
+
+Контекст сохраняет краткие результаты уже выполненных проб. Полные массивы
+телеметрии всех проб в кэше не удерживаются. Смена входов внутри поиска
+вызывает `PROVENANCE_INPUT_CHANGED`. Исчерпание бюджета возвращается GDS
+как `TIMEOUT`, численная неопределённость — как `UNKNOWN`.
+
+Учебный адаптер размещает обязательные команды и не поддерживает
+необязательные цели. Иерархические ограничения физического состояния
+требуют отдельного `state_samples`; этот метод в примере не объявлен.
+
+## Регистрация: один L3 для планирования, проверки и исполнения
+
+Пакет регистрирует `MujocoTwin` под именем `example-mujoco` и настраивает
+обычный `GdsScheduler`:
+
+```python
+GdsScheduler(twin=twin, dynamics_adapter=MechanismPlanningAdapter(),
+             scenarios=('example-mujoco-mechanism',),
+             plugin_id='example-mujoco-gds')
+```
+
+Общие операции `schedule`, `check` и `repair` связывают отдельный экземпляр
+L2 с исполнителем из `scenario.profile.twin` через `with_twin`.
+Общий объект реестра не перенастраивается для другого проекта.
+`check_schedule(..., dynamics=True, twin=...)` вызывает именно переданную
+модель и проверяет, что она вернула результат того же неизменённого плана.
+Незнакомый сценарий без исполнителя не получает динамического подтверждения.
+
+Для этого нового объекта в ядро не добавляется ветка с названием MuJoCo.
+Динамический адаптер, данные модели и преобразование команд находятся
+в самостоятельном модуле. Роль основного приложения — общий вызов,
+проверка связей, сохранение и управление вычислением.
+
+## Самостоятельная установка
+
+Файл примера размещается в отдельном проекте как
+`src/mujoco_planner_example/__init__.py` со следующим описанием пакета:
+
+```toml
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "example-mujoco-planner"
+version = "0.1.0"
+dependencies = ["asc-mission-planner", "mujoco-core==4.0.0"]
+
+[project.entry-points."mission_planner.plugins"]
+mujoco_mechanism = "mujoco_planner_example:application_plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+```
+
+Здесь используется пакет вычислительного ядра `mujoco-core`, импортируемый
+как `mujoco`. Для данного расчёта окно визуализатора не создаётся.
+Расширение устанавливается в окружение приложения и worker. Новому
+процессу доступны его вычислители, фабрика входа и сценарный маршрут.
+
+## Пример из блокнота после установки пакета
+
+<!-- example: runnable mujoco_external_complete_run -->
+```python
+from mujoco_planner_example import example_intent
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.domain import MissionProject
+
+intent = example_intent()
+project = MissionProject(name='mechanical-experiment')
+project.add_item(intent)
+planner = MissionPlanner(project)
+evaluation = planner.evaluate(intent)
+assert evaluation.feasible and evaluation.twin.success
+assert evaluation.science is None
+assert evaluation.objectives['command_time'] == 0.4
+assert len(evaluation.twin.executed_actions) == 2
+assert evaluation.schedule.diagnostics['external_dynamics']['native_prefix_evaluations'] >= 2
+print(evaluation.twin.final_state)
+```
+
+Этот вызов включает реальные пробы при поиске, проверку полного плана
+и его итоговый расчёт выбранным MuJoCo-исполнителем.
+
+<!-- example: runnable mujoco_external_invalid_program -->
+```python
+from mujoco_planner_example import example_intent
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.domain import MissionProject
+
+intent = example_intent()
+first = intent.goals.get_items()[0]
+first.parameters['torque_nm'] = 20
+first.windows[0].end_s = first.duration_s
+intent.scenario.config['mechanism']['max_prefix_evaluations'] = 5
+project = MissionProject(name='excessive-torque')
+project.add_item(intent)
+planner = MissionPlanner(project)
+plan = planner.schedule(intent)
+assert plan.status != 'FEASIBLE' and plan.checked_hash is None
+assert 'MECHANISM_LIMIT' in plan.diagnostics['external_dynamics']['violation_codes']
+print(plan.status, plan.diagnostics['external_dynamics']['violation_codes'])
+```
+
+Отказ сохраняется с причиной. Достижение предела поиска не доказывает
+невозможность любой другой программы; нужно читать статус и причины проб.
+
+<!-- example: runnable mujoco_external_prefix_scope -->
+```python
+from mujoco_planner_example import MujocoTwin, example_intent
+from mission_planner.domain import ScheduleCandidate
+
+intent = example_intent()
+draft = ScheduleCandidate(name='free-prefix', scenario=intent.scenario,
+                          goals=intent.goals, actions=[])
+forecast = MujocoTwin().forecast_prefix(draft)
+assert forecast.success
+assert forecast.schedule.status == 'DRAFT'
+assert forecast.schedule.checked_hash is None
+assert forecast.provenance['scope'] == 'planning_prefix'
+assert forecast.telemetry[0]['angle_rad'] == 0.1
+assert forecast.telemetry[-1]['angle_rad'] != 0.1
+```
+
+Даже без команд момент привода равен нулю, а механическое движение
+продолжается. Последний пример показывает именно физический прогноз,
+не законченную программу наблюдений.
+
+Исходники общего API: [связь выбранных L2/L3](../../../src/mission_planner/app/scheduling.py),
+[интерфейсы динамического адаптера](../../../src/mission_planner/ports/dynamics.py),
+[проверка ответа L3](../../../src/mission_planner/domain/dynamics.py).
+[Подключение модулей](../../architecture/EXTENSIONS.md) · [Python-примеры](../../TUTORIALS.md).
