@@ -13,7 +13,7 @@ import torch
 
 from mission_planner.domain import DynamicConstraintFeedback, ScheduleCandidate
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.statistics import measured_search
+from mission_planner.plugins.scheduler.optimization.statistics import measured_search
 from mission_planner.storage.local_project_store import file_digest, safe_path
 from mission_planner.plugins.training.dataset import control_progress
 from mission_planner.plugins.training.graph import build_graph, prefix_state

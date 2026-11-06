@@ -4,7 +4,7 @@ import numpy as np
 
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.nsga import OuterOptimizer
+from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
 from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 

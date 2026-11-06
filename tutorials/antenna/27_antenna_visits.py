@@ -26,7 +26,7 @@ def main():
                     'min_revisit_s': 60., 'max_revisit_s': 300., 'max_consecutive': 2,
                     'include_horizon_edges': False},
         units={'min_revisit_s': 's', 'max_revisit_s': 's', 'max_consecutive': '1'},
-        owner='Автор учебного примера', evidence_refs=['docs/scenarios/antenna/ANTENNA_VISITS.md'], approval_state='draft',
+        owner='Автор учебного примера', evidence_refs=['docs/L2/antenna/network.md'], approval_state='draft',
         violation_codes=['ANTENNA_REVISIT_MIN', 'ANTENNA_REVISIT_MAX', 'ANTENNA_SECTOR_CONSECUTIVE'])
     configured.scenario.config.setdefault('constraints', []).append(constraint.to_dict())
     rules = compile_visit_rules(configured.scenario)

@@ -119,8 +119,8 @@ def check(docs_root=None, *, expected_revision=None):
             if not entries or not engines or any(not item["scenarios"] for item in engines):
                 raise RuntimeError("Неполный каталог справки или сценарных плагинов")
             if docs_root is not None:
-                for page in ("index.html", "manual/README.html", "manual/docs/deployment/SERVER.html",
-                             "manual/docs/development/upstream/gds/README.html", "manual/docs/development/upstream/soap/README.html"):
+                for page in ("index.html", "manual/README.html", "manual/docs/deployment/CONTAINER.html",
+                             "manual/docs/external/GDS.html", "manual/docs/external/SOAP.html"):
                     response = client.get("/reference/" + page)
                     if response.status_code != 200 or "unsafe-inline" in response.headers["content-security-policy"]:
                         raise RuntimeError(f"Недоступна автономная справка: {page}")

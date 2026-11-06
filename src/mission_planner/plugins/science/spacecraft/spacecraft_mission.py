@@ -128,6 +128,7 @@ class MissionObservationEngine:
 
     SCENARIOS = ('spacecraft',)
     IMPLEMENTATION_FILES = {'observation_masks': 'spacecraft_masks.py', 'single_dish': 'spacecraft.py', 'visibility': '../svlbi.py',
+                            'batch_order': '../../../scenarios/svlbi_order.py',
                             'program_completion': 'spacecraft_programs.py', 'program_labels': '../../../scenarios/spacecraft/spacecraft_programs.py',
                             'visibility_records': '../svlbi_records.py', 'visibility_geometry': '../svlbi_geometry.py',
                             'station_availability': '../../twin/spacecraft/spacecraft_links.py'}
@@ -173,6 +174,8 @@ class MissionObservationEngine:
         for sid, (placement, context) in contexts.items():
             raw = context['scenario']
             scenario = raw.clone() if isinstance(raw, ScenarioSnapshot) else ScenarioSnapshot.from_dict(deepcopy(raw))
+            from mission_planner.scenarios.svlbi_order import rebind_order
+            rebind_order(scenario, placement.goal_map)
             # Сохранённые маски исходного сеанса используют исходные ID.
             # В представлении остаются миссионные ID действий и целей.
             for event in scenario.config.get('observation_failures', []):

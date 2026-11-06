@@ -5,7 +5,8 @@ import json
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer import learned, nsga
+from mission_planner.plugins.outer.optimization import learned
+from mission_planner.plugins.outer.optimization import nsga
 from mission_planner.plugins.training import inference, outer_benchmark
 from training.benchmark_fixtures import configuration
 from training.benchmark_fixtures import DEFINITIONS

@@ -12,7 +12,7 @@ from scipy.spatial.transform import Rotation
 from mission_planner.domain import Goals, TimeWindow
 from mission_planner.errors import PlannerError
 from mission_planner.physics.spacecraft.sky_field import field_axis_body
-from mission_planner.plugins.outer.nsga import DecisionCodec
+from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
 from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
 from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
 from mission_planner.scenarios.spacecraft.spacecraft_mission import observation_goal

@@ -23,7 +23,7 @@ const SoftPreferences = (() => {
     table.append(body); const wrap = make('div', ''); wrap.className = 'table-wrap'; wrap.append(table); host.append(wrap);
     host.append(make('p', 'Меньше −Σln(s) — лучше по заданным предпочтениям. Отклонение не является нарушением обязательного ограничения. Не применено — цель или пара отсутствует.'));
     const guide = make('a', 'Настроить предпочтения и отдельную цель оптимизации');
-    guide.href = '/reference/manual/docs/planning/SOFT_CONSTRAINTS.html'; guide.target = '_blank'; guide.rel = 'noopener'; host.append(guide);
+    guide.href = '/reference/manual/docs/L2/README.html'; guide.target = '_blank'; guide.rel = 'noopener'; host.append(guide);
   }
   return {render};
 })();

@@ -346,8 +346,10 @@ class FisherScienceEngine:
         provenance['expected_error_scope'] = ('declared forward mean including linearization remainder'
             if expected is not None else 'linearized mean assumption' if arrays.get('forward_model', 'linearized_control') == 'linearized_control'
             else 'not_available; forward expectation missing')
-        applicability = ['Геометрическая задержка без полной релятивистской VLBI модели',
-            'Не включены source structure, station tides и деформации антенн',
+        applicability = [('Задержки и производные получены полной внешней ARIADNA; её входы и допущения сохранены генератором'
+                          if arrays.get('forward_model') == 'ariadna' else
+                          'Линейная модель определяется переданными измерениями и матрицей чувствительности'),
+            'Структура источника и ошибки модели атмосферы не оцениваются этим линейным решателем',
             'Covariance относится к линеаризованной обратной задаче; независимый forward может давать дополнительное смещение',
             'Posterior sigma и условная sampling sigma различаются при prior; RMSE включает смещение']
         if not solved['data_identifiable'] and solved['prior_used']:

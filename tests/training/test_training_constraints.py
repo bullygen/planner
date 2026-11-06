@@ -306,7 +306,7 @@ def test_imitation_cannot_reenable_forbidden_teacher_target(ready_episode, monke
 def test_measured_dynamic_feedback_reaches_external_repair_before_final_validation(policy_fixture, monkeypatch, mode):
     from mission_planner.domain import DynamicConstraintFeedback, ScienceEvaluation, SyntheticDataset, TwinRunResult, Violation
     from mission_planner.domain.plans import schedule_hash
-    from mission_planner.plugins.scheduler.learned import LearnedScheduler
+    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = policy_fixture
     planner = data.planner
     planner.registry.register(LearnedScheduler(planner))

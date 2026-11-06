@@ -32,6 +32,8 @@ def sequence_violations(schedule, *, allow_pending=False, geometry_only=False):
     goals = {g.name: g for g in schedule.goals.get_items()}
     from mission_planner.scenarios.svlbi_receivers import mode_violations
     errors, batches = mode_violations(schedule), {}
+    from mission_planner.scenarios.svlbi_order import order_violations
+    errors.extend(order_violations(schedule, allow_pending=allow_pending))
 
     def fail(code, message, action):
         errors.append(Violation(name=f"svlbi-sequence-{len(errors)}", code=code, message=message,

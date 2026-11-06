@@ -9,8 +9,8 @@ from copy import deepcopy
 
 from mission_planner.app.registry import engine_spec
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_dataset
-from mission_planner.plugins.science.spacecraft.delivery_metrics import validate_delivery_data
+from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
+from mission_planner.plugins.science.data_transport.delivery_metrics import validate_delivery_data
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
 from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
@@ -38,7 +38,7 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
     """Продукты создаются из исполненных наблюдений; поступление — из часов FIFO."""
 
     IMPLEMENTATION_FILES = SingleDishObservationEngine.IMPLEMENTATION_FILES | {
-        'delivery_schema': 'schemas/delivery-observations-1.0.json', 'delivery_metrics': 'delivery_metrics.py',
+        'delivery_schema': '../data_transport/schemas/delivery-observations-1.0.json', 'delivery_metrics': '../data_transport/delivery_metrics.py',
         'delivery_time': 'spacecraft_delivery.py', 'resource_rates': '../../twin/spacecraft/spacecraft_resources.py',
         'fifo': '../../twin/spacecraft/spacecraft_storage.py', 'fluid_clock': '../../../physics/data_transport/fluid_fifo.py',
         'clock_parameters': '../../twin/spacecraft/spacecraft_delivery_clock.py', 'parameters': '../../parameters.py'}

@@ -13,8 +13,11 @@ from mission_planner.plugins.twin.uncertainty import assess_ensemble
 from mission_planner.storage.payloads import hydrate
 from training.test_dataset_manifest import manifest_factory
 from training.test_dataset_manifest import FixtureTrainingDomain
-from test_science_degradation import fixture as laboratory, configuration, LaboratoryTwin
-from test_recovery import laboratory as recovery_laboratory, LabScheduler
+from application.test_science_degradation import fixture as laboratory
+from application.test_science_degradation import configuration
+from application.test_science_degradation import LaboratoryTwin
+from application.test_recovery import laboratory as recovery_laboratory
+from application.test_recovery import LabScheduler
 
 
 def recorder_for(planner, registry, plan):
@@ -73,7 +76,7 @@ def test_each_sample_and_reference_has_exact_inputs_seeds_and_output_refs(manife
 
 @pytest.mark.parametrize('stage', ['science', 'physical'])
 def test_invalid_nested_labels_are_not_counted_as_hardware_failure(manifest_factory, monkeypatch, stage):
-    from test_science_degradation import LaboratoryScience
+    from application.test_science_degradation import LaboratoryScience
     from mission_planner.errors import PlannerError
     planner, _ = manifest_factory
     plan, registry = laboratory()
@@ -199,7 +202,7 @@ def test_cancelled_nested_run_keeps_receipt_and_propagates_cancellation(manifest
 
 def test_recording_releases_fault_payloads_before_reference(manifest_factory, monkeypatch):
     import weakref
-    from test_science_degradation import LaboratoryObserver
+    from application.test_science_degradation import LaboratoryObserver
     planner, _ = manifest_factory
     plan, registry = laboratory()
     config = configuration(); config['fault_strata'] = [config['fault_strata'][1] | {'probability': 1.}]
@@ -227,7 +230,8 @@ def assessment_pipeline(manifest_factory, monkeypatch):
     from mission_planner.plugins.training import evaluation
     from mission_planner.plugins.training.instance_contract import build_instance
     from mission_planner.plugins.training.storage import publish_records
-    from test_science_degradation import LaboratoryObserver, LaboratoryScience
+    from application.test_science_degradation import LaboratoryObserver
+    from application.test_science_degradation import LaboratoryScience
     planner, _ = manifest_factory
     plan, registry = laboratory()
     plan.scenario.config['robustness'] = {'configuration': configuration()}

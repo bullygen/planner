@@ -17,9 +17,11 @@ from pymoo.indicators.hv import HV
 from mission_planner.app.provenance import software_manifest
 from mission_planner.domain import BenchmarkRun, ScheduleCandidate, TwinRunResult
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.learned import LearnedOuterOptimizer, outer_search_contract, validate_learned_configuration
-from mission_planner.plugins.outer.nsga import OuterOptimizer
-from mission_planner.plugins.scheduler.statistics import measure_gds
+from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
+from mission_planner.plugins.outer.optimization.learned import outer_search_contract
+from mission_planner.plugins.outer.optimization.learned import validate_learned_configuration
+from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
 from mission_planner.storage.local_project_store import atomic_json, digest, safe_path
 from mission_planner.plugins.training.benchmark import CountingTwin, benchmark_metrics, ranking_benchmark
 from mission_planner.plugins.training.dataset import control_progress
@@ -122,7 +124,7 @@ def validate_configuration(configuration, definitions=None):
         options = config["learned_outer"]
         validate_learned_configuration(options, require_screening=True, error_code='BENCHMARK_CONFIG_INVALID')
         if definitions is not None:
-            from mission_planner.plugins.outer.learned_selection import preference_vector
+            from mission_planner.plugins.outer.optimization.learned_selection import preference_vector
             preference_vector(options.get('objective_preferences'), [{'name': name} for name in definitions])
         if "model_entry" in options:
             raise ValueError("entry is selected by operation")

@@ -82,7 +82,7 @@ def test_reference_comes_from_exact_git_blob_not_working_copy(tmp_path, monkeypa
 
 
 def test_numeric_comparison_is_streaming_and_normalizes_text_only(tmp_path, monkeypatch):
-    from spacecraft.test_soap_table_streaming import streaming_only
+    from spacecraft.soap.test_soap_table_streaming import streaming_only
     a, b = tmp_path / 'a.txt', tmp_path / 'b.txt'
     table(a)
     table(b, values=('1.000e0', '2.0'), times=('2026-1-1T0:0:0', '2026-01-01T03:00:01+03:00'))

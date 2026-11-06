@@ -9,7 +9,7 @@ from mission_planner.app.provenance import software_manifest
 from mission_planner.domain import OptimizationResult
 from mission_planner.errors import PlannerError
 from mission_planner.ports.tasks import ScenarioTask
-from mission_planner.plugins.outer.nsga import EvaluationCache
+from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
 from mission_planner.scenarios.spacecraft.orbit_windows import materialize_window
 from mission_planner.scenarios.spacecraft.orbit_windows import search_windows
 from mission_planner.storage.local_project_store import digest

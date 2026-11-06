@@ -16,7 +16,8 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_fa
 from mission_planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND
 from mission_planner.plugins.twin.uncertainty import assess_ensemble
 from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from test_science_degradation import fixture as laboratory, LaboratoryFaults
+from application.test_science_degradation import fixture as laboratory
+from application.test_science_degradation import LaboratoryFaults
 
 
 def craft():

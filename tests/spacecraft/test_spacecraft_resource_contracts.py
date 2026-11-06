@@ -288,7 +288,7 @@ def test_recording_rejects_fractional_devices_and_nonfinite_inputs(change):
 def test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance(tmp_path):
     """Четыре шестисекундных баланса; научная пропускная способность не имитируется."""
     from mission_planner.domain import ExperimentIntent, PlanEvaluation
-    from mission_planner.plugins.outer.nsga import OuterOptimizer
+    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
     plan = schedule()
     config = plan.scenario.config
     del config["resources"]["solar_generation_w"]

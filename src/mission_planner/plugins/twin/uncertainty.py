@@ -20,7 +20,7 @@ from mission_planner.errors import PlannerError
 from mission_planner.physics.statistics.statistics import binomial_interval
 from mission_planner.physics.statistics.statistics import gaussian_factor
 from mission_planner.physics.units import convert_value, converted_values, physical_unit
-from mission_planner.plugins.outer.nsga import assign_path
+from mission_planner.plugins.outer.optimization.nsga import assign_path
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.storage.local_project_store import digest
 from mission_planner.plugins.twin.rollouts import rollout_scope

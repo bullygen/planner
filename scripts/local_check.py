@@ -39,7 +39,7 @@ def main():
     if arguments[:1] == ['--']:
         arguments = arguments[1:]
     if not arguments:
-        print('Пример: python3 scripts/local_check.py -- .venv/bin/python -m pytest -q tests/test_memory_limits.py')
+        print('Пример: python3 scripts/local_check.py -- .venv/bin/python -m pytest -q tests/application/test_memory_limits.py')
         return 2
     if shutil.which('systemd-run') is None:
         raise RuntimeError('Нет systemd-run; локальная команда не запускается без cgroup')

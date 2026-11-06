@@ -24,7 +24,7 @@ WINDOW = {
 }
 
 
-def op(name, fields, *, guide="usage/CONFIGURATION.md", layer="L1–L4", scenarios=(), prefix=""):
+def op(name, fields, *, guide="usage/README.md", layer="L1–L4", scenarios=(), prefix=""):
     """Единый формат metadata для фактического имени зарегистрированной MSB операции."""
     return section(owner="operation:" + name, prefix=prefix, scenarios=scenarios, layer=layer, guide=guide, fields=fields)
 
@@ -37,7 +37,7 @@ def entries():
         "object_name": ("Имя ScenarioSnapshot, ExperimentIntent, ScheduleCandidate, TwinRunResult или PlanEvaluation. Без него показывается только библиотека правил и процедур.", None),
         "offset": ("Смещение страницы внутри каждой категории отчёта; неотрицательное целое.", "записи"),
         "page_size": ("Размер страницы каждой категории, целое от 1 до 200; счётчики содержат полные количества.", "записи"),
-    }, layer="L2/L3", guide="planning/CONSTRAINT_COVERAGE.md")
+    }, layer="L2/L3", guide="L2/README.md")
     summaries = {
         "snapshot": "Создать immutable ScenarioSnapshot из аргумента scenario; исходный проект остаётся рабочей версией.",
         "configure": "Создать отдельную именованную версию entity разрешённого конфигурационного типа. Вычисленные результаты этим способом не создаются.",
@@ -72,10 +72,10 @@ def entries():
         "windows": ("Список TimeWindow для полного размещения процедуры внутри горизонта.", None),
         "priority": ("Неотрицательный приоритет новой цели, по умолчанию 1. Не является научной метрикой.", "1"),
         "optional": ("Разрешено ли пропустить цель при поиске. По умолчанию false.", None),
-    }, layer="L2/L3/L4", guide="planning/ROUTINES.md")
-    rows += op("check", {"revalidate_block_configuration": ("Разрешить повторную проверку сохранённых блоков в новой конфигурации. Не переносит старый физический сертификат автоматически; по умолчанию false.", None)}, layer="L2/L3", guide="planning/HIERARCHY.md")
-    rows += op("edit", {"changes": ("Список action_id/patch. Locked действия и уже начатое прошлое менять нельзя.", None)}, layer="L2", guide="usage/WEB_RESULTS.md")
-    rows += op("edit", {"action_id": ("Имя существующего действия, а не его goal_id.", None), "patch": ("Новые значения start_s, duration_s, target_id, resources, parameters или kind. Остальные поля запрещены.", None)}, prefix="changes.*", layer="L2", guide="usage/WEB_RESULTS.md")
+    }, layer="L2/L3/L4", guide="L2/README.md")
+    rows += op("check", {"revalidate_block_configuration": ("Разрешить повторную проверку сохранённых блоков в новой конфигурации. Не переносит старый физический сертификат автоматически; по умолчанию false.", None)}, layer="L2/L3", guide="L2/README.md")
+    rows += op("edit", {"changes": ("Список action_id/patch. Locked действия и уже начатое прошлое менять нельзя.", None)}, layer="L2", guide="usage/RESULTS.md")
+    rows += op("edit", {"action_id": ("Имя существующего действия, а не его goal_id.", None), "patch": ("Новые значения start_s, duration_s, target_id, resources, parameters или kind. Остальные поля запрещены.", None)}, prefix="changes.*", layer="L2", guide="usage/RESULTS.md")
     rows += op("edit", {
         "start_s": ("Новое начало действия от эпохи; не может уходить в защищённое прошлое.", "s"),
         "duration_s": ("Новая длительность действия; допустимость сетки и исполнения требует check/repair.", "s"),
@@ -83,11 +83,11 @@ def entries():
         "resources": ("Новый список занятых ресурсов; совместимость и конфликты проверяет L2.", None),
         "parameters": ("Новый словарь параметров действия по контракту его сценария. Словарь заменяется целиком, не сливается по вложенным ключам.", None),
         "kind": ("Новый тип действия по контракту сценария; переименование не отменяет физические ограничения.", None),
-    }, prefix="changes.*.patch", layer="L2", guide="usage/WEB_RESULTS.md")
+    }, prefix="changes.*.patch", layer="L2", guide="usage/RESULTS.md")
     rows += op("repair", WINDOW | {
         "feedback": ("Необязательный DynamicConstraintFeedback из L3. Без него используются сохранённые измерения только при совпадении hash расписания, иначе текущие нарушения.", None),
         "quantum_s": ("Отдельный шаг локального окна; нужен window_s и capability local_quantum выбранного scheduler.", "s"),
-    }, layer="L2/L3", guide="planning/HIERARCHY.md")
+    }, layer="L2/L3", guide="L2/README.md")
     for name in ("simulate", "synthesize"):
         rows += op(name, {"seed": ("Seed данного исполнения/синтеза. По умолчанию seed сценария; воспроизводимость требует тех же входов и версий.", None)}, layer="L3/L4")
     rows += op("evaluate", {"repair_limit": ("Максимум повторных исправлений после неуспешного L3, от 0 до 100; по умолчанию 3. Начальная попытка исполнения не входит в этот лимит.", "исправления")})
@@ -97,14 +97,14 @@ def entries():
         "generations": ("Положительное число поколений; по умолчанию 10. Для продолжения не может быть меньше уже сохранённого числа.", "поколения"),
         "population": ("Размер популяции, не менее 4; по умолчанию 24. Менять при продолжении прежнего checkpoint нельзя.", "кандидаты"),
         "configurations": ("Список явных наборов изменений и регрессоров для sensitivity. Корреляция/OLS не подтверждает причинный закон.", None),
-    }, layer="L1", guide="development/ARCHITECTURE.md")
-    rows += op("optimize", VARIABLES, prefix="variables.*", layer="L1", guide="development/ARCHITECTURE.md")
+    }, layer="L1", guide="architecture/README.md")
+    rows += op("optimize", VARIABLES, prefix="variables.*", layer="L1", guide="architecture/README.md")
     rows += op("optimize", {
         "changes": ("Изменения существующих числовых полей scenario.config для данного варианта.", None),
         "changes.*.path": ("Список ключей/индексов относительно scenario.config.", None),
         "changes.*.value": ("Новое значение в единицах соответствующего физического параметра.", "единица параметра"),
         "regressors": ("Числовой вектор объясняющих переменных в одинаковом порядке для всех вариантов; свободный член OLS добавляет отдельно.", "единицы регрессоров"),
-    }, prefix="configurations.*", layer="L1", guide="development/ARCHITECTURE.md")
+    }, prefix="configurations.*", layer="L1", guide="architecture/README.md")
     rows += hierarchy_entries()
     return rows
 
@@ -116,8 +116,8 @@ def hierarchy_entries():
         '': ('Создать ExperimentIntent из выбранного расписания с его целями, блоками и locked действиями, без старой телеметрии. Затем задайте variables и запустите оптимизацию.', None),
         'name': ('Имя новой задачи; исходное расписание сохраняется.', None),
         'seed': ('Необязательный seed нового поиска; по умолчанию seed сценария.', None),
-    }, guide='planning/BLOCK_SEARCH.md', layer='L1/L2')
-    scope = dict(guide="planning/HIERARCHY.md", layer="L1/L2")
+    }, guide='L1/README.md', layer='L1/L2')
+    scope = dict(guide="L2/README.md", layer="L1/L2")
     rows += op("freeze", {
         "": ("Сохранить выбранные проверенные действия как блок с явным контрактом применения.", None),
         "action_ids": ("ID действий текущего расписания, включаемых в блок.", None),
@@ -169,9 +169,9 @@ def argument_aliases(entries):
             tail = row["path"][4:]
             if tail and tail[0] not in {"required_exposure_s", "windows_s", "partial_science_allowed"}:
                 rows.append({**row, "owner": "operation:add_target_of_opportunity",
-                             "path": ["event", "target", "contract", *tail], "guide": "scenarios/spacecraft/SPACECRAFT_MISSION.md"})
+                             "path": ["event", "target", "contract", *tail], "guide": "L2/spacecraft/observations.md"})
         if (row["owner"] == "ObservationGoal" and row["scenarios"] == ["spacecraft"]
                 and row["path"][:2] == ["parameters", "calibration_request"]):
             rows.append({**row, "owner": "operation:add_target_of_opportunity",
-                         "path": ["event", "target", "contract", *row["path"][1:]], "guide": "scenarios/spacecraft/CALIBRATION.md"})
+                         "path": ["event", "target", "contract", *row["path"][1:]], "guide": "L2/spacecraft/observations.md"})
     return rows

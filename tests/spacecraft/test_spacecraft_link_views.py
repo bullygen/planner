@@ -120,7 +120,7 @@ def test_another_instrument_projects_its_nested_signals_without_core_edits():
 
 
 def test_authenticated_archived_plot_reads_twin_without_science_or_engines(tmp_path,monkeypatch):
-    from test_svlbi_report import fixture as evaluation_fixture
+    from scenarios.test_svlbi_report import fixture as evaluation_fixture
     from mission_planner.storage.payloads import externalize
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.auth.create_user('operator','fixture-password','admin',bootstrap=True)

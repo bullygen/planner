@@ -11,7 +11,7 @@ from pathlib import Path
 from mission_planner.domain import Action, MissionProject, ScheduleCandidate
 from mission_planner.domain.plans import require_checked
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from mission_planner.scenarios.spacecraft.spacecraft_propulsion import demo_intent
 

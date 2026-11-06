@@ -121,7 +121,7 @@ def test_registration_rejects_ranges_not_from_original_dataset(registry_fixture)
 def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(runtime_fixture, monkeypatch, tmp_path, reference):
     from types import SimpleNamespace as NS
     from mission_planner.plugins.training import inference, graph as graph_module
-    from mission_planner.plugins.outer import learned
+    from mission_planner.plugins.outer.optimization import learned
     data = runtime_fixture
     model = bundle(reference); model.contract.update(data.bundle.contract)
     observed = graph(nodes=6)

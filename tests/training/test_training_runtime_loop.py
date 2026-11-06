@@ -9,7 +9,7 @@ from mission_planner.domain import DynamicConstraintFeedback, ScienceEvaluation,
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.plugins.training import inference
 from mission_planner.plugins.training.benchmark import evaluate_plan
-from mission_planner.plugins.scheduler.learned import LearnedScheduler
+from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
 from training.test_training_runtime_contract import runtime_fixture
 from training.test_training_runtime_contract import input_factory
 from training.test_training_runtime_contract import manifest_factory
@@ -170,7 +170,7 @@ def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runti
 
 @pytest.mark.parametrize('science', [True, False])
 def test_public_learned_l1_l2_loop_archives_actual_evaluation_not_prediction(outer_fixture, monkeypatch, science):
-    from mission_planner.plugins.outer.learned import LearnedOuterOptimizer
+    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     data = outer_fixture
     install_loop(data, monkeypatch, science=science)
     data.planner.registry.register(LearnedOuterOptimizer(data.planner))

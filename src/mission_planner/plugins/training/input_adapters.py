@@ -22,13 +22,13 @@ class BuiltinTrainingDomain:
     perturbation_generator_id = 'GDS_PERTURBED'
     IMPLEMENTATION_FILES = {'graph': 'graph.py', 'masks': 'masks.py', 'checker': '../scheduler/checker.py',
                             'input_contract': 'instance_contract.py', 'input_schema': 'schemas/training-instance-1.0.json',
-                            'teachers': 'teachers.py', 'teacher_solver': '../scheduler/gds_adapter.py',
+                            'teachers': 'teachers.py', 'teacher_solver': '../scheduler/optimization/gds_adapter.py',
                             'antenna_features': 'antenna/features.py', 'spacecraft_features': 'spacecraft/features.py'}
 
     def teacher(self, planner, intent, *, restart, physical_checks):
         """Штатный GDS teacher: его seed/settings не относятся к общему pipeline."""
         from copy import deepcopy
-        from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+        from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
         from mission_planner.plugins.training.teachers import PreparedTeacher
         intent.scenario.config.get('gds', {}).pop('seed', None)
         engine = self.runtime_scheduler(planner, intent.scenario) if physical_checks else GdsScheduler(physical_checks=False)
@@ -40,7 +40,7 @@ class BuiltinTrainingDomain:
 
     def runtime_scheduler(self, planner, scenario, *, twin=None):
         """Штатные сценарии используют GDS; конкретный L3 берётся из профиля."""
-        from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+        from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
         twin = planner.registry.resolve('twin', scenario) if twin is None else twin
         return GdsScheduler(spacecraft_twin=twin)
 

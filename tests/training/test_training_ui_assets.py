@@ -1,6 +1,7 @@
 """Training §46: viewer получает только установленные assets; расчёты не запускаются."""
 
-from test_web_security import server, login
+from interface.test_web_security import server
+from interface.test_web_security import login
 
 
 def test_training_extension_is_session_protected_and_available_to_viewer(server):

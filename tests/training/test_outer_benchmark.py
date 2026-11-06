@@ -248,7 +248,7 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
 def test_l2_production_approval_cannot_enable_l1_or_load_weights(monkeypatch, tmp_path):
     import sys
     from mission_planner.domain import ModelRegistryEntry
-    from mission_planner.plugins.outer.learned import LearnedOuterOptimizer
+    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     entry = ModelRegistryEntry(name='fixture', state='PRODUCTION', benchmark={'roles': {'l2': {'fixture': True}}})
     from mission_planner.app.registry import EngineRegistry
     planner = NS(project=NS(get_item=lambda name: entry), registry=EngineRegistry())

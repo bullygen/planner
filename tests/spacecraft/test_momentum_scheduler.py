@@ -8,7 +8,7 @@ import pytest
 
 from mission_planner.domain import DynamicConstraintFeedback, Goals, TwinRunResult, Violation
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.scenarios.spacecraft.spacecraft_propulsion import demo_intent
 
 
@@ -180,7 +180,7 @@ def test_budget_exhaustion_is_not_infeasibility_proof():
 
 def test_l1_decision_variable_requests_early_dump_and_roundtrips_repaired_genome():
     from mission_planner.domain import PlanEvaluation
-    from mission_planner.plugins.outer.nsga import DecisionCodec
+    from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
     source = intent()
     source.decisions["dump_start_indices"] = [-1]
     codec = DecisionCodec(source, [{"kind": "decision", "path": ["dump_start_indices", 0],

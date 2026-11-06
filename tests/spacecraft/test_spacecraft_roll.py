@@ -11,8 +11,8 @@ from scipy.spatial.transform import Rotation
 from mission_planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate
 from mission_planner.domain.plans import intent_from_schedule, require_checked
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.nsga import DecisionCodec
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
 
@@ -88,7 +88,7 @@ def test_roll_rejects_protected_goals(protection):
             goals=intent.goals.clone(), actions=[action(goal)])
         intent.scenario.config['past_until_s'] = 3.
     else:
-        from test_block_search import fixture
+        from optimization.test_block_search import fixture
         intent = fixture()
         intent.scenario.scenario = 'spacecraft'
         goal = intent.goals.get('B:scan-0')
@@ -158,7 +158,8 @@ def test_new_roll_cannot_reuse_zero_slew_when_transition_no_longer_fits():
 
 
 def test_svlbi_roll_rebuilds_calibration_and_service_together():
-    from test_svlbi_calibration import planned, TwinFixture
+    from scenarios.test_svlbi_calibration import planned
+    from scenarios.test_svlbi_calibration import TwinFixture
     from mission_planner.scenarios.svlbi_calibration import calibration_options
     intent = intent_from_schedule(planned(), name='roll')
     cal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
@@ -200,7 +201,7 @@ def test_outer_roll_search_and_resume_use_rebuilt_l2_plans(tmp_path):
     from spacecraft.test_calibration_planning import program
     from spacecraft.test_calibration_planning import TwinFixture
     from mission_planner.domain import PlanEvaluation
-    from mission_planner.plugins.outer.nsga import OuterOptimizer
+    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
     from mission_planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
     source = program()
     source.scenario.config['transition']['duration_grid_s'] = [2.]

@@ -19,7 +19,7 @@ from mission_planner.plugins.twin.antenna.antenna_recovery import validate_confi
 from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import science_comparison
 from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
 

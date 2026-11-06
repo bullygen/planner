@@ -6,9 +6,9 @@ import pytest
 
 from mission_planner.errors import PlannerError
 from mission_planner.app.provenance import evaluation_input_manifest
-from mission_planner.plugins.outer.nsga import EvaluationCache
+from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
 from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from test_provenance import fake_evaluation
+from application.test_provenance import fake_evaluation
 
 
 def configured(tmp_path):

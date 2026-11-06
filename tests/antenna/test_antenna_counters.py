@@ -19,7 +19,7 @@ from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_eve
 
 from antenna.test_antenna_state import checked_plan
 from antenna.test_antenna_events import outage
-from test_routine_conditions import rule
+from application.test_routine_conditions import rule
 
 
 class Providers:

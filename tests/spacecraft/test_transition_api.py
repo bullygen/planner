@@ -167,7 +167,7 @@ def test_measured_duration_and_each_rotor_margin_are_constraints(tmp_path):
 
 
 def test_measured_duration_reaches_existing_gds_repair(tmp_path):
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     model, value = MeasuredFixture(tmp_path, required=3.1), source()
     parameters = {"soap": {"kind": "slew", "quaternion_wxyz": [0., 1., 0., 0.]},
                   "target_quaternion_wxyz": [0., 1., 0., 0.], "pointing_tolerance_rad": .01,
@@ -217,7 +217,7 @@ def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, 
             self.full_calls = getattr(self, "full_calls", 0) + 1
             return self.simulate_nominal(schedule, seed)
     model = FreshFixture()
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     plan = GdsScheduler(spacecraft_twin=model).plan(intent())
     assert plan.status == "FEASIBLE" and model.full_calls >= 1
 

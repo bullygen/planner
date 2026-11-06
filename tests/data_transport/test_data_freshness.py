@@ -37,7 +37,7 @@ def test_old_receipts_cannot_resolve_a_potentially_newer_unknown_initial_version
 
 
 def test_unknown_initial_state_is_not_filled_by_a_partial_pre_window_receipt():
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_summary
+    from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_summary
     context, receipts = delivery_fixture()
     context['streams'] = [context['streams'][0] | {'initial_generated_at_s': None}]
     context['products'] = [context['products'][0] | {'generated_at_s': -5.}]
@@ -109,7 +109,7 @@ def delivery_fixture():
 
 
 def test_unique_delivery_deadlines_and_independent_streams():
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_summary
+    from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_summary
     context, receipts = delivery_fixture()
     result = delivery_summary(context, receipts)
     metrics = result['metrics']
@@ -124,7 +124,7 @@ def test_unique_delivery_deadlines_and_independent_streams():
 
 @pytest.mark.parametrize('incomplete', ['history', 'quality'])
 def test_incomplete_receipts_keep_observed_values_separate(incomplete):
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_summary
+    from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_summary
     context, receipts = delivery_fixture()
     if incomplete == 'history': context['receipt_history_complete'] = False
     else: receipts[2]['usable'] = None
@@ -136,7 +136,7 @@ def test_incomplete_receipts_keep_observed_values_separate(incomplete):
 
 
 def test_stale_delivery_and_unusable_data_never_reset_another_stream():
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_summary
+    from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_summary
     context, receipts = delivery_fixture()
     receipts[2]['usable'] = False
     result = delivery_summary(context, receipts)
@@ -148,7 +148,7 @@ def test_stale_delivery_and_unusable_data_never_reset_another_stream():
 
 
 def test_product_identity_and_causality_are_not_inferred_from_traffic_volume():
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_summary
+    from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_summary
     context, receipts = delivery_fixture()
     context['products'].append(context['products'][0].copy())
     with pytest.raises(PlannerError, match='DELIVERY_PRODUCT_CONFLICT'):
@@ -161,8 +161,8 @@ def test_product_identity_and_causality_are_not_inferred_from_traffic_volume():
 def test_common_msb_infer_accepts_delivery_data_and_rejects_mutation():
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import DataFreshnessScienceEngine
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import delivery_dataset
+    from mission_planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
+    from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
     scene = ScenarioSnapshot(name='delivery', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='delivery', science='data_freshness'), sandbox=True)
     context, receipts = delivery_fixture()

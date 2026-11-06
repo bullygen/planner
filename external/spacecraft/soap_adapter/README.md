@@ -25,4 +25,4 @@ result = api.propagate(payload, timeout_seconds=60)
 `SoapSimulator`. Расчёт поддерживает callback отмены и wall timeout.
 
 Подробный контракт, единицы и установка:
-[руководство](../../../docs/development/upstream/soap/adapter/README.md).
+[руководство](../../../docs/external/SOAP.md).

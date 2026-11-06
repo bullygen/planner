@@ -6,7 +6,7 @@ from mission_planner.domain import (DynamicConstraintFeedback, EngineProfile, Ex
                                    Goals, ObservationGoal, ScenarioSnapshot, TimeWindow, TwinRunResult, Violation)
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 
 def intent():

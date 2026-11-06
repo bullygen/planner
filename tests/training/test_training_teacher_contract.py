@@ -148,7 +148,7 @@ def test_invalid_restart_and_physical_flag_rejected_before_teacher(teacher_fixtu
 def test_builtin_teacher_owns_gds_seed_handling_and_passes_requested_mode(teacher_fixture, monkeypatch):
     from mission_planner.app.extensions import ApplicationPlugin
     from mission_planner.plugins.training.input_adapters import AntennaTrainingDomain
-    from mission_planner.plugins.scheduler import gds_adapter
+    from mission_planner.plugins.scheduler.optimization import gds_adapter
     data = teacher_fixture
     data.planner.registry.plugins = (ApplicationPlugin(name='builtin-fixture', training_domains={'laboratory': AntennaTrainingDomain()}),)
     modes = []

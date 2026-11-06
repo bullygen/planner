@@ -16,7 +16,7 @@ def entries():
 
 def spacecraft_entries():
     """Только spacecraft: MILP календарь, спектральный обзор и импорт фиксированного сеанса."""
-    scope = dict(scenarios=("spacecraft",), layer="L1/L2", guide="scenarios/spacecraft/MISSION_CAMPAIGNS.md")
+    scope = dict(scenarios=("spacecraft",), layer="L1/L2", guide="L2/spacecraft/observations.md")
     rows = op("allocate_mission", {
         "": ("Назначить цели неделимым группам и окнам кампаний через MILP. Исполнение переходов и полная допустимость проверяются при уточнении L2/L3.", None),
         "windows": ("Непустой календарь непересекающихся окон науки, не пересекающих зарезервированные КРСДБ-сеансы.", None),
@@ -41,7 +41,7 @@ def spacecraft_entries():
         "minimum_span_s": ("Явная нижняя оценка интервала группы; учитывается также сумма экспозиций. Реальные переходы затем проверяет L2/L3.", "s"),
         "maximum_span_s": ("Необязательный конечный предел интервала, не меньше minimum_span_s. Для спектрального обзора интервал должен составлять 4–8 h.", "s"),
     }, prefix="groups.*", **scope)
-    scope = dict(scenarios=("spacecraft",), layer="L2/L3", guide="scenarios/spacecraft/SPACECRAFT_MISSION.md")
+    scope = dict(scenarios=("spacecraft",), layer="L2/L3", guide="L2/spacecraft/observations.md")
     rows += op("plan_survey", {
         "": ("Построить цельный спектральный обзор с проверкой переходов SOAP. При выбранном расписании задайте survey_name; при выбранном intent используется сам этот обзор.", None),
         "survey_name": ("Имя сохранённого ExperimentIntent обзора в текущем проекте; требуется при добавлении обзора к ScheduleCandidate.", None),
@@ -55,7 +55,7 @@ def spacecraft_entries():
         "start_s": ("Начало окна обзора, включая входной переход, от эпохи миссии.", "s"),
         "end_s": ("Конец окна, содержащего все точки и переходы обзора.", "s"),
     }, **scope)
-    scope = dict(scenarios=("spacecraft",), layer="L2–L4", guide="scenarios/spacecraft/FIXED_SESSIONS.md")
+    scope = dict(scenarios=("spacecraft",), layer="L2–L4", guide="L2/spacecraft/observations.md")
     rows += op("import_fixed_session", {
         "": ("Встроить проверенный КРСДБ-сеанс в согласованное окно spacecraft, сохранив его отдельный физический и научный контекст.", None),
         "source_schedule_name": ("Имя проверенного svlbi расписания в текущем проекте.", None),
@@ -65,7 +65,7 @@ def spacecraft_entries():
         "": ("Получить отдельное изображение КРСДБ из уже сохранённого смешанного dataset миссии. L3 и генерация наблюдений повторно не запускаются.", None),
         "session_id": ("ID сеанса внутри arrays.svlbi_sessions выбранного SyntheticDataset.", None),
     }, **scope)
-    scope = dict(scenarios=("spacecraft",), layer="L1–L4", guide="scenarios/spacecraft/SPACECRAFT_EVENTS.md")
+    scope = dict(scenarios=("spacecraft",), layer="L1–L4", guide="L2/spacecraft/observations.md")
     rows += op("add_target_of_opportunity", WINDOW | {
         "": ("Добавить срочную цель spacecraft и пересчитать будущее в указанном окне. Для момента события требуется фактический отсчёт L3.", None),
         "event": ("Событие add_target_of_opportunity с UTC временем и полным контрактом новой цели.", None),
@@ -110,7 +110,7 @@ def spacecraft_entries():
 
 def antenna_entries():
     """Только antennaarray: импорт локального каталога, кандидаты, окна и события приводов."""
-    scope = dict(scenarios=("antennaarray",), layer="L1/L2", guide="scenarios/antenna/ANTENNAARRAY.md")
+    scope = dict(scenarios=("antennaarray",), layer="L1/L2", guide="L4/astrometry/eop.md")
     rows = op("import_icrf3", {
         "": ("Импортировать уже загруженный файл ICRF3 S/X в версию каталога; сетевой запрос не выполняется.", None),
         "file_path": ("Относительный путь к файлу внутри files текущего проекта; размер не более 8 MB.", None),
@@ -155,7 +155,7 @@ def antenna_entries():
         "quantum_s": ("Шаг локальной сетки, совместимый с базовым шагом и границами окна.", "s"),
         "goal_ids": ("Цели этого окна. Каждая цель назначается ровно одному окну и должна в него помещаться.", None),
     }, prefix="windows.*", **scope)
-    scope = dict(scenarios=("antennaarray",), layer="L1–L4", guide="scenarios/antenna/ANTENNA_EVENTS.md")
+    scope = dict(scenarios=("antennaarray",), layer="L1–L4", guide="L2/antenna/network.md")
     rows += op("apply_antenna_event", WINDOW | {
         "": ("Применить событие к подтверждённому антенному плану, сохранить измеренную историю и пересчитать разрешённое будущее.", None),
         "event": ("UTC событие station_outage, source_disable или slew_performance_change.", None),
@@ -197,7 +197,7 @@ def pareto_entries(name, scope, *, spacecraft):
 
 def orbit_entries():
     """Только svlbi: геометрический prefilter, отдельная материализация OEM и L2–L4."""
-    scope = dict(scenarios=("svlbi",), layer="L1–L4", guide="scenarios/svlbi/ORBIT_WINDOWS.md")
+    scope = dict(scenarios=("svlbi",), layer="L1–L4", guide="physics/astrometry/coordinates.md")
     rows = op("search_orbit_windows", {
         "": ("Найти геометрические окна по загруженной орбите для источника sky_model. Длина каждого окна равна горизонту исходного intent; SOAP не запускается.", None),
         "orbit_path": ("Относительный путь к орбитальной таблице внутри files проекта; исходные байты сохраняются как immutable artifact.", None),

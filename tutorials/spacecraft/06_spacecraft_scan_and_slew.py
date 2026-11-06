@@ -13,7 +13,7 @@ from pathlib import Path
 from scipy.spatial.transform import Rotation
 
 from mission_planner.domain import TimeWindow
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin

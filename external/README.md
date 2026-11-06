@@ -32,7 +32,7 @@ certification, затем сохранить lock и отчёт проверки
 
 GDS импортируется из установленного `asc-gds==0.2.0`. Обычный wheel
 собирается штатным backend из чистого закреплённого checkout;
-[публичный API](../docs/development/upstream/gds/README.md).
+[публичный API](../docs/external/GDS.md).
 Python API SOAP поставляется отдельным wheel `asc-soap-adapter` из
 `external/spacecraft/soap_adapter`; он работает без установки планировщика.
 Сборка: `python scripts/dependencies.py soap-adapter-wheel`.
@@ -43,7 +43,7 @@ input assets и history — в `data/system/simulators/soap`. Пользоват
 сохраняются при сертификации и в паспортах расчётов.
 `SoapSimulator()` не проверяет сеть и не обновляет версии при запуске приложения.
 SOAP reference сверяется с Git blob и SHA-256; его результат validation и проверки повторяемости описаны в
-[приёмке SOAP](../docs/development/upstream/soap/CERTIFICATION.md).
+[приёмке SOAP](../docs/external/SOAP.md).
 
 Системный toolchain и пакеты устанавливаются в build/setup контейнер.
 Команды Python выше также выполняются там либо в проектном virtualenv;
@@ -51,7 +51,7 @@ SOAP reference сверяется с Git blob и SHA-256; его результ�
 
 `dependency_manifests/container-bootstrap.lock` закрепляет uv/pip для установки
 Python 3.12.12 внутри существующего Ubuntu-контейнера.
-[Установка и запуск в tmux](../docs/deployment/SERVER.md).
+[Установка и запуск в tmux](../docs/deployment/CONTAINER.md).
 
 `dependency_manifests/requirements-container-build.lock` закрепляет CMake/Ninja
 для этого venv независимо от версии системного CMake Ubuntu.

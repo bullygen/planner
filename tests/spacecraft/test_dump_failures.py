@@ -16,7 +16,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_failures import validate
 from mission_planner.plugins.twin.recovery import repair_case
 from spacecraft.test_dump_stabilization import plan
 from spacecraft.test_dump_stabilization import telemetry
-from test_recovery import craft_registry
+from application.test_recovery import craft_registry
 
 
 def fault():

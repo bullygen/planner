@@ -66,10 +66,10 @@ for (const scenario of ['spacecraft', 'svlbi']) {
   const bodyLimit = at(value, ['config', 'orientation', 'max_anti_body_angle_deg', 'Sun']);
   const faceLimit = at(value, ['config', 'orientation', 'shield_face_constraints', 0, 'minimum_incidence_angle_deg']);
   check(bodyLimit.unit === 'deg' && faceLimit.unit === 'deg', 'orientation and shield angle units');
-  check(faceLimit.guide === 'scenarios/spacecraft/ORIENTATION.md', 'orientation guide is linked');
+  check(faceLimit.guide === 'L3/spacecraft/simulator.md', 'orientation guide is linked');
   const goal = {type: 'ObservationGoal', parameters: {roll_offset_rad: .3}};
   const roll = at(goal, ['parameters', 'roll_offset_rad'], scenario);
-  check(roll.unit === 'rad' && roll.guide === 'scenarios/spacecraft/ORIENTATION.md', 'roll metadata and physical guide');
+  check(roll.unit === 'rad' && roll.guide === 'L3/spacecraft/simulator.md', 'roll metadata and physical guide');
 }
 const fieldGoal = {type: 'ObservationGoal', parameters: {instrument_contract: {scan: {
   position_angle_rad: .8, field_axis_body: [0, 0, 1], position_angle_frame: 'ICRF_north_through_east',
@@ -81,7 +81,7 @@ check(row.unit === 'deg/s' && row.description.includes('результирующ
 row = at(fieldGoal, ['parameters', 'ground_links', 0, 'mount', 'max_direction_rate_deg_s'], 'antennaarray');
 check(row.coverage !== 'documented', 'VIRK is not a ground antenna axis limit');
 row = at({type:'ObservationGoal',parameters:{routine_clock_origin_s:10}}, ['parameters','routine_clock_origin_s'], 'laboratory.detector');
-check(row.unit === 's' && row.guide === 'planning/ROUTINES.md', 'generic routine clock supports unknown instruments');
+check(row.unit === 's' && row.guide === 'L2/README.md', 'generic routine clock supports unknown instruments');
 print('Calibration/propulsion/field help: PASS (backend metadata, nested owners, keyed contracts, scenario isolation, units, operations)');
 
 check(help.contextAt({type:"ScenarioSnapshot",scenario:"laboratory",config:{voltage:2}},["config","voltage"]).scenario==="laboratory","Unknown scenario context remains available without adding a core label");

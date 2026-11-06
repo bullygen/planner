@@ -51,7 +51,8 @@ def infer_outer_request(planner, request, *, expected_intent=None):
     if (any(type(limits[key]) is not int for key in limits) or type(count) is not int
             or any(type(source[key]) is not int for key in ('generation', 'generation_budget'))):
         raise PlannerError('INFERENCE_BUDGET', 'Квоты и generation должны быть целыми, без boolean или округления')
-    from mission_planner.plugins.outer.learned import validate_learned_configuration, outer_search_contract
+    from mission_planner.plugins.outer.optimization.learned import validate_learned_configuration
+    from mission_planner.plugins.outer.optimization.learned import outer_search_contract
     validate_learned_configuration(configuration)
     if len(population) > count * configuration['offspring_multiplier']:
         raise PlannerError('INFERENCE_BUDGET', 'Population превышает заявленный offspring_multiplier')
@@ -68,12 +69,12 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         validate_vector(row['decision_vector'], variables)
     if len({tuple(row['decision_vector']) for row in population}) != len(population):
         raise PlannerError('INFERENCE_REQUEST_INVALID', 'Population содержит повторные decision vectors')
-    from mission_planner.plugins.outer.nsga import DecisionCodec
+    from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
     codec = DecisionCodec(intent, variables)
     from mission_planner.plugins.training.outer_observations import read_archive
     archive, origins = read_archive(planner, intent, variables, codec, request['pareto_archive'])
     preferences = request['objective_preferences']
-    from mission_planner.plugins.outer.learned_selection import preference_vector
+    from mission_planner.plugins.outer.optimization.learned_selection import preference_vector
     weights = preference_vector(preferences, specs)
     effective_configuration = dict(configuration)
     if archive:
@@ -116,7 +117,7 @@ def infer_outer_request(planner, request, *, expected_intent=None):
     details = {'screening': [], 'generation': source['generation']}
     selected = None
     if reason is None:
-        from mission_planner.plugins.outer.learned_selection import screen_candidates
+        from mission_planner.plugins.outer.optimization.learned_selection import screen_candidates
         candidates = (codec.decode(row['decision_vector']) for row in population)
         selected, details = screen_candidates(planner, bundle, candidates, count, total=len(population),
             seed=intent.seed, generation=source['generation'], configuration={**configuration, 'max_nodes': limits['max_nodes']},

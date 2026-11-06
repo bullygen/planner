@@ -6,7 +6,7 @@ from mission_planner.domain import Action
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-from test_execution_objectives import execution
+from application.test_execution_objectives import execution
 from spacecraft.test_spacecraft_resource_contracts import schedule
 
 

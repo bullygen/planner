@@ -134,7 +134,7 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import ExperimentIntent
     from mission_planner.plugins.training import benchmark, model_diagnostics
-    from mission_planner.plugins.scheduler import gds_adapter
+    from mission_planner.plugins.scheduler.optimization import gds_adapter
     from antenna.test_antenna_state import checked_plan
     base = planner_fixture(tmp_path)
     planner = MissionPlanner(base.project, artifact_store=base.artifact_store, run_directory=base.run_directory)

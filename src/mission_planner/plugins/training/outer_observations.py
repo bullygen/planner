@@ -46,7 +46,7 @@ def save_outer_observation(planner, intent, variables, vector, evaluation):
     Вызывается для результата evaluator именно данного codec.decode(vector).
     Не сертифицирует физическую модель и не создаёт измерения из predictions.
     """
-    from mission_planner.plugins.outer.nsga import DecisionCodec
+    from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
     from mission_planner.plugins.training.outer_request import validate_vector
     codec = DecisionCodec(intent, variables)
     validate_vector(vector, variables)

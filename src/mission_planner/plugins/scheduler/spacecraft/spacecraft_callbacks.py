@@ -18,7 +18,7 @@ from scipy.spatial.transform import Rotation
 from mission_planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
 from mission_planner.errors import PlannerError
 from mission_planner.storage.local_project_store import digest
-from mission_planner.plugins.scheduler.statistics import count_gds
+from mission_planner.plugins.scheduler.optimization.statistics import count_gds
 
 
 def transition_action(goal, start_s, duration_s, configuration):

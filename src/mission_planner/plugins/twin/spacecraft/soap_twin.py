@@ -82,6 +82,7 @@ class SoapTwin:
     SCENARIOS = ('spacecraft', 'svlbi')
     IMPLEMENTATION_FILES = {"units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
                             "svlbi_sequence": '../../../scenarios/svlbi_sequence.py',
+                            "svlbi_order": '../../../scenarios/svlbi_order.py',
                             "svlbi_receivers": '../../../scenarios/svlbi_receivers.py',
                             "transition_measurements": 'spacecraft_transition.py',
                             "parameter_passport": 'spacecraft_passport.py',

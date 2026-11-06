@@ -68,7 +68,7 @@ def runtime_fixture(input_factory, monkeypatch):
     planner.registry.plugins = (ApplicationPlugin(name='laboratory', training_domains={'laboratory': data.adapter}),)
     def forbidden(*args, **kwargs):
         pytest.fail('Unknown instrument must not construct built-in GDS')
-    from mission_planner.plugins.scheduler import gds_adapter
+    from mission_planner.plugins.scheduler.optimization import gds_adapter
     monkeypatch.setattr(gds_adapter, 'GdsScheduler', forbidden)
     data.bundle = NS(contract={'model_id': 'literal', 'weights_sha256': 'literal', 'trained_stages': ['simulator_value_training'],
         'head_label_sources': {'objective:score': {'trained': True}}, 'regression_heads': ['objective:score']},
@@ -103,7 +103,7 @@ def test_unknown_instrument_ood_uses_baseline_without_proposal_or_teacher(runtim
 
 
 def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_fixture, monkeypatch, tmp_path):
-    from mission_planner.plugins.outer import learned
+    from mission_planner.plugins.outer.optimization import learned
     data = runtime_fixture
     data.intent.scenario.config['learned_outer'] = {'model_entry': data.entry.name,
         'offspring_multiplier': 2, 'exploration_fraction': 0., 'ood_range_tolerance': 0.}
@@ -124,8 +124,8 @@ def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_
 
 
 def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_operation(runtime_fixture, monkeypatch):
-    from mission_planner.plugins.scheduler.learned import LearnedScheduler
-    from mission_planner.plugins.outer.learned import LearnedOuterOptimizer
+    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     data = runtime_fixture
     engine = LearnedScheduler(data.planner)
     data.planner.registry.register(engine)
@@ -142,7 +142,7 @@ def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_oper
 
 @pytest.mark.parametrize('damage', ['missing_factory', 'wrong_kind', 'wrong_scenario', 'missing_repair', 'learned_recursion'])
 def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
-    from mission_planner.plugins.scheduler.learned import LearnedScheduler
+    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = runtime_fixture
     if damage == 'missing_factory':
         data.adapter.runtime_scheduler = None

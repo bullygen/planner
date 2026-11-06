@@ -92,11 +92,13 @@ def _generated_rule(rule, ordered, scans, by_id):
 
 def _check_references(intent, removable, members, ordered, scans, by_id, variables):
     from mission_planner.scenarios.spacecraft.spacecraft_programs import labels
+    from mission_planner.scenarios.svlbi_order import regenerated_order_rule
     for goal in members:
         if goal.name in removable and labels(goal)['critical']:
             raise PlannerError('LOCKED_PLAN', 'Диапазон числа сканов удаляет critical цель', goal=goal.name)
     for rule in intent.scenario.config.get('constraints', []):
-        if _contains(rule, removable) and not _generated_rule(rule, ordered, scans, by_id):
+        if (_contains(rule, removable) and not _generated_rule(rule, ordered, scans, by_id)
+                and not regenerated_order_rule(rule, variables)):
             raise PlannerError('DECISION_REFERENCED_GOAL', 'Диапазон затрагивает цель пользовательского ограничения',
                                constraint=rule.get('name') if isinstance(rule, dict) else None)
     for goal in intent.goals.get_items():
@@ -108,6 +110,14 @@ def _check_references(intent, removable, members, ordered, scans, by_id, variabl
             raise PlannerError('DECISION_INVALID', 'Другая переменная может потерять свою цель при выборе числа сканов')
     # Arbitrary config paths may contain references; don't reinterpret or remove them.
     for key, value in intent.scenario.config.items():
+        if key == 'svlbi_batch_order' and isinstance(value, dict):
+            rebuilt = {}
+            for spec in variables:
+                if spec['kind'] == 'svlbi_batch_priority':
+                    rebuilt.setdefault(spec.get('order_id'), set()).add(spec.get('goal_id'))
+            value = {group: ({field: item for field, item in row.items() if field not in {'anchors', 'goal_ids'}}
+                             if isinstance(row, dict) and set(row.get('anchors', [])) == rebuilt.get(group) else row)
+                     for group, row in value.items()}
         if key == 'session_windows':
             if (not isinstance(value, list) or any(not isinstance(row, dict) or
                     not isinstance(row.get('goal_ids'), list) for row in value)):
@@ -121,6 +131,7 @@ class SvlbiBatchCount:
     """Exact prefix count, preserving one-second services and complete triplets."""
 
     IMPLEMENTATION_FILES = {'timing': 'svlbi_decisions.py', 'sequence': '../../scenarios/svlbi_sequence.py',
+                            'batch_order': '../../scenarios/svlbi_order.py',
                             'program_labels': '../../scenarios/spacecraft/spacecraft_programs.py'}
 
     def validate(self, intent, variables):
@@ -149,9 +160,14 @@ class SvlbiBatchCount:
             _check_references(intent, removable, members, ordered, scans, by_id, variables)
 
     def apply(self, intent, spec, value):
-        self.validate(intent, [spec])
+        # Cross-variable references are validated with the complete vector in
+        # validate/finalize. No goals are removed at this assignment stage.
+        members, scans, _, _, _ = _composition(intent, spec)
+        require_unprotected(intent, members)
         if type(value) is not int or not spec['bounds'][0] <= value <= spec['bounds'][1]:
             raise PlannerError('DECISION_INVALID', 'Число сканов должно быть целым внутри bounds')
+        if not 1 <= value <= len(scans):
+            raise PlannerError('DECISION_INVALID', 'Число сканов вне исходного пула')
         intent.decisions.setdefault('svlbi_batch_counts', {})[spec['goal_id']] = {'count': value}
 
     def finalize(self, intent, variables):
@@ -173,7 +189,9 @@ class SvlbiBatchCount:
             _check_references(intent, removed, members, ordered, scans, by_id, variables)
             rules = []
             for rule in intent.scenario.config.get('constraints', []):
-                if _contains(rule, removed) and _generated_rule(rule, ordered, scans, by_id):
+                from mission_planner.scenarios.svlbi_order import regenerated_order_rule
+                if _contains(rule, removed) and (_generated_rule(rule, ordered, scans, by_id)
+                                                or regenerated_order_rule(rule, variables)):
                     continue
                 rules.append(rule)
             intent.scenario.config['constraints'] = rules

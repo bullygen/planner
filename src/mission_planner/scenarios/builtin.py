@@ -12,15 +12,17 @@ def decision_handlers():
     from mission_planner.plugins.outer.svlbi_decisions import SvlbiBatchTiming
     from mission_planner.plugins.outer.svlbi_structure import SvlbiBatchCount
     from mission_planner.plugins.outer.svlbi_receivers import SvlbiReceiverMode
+    from mission_planner.plugins.outer.svlbi_order import SvlbiBatchOrder
     return {'source_choice': AntennaChoice(), 'station_subset_choice': AntennaChoice(), 'roll': SpacecraftRoll(),
             'svlbi_scan_duration': SvlbiBatchTiming(), 'svlbi_gap_duration': SvlbiBatchTiming(),
-            'svlbi_scan_count': SvlbiBatchCount(), 'svlbi_receiver_mode': SvlbiReceiverMode()}
+            'svlbi_scan_count': SvlbiBatchCount(), 'svlbi_receiver_mode': SvlbiReceiverMode(),
+            'svlbi_batch_priority': SvlbiBatchOrder()}
 
 
 def register_engines(registry, *, artifact_store=None, project_id=None):
     """Установленные реализации, доступные стандартному профилю без dynamic imports."""
-    from mission_planner.plugins.outer.nsga import OuterOptimizer
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from mission_planner.plugins.scheduler.svlbi_windows import SvlbiWindowScheduler
     from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
     from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
@@ -29,7 +31,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
     from mission_planner.plugins.science.spacecraft.radiometer import RadiometerObservationEngine
     from mission_planner.plugins.science.spacecraft.radiometer import RadiometerScienceEngine
-    from mission_planner.plugins.science.spacecraft.delivery_metrics import DataFreshnessScienceEngine
+    from mission_planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
     from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
     from mission_planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
     from mission_planner.plugins.science.spacecraft.packet_observation import PacketDeliveryObservationEngine
@@ -54,7 +56,7 @@ def bind_project_artifacts(registry, store, project_id):
     """
     from copy import copy
     from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from mission_planner.plugins.scheduler.svlbi_windows import SvlbiWindowScheduler
 
     twins = {}
@@ -93,8 +95,8 @@ def configure_planner(planner):
         key = (engine.spec.kind, engine.spec.plugin_id)
         if type(planner.registry.engines.get(key)) is engine_class:
             planner.registry.engines[key] = engine
-    from mission_planner.plugins.scheduler.learned import LearnedScheduler
-    from mission_planner.plugins.outer.learned import LearnedOuterOptimizer
+    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     for engine in (LearnedScheduler(planner), LearnedOuterOptimizer(planner)):
         key = (engine.spec.kind, engine.spec.plugin_id)
         existing = planner.registry.engines.get(key)
@@ -106,7 +108,7 @@ def configure_planner(planner):
             planner.registry.engines[key] = engine
     from copy import copy
     from mission_planner.app.provenance import software_manifest
-    from mission_planner.plugins.outer.nsga import OuterOptimizer
+    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
     for key, engine in list(planner.registry.engines.items()):
         if type(engine) is OuterOptimizer:
             # Closure читает окончательный registry, включая замены перед запуском.
@@ -141,12 +143,12 @@ def application_plugin():
     from mission_planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
     from mission_planner.plugins.experiment.asset_studies import TASKS as ASSET_STUDIES
     from mission_planner.plugins.science_channels import TASKS as SCIENCE_CHANNELS
-    from mission_planner.plugins.experiment.receiver_collection import TASKS as RECEIVER_COLLECTION
+    from mission_planner.plugins.experiment.data_transport.receiver_collection import TASKS as RECEIVER_COLLECTION
     from mission_planner.scenarios.spacecraft.orbit_views import CANDIDATE_VIEW
     from mission_planner.scenarios.examples import templates, SCENARIO_LABELS
     from mission_planner.scenarios.workflows import workflows
     from mission_planner.scenarios.runtime_provenance import provenance_inputs, evaluation_inputs
-    from mission_planner.plugins.scheduler.statistics import measure_gds
+    from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
     from mission_planner.plugins.twin.antenna.antenna_recovery import validate_configuration
     from mission_planner.plugins.twin.antenna.antenna_recovery import assess_antenna_recovery
     from mission_planner.plugins.twin.recovery import validate_configuration as validate_recovery, assess_recovery
@@ -157,7 +159,7 @@ def application_plugin():
     from mission_planner.plugins.training.input_adapters import AntennaTrainingDomain, SpacecraftTrainingDomain
     from mission_planner.scenarios.antenna.antenna_views import provide_plot
     from mission_planner.scenarios.spacecraft.spacecraft_link_views import provide_link_plot
-    from mission_planner.scenarios.telemetry_views import provide_telemetry
+    from mission_planner.scenarios.telemetry.telemetry_views import provide_telemetry
     from mission_planner.scenarios.catalogue_views import provide_catalogue_plot
     from mission_planner.scenarios.svlbi_views import provide_visibility_plot
     from mission_planner.scenarios.web_views import extensions

@@ -10,7 +10,7 @@ from mission_planner.physics.astrometry.geometry import az_el
 from mission_planner.physics.astrometry.geometry import source_coordinates
 from mission_planner.physics.astrometry.geometry import unit_direction
 from mission_planner.physics.spacecraft.orbits import OrbitTable
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
 
@@ -57,7 +57,7 @@ def test_known_icrf_geometry_preserves_analytic_direction_and_angles():
 
 @pytest.mark.parametrize("scenario_name", ["antennaarray", "spacecraft", "svlbi"])
 def test_gds_rejects_unknown_source_frame_before_allocating_problem(scenario_name, monkeypatch):
-    import mission_planner.plugins.scheduler.gds_adapter as adapter
+    import mission_planner.plugins.scheduler.optimization.gds_adapter as adapter
     monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
     from mission_planner.scenarios import demo
     intent = demo(scenario_name, scan_count=1)

@@ -1,4 +1,4 @@
-"""КРСДБ §3: RF/IF, явная дискретизация и сохранённый XML; без native/сети."""
+"""RF/IF и запись; научные случаи явно используют полную ARIADNA без сети."""
 
 from copy import deepcopy
 
@@ -16,7 +16,8 @@ from mission_planner.scenarios.astrometry.calibration_updates import with_calibr
 from mission_planner.scenarios.astrometry.calibration_updates import validate_catalogue_frequencies
 from astrometry.test_calibration_updates import inputs
 from astrometry.test_calibration_updates import ASSIGNMENT
-from test_svlbi_sequence import execution, plan
+from scenarios.test_svlbi_sequence import execution
+from scenarios.svlbi_cases import scientific_plan
 
 
 def test_non_spectral_calibration_does_not_require_radio_receiver_model(inputs):
@@ -68,13 +69,13 @@ def test_entire_passband_and_if_limit_are_checked(frequency, width, accepted):
 
 def gp5_schedule():
     """Три заданных скана; меняется только приёмный диапазон и явные SEFD."""
-    schedule = plan(3)
+    schedule = scientific_plan(3)
     for item in [*schedule.actions, *schedule.goals.get_items()]:
         if 'bands' in item.parameters:
             item.parameters['bands'] = ['GP5']
     config = schedule.scenario.config
     science = config['science']
-    science['bands']['GP5'] = science['bands'].pop('GP3') | {'frequency_hz': 298e9}
+    science['bands']['GP5'] = science['bands'].pop('GP3') | {'frequency_hz': 298e9, 'bandwidth_hz': 4e9}
     science['spacecraft_sefd_jy']['GP5'] = science['spacecraft_sefd_jy'].pop('GP3')
     for station in config['stations']:
         station['bands'] = ['GP5']

@@ -46,10 +46,11 @@ mission_planner = ["ui/*", "data/*.json"]
 "mission_planner.plugins.training" = ["schemas/*.json"]
 "mission_planner.plugins.science" = ["schemas/*.json"]
 "mission_planner.plugins.science.spacecraft" = ["schemas/*.json"]
+"mission_planner.plugins.science.data_transport" = ["schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "."]
+pythonpath = ["src", "tests", "."]
 addopts = "-ra"
 
 [tool.ruff]

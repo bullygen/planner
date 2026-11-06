@@ -11,7 +11,7 @@ import time
 
 from mission_planner.domain import DatasetManifest, ModelRegistryEntry
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.statistics import measure_gds
+from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
 from mission_planner.storage.local_project_store import atomic_json, safe_path
 from mission_planner.plugins.training.storage import by_role, iter_records, read_json
 

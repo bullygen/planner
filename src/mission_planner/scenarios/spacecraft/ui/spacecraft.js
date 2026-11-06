@@ -14,7 +14,7 @@ function renderSpacecraftReport(o){
   const link=node('a','Скачать результат КА (JSON)');link.download='spacecraft-report.json';
   const update=()=>{link.href=projectURL('/objects/'+encodeURIComponent(o.name)+'/tasks/spacecraft_report')+(select.value?'?ensemble_name='+encodeURIComponent(select.value):'');};
   select.addEventListener('change',update);update();panel.append(link);
-  const help=node('a','Состав отчёта и источники показателей');help.href='/reference/manual/docs/scenarios/spacecraft/RESULTS.html';help.target='_blank';help.rel='noopener';panel.append(help);
+  const help=node('a','Состав отчёта и источники показателей');help.href='/reference/manual/docs/usage/RESULTS.html';help.target='_blank';help.rel='noopener';panel.append(help);
 }
 let observationRequest=0,observationOffset=0;
 const observationLabels={PENDING:'Ожидает проверки',FEASIBLE:'Допустимо',FEASIBLE_WITH_REPAIR:'Допустимо после repair',BLOCKED:'Невыполнимо',COMPLETED:'Выполнено',FAILED:'Не выполнено',SKIPPED:'Пропущено',LOCKED:'Зафиксировано'};

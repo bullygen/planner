@@ -13,7 +13,7 @@ from mission_planner.scenarios.spacecraft.spacecraft_preferences import validate
 from mission_planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import summarize
 from mission_planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import momentum_growth
 from mission_planner.plugins.scheduler.spacecraft.spacecraft_preferences import SpacecraftPreferenceProvider
-from test_gds_network_weights import problem
+from optimization.test_gds_network_weights import problem
 
 
 def goal(name='a', kind='point', priority=1., mode='A'):
@@ -203,7 +203,7 @@ def test_native_provider_can_evaluate_conditionals_without_recursion_and_accept_
 def test_gds_scheduler_connects_physical_preferences_and_seeds_existing_plan():
     """Весь публичный plan/repair на одном действии с буквальной подстановкой L3."""
     from mission_planner.domain import Goals, ScheduleCandidate, TimeWindow, DynamicConstraintFeedback
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from spacecraft.test_spacecraft_scheduler import intent
     from spacecraft.test_spacecraft_scheduler import ReplayFixture
     class LiteralMetrics(ReplayFixture):
@@ -235,7 +235,7 @@ def test_gds_scheduler_connects_physical_preferences_and_seeds_existing_plan():
 
 def test_gui_help_exposes_policy_fields_with_scenario_and_level():
     from mission_planner.domain.configuration_help import configuration_help
-    rows=[r for r in configuration_help()['entries'] if r['guide']=='scenarios/spacecraft/PREFERENCES.md']
+    rows=[r for r in configuration_help()['entries'] if r['guide']=='L2/spacecraft/observations.md']
     assert rows and all(r['scenarios']==['spacecraft','svlbi'] and r['layer']=='L2' for r in rows)
     assert {'rules','max_evaluations','cache_entries','class_targets','programs','mode_paths'} <= {
         r['path'][-1] for r in rows if len(r['path'])==3}
@@ -243,7 +243,7 @@ def test_gui_help_exposes_policy_fields_with_scenario_and_level():
 
 def test_window_repair_physically_replays_preserved_future_in_full_forecast():
     from mission_planner.domain import ScheduleCandidate, TimeWindow, DynamicConstraintFeedback
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from spacecraft.test_spacecraft_scheduler import intent
     from spacecraft.test_spacecraft_scheduler import ReplayFixture
     class LiteralMetrics(ReplayFixture):

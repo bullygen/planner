@@ -210,7 +210,7 @@ schedule содержит существующую миссию; survey зада
 initial_starts_s — необязательный список начальных приближений, по одному
 словарю {goal_id: absolute_start_s} на рестарт. Это предпочтения, не hard окна.
 """
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
     if isinstance(restarts, bool) or not isinstance(restarts, int) or not 1 <= restarts <= 100:
         raise PlannerError("SURVEY_SEARCH_BUDGET", "Нужно от 1 до 100 явных рестартов")

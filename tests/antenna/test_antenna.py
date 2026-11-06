@@ -14,7 +14,7 @@ from mission_planner.physics.astrometry.atmosphere import niell_wet
 from mission_planner.physics.astrometry.atmosphere import wet_covariance
 from mission_planner.physics.astrometry.geometry import earth_matrix
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin

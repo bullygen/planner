@@ -5,10 +5,10 @@ from mission_planner.domain.configuration_help import section
 
 def entries():
     """Метаданные из plugins.science.svlbi, с отдельными единицами от ПВЗ."""
-    science = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L4", guide="scenarios/svlbi/SCIENCE.md")
-    ground = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L2/L4", guide="scenarios/svlbi/GROUND_ARRAY.md")
+    science = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L4", guide="L4/spacecraft/interferometry.md")
+    ground = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L2/L4", guide="L2/antenna/interferometer.md")
     return [
-        *section(owner="operation:optimize", scenarios=("svlbi",), layer="L1", guide="scenarios/svlbi/SVLBI_SEQUENCE.md", prefix="variables.*", fields={
+        *section(owner="operation:optimize", scenarios=("svlbi",), layer="L1", guide="L1/spacecraft/interferometry.md", prefix="variables.*", fields={
             "choices": ("Для svlbi_receiver_mode — упорядоченные ID явно заданных config.receiver_modes. Требуются type=int и bounds индексов. Режим согласованно меняет диапазоны, запись, мощность и обслуживание batch; каталог калибраторов задаёт свои режимы отдельно.", None),
             "kind": ("svlbi_scan_count выбирает начальную часть заданного пула сканов с нужными service/калибровками; svlbi_scan_duration меняет экспозицию группы; svlbi_gap_duration задаёт точный интервал между соседними сканами. Для одного выбранного скана пауза отмечается INACTIVE.", None),
             "goal_id": ("Для переменных svlbi_* — ID первого science scan (batch_anchor_goal_id). Locked/past и защищённые блоки не меняются; ссылки других процедур и пользовательских ограничений сохраняются.", None),
@@ -16,7 +16,7 @@ def entries():
             "bounds": ("Две возрастающие границы: count — целые от 1 до размера пула; duration — секунды 10..300; gap — секунды ≥0. Недостаточную паузу отвергает L2. Диапазон count не может удалять critical цели или цели других переменных/ограничений.", None),
             "approval_state": ("Для svlbi_gap_duration — состояние согласования создаваемого hard ограничения: draft по умолчанию, reviewed или released. Production требует released до начала поиска; переменная сохраняет этот статус в каждом кандидате.", None),
         }),
-        *section(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L1/L3", guide="scenarios/svlbi/RECEIVERS.md", prefix="config.receiver_modes.*", fields={
+        *section(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L1/L3", guide="physics/instrumentation/receivers.md", prefix="config.receiver_modes.*", fields={
             "label": ("Понятное пользователю название физического режима приёмников.", None),
             "bands": ("Непустой список объявленных receiver_bands. Научные параметры выбранных диапазонов задаются отдельно в science.bands.", None),
             "recording_streams": ("Явные цифровые потоки с band, sample_rate_hz, bits_per_sample, streams, representation и group_fractions по SSD. Разводка должна соответствовать resources.storage.mapping.", None),
@@ -25,7 +25,7 @@ def entries():
             "service_duration_s": ("Длительность обслуживания не менее 1 s. Недостаточное окно или пауза отвергаются L2.", "s"),
             "provenance": ("Непустой паспорт происхождения режима: аппаратный источник или явно синтетический вход.", None),
         }),
-        *section(owner="task:svlbi_report", scenarios=("svlbi",), layer="L1–L4", guide="scenarios/svlbi/RESULTS.md", prefix="", fields={
+        *section(owner="task:svlbi_report", scenarios=("svlbi",), layer="L1–L4", guide="usage/RESULTS.md", prefix="", fields={
             "ensemble_name": ("Необязательное имя сохранённого EnsembleResult той же версии расписания. Без него используется robustness выбранной оценки. Экспорт читает сводки и ссылки, не запускает расчёт.", None),
         }),
         *section(**ground, prefix="config", fields={

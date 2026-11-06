@@ -22,7 +22,7 @@ from mission_planner.physics.antenna.antenna_counters import completed_long_slew
 from mission_planner.physics.antenna.antenna_counters import count_to_gds
 from mission_planner.physics.antenna.antenna_counters import long_slew_count
 from mission_planner.physics.astrometry.geometry import eop_values
-from mission_planner.plugins.scheduler.statistics import count_gds
+from mission_planner.plugins.scheduler.optimization.statistics import count_gds
 
 GDS_STATE_WIDTH = len(DRIVE_STATE_FIELDS) + 4
 

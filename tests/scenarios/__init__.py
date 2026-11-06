@@ -1,0 +1,1 @@
+"""scenarios: modules and contracts."""

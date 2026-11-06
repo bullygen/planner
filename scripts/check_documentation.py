@@ -1,0 +1,225 @@
+"""Проверить структуру руководства и обновить навигацию по примерам Python.
+
+Проверка использует исходные файлы и не запускает научные модели.
+"""
+import argparse
+import ast
+import os
+from pathlib import Path
+import re
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+SECTIONS = {'L1', 'L2', 'L3', 'L4', 'architecture', 'deployment', 'experiment',
+            'external', 'goal', 'physics', 'sources', 'temporary', 'training', 'usage'}
+ROOT_FILES = {'README.md', 'PROGRESS.md', 'TUTORIALS.md', 'TZ_FULL.md'}
+SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Космический аппарат',
+            'astrometry': 'Астрометрия и каталоги', 'optimization': 'Оптимизация и ограничения',
+            'scenarios': 'Сценарии нескольких предметных областей', 'training': 'Обучение'}
+TITLES = {
+    'eop_example.py': 'Один скан с полной ARIADNA и явной моделью ошибок',
+    '01_training.py': 'Подготовка данных и обучение модели',
+    '02_hierarchy.py': 'Блок наблюдений и перенос сеанса',
+    '03_uncertainty.py': 'Отказ станции и неопределённость результата',
+    '04_planning_window.py': 'Перепланирование выбранного временного окна',
+    '05_spacecraft_catalogue.py': 'Каталог наблюдений космического телескопа',
+    '06_spacecraft_scan_and_slew.py': 'Сканирование и перенаведение аппарата',
+    '07_spacecraft_target_event.py': 'Добавление внеплановой цели',
+    '08_mission_campaigns.py': 'Распределение наблюдений по кампаниям',
+    '09_telemetry_inspector.py': 'Просмотр телеметрии антенной сети',
+    '10_spacecraft_calibration.py': 'Наблюдение и связанная калибровка',
+    '11_spacecraft_spectral_survey.py': 'Последовательность точек спектрального обзора',
+    '12_fixed_svlbi_session.py': 'КРСДБ-сеанс внутри программы аппарата',
+    '13_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
+    '14_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',
+    '15_native_propulsion.py': 'Разгрузка и расход топлива',
+    '16_dump_stabilization.py': 'Стабилизация после разгрузки маховиков',
+    '17_automatic_momentum_dump.py': 'Выбор ранней разгрузки маховиков',
+    '18_svlbi_calibrator_selection.py': 'Выбор калибратора из каталога',
+    '19_svlbi_multiday_session.py': 'Разбиение многосуточного сеанса на окна',
+    '20_alma_flux_snapshot.py': 'Получение и сохранение данных ALMA',
+    '21_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
+    '22_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
+    '22_antenna_catalogue.py': 'Импорт каталога источников ICRF3',
+    '23_antenna_axis_motion.py': 'Смена цели и торможение оси антенны',
+    '24_constraint_coverage.py': 'Проверка полноты заданных ограничений',
+    '25_routines.py': 'Использование библиотечных процедур',
+    '26_antenna_quality.py': 'Участие станций и покрытие неба',
+    '27_antenna_visits.py': 'Правила повторных посещений источников',
+    '28_antenna_recovery.py': 'Оценка восстановления после отказа',
+    '29_antenna_failures.py': 'Настройка отказов антенной сети',
+    '30_soft_constraints.py': 'Мягкие предпочтения при планировании',
+    '31_hard_constraints.py': 'Обязательные временные ограничения',
+    '32_block_search.py': 'Перенос целого блока наблюдений',
+    '33_antenna_network.py': 'Резерв доступных станций',
+    '34_antenna_plots.py': 'Графики результатов антенных наблюдений',
+    '35_antenna_report.py': 'Экспорт сохранённого антенного результата',
+    '36_spacecraft_catalogue_document.py': 'Документ каталога космического телескопа',
+    '37_observation_contracts.py': 'Условия пригодности научного наблюдения',
+    '38_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
+    '39_disable_learned.py': 'Отключение обученной модели в новой задаче',
+    '01_status_and_install.py': 'Состояние и установка SoapAdapter',
+    '02_validate_payload.py': 'Проверка входных данных SOAP',
+    '03_run_propagation.py': 'Расчёт орбиты и ориентации через SoapAdapter',
+    '04_run_single_action.py': 'Исполнение одной команды аппарата',
+    '05_run_sequence.py': 'Исполнение последовательности команд аппарата',
+}
+
+
+def source_file(module, root=ROOT):
+    """Найти собственный Python-модуль без его импорта."""
+    roots = {'mission_planner': root / 'src',
+             'soap_adapter': root / 'external/spacecraft/soap_adapter/src'}
+    base = roots.get(module.split('.')[0])
+    if base is None:
+        return None
+    path = base.joinpath(*module.split('.')).with_suffix('.py')
+    if path.is_file():
+        return path
+    path = path.with_suffix('') / '__init__.py'
+    return path if path.is_file() else None
+
+
+def tutorial_index(root=ROOT):
+    """Построить указатель по реальным файлам, импортам и аргументам примеров."""
+    docs = root / 'docs'
+    lines = ['# Python-примеры и точки входа', '',
+        'Таблицы связывают исходный пример с модулями, которые он использует.',
+        'Откройте пример, выберите нужную функцию и перенесите небольшой фрагмент',
+        'в блокнот с собственными входами. Полный файл может запускать длительный',
+        'расчёт; его запуск отличается от чтения или импорта отдельной функции.', '',
+        '[Минимальный пример](architecture/API.md) · [Форматы входов](architecture/DATA.md)',
+        '· [Внешние библиотеки](external/README.md).', '',
+        'Самостоятельные короткие примеры с объяснениями и формулами:',
+        '[приёмники, шум и запись](physics/instrumentation/receivers.md),',
+        '[линейное оценивание и статистика](physics/statistics/estimation.md).', '']
+    seen = set()
+    for group, label in SUBJECTS.items():
+        files = sorted((root / 'tutorials' / group).rglob('*.py'))
+        if not files:
+            continue
+        lines += ['## ' + label, '', '| Пример | Python API | Аргументы командной строки |', '| --- | --- | --- |']
+        for path in files:
+            seen.add(path)
+            tree = ast.parse(path.read_text())
+            if path.name not in TITLES:
+                raise ValueError('Добавьте понятное название примера: ' + str(path.relative_to(root)))
+            title = TITLES[path.name]
+            title = title.replace('|', '/')
+            references, arguments = [], []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    module_path = source_file(node.module, root)
+                    if module_path is not None:
+                        for name in node.names:
+                            if name.name != '*' and not name.name.startswith('_'):
+                                references.append((node.module, name.name, module_path))
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'add_argument':
+                    arguments += [arg.value for arg in node.args if isinstance(arg, ast.Constant) and
+                                  isinstance(arg.value, str) and arg.value.startswith('--')]
+            references.sort(key=lambda row: (not ('.scenarios.' in row[0] or '.physics.' in row[0] or '.plugins.' in row[0]), row[0], row[1]))
+            refs = []
+            for module, name, target in references:
+                value = f'[{name}]({os.path.relpath(target, docs)})'
+                if value not in refs:
+                    refs.append(value)
+                if len(refs) == 2:
+                    break
+            options = ', '.join('`' + value + '`' for value in list(dict.fromkeys(arguments))[:4]) or 'См. функции в файле'
+            if len(set(arguments)) > 4:
+                options += ', другие — в файле'
+            lines.append(f'| [{title}]({os.path.relpath(path, docs)}) | '+('; '.join(refs) or 'Самостоятельный пример')+' | '+options+' |')
+        lines.append('')
+    unclassified = {p for p in (root / 'tutorials').rglob('*.py') if p.name != '__init__.py'} - seen
+    if unclassified:
+        raise ValueError('Примеры без предметной группы: ' + ', '.join(str(p.relative_to(root)) for p in sorted(unclassified)))
+    lines += ['Указатель обновляется командой `python scripts/check_documentation.py --update-tutorials`.',
+              'Ссылки Python API ведут к исходным определениям. Физический смысл, формулы,',
+              'входы, результаты и примеры описываются в главах Markdown-руководства.', '']
+    return '\n'.join(lines)
+
+
+def check(root=ROOT):
+    """Отклонить смешение руководства с отчётами, старые каталоги и битые ссылки."""
+    docs = root / 'docs'
+    errors = []
+    for item in docs.iterdir():
+        if (item.is_dir() and item.name not in SECTIONS or
+                item.is_file() and item.name not in ROOT_FILES):
+            errors.append(f'Не предусмотрено в корне docs: {item.name}')
+    for forbidden in ('previous_docs', 'archive', 'archives'):
+        if any(path.is_dir() and path.name == forbidden for path in (docs / 'temporary').rglob('*')):
+            errors.append('Полная копия прежней документации не допускается: ' + forbidden)
+    for name in ROOT_FILES:
+        if not (docs / name).is_file():
+            errors.append('Отсутствует docs/' + name)
+    if (docs / 'TUTORIALS.md').is_file() and (docs / 'TUTORIALS.md').read_text() != tutorial_index(root):
+        errors.append('TUTORIALS.md не соответствует текущим Python-примерам')
+    for path in (docs / 'sources/project').rglob('*'):
+        if path.is_file() and not re.fullmatch(r'\d{8}_[^/]+\.md', path.name):
+            errors.append('Имя исходного документа: ' + str(path.relative_to(root)))
+    pattern = re.compile(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
+    for path in docs.rglob('*.md'):
+        if path.is_relative_to(docs / 'sources/project'):
+            continue  # Предоставленные исходники сохраняются без редакторских изменений.
+        text = path.read_text()
+        relative = path.relative_to(docs)
+        normative = len(relative.parts) > 1 and relative.parts[0] not in {'goal', 'temporary', 'sources'}
+        if re.search(r'\b[0-9a-fA-F]{16,64}\b', text):
+            errors.append(f'Длинный служебный идентификатор: {relative}')
+        if normative:
+            forbidden = (r'\b(?:W\d{2}|P[1-8])\b|\b20\d{2}[-_]\d{2}[-_]\d{2}\b|'
+                         r'\b\d+\s+(?:passed|failed|тестов|тестов\s+пройдено)\b|'
+                         r'не заверш[её]н|планируется|осталось сделать|будет реализован')
+            if re.search(forbidden, text, re.I):
+                errors.append(f'План или отчёт внутри руководства: {relative}')
+        prose = re.sub(r'```.*?```', '', text, flags=re.S)
+        for match in pattern.finditer(prose):
+            uri = urlsplit(match[1])
+            if uri.scheme or uri.netloc or not uri.path or uri.path.startswith('/'):
+                continue
+            target = (path.parent / unquote(uri.path)).resolve()
+            optional = target.is_relative_to(docs / 'sources/articles') or target.is_relative_to(docs / 'sources/project')
+            if not target.exists() and not optional:
+                errors.append(f'{relative}: отсутствует {match[1]}')
+    if errors:
+        raise ValueError('\n'.join(errors))
+    return {'documents': len(list(docs.rglob('*.md'))), 'tutorials': len(list((root / 'tutorials').rglob('*.py')))}
+
+
+def check_examples(paths, root=ROOT):
+    """Исполнить только явно помеченные самостоятельные примеры руководства."""
+    pattern = re.compile(r'<!-- example: runnable ([a-z0-9_]+) -->\s*```python\n(.*?)\n```', re.S)
+    checked = []
+    for relative in paths:
+        path = (root / 'docs' / relative).resolve()
+        if (not path.is_relative_to(root / 'docs') or
+                path.relative_to(root / 'docs').parts[0] in {'sources', 'goal', 'temporary'}):
+            raise ValueError('Примеры проверяются только в основном руководстве')
+        blocks = pattern.findall(path.read_text())
+        if not blocks:
+            raise ValueError('Нет помеченных самостоятельных примеров: ' + relative)
+        for name, code in blocks:
+            namespace = {'__name__': '__documentation_example__'}
+            exec(compile(code, str(path) + ':' + name, 'exec'), namespace)
+            checked.append(str(path.relative_to(root)) + ':' + name)
+    return checked
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--update-tutorials', action='store_true')
+    parser.add_argument('--examples', nargs='+', metavar='DOC', help='Проверить помеченные Python-примеры; пути относительно docs')
+    args = parser.parse_args()
+    if args.update_tutorials:
+        (ROOT / 'docs/TUTORIALS.md').write_text(tutorial_index())
+    print(check())
+    if args.examples:
+        checked = check_examples(args.examples)
+        print('Проверены самостоятельные примеры:', len(checked))
+        for example in checked:
+            print(example)
+
+
+if __name__ == '__main__':
+    main()

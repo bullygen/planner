@@ -1,9 +1,8 @@
 # Предоставленные исходные задания и научные материалы сохраняются локально.
 /articles/
 /misc_texts/
-/docs/sources/requirements/vision_*.md
+/docs/sources/project/
 /docs/sources/articles/
-/docs/sources/texts/
 
 # Локальные настройки и секреты не являются частью поставки.
 /.agents/

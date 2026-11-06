@@ -79,7 +79,7 @@ def test_unknown_sample_is_not_zero_reserve_or_a_known_verdict():
 
 def assessment_fixture():
     """Ошибка выбранного состава при четырёх доступных станциях; L3 задан double."""
-    from test_block_search import fixture
+    from optimization.test_block_search import fixture
     from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, SyntheticDataset, ScienceEvaluation
     from mission_planner.plugins.scheduler.checker import check_schedule
     value=fixture(); value.scenario.config['stations'].append(dict(value.scenario.config['stations'][0],station_id='spare'))

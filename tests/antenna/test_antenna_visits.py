@@ -11,7 +11,7 @@ from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import sequen
 from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import ScanVisit
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 
 def rule(**expression):

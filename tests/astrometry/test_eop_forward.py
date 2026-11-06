@@ -32,6 +32,10 @@ def test_full_native_mean_and_derivatives_are_used_for_each_baseline(observed):
         reverse = program.delay(true, record['source_id'], record['station_b'], record['station_a'], record['time_s'])
         assert reverse == -expected
     assert np.isfinite(data.arrays['design']).all()
+    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    inference = FisherScienceEngine().infer(data)
+    assert any('ARIADNA' in text for text in inference.applicability)
+    assert not any('без полной релятивистской' in text for text in inference.applicability)
 
 
 def test_generating_data_does_not_modify_catalogues_or_execution(observed):

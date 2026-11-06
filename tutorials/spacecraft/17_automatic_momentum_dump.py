@@ -12,8 +12,9 @@ from pathlib import Path
 
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.nsga import DecisionCodec, OuterOptimizer
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.scenarios.spacecraft.spacecraft_propulsion import automatic_demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 from mission_planner.storage.payloads import externalize

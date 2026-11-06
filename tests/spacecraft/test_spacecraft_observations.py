@@ -11,7 +11,7 @@ from mission_planner.domain import (Action, BlockPlacement, ConstraintSpec, Dyna
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.scenarios.spacecraft.spacecraft_observations import SpacecraftObservations
 from mission_planner.scenarios.spacecraft.spacecraft_observations import observations_report
 from mission_planner.scenarios.spacecraft.spacecraft_predicates import GROUPS

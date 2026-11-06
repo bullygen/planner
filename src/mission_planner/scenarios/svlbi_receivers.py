@@ -42,6 +42,8 @@ def physical_mode(scenario, name, configuration_mode):
         streams = mode['recording_streams']
         if not isinstance(streams, list):
             raise ValueError('recording_streams')
+        if not streams and scenario.profile.observation == 'visibility':
+            raise ValueError('visibility requires explicitly recorded streams')
         seen = set()
         for stream in streams:
             if not isinstance(stream, dict) or stream.get('band') not in bands:

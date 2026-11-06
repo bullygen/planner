@@ -16,7 +16,7 @@ from mission_planner.domain import BlockContract, Goals, MissionProject, Schedul
 from mission_planner.domain.hierarchy import configuration_hash
 from mission_planner.domain.plans import freeze_selection, insert_block, require_checked
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
 from mission_planner.scenarios.spacecraft.spacecraft import goals_from_catalogue
 from mission_planner.scenarios.svlbi import demo_resources

@@ -8,8 +8,10 @@ import pytest
 from mission_planner.domain import DynamicConstraintFeedback, PlanEvaluation, ScienceEvaluation, TwinRunResult
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.nsga import CandidateIntents, DecisionCodec, history_front
-from mission_planner.plugins.outer.learned_selection import rank_predictions
+from mission_planner.plugins.outer.optimization.nsga import CandidateIntents
+from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+from mission_planner.plugins.outer.optimization.nsga import history_front
+from mission_planner.plugins.outer.optimization.learned_selection import rank_predictions
 from mission_planner.plugins.training import inference
 from mission_planner.plugins.training.approval import objective_definitions
 from mission_planner.plugins.training.inference_request import infer_request
@@ -236,7 +238,7 @@ def test_history_context_contains_only_feasible_true_nondominated_vectors():
 
 
 def test_optimizer_and_benchmark_share_requested_archive_preferences(outer_fixture, monkeypatch):
-    from mission_planner.plugins.outer import learned_selection
+    from mission_planner.plugins.outer.optimization import learned_selection
     data = outer_fixture
     data.intent.scenario.config['learned_outer'].update(use_pareto_archive=True, objective_preferences={'score': 1.})
     seen = []
@@ -256,7 +258,7 @@ def test_optimizer_and_benchmark_share_requested_archive_preferences(outer_fixtu
 @pytest.mark.parametrize('matching', [False, True])
 def test_public_archive_preferences_require_matching_production_benchmark(outer_protocol, monkeypatch, matching):
     from mission_planner.plugins.training import approval
-    from mission_planner.plugins.outer.learned import outer_search_contract
+    from mission_planner.plugins.outer.optimization.learned import outer_search_contract
     from training.benchmark_fixtures import admission_evidence
     from training.benchmark_fixtures import save_benchmark
     from training.benchmark_fixtures import DEFINITIONS

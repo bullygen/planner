@@ -8,7 +8,7 @@ external/dependency_manifests/sources.lock.json сборка SOAP. Одна 20-m
 import json
 
 from mission_planner.domain.plans import require_checked
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin

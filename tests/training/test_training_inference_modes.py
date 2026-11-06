@@ -281,7 +281,7 @@ def test_solver_error_is_not_swallowed_as_neural_failure(policy_fixture, monkeyp
 @pytest.mark.parametrize('success', [True, False])
 def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mode, success):
     """Настоящий MSB evaluate, три L2 режима, готовые L3/L4 исходы неизвестного прибора."""
-    from mission_planner.plugins.scheduler.learned import LearnedScheduler
+    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = policy_fixture
     planner = data.planner
     planner.registry.register(LearnedScheduler(planner))

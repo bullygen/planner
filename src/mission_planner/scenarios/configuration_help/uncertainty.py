@@ -58,7 +58,7 @@ def entries():
             ("operation:assess", "configuration", "fidelity_policy"),
             ("ScenarioSnapshot", "config.robustness.configuration", "config.robustness.fidelity_policy"),
             ("EnsembleResult", "configuration", "configuration.fidelity_policy")):
-        context = dict(owner=owner, layer="L3/L4 → L1", guide="reference/UNCERTAINTY.md")
+        context = dict(owner=owner, layer="L3/L4 → L1", guide="physics/statistics/estimation.md")
         rows += section(**context, prefix="", fields={
             config_prefix: ("Входы стратифицированного Monte Carlo: отказы, ковариация, научные пороги и запасы. Для антенной сети mode=antenna_recovery выбирает отдельную оценку событий с repair; её поля описаны в ANTENNA_RECOVERY.md.", None),
             policy_prefix: ("Необязательная адаптивная оценка с заранее объявленными объёмами. При отказе номинального F1 ансамбль не запускается, вероятность успеха не публикуется.", None),
@@ -69,7 +69,7 @@ def entries():
             "remove_failed_stations": ("Явно исключать недоступные станции из состава scans/goals: available=false или недоступность на интервале конкретного скана, включая observation_unavailable. По умолчанию false. Минимум станций и locks проверяются заново; привод не ремонтируется.", None),
         })
     rows += section(owner='task:failure_comparison', prefix='', layer='L3/L4',
-                    guide='usage/FAILURE_COMPARISON.md', fields={
+                    guide='usage/RESULTS.md', fields={
         'ensemble_name': ('Имя сохранённого EnsembleResult той же версии плана. Для PlanEvaluation без этого поля используется встроенная robustness; для самого ансамбля поле не задаётся.', None),
         'offset': ('Число пропускаемых строк сценариев, целое неотрицательное. Просмотр не запускает расчёт и не загружает samples.', '1'),
         'limit': ('Число строк страницы от 1 до 100; по умолчанию 20.', '1'),

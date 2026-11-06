@@ -18,4 +18,4 @@ def entries():
     roots = [('ConstraintSpec', 'expression'), ('ScenarioSnapshot', 'config.constraints.*.expression')]
     roots += [('PlanNode', '.'.join(['children', '*'] * level + ['constraints', '*', 'expression'])) for level in range(6)]
     return [row for owner, prefix in roots for row in section(owner=owner, scenarios=('antennaarray', 'spacecraft', 'svlbi'),
-        prefix=prefix, layer='L2; soft → L1', guide='planning/HARD_CONSTRAINTS.md', fields=fields)]
+        prefix=prefix, layer='L2; soft → L1', guide='L2/README.md', fields=fields)]

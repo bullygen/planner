@@ -149,7 +149,7 @@ def test_untrained_outputs_are_not_published_as_probabilities_or_science(monkeyp
 
 
 def test_l1_untrained_objective_uses_explicit_baseline_before_screening(registry_fixture, monkeypatch, tmp_path):
-    from mission_planner.plugins.outer import learned
+    from mission_planner.plugins.outer.optimization import learned
     from mission_planner.plugins.training import graph
     planner, make = registry_fixture
     entry = register_with_literal_benchmark(planner, make())

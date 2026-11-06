@@ -10,7 +10,7 @@ from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import sequen
 from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import ScanVisit
 from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import visits_from_actions
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.statistics import count_gds
+from mission_planner.plugins.scheduler.optimization.statistics import count_gds
 
 
 def install_visit_validator(problem, scenario, goals, *, origin_s=0., quantum_s=None, window=None):

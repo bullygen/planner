@@ -10,6 +10,7 @@ import hashlib
 import html
 import os
 import re
+import runpy
 import subprocess
 import sys
 import unicodedata
@@ -114,12 +115,8 @@ def build_guides(*, output, repository):
     sources = [repository / "README.md", *sorted((repository / "docs").rglob("*.md")),
                *sorted((repository / "tutorials").rglob("*.py")),
                *sorted((repository / "tutorials").rglob("*.md"))]
-    sources += [repository / "external" / "dependency_manifests" / name for name in (
-        "sources.lock.json", "requirements.lock", "requirements-training-cpu.lock",
-        "requirements-docs.lock", "requirements-build.lock", "soap-assets.lock.json", "container-bootstrap.lock",
-        "requirements-container-build.lock")]
     sources += [repository / name for name in (
-        "external/README.md", "Containerfile", "deploy/deploy.py", "deploy/server.example.json",
+        "external/README.md",
         "deploy/container-install.sh", "deploy/container-start.sh", "deploy/container_install.py", "deploy/container_service.py",
         "scripts/dependencies.py", "scripts/check_runtime.py")]
     sources = [p.resolve() for p in sources if p.is_file() and not p.is_symlink()]
@@ -147,6 +144,19 @@ def build_guides(*, output, repository):
                 return match.group(0)
             referred = (source.parent / unquote(parsed.path)).resolve()
             if referred not in targets:
+                # Ссылки руководства на Python-код ведут к автоматически
+                # собранным сигнатурам, а не к несуществующей копии исходника.
+                for package_root in (repository / 'src', repository / 'external/spacecraft/soap_adapter/src'):
+                    if referred.is_relative_to(package_root) and referred.suffix == '.py':
+                        module = referred.relative_to(package_root).with_suffix('')
+                        if module.name == '__init__':
+                            module = module.parent
+                        api_page = output / module.with_suffix('.html')
+                        if api_page.is_file():
+                            relative = os.path.relpath(api_page, target.parent)
+                            if parsed.fragment:
+                                relative += '#' + parsed.fragment
+                            return f'<a href="{html.escape(relative, quote=True)}">{match.group(2)}</a>'
                 # Не обещать скачивание отсутствующих deployment/scientific inputs.
                 return f'<span title="Файл в исходном репозитории: {html.escape(uri, quote=True)}">{match.group(2)}</span>'
             relative = os.path.relpath(targets[referred], target.parent)
@@ -200,6 +210,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("build/api"))
     args = parser.parse_args()
+    repository = Path(__file__).resolve().parents[1]
+    runpy.run_path(str(repository / 'scripts/check_documentation.py'))['check'](repository)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     environment = dict(os.environ, MPLCONFIGDIR=os.environ.get("MPLCONFIGDIR", "/tmp/aps-docs-matplotlib"))
@@ -208,7 +220,7 @@ def main():
     subprocess.run([sys.executable, "-m", "pdoc", "mission_planner", "soap_adapter",
                     "!.*__main__", "--docformat", "google", "--no-show-source", "-o", str(output)],
                    check=True, env=environment)
-    build_guides(output=output, repository=Path(__file__).resolve().parents[1])
+    build_guides(output=output, repository=repository)
     externalize_assets(output)
     links = resolve_reference_links(output)
     print(f"Проверены файлы и разделы {links['html_pages']} страниц; "

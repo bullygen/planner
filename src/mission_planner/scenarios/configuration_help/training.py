@@ -5,7 +5,7 @@ from mission_planner.domain.configuration_help import section
 
 def entries():
     """UI metadata повторяет смысл входов dataset/learning, а не их валидацию."""
-    data = dict(owner="ScenarioGeneratorConfig", layer="Обучение L1/L2", guide="scenarios/training/TRAINING.md")
+    data = dict(owner="ScenarioGeneratorConfig", layer="Обучение L1/L2", guide="training/README.md")
     rows = [
         *section(**data, prefix="config", fields={
             "generation": ("Семейства входных задач и предел их числа; каждое семейство принадлежит одному split.", None),
@@ -82,7 +82,7 @@ def entries():
              for owner in ('TrainingInstances', 'TeacherPlans')]
     # Одна декларация для аргумента операции и сохранённого TrainingRun.
     for owner, prefix in (("operation:train", "configuration"), ("TrainingRun", "config")):
-        context = dict(owner=owner, layer="Обучение L1/L2", guide="scenarios/training/TRAINING.md")
+        context = dict(owner=owner, layer="Обучение L1/L2", guide="training/README.md")
         rows += section(**context, prefix=prefix, fields={
             "seed": ("Seed инициализации весов и воспроизводимых выборок обучения.", None),
             "stages": ("Последовательные стадии: gds_imitation_pretrain, simulator_value_training, pairwise_ranking.", None),
@@ -129,9 +129,9 @@ def entries():
             "feedforward_size": ("Внутренний размер feedforward блока, от hidden_size до 32768.", "компоненты"),
             "dropout": ("Вероятность dropout в диапазоне [0, 1); применяется при обучении.", "1"),
         })
-    rows += section(owner="task:training_result", layer="Обучение L1/L2", guide="scenarios/training/TRAINING_RESULT.md",
+    rows += section(owner="task:training_result", layer="Обучение L1/L2", guide="training/README.md",
                     prefix="", fields={"benchmarks": ("Имена сохранённых BenchmarkRun: не более одного для L1 и одного для L2. Без полного evidence рекомендация остаётся MANUAL_REVIEW; статус модели не меняется.", None)})
-    rows += section(owner="task:training_project", layer="Обучение L1/L2", guide="scenarios/training/PROJECT.md",
+    rows += section(owner="task:training_project", layer="Обучение L1/L2", guide="training/README.md",
                     prefix="", fields={
         "bindings": ("Состав учебного проекта: девять основных ролей, дополнительно TrainingConfig, PipelineDefinition, RunManifest, Report. В каждой роли список ссылок name/path либо name/artifact_role; сохраняются точные версии. Пустая роль означает отсутствие результата, а не успешное выполнение этапа.", None),
         "bindings.*.*.name": ("Имя уже сохранённого объекта в открытом проекте. Снимок сохраняет его JSON и fingerprint; последующая правка исходника не изменяет прежний состав.", None),
@@ -139,6 +139,6 @@ def entries():
         "bindings.*.*.artifact_role": ("Только для ModelArtifact: model-weights или model-contract выбранного TrainingRun/ModelRegistryEntry. Файл проверяется по размеру и SHA-256 без загрузки весов.", None),
         "bindings.*.*.namespace": ("Только для SimulatorConfig: папка формата внутри configs, например soap. Без поля используется simulators. Строчные латинские буквы, цифры, дефис и подчёркивание; назначение не определяется по содержимому физического JSON.", None),
     })
-    rows += section(owner="task:training_project_files", layer="Обучение L1/L2", guide="scenarios/training/PROJECT.md",
+    rows += section(owner="task:training_project_files", layer="Обучение L1/L2", guide="training/README.md",
                     prefix="", fields={"": ("Аргументы не требуются. Создать каталоги и неизменные файлы из выбранного состава; веса, индексы и телеметрия остаются в CAS. Существующая версия не перезаписывается.", None)})
     return rows

@@ -135,7 +135,7 @@ def test_job_budget_cannot_be_overridden_and_cancellation_is_checked(monkeypatch
 
 def test_horizon_help_exposes_shared_ground_geometry_and_units():
     from mission_planner.domain.configuration_help import configuration_help
-    rows = [r for r in configuration_help()['entries'] if r['guide'] == 'scenarios/antenna/ANTENNA_HORIZON.md']
+    rows = [r for r in configuration_help()['entries'] if r['guide'] == 'L3/antenna/simulator.md']
     assert len(rows) == 4 and all(r['scenarios'] == ['antennaarray', 'svlbi'] for r in rows)
     assert next(r for r in rows if r['path'][-1] == 'angular_speed_bound_rad_s')['unit'] == 'rad/s'
 
@@ -151,7 +151,7 @@ def test_two_astrometric_samples_use_the_same_contract():
 
 def test_consuming_engine_versions_include_the_horizon_implementation():
     from mission_planner.app.registry import implementation_manifest
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
     manifests = [implementation_manifest(cls) for cls in (GdsScheduler, AntennaTwin, VisibilityObservationEngine)]

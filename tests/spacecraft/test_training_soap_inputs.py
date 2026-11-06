@@ -12,7 +12,7 @@ from mission_planner.plugins.training.input_adapters import SpacecraftTrainingDo
 from mission_planner.plugins.training.instance_contract import read_instance, restore_intent
 from mission_planner.plugins.training.storage import publish_json
 from mission_planner.ports.simulator import SimulatorRequest, SimulationStatus
-from spacecraft.test_soap_execution_contract import payload
+from spacecraft.soap.test_soap_execution_contract import payload
 from training.test_dataset_manifest import FixtureTrainingDomain
 from training.test_dataset_manifest import manifest_factory
 from training.test_training_instance_contract import input_factory

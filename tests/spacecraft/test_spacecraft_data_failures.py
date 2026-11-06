@@ -13,7 +13,8 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecr
 from mission_planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 from spacecraft.test_spacecraft_resource_contracts import schedule
 from spacecraft.test_single_dish_values import execution as sd_execution
-from test_svlbi_sequence import plan as vlbi_plan, execution as vlbi_execution
+from scenarios.test_svlbi_sequence import plan as vlbi_plan
+from scenarios.test_svlbi_sequence import execution as vlbi_execution
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
 
 
@@ -202,7 +203,8 @@ def test_simultaneous_hardware_faults_require_joint_power_state():
 
 
 def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branch():
-    from test_science_degradation import fixture, configuration
+    from application.test_science_degradation import fixture
+    from application.test_science_degradation import configuration
     from mission_planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture()
     observer = registry.resolve('observation', plan.scenario)
@@ -218,7 +220,8 @@ def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branc
 
 
 def test_mission_masks_and_ssd_losses_translate_to_fixed_session_clock():
-    from test_fixed_svlbi_sessions import inputs, refined
+    from scenarios.test_fixed_svlbi_sessions import inputs
+    from scenarios.test_fixed_svlbi_sessions import refined
     from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
     from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
     from mission_planner.plugins.scheduler.checker import check_schedule
@@ -243,7 +246,8 @@ def test_mission_masks_and_ssd_losses_translate_to_fixed_session_clock():
 
 
 def test_abort_snapshot_does_not_import_future_ssd_loss_or_forget_failed_downlink():
-    from test_routine_conditions import spacecraft_result, rule
+    from application.test_routine_conditions import spacecraft_result
+    from application.test_routine_conditions import rule
     from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
     plan, run = spacecraft_result(rule())  # Abort at t=2, exactly on resource grid.
     config = schedule().scenario.config['resources']
@@ -283,7 +287,8 @@ def test_known_unplaced_optional_goal_failure_has_no_effect_on_other_observation
 @pytest.mark.parametrize('assessment', [[], {'success': True, 'usable_exposure_s': 99.},
     {'success': True, 'usable_exposure_s': float('nan')}, {'success': 1, 'usable_exposure_s': 1.}])
 def test_invalid_observer_contract_is_not_counted_as_random_hardware_failure(assessment):
-    from test_science_degradation import fixture, configuration
+    from application.test_science_degradation import fixture
+    from application.test_science_degradation import configuration
     from mission_planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture()
     registry.resolve('observation', plan.scenario).observation_assessment = lambda execution, data: assessment
@@ -293,7 +298,9 @@ def test_invalid_observer_contract_is_not_counted_as_random_hardware_failure(ass
 
 @pytest.mark.parametrize('selector', ['scan_ids', 'goal_ids'])
 def test_imported_source_data_masks_follow_remapped_identifiers(selector):
-    from test_fixed_svlbi_sessions import inputs, refined, TwinFixture
+    from scenarios.test_fixed_svlbi_sessions import inputs
+    from scenarios.test_fixed_svlbi_sessions import refined
+    from scenarios.test_fixed_svlbi_sessions import TwinFixture
     from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
     from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
     from mission_planner.plugins.scheduler.checker import check_schedule

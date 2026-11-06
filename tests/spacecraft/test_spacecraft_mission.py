@@ -251,7 +251,7 @@ def test_calibrator_uses_quality_role_and_certified_slew_not_angular_distance():
 
 def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatch):
     """Два заданных размещения и настоящий сборщик блока; без поиска/исполнения миссии."""
-    from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import transition_action
     from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
     scenario = demo_intent(exposure_s=2., scan_count=1).scenario

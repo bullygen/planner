@@ -11,7 +11,8 @@ from mission_planner.app.run_controller import JobInterrupted
 from mission_planner.domain import Action, PlanEvaluation, ScheduleCandidate
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer import learned, nsga
+from mission_planner.plugins.outer.optimization import learned
+from mission_planner.plugins.outer.optimization import nsga
 from mission_planner.plugins.training import inference
 from training.test_training_runtime_contract import runtime_fixture
 from training.test_training_runtime_contract import input_factory
@@ -205,7 +206,7 @@ def test_cancellation_and_non_model_errors_are_not_hidden(outer_fixture, monkeyp
     data = outer_fixture
     error = JobInterrupted('CANCELLED') if stage == 'prediction' else PlannerError('LITERAL_SOLVER_ERROR', 'literal')
     def broken(*args, **kwargs): raise error
-    from mission_planner.plugins.outer import learned_selection
+    from mission_planner.plugins.outer.optimization import learned_selection
     module, name = (learned_selection, 'prepare_teacher') if stage == 'teacher' else (
         inference, 'value_prediction' if stage == 'prediction' else 'ModelBundle')
     monkeypatch.setattr(module, name, broken)

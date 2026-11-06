@@ -4,7 +4,7 @@ from mission_planner.app.registry import engine_spec
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.antenna.antenna import allocate_antenna
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
 
 

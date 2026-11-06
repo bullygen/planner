@@ -19,9 +19,9 @@ def configuration_help(plugins=None):
     plugins = installed_plugins() if plugins is None else plugins
     entries = [row for plugin in plugins if plugin.configuration_entries is not None
                for row in plugin.configuration_entries()]
-    entries += section(owner='operation:run_task', prefix='', layer='L1–L4', guide='development/PLUGINS.md',
+    entries += section(owner='operation:run_task', prefix='', layer='L1–L4', guide='architecture/EXTENSIONS.md',
         fields={'task': ('Имя установленного шага сценария. Остальные аргументы описаны в справке выбранного шага.', None)})
-    entries += section(owner='PipelineDefinition', prefix='steps.*', layer='MSB', guide='development/PYTHON_API.md', fields={
+    entries += section(owner='PipelineDefinition', prefix='steps.*', layer='MSB', guide='architecture/API.md', fields={
         'operation': ('Имя публичной операции из каталога. Шаг выполняется средствами MSB; произвольный Python код здесь не задаётся.', None),
         'obj': ('Вход операции либо @имя_шага для ссылки на предыдущий результат. Для выбора сохранённого объекта по имени используйте шаг inspect/get_item. null оставляет выбор входа контексту pipeline.', None),
         'method': ('Необязательное имя конкретного метода операции; без него используется обычная диспетчеризация MSB.', None),

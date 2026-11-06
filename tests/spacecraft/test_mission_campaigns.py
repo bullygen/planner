@@ -11,7 +11,7 @@ from mission_planner.domain import (DynamicConstraintFeedback, Goals, MissionPro
 from mission_planner.domain.plans import require_checked
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
-from mission_planner.plugins.scheduler.gds_adapter import GdsScheduler
+from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
 from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
 from mission_planner.scenarios.spacecraft.spacecraft import generate_catalogue

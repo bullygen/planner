@@ -1,0 +1,23 @@
+# L3 — расчёт физического исполнения
+
+Двойник получает расписание и рассчитывает исполнение действий.
+`TwinRunResult` хранит выполненные действия, телеметрию, конечное состояние
+и нарушения, которые могут потребовать перепланирования.
+
+Динамика аппарата рассчитывается через SoapAdapter. Балансы энергии, памяти,
+тепла и топлива учитываются в модулях аппарата. Наземная сеть использует
+собственную модель привода и доступности; ресурсная модель аппарата ей не нужна.
+
+[Аппарат и SOAP](spacecraft/simulator.md) · [Антенна](antenna/simulator.md).
+
+## Python API
+
+| Модуль | Определения в исходном коде |
+| --- | --- |
+| [ports.engines](../../src/mission_planner/ports/engines.py) | `RoutineCompiler`, `SchedulerEngine`, `TwinEngine`, `SyntheticObservationEngine`, `ScienceEvaluator` |
+| [plugins.twin.spacecraft.soap_twin](../../src/mission_planner/plugins/twin/spacecraft/soap_twin.py) | `action_sequence`, `telemetry_rows`, `SoapTwin`, `SoapTransitionOracle` |
+| [plugins.twin.antenna.antennaarray](../../src/mission_planner/plugins/twin/antenna/antennaarray.py) | `antenna_trace`, `AntennaTwin` |
+
+Ссылка на модуль открывает исходное определение для сверки реализации.
+
+[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

@@ -9,7 +9,8 @@ import pytest
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.scenarios.spacecraft.spacecraft_report import spacecraft_plan_report
-from test_svlbi_report import fixture as segment_fixture, ensemble
+from scenarios.test_svlbi_report import fixture as segment_fixture
+from scenarios.test_svlbi_report import ensemble
 
 
 def fixture():
