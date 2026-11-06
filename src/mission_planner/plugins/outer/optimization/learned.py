@@ -63,8 +63,10 @@ class LearnedOuterOptimizer:
 
     def __init__(self, planner):
         self.planner = planner
+        from mission_planner.plugins.outer.optimization.nsga import search_parameters_schema
         self.spec = engine_spec(type(self), "outer", "learned", value_ranking=True, true_pareto_external=True,
-                                scenarios=supported_scenarios(planner), production_benchmark_role="l1", continuous_refinement="baseline")
+                                scenarios=supported_scenarios(planner), production_benchmark_role="l1", continuous_refinement="baseline",
+                                optimizer_modes={'pareto': search_parameters_schema(), 'extrema': search_parameters_schema()})
 
     def optimize(self, intent, variables, evaluator, directory, *, benchmark=False, bundle=None, **arguments):
         """При неподдерживаемом режиме/контракте полностью вернуться к обычному L1."""

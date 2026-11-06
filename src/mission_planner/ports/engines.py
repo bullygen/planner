@@ -1,18 +1,49 @@
 """Структурные Python-интерфейсы движков; inputs/outputs — сущности MSB."""
 
-from typing import Protocol
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol
 
 from mission_planner.domain import (
     DynamicConstraintFeedback,
     EngineSpec,
     ExperimentIntent,
+    ObservationGoal,
+    PlanEvaluation,
+    RoutineDefinition,
     ScheduleCandidate,
     ScienceEvaluation,
     SyntheticDataset,
     TwinRunResult,
-    RoutineDefinition,
-    ObservationGoal,
 )
+
+
+class OuterEngine(Protocol):
+    """Внешний L1 с объявленными режимами и собственными JSON-параметрами.
+
+    spec.capabilities['optimizer_modes'] сопоставляет режим со схемой его
+    параметров. Общая операция передаёт только запрошенные параметры;
+    evaluator возвращает настоящую оценку выбранной цепочки L2–L4.
+    """
+
+    spec: EngineSpec
+
+    def optimize(self, intent: ExperimentIntent, variables: list[dict],
+                 evaluator: Callable[[ExperimentIntent], PlanEvaluation], directory: Path,
+                 *, mode: str = 'pareto', control=None, progress=None,
+                 **parameters: Any) -> dict:
+        """Вернуть фронт, число оценок и единицы по общему контракту результата."""
+        ...
+
+
+class SensitivityEngine(Protocol):
+    """Дополнительный режим L1; объявляется только реализующим его модулем."""
+
+    def sensitivity(self, intent: ExperimentIntent, configurations: list[dict],
+                    evaluator: Callable[[ExperimentIntent], PlanEvaluation], directory: Path,
+                    *, control=None, progress=None, **parameters: Any) -> dict:
+        """Вернуть отдельные оценки конфигураций и результаты анализа."""
+        ...
 
 
 class RoutineCompiler(Protocol):

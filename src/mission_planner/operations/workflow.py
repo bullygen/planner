@@ -331,14 +331,10 @@ class Optimize(PlannerOperation):
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Optimizer требует каталог durable run")
         engine = self.engine("outer", obj.scenario)
         mode = attributes.get("mode", "pareto")
-        if mode == "sensitivity":
-            result = engine.sensitivity(obj, attributes["configurations"], self.planner.evaluate,
-                                        self.planner.run_directory / "outer")
-        else:
-            result = engine.optimize(obj, attributes["variables"], self.planner.evaluate,
-                                     self.planner.run_directory / "outer", mode=mode,
-                                     generations=attributes.get("generations", 10), population=attributes.get("population", 24),
-                                     control=self.planner.control, progress=self.planner.progress)
+        from mission_planner.app.optimization import run_optimizer
+        result = run_optimizer(engine, obj, attributes, self.planner.evaluate,
+                               self.planner.run_directory / 'outer',
+                               control=self.planner.control, progress=self.planner.progress)
         return self.keep(OptimizationResult(name="outer", mode=mode, results=result))
 
 

@@ -37,6 +37,14 @@ def validate_budgets(generations, population):
         raise PlannerError('OPTIMIZER_CONFIG', 'Нужны целые generations ≥ 1 и population ≥ 4')
 
 
+def search_parameters_schema():
+    """Публичные JSON-параметры этой реализации; внутренние callbacks не открываются."""
+    return {'type': 'object', 'properties': {
+        'generations': {'type': 'integer', 'minimum': 1, 'default': 10},
+        'population': {'type': 'integer', 'minimum': 4, 'default': 24}},
+        'additionalProperties': False}
+
+
 def assign_path(container, path, value):
     """Изменить существующее поле JSON по списку ключей, без eval и создания ключей."""
     if not path:
@@ -257,7 +265,10 @@ class OuterOptimizer:
             decision_handlers = installed_handlers()
         self.decision_handlers = dict(decision_handlers)
         self.spec = engine_spec(type(self), "outer", "nsga", nsga2=True, nsga3=True, extrema=True, sensitivity=True,
-                                block_start_decisions=True)
+                                block_start_decisions=True, optimizer_modes={
+                                    'pareto': search_parameters_schema(),
+                                    'extrema': search_parameters_schema(),
+                                    'sensitivity': {'type': 'object', 'properties': {}, 'additionalProperties': False}})
 
     def provenance_inputs(self):
         """Код и явные настройки подключённых преобразований входят в cache key."""
@@ -422,12 +433,14 @@ class OuterOptimizer:
         atomic_json(directory / "result.json", result)
         return result
 
-    def sensitivity(self, intent, configurations, evaluator, directory):
+    def sensitivity(self, intent, configurations, evaluator, directory, *, control=None, progress=None):
         """Оценить явные наборы параметров и OLS с intercept; не объявлять корреляцию причинностью."""
         units = objective_units(intent.scenario)
         cache = EvaluationCache(Path(directory) / "evaluations", versions=self.version_provider())
         records = []
-        for configuration in configurations:
+        for index, configuration in enumerate(configurations):
+            if control:
+                control()
             variant = intent.clone()
             for change in configuration["changes"]:
                 assign_path(variant.scenario.config, change["path"], change["value"])
@@ -436,6 +449,8 @@ class OuterOptimizer:
             evaluation, key = cache.evaluate(variant, evaluator)
             records.append({"parameters": configuration["regressors"], "feasible": evaluation.feasible,
                             "objectives": evaluation.objectives, "objective_units": evaluation.objective_units, "cache_key": key})
+            if progress:
+                progress({'configuration': index + 1, 'budget': len(configurations)})
         valid = [row for row in records if row["feasible"]]
         regressions = {}
         if valid:

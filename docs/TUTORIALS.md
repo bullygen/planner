@@ -22,12 +22,14 @@
 [расписание и перепланирование](L2/optimization/gds.md),
 [публичный API SOAP](external/SOAP.md),
 [объекты, журнал и повтор операций MSB](external/MSB.md),
+[подключение модулей и границы пяти уровней](architecture/EXTENSIONS.md),
 [физическое исполнение аппарата](L3/spacecraft/simulator.md),
 [накопители и поступление данных](L3/spacecraft/storage.md),
 [исполнение наземной сети](L3/antenna/simulator.md),
 [антенные окна и события](L2/antenna/network.md),
 [выбор источников и состава сети](L1/antenna/network.md),
 [общий многокритериальный поиск](L1/optimization/search.md),
+[внешний алгоритм L1 на примере SciPy](L1/optimization/external.md),
 [параметры и порядок пачек КРСДБ](L1/spacecraft/interferometry.md),
 [наблюдения, калибровки и окна аппарата](L2/spacecraft/observations.md),
 [доставка и возраст данных](L4/data_transport/delivery.md).
@@ -50,6 +52,7 @@
 | [Графики результатов антенных наблюдений](../tutorials/antenna/34_antenna_plots.py) | [observation_progress](../src/mission_planner/plugins/science/antenna/antenna_progress.py); [summarize_eop_errors](../src/mission_planner/plugins/science/antenna/antenna_statistics.py) | См. функции в файле |
 | [Экспорт сохранённого антенного результата](../tutorials/antenna/35_antenna_report.py) | [antenna_plan_report](../src/mission_planner/scenarios/antenna/antenna_report.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
 | [Выбор источника и состава сети без генерации научных данных](../tutorials/antenna/network_search_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
+| [Расширение приложения: показатель расписания и сохранённый отчёт](../tutorials/antenna/plugin_example.py) | [schedule_metrics](../src/mission_planner/plugins/scheduler/planning_metrics.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
 
 ## Космический аппарат
 
@@ -91,6 +94,7 @@
 | [Мягкие предпочтения при планировании](../tutorials/optimization/30_soft_constraints.py) | [Action](../src/mission_planner/domain/__init__.py); [ConstraintSpec](../src/mission_planner/domain/__init__.py) | См. функции в файле |
 | [Обязательные временные ограничения](../tutorials/optimization/31_hard_constraints.py) | [ConstraintSpec](../src/mission_planner/domain/__init__.py); [bind_formula](../src/mission_planner/domain/formula_constraints.py) | См. функции в файле |
 | [Перенос целого блока наблюдений](../tutorials/optimization/32_block_search.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | См. функции в файле |
+| [Внешний оптимизатор SciPy через стандартный L1 API](../tutorials/optimization/external_optimizer.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [EvaluationCache](../src/mission_planner/plugins/outer/optimization/nsga.py) | `--output` |
 
 ## Сценарии нескольких предметных областей
 

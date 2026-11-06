@@ -129,6 +129,9 @@ class EngineRegistry:
             raise PlannerError("SCHEMA_VERSION_UNSUPPORTED", "Неподдерживаемый контракт движка")
         if not engine.spec.scenarios:
             raise PlannerError("ENGINE_SCENARIOS_REQUIRED", "Плагин не объявил поддерживаемые сценарии")
+        if engine.spec.kind == 'outer':
+            from mission_planner.app.optimization import optimizer_contract
+            optimizer_contract(engine)
         self.engines[key] = engine
 
     def get(self, kind: str, plugin_id: str):
