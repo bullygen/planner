@@ -44,8 +44,7 @@ class EngineRegistry:
 
     def application_plugins(self):
         """None выбирает установленные плагины; () оставляет только общее ядро."""
-        from mission_planner.app.extensions import installed_plugins
-        from mission_planner.app.extensions import validate_plugins
+        from mission_planner.app.extensions import installed_plugins, validate_plugins
         if self.plugins is None:
             self.plugins = installed_plugins()
         return validate_plugins(self.plugins)
@@ -132,6 +131,13 @@ class EngineRegistry:
         if engine.spec.kind == 'outer':
             from mission_planner.app.optimization import optimizer_contract
             optimizer_contract(engine)
+        if engine.spec.kind == 'training':
+            for name, args in (('train', (None, None)), ('propose', (None, None, None))):
+                method = getattr(engine, name, None)
+                try:
+                    inspect.signature(method).bind(*args)
+                except (TypeError, ValueError) as error:
+                    raise PlannerError('TRAINING_CONTRACT_INVALID', 'Неверный метод внешнего обучения', method=name) from error
         if engine.spec.kind == 'scheduler':
             from mission_planner.app.scheduling import scheduler_contract
             scheduler_contract(engine)

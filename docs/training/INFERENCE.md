@@ -1,21 +1,331 @@
 # Использование обученной модели
 
-Сохранённая модель загружается через `ModelBundle`. Из её выходов формируются
-предложения для планировщика. Для применения учитываются контракт модели,
-область входных задач и выбранная политика проверки.
+Здесь описан встроенный `ModelBundle`. Внешняя архитектура использует
+свою функцию `predict` и [общую операцию propose для L5](external.md);
+её веса не загружаются во встроенную сеть.
 
-`infer_schedule` связывает модель с построением расписания. Результат должен
-сохранять физические условия исходной задачи; предсказание модели не заменяет
-проверку ограничений и исполнение выбранным двойником.
+Применение модели состоит из проверки сохранённых весов, проверки области
+входной задачи, получения предложений и их независимого исправления или
+подтверждения. Сеть может ошибиться и при высокой собственной оценке успеха.
+Поэтому предсказания хранятся отдельно от исполненных физических результатов,
+а классический планировщик остаётся доступен как основной проверяющий и
+резервный путь.
 
-## Python API
+## Какой объект выбирает пользователь
 
-| Модуль | Определения в исходном коде |
+Встроенный путь выбирает `ModelRegistryEntry` из проекта. Это запись реестра
+с состоянием допуска, контрактом и ссылками на файлы. Её имя в проекте и
+`contract['model_id']` выполняют разные роли: обычный вызов с `model_entry`
+использует имя объекта, а публичный JSON-запрос — идентификатор контракта.
+Последний должен задавать одну непротиворечивую цепочку версий допуска.
+После повышения состояния выбирается её конечная запись по `parent_entry`,
+а не по времени сохранения. Ветвление или независимые записи с одним ID
+вызывают отказ; исключённая модель не заменяется прежней рабочей версией.
+
+`candidate_from_training(planner, run)` проверяет завершённый `TrainingRun`
+и создаёт экспериментальное представление модели для сравнения. Функция
+сама не добавляет его в реестр и не присваивает допуск. `resolve_candidate`
+принимает имя или объект сохранённого обучения/реестра и приводит его к
+такому представлению. Штатная последовательность независимого сравнения
+и регистрации использует операции `benchmark` и `register_model`.
+
+Модели `RETIRED` и `REJECTED` не применяются. Для обычного рабочего сценария
+нужна `PRODUCTION`-модель с действительным свидетельством допуска.
+Экспериментальная модель допускается в явно заданной песочнице
+`intent.scenario.sandbox=True` или внутри сравнения. Замена строки состояния
+в JSON не создаёт необходимое свидетельство.
+
+## `ModelBundle` — загрузка и проверка весов
+
+```python
+bundle = ModelBundle(planner, entry, max_parameters=80000000,
+                     max_weight_bytes=1024**3)
+```
+
+`planner` должен иметь хранилище артефактов, `entry` — объект записи модели.
+Проверяется совпадение контракта с сохранённым файлом, происхождение и размер
+весов, число параметров, имена тензоров, формы, типы и конечность значений.
+Предел файла и числа параметров не заменяет общий бюджет памяти расчёта.
+
+Текущая реализация загружает веса на CPU через `torch.load` с
+`weights_only=True` и отображением файла в память. Сначала создаётся описание
+форм сети без выделения второго полного набора весов. Тензоры связываются
+с этой сетью, после чего включается режим применения. Произвольный Python-код
+из JSON проекта не импортируется. Место исполнения встроенного обучения
+задаётся отдельно; оно не меняет автоматически устройство `ModelBundle`.
+
+Создание объекта ещё не подтверждает пригодность модели для конкретного
+опыта. Для этого проверяются типы задач, признаки и область размеров графа.
+
+## Выход за область обучения и проверки
+
+`bundle.ood(graph, range_tolerance=0.)` возвращает `detected`, `reasons`,
+`score`, сведения о размерах и признак выполнения числовой проверки.
+Сопоставляются схема, тип сценария, типы действий и ограничений, диапазоны
+train-признаков и размеры графов из validation.
+
+Число `score` характеризует выход статических признаков за сохранённые
+диапазоны. Для столбцов с масштабом `s` оно строится из величин вида
+
+$$
+D=\max_{i,j}\left(0,\frac{l_j-x_{ij}}{s_j},\frac{x_{ij}-u_j}{s_j}\right).
+$$
+
+Это не вероятность отказа. Неизвестный тип действия может вызвать отказ
+даже при малом числовом расстоянии признаков. При несовместимых размерах
+числовая проверка может не выполняться; тогда `score=None`, а не ноль.
+`range_tolerance` задаёт неотрицательный допуск по нормированному расстоянию.
+
+Размеры графа сравниваются с наблюдавшимися минимумами и максимумами
+числа узлов, рёбер и целей validation-выборки. Отсутствующий диапазон не
+восстанавливается по train или test. Такая проверка ограничивает область
+применения, но не является статистическим доказательством обобщения модели.
+
+<!-- example: runnable inference_graph_size_scope -->
+```python
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
+from mission_planner.plugins.training.graph_transformer.inference.graph_size_ood import (
+    empty_ranges, add_graph, assess_graph_size,
+)
+
+reference = empty_ranges()
+small = build_graph(demo_intent(scan_count=1))
+add_graph(reference, small)
+assert assess_graph_size(small, reference)['status'] == 'within_validation_range'
+larger = build_graph(demo_intent(scan_count=2))
+check = assess_graph_size(larger, reference)
+assert 'GOALS_COUNT_OUTSIDE_VALIDATION' in check['reasons']
+```
+
+Здесь проверяется только API контроля размеров на явно созданном учебном
+диапазоне. Сохранённая рабочая модель использует диапазоны своего датасета.
+
+## Три режима встроенного L2
+
+Общая функция `infer_schedule(planner, entry, intent, configuration, ...)`
+возвращает `ScheduleCandidate`. Публичный вызов с именем записи модели:
+
+```python
+plan = planner.propose(intent, model_entry='имя записи модели в проекте',
+    configuration={
+        'mode': 'neural_proposal_gds_repair',
+        'beam_width': 1, 'top_k': 1,
+        'max_expansions': 32, 'max_steps': 16, 'max_repairs': 1,
+    })
+```
+
+Этот фрагмент предполагает существующую запись модели и нужный допуск
+сценария. Он не создаёт и не обучает веса. Передаваемые квоты относятся
+к конкретному поиску; их следует согласовать с количеством целей и общим бюджетом.
+
+| `mode` | Работа модели и классического алгоритма |
 | --- | --- |
-| [plugins.training.inference](../../src/mission_planner/plugins/training/inference.py) | `inference_budget`, `model_call`, `value_preferences`, `decoded_values`, `last_values`, `ModelBundle`, `decode_proposals`, `value_prediction`, `preference_score`, `infer_schedule` |
-| [plugins.training.model_artifacts](../../src/mission_planner/plugins/training/model_artifacts.py) | `candidate_from_training`, `resolve_candidate` |
-| [plugins.training.runtime](../../src/mission_planner/plugins/training/runtime.py) | `supported_scenarios`, `runtime_scheduler`, `native_calls` |
+| `neural_proposal_gds_repair` | Сеть предлагает последовательности; выбранный классический L2 исправляет и проверяет ограниченное число вариантов |
+| `neural_guided_search` | Поиск учитывает вероятность последовательности и явно заданное предпочтение по предсказанным критериям; затем применяется тот же внешний ремонт |
+| `teacher_assist` | Сначала получается базовый план; сеть оценивает варианты учителя, а выбранные улучшения проходят ремонт и проверку |
 
-Ссылка на модуль открывает исходное определение для сверки реализации.
+В `teacher_assist` исходный базовый план сохраняется. Новый вариант выбирается
+только при лучшей предсказанной оценке относительно него, а после неудачных
+попыток исправления можно вернуться к базовому. Такое сравнение прогнозов
+само по себе не доказывает улучшения научного результата.
+
+Для обычного маршрута `planner.schedule(intent)` можно выбрать
+`intent.scenario.profile.scheduler='learned'` и записать в
+`scenario.config['learned_scheduler']` объект с `model_entry` и `search`.
+`search` содержит ту же конфигурацию режима. Классический исполнитель
+проверки определяется учебным адаптером предметной области; он не должен
+рекурсивно выбирать ту же обученную модель как собственный резерв.
+
+## Квоты и внешние маски
+
+`decode_proposals` строит варианты с помощью внешней маски допустимых действий
+и один раз вычисленного статического представления графа. Во время поиска
+хранится ограниченное число продолжений. Недопустимые действия не становятся
+разрешёнными от высокой вероятности модели.
+
+| Параметр | Что ограничивает |
+| --- | --- |
+| `beam_width` | Число сохраняемых продолжений, от 1 до 256 |
+| `top_k` | Число рассматриваемых действий на раскрываемое продолжение, от 1 до 256 |
+| `max_steps` | Число шагов выбора; не больше числа целей плюс EOS в самом декодере |
+| `max_expansions` | Общий предел раскрытий, не более 100000 |
+| `max_nodes` | Число узлов графа, не более 100000 |
+| `max_repairs` | Число попыток исправления предложений, от 1 до 256 |
+| `minimum_action_probability` | Порог вероятности рассматриваемого действия от 0 до 1 |
+| `teacher_restarts` | Дополнительные варианты учителя в `teacher_assist`, от 1 до 100 |
+
+`inference_budget` отвергает нулевые, дробные и логические значения квот.
+Бюджет обращений к L3 и время исполнения контролируются приложением отдельно.
+Снижение числа обращений к сети не означает уменьшения числа физических
+проверок в той же пропорции.
+
+<!-- example: runnable inference_integer_budgets -->
+```python
+from mission_planner.errors import PlannerError
+from mission_planner.plugins.training.graph_transformer.inference.engine import inference_budget
+
+assert inference_budget({'beam_width': 4}, 'beam_width', maximum=256) == 4
+for invalid in (0, True, 2.5):
+    try:
+        inference_budget({'beam_width': invalid}, 'beam_width', maximum=256)
+    except PlannerError as error:
+        assert error.code == 'INFERENCE_BUDGET'
+    else:
+        raise AssertionError('Неверная квота не должна округляться')
+```
+
+## Как читать предсказанные показатели
+
+`decoded_values(contract, values)` преобразует последний вектор исходных
+выходов в словарь. Для бинарных исходов используется сигмоида, для
+регрессионного показателя — обратная нормировка:
+
+$$
+p=\frac{1}{1+\exp(-z)},\qquad \widehat f=\mu+s\,\widehat z.
+$$
+
+Необученная вероятность возвращается как `None`; необученный регрессионный
+выход не добавляется в `metrics`. Неконечный прогноз отклоняется.
+`last_values` проверяет форму последовательности и применяет это преобразование
+к последнему состоянию. `value_prediction` получает прогноз для конкретной
+программы, но не превращает его в измеренный результат L3/L4.
+
+Режимы выбора по оценке требуют `objective_preference` — явных неотрицательных
+весов заданных критериев, хотя бы один вес должен быть положительным.
+`value_preferences` проверяет фактическое обучение выбранных выходов на
+измеренных метках. `preference_score` строит скаляр для данного поиска:
+
+$$
+S=\sum_j w_j s_j\widehat f_j,\qquad
+s_j=\begin{cases}1,&\text{максимизация},\\-1,&\text{минимизация}.\end{cases}
+$$
+
+Веса следует выбирать с учётом обратных единиц показателей, чтобы складываемые
+вклады имели согласованный смысл. Это пользовательское правило отбора,
+а не универсальная физическая ценность программы. В управляемом оценкой
+поиске `policy_weight` строго между 0 и 1 смешивает такой балл с усреднённой
+логарифмической вероятностью последовательности. Реальные критерии затем
+получаются обычным оцениванием программы.
+
+## Продолжение частичного плана и публичный JSON L2
+
+Для явного состояния и закреплённого префикса используется формат
+`planner-inference-request-1.0`. `make_context(planner, intent, partial_plan=(),
+features=None)` формирует `partial_plan`, `current_state` и `valid_action_mask`
+без загрузки весов, вызова решателя или L3. Неизвестные физические признаки
+в JSON остаются `None`. Собственные измеренные `features` должны соответствовать
+описанию состояния; они не становятся физическим checkpoint двойника.
+
+Маска включает явный порядок `goal_ids` и связь с текущим контекстом.
+Порядок ключей словаря JSON не используется как порядок действий сети.
+`prepare_context` заново проверяет маску и исходное состояние перед загрузкой
+модели. Устаревшая или вручную расширенная маска вызывает отказ.
+Закреплённый префикс проверяется и после ремонта или резервного планирования.
+
+<!-- example: runnable inference_request_context -->
+```python
+from copy import deepcopy
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.domain import MissionProject
+from mission_planner.errors import PlannerError
+from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from mission_planner.plugins.training.graph_transformer.inference.inference_context import (
+    make_context, prepare_context,
+)
+from mission_planner.plugins.training.graph_transformer.inference.inference_request import validate_message
+
+intent = demo_intent(scan_count=1)
+project = MissionProject(name='inference-format-example')
+project.add_item(intent)
+planner = MissionPlanner(project)
+request = {
+    'schema_version': 'planner-inference-request-1.0',
+    'model_id': 'format-example-without-loaded-weights',
+    'scenario': intent.to_dict(),
+    **make_context(planner, intent),
+    'search': {'mode': 'beam', 'beam_width': 2, 'top_k': 2, 'max_expansions': 8},
+    'fallback': {'engine': 'gds', 'on_ood': True, 'on_failure': True},
+}
+validate_message(request, 'planner-inference-request-1.0')
+prepared, context = prepare_context(planner, intent, request)
+assert context['mask']['mask'] == request['valid_action_mask']['allowed']
+
+changed = deepcopy(request)
+changed['valid_action_mask']['allowed'][0] = not changed['valid_action_mask']['allowed'][0]
+try:
+    prepare_context(planner, intent, changed)
+except PlannerError as error:
+    assert error.code == 'INFERENCE_REQUEST_INVALID'
+else:
+    raise AssertionError('Изменённая внешняя маска должна быть отклонена')
+```
+
+Блок проверяет формат и контекст. Указанный демонстрационный `model_id`
+не загружает и не регистрирует модель. Для расчёта требуется идентификатор
+настоящей записи модели, после чего вызывается
+`planner.propose(intent, request=request)`. Поле `search.mode='beam'` этого
+публичного формата соответствует маршруту предложений с внешним ремонтом;
+названия трёх внутренних режимов не подставляются вместо него.
+
+`infer_request(planner, request)` предоставляет отдельный интерфейс JSON→JSON.
+Чтобы сохранить результат обычным способом, используйте операцию `propose`.
+`inference_response(plan)` восстанавливает полный JSON-ответ из сохранённого
+плана и его описания. После изменения плана прежний ответ считается устаревшим.
+
+## Предложения L1 и архив уже рассчитанных вариантов
+
+Формат `outer-planner-inference-1.0` применяется к отбору кандидатов L1.
+Он содержит исходную задачу и переменные, поколение и бюджеты поиска,
+популяцию предложенных векторов, число требуемых предложений,
+`objective_preferences` и архив ранее оценённых вариантов.
+
+Векторы проверяются по размерности, границам и целочисленности без
+автоматического обрезания или округления. Архив должен ссылаться на настоящие
+сохранённые оценки соответствующей задачи. Произвольные числа, названные
+архивом Парето, не становятся физическими наблюдениями.
+
+`infer_outer_request` возвращает прогнозы и отобранные векторы.
+`planner.propose(intent, request=...)` для этого формата сохраняет `DataProduct`
+со ссылками на запрос, ответ и исходные оценки архива.
+`outer_response(planner, product)` читает и проверяет сохранённый ответ.
+Его признаки `predictions_are_physical_labels=False` и
+`final_validation_required=True` означают, что предложения ещё должны пройти
+обычные L2 и выбранные L3/L4 перед использованием как результатов опыта.
+
+## Резервный путь и диагностика
+
+В публичном L2-запросе `fallback.engine` должен совпадать с классическим
+решателем адаптера. `on_ood` и `on_failure` явно разрешают соответствующий
+переход. Если запрос запрещает резервный путь, неподтверждённая модель
+не применяется молча: возвращается `MODEL_FALLBACK_DISABLED`.
+
+Причинами перехода могут быть выход за область модели, повреждённые или
+непригодные веса, ошибка её исполнения либо отсутствие успешно исправленного
+предложения. Отмена задания и ошибки конфигурации не выдаются за обычную
+неудачу нейросети. В `diagnostics['learned']` сохраняются выбранный режим,
+причина перехода, число вызовов решателя, ремонтов, параметры поиска и
+предсказания. Их следует сопоставлять с настоящим результатом исполнения.
+
+Для HTTPS используются те же операции над сохранённой задачей: в атрибутах
+`propose` передаётся либо `model_entry` с `configuration`, либо целый `request`.
+Смешивать эти два способа в одном обращении нельзя. Подготовка запроса
+не меняет исходный объект проекта; изменения задачи сохраняются новой версией.
+
+| Код отказа | Что проверить |
+| --- | --- |
+| `MODEL_ENTRY_REQUIRED` | Однозначный выбор сохранённой записи модели |
+| `MODEL_NOT_APPROVED` | Состояние допуска и явный режим песочницы |
+| `MODEL_CONTRACT_MISMATCH`, `MODEL_WEIGHTS_MISMATCH` | Паспорт, соответствие и целостность файлов |
+| `MODEL_HEAD_UNTRAINED`, `MODEL_HEAD_UNAVAILABLE` | Получала ли выбранная величина подходящие учебные метки |
+| `INFERENCE_BUDGET` | Целочисленные квоты и размеры задачи |
+| `INFERENCE_REQUEST_INVALID` | Формат, состояние, порядок целей и актуальность маски |
+| `INFERENCE_RESPONSE_STALE` | Не изменён ли план после получения ответа |
+
+Исходные определения: [загрузка и поиск L2](../../src/mission_planner/plugins/training/graph_transformer/inference/engine.py),
+[контекст и маски](../../src/mission_planner/plugins/training/graph_transformer/inference/inference_context.py),
+[публичный запрос L2](../../src/mission_planner/plugins/training/graph_transformer/inference/inference_request.py),
+[запрос L1](../../src/mission_planner/plugins/training/graph_transformer/inference/outer_request.py)
+и [подготовка записи модели](../../src/mission_planner/plugins/training/graph_transformer/model/model_artifacts.py).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

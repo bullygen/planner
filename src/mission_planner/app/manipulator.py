@@ -7,11 +7,9 @@ from typing import get_type_hints
 
 from msb_arch import Manipulator, RequestJournal, RequestMetrics, Super
 
+from mission_planner.app.registry import EngineRegistry, default_registry
 from mission_planner.domain import DOMAIN_TYPES, MissionProject, ScenarioSnapshot
 from mission_planner.storage.local_project_store import atomic_json, digest
-
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.app.registry import default_registry
 
 
 class DurableJournal:
@@ -76,12 +74,14 @@ class MissionPlanner(Manipulator):
         self.register_operation(ConstraintCoverage(self))
         from mission_planner.operations.routines import InstantiateRoutine
         self.register_operation(InstantiateRoutine(self))
-        from mission_planner.operations.workflow import OPERATIONS
         from mission_planner.operations.hierarchy import OPERATIONS as HIERARCHY_OPERATIONS
+        from mission_planner.operations.workflow import OPERATIONS
         for operation in (*OPERATIONS, *HIERARCHY_OPERATIONS):
             self.register_operation(operation(self))
         from mission_planner.operations.tasks import RunTask
-        from mission_planner.plugins.training.operations import OPERATIONS as TRAINING_OPERATIONS
+        from mission_planner.plugins.training.graph_transformer.workflow.operations import (
+            OPERATIONS as TRAINING_OPERATIONS,
+        )
         self.register_operation(RunTask(self))
         for operation in TRAINING_OPERATIONS:
             self.register_operation(operation(self))
@@ -114,8 +114,8 @@ class MissionPlanner(Manipulator):
 
     def get_catalogue(self) -> dict:
         """Формы и доступные операции происходят из модели самого MSB."""
-        from mission_planner.domain.documentation import model_field_descriptions
         from mission_planner.domain.configuration_help import configuration_help
+        from mission_planner.domain.documentation import model_field_descriptions
         from mission_planner.operations.workflow import Configure
         fields = {cls.__name__: {name: str(annotation).replace("typing.", "")
                                 for name, annotation in get_type_hints(cls).items() if not name.startswith("_")}

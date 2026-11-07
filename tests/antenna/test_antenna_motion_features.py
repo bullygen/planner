@@ -5,7 +5,12 @@ from types import SimpleNamespace
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph import FEATURE_SCHEMA, NODE_FEATURES, build_graph, require_graph_schema
+from mission_planner.plugins.training.graph_transformer.model.graph import (
+    FEATURE_SCHEMA,
+    NODE_FEATURES,
+    build_graph,
+    require_graph_schema,
+)
 
 
 def graph_fixture():

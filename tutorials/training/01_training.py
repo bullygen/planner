@@ -9,7 +9,10 @@ import argparse
 import json
 
 from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.plugins.training.pipelines import dataset_pipeline, training_pipeline
+from mission_planner.plugins.training.graph_transformer.workflow.pipelines import (
+    dataset_pipeline,
+    training_pipeline,
+)
 from mission_planner.scenarios.training import demo_intent, smoke_training_configuration
 from mission_planner.storage.local_project_store import ProjectStore
 

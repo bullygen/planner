@@ -13,12 +13,17 @@ const source = {type:'ExperimentIntent', name:'original', scenario:{scenario:'an
   profile:{scheduler:'gds', twin:'antenna', observation:'obs', science:'science'}, config:{physical:{x:1}}}};
 const catalogue = {engines:[
   {kind:'scheduler',plugin_id:'external',scenarios:['antennaarray']},
-  {kind:'scheduler',plugin_id:'wrong-domain',scenarios:['spacecraft']}]};
+  {kind:'scheduler',plugin_id:'wrong-domain',scenarios:['spacecraft']},
+  {kind:'training',plugin_id:'external-ppo',scenarios:['antennaarray']}]};
 const original = JSON.stringify(source);
 assert.strictEqual(api.choices(source,catalogue,'scheduler').length,1);
 const changed = api.select(source,catalogue,'scheduler','external');
 assert.strictEqual(changed.scenario.profile.scheduler,'external');
 assert.strictEqual(JSON.stringify(source), original);
+const training = api.select(source,catalogue,'training','external-ppo');
+assert.strictEqual(training.scenario.config.training_module,'external-ppo');
+assert.strictEqual(JSON.stringify(training.scenario.profile),JSON.stringify(source.scenario.profile));
+assert.strictEqual(api.select(training,catalogue,'training','').scenario.config.training_module,undefined);
 assert.throws(()=>api.select(source,catalogue,'scheduler','wrong-domain'));
 assert.throws(()=>api.select(source,catalogue,'scheduler',''));
 const scienceOff = api.select(source,catalogue,'observation','');

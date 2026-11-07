@@ -9,9 +9,12 @@ from pymoo.operators.survival.rank_and_crowding.metrics import calc_crowding_dis
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.dataset import control_progress
-from mission_planner.plugins.training.graph import build_graph
-from mission_planner.plugins.training.teachers import prepare_teacher, run_teacher
+from mission_planner.plugins.training.graph_transformer.data.production import control_progress
+from mission_planner.plugins.training.graph_transformer.environment.teachers import (
+    prepare_teacher,
+    run_teacher,
+)
+from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
 
 
 def preference_vector(preferences, objective_specs):
@@ -59,7 +62,7 @@ def rank_predictions(scores, eligible, archive=(), preferences=None):
 def screen_candidates(planner, bundle, candidates, count, *, total, seed, generation, configuration,
                       objective_specs, archive=(), preferences=None):
     """Последовательный проход: число intent/graph/plan в RAM не растёт с pool."""
-    from mission_planner.plugins.training.inference import value_prediction
+    from mission_planner.plugins.training.graph_transformer.inference.engine import value_prediction
     eligible, scores, records = [], [], []
     tolerance = configuration.get('ood_range_tolerance', 0.)
     for index, candidate in enumerate(candidates):

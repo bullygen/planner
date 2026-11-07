@@ -6,7 +6,10 @@
 
 from mission_planner.app.registry import engine_spec
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.runtime import runtime_scheduler, supported_scenarios
+from mission_planner.plugins.training.graph_transformer.environment.runtime import (
+    runtime_scheduler,
+    supported_scenarios,
+)
 
 
 class LearnedScheduler:
@@ -14,15 +17,15 @@ class LearnedScheduler:
 
     IMPLEMENTATION_FILES = {'block_decisions': '../../../domain/block_decisions.py',
                             'block_moves': '../../../domain/plans.py',
-                            'runtime': '../../training/runtime.py', 'teachers': '../../training/teachers.py',
-                            'inference': '../../training/inference.py',
-                            'graph_size_ood': '../../training/graph_size_ood.py',
-                            'inference_context': '../../training/inference_context.py',
-                            'inference_request': '../../training/inference_request.py',
-                            'inference_request_schema': '../../training/schemas/planner-inference-request-1.0.json',
-                            'inference_response_schema': '../../training/schemas/planner-inference-response-1.0.json',
-                            'model_contract': '../../training/contracts.py',
-                            'model_contract_schema': '../../training/schemas/model-contract-1.0.json'}
+                            'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
+                            'inference': '../../training/graph_transformer/inference/engine.py',
+                            'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
+                            'inference_context': '../../training/graph_transformer/inference/inference_context.py',
+                            'inference_request': '../../training/graph_transformer/inference/inference_request.py',
+                            'inference_request_schema': '../../training/graph_transformer/inference/schemas/planner-inference-request-1.0.json',
+                            'inference_response_schema': '../../training/graph_transformer/inference/schemas/planner-inference-response-1.0.json',
+                            'model_contract': '../../training/graph_transformer/model/contracts.py',
+                            'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
 
     def __init__(self, planner):
         self.planner = planner
@@ -48,7 +51,7 @@ class LearnedScheduler:
         if rejected is not None:
             return rejected
         from mission_planner.domain import ModelRegistryEntry
-        from mission_planner.plugins.training.inference import infer_schedule
+        from mission_planner.plugins.training.graph_transformer.inference.engine import infer_schedule
         entry = self.planner.project.get_item(entry_name)
         if not isinstance(entry, ModelRegistryEntry):
             raise PlannerError("MODEL_ENTRY_REQUIRED", "Выбранный объект не является записью model registry")

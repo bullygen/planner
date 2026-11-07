@@ -1,4 +1,4 @@
-"""Одинаковая функция (input, context) поверх стандартных операций MSB L1–L4.
+"""Одинаковая функция (input, context) поверх стандартных операций MSB L1–L5.
 
 Здесь только оформление вызовов. Физику, преобразование входов библиотеки
 и смысл результата задаёт пользовательская функция.
@@ -35,7 +35,7 @@ from mission_planner.storage.local_project_store import digest
 
 LEVELS = {'L1': ('outer', 'optimize'), 'L2': ('scheduler', 'schedule'),
           'L3': ('twin', 'simulate'), 'L4.generate': ('observation', 'synthesize'),
-          'L4.infer': ('science', 'infer')}
+          'L4.infer': ('science', 'infer'), 'L5': ('training', 'train')}
 EMPTY_PARAMETERS = {'type': 'object', 'properties': {}, 'additionalProperties': False}
 
 
@@ -69,6 +69,7 @@ class Module:
     oracle(query, context) переводит запрос произвольного L2 в пробу L3.
     forecast=True разрешает тому же run обрабатывать неполную программу L3;
     функция различает режимы через context.operation.
+    Для L5 run обучает, predict(input, context) применяет сохранённую модель.
     """
     name: str
     level: str
@@ -82,6 +83,7 @@ class Module:
     data_schema: dict | None = None
     observation_kinds: tuple[str, ...] = ()
     modes: tuple[str, ...] = ('pareto',)
+    predict: Callable | None = None
 
     def __post_init__(self):
         if (not isinstance(self.name, str) or not self.name.strip() or self.level not in LEVELS
@@ -90,9 +92,11 @@ class Module:
             raise PlannerError('MODULE_INVALID', 'Нужны имя, уровень и поддерживаемые сценарии')
         if self.oracle is not None and self.level != 'L2' or self.forecast and self.level != 'L3':
             raise PlannerError('MODULE_INVALID', 'oracle относится к L2, forecast — к L3')
+        if (self.level == 'L5' and self.predict is None) or (self.predict is not None and self.level != 'L5'):
+            raise PlannerError('MODULE_INVALID', 'Для L5 нужна функция predict(input, context)')
         if self.level == 'L1' and (not self.modes or set(self.modes) - {'pareto', 'extrema', 'sensitivity'}):
             raise PlannerError('MODULE_INVALID', 'Укажите поддерживаемые режимы L1')
-        for function in (self.run, self.oracle):
+        for function in (self.run, self.oracle, self.predict):
             if function is None:
                 continue
             if not callable(function) or inspect.iscoroutinefunction(function):
@@ -110,12 +114,18 @@ class Module:
 
     def implementation(self):
         """Происхождение функции; для библиотек используются версии установленных пакетов."""
-        return {'run': _function_identity(self.run),
+        identity = {'run': _function_identity(self.run),
                 'oracle': _function_identity(self.oracle) if self.oracle is not None else None,
                 'packages': {name: metadata.version(name) for name in self.packages}}
+        if self.predict is not None:
+            identity['predict'] = _function_identity(self.predict)
+        return identity
 
     def engine(self):
         """Создать обычный движок существующего реестра и операций MSB."""
+        if self.level == 'L5':
+            from mission_planner.plugins.training.core.external import FunctionTrainer
+            return FunctionTrainer(self)
         return {'L1': FunctionOptimizer, 'L2': FunctionScheduler, 'L3': FunctionTwin,
                 'L4.generate': FunctionObserver, 'L4.infer': FunctionScience}[self.level](self)
 

@@ -67,8 +67,8 @@ class ArtifactRef(Entity):
 class EngineSpec(Entity):
     """Установленный вычислительный plug-in и его версия контракта."""
 
-    kind: Literal["outer", "scheduler", "twin", "observation", "science"]
-    """Уровень/роль движка: outer, scheduler, twin, observation или science."""
+    kind: Literal["outer", "scheduler", "twin", "observation", "science", "training"]
+    """Уровень/роль движка: outer, scheduler, twin, observation, science или training."""
     plugin_id: str
     """ID установленного разрешённого плагина; это не Python путь из пользовательского проекта."""
     plugin_version: str

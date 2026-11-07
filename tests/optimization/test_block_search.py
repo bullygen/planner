@@ -2,18 +2,29 @@
 
 import pytest
 
-from mission_planner.domain import (BlockContract, ExperimentIntent, Goals, PlanEvaluation,
-                                   PlanNode, ScheduleCandidate, TimeWindow)
+from mission_planner.domain import (
+    BlockContract,
+    ExperimentIntent,
+    Goals,
+    PlanEvaluation,
+    PlanNode,
+    ScheduleCandidate,
+    TimeWindow,
+)
 from mission_planner.domain.block_decisions import prepare_block_starts
 from mission_planner.domain.hierarchy import configuration_hash, node_hash
-from mission_planner.domain.plans import freeze_selection, insert_block, intent_from_schedule, move_block, require_checked
+from mission_planner.domain.plans import (
+    freeze_selection,
+    insert_block,
+    intent_from_schedule,
+    move_block,
+    require_checked,
+)
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+from mission_planner.plugins.outer.optimization.nsga import DecisionCodec, OuterOptimizer
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from optimization.test_soft_preferences import intent
-from optimization.test_soft_preferences import plan
+from optimization.test_soft_preferences import intent, plan
 
 
 def fixture(*, level='block', nested=False, scenario='antennaarray'):
@@ -213,13 +224,15 @@ def test_warm_start_never_serializes_old_trace_and_candidate_roundtrip_has_no_al
 
 def test_preparation_operation_is_queued_and_preserves_source_without_physics(tmp_path, monkeypatch):
     from pathlib import Path
+
     import mission_planner
     # The child must import the same selected package as the parent, including a wheel target.
     monkeypatch.setenv('PYTHONPATH', str(Path(mission_planner.__file__).resolve().parents[1]))
     from fastapi.testclient import TestClient
+
     from mission_planner.adapters.web.api import create_app
-    from mission_planner.storage.local_project_store import ProjectStore
     from mission_planner.app.worker import run_worker
+    from mission_planner.storage.local_project_store import ProjectStore
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.auth.create_user('operator','block-test-password','admin',bootstrap=True)
     store=ProjectStore(tmp_path); project=store.create('blocks')
@@ -245,8 +258,9 @@ def test_preparation_operation_is_queued_and_preserves_source_without_physics(tm
 def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,tmp_path):
     import builtins
     from types import SimpleNamespace
-    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
+
     from mission_planner.app.registry import EngineRegistry
+    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     engine=LearnedOuterOptimizer(SimpleNamespace(registry=EngineRegistry()))
     real_import=builtins.__import__
     def guarded(name,*args,**kwargs):
@@ -263,13 +277,14 @@ def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,t
 def test_learned_scheduler_receives_materialized_locks_before_feature_extraction(monkeypatch):
     import sys
     from types import ModuleType, SimpleNamespace
+
+    from mission_planner.app.registry import EngineRegistry
     from mission_planner.domain import ModelRegistryEntry
     from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
-    from mission_planner.app.registry import EngineRegistry
     registry=EngineRegistry(); registry.register(GdsScheduler())
     entry=ModelRegistryEntry(name='fixture-model')
     planner=SimpleNamespace(registry=registry,project=SimpleNamespace(get_item=lambda _:entry))
-    fake=ModuleType('mission_planner.plugins.training.inference')
+    fake=ModuleType('mission_planner.plugins.training.graph_transformer.inference.engine')
     def inspect_input(planner,entry,value,configuration,**kwargs):
         assert value.blocks[0].start_s==8.
         assert [a['start_s'] for a in value.scenario.config['locked_actions']]==[8.,11.]

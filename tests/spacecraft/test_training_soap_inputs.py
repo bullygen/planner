@@ -4,18 +4,19 @@ from copy import deepcopy
 from types import SimpleNamespace as NS
 
 import pytest
-
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
 from soap_adapter.payload import prepare_payload, validate_payload
-from mission_planner.plugins.training.input_adapters import SpacecraftTrainingDomain
-from mission_planner.plugins.training.instance_contract import read_instance, restore_intent
-from mission_planner.plugins.training.storage import publish_json
-from mission_planner.ports.simulator import SimulatorRequest, SimulationStatus
+from training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain, manifest_factory
+from training.graph_transformer.data.test_training_instance_contract import input_factory
+
+from mission_planner.plugins.training.core.storage import publish_json
+from mission_planner.plugins.training.graph_transformer.data.instance_contract import (
+    read_instance,
+    restore_intent,
+)
+from mission_planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
+from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter, SoapSimulator
+from mission_planner.ports.simulator import SimulationStatus, SimulatorRequest
 from spacecraft.soap.test_soap_execution_contract import payload
-from training.test_dataset_manifest import FixtureTrainingDomain
-from training.test_dataset_manifest import manifest_factory
-from training.test_training_instance_contract import input_factory
 
 
 @pytest.mark.parametrize('field', ['dump_speed', 'acc_speed'])

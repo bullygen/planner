@@ -2,7 +2,8 @@
 'use strict';
 globalThis.ModuleSelector = (() => {
   const roles = [['outer', 'L1 · Оптимизация'], ['scheduler', 'L2 · Расписание'],
-    ['twin', 'L3 · Цифровой двойник'], ['observation', 'L4 · Измерения'], ['science', 'L4 · Обработка']];
+    ['twin', 'L3 · Цифровой двойник'], ['observation', 'L4 · Измерения'], ['science', 'L4 · Обработка'],
+    ['training', 'L5 · Обучение']];
   const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
   function scene(value) {
     return value?.type === 'ExperimentIntent' ? value.scenario : value?.type === 'ScenarioSnapshot' ? value : null;
@@ -18,7 +19,12 @@ globalThis.ModuleSelector = (() => {
     const current = scene(value);
     if (!current || !roles.some(role => role[0] === kind)) throw new Error('Выберите научную задачу.');
     if (id && !choices(value, catalogue, kind).some(engine => engine.plugin_id === id)) throw new Error('Модуль не поддерживает эту задачу.');
-    if (!id && !['observation', 'science'].includes(kind)) throw new Error('Выберите установленный модуль.');
+    if (!id && !['observation', 'science', 'training'].includes(kind)) throw new Error('Выберите установленный модуль.');
+    if (kind === 'training') {
+      const config = {...current.config};
+      if (id) config.training_module = id; else delete config.training_module;
+      return replaceScene(value, {...current, config});
+    }
     const profile = {...current.profile, [kind]: id};
     if (!id && ['observation', 'science'].includes(kind)) Object.assign(profile, {observation: '', science: ''});
     return replaceScene(value, {...current, profile});
@@ -55,7 +61,7 @@ globalThis.ModuleSelector = (() => {
       const current = scene(value), catalog = catalogue();
       if (!current || !catalog) { host.hidden = true; stamp = ''; return; }
       const editable = canWrite() && (catalog.configuration_types || []).includes(value.type);
-      const nextStamp = JSON.stringify([current.scenario, current.profile, current.config?.module_parameters, editable, catalog.engines]);
+      const nextStamp = JSON.stringify([current.scenario, current.profile, current.config?.module_parameters, current.config?.training_module, editable, catalog.engines]);
       host.hidden = false;
       if (nextStamp === stamp) return;
       stamp = nextStamp;
@@ -65,9 +71,10 @@ globalThis.ModuleSelector = (() => {
       const grid = node('div'); grid.className = 'module-grid'; host.append(grid);
       for (const [kind, title] of roles) {
         const group = node('fieldset'), legend = node('legend', title), label = node('label', 'Модуль'), control = node('select');
-        const available = choices(value, catalog, kind), selected = current.profile?.[kind] || '';
+        const available = choices(value, catalog, kind);
+        const selected = (kind === 'training' ? current.config?.training_module : current.profile?.[kind]) || '';
         control.dataset.moduleField = kind; control.setAttribute('aria-label', title);
-        const empty = node('option', ['observation', 'science'].includes(kind) ? 'Выключено' : 'Выберите модуль'); empty.value = ''; control.append(empty);
+        const empty = node('option', ['observation', 'science', 'training'].includes(kind) ? 'Выключено' : 'Выберите модуль'); empty.value = ''; control.append(empty);
         for (const engine of available) {
           const option = node('option', engine.capabilities?.description?.split('\n')[0] || engine.name || engine.plugin_id);
           option.value = engine.plugin_id; control.append(option);

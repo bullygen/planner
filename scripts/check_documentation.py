@@ -55,6 +55,7 @@ TITLES = {
     'external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
     'external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
     'external_spectrum.py': 'Внешний L4: радиометрические измерения и спектральный индекс через SciPy',
+    'external_ppo.py': 'Внешний L5: PPO/Gym, сохранение модели и проверка предложения',
     'mujoco_example.py': 'Новый внешний симулятор MuJoCo и физические пробы GDS',
     '23_antenna_axis_motion.py': 'Смена цели и торможение оси антенны',
     '24_constraint_coverage.py': 'Проверка полноты заданных ограничений',

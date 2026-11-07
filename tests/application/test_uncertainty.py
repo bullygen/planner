@@ -4,7 +4,14 @@ import pytest
 
 from mission_planner.app.fidelity import assess_fidelity, validate_policy
 from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import Action, BlockContract, Goals, MissionProject, ObservationGoal, ScheduleCandidate
+from mission_planner.domain import (
+    Action,
+    BlockContract,
+    Goals,
+    MissionProject,
+    ObservationGoal,
+    ScheduleCandidate,
+)
 from mission_planner.domain.hierarchy import configuration_hash
 from mission_planner.domain.plans import freeze_selection, insert_block
 from mission_planner.errors import PlannerError
@@ -114,8 +121,11 @@ def test_robustness_objective_enters_actual_msb_evaluation():
 
 
 def test_benchmark_counts_ensemble_calls(tmp_path):
+    from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import (
+        CountingTwin,
+        evaluate_plan,
+    )
     from mission_planner.storage.local_project_store import ProjectStore
-    from mission_planner.plugins.training.benchmark import CountingTwin, evaluate_plan
     intent = demo_intent(scan_count=2)
     intent.scenario.config["robustness"] = {"configuration": {"seed": 9, "samples_per_stratum": 3}}
     store = ProjectStore(tmp_path)

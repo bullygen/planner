@@ -1,28 +1,26 @@
 """Training §17: буквальные файлы/отсчёты; никакой физики SOAP или обучения."""
 
-from copy import deepcopy
 import json
+from copy import deepcopy
 from types import SimpleNamespace as NS
 
 import pytest
-
-from mission_planner.domain import DynamicConstraintFeedback, Violation
-from mission_planner.plugins.training.input_adapters import SpacecraftTrainingDomain
-from mission_planner.plugins.training.episodes import episode_record
-from mission_planner.plugins.training.spacecraft.spacecraft_labels import rollout_summary
-from mission_planner.plugins.training.storage import read_json
 from soap_adapter.output_info import COLUMNS, parse_output_info
 from soap_adapter.outputs import inspect_artifacts
 from soap_adapter.simulator import SoapSimulator
-from mission_planner.ports.simulator import SimulationStatus
-from spacecraft.soap.test_outputs_and_runner import EPHEMERIS_COLUMNS
-from spacecraft.soap.test_outputs_and_runner import write_table
-from spacecraft.soap.test_simulator_history import FakeLifecycle
-from training.test_training_evaluation_contract import ready_evaluation
-from training.test_training_instance_contract import input_factory
-from training.test_dataset_manifest import manifest_factory
-from spacecraft.soap.test_soap_execution_contract import payload
+from training.graph_transformer.data.test_dataset_manifest import manifest_factory
+from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
+from training.graph_transformer.data.test_training_instance_contract import input_factory
 
+from mission_planner.domain import DynamicConstraintFeedback, Violation
+from mission_planner.plugins.training.core.storage import read_json
+from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record
+from mission_planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
+from mission_planner.plugins.training.graph_transformer.metrics.spacecraft.labels import rollout_summary
+from mission_planner.ports.simulator import SimulationStatus
+from spacecraft.soap.test_outputs_and_runner import EPHEMERIS_COLUMNS, write_table
+from spacecraft.soap.test_simulator_history import FakeLifecycle
+from spacecraft.soap.test_soap_execution_contract import payload
 
 HEADER = ' '.join(COLUMNS) + '\n'
 ROWS = ('2026-1-1T0:0:0 stop 1 10 10 1 -2 3 4 0\n'
@@ -187,8 +185,9 @@ def test_postprocessing_failure_keeps_native_evidence_without_invented_twin_labe
 def test_summary_survives_public_training_stages_and_episode_reference(ready_evaluation, tmp_path):
     """Настоящие MSB/CAS стадии, подставной twin; raw файл можно удалить после сохранения."""
     from dataclasses import replace
-    from training.test_training_evaluation_contract import rows
-    from training.test_training_instance_contract import LaboratoryDomain
+
+    from training.graph_transformer.data.test_training_evaluation_contract import rows
+    from training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain
     data = ready_evaluation
     data.success = False
     tables(tmp_path)

@@ -51,11 +51,10 @@ planner = MissionPlanner(project, plugins=notebook_plugins(module))
 intent.scenario.profile.outer = module.name
 ```
 
-Для L4 также выбирается второй научный модуль: генератору соответствует
-`profile.observation`, обработчику — `profile.science`. Далее вызывается
-обычная операция уровня: `optimize`, `schedule`, `simulate`,
-`synthesize` или `infer`. Полные самостоятельные блоки с созданием входов
-приведены в примере ниже.
+Далее вызывается обычная операция `optimize`. Она передаёт функции реальные
+оценки вариантов через L2–L4 выбранного профиля. Научные показатели появляются
+только при явно подключённой науке. Полные самостоятельные блоки с созданием
+входов приведены в примере ниже.
 
 Настройки сохраняются в
 `intent.scenario.config['module_parameters'][module.name]`.

@@ -55,11 +55,10 @@ planner = MissionPlanner(project, plugins=notebook_plugins(module))
 intent.scenario.profile.scheduler = module.name
 ```
 
-Для L4 также выбирается второй научный модуль: генератору соответствует
-`profile.observation`, обработчику — `profile.science`. Далее вызывается
-обычная операция уровня: `optimize`, `schedule`, `simulate`,
-`synthesize` или `infer`. Полные самостоятельные блоки с созданием входов
-приведены в примере ниже.
+Далее вызывается обычная операция `schedule`. Выбранный в `profile.twin`
+симулятор используется для независимой проверки плана. Ручную правку
+проверяет `check`, перестроение после изменения условий запускает `repair`.
+Полные самостоятельные блоки с созданием входов приведены в примере ниже.
 
 Настройки сохраняются в
 `intent.scenario.config['module_parameters'][module.name]`.
@@ -107,17 +106,27 @@ my_computation = "my_computation:application_plugin"
 В объявлении `Module(..., oracle=bridge)` укажите одну функцию:
 
 ```python
+from mission_planner.domain import Action
+
 def bridge(query, context):
-    candidate = query.args[0]  # Запрос именно вашей библиотеки.
-    actions = convert_commands(candidate)
+    starts = query.args[0]  # API этого алгоритма: {goal_id: start_s}.
+    goals = {goal.name: goal for goal in context.source.goals.get_items()}
+    actions = [Action(
+        name=f'probe-{goal_id}', goal_id=goal_id,
+        kind=goals[goal_id].kind, target_id=goals[goal_id].target_id,
+        start_s=start_s, duration_s=goals[goal_id].duration_s,
+        resources=list(goals[goal_id].resources),
+        parameters=dict(goals[goal_id].parameters),
+    ) for goal_id, start_s in starts.items()]
     trial = context.schedule(actions)
     execution = context.simulate(trial)
     return execution.success
 ```
 
-Это схема перевода, а `convert_commands` обозначает содержательную часть
-адаптации команд вашей библиотеки. Её можно написать прямо в `bridge`;
-второй функции связи или собственного класса оракула не требуется.
+В этом примере алгоритм предлагает словарь времён начала для существующих
+целей; длительности, приборные параметры и ресурсы берутся из задачи.
+Если API библиотеки передаёт другой формат, меняется только тело `bridge`.
+Второй функции связи или собственного класса оракула не требуется.
 `query.args` и `query.kwargs` сохраняют аргументы callback без предположений
 об API алгоритма. Типовую программу выбирает автор связи: её команды,
 горизонт и цели должны соответствовать проверяемому физическому условию.

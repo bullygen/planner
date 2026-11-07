@@ -7,13 +7,11 @@ Production требует отдельного L1 benchmark на тех же п�
 
 import math
 
-
-from mission_planner.app.registry import engine_spec
 from mission_planner.app.provenance import software_manifest
+from mission_planner.app.registry import engine_spec
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-from mission_planner.plugins.outer.optimization.nsga import validate_budgets
-from mission_planner.plugins.training.runtime import supported_scenarios
+from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer, validate_budgets
+from mission_planner.plugins.training.graph_transformer.environment.runtime import supported_scenarios
 
 
 def outer_search_contract(configuration, variables, arguments):
@@ -50,16 +48,16 @@ def validate_learned_configuration(configuration, *, require_screening=False, er
 class LearnedOuterOptimizer:
     """Sparse graph L1 vector predictions направляют NSGA offspring preselection."""
 
-    IMPLEMENTATION_FILES = {'model_contract': '../../training/contracts.py',
-                            'inference': '../../training/inference.py', 'search': 'nsga.py',
-                            'graph_size_ood': '../../training/graph_size_ood.py',
+    IMPLEMENTATION_FILES = {'model_contract': '../../training/graph_transformer/model/contracts.py',
+                            'inference': '../../training/graph_transformer/inference/engine.py', 'search': 'nsga.py',
+                            'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
                             'selection': 'learned_selection.py',
-                            'request': '../../training/outer_request.py',
-                            'observations': '../../training/outer_observations.py',
-                            'request_schema': '../../training/schemas/outer-planner-inference-1.0.json',
-                            'response_schema': '../../training/schemas/outer-planner-inference-response-1.0.json',
-                            'runtime': '../../training/runtime.py', 'teachers': '../../training/teachers.py',
-                            'model_contract_schema': '../../training/schemas/model-contract-1.0.json'}
+                            'request': '../../training/graph_transformer/inference/outer_request.py',
+                            'observations': '../../training/graph_transformer/inference/outer_observations.py',
+                            'request_schema': '../../training/graph_transformer/inference/schemas/outer-planner-inference-1.0.json',
+                            'response_schema': '../../training/graph_transformer/inference/schemas/outer-planner-inference-response-1.0.json',
+                            'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
+                            'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
 
     def __init__(self, planner):
         self.planner = planner
@@ -89,13 +87,16 @@ class LearnedOuterOptimizer:
         if not isinstance(configuration, dict):
             validate_learned_configuration(configuration)
         # Неподдерживаемая block_start/config ветвь не загружает Torch/веса.
-        from mission_planner.plugins.training.dataset import control_progress
-        from mission_planner.plugins.training.graph import build_graph
+        from mission_planner.plugins.training.graph_transformer.data.production import control_progress
+        from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
         entry = self.planner.project.get_item(configuration["model_entry"])
         if not isinstance(entry, ModelRegistryEntry) or entry.state in ("RETIRED", "REJECTED"):
             raise PlannerError("MODEL_ENTRY_REQUIRED", "Нужна активная model registry entry")
         if not benchmark and (not intent.scenario.sandbox or entry.state == "PRODUCTION"):
-            from mission_planner.plugins.training.approval import objective_definitions, production_approval
+            from mission_planner.plugins.training.graph_transformer.evaluation.approval import (
+                objective_definitions,
+                production_approval,
+            )
             reason = production_approval(self.planner, entry, "l1", outer_search_contract(configuration, variables, arguments),
                                          definitions=objective_definitions(intent.scenario))
             if reason:
@@ -106,7 +107,10 @@ class LearnedOuterOptimizer:
         load_failure = None
         try:
             if bundle is None:
-                from mission_planner.plugins.training.inference import ModelBundle, model_call
+                from mission_planner.plugins.training.graph_transformer.inference.engine import (
+                    ModelBundle,
+                    model_call,
+                )
                 bundle = model_call(ModelBundle, self.planner, entry)
         except PlannerError as error:
             if not error.code.startswith("MODEL_"):

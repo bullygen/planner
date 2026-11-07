@@ -4,17 +4,17 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.plugins.twin.antenna.antenna_execution import completed_history_actions
-from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+from antenna.test_antenna_state import checked_plan
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from mission_planner.plugins.twin.antenna.antenna_execution import (
+    completed_history_actions,
+    execution_checkpoint,
+)
 from mission_planner.plugins.twin.antenna.antenna_state import antenna_state_at
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event
-from mission_planner.scenarios.antenna.antenna_events import repair_antenna_event
-
-from antenna.test_antenna_state import checked_plan
+from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event, repair_antenna_event
 
 
 def outage(at=11, end=13, **extra):
@@ -78,8 +78,8 @@ def test_source_disable_is_future_interval_and_checksum_rejects_mutation(monkeyp
 
 def test_tiny_gds_repairs_from_stopped_state_and_allows_next_event_during_braking(monkeypatch):
     """Одна цель, 8 временных слотов, линейная геометрия; реальные ephemeris не вызываются."""
-    from mission_planner.physics.antenna import antenna
     import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    from mission_planner.physics.antenna import antenna
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch, long_slew_threshold_deg=3., long_slew_count=7)
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
@@ -114,6 +114,7 @@ def test_event_repair_does_not_start_before_physical_stop(monkeypatch):
 
 def test_event_history_plot_distinguishes_interrupted_exposure(monkeypatch):
     from matplotlib.axes import Axes
+
     from mission_planner.adapters.web.plots import render_plot
     captured = []
     original_legend = Axes.legend
@@ -127,11 +128,11 @@ def test_event_history_plot_distinguishes_interrupted_exposure(monkeypatch):
 
 
 def test_public_operation_serialization_and_worker_registration(monkeypatch, tmp_path):
+    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     from mission_planner.app.job_manager import JobManager
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import ScheduleCandidate
     from mission_planner.storage.local_project_store import ProjectStore
-    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch)
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
@@ -153,7 +154,12 @@ def test_public_operation_serialization_and_worker_registration(monkeypatch, tmp
 
 def test_graph_encodes_recovery_state_and_time_without_training(monkeypatch):
     from mission_planner.domain import ExperimentIntent
-    from mission_planner.plugins.training.graph import NODE_FEATURES, STATE_FEATURES, build_graph, prefix_state
+    from mission_planner.plugins.training.graph_transformer.model.graph import (
+        NODE_FEATURES,
+        STATE_FEATURES,
+        build_graph,
+        prefix_state,
+    )
     parent = checked_plan(monkeypatch)
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
     parent = check_schedule(parent, dynamics=True)
@@ -209,12 +215,13 @@ def test_history_blob_keeps_checked_identity_and_reopens_without_inline_history(
 def test_local_pareto_uses_modified_future_and_l4_routing(monkeypatch, tmp_path):
     """Проверка композиции: L1/L4 doubles, реальный малый GDS и аналитический L3."""
     from types import SimpleNamespace
+
+    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
     from mission_planner.domain.plans import schedule_hash
-    from mission_planner.scenarios.antenna.antenna_tasks import ApplyAntennaEvent
     from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    from mission_planner.scenarios.antenna.antenna_tasks import ApplyAntennaEvent
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch)
     parent.scenario.config['sources'] = [{'source_id': key, 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.} for key in ('fixed', 'alternate')]
