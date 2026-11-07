@@ -24,7 +24,6 @@ dependencies = [
 test = ["pytest==8.4.2", "httpx==0.28.1", "hypothesis>=6.100", "ruff>=0.12"]
 training = ["torch==2.8.0"]
 publication = ["pyarrow==21.0.0"]
-docs = ["pdoc==15.0.4"]
 
 [project.scripts]
 mission-planner = "mission_planner.adapters.cli:main"

@@ -37,6 +37,8 @@ def fake_build(tmp_path, monkeypatch):
     manifests.mkdir(parents=True)
     (manifests / 'requirements.lock').write_text('asc-gds==0.2.0\nnumpy==2.3.3\n')
     (manifests / 'sources.lock.json').write_text('{}')
+    (root / 'docs').mkdir()
+    (root / 'docs/README.md').write_text('# Руководство\n')
     state = root / 'build/container'
     state.mkdir(parents=True)
     old = state / 'old'
@@ -81,8 +83,12 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
     assert active != old and old.is_dir() and (data / 'saved-project').read_text() == 'keep'
     assert json.loads((active / 'installation.json').read_text()) == receipt
     assert receipt['data_root'] == str(data) and receipt['soap'] == soap
+    assert receipt['documentation'] == {'format': 'markdown', 'path': str(active / 'docs')}
+    assert (active / 'docs/README.md').read_text() == '# Руководство\n'
     args = [c[0] for c in calls]
     assert not any('podman' in a or 'systemctl' in a or 'pytest' in a for a in args)
+    assert not any('scripts/build_docs.py' in a or '--docs-root' in a
+                   or any('requirements-docs' in argument for argument in a) for a in args)
     assert any('3.12.12' in a and 'install' in a for a in args)
     assert any('--managed-python' in a for a in args)
     assert any('-I' in a and 'scripts/check_runtime.py' in a for a in args)

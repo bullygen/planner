@@ -1,18 +1,118 @@
 # Внешние библиотеки и данные
 
-Из корня репозитория можно проверить состояние и подготовить библиотеки:
+Приложение, внешние вычислительные библиотеки, их исполняемые установки
+и научные входы — разные части поставки. Наличие Python-импорта ещё не
+означает, что размещены эфемериды или подготовлен внешний симулятор.
+
+## Где что находится
+
+| Часть | Место и назначение |
+| --- | --- |
+| Код планировщика | `src/mission_planner`, в рабочей среде — установленный wheel |
+| GDS | Исходники `external/optimization/gds`; приложение использует Python API установленного `asc-gds` |
+| SOAP | Исходники `external/spacecraft/soap`; исполняемая установка отдельно в `external/spacecraft/soap_runtime` |
+| SoapAdapter | Самостоятельный Python-пакет из `external/spacecraft/soap_adapter` |
+| ARIADNA | Внешние исходники в `external/astrometry/interferometer_delay_model`, рецепт упаковки — `external/astrometry/ariadna` |
+| Закреплённые версии и требования | `external/dependency_manifests` |
+| Собранные пакеты и записи их происхождения | `build/wheels` |
+| Научные входы, проекты и результаты | Каталог данных, выбранный оператором |
+
+Код SOAP используется через SoapAdapter. Для задержек подключается полная
+ARIADNA; отсутствие её входов не заменяется другой формулой в планировщике.
+Штатное планирование не включает научную генерацию автоматически.
+
+## Состояние исходников и получение версий
+
+Команды выполняются из корня checkout выбранным Python-интерпретатором:
 
 ```bash
 python scripts/dependencies.py status
 python scripts/dependencies.py sync
-python scripts/dependencies.py wheel
-python scripts/dependencies.py soap-adapter-wheel
 ```
 
-Состав и версии берутся из файлов в `external/dependency_manifests`.
-После сборки устанавливаются созданные Python-пакеты. Внешние исходники
-размещены по предметным областям: GDS в `optimization`, SOAP и SoapAdapter
-в `spacecraft`, модель задержек в `astrometry`.
+`status` сравнивает наличие checkout, его origin, выбранную ревизию и
+отслеживаемые изменения с декларацией. Возвращаются состояния `missing`,
+`mismatch` или `locked`. Проверка не устанавливает библиотеки и не
+подтверждает работоспособность их бинарных модулей.
+
+`sync` получает только указанные в декларации версии и переключает checkout
+на них. Неверный origin или изменённые отслеживаемые исходники приводят к
+отказу; такие правки не перезаписываются автоматически. Источники научной
+части включаются явно:
+
+```bash
+python scripts/dependencies.py status --with-science
+python scripts/dependencies.py sync --with-science
+```
+
+Нужные версии задаёт `sources.lock.json`, а не случайный последний коммит
+удалённого репозитория. Машинные идентификаторы сохраняются в файлах поставки;
+переписывать их в команды оператора не требуется.
+
+## Сборка и установка Python-пакетов
+
+```bash
+python scripts/dependencies.py wheel
+python scripts/dependencies.py soap-adapter-wheel
+python -m pip install --no-index --find-links build/wheels asc-gds asc-soap-adapter
+```
+
+`wheel` собирает GDS, `soap-adapter-wheel` — адаптер. После сборки нужно
+установить полученные пакеты именно в среду, которой пользуются приложение
+и workers. Файл wheel рядом с проектом сам по себе не меняет работающий
+интерпретатор. Готовые установщики выполняют эту последовательность внутри
+своей новой среды и проверяют результат.
+
+Из Python можно проверить расположение и версии без запуска модели:
+
+<!-- example: runnable installed_dependency_versions -->
+```python
+from importlib.metadata import version
+import gds
+import soap_adapter
+
+print('GDS:', version('asc-gds'))
+print('SoapAdapter:', version('asc-soap-adapter'))
+assert gds.__file__ and soap_adapter.__file__
+```
+
+Эта проверка относится к импорту пакетов. Для готовности SOAP нужны
+дополнительные файлы и состояние его установки.
+
+## Установка SOAP и научные входы
+
+Параметр `--soap-root` задаёт код и бинарник, `--data-root` — общий каталог
+данных приложения. Внутри второго SOAP использует `system/simulators/soap`.
+Исполняемую установку нельзя поместить внутрь этого общего каталога данных.
+
+```bash
+python scripts/dependencies.py soap --prepare-only --data-root data
+python scripts/dependencies.py verify-assets --data-root data
+python scripts/dependencies.py soap --data-root data
+```
+
+Первый вызов подготавливает установку без обязательного завершения научных
+входов. `verify-assets` проверяет файлы. Последний вызов выполняет обычный
+путь установки/проверки через публичный адаптер. `--rebuild` выбирается явно,
+когда нужна пересборка; оно не является обычным способом прочитать состояние.
+Подробный состав `Files`, каталогов модели и проверок описан в
+[руководстве SoapAdapter](../external/SOAP.md).
+
+Состояние можно прочитать без исполнения программы аппарата:
+
+<!-- example: runnable installed_soap_status -->
+```python
+from soap_adapter import SoapAdapter
+
+status = SoapAdapter().status()
+print(status['state'])
+assert 'runtime' in status
+```
+
+`READY` характеризует проверенную установку для её программного контракта.
+Оно не удостоверяет научную пригодность новой орбиты, геометрии или всей миссии.
+
+## Полная ARIADNA
 
 Для научных задержек отдельно подготавливаются полная ARIADNA, её каталоги,
 данные ориентации Земли и планетные эфемериды:
@@ -23,8 +123,25 @@ python scripts/dependencies.py ariadna-wheel
 python -m pip install --no-index --find-links build/wheels asc-ariadna-runtime
 ```
 
-Обычное планирование не включает научную модель задержек автоматически.
-Установка SOAP получает раздельные каталоги кода и данных; её параметры
-описаны в [Python API SoapAdapter](../external/SOAP.md).
+`ariadna-wheel` использует закреплённые внешние исходники и штатный рецепт
+упаковки. В научной конфигурации задаются настоящие `ephemeris_path`,
+`eop_path` и сведения о станциях; для космического случая передаётся траектория.
+Установка Python-пакета не создаёт отсутствующий файл JPL.
+API, область времени и входы описаны в [главе ARIADNA](../external/ARIADNA.md).
+
+## Необязательные библиотеки примеров
+
+Внешние MuJoCo и PPO/Gym относятся к соответствующим учебным расширениям,
+а не ко всем запускам приложения. Их состав указан в [инструкциях L3](../L3/external.md)
+и [L5](../training/external.md). Экспорт Parquet требует дополнительного
+`asc-mission-planner[publication]`. Установка этих пакетов не включает
+научную генерацию или обучение без явного вызова операции.
+
+На рабочей машине все вычислительные проверки и сборки выполняются через
+`scripts/local_check.py` с действующими ограничениями. Большие научные входы
+и активные установки не удаляются вместе с повторными сборочными каталогами.
+
+[Исходник команд подготовки](../../scripts/dependencies.py) ·
+[Контейнерная поставка](CONTAINER.md).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

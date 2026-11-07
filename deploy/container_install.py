@@ -78,9 +78,9 @@ def install(state, data, *, soap=True, build_jobs=2):
     run(python, '-m', 'pip', 'wheel', '--wheel-dir', wheels, '-r', pypi)
     run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels,
         '-r', manifests / 'requirements.lock')
-    for name in ('requirements-training-cpu.lock', 'requirements-docs.lock'):
-        run(python, '-m', 'pip', 'wheel', '--wheel-dir', wheels, '-r', manifests / name)
-        run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels, '-r', manifests / name)
+    training = manifests / 'requirements-training-cpu.lock'
+    run(python, '-m', 'pip', 'wheel', '--wheel-dir', wheels, '-r', training)
+    run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels, '-r', training)
     # Свежая сборочная папка не переносит удалённые модули прежнего wheel.
     run(python, 'setup.py', 'build', '--build-base', release / 'package-build',
         'bdist_wheel', '--bdist-dir', release / 'package-stage', '--dist-dir', wheels)
@@ -89,8 +89,9 @@ def install(state, data, *, soap=True, build_jobs=2):
         raise RuntimeError('Сборка должна создать ровно один APS wheel')
     run(python, '-m', 'pip', 'install', '--no-deps', packages[0])
     run(python, '-m', 'pip', 'check')
-    run(python, 'scripts/build_docs.py', '--output', release / 'docs')
-    runtime = json.loads(run(python, '-I', 'scripts/check_runtime.py', '--docs-root', release / 'docs', capture=True))
+    # Сохраняем написанное руководство; автогенерация HTML API не входит в поставку.
+    shutil.copytree(REPOSITORY / 'docs', release / 'docs')
+    runtime = json.loads(run(python, '-I', 'scripts/check_runtime.py', capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
         raise RuntimeError('Установленный runtime не прошёл проверку')
     soap_status = None
@@ -100,6 +101,7 @@ def install(state, data, *, soap=True, build_jobs=2):
     (release / 'installed-python.lock').write_text(run(python, '-m', 'pip', 'freeze', capture=True))
     (release / 'installed-os.lock').write_text(run('dpkg-query', '-W', capture=True))
     receipt = {'schema': 'aps-container-install-1.0', 'python': PYTHON_VERSION,
+               'documentation': {'format': 'markdown', 'path': str(release / 'docs')},
                'data_root': str(data), 'soap': soap, 'soap_status': soap_status, 'runtime': runtime,
                'source_lock_sha256': hashlib.sha256((manifests / 'sources.lock.json').read_bytes()).hexdigest()}
     (release / 'installation.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')

@@ -24,16 +24,13 @@ RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements.lock \
     && python -m pip wheel --wheel-dir /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
-    && python -m pip wheel --wheel-dir /opt/wheels -r external/dependency_manifests/requirements-docs.lock \
-    && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements-docs.lock \
     && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels . \
     && python -m pip install --no-deps /opt/wheels/asc_mission_planner-*.whl \
     && python -m pip check \
-    && python scripts/build_docs.py \
     && python -m pip freeze > /opt/aps/build/installed-python.lock \
     && dpkg-query -W > /opt/aps/build/installed-os.lock
-# Native SOAP собирается builder-контейнером отдельно в /data и проходит certificates.
-# На build stage scientific Files/libs не копируются в образ.
+# Нативная установка SOAP подготавливается отдельно от образа приложения.
+# Научные входные файлы в образ не включаются.
 ENV MISSION_PLANNER_DATA=/data MPLCONFIGDIR=/tmp/matplotlib
 ENTRYPOINT ["python"]
 
@@ -50,9 +47,9 @@ COPY --from=builder /opt/aps/build/installed-python.lock /opt/aps/build/installe
 COPY --from=builder /opt/aps/build/installed-os.lock /opt/aps/build/installed-os.lock
 COPY --from=builder /opt/aps/build/wheels/receipts.json /opt/aps/build/wheels/receipts.json
 COPY --from=builder /opt/aps/docs /opt/aps/docs
-COPY --from=builder /opt/aps/build/api /opt/aps/docs/api
 COPY --from=builder /opt/aps/scripts/check_runtime.py /opt/aps/check_runtime.py
 ENV PATH=/opt/venv/bin:$PATH MISSION_PLANNER_DATA=/data PYTHONUNBUFFERED=1 \
+    MISSION_PLANNER_DOCS_ROOT=/opt/aps/docs \
     MISSION_PLANNER_SOAP_ROOT=/opt/aps/external/spacecraft/soap_runtime \
     MPLCONFIGDIR=/tmp/matplotlib XDG_CACHE_HOME=/tmp/cache
 WORKDIR /data
