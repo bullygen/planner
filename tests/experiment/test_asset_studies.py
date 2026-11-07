@@ -21,9 +21,7 @@ from mission_planner.domain import (
     TwinRunResult,
 )
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.asset_studies import read_study
-from mission_planner.plugins.experiment.asset_studies import shared_resource_check
-from mission_planner.plugins.experiment.asset_studies import study_product
+from mission_planner.plugins.experiment.asset_studies import read_study, shared_resource_check, study_product
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.scenarios.spacecraft.solar_monitor import solar_monitor_study
@@ -142,6 +140,27 @@ def test_resource_control_cannot_satisfy_requested_native_scope(tmp_path):
     report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
     assert report['status'] == 'UNKNOWN' and twin.calls == 2
     assert all(row['missing_scopes'] == ['SOAP_dynamic'] for row in report['assets'])
+
+
+@pytest.mark.parametrize('require_science', [False, True])
+def test_engineering_study_does_not_enable_science_implicitly(tmp_path, monkeypatch, require_science):
+    mp, _, twin = planner(tmp_path)
+    config = make_study().data
+    for asset in config['assets']:
+        asset['intent']['scenario']['profile']['observation'] = ''
+        asset['intent']['scenario']['profile']['science'] = ''
+    config['required_scopes'] = ['structural', 'model_feasible'] + (['science_evaluated'] if require_science else [])
+    product = study_product(**{key: config[key] for key in (
+        'study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions', 'planning')})
+    mp.project.add_item(product)
+    def no_science(*args, **kwargs):
+        raise AssertionError('Научная генерация выключена')
+    monkeypatch.setattr(mp, 'synthesize', no_science)
+    report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
+    assert report['execution_admitted'] and twin.calls == 2
+    assert report['status'] == ('UNKNOWN' if require_science else 'VALID')
+    assert all(row['dataset_name'] is None and row['science_name'] is None for row in report['assets'])
+    assert all(row['metrics'] == {} for row in report['assets'])
 
 
 def test_shared_station_unavailability_is_checked_before_science(tmp_path):

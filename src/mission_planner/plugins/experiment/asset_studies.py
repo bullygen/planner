@@ -14,6 +14,7 @@ from mission_planner.domain import Action, DataProduct, ExperimentIntent
 from mission_planner.domain.concurrent_resources import ConcurrentResources
 from mission_planner.domain.plans import require_checked, schedule_hash
 from mission_planner.errors import PlannerError
+from mission_planner.operations.workflow import configured_science
 from mission_planner.physics.units import convert_value, physical_unit
 from mission_planner.plugins.experiment.intent_experiment import science_check
 from mission_planner.plugins.scheduler.shared_contacts import coordinate_contacts, validate_planning
@@ -196,9 +197,15 @@ class EvaluateAssetStudy(ScenarioTask):
         _control(self.planner)
         obj = self.planner.materialize(obj)
         value, intents = read_study(obj)
+        science_enabled = set()
         for asset, intent in zip(value['assets'], intents, strict=True):
             if 'analysis_channels' in asset:
                 channel_engines(self.planner.registry, intent.scenario, asset['analysis_channels'])
+                science_enabled.add(asset['asset_id'])
+            else:
+                _, estimator = configured_science(self.planner.registry, intent.scenario)
+                if estimator is not None:
+                    science_enabled.add(asset['asset_id'])
         schedules, rows = [], []
         for asset, intent in zip(value['assets'], intents, strict=True):
             _control(self.planner)
@@ -277,7 +284,7 @@ class EvaluateAssetStudy(ScenarioTask):
                 science = None
                 channel_result = None
                 eligibility = None
-                if execution.success:
+                if execution.success and asset['asset_id'] in science_enabled:
                     if 'analysis_channels' in asset:
                         channel_product = self.planner.run_task(execution, task='analyze_execution_channels',
                             channels=asset['analysis_channels'], seed=intent.seed)
@@ -296,9 +303,10 @@ class EvaluateAssetStudy(ScenarioTask):
                                    metrics=deepcopy(science.metrics), metric_units=deepcopy(science.metric_units))
                     if science.fidelity != 'proxy':
                         row['verified_scopes'].append('science_evaluated')
-                row['checks']['science'] = ({'status': channel_result['status'], 'source_ref': 'analysis:' + row['analysis_result_name']}
-                    if channel_result else science_check(science, 'science:' + row['science_name'] if science else 'execution:' + execution.name,
-                                                        evaluation_status=eligibility))
+                if asset['asset_id'] in science_enabled or 'science_evaluated' in value['required_scopes']:
+                    row['checks']['science'] = ({'status': channel_result['status'], 'source_ref': 'analysis:' + row['analysis_result_name']}
+                        if channel_result else science_check(science, 'science:' + row['science_name'] if science else 'execution:' + execution.name,
+                                                            evaluation_status=eligibility))
                 row['missing_scopes'] = sorted(set(value['required_scopes']) - set(row['verified_scopes']))
                 outcomes = [check['status'] for check in row['checks'].values()]
                 row['status'] = ('INVALID' if 'INVALID' in outcomes else

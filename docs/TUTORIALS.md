@@ -62,6 +62,22 @@
 - [загрузка модели, поиск, маски и проверяемое применение](training/INFERENCE.md),
 - [независимое сравнение и допуск модели](training/EVALUATION.md).
 
+Серии вычислительных экспериментов:
+- [протокол, собственные случаи и запуск матрицы](experiment/README.md),
+- [сравнение результатов, неизвестные значения и экспорт](experiment/RESULTS.md).
+
+Заготовки проектов по основной цели:
+- [каталог девяти сценариев](experiment/scenarios/README.md),
+- [РСДБ космос–Земля](experiment/scenarios/space_ground_vlbi.md),
+- [одиночный космический телескоп](experiment/scenarios/single_dish.md),
+- [наземная сеть и ПВЗ](experiment/scenarios/ground_vlbi_eop.md),
+- [солнечный мониторинг](experiment/scenarios/solar_monitoring.md),
+- [группировка и общий downlink](experiment/scenarios/constellation.md),
+- [графовый Transformer](experiment/scenarios/graph_transformer.md),
+- [внешняя decision model](experiment/scenarios/decision_model.md),
+- [геометрия солнечного экрана](experiment/scenarios/sunshade_geometry.md),
+- [РСДБ космос–космос](experiment/scenarios/space_space_vlbi.md).
+
 <!-- tutorials: generated:start -->
 
 ## Наземные антенны
