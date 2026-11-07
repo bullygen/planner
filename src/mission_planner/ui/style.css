@@ -10,3 +10,5 @@
 .configuration-changes{margin:12px 0 20px;font-size:12px;line-height:1.6}.configuration-changes td{overflow-wrap:anywhere;max-width:280px;vertical-align:top}.configuration-changes td button{text-align:left;overflow-wrap:anywhere;font-family:monospace;font-size:11px}.configuration-changes .button-row{margin:10px 0}.configuration-changes textarea{width:100%}
 
 #extension-tabs,#extension-tabs>[data-extension]{display:contents}
+
+.module-selector{margin:18px 0;padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.module-selector>p{color:var(--muted);font-size:12px}.module-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}.module-grid fieldset{min-width:0;border:1px solid var(--line);padding:12px}.module-grid legend{font-weight:600}.module-grid label{margin-top:10px}.module-grid select,.module-grid input,.module-grid textarea{width:100%}.module-grid small{font-weight:400;line-height:1.4}.module-grid textarea{min-height:70px}

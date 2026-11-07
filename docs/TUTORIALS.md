@@ -21,10 +21,10 @@
 
 Подключение внешних модулей:
 - [подключение модулей и границы пяти уровней](architecture/EXTENSIONS.md),
-- [пример внешнего модуля L1: SciPy-оптимизация](L1/optimization/external.md),
-- [пример внешнего модуля L2: SciPy-диспетчеризация](L2/optimization/external.md),
-- [пример внешнего модуля L3: цифровой двойник через MuJoCo API](L3/mechanics/mujoco.md),
-- [пример внешнего модуля L4: измерения и спектр источника через SciPy](L4/antenna/external_spectrum.md).
+- [пример внешнего модуля L1: SciPy-оптимизация](L1/external.md),
+- [пример внешнего модуля L2: SciPy-диспетчеризация](L2/external.md),
+- [пример внешнего модуля L3: цифровой двойник через MuJoCo API](L3/external.md),
+- [пример внешнего модуля L4: измерения и спектр источника через SciPy](L4/external.md).
 
 Утилиты физических и математических движков:
 - [приёмники, шум и запись](physics/instrumentation/receivers.md),

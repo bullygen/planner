@@ -515,7 +515,10 @@ class GdsScheduler:
                     factory = getattr(context, 'transition_action', None)
                     if not callable(factory):
                         raise PlannerError('DYNAMICS_TRANSITION_UNSUPPORTED', 'Ненулевой переход требует transition_action')
-                    action, goal = factory(goals[segment.action], origin + segment.begin, segment.end - segment.begin)
+                    import inspect
+                    options = ({'certificate': segment.metadata.certificate}
+                               if 'certificate' in inspect.signature(factory).parameters else {})
+                    action, goal = factory(goals[segment.action], origin + segment.begin, segment.end - segment.begin, **options)
                     actions.append(action)
                     candidate_goals.add(goal)
         elif intent.scenario.scenario in ("spacecraft", "svlbi"):

@@ -49,7 +49,7 @@ def test_external_algorithm_evaluates_real_antenna_schedule_without_gds(module, 
 
 def test_assignment_resolves_competing_preferences(module):
     planner, intent = module.example_planner()
-    intent.scenario.config['external_assignment']['preferred_start_s']['scan-1'] = 60.
+    intent.scenario.config['module_parameters'][module.WORKFLOW]['preferred_start_s']['scan-1'] = 60.
     plan = planner.schedule(intent)
     assert plan.status == 'FEASIBLE'
     assert [a.start_s for a in plan.actions] == [60., 180.]
@@ -130,7 +130,7 @@ def test_unsupported_local_window_rejected_before_repair(module):
 @pytest.mark.parametrize('slots', [[60., 65.], [float('nan')], [60.]*33])
 def test_invalid_slots_rejected_before_solver(module, slots, monkeypatch):
     planner, intent = module.example_planner()
-    intent.scenario.config['external_assignment']['slots_s'] = slots
+    intent.scenario.config['module_parameters'][module.WORKFLOW]['slots_s'] = slots
     def forbidden(*args, **kwargs):
         pytest.fail('Неверные интервалы не должны передаваться SciPy')
     monkeypatch.setattr(module, 'linear_sum_assignment', forbidden)

@@ -76,3 +76,35 @@ def measured_engine_method(stage):
         call.__aps_measured_stage__ = stage
         return call
     return decorate
+
+
+def measured_engine_adapter(stage):
+    """Прозрачная обёртка функции: не считать заново уже измеренный вложенный движок.
+
+    Если внешняя библиотека не имеет наших измерителей, вход адаптера учитывается
+    один раз. Несколько реально вызванных вложенных движков сохраняют свои счётчики.
+    """
+    if stage not in STAGES:
+        raise ValueError('Неизвестный измеряемый этап')
+    def decorate(method):
+        @wraps(method)
+        def call(self, *args, **kwargs):
+            active = _ACTIVE.get()
+            if not active:
+                return method(self, *args, **kwargs)
+            result, raised = None, True
+            with measure_engine_calls() as nested:
+                try:
+                    result = method(self, *args, **kwargs)
+                    raised = False
+                    return result
+                finally:
+                    if not nested[stage]['attempts']:
+                        for counts in active:
+                            counts.add(stage, 'attempts')
+                            counts.add(stage, 'exceptions' if raised else 'returned')
+                            if not raised and stage == 'l3_simulator_calls' and getattr(result, 'success', None) is False:
+                                counts.add(stage, 'unsuccessful_forecasts')
+        call.__aps_measured_stage__ = stage
+        return call
+    return decorate

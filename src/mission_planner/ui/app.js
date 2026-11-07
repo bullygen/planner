@@ -80,6 +80,8 @@ const constraintCoverage = ConstraintCoverage.attach({host: $('constraint-covera
 const configurationEditor = ConfigurationEditor.attach({editor: $('json-editor'), host: $('configuration-changes'),
   saveButton: $('save-config'), catalogue: () => state.catalogue, canWrite,
   changed: () => refreshConfigurationHelp()});
+const moduleSelector = ModuleSelector.attach({editor: $('json-editor'), host: $('module-selector'),
+  catalogue: () => state.catalogue, canWrite, changed: () => refreshConfigurationHelp()});
 function discardConfigurationEdits() {
   return !configurationEditor.dirty() || window.confirm('В JSON есть несохранённые изменения. Перейти без сохранения?');
 }
@@ -90,7 +92,7 @@ const configurationHelpEditors = [
     host: $(prefix + '-parameter-help'), catalogue: () => state.catalogue,
     operations: () => Object.entries(operations).filter(([key]) => operationInputAllowed(key,state.selected) && operationAllowed(key, state.selected))}))
 ];
-function refreshConfigurationHelp() { configurationEditor.refresh(); configurationHelpEditors.forEach(editor => editor.refresh()); }
+function refreshConfigurationHelp() { configurationEditor.refresh(); configurationHelpEditors.forEach(editor => editor.refresh()); moduleSelector.refresh(); }
 function selectObject(name,changeTab=true,preserveDraft=!changeTab){if(changeTab&&!discardConfigurationEdits())return;const preserve=preserveDraft&&name===state.selected?.name;state.selected=state.project.items[name];if(!state.selected)return;constraintCoverage.reset();const o=state.selected;$('load-payload').disabled=false;$('current-object').textContent=(labels[o.type]||o.type)+' / '+o.name;const loaded=configurationEditor.load(o,{preserve});if(loaded){$('editor-title').textContent=o.name;renderFields(o.type);}else refreshConfigurationHelp();renderCandidates(0);renderObjects();renderOperations();renderPlan();renderScience();extensions.emit('renderSelection',state.selected);renderOverview();if(changeTab){const preferred=extensions.value('defaultTab',o);if(preferred)tab(preferred);else if(['ScheduleCandidate','TwinRunResult'].includes(o.type))tab('plan');else if(['PlanEvaluation','ScienceEvaluation','OptimizationResult','EnsembleResult','SyntheticDataset'].includes(o.type))tab('science');else if(trainingTypes.includes(o.type))tab('training');else tab('configuration');}if(trainingTypes.includes(o.type)){const defaults=o.type==='DatasetManifest'?state.catalogue.operation_defaults?.train:{};$('training-attributes').value=json(defaults||{});renderTraining();}}
 function renderFields(type){refreshConfigurationHelp();$('constraint-help').hidden=type!=='ConstraintSpec';$('uncertainty-help-section').hidden=!state.catalogue?.manual_url||!['ExperimentIntent','ScenarioSnapshot','EnsembleResult','PipelineDefinition','ScenarioGeneratorConfig'].includes(type);$('type-reference').hidden=!type||!state.catalogue?.reference_url;if(type&&state.catalogue?.reference_url)$('type-reference').href='/reference/'+(state.catalogue.model_modules?.[type]||'mission_planner.domain.models').replaceAll('.','/')+'.html#'+encodeURIComponent(type);$('field-description').textContent=state.catalogue?.descriptions?.[type]||'';$('field-list').replaceChildren();for(const [key,value] of Object.entries(state.catalogue?.fields?.[type]||{})){$('field-list').append(node('dt',key),node('dd',state.catalogue?.field_descriptions?.[type]?.[key]||value));}}
 function renderCandidates(page=0){

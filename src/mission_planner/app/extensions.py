@@ -51,6 +51,10 @@ class ApplicationPlugin:
     scenario_workflows: dict = field(default_factory=dict)
     """Named typed inputs and operation sequences for the shared scenario runner."""
 
+    def __call__(self):
+        """Объявление можно передать напрямую или использовать как обычную фабрику."""
+        return self
+
 
 @dataclass(frozen=True)
 class WebExtension:
@@ -162,7 +166,8 @@ def installed_plugins():
     providers = [application_plugin]
     providers.extend(point.load() for point in sorted(
         entry_points(group='mission_planner.plugins'), key=lambda point: (point.name, point.value)))
-    return validate_plugins(tuple(provider() for provider in providers))
+    return validate_plugins(tuple(provider if isinstance(provider, ApplicationPlugin) else provider()
+                                  for provider in providers))
 
 
 def planning_metric_values(schedule, plugins=None):

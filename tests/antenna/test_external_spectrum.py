@@ -53,8 +53,8 @@ def test_external_l4_runs_full_public_pipeline_and_scipy(module, monkeypatch):
 def test_science_is_opt_in_and_default_does_not_call_external_generator(module, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail('Наука не включена')
-    monkeypatch.setattr(module.SpectrumObservation, 'generate', forbidden)
     planner, intent = module.example_planner()
+    monkeypatch.setattr(planner.registry.get('observation', 'example-spectrum-observation'), 'generate', forbidden)
     result = planner.evaluate(intent)
     assert result.feasible and result.science is None
 

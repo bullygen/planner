@@ -13,7 +13,7 @@
 - [Радиометрия одиночного телескопа](spacecraft/radiometry.md).
 - [Солнечные события](spacecraft/solar.md).
 - [Доставка и возраст данных](data_transport/delivery.md).
-- [Внешний генератор и обработчик: спектр источника через SciPy](antenna/external_spectrum.md).
+- [Внешний генератор и обработчик: спектр источника через SciPy](external.md).
 
 Несколько научных каналов могут обрабатывать одно сохранённое исполнение
 через `AnalyzeExecutionChannels`.

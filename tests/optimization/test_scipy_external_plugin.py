@@ -24,21 +24,27 @@ def module():
         del sys.modules[name]
 
 
-def test_mid_scipy_cancellation_retains_planner_error_and_does_not_evaluate(module, tmp_path):
+def test_mid_scipy_cancellation_retains_planner_error_and_does_not_evaluate(module, tmp_path, monkeypatch):
     intent, variables = module.example_intent()
     project = MissionProject(name='cancel-external-search')
     project.add_item(intent)
     calls = []
+    entered = []
+    original = module.differential_evolution
+    def solve(*args, **kwargs):
+        entered.append(True)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(module, 'differential_evolution', solve)
     def control():
-        calls.append(True)
-        if len(calls) > 1:
+        calls.append(bool(entered))
+        if entered:
             raise PlannerError('COMPUTE_CANCELLED', 'Отмена во время работы внешнего алгоритма')
     planner = MissionPlanner(project, plugins=(application_plugin(), module.application_plugin()),
                              control=control, run_directory=tmp_path)
     response = planner.optimize(intent, variables=variables, parameters={'maxiter': 0}, raise_on_error=False)
     assert not response.ok and response.error_type == 'PlannerError'
     assert response.error.startswith('COMPUTE_CANCELLED:')
-    assert len(calls) == 2
+    assert entered == [True] and calls[-1] is True
     assert 'evaluate' not in planner.metrics.snapshot()
     assert len(project.get_items()) == 1
 

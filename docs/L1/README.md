@@ -16,7 +16,7 @@ CLI и очередь создают его при запуске задания
 `run_directory` конструктору `MissionPlanner`.
 
 [Общие алгоритмы поиска](optimization/search.md) ·
-[Внешний оптимизатор SciPy](optimization/external.md) ·
+[Внешний оптимизатор SciPy](external.md) ·
 [Космическая РСДБ](spacecraft/interferometry.md) · [Наземная сеть](antenna/network.md).
 
 ## Python API

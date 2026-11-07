@@ -157,3 +157,40 @@ def test_shared_budget_counts_prefixes_and_final_execution(module, tmp_path):
     assert result.feasible
     prefixes = result.schedule.diagnostics['external_dynamics']['native_prefix_evaluations']
     assert budget.calls == planner.registry.get('twin', 'example-mujoco').native_runs == prefixes + 2
+
+
+def test_single_bridge_keeps_nonzero_control_transitions_in_the_final_plan(module):
+    from mission_planner.domain import Action
+    from mission_planner.integration import GdsOracleAdapter
+    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    def bridge(query, context):
+        if query.phase == 'transition':
+            command = Action(name='coast-' + query.goal.name, goal_id='coast-' + query.goal.name,
+                kind='apply_torque', target_id='hinge', start_s=query.start_s, duration_s=.05,
+                resources=['drive'], parameters={'torque_nm': 0.})
+            return context.decision(.05, action=command)
+        execution = context.simulate(query.schedule, forecast=True)
+        return context.decision(query.duration_s, execution, unknown_codes=('MUJOCO_UNCONFIRMED',))
+    intent = module.example_intent()
+    planner = planner_for(module, intent)
+    planner.registry.engines['scheduler', 'example-mujoco-gds'] = GdsScheduler(
+        dynamics_adapter=GdsOracleAdapter(bridge, max_evaluations=30),
+        scenarios=(module.SCENARIO,), plugin_id='example-mujoco-gds')
+    result = planner.evaluate(intent)
+    assert result.feasible and result.twin.success
+    coasts = [action for action in result.schedule.actions if action.name.startswith('coast-')]
+    assert len(coasts) == 2 and all(action.duration_s == pytest.approx(.05) for action in coasts)
+    assert all(action.name in {item.name for item in result.twin.executed_actions} for action in coasts)
+
+
+def test_oracle_cannot_confirm_an_operation_without_a_real_model_result(module):
+    from types import SimpleNamespace
+    from mission_planner.integration import GdsOracleAdapter
+    intent = module.example_intent()
+    adapter = GdsOracleAdapter(lambda query, context: context.decision(query.duration_s))
+    context = adapter.prepare(intent.scenario, intent.goals.get_items(), twin=module.MujocoTwin(),
+        origin_s=0., planning_quantum_s=.05, prefix=None, forecast_end_s=1.,
+        constraint_goals=intent.goals.get_items())
+    with pytest.raises(PlannerError, match='ORACLE_RESULT_UNCONFIRMED'):
+        context.operation(SimpleNamespace(after=0, state=[1., 0.], start_seconds=0.))
+    assert context.counters['native_prefix_evaluations'] == 0

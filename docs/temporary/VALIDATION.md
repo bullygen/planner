@@ -40,7 +40,7 @@ build/cleanup-runtime-check.json. Уникальные результаты фи
 ## Последний шаг документации
 
 Внешний L4: tutorials/antenna/external_spectrum.py, отдельный пакет
-example-scipy-spectrum и руководство L4/antenna/external_spectrum.md.
+example-scipy-spectrum и руководство L4/external.md.
 При science=True реальный worker получил три измерения, поток около 2.014 Jy,
 индекс около −0.682 и формальную неопределённость индекса около 0.0425.
 Проверены отдельные seed, только исполненные интервалы, отсутствие данных,
@@ -61,7 +61,7 @@ main-install-check.json. ariadna-compatibility.json подтверждает н�
 ожидание прежнего кода ошибки канала.
 
 Полный пример внешнего L2 — optimization/external_scheduler.py и
-L2/optimization/external.md. SciPy выполняет назначение; GDS запрещён
+L2/external.md. SciPy выполняет назначение; GDS запрещён
 в положительном контрольном тесте. Антенный L3 проверяет и исполняет два
 скана, science остаётся None. Проверены конфликт ресурсов, невозможность
 назначения, физический отказ, остановка, сохранение прошлого/locked и
