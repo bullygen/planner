@@ -107,7 +107,12 @@ def test_plugin_tree_has_computation_levels_training_and_experiments():
     root = Path('src/mission_planner/plugins')
     assert {p.name for p in root.iterdir() if p.is_dir() and p.name != '__pycache__'} == {
         'outer', 'scheduler', 'twin', 'science', 'training', 'experiment'}
-    for layer in ('outer', 'scheduler', 'twin', 'science', 'training', 'experiment'):
+    for layer in ('outer', 'scheduler', 'twin', 'science', 'experiment'):
         assert all((root / layer / domain / '__init__.py').is_file() for domain in ('antenna', 'spacecraft'))
         assert not list((root / layer).glob('spacecraft*.py'))
         assert not list((root / layer).glob('antenna*.py'))
+    # Обучение разделено на общий контракт и конкретную архитектуру;
+    # предметные признаки располагаются внутри её окружения.
+    assert (root / 'training' / 'core' / '__init__.py').is_file()
+    for domain in ('antenna', 'spacecraft'):
+        assert (root / 'training' / 'graph_transformer' / 'environment' / domain / '__init__.py').is_file()

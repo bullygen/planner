@@ -51,6 +51,12 @@ python scripts/dependencies.py sync --with-science
 
 ## Сборка и установка Python-пакетов
 
+Эти низкоуровневые команды предполагают подготовленную среду сборки:
+компилятор, CMake и Python-требования из файлов `requirements-build.lock`
+и соответствующей инструкции установки. Вариант `--no-index` не получает
+зависимости из сети: они должны быть уже установлены или доступны в каталоге
+wheel. Полную подготовку выполняет контейнерный установщик.
+
 ```bash
 python scripts/dependencies.py wheel
 python scripts/dependencies.py soap-adapter-wheel

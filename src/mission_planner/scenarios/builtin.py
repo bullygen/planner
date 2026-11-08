@@ -145,6 +145,7 @@ def application_plugin():
     from mission_planner.plugins.experiment.experiment_execution import TASKS as EXPERIMENT_EXECUTION
     from mission_planner.plugins.experiment.experiment_tasks import TASKS as EXPERIMENT_TASKS
     from mission_planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
+    from mission_planner.plugins.experiment.system_tasks import TASKS as SYSTEM_TASKS
     from mission_planner.plugins.scheduler.antenna.antenna_routines import AntennaScanRoutine
     from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
     from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
@@ -167,8 +168,10 @@ def application_plugin():
     from mission_planner.scenarios.antenna.antenna_report_task import AntennaQuality, AntennaReport
     from mission_planner.scenarios.antenna.antenna_tasks import TASKS as ANTENNA
     from mission_planner.scenarios.antenna.antenna_views import provide_plot
+    from mission_planner.scenarios.antenna.input_form import antenna_input_form
     from mission_planner.scenarios.astrometry.calibration_tasks import TASKS as CALIBRATION
     from mission_planner.scenarios.catalogue_views import provide_catalogue_plot
+    from mission_planner.scenarios.composition import system_input_form
     from mission_planner.scenarios.examples import SCENARIO_LABELS, templates
     from mission_planner.scenarios.failure_comparison import FailureComparison
     from mission_planner.scenarios.parameter_passports import TASKS as PARAMETER_PASSPORTS
@@ -193,6 +196,7 @@ def application_plugin():
     from mission_planner.scenarios.web_views import extensions
     from mission_planner.scenarios.workflows import workflows
     return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
+        input_forms={'experiment_system': system_input_form(), 'antennaarray': antenna_input_form()},
         planning_metric_providers=(schedule_metrics,),
         configuration_files=CONFIGURATION_FILES, configuration_file_keys=CONFIGURATION_FILE_KEYS,
         training_domains={'antennaarray': AntennaTrainingDomain(), 'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()},
@@ -202,7 +206,7 @@ def application_plugin():
         routine_compilers=(AntennaScanRoutine, SoapActionRoutine), configuration_entries=configuration_entries, operation_defaults=operation_defaults,
         configure_planner=configure_planner, provenance_inputs=provenance_inputs, evaluation_inputs=evaluation_inputs,
         data_views={"orbit-windows-1.0": CANDIDATE_VIEW},
-        tasks=(*ANTENNA, AntennaReport, AntennaQuality, SvlbiReport, SpacecraftReport, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
+        tasks=(*ANTENNA, AntennaReport, AntennaQuality, SvlbiReport, SpacecraftReport, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
         experiment_families={'intent_evaluation': IntentEvaluationFamily()},
         measurement_scopes={'gds': lambda: measure_gds('instrumented_GDS_calls_inside_evaluate')},
         assessment_modes={'antenna_recovery': AssessmentMode(validate_configuration, assess_antenna_recovery),

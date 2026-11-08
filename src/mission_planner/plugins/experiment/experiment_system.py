@@ -1,0 +1,235 @@
+"""Общий состав эксперимента: физические объекты, размещение и связи.
+
+Контракт хранит одну идентичность объекта независимо от его ролей в опыте.
+Проверка состава не исполняет двойники и не удостоверяет радиовидимость.
+"""
+import json
+import math
+from copy import deepcopy
+from datetime import datetime
+from functools import lru_cache
+
+from jsonschema import Draft202012Validator
+
+from mission_planner.domain import DataProduct
+from mission_planner.errors import PlannerError
+
+SYSTEM_FORMAT = 'experiment-system-1.0'
+ROLES = ('carrier', 'instrument', 'transmitter', 'receiver', 'target', 'processor')
+
+
+def _object(title, properties, required):
+    return {'type': 'object', 'title': title, 'properties': properties,
+            'required': list(required), 'additionalProperties': False}
+
+
+def _text(title):
+    return {'type': 'string', 'title': title, 'minLength': 1, 'pattern': r'\S'}
+
+
+def _vector(title, unit, count):
+    return {'type': 'array', 'title': title, 'minItems': count, 'maxItems': count,
+            'items': {'type': 'number', 'title': 'Компонента', 'x-unit': unit}}
+
+
+def _ref(title):
+    return {**_text(title), 'x-options-from': {'path': ['data', 'components'], 'value': 'id', 'label': 'title'}}
+
+
+@lru_cache(maxsize=1)
+def _schema():
+    component = _object('Объект', {
+        'id': _text('Идентификатор'), 'title': _text('Название'), 'kind': _text('Вид объекта'),
+        'roles': {'type': 'array', 'title': 'Роли объекта', 'minItems': 1, 'uniqueItems': True,
+            'items': {'type': 'string', 'title': 'Роль', 'enum': list(ROLES), 'x-enum-labels': {
+                'carrier': 'Носитель', 'instrument': 'Научный прибор', 'transmitter': 'Передатчик',
+                'receiver': 'Получатель данных', 'target': 'Цель наблюдения', 'processor': 'Обработчик данных'}}},
+        'input_ref': _text('Сохранённый вход физической модели'),
+    }, ('id', 'title', 'kind', 'roles'))
+    mount = _object('Размещение прибора', {
+        'instrument_id': _ref('Прибор'), 'carrier_id': _ref('Носитель'),
+        'position_m': _vector('Положение в системе носителя: X, Y, Z', 'm', 3),
+        'quaternion_wxyz': _vector('Поворот осей прибора в систему носителя: w, x, y, z', '1', 4),
+    }, ('instrument_id', 'carrier_id', 'position_m', 'quaternion_wxyz'))
+    connection = _object('Линия передачи данных', {
+        'id': _text('Идентификатор линии'), 'transmitter_id': _ref('Передатчик'),
+        'receiver_id': _ref('Получатель'), 'input_ref': _text('Сохранённые параметры линии'),
+    }, ('id', 'transmitter_id', 'receiver_id'))
+    observation = _object('Совместное наблюдение', {
+        'id': _text('Идентификатор наблюдения'), 'target_id': _ref('Цель наблюдения'),
+        'instrument_ids': {'type': 'array', 'title': 'Приборы-участники', 'minItems': 1,
+                           'uniqueItems': True, 'items': _ref('Прибор')},
+        'window_s': _vector('Допустимое окно: начало, конец', 's', 2),
+        'duration_s': {'type': 'number', 'title': 'Длительность наблюдения', 'x-unit': 's', 'exclusiveMinimum': 0},
+    }, ('id', 'target_id', 'instrument_ids', 'window_s', 'duration_s'))
+    transfer = _object('Задание передачи', {
+        'id': _text('Идентификатор передачи'),
+        'connection_id': {**_text('Линия'), 'x-options-from': {'path': ['data', 'connections'], 'value': 'id'}},
+        'observation_ids': {'type': 'array', 'title': 'Наблюдения', 'minItems': 1, 'uniqueItems': True,
+            'items': {**_text('Наблюдение'), 'x-options-from': {'path': ['data', 'observations'], 'value': 'id'}}},
+        'instrument_ids': {'type': 'array', 'title': 'Приборы — источники данных', 'minItems': 1,
+                           'uniqueItems': True, 'items': _ref('Прибор')},
+        'window_s': _vector('Окно передачи: начало, конец', 's', 2),
+        'deadline_s': {'type': 'number', 'title': 'Срок поступления', 'x-unit': 's', 'exclusiveMinimum': 0},
+    }, ('id', 'connection_id', 'observation_ids', 'instrument_ids', 'window_s', 'deadline_s'))
+    def collection(title, item, unique=None):
+        return {'type': 'array', 'title': title, 'items': item,
+                **({'x-unique-key': unique} if unique else {})}
+    schema = _object('Состав эксперимента', {
+        'schema_version': {'const': SYSTEM_FORMAT, 'x-hidden': True},
+        'system_id': _text('Имя системы'),
+        'epoch_utc': {**_text('Начало общей шкалы времени, UTC'),
+            'pattern': r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$'},
+        'horizon_s': {'type': 'number', 'title': 'Горизонт опыта', 'x-unit': 's', 'exclusiveMinimum': 0},
+        'components': {**collection('Объекты', component, 'id'), 'minItems': 1},
+        'mounts': collection('Размещение приборов', mount),
+        'connections': collection('Линии передачи', connection, 'id'),
+        'observations': collection('Программа наблюдений', observation, 'id'),
+        'transfers': collection('Программа доставки', transfer, 'id'),
+        'workflow_ref': _text('Сохранённая последовательность операций MSB'),
+    }, ('schema_version', 'system_id', 'epoch_utc', 'horizon_s', 'components', 'mounts',
+        'connections', 'observations', 'transfers'))
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+def system_schema():
+    """Вернуть независимую JSON-схему состава; единицы входят в описания полей."""
+    return deepcopy(_schema())
+
+
+def _error(message, **details):
+    raise PlannerError('EXPERIMENT_SYSTEM_INVALID', message, **details)
+
+
+def _index(rows, section):
+    result = {}
+    for row in rows:
+        identity = row['id']
+        if not identity.strip() or identity in result:
+            _error('Идентификаторы внутри раздела должны быть разными и непустыми', section=section)
+        result[identity] = row
+    return result
+
+
+def validate_system(value):
+    """Проверить роли, ссылки, размещение и временные интервалы без модели физики.
+
+    Возвращает индекс объектов и размещений для чтения; вход не меняет.
+    Передача относится к указанным приборам конкретных наблюдений. Эта версия
+    описывает прямую передачу с их носителя; ретрансляция здесь не выводится.
+    """
+    try:
+        json.dumps(value, allow_nan=False)
+        issue = next(Draft202012Validator(_schema()).iter_errors(value), None)
+    except (TypeError, ValueError, OverflowError, RecursionError) as error:
+        raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Нужны конечные JSON-данные состава') from error
+    if issue:
+        _error('Заполните поля состава в соответствии со схемой', field=list(issue.absolute_path))
+    try:
+        epoch = datetime.fromisoformat(value['epoch_utc'])
+        if epoch.utcoffset() is None or epoch.utcoffset().total_seconds() != 0:
+            raise ValueError('UTC')
+    except ValueError as error:
+        raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Нужна эпоха с явным UTC') from error
+    components = _index(value['components'], 'components')
+    connections = _index(value['connections'], 'connections')
+    observations = _index(value['observations'], 'observations')
+    _index(value['transfers'], 'transfers')
+    parents = {}
+    def component(identity, role):
+        if identity not in components or role not in components[identity]['roles']:
+            _error('Связь должна указывать на существующий объект нужной роли', component_id=identity, role=role)
+        return components[identity]
+    def owner(identity):
+        seen = set()
+        while identity in parents:
+            if identity in seen:
+                _error('Размещение приборов содержит цикл', component_id=identity)
+            seen.add(identity)
+            identity = parents[identity]
+        return identity
+    for mount in value['mounts']:
+        instrument, carrier = mount['instrument_id'], mount['carrier_id']
+        component(instrument, 'instrument')
+        component(carrier, 'carrier')
+        if instrument == carrier or instrument in parents:
+            _error('Прибор должен иметь одного отличного от него носителя', component_id=instrument)
+        try:
+            norm = math.hypot(*mount['quaternion_wxyz'])
+        except OverflowError:
+            _error('Компоненты кватерниона выходят за числовой диапазон', component_id=instrument)
+        if not math.isclose(norm, 1., abs_tol=1e-8, rel_tol=0):
+            _error('Поворот размещения задаётся единичным кватернионом w,x,y,z', component_id=instrument)
+        parents[instrument] = carrier
+    owners = {identity: owner(identity) for identity in components}
+    for identity, item in components.items():
+        if 'instrument' in item['roles'] and identity not in parents and 'carrier' not in item['roles']:
+            _error('Укажите носитель прибора или его самостоятельную роль носителя', component_id=identity)
+    for connection in connections.values():
+        component(connection['transmitter_id'], 'transmitter')
+        component(connection['receiver_id'], 'receiver')
+        if connection['transmitter_id'] == connection['receiver_id']:
+            _error('Передатчик и получатель линии должны различаться', connection_id=connection['id'])
+    def interval(row):
+        start, end = row['window_s']
+        if not 0 <= start < end <= value['horizon_s']:
+            _error('Окно должно лежать внутри общего горизонта', item_id=row['id'])
+    for observation in observations.values():
+        component(observation['target_id'], 'target')
+        for instrument in observation['instrument_ids']:
+            component(instrument, 'instrument')
+        interval(observation)
+        if observation['duration_s'] > observation['window_s'][1] - observation['window_s'][0]:
+            _error('Длительность наблюдения не помещается в окно', observation_id=observation['id'])
+    for transfer in value['transfers']:
+        if transfer['connection_id'] not in connections:
+            _error('Задание передачи ссылается на отсутствующую линию', transfer_id=transfer['id'])
+        interval(transfer)
+        if not transfer['window_s'][0] < transfer['deadline_s'] <= value['horizon_s']:
+            _error('Срок поступления должен быть позже начала окна и внутри горизонта', transfer_id=transfer['id'])
+        transmitter = connections[transfer['connection_id']]['transmitter_id']
+        for instrument in transfer['instrument_ids']:
+            component(instrument, 'instrument')
+            if owners[instrument] != owners[transmitter]:
+                _error('Для прямой передачи прибор и передатчик должны иметь общего носителя', transfer_id=transfer['id'])
+        for observation_id in transfer['observation_ids']:
+            if observation_id not in observations or not set(transfer['instrument_ids']) <= set(observations[observation_id]['instrument_ids']):
+                _error('Передавать можно данные указанных участников существующего наблюдения', transfer_id=transfer['id'])
+            observed = observations[observation_id]
+            if transfer['deadline_s'] < observed['window_s'][0] + observed['duration_s']:
+                _error('Срок доставки полного наблюдения раньше его возможного окончания', transfer_id=transfer['id'])
+    return {'components': components, 'parents': parents, 'owners': owners}
+
+
+def system_product(name, definition):
+    """Создать обычный MSB DataProduct после проверки состава, не запуская опыт."""
+    validate_system(definition)
+    return DataProduct(name=name, format_id=SYSTEM_FORMAT, data=deepcopy(definition), data_schema=system_schema())
+
+
+def read_system(product):
+    """Прочитать собственный формат по схеме установленного модуля."""
+    if not isinstance(product, DataProduct) or product.format_id != SYSTEM_FORMAT:
+        _error('Нужно сохранённое описание состава эксперимента')
+    value = deepcopy(product.data)
+    validate_system(value)
+    return value
+
+
+def system_view(value):
+    """Состав и общие носители; результат не является допуском исполнения."""
+    index = validate_system(value)
+    usage = {identity: {'observations': [], 'transmissions': [], 'receptions': []}
+             for identity in dict.fromkeys(index['owners'].values())}
+    for observation in value['observations']:
+        for host in {index['owners'][instrument] for instrument in observation['instrument_ids']}:
+            usage[host]['observations'].append(observation['id'])
+    connections = {row['id']: row for row in value['connections']}
+    for transfer in value['transfers']:
+        line = connections[transfer['connection_id']]
+        usage[index['owners'][line['transmitter_id']]]['transmissions'].append(transfer['id'])
+        usage[index['owners'][line['receiver_id']]]['receptions'].append(transfer['id'])
+    return {'schema_version': 'experiment-system-view-1.0', 'system_id': value['system_id'],
+            'structure_valid': True, 'execution_checked': False, 'owners': index['owners'], 'usage': usage,
+            'scope': 'Состав, размещение и ссылки. Динамика, радиовидимость и научные данные не рассчитаны.'}

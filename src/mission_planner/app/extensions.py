@@ -50,6 +50,8 @@ class ApplicationPlugin:
     """Intent -> identities of explicit external inputs; no model execution."""
     scenario_workflows: dict = field(default_factory=dict)
     """Named typed inputs and operation sequences for the shared scenario runner."""
+    input_forms: dict = field(default_factory=dict)
+    """Формы создания собственных входов; не фабрики заполненных примеров."""
 
     def __call__(self):
         """Объявление можно передать напрямую или использовать как обычную фабрику."""
@@ -189,6 +191,9 @@ def planning_metric_values(schedule, plugins=None):
 def validate_plugins(plugins):
     """Ошибки состава обнаруживаются до регистрации операций и запуска движков."""
     result = tuple(plugins)
+    from mission_planner.app.input_forms import forms
+    if all(isinstance(plugin, ApplicationPlugin) for plugin in result):
+        forms(result)
     names = set()
     operations = set()
     formats = set()

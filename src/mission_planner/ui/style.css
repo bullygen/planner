@@ -12,3 +12,13 @@
 #extension-tabs,#extension-tabs>[data-extension]{display:contents}
 
 .module-selector{margin:18px 0;padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.module-selector>p{color:var(--muted);font-size:12px}.module-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}.module-grid fieldset{min-width:0;border:1px solid var(--line);padding:12px}.module-grid legend{font-weight:600}.module-grid label{margin-top:10px}.module-grid select,.module-grid input,.module-grid textarea{width:100%}.module-grid small{font-weight:400;line-height:1.4}.module-grid textarea{min-height:70px}
+
+/* Общая форма собственных входов: поля и действия остаются в контексте объекта. */
+.input-form-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:12px;padding:14px;margin:12px 0;min-width:0;border:1px solid var(--line,#d5dce5);border-radius:8px}
+.input-form-group>fieldset,.input-form-group>.input-form-row,.input-form-group>.button-row,.input-form-group>p{grid-column:1/-1}
+.input-form-group label{display:flex;flex-direction:column;gap:5px;min-width:0}
+.input-form-group input,.input-form-group select{width:100%;min-width:0}
+.input-form-group small{font-weight:normal;color:var(--muted,#526070)}
+.input-form-row{padding:10px;border-left:3px solid var(--line,#d5dce5)}
+.input-form-row>.button-row{justify-content:flex-end}
+#advanced-configuration>summary{cursor:pointer;padding:10px 0}

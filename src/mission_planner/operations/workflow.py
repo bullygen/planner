@@ -48,6 +48,15 @@ class Configure(PlannerOperation):
         from mission_planner.domain import PlanNode
         allowed = self.configurable_types()
         data = attributes["entity"]
+        if not isinstance(data, dict) or not isinstance(data.get('provenance', {}), dict):
+            raise PlannerError('CONFIG_TYPE_FORBIDDEN', 'Вход и его происхождение должны быть JSON-объектами')
+        form = attributes.get('input_form', data.get('provenance', {}).get('input_form'))
+        if form is not None:
+            from copy import deepcopy
+            from mission_planner.app.input_forms import validate_input
+            validate_input(self.planner.registry.application_plugins(), form, data)
+            data = deepcopy(data)
+            data['provenance'] = {**data.get('provenance', {}), 'input_form': form}
         if data.get("type") not in allowed:
             raise PlannerError("CONFIG_TYPE_FORBIDDEN", "Этот тип создаётся только вычислительной операцией")
         entity = allowed[data["type"]].from_dict(data)

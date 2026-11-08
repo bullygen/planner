@@ -83,6 +83,11 @@ class EngineRegistry:
         return {key: {"title": value.title, "instruction": value.instruction}
                 for key, value in self.example_templates().items()}
 
+    def describe_input_forms(self):
+        """Поля нового входа и неполный черновик, без синтетических данных."""
+        from mission_planner.app.input_forms import describe_forms
+        return describe_forms(self.application_plugins())
+
     def scenario_labels(self):
         result = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
         for plugin in self.application_plugins():

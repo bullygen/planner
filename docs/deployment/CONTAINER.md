@@ -111,11 +111,14 @@ bash deploy/container-start.sh --host 0.0.0.0 --port 8080 --public-host YOUR_SER
 Первую учётную запись создают отдельной командой, которая запрашивает пароль:
 
 ```bash
+export MISSION_PLANNER_AUTH_MODE=password
+export MISSION_PLANNER_ALLOWED_HOSTS=YOUR_SERVER_HOST,localhost,127.0.0.1
 mission-planner --data-root /data bootstrap-admin --username admin
 mission-planner --data-root /data serve --host 0.0.0.0 --port 8000 --tls-cert /run/tls/cert.pem --tls-key /run/tls/key.pem
 ```
 
-Файлы TLS в примере должны существовать в окружении сервера. Для внешнего
+`YOUR_SERVER_HOST` заменяется вашим именем хоста или IP. Файлы TLS в примере
+должны существовать в окружении сервера. Для внешнего
 адреса задаётся `MISSION_PLANNER_ALLOWED_HOSTS`; доверие к заголовкам прокси
 регулирует `--proxy-trusted-ips`. При TLS-прокси сертификаты и внутренний
 HTTP-маршрут относятся к его настройке. Готовый `container-start.sh` с режимом

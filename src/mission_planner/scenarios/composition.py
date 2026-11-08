@@ -1,0 +1,52 @@
+"""Сборка общего состава эксперимента для блокнота и декларативной формы.
+
+Физические расчёты принадлежат подключаемым моделям. Здесь задаются только
+участники, размещение приборов, наблюдательные связи и задания доставки.
+"""
+from copy import deepcopy
+
+from mission_planner.app.input_forms import InputForm
+from mission_planner.plugins.experiment.experiment_system import (
+    SYSTEM_FORMAT,
+    system_product,
+    system_schema,
+    validate_system,
+)
+
+
+def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
+                       mounts=(), connections=(), observations=(), transfers=(), workflow_ref=None):
+    """Собрать обычный DataProduct из описаний одной физической системы.
+
+    ``components`` содержит уникальные ID и роли; ``mounts`` — положения
+    приборов в системах носителей. Наблюдения ссылаются на приборы и цель,
+    передачи — на линию и данные конкретных участников наблюдений.
+    ``workflow_ref`` необязательно указывает имя сохранённого PipelineDefinition,
+    но этот вызов не запускает последовательность операций или симуляторы.
+    """
+    value = {'schema_version': SYSTEM_FORMAT, 'system_id': system_id, 'epoch_utc': epoch_utc,
+        'horizon_s': horizon_s, 'components': list(components), 'mounts': list(mounts),
+        'connections': list(connections), 'observations': list(observations), 'transfers': list(transfers)}
+    if workflow_ref is not None:
+        value['workflow_ref'] = workflow_ref
+    return system_product(name, value)
+
+
+def _validate_form(entity):
+    validate_system(entity['data'])
+
+
+def system_input_form():
+    """Общая форма состава: никакие аппараты и физические числа не подставляются."""
+    schema = {'type': 'object', 'title': 'Состав и связи эксперимента',
+        'description': 'Сохранение проверяет состав и ссылки. Совместная физическая цепочка по этому описанию ещё не выполняется; параметры моделей задаются отдельными входами.',
+        'required': ['type', 'name', 'format_id', 'data'], 'properties': {
+            'type': {'const': 'DataProduct', 'x-hidden': True},
+            'format_id': {'const': SYSTEM_FORMAT, 'x-hidden': True},
+            'name': {'type': 'string', 'title': 'Имя версии эксперимента', 'minLength': 1},
+            'data': system_schema(),
+        }}
+    draft = {'type': 'DataProduct', 'format_id': SYSTEM_FORMAT, 'name': '', 'data_schema': system_schema(),
+        'data': {'schema_version': SYSTEM_FORMAT, 'system_id': '', 'components': [], 'mounts': [],
+                 'connections': [], 'observations': [], 'transfers': []}}
+    return InputForm(title='Состав и связи эксперимента', schema=schema, draft=deepcopy(draft), validate=_validate_form)

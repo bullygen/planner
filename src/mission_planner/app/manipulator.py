@@ -124,6 +124,7 @@ class MissionPlanner(Manipulator):
         return {"model": self.describe_model(), "operations": self.describe_operations(),
                 "tasks": self.registry.describe_tasks(),
                 "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
+                "input_forms": self.registry.describe_input_forms(),
                 "scenario_labels": self.registry.scenario_labels(),
                 "data_views": deepcopy({key: value for plugin in self.registry.application_plugins() for key, value in plugin.data_views.items()}),
                 "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": model_field_descriptions(),
