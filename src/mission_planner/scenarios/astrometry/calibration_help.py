@@ -32,7 +32,7 @@ STREAM = {
 def _requests(owner):
     """Одинаковые характеристики качества, разные временные и станционные связи."""
     rows = []
-    for scenario, guide in (("spacecraft", "L2/spacecraft/observations.md"), ("svlbi", "L2/spacecraft/observations.md")):
+    for scenario, guide in (("spacecraft", "L2_scheduler/spacecraft/observations.md"), ("svlbi", "L2_scheduler/spacecraft/observations.md")):
         scope = dict(owner=owner, scenarios=(scenario,), layer="L2/L4", guide=guide)
         rows += section(**scope, prefix="parameters", fields={
             "calibration_request": ("Явная роль, ограничения качества и условия выбора калибратора для этого действия.", None),
@@ -67,8 +67,8 @@ def _requests(owner):
 def entries():
     """Пути каталога не копируются внутрь snapshot: ближайший MSB type задаёт owner."""
     rows = []
-    for scenario, key, guide in (("spacecraft", "calibration", "L2/spacecraft/observations.md"),
-                                  ("svlbi", "svlbi_calibration", "L2/spacecraft/observations.md")):
+    for scenario, key, guide in (("spacecraft", "calibration", "L2_scheduler/spacecraft/observations.md"),
+                                  ("svlbi", "svlbi_calibration", "L2_scheduler/spacecraft/observations.md")):
         scope = dict(owner="ScenarioSnapshot", scenarios=(scenario,), layer="L2/L4", guide=guide)
         order = ("Явно ['omitted_priority', 'slew_s']: сначала минимум суммы приоритетов пропущенных optional целей, затем минимум подтверждённого времени перенаведений."
                  if scenario == "spacecraft" else "Явно ['slew_s']: минимум времени перенаведений среди подтверждённых рассмотренных назначений.")
@@ -112,7 +112,7 @@ def entries():
         rows += section(**scope, prefix=stream_prefix, fields=STREAM)
     for owner in ("ObservationGoal", "Action"):
         rows += _requests(owner)
-    scope = dict(owner="DataProduct", formats=("calibration-catalogue-1.0",), layer="L2/L4", guide="L2/spacecraft/observations.md")
+    scope = dict(owner="DataProduct", formats=("calibration-catalogue-1.0",), layer="L2/L4", guide="L2_scheduler/spacecraft/observations.md")
     rows += section(**scope, prefix="data.sources.*", fields={
         "source_id": ("Уникальный непустой ID калибратора; ключ соответствующего observation contract.", None),
         "frame": ("Система небесных координат: ICRF.", None),
@@ -143,7 +143,7 @@ def entries():
         "snapshot_name": ("Имя сохранённого DataProduct формата alma-flux-1.0 с исходным запросом и ответом.", None),
         "estimate_index": ("Индекс соответствующей пары request/response в snapshot, начиная с нуля.", "индекс"),
     })
-    operations = dict(scenarios=("spacecraft", "svlbi"), layer="Входы L2/L4", guide="L2/spacecraft/observations.md")
+    operations = dict(scenarios=("spacecraft", "svlbi"), layer="Входы L2/L4", guide="L2_scheduler/spacecraft/observations.md")
     rows += section(**operations, owner="operation:refresh_calibration_flux", prefix="", fields={
         "requests": ("От 1 до 100 явных запросов потока. Операция обращается к сети и создаёт новый snapshot; существующий каталог не изменяется.", None),
         "timeout_s": ("Timeout одного HTTP запроса, 0 < значение ≤ 120; по умолчанию 30. Не является общим временем всех запросов и mirrors.", "s"),

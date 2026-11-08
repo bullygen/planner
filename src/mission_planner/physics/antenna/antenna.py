@@ -1,7 +1,7 @@
 """Antennaarray L2/L3: двухосевая кинематика с непрерывными q/v и слежение.
 
 Пределы скорости/ускорения и settle задаются инженером. Модель идеального
-слежения не описывает упругость и servo error; см. docs/L3/antenna/simulator.md.
+слежения не описывает упругость и servo error; см. docs/L3_simulator/antenna/simulator.md.
 """
 
 import math
@@ -185,7 +185,10 @@ def transition(station: dict, state: dict, source: dict, epoch: str, start_s: fl
         # Монотонная итерация может сходиться снизу и не пересечь корень за
         # конечное число шагов. После достижения точности пробуем верхнюю
         # сторону того же численного допуска, затем заново проверяем T≥T_min.
-        duration = math.nextafter(updated + (1e-8 if abs(updated - duration) < 1e-8 else 0.), math.inf)
+        # Шаг должен лежать внутри допуска, иначе убывающая функция T(t)
+        # образует цикл по обе стороны порога. Условие duration >= updated
+        # выше всё равно проверяется заново для новой геометрии.
+        duration = math.nextafter(updated + (5e-9 if abs(updated - duration) < 1e-8 else 0.), math.inf)
     raise PlannerError("TRANSITION_NOT_CONVERGED", "Не удалось подтвердить длительность перенаведения")
 
 
@@ -238,7 +241,7 @@ def visibility(source: dict, station: dict, epoch: str, start: float, end: float
     Граница условна на angular_speed_bound_rad_s, а не на одну лишь ERA rate.
     Прежние 7.4e-5 rad/s сохранены как явно объявленный operating envelope
     для фиксированных ICRF источников; это НЕ универсальная константа IERS.
-    Подробности/источники: docs/L3/antenna/simulator.md. Внутренние потребители
+    Подробности/источники: docs/L3_simulator/antenna/simulator.md. Внутренние потребители
     отключают сохранение samples, чтобы проверять сканы с постоянной памятью.
     """
     if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (start, end, step_s))

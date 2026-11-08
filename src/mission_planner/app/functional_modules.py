@@ -521,7 +521,7 @@ def plugin(*modules, name=None, factories=(), **options):
     return ApplicationPlugin(name=name, register_engines=register, **options)
 
 
-def notebook_plugins(*modules):
-    """Добавить функции текущей ячейки к обычным установленным расширениям."""
+def notebook_plugins(*modules, **options):
+    """Добавить функции и описания входов ячейки к установленным расширениям."""
     from mission_planner.app.extensions import installed_plugins
-    return (*installed_plugins(), plugin(*modules, name='notebook-computations'))
+    return (*installed_plugins(), plugin(*modules, name=options.pop('name', 'notebook-computations'), **options))

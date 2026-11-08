@@ -1,4 +1,4 @@
 # Техническое задание
 
-Полный текст находится в [goal/TZ_FULL.md](goal/TZ_FULL.md).
+Полный текст находится в [temporary/goal/TZ_FULL.md](temporary/goal/TZ_FULL.md).
 Это постановка задачи разработки. Существующие возможности описаны в [руководстве](README.md), состояние работ — в [PROGRESS.md](PROGRESS.md).

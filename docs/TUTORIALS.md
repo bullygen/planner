@@ -6,29 +6,28 @@
 расчёт; его запуск отличается от чтения или импорта отдельной функции.
 
 [Минимальный пример](architecture/API.md) · [Форматы входов](architecture/DATA.md)
-· [Внешние библиотеки](external/README.md).
+· [Внешние библиотеки](external_modules/README.md).
 
 Самостоятельные короткие примеры с объяснениями и формулами:
 
 Общие примеры:
-- [работа с проектом, версии входа и очередь](usage/README.md),
-- [командная строка и сохранённые маршруты](usage/CLI.md),
-- [чтение исполнения, показателей и неизвестных величин](usage/RESULTS.md),
+- [собрать опыт, сохранить проект и запустить расчёт](experiment/README.md),
+- [понять исполнение и прочитать сохранённый результат](experiment/RESULTS.md),
 - [форматы входов и результатов](architecture/DATA.md),
-- [объекты, журнал и повтор операций MSB](external/MSB.md).
+- [объекты, журнал и повтор операций MSB](external_modules/MSB.md).
 
 Внешние модули для работы в АКЦ ФИАН:
-- [внешний модуль L2: API GDS](external/GDS.md),
-- [внешний модуль L3: API SOAP](external/SOAP.md),
-- [внешний модуль L4: API ARIADNA](external/ARIADNA.md).
+- [внешний модуль L2: API GDS](external_modules/GDS.md),
+- [внешний модуль L3: API SOAP](external_modules/SOAP.md),
+- [внешний модуль L4: API ARIADNA](external_modules/ARIADNA.md).
 
 Подключение внешних модулей:
 - [подключение модулей и границы пяти уровней](architecture/EXTENSIONS.md),
-- [пример внешнего модуля L1: SciPy-оптимизация](L1/external.md),
-- [пример внешнего модуля L2: SciPy-диспетчеризация](L2/external.md),
-- [пример внешнего модуля L3: цифровой двойник через MuJoCo API](L3/external.md),
-- [пример внешнего модуля L4: измерения и спектр источника через SciPy](L4/external.md),
-- [пример внешнего модуля L5: архитектура PPO и среда Gym](training/external.md).
+- [пример внешнего модуля L1: SciPy-оптимизация](L1_optimizer/external.md),
+- [пример внешнего модуля L2: SciPy-диспетчеризация](L2_scheduler/external.md),
+- [пример внешнего модуля L3: цифровой двойник через MuJoCo API](L3_simulator/external.md),
+- [пример внешнего модуля L4: измерения и спектр источника через SciPy](L4_science/external.md),
+- [пример внешнего модуля L5: архитектура PPO и среда Gym](L5_training/external.md).
 
 Утилиты физических и математических движков:
 - [приёмники, шум и запись](physics/instrumentation/receivers.md),
@@ -36,39 +35,39 @@
 - [линейное оценивание и статистика](physics/statistics/estimation.md).
 
 Метрики оптимизации по задачам:
-- [выбор источников и состава сети](L1/antenna/network.md),
-- [общий многокритериальный поиск](L1/optimization/search.md),
-- [параметры и порядок пачек КРСДБ](L1/spacecraft/interferometry.md).
+- [выбор источников и состава сети](L1_optimizer/antenna/network.md),
+- [общий многокритериальный поиск](L1_optimizer/optimization/search.md),
+- [параметры и порядок пачек КРСДБ](L1_optimizer/spacecraft/interferometry.md).
 
 Доопределение постановок задач планирования:
-- [расписание и перепланирование](L2/optimization/gds.md),
-- [антенные окна и события](L2/antenna/network.md),
-- [наблюдения, калибровки и окна аппарата](L2/spacecraft/observations.md).
+- [расписание и перепланирование](L2_scheduler/optimization/gds.md),
+- [антенные окна и события](L2_scheduler/antenna/network.md),
+- [наблюдения, калибровки и окна аппарата](L2_scheduler/spacecraft/observations.md).
 
 Доопределение цифровых двойников и приемщики их интерфейсов:
-- [физическое исполнение аппарата](L3/spacecraft/simulator.md),
-- [накопители и поступление данных](L3/spacecraft/storage.md),
-- [исполнение наземной сети](L3/antenna/simulator.md).
+- [физическое исполнение аппарата](L3_simulator/spacecraft/simulator.md),
+- [накопители и поступление данных](L3_simulator/spacecraft/storage.md),
+- [исполнение наземной сети](L3_simulator/antenna/simulator.md).
 
 Доопределение процедур генерации синтетических научных данных и их оценки:
-- [доставка и возраст данных](L4/data_transport/delivery.md),
-- [видности и изображение КРСДБ](L4/spacecraft/interferometry.md),
-- [радиометрия одиночного телескопа](L4/spacecraft/radiometry.md),
-- [солнечные измерения и события](L4/spacecraft/solar.md),
-- [определение ПВЗ](L4/astrometry/eop.md).
+- [доставка и возраст данных](L4_science/data_transport/delivery.md),
+- [видности и изображение КРСДБ](L4_science/spacecraft/interferometry.md),
+- [радиометрия одиночного телескопа](L4_science/spacecraft/radiometry.md),
+- [солнечные измерения и события](L4_science/spacecraft/solar.md),
+- [определение ПВЗ](L4_science/astrometry/eop.md).
 
 Обучение и применение встроенной модели:
-- [семейства задач, физические метки и подготовка набора](training/DATA.md),
-- [признаки состояния антенной сети](training/antenna/features.md),
-- [признаки состояния космического аппарата](training/spacecraft/features.md),
-- [графовый Transformer, функции потерь и сохранение обучения](training/MODELS.md),
-- [загрузка модели, поиск, маски и проверяемое применение](training/INFERENCE.md),
-- [независимое сравнение и допуск модели](training/EVALUATION.md).
+- [семейства задач, физические метки и подготовка набора](L5_training/DATA.md),
+- [признаки состояния антенной сети](L5_training/antenna/features.md),
+- [признаки состояния космического аппарата](L5_training/spacecraft/features.md),
+- [графовый Transformer, функции потерь и сохранение обучения](L5_training/MODELS.md),
+- [загрузка модели, поиск, маски и проверяемое применение](L5_training/INFERENCE.md),
+- [независимое сравнение и допуск модели](L5_training/EVALUATION.md).
 
 Серии вычислительных экспериментов:
-- [общий состав: носители, приборы, наблюдения и линии передачи](experiment/COMPOSITION.md),
-- [протокол, собственные случаи и запуск матрицы](experiment/README.md),
-- [сравнение результатов, неизвестные значения и экспорт](experiment/RESULTS.md).
+- [один эксперимент: от замысла до выполненных наблюдений](experiment/README.md),
+- [сравнить варианты на одинаковых условиях](experiment/SERIES.md),
+- [понять результат и сохранить основание вывода](experiment/RESULTS.md).
 
 Заготовки проектов по основной цели:
 - [каталог девяти сценариев](experiment/scenarios/README.md),

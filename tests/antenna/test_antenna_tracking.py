@@ -46,6 +46,29 @@ def test_synchronization_refuses_too_short_duration():
     assert returned.state(returned.duration_s)['position_deg'] == pytest.approx(0.)
 
 
+def test_acquisition_converges_from_both_sides_for_rotating_earth_source():
+    """Регрессия цикла около допуска: реальная ERFA-геометрия, не заглушка движения."""
+    from mission_planner.scenarios.antenna.antennaarray import demo_intent
+    from mission_planner.physics.antenna.antenna_motion import AxisMotion
+    scene = demo_intent(scan_count=1).scenario
+    dish = scene.config['stations'][0]
+    dish['initial_state']['az_deg'] = -120.
+    dish['max_az_speed_deg_s'] = 3.
+    movement = antenna.transition(dish, antenna.initial_drive_state(dish),
+        scene.config['sources'][0], scene.epoch_utc, 0., (0., 0., 0.))
+    duration = movement['acquisition_s']
+    assert 9.95 < duration < 9.96
+    target = antenna.tracking_state(dish, scene.config['sources'][0], scene.epoch_utc,
+        duration, (0., 0., 0.), reference_az_deg=-120.)
+    for axis in ('az', 'el'):
+        record = movement['axis_motion'][axis]
+        motion = AxisMotion(record['position_deg'], record['velocity_deg_s'], record['phases'])
+        final = motion.state(motion.duration_s)
+        assert motion.duration_s == pytest.approx(duration, abs=1e-12)
+        assert final['position_deg'] == pytest.approx(target[axis+'_deg'], abs=1e-10)
+        assert final['velocity_deg_s'] == pytest.approx(target[axis+'_velocity_deg_s'], abs=1e-10)
+
+
 def test_tracking_derivatives_match_polynomial_and_cross_zero_azimuth(monkeypatch):
     monkeypatch.setattr(antenna, 'az_el', lambda s, p, e, t, x: ((359. + .2 * t + .01 * t*t) % 360, 1. + .1*t))
     sample = antenna.tracking_state(station(), {}, 'unused', 5., (), reference_az_deg=359.)

@@ -37,5 +37,5 @@ assert intent.scenario.profile.science == 'radiometer_gls'
 миссионную программу. Реальные параметры и модель неопределённости задаются
 по паспортам выбранного инструмента.
 
-[Цели и режимы](../../L2/spacecraft/observations.md) ·
-[Радиометрия](../../L4/spacecraft/radiometry.md) · [Каталог заготовок](README.md).
+[Цели и режимы](../../L2_scheduler/spacecraft/observations.md) ·
+[Радиометрия](../../L4_science/spacecraft/radiometry.md) · [Каталог заготовок](README.md).

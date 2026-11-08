@@ -52,6 +52,8 @@ class ApplicationPlugin:
     """Named typed inputs and operation sequences for the shared scenario runner."""
     input_forms: dict = field(default_factory=dict)
     """Формы создания собственных входов; не фабрики заполненных примеров."""
+    system_inputs: tuple = ()
+    """Описатели объектов подготовленных входов для общего состава эксперимента."""
 
     def __call__(self):
         """Объявление можно передать напрямую или использовать как обычную фабрику."""
@@ -94,6 +96,19 @@ class PlotView:
     draw: Callable
     subject: Callable
     projection: str | None = None
+
+
+@dataclass(frozen=True)
+class SystemInputAdapter:
+    """Одна функция описывает реальные объекты входа без исполнения его моделей."""
+
+    name: str
+    input_type: type
+    describe: Callable
+    scenarios: tuple[str, ...] = ()
+    formats: tuple[str, ...] = ()
+    prepare: Callable | None = None
+    """Необязательная prepare(input, context): новая программа для существующих L1–L4."""
 
 
 @dataclass(frozen=True)
@@ -194,6 +209,8 @@ def validate_plugins(plugins):
     from mission_planner.app.input_forms import forms
     if all(isinstance(plugin, ApplicationPlugin) for plugin in result):
         forms(result)
+        from mission_planner.app.system_inputs import adapters
+        adapters(result)
     names = set()
     operations = set()
     formats = set()

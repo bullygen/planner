@@ -26,7 +26,7 @@ check(JSON.stringify(context.path) === JSON.stringify(['config', 'stations', 1, 
 check(help.contextAt(root, ['scenario', 'config', 'science', 'value'], null, '', known).owner === 'ScenarioSnapshot', 'physical type is not MSB type');
 check(help.contextAt({type: 1}, []).owner === '', 'invalid MSB type does not masquerade as JSON syntax error');
 const row = {owner: 'ScenarioSnapshot', scenarios: ['antennaarray'], path: ['config', 'stations', '*', 'settle_s'],
-  description: 'Время установления', unit: 's', layer: 'L3', guide: 'L3/antenna/simulator.md'};
+  description: 'Время установления', unit: 's', layer: 'L3', guide: 'L3_simulator/antenna/simulator.md'};
 const spacecraft = {...row, path: ['config', 'resources', 'battery', 'capacity_ah'], scenarios: ['spacecraft', 'svlbi'], description: 'Ёмкость АКБ'};
 const catalogue = {manual_url: '/reference/manual/README.html', fields: known,
   configuration_help: {entries: [row, spacecraft]}, field_descriptions: {ScenarioSnapshot: {config: 'Физические входы'}}};

@@ -69,7 +69,7 @@ def entries():
             "remove_failed_stations": ("Явно исключать недоступные станции из состава scans/goals: available=false или недоступность на интервале конкретного скана, включая observation_unavailable. По умолчанию false. Минимум станций и locks проверяются заново; привод не ремонтируется.", None),
         })
     rows += section(owner='task:failure_comparison', prefix='', layer='L3/L4',
-                    guide='usage/RESULTS.md', fields={
+                    guide='experiment/RESULTS.md', fields={
         'ensemble_name': ('Имя сохранённого EnsembleResult той же версии плана. Для PlanEvaluation без этого поля используется встроенная robustness; для самого ансамбля поле не задаётся.', None),
         'offset': ('Число пропускаемых строк сценариев, целое неотрицательное. Просмотр не запускает расчёт и не загружает samples.', '1'),
         'limit': ('Число строк страницы от 1 до 100; по умолчанию 20.', '1'),

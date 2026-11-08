@@ -24,6 +24,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
     from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
     from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from mission_planner.plugins.scheduler.optimization.system_scheduler import SystemScheduler
     from mission_planner.plugins.scheduler.svlbi_windows import SvlbiWindowScheduler
     from mission_planner.plugins.science.astrometry.antennaarray import (
         EopObservationEngine,
@@ -52,7 +53,10 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     )
     from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from mission_planner.plugins.twin.system import SystemTwin
     spacecraft_twin = SoapTwin(artifact_store=artifact_store, project_id=project_id)
+    registry.register(SystemTwin(registry))
+    registry.register(SystemScheduler())
     for engine in (GdsScheduler(spacecraft_twin=spacecraft_twin), SvlbiWindowScheduler(spacecraft_twin), AntennaWindowScheduler(), AntennaTwin(), spacecraft_twin, EopObservationEngine(), FisherScienceEngine(),
                    VisibilityObservationEngine(), VisibilityScienceEngine(), GeometryObservationEngine(), GeometryScienceEngine(), SingleDishObservationEngine(),
                    SingleDishScienceEngine(), RadiometerObservationEngine(), RadiometerScienceEngine(), PacketDeliveryObservationEngine(), DataFreshnessScienceEngine(), SolarObservationEngine(), SolarEventScienceEngine(), MissionObservationEngine(registry), MissionScienceEngine(registry), OuterOptimizer()):
@@ -100,6 +104,10 @@ def bind_project_artifacts(registry, store, project_id):
 def configure_planner(planner):
     """Контекст проекта для штатных композитных и обученных движков."""
     bind_project_artifacts(planner.registry, planner.artifact_store, planner.project.name)
+    from mission_planner.plugins.twin.system import SystemTwin
+    key = ('twin', 'system')
+    if type(planner.registry.engines.get(key)) is SystemTwin:
+        planner.registry.engines[key] = SystemTwin(planner.registry, planner)
     from mission_planner.plugins.science.spacecraft.spacecraft_mission import (
         MissionObservationEngine,
         MissionScienceEngine,
@@ -136,7 +144,8 @@ def application_plugin():
     """Штатная поставка: классы сценарных операций зарегистрированы внутри плагина."""
     from soap_adapter.payload import CONFIGURATION_FILE_KEYS, CONFIGURATION_FILES
 
-    from mission_planner.app.extensions import ApplicationPlugin, AssessmentMode
+    from mission_planner.app.extensions import ApplicationPlugin, AssessmentMode, SystemInputAdapter
+    from mission_planner.domain import ExperimentIntent
     from mission_planner.physics.antenna.antenna_network import attach_network_availability
     from mission_planner.plugins.experiment.asset_studies import TASKS as ASSET_STUDIES
     from mission_planner.plugins.experiment.data_transport.receiver_collection import (
@@ -169,6 +178,8 @@ def application_plugin():
     from mission_planner.scenarios.antenna.antenna_tasks import TASKS as ANTENNA
     from mission_planner.scenarios.antenna.antenna_views import provide_plot
     from mission_planner.scenarios.antenna.input_form import antenna_input_form
+    from mission_planner.scenarios.antenna.system_inputs import describe_antenna_input
+    from mission_planner.scenarios.antenna.system_program import prepare_antenna_program
     from mission_planner.scenarios.astrometry.calibration_tasks import TASKS as CALIBRATION
     from mission_planner.scenarios.catalogue_views import provide_catalogue_plot
     from mission_planner.scenarios.composition import system_input_form
@@ -189,6 +200,8 @@ def application_plugin():
     from mission_planner.scenarios.spacecraft.spacecraft_observations import SpacecraftObservations
     from mission_planner.scenarios.spacecraft.spacecraft_report_task import SpacecraftReport
     from mission_planner.scenarios.spacecraft.spacecraft_tasks import TASKS as SPACECRAFT
+    from mission_planner.scenarios.spacecraft.system_inputs import describe_spacecraft_input
+    from mission_planner.scenarios.spacecraft.system_program import prepare_spacecraft_program
     from mission_planner.scenarios.spacecraft.transition_tasks import TASKS as TRANSITION_TASKS
     from mission_planner.scenarios.svlbi_report_task import SvlbiReport
     from mission_planner.scenarios.svlbi_views import provide_visibility_plot
@@ -197,6 +210,10 @@ def application_plugin():
     from mission_planner.scenarios.workflows import workflows
     return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
         input_forms={'experiment_system': system_input_form(), 'antennaarray': antenna_input_form()},
+        system_inputs=(SystemInputAdapter('antenna_input', ExperimentIntent, describe_antenna_input,
+                                         scenarios=('antennaarray',), prepare=prepare_antenna_program),
+                       SystemInputAdapter('spacecraft_input', ExperimentIntent, describe_spacecraft_input,
+                                          scenarios=('spacecraft', 'svlbi'), prepare=prepare_spacecraft_program)),
         planning_metric_providers=(schedule_metrics,),
         configuration_files=CONFIGURATION_FILES, configuration_file_keys=CONFIGURATION_FILE_KEYS,
         training_domains={'antennaarray': AntennaTrainingDomain(), 'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()},

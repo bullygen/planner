@@ -48,7 +48,7 @@ shared_bindings=..., assumptions=...)` собирает такой опыт. Н�
 иметь свои источники и область подтверждения. При неизвестном потоке событий
 нельзя вывести полноту обнаружения из доли занятого времени.
 
-[Солнечный L4](../../L4/spacecraft/solar.md) ·
-[Доставка и возраст данных](../../L4/data_transport/delivery.md) ·
+[Солнечный L4](../../L4_science/spacecraft/solar.md) ·
+[Доставка и возраст данных](../../L4_science/data_transport/delivery.md) ·
 [Сборка исследования](../../../src/mission_planner/scenarios/spacecraft/solar_monitor.py)
 · [Каталог заготовок](README.md).

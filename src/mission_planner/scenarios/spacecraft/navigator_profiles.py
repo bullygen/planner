@@ -12,8 +12,8 @@ RETRIEVED = "2026-10-26"
 LAVOCHKIN = "https://www.laspace.ru/ru/activities/products/platformy/bmss-navigadtor/"
 MILLIMETRON = "https://www.millimetron.ru/en/general/space-bus"
 ARKA = "https://onznews.wdcb.ru/oct26/sovet-ran-po-kosmosu-perspektivy-proektov-spektr-m-i-arka-m.html"
-HERITAGE = "docs/L3/spacecraft/simulator.md"
-REQUEST = "docs/goal/TZ_FULL.md"
+HERITAGE = "docs/L3_simulator/spacecraft/simulator.md"
+REQUEST = "docs/temporary/goal/TZ_FULL.md"
 
 PRESETS = {
     "navigator_generic": "Общее семейство «Навигатор»",

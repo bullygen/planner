@@ -8,8 +8,8 @@
 - [Текущее состояние и оставшиеся работы](docs/PROGRESS.md).
 - [Python-примеры для блокнота](docs/TUTORIALS.md).
 - [Установка в контейнере](docs/deployment/CONTAINER.md).
-- [Внешние библиотеки](docs/external/README.md).
-- [Образ результата и техническое задание](docs/goal/README.md).
+- [Внешние библиотеки](docs/external_modules/README.md).
+- [Образ результата и техническое задание](docs/temporary/goal/README.md).
 
 В подготовленном окружении короткий пример антенного расписания запускается так:
 

@@ -18,15 +18,15 @@ def entries():
     }
     return [
         *section(owner="ScenarioSnapshot", scenarios=("antennaarray", "svlbi"), prefix="config.stations.*",
-                 layer="L2–L4", guide="L3/antenna/simulator.md", fields={
+                 layer="L2–L4", guide="L3_simulator/antenna/simulator.md", fields={
             "horizon_mask_deg": ("Кусочно-линейная маска препятствий [азимут, высота]; азимуты возрастают от 0 до 360°, крайние высоты совпадают. Проверяется локальная часть маски с запасом между отсчётами.", "deg"),
             "visibility_numerics": ("Допущение о скорости видимого направления и бюджет сохранения диагностических отсчётов. Общие для наземных станций antennaarray и svlbi.", None),
             "visibility_numerics.angular_speed_bound_rad_s": ("Положительная верхняя граница угловой скорости направления на небесной сфере, не скорость азимутального привода. По умолчанию прежний модельный запас 7.4e-5; это допущение для фиксированных ICRF источников, не универсальная константа IERS.", "rad/s"),
             "visibility_numerics.memory_budget_bytes": ("Бюджет диагностических отсчётов Python API; по умолчанию бюджет задания, либо 64 МиБ без controller. Не может превысить бюджет задания. Встроенные потребители не сохраняют отсчёты.", "B"),
         }),
-        *section(owner="ConstraintSpec", scenarios=("antennaarray",), prefix="expression", layer="L2", guide="L2/antenna/network.md", fields=visit_fields),
-        *section(**antenna, prefix="config.constraints.*.expression", layer="L2", guide="L2/antenna/network.md", fields=visit_fields),
-        *section(**antenna, prefix="config", layer="L2–L4", guide="L4/astrometry/eop.md", fields={
+        *section(owner="ConstraintSpec", scenarios=("antennaarray",), prefix="expression", layer="L2", guide="L2_scheduler/antenna/network.md", fields=visit_fields),
+        *section(**antenna, prefix="config.constraints.*.expression", layer="L2", guide="L2_scheduler/antenna/network.md", fields=visit_fields),
+        *section(**antenna, prefix="config", layer="L2–L4", guide="L4_science/astrometry/eop.md", fields={
             "stations": ("Станции сети с геодезическими координатами, механикой приводов и параметрами шумов.", None),
             "minimum_stations_per_science_scan": ("Целый минимум участвующих станций, не меньше трёх. Структурный резерв в отчёте — число доступных станций всей подключённой сети минус этот минимум; он не гарантирует видимость или качество ПВЗ.", "станции"),
             "legacy_two_station_mode": ("Явно применяет минимум 2 станции, включая расчёт резерва. Не включается автоматически после отказа; научные ограничения режима сохраняются.", None),
@@ -38,7 +38,7 @@ def entries():
             "antenna_execution": ("Подтверждённая история и состояние после события. Создаются операцией обработки события, со ссылками и hash.", None),
             "science": ("Необязательная научная часть ПВЗ; генерация задержек требует полного внешнего модуля ARIADNA и его входов.", None),
         }),
-        *section(**antenna, prefix="config.stations.*", layer="L2/L3", guide="L3/antenna/simulator.md", fields={
+        *section(**antenna, prefix="config.stations.*", layer="L2/L3", guide="L3_simulator/antenna/simulator.md", fields={
             "station_id": ("Уникальный ID станции; используется в назначениях и событиях недоступности.", None),
             "name": ("Читаемое название станции.", None),
             "available": ("Общая доступность станции для движения и наблюдений. Только потерю наблюдений задавайте observation_unavailable или событием station_outage.", None),
@@ -59,7 +59,7 @@ def entries():
             "clock_noise": ("Интенсивности случайного и интегрированного блуждания часов для covariance задержек L4.", None),
             "wet_turbulence": ("Параметры замороженного турбулентного поля для влажной тропосферной задержки L4.", None),
         }),
-        *section(**antenna, prefix="config.stations.*.initial_state", layer="L3", guide="L3/antenna/simulator.md", fields={
+        *section(**antenna, prefix="config.stations.*.initial_state", layer="L3", guide="L3_simulator/antenna/simulator.md", fields={
             "az_deg": ("Начальный развёрнутый азимут в механически разрешённой ветви.", "deg"),
             "el_deg": ("Начальный угол места.", "deg"),
             "az_velocity_deg_s": ("Начальная знаковая азимутальная скорость; влияет на торможение и достижимость.", "deg/s"),
@@ -67,14 +67,14 @@ def entries():
             "cumulative_slew_deg": ("Угловой путь перенаведений до начала горизонта, конечный и неотрицательный. Сохраняется в состояниях и условиях abort; стоимость нового плана его не включает.", "deg"),
             "long_slew_count": ("Целое неотрицательное число завершённых длинных перенаведений до эпохи по заданному long_slew_threshold_deg; по умолчанию 0 при заданном пороге. Сохраняется при abort и перепланировании.", "1"),
         }),
-        *section(**antenna, prefix="config.stations.*.tracking_numerics", layer="L3", guide="L3/antenna/simulator.md", fields={
+        *section(**antenna, prefix="config.stations.*.tracking_numerics", layer="L3", guide="L3_simulator/antenna/simulator.md", fields={
             "step_s": ("Положительный шаг центральных разностей; производные сравниваются на шагах h и h/2.", "s"),
             "velocity_atol_deg_s": ("Абсолютный допуск оценки сходимости численной производной скорости.", "deg/s"),
             "acceleration_atol_deg_s2": ("Абсолютный допуск оценки сходимости численной производной ускорения.", "deg/s²"),
             "rtol": ("Положительная относительная часть допуска сходимости производных.", "1"),
             "path_step_s": ("Положительный шаг проверки траектории слежения между границами скана.", "s"),
         }),
-        *section(**antenna, prefix="config.stations.*.clock_noise", layer="L4", guide="L4/astrometry/eop.md", fields={
+        *section(**antenna, prefix="config.stations.*.clock_noise", layer="L4", guide="L4_science/astrometry/eop.md", fields={
             "random_walk_s2_per_s": ("Неотрицательная интенсивность Wiener random walk временного смещения часов.", "s²/s"),
             "integrated_walk_s2_per_s3": ("Неотрицательная интенсивность интегрированного Wiener процесса часов.", "s²/s³"),
         }),
@@ -84,7 +84,7 @@ def entries():
             "wind_enu_m_s": ("Вектор переноса замороженного поля в локальном базисе East, North, Up.", "m/s"),
             "quadrature_order": ("Число узлов квадратуры Гаусса по высоте, не менее четырёх.", "узлы"),
         }),
-        *section(**antenna, prefix="config.science", layer="L4", guide="L4/astrometry/eop.md", fields={
+        *section(**antenna, prefix="config.science", layer="L4", guide="L4_science/astrometry/eop.md", fields={
             "delay_model": ("Внешняя ARIADNA: ephemeris_path, eop_path, CFX параметры станций и шаги производных. При отсутствии модели научные метрики не вычисляются.", None),
             "sky_coverage": ("Распределение выполненных сканов по HEALPix в ICRF и az/el. Требует явные nside и window_s; не заменяет оценку ПВЗ.", None),
             "parameter_scales": ("Положительные масштабы параметров в порядке design matrix: xp, yp, UT1, часы/дрейфы и ZWD. Единицы соответствуют каждому параметру.", None),
@@ -98,11 +98,11 @@ def entries():
             "memory_budget_bytes": ("Явный бюджет плотных матриц L4; при превышении расчёт отклоняется до их выделения. Учитывается также предел задания.", "byte"),
             "retain_noise_components": ("Сохранять отдельные плотные covariance компонентов шума; повышает потребление памяти.", None),
         }),
-        *section(**antenna, prefix="config.science.sky_coverage", layer="L4/L1", guide="L1/antenna/network.md", fields={
+        *section(**antenna, prefix="config.science.sky_coverage", layer="L4/L1", guide="L1_optimizer/antenna/network.md", fields={
             "nside": ("Разрешение HEALPix, положительная степень двух; сфера содержит 12*nside² равновеликих ячеек. Сравнивайте метрики при одинаковом nside. Хранятся только посещённые ячейки.", None),
             "window_s": ("Длительность последовательных интервалов проверки локального разнообразия. Скан относится к интервалу по середине; пустые интервалы имеют нулевое покрытие.", "s"),
         }),
-        *section(**antenna, prefix="config.sources.*.quality", layer="L4/L1", guide="L1/antenna/network.md", fields={
+        *section(**antenna, prefix="config.sources.*.quality", layer="L4/L1", guide="L1_optimizer/antenna/network.md", fields={
             "custom_weight": ("Явный неотрицательный вес предпочтения источника. Среднее вычисляется по успешным сканам. null означает неизвестный вес, не ноль; поток и structure index в этот вес автоматически не переводятся.", "1"),
         }),
     ]

@@ -14,7 +14,7 @@ function renderSvlbiReport(o){
   const link=node('a','Скачать результат КРСДБ (JSON)');link.download='svlbi-report.json';
   const update=()=>{link.href=projectURL('/objects/'+encodeURIComponent(o.name)+'/tasks/svlbi_report')+(select.value?'?ensemble_name='+encodeURIComponent(select.value):'');};
   select.addEventListener('change',update);update();panel.append(link);
-  const help=node('a','Состав отчёта и отсутствующие оценки');help.href='/reference/manual/docs/usage/RESULTS.html';help.target='_blank';help.rel='noopener';panel.append(node('p','Неизмеренные величины сохраняются как null. Экспорт не запускает расчёт.'),help);
+  const help=node('a','Состав отчёта и отсутствующие оценки');help.href='/reference/manual/docs/experiment/RESULTS.html';help.target='_blank';help.rel='noopener';panel.append(node('p','Неизмеренные величины сохраняются как null. Экспорт не запускает расчёт.'),help);
 }
 function renderSvlbiChain(schedule,object){
   const rows=$('svlbi-chain-rows');rows.replaceChildren();
@@ -30,7 +30,7 @@ function renderSvlbiChain(schedule,object){
         search.append(node('p','Калибратор '+Object.values(attempt.selected).join(', ')+': '+(statuses[attempt.status]||attempt.status)+(attempt.slew_s===undefined?'':' · развороты '+formatMetric(attempt.slew_s)+' с'),'small'));
       }
     }
-    const help=node('a','Окна сеанса, продолжение расчёта и границы проверки');help.href='/reference/manual/docs/L2/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
+    const help=node('a','Окна сеанса, продолжение расчёта и границы проверки');help.href='/reference/manual/docs/L2_scheduler/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
   }
   if(receipt){
     search.append(node('p','Рассмотрено назначений калибраторов: '+receipt.attempts.length+' из '+receipt.combinations+'. Выбор по подтверждённому времени разворотов.'));
@@ -43,7 +43,7 @@ function renderSvlbiChain(schedule,object){
       const why=entry.reasons.map(r=>{const [code,band]=r.split(':');return (reasons[code]||code)+(band?' ('+band+')':'');}).join(', ');
       search.append(node('p',goal+' · '+entry.source_id+': '+why,'small muted'));
     }
-    const help=node('a','Настройка каталога и условий выбора');help.href='/reference/manual/docs/L2/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
+    const help=node('a','Настройка каталога и условий выбора');help.href='/reference/manual/docs/L2_scheduler/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
   }
   const scans=schedule.actions.filter(a=>['science_scan','calibration_scan'].includes(a.kind)&&(schedule.scenario.scenario==='svlbi'||schedule.scenario.scenario==='spacecraft'&&a.parameters.fixed_session_id));
   rows.closest('.table-wrap').hidden=!scans.length;

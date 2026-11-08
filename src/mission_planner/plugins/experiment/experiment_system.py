@@ -72,6 +72,13 @@ def _schema():
         'window_s': _vector('Окно передачи: начало, конец', 's', 2),
         'deadline_s': {'type': 'number', 'title': 'Срок поступления', 'x-unit': 's', 'exclusiveMinimum': 0},
     }, ('id', 'connection_id', 'observation_ids', 'instrument_ids', 'window_s', 'deadline_s'))
+    binding = _object('Привязка входа модели', {
+        'component_id': _ref('Объект эксперимента'),
+        'input_ref': {**_text('Сохранённый вход модели'), 'x-project-input': True},
+        'object_id': {**_text('Объект внутри модели'), 'x-input-objects-from': 'input_ref',
+                      'x-input-adapter-from': 'adapter'},
+        'adapter': {**_text('Способ подключения входа'), 'x-input-adapters-from': 'input_ref'},
+    }, ('component_id', 'input_ref', 'object_id'))
     def collection(title, item, unique=None):
         return {'type': 'array', 'title': title, 'items': item,
                 **({'x-unique-key': unique} if unique else {})}
@@ -86,6 +93,17 @@ def _schema():
         'connections': collection('Линии передачи', connection, 'id'),
         'observations': collection('Программа наблюдений', observation, 'id'),
         'transfers': collection('Программа доставки', transfer, 'id'),
+        'model_bindings': collection('Входы моделей и объекты', binding),
+        'objectives': collection('Общие критерии расписания', _object('Критерий', {
+            'name': _text('Имя критерия'), 'metric': _text('Показатель'), 'unit': _text('Единица'),
+            'source': {'type': 'string', 'enum': ['planning'], 'title': 'Источник показателя', 'default': 'planning'},
+            'direction': {'type': 'string', 'enum': ['min','max'], 'title': 'Направление улучшения'},
+        }, ('name','metric','unit','source','direction'))),
+        'seed': {'type': 'integer', 'minimum': 0, 'title': 'Зерно общего поиска', 'default': 42},
+        'planning': _object('Настройки общего поиска', {
+            key: {'type': 'integer', 'minimum': 1, 'title': title} for key,title in (
+                ('max_checks','Предел физических проверок'), ('max_grid_cells','Предел размера сетки'),
+                ('iterations','Итерации GDS'), ('restarts','Старты GDS'), ('repair_steps','Шаги исправления GDS'))}, ()),
         'workflow_ref': _text('Сохранённая последовательность операций MSB'),
     }, ('schema_version', 'system_id', 'epoch_utc', 'horizon_s', 'components', 'mounts',
         'connections', 'observations', 'transfers'))
@@ -137,6 +155,12 @@ def validate_system(value):
     observations = _index(value['observations'], 'observations')
     _index(value['transfers'], 'transfers')
     parents = {}
+    bindings_seen = set()
+    for binding in value.get('model_bindings', []):
+        key = (binding['component_id'], binding['input_ref'], binding['object_id'])
+        if binding['component_id'] not in components or key in bindings_seen:
+            _error('Привязки требуют существующих объектов и не должны повторяться')
+        bindings_seen.add(key)
     def component(identity, role):
         if identity not in components or role not in components[identity]['roles']:
             _error('Связь должна указывать на существующий объект нужной роли', component_id=identity, role=role)

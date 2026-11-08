@@ -118,24 +118,24 @@ def entries():
                           ("ScenarioSnapshot", "config.learned_scheduler.search"),
                           ("operation:benchmark", "configuration.inference"),
                           ("BenchmarkRun", "configuration.inference")):
-        rows += section(owner, prefix, layer="L2", guide="training/README.md", fields=INFERENCE)
-    rows += section("ScenarioSnapshot", "config", layer="L1/L2", guide="training/README.md", fields={
+        rows += section(owner, prefix, layer="L2", guide="L5_training/README.md", fields=INFERENCE)
+    rows += section("ScenarioSnapshot", "config", layer="L1/L2", guide="L5_training/README.md", fields={
         "learned_scheduler": ("Настройки L2 при выборе profile.scheduler=learned: запись модели и её search контракт.", None),
         "learned_scheduler.model_entry": ("Имя ModelRegistryEntry в текущем проекте. Рабочий режим требует PRODUCTION допуска L2; экспериментальная модель разрешена в sandbox/benchmark.", None),
         "learned_scheduler.search": ("Режим, бюджеты и явно заданные предпочтения learned L2; repair и fallback выполняет GDS.", None),
         "learned_outer": ("Настройки learned L1 при profile.outer=learned. В Pareto archive попадают фактические оценки L2–L4, не прогнозы.", None),
         "learned_outer.model_entry": ("Имя активной ModelRegistryEntry с отдельным допуском L1 для рабочего применения.", None),
     })
-    rows += section("operation:propose", "", layer="L1/L2", guide="training/README.md", fields={
+    rows += section("operation:propose", "", layer="L1/L2", guide="L5_training/README.md", fields={
         "model_entry": ("Имя записи модели в текущем проекте; операция сохраняет предложение с GDS repair и диагностикой fallback.", None),
         "configuration": ("Режим и параметры learned L2; см. поля вложенного объекта.", None),
         "request": ("Публичный запрос: planner-inference-request-1.0 для плана L2 либо outer-planner-inference-1.0 для отбора кандидатов L1. Альтернатива model_entry/configuration.", None),
     })
-    rows += section("operation:propose", "request", layer="L1/L2", guide="training/README.md", fields={
+    rows += section("operation:propose", "request", layer="L1/L2", guide="L5_training/README.md", fields={
         "schema_version": ("planner-inference-request-1.0 — L2 план; outer-planner-inference-1.0 — L1 value/ranking кандидатов с обязательной последующей проверкой L2–L4.", None),
         "model_id": ("ModelContract.model_id ровно одного сохранённого checkpoint. Автоматического выбора latest нет.", None),
     })
-    rows += section("operation:propose", "request", layer="L2", guide="training/INFERENCE.md", fields={
+    rows += section("operation:propose", "request", layer="L2", guide="L5_training/INFERENCE.md", fields={
         "scenario": ("Полный сериализованный ExperimentIntent, включая ScenarioSnapshot, цели, decisions и blocks. При MSB вызове должен совпасть с объектом propose.", None),
         "partial_plan": ("Упорядоченный prefix полных Action. Его действия фиксируются, не повторяются декодером и сохраняются после repair/fallback.", None),
         "current_state": ("Текущие признаки decoder, полученные make_context или заданные явно в его схеме. Не заменяют физический checkpoint/начальные условия intent и обязательную L3 проверку.", None),
@@ -161,8 +161,8 @@ def entries():
         'max_steps': ('Предел новых шагов после partial_plan, включая EOS. По умолчанию число оставшихся целей плюс один.', 'шаги'),
         'max_expansions': ('Предел раскрытий до 100000. Если пропущен — beam_width × top_k × max_steps; при превышении 100000 требуется явно задать меньший бюджет.', 'ветви'),
     })
-    rows += section('operation:propose', 'request.search', layer='L2', guide='training/INFERENCE.md', fields=request_search)
-    rows += section('operation:propose', 'request', layer='L1', guide='training/INFERENCE.md', fields={
+    rows += section('operation:propose', 'request.search', layer='L2', guide='L5_training/INFERENCE.md', fields=request_search)
+    rows += section('operation:propose', 'request', layer='L1', guide='L5_training/INFERENCE.md', fields={
         'instance': ('Контекст L1: полный intent, явный порядок целей, переменные, настройки и бюджеты. В MSB intent должен совпасть с объектом propose.', None),
         'instance.intent': ('Полный сериализованный ExperimentIntent с физическими входами, seed и определениями objectives. Используйте intent.to_dict().', None),
         'instance.goal_order': ('Массив goal IDs в исходном порядке; сохраняет порядок после сортировки ключей JSON.', None),
@@ -182,48 +182,48 @@ def entries():
         'objective_preferences.*': OUTER['objective_preferences.*'],
         'n_proposals': ('Сколько различных кандидатов выбрать из population. Не больше её размера; все выбранные решения ещё требуют L2 и нужные L3/L4.', 'кандидаты'),
     })
-    rows += section('operation:propose', 'request.instance.configuration', layer='L1', guide='training/INFERENCE.md',
+    rows += section('operation:propose', 'request.instance.configuration', layer='L1', guide='L5_training/INFERENCE.md',
                     fields={key: value for key, value in OUTER.items() if not key.startswith('objective_preferences')})
     for owner, prefix in (("ScenarioSnapshot", "config.learned_outer"),
                           ("operation:benchmark", "configuration.learned_outer"),
                           ("BenchmarkRun", "configuration.learned_outer")):
-        rows += section(owner, prefix, layer="L1", guide="training/README.md", fields=OUTER)
+        rows += section(owner, prefix, layer="L1", guide="L5_training/README.md", fields=OUTER)
     for owner in ("operation:benchmark", "BenchmarkRun"):
-        rows += section(owner, "configuration", layer="Обучение L1/L2", guide="training/README.md", fields=BENCHMARK)
-        rows += section(owner, "configuration", layer="Обучение L1", guide="training/README.md", fields=OUTER_BENCHMARK)
-    rows += section("operation:benchmark", "", layer="Обучение L1/L2", guide="training/README.md", fields={
+        rows += section(owner, "configuration", layer="Обучение L1/L2", guide="L5_training/README.md", fields=BENCHMARK)
+        rows += section(owner, "configuration", layer="Обучение L1", guide="L5_training/README.md", fields=OUTER_BENCHMARK)
+    rows += section("operation:benchmark", "", layer="Обучение L1/L2", guide="L5_training/README.md", fields={
         "": ("Сравнить завершённый TrainingRun до регистрации либо сохранённую модель; одинаковые test/OOD задачи и критерии для выбранной роли L1/L2.", None),
         "dataset": ("Имя или объект DatasetManifest с закреплёнными test/ood_test splits обучающего набора кандидата.", None),
         "configuration": ("Роль, квоты, параметры методов и критерии допуска, зафиксированные до получения результатов.", None),
     })
     for owner in ("operation:collect_model_plans", "operation:dataset_aggregation"):
-        rows += section(owner, "", layer="Обучение L1/L2", guide="training/README.md", fields={
+        rows += section(owner, "", layer="Обучение L1/L2", guide="L5_training/README.md", fields={
             "models": ("Список 1–16 имён/объектов завершённых TrainingRun или активных записей реестра с разными weights hashes и measured-value training. Для variance нужны минимум две модели.", None),
             "configuration": ("Бюджеты и критерии отбора новых train trajectories. Validation/test/OOD holdouts не изменяются.", None),
         })
-        rows += section(owner, "configuration", layer="Обучение L1/L2", guide="training/README.md", fields=AGGREGATION)
-        rows += section(owner, "configuration.search", layer="Обучение L2", guide="training/README.md", fields={
+        rows += section(owner, "configuration", layer="Обучение L1/L2", guide="L5_training/README.md", fields=AGGREGATION)
+        rows += section(owner, "configuration.search", layer="Обучение L2", guide="L5_training/README.md", fields={
             key: value for key, value in INFERENCE.items() if key not in ("max_repairs", "teacher_restarts")})
     # Поля физических rollout и delta dataset совпадают с отдельными операциями.
     from mission_planner.scenarios.configuration_help.training import entries as training_entries
     aliases = {"operation:simulate_training": "simulation", "operation:run_science_generator": "science", "operation:build_dataset": "dataset"}
     rows += [{**row, "owner": "operation:dataset_aggregation", "path": [aliases[row["owner"]], *row["path"]]}
              for row in training_entries() if row["owner"] in aliases]
-    rows += section("operation:dataset_aggregation", "", layer="Обучение L1/L2", guide="training/README.md", fields={
+    rows += section("operation:dataset_aggregation", "", layer="Обучение L1/L2", guide="L5_training/README.md", fields={
         "instances": ("Имя новой группы TrainingInstances, содержащей только train задачи; пересечение с закреплёнными holdouts запрещено.", None),
         "simulation": ("Аргументы L3 для отобранных планов: workers, diagnostic_every.", None),
         "science": ("Аргументы отдельной стадии L4: enabled, workers.", None),
         "dataset": ("Аргументы build_dataset для новой delta, включая max_pairs_per_instance.", None),
     })
-    rows += section("operation:merge_datasets", "", layer="Обучение L1/L2", guide="training/README.md", fields={
+    rows += section("operation:merge_datasets", "", layer="Обучение L1/L2", guide="L5_training/README.md", fields={
         "delta": ("Имя или объект DatasetManifest с дополнением train; исходные holdout refs сохраняются в новой версии.", None),
     })
-    rows += section("operation:promote_model", "", layer="Обучение L1/L2", guide="training/README.md", fields={
+    rows += section("operation:promote_model", "", layer="Обучение L1/L2", guide="L5_training/README.md", fields={
         "state": ("Новое состояние записи модели: VALIDATED/PRODUCTION требуют пройденных критериев и неизменных evidence; REJECTED/RETIRED запрещают дальнейшее применение.", None),
         "benchmark": ("Имя одного завершённого BenchmarkRun для требуемой роли. Задайте benchmark или benchmarks, не оба поля.", None),
         "benchmarks": ("Список завершённых BenchmarkRun для разных ролей; одна запись на роль. L1 и L2 допускаются независимо.", None),
     })
-    rows += section("operation:register_model", "", layer="Обучение L1/L2", guide="training/INFERENCE.md", fields={
+    rows += section("operation:register_model", "", layer="Обучение L1/L2", guide="L5_training/INFERENCE.md", fields={
         "benchmark": ("Имя или объект успешного BenchmarkRun для выбранного TrainingRun. В MSB pipeline допустима ссылка @comparison. Проверяются веса, dataset, версии и сохранённые критерии.", None),
         "benchmarks": ("Альтернатива benchmark: список имён/объектов, не более одного для L1 и одного для L2. Неуспешная проверка любой роли запрещает регистрацию.", None),
     })

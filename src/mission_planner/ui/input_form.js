@@ -23,6 +23,23 @@ globalThis.InputFormEditor = (() => {
       .map(row=>({value:row[source.value], label:source.label && row[source.label]
         ? row[source.label]+' · '+row[source.value] : row[source.value]})) : [];
   }
+  function inputAdapters(item, catalogue) {
+    return Object.entries(catalogue?.system_inputs || {}).filter(([name,adapter])=>item &&
+      item.type===adapter.input_type && (!adapter.scenarios.length || adapter.scenarios.includes(item.scenario?.scenario)) &&
+      (!adapter.formats.length || adapter.formats.includes(item.format_id)))
+      .map(([name])=>({value:name,label:name}));
+  }
+  function projectInputs(project, catalogue) {
+    return Object.values(project?.items || {}).filter(item=>inputAdapters(item,catalogue).length)
+      .map(item=>({value:item.name,label:item.name}));
+  }
+  function adapterSelection(value,path,inputField,adapterField){
+    const current=read(value,path.slice(0,-1)), siblings=read(value,path.slice(0,-2));
+    const rows=Array.isArray(siblings)?siblings:[current];
+    const selected=new Set(rows.filter(row=>row?.[inputField]===current?.[inputField])
+      .map(row=>row?.[adapterField]).filter(item=>typeof item==='string'&&item));
+    return {adapter:selected.size===1?[...selected][0]:undefined,conflict:selected.size>1};
+  }
   function replace(value, path, next) {
     if (!path.length || path.some(part => ['__proto__','constructor','prototype'].includes(part)))
       throw new Error('Недопустимый путь поля.');
@@ -40,10 +57,64 @@ globalThis.InputFormEditor = (() => {
     value.provenance = {...value.provenance, input_form: id};
     return value;
   }
-  function attach({host, editor, catalogue, canWrite, changed = () => {}}) {
+  function attach({host, editor, catalogue, canWrite, project = () => null, describeInput = null, changed = () => {}}) {
     const node = (tag, text) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; return el; };
     let stamp = '';
     const references = new Map();
+    const inputReferences = new Map(), descriptions = new Map();
+    let describedProject = null;
+    function setOptions(input, options, saved, placeholder, error='', pending=false) {
+      const empty=node('option',placeholder);empty.value='';input.replaceChildren(empty);
+      for(const choice of options){const option=node('option',choice.label);option.value=JSON.stringify(choice.value);input.append(option);}
+      const missing=!pending && saved!==undefined && !options.some(choice=>choice.value===saved);
+      if(pending && saved!==undefined){const option=node('option',String(saved)+' · чтение…');option.value=JSON.stringify(saved);input.append(option);}
+      if(missing){const option=node('option',String(saved)+' · недоступно');option.value=JSON.stringify(saved);option.disabled=true;input.append(option);}
+      input.value=saved===undefined?'':JSON.stringify(saved);
+      input.setCustomValidity(error || (missing?'Выберите существующий объект.':''));
+    }
+    function refreshInputReferences(value) {
+      const context=project();
+      if(context!==describedProject){descriptions.clear();describedProject=context;}
+      for(const [input, record] of inputReferences){
+        const {rule,path}=record, saved=read(value,path);
+        if(rule['x-project-input']){
+          setOptions(input,projectInputs(context,catalogue()),saved,'Выберите подготовленный вход');
+          input.disabled=!canWrite();continue;
+        }
+        if(rule['x-input-adapters-from']){
+          const name=read(value,[...path.slice(0,-1),rule['x-input-adapters-from']]);
+          const options=inputAdapters(context?.items?.[name],catalogue());
+          const selected=adapterSelection(value,path,rule['x-input-adapters-from'],path.at(-1));
+          setOptions(input,options,saved,selected.adapter?'Общий выбор: '+selected.adapter:'Автоматически');input.disabled=!canWrite();
+          if(input.parentElement)input.parentElement.hidden=saved===undefined&&!selected.conflict&&(options.length<=1||!!selected.adapter);
+          continue;
+        }
+        const name=read(value,[...path.slice(0,-1),rule['x-input-objects-from']]);
+        const selection=rule['x-input-adapter-from']?adapterSelection(value,path,rule['x-input-objects-from'],rule['x-input-adapter-from']):{};
+        const adapter=selection.adapter;
+        const key=JSON.stringify([name,adapter || null]);
+        if(selection.conflict){setOptions(input,[],saved,'Несогласованный способ подключения','Для одного входа выберите один способ подключения.');input.dataset.bindingLoading='false';input.disabled=!canWrite();continue;}
+        if(!name || !context?.items?.[name] || !describeInput){
+          setOptions(input,[],saved,'Сначала выберите вход модели');input.disabled=!canWrite();
+          input.dataset.bindingLoading='false';continue;
+        }
+        if(!descriptions.has(key)){
+          const entry={pending:true};descriptions.set(key,entry);
+          Promise.resolve().then(()=>describeInput(name,adapter)).then(result=>{entry.result=result;},problem=>{entry.error=problem.message;})
+            .finally(()=>{
+              entry.pending=false;
+              if(project()!==context || host.hidden)return;
+              try{refreshInputReferences(ConfigurationHelp.parseEditor(editor));}catch(_){/* Invalid draft stays in the editor. */}
+            });
+        }
+        const entry=descriptions.get(key);
+        input.dataset.bindingLoading=String(entry.pending);
+        if(entry.pending){setOptions(input,[],saved,'Чтение объектов модели…','',true);input.disabled=true;continue;}
+        const options=(entry.result?.objects || []).map(item=>({value:item.id,label:item.title+' · '+item.id}));
+        setOptions(input,options,saved,entry.error?'Вход не описан':'Выберите объект модели',entry.error || '');
+        input.disabled=!canWrite();
+      }
+    }
     function refreshReferences(value) {
       for (const [input, {rule,path}] of references) {
         const saved=read(value,path), options=choices(value,rule), empty=node('option','Выберите объект');
@@ -128,7 +199,7 @@ globalThis.InputFormEditor = (() => {
         return;
       }
       const label = node('label', title + (rule['x-unit'] ? ', ' + rule['x-unit'] : '') + (required ? ' *' : ''));
-      const select = rule.enum || rule.type === 'boolean' || rule['x-options-from'];
+      const select = rule.enum || rule.type === 'boolean' || rule['x-options-from'] || rule['x-project-input'] || rule['x-input-objects-from'] || rule['x-input-adapters-from'];
       const input = node(select ? 'select' : 'input'); input.disabled = !canWrite(); input.required = required;
       input.dataset.inputPath = JSON.stringify(path);
       if (select) {
@@ -161,6 +232,7 @@ globalThis.InputFormEditor = (() => {
       });
       label.append(input); if (rule.description) label.append(node('small', rule.description)); parent.append(label);
       if (rule['x-options-from']) references.set(input, {rule,path});
+      if (rule['x-project-input'] || rule['x-input-objects-from'] || rule['x-input-adapters-from']) inputReferences.set(input, {rule,path});
     }
     function refresh() {
       let value;
@@ -169,17 +241,20 @@ globalThis.InputFormEditor = (() => {
       host.hidden = !form;
       if (!form) { stamp = ''; return; }
       const nextStamp=JSON.stringify([editor.value, canWrite()]);
-      if (stamp === nextStamp) { refreshReferences(value); return; }
+      if (stamp === nextStamp) { refreshReferences(value); refreshInputReferences(value); return; }
       stamp = nextStamp;
       references.clear();
+      inputReferences.clear();
       host.replaceChildren(node('h3', form.title));
       if (form.schema.description) host.append(node('p', form.schema.description));
       host.append(node('p', 'Заполните физические входы. Обязательные поля отмечены *. Сохранение создаёт новую версию; расчёт запускается отдельно.'));
       render(form.schema, value, [], host);
       refreshReferences(value);
+      refreshInputReferences(value);
     }
     function validate() {
       if (host.hidden) return;
+      if(host.querySelector('[data-binding-loading="true"]'))throw new Error('Дождитесь чтения объектов модели.');
       for (const input of host.querySelectorAll('input, select')) {
         if (!input.reportValidity()) throw new Error('Заполните обязательные поля и исправьте отмеченные значения.');
       }
@@ -187,5 +262,5 @@ globalThis.InputFormEditor = (() => {
     editor.addEventListener('input', refresh);
     return {refresh, validate};
   }
-  return {initial, read, replace, choices, draft, attach};
+  return {initial, read, replace, choices, projectInputs, inputAdapters, adapterSelection, draft, attach};
 })();

@@ -35,7 +35,18 @@ def main():
     if arguments[:1] == ['--inside-unit']:
         root = check_cgroup()
         print(f'Локальный предел: RAM={MAX_BYTES}, swap=0, cgroup={root.name}', flush=True)
-        os.execvpe(arguments[1], arguments[1:], os.environ)
+        # Считываем peak до удаления transient cgroup. Сводка systemd может
+        # не обновить пик после последнего события и не заменяет этот счётчик.
+        result = subprocess.run(arguments[1:], check=False)
+        peak = int((root / 'memory.peak').read_text().strip())
+        events = dict(line.split() for line in (root / 'memory.events').read_text().splitlines())
+        tasks = dict(line.split() for line in (root / 'pids.events').read_text().splitlines())
+        print(f'Память cgroup по ядру: peak={peak / 1024**2:.2f} MiB; '
+              f'limit={MAX_BYTES / 1024**2:.0f} MiB; '
+              f'max_events={events.get("max", "?")}; oom_kill={events.get("oom_kill", "?")}; '
+              f'tasks_max_events={tasks.get("max", "?")}',
+              file=sys.stderr, flush=True)
+        return result.returncode if result.returncode >= 0 else 128 - result.returncode
     if arguments[:1] == ['--']:
         arguments = arguments[1:]
     if not arguments:

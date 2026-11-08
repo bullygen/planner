@@ -29,7 +29,7 @@ def test_high_level_actions_map_to_explicit_commands_without_new_msb_types():
 
 def test_action_help_is_scoped_to_spacecraft_plugins_and_describes_missing_model():
     from mission_planner.domain.configuration_help import configuration_help
-    rows = [row for row in configuration_help()['entries'] if row['guide'] == 'L2/spacecraft/observations.md']
+    rows = [row for row in configuration_help()['entries'] if row['guide'] == 'L2_scheduler/spacecraft/observations.md']
     assert len(rows) == 5
     expected = {
         (owner, path) for owner in ('ObservationGoal', 'Action')

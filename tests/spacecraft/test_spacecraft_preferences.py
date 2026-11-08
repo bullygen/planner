@@ -235,7 +235,7 @@ def test_gds_scheduler_connects_physical_preferences_and_seeds_existing_plan():
 
 def test_gui_help_exposes_policy_fields_with_scenario_and_level():
     from mission_planner.domain.configuration_help import configuration_help
-    rows=[r for r in configuration_help()['entries'] if r['guide']=='L2/spacecraft/observations.md']
+    rows=[r for r in configuration_help()['entries'] if r['guide']=='L2_scheduler/spacecraft/observations.md']
     assert rows and all(r['scenarios']==['spacecraft','svlbi'] and r['layer']=='L2' for r in rows)
     assert {'rules','max_evaluations','cache_entries','class_targets','programs','mode_paths'} <= {
         r['path'][-1] for r in rows if len(r['path'])==3}

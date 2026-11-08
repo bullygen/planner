@@ -23,7 +23,7 @@ def test_receiver_configuration_help_and_runtime_units_agree():
 
 def test_svlbi_ground_help_has_explicit_scope_and_time_units():
     rows = [row for row in configuration_help()['entries']
-            if row['guide'] == 'L2/antenna/interferometer.md']
+            if row['guide'] == 'L2_scheduler/antenna/interferometer.md']
     assert rows and all(row['scenarios'] == ['svlbi'] for row in rows)
     fields = {'.'.join(row['path']): row for row in rows}
     assert fields['config.stations.*.availability']['unit'] == 's'
@@ -39,7 +39,7 @@ def test_recovery_help_declares_antenna_scope_at_every_public_entry():
                           ('EnsembleResult', ['configuration'])]:
         fields = {tuple(row['path'][len(prefix):]): row for row in rows
                   if row['owner'] == owner and row['path'][:len(prefix)] == prefix
-                  and row['guide'] == 'L2/antenna/network.md'}
+                  and row['guide'] == 'L2_scheduler/antenna/network.md'}
         assert {('mode',), ('cases', '*', 'probability'), ('cases', '*', 'window_s'),
                 ('cases', '*', 'event', 'type'), ('cases', '*', 'event', 'az_acceleration_deg_s2')} <= fields.keys()
         assert all(row['scenarios'] == ['antennaarray'] and row['layer'] == 'L2–L4 → L1' for row in fields.values())
@@ -57,7 +57,7 @@ def test_named_failure_help_exposes_model_scope_and_physical_units():
                   and row['scenarios'] == ['antennaarray']}
         assert {'type', 'scan_ids', 'goal_ids', 'station_ids', 'source_ids', 'at_utc', 'end_utc',
                 'random_walk_s2_per_s', 'integrated_walk_s2_per_s3', 'cn_m_minus_one_third', 'delay_sigma_ps'} <= fields.keys()
-        assert all(row['scenarios'] == ['antennaarray'] and row['guide'] == 'L3/antenna/simulator.md' for row in fields.values())
+        assert all(row['scenarios'] == ['antennaarray'] and row['guide'] == 'L3_simulator/antenna/simulator.md' for row in fields.values())
         assert fields['delay_sigma_ps']['unit'] == 'ps'
         assert fields['integrated_walk_s2_per_s3']['unit'] == '1/s'
     mask = next(row for row in rows if row['owner'] == 'ScenarioSnapshot' and row['path'] == ['config','science','failed_scans'])
@@ -68,7 +68,7 @@ def test_spacecraft_fault_help_and_common_science_comparison_stay_separate():
     """Одинаковое поле type получает справку выбранного прибора, не общий список."""
     rows = configuration_help()['entries']
     fields = {row['path'][-1]: row for row in rows if row['owner'] == 'operation:assess'
-              and row['guide'] == 'L3/spacecraft/simulator.md'}
+              and row['guide'] == 'L3_simulator/spacecraft/simulator.md'}
     assert fields['type']['scenarios'] == ['spacecraft', 'svlbi']
     assert fields['capacity_ah']['unit'] == 'A h'
     assert 'ground_station_unavailable' in fields['station_ids']['description']

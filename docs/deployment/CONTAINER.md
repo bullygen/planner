@@ -55,7 +55,7 @@ HTML-справка API не собирается. `active/installation.json` с
 Исходники/бинарник SOAP располагаются вне каталога данных, в
 `external/spacecraft/soap_runtime`. Научные входы и история относятся к
 `<APS_DATA_ROOT>/system/simulators/soap`. Состав и проверка этих файлов
-описаны в [зависимостях](DEPENDENCIES.md) и [API адаптера](../external/SOAP.md).
+описаны в [зависимостях](DEPENDENCIES.md) и [API адаптера](../external_modules/SOAP.md).
 
 Подготовка может закончиться состоянием `AWAITING_INPUTS`, если необходимые
 научные файлы ещё не размещены. После их размещения выполняется:

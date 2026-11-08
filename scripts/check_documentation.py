@@ -12,8 +12,8 @@ import subprocess
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-SECTIONS = {'L1', 'L2', 'L3', 'L4', 'architecture', 'deployment', 'experiment',
-            'external', 'goal', 'physics', 'sources', 'temporary', 'training', 'usage'}
+SECTIONS = {'L1_optimizer', 'L2_scheduler', 'L3_simulator', 'L4_science', 'L5_training',
+            'architecture', 'deployment', 'experiment', 'external_modules', 'physics', 'sources', 'temporary'}
 ROOT_FILES = {'README.md', 'PROGRESS.md', 'TUTORIALS.md', 'TZ_FULL.md'}
 SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Космический аппарат',
             'astrometry': 'Астрометрия и каталоги', 'optimization': 'Оптимизация и ограничения',
@@ -105,34 +105,34 @@ def tutorial_index(root=ROOT):
         'в блокнот с собственными входами. Полный файл может запускать длительный',
         'расчёт; его запуск отличается от чтения или импорта отдельной функции.', '',
         '[Минимальный пример](architecture/API.md) · [Форматы входов](architecture/DATA.md)',
-        '· [Внешние библиотеки](external/README.md).', '',
+        '· [Внешние библиотеки](external_modules/README.md).', '',
         'Самостоятельные короткие примеры с объяснениями и формулами:',
         '[приёмники, шум и запись](physics/instrumentation/receivers.md),',
         '[паспорт физических параметров](physics/parameters.md),',
         '[форматы входов и результатов](architecture/DATA.md),',
         '[линейное оценивание и статистика](physics/statistics/estimation.md),',
-        '[радиометрия одиночного телескопа](L4/spacecraft/radiometry.md),',
-        '[солнечные измерения и события](L4/spacecraft/solar.md),',
-        '[определение ПВЗ](L4/astrometry/eop.md),',
-        '[полная модель задержек ARIADNA](external/ARIADNA.md),',
-        '[видности и изображение КРСДБ](L4/spacecraft/interferometry.md),',
-        '[публичный API GDS](external/GDS.md),',
-        '[расписание и перепланирование](L2/optimization/gds.md),',
-        '[замена алгоритма L2 внешним пакетом SciPy](L2/external.md),',
-        '[публичный API SOAP](external/SOAP.md),',
-        '[объекты, журнал и повтор операций MSB](external/MSB.md),',
+        '[радиометрия одиночного телескопа](L4_science/spacecraft/radiometry.md),',
+        '[солнечные измерения и события](L4_science/spacecraft/solar.md),',
+        '[определение ПВЗ](L4_science/astrometry/eop.md),',
+        '[полная модель задержек ARIADNA](external_modules/ARIADNA.md),',
+        '[видности и изображение КРСДБ](L4_science/spacecraft/interferometry.md),',
+        '[публичный API GDS](external_modules/GDS.md),',
+        '[расписание и перепланирование](L2_scheduler/optimization/gds.md),',
+        '[замена алгоритма L2 внешним пакетом SciPy](L2_scheduler/external.md),',
+        '[публичный API SOAP](external_modules/SOAP.md),',
+        '[объекты, журнал и повтор операций MSB](external_modules/MSB.md),',
         '[подключение модулей и границы пяти уровней](architecture/EXTENSIONS.md),',
-        '[физическое исполнение аппарата](L3/spacecraft/simulator.md),',
-        '[новый цифровой двойник через MuJoCo API](L3/external.md),',
-        '[накопители и поступление данных](L3/spacecraft/storage.md),',
-        '[исполнение наземной сети](L3/antenna/simulator.md),',
-        '[антенные окна и события](L2/antenna/network.md),',
-        '[выбор источников и состава сети](L1/antenna/network.md),',
-        '[общий многокритериальный поиск](L1/optimization/search.md),',
-        '[внешний алгоритм L1 на примере SciPy](L1/external.md),',
-        '[параметры и порядок пачек КРСДБ](L1/spacecraft/interferometry.md),',
-        '[наблюдения, калибровки и окна аппарата](L2/spacecraft/observations.md),',
-        '[доставка и возраст данных](L4/data_transport/delivery.md).', '']
+        '[физическое исполнение аппарата](L3_simulator/spacecraft/simulator.md),',
+        '[новый цифровой двойник через MuJoCo API](L3_simulator/external.md),',
+        '[накопители и поступление данных](L3_simulator/spacecraft/storage.md),',
+        '[исполнение наземной сети](L3_simulator/antenna/simulator.md),',
+        '[антенные окна и события](L2_scheduler/antenna/network.md),',
+        '[выбор источников и состава сети](L1_optimizer/antenna/network.md),',
+        '[общий многокритериальный поиск](L1_optimizer/optimization/search.md),',
+        '[внешний алгоритм L1 на примере SciPy](L1_optimizer/external.md),',
+        '[параметры и порядок пачек КРСДБ](L1_optimizer/spacecraft/interferometry.md),',
+        '[наблюдения, калибровки и окна аппарата](L2_scheduler/spacecraft/observations.md),',
+        '[доставка и возраст данных](L4_science/data_transport/delivery.md).', '']
     default_intro = '\n'.join(lines)
     lines = []
     seen = set()

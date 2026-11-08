@@ -5,7 +5,7 @@ from mission_planner.domain.configuration_help import section
 
 def entries():
     common = dict(owner='ScenarioSnapshot', scenarios=('antennaarray', 'svlbi'), layer='L4',
-                  guide='external/ARIADNA.md')
+                  guide='external_modules/ARIADNA.md')
     return [
         *section(**common, prefix='config.science.delay_model', fields={
             'engine': ('Полная внешняя модель задержек: ariadna. Выбор научного профиля выполняется отдельно.', None),

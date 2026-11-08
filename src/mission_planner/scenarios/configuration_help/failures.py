@@ -27,9 +27,9 @@ def entries():
     for owner, prefix in [('operation:assess', 'configuration'), ('ScenarioSnapshot', 'config.robustness.configuration'),
                           ('EnsembleResult', 'configuration')]:
         rows += section(owner, prefix+'.fault_strata.*.failures', scenarios=('antennaarray',),
-                        layer='L3/L4 → L1', guide='L3/antenna/simulator.md', fields=fields)
+                        layer='L3/L4 → L1', guide='L3_simulator/antenna/simulator.md', fields=fields)
         rows += section(owner, prefix+'.fault_strata.*.failures', scenarios=('spacecraft', 'svlbi'),
-            layer='L3/L4 → L1', guide='L3/spacecraft/simulator.md', fields={
+            layer='L3/L4 → L1', guide='L3_simulator/spacecraft/simulator.md', fields={
                 '': ('Воздействия на исходные условия будущего прогноза. Не переписывают зафиксированное прошлое. Вероятность задаётся на уровне страты.', None),
                 '*.type': ('solar_generation_low, battery_capacity_degraded, scan_failed, target_unavailable, calibrator_unavailable, cryocooler_failure, one_receiver_group_failure, formatter_storage_group_failure, downlink_a_failure, downlink_b_failure, ground_station_unavailable, dump_long_stabilization или SOAP_model_parameter_perturbation (только MC). Остальные механизмы перечислены в инструкции.', None),
                 '*.parameters': ('Для SOAP_model_parameter_perturbation: полный условный вектор физических входов SOAP. Заменяет общие parameters только в этой страте, не дополняет их независимыми компонентами. Средние абсолютные, не приращения.', None),
@@ -56,13 +56,13 @@ def entries():
                 '*.critical_ah': ('Необязательный явно изменённый критический порог. Без этого поля сохраняется исходное значение.', 'A h'),
             })
     rows += section('ScenarioSnapshot', 'config.dump_stabilization_failures', scenarios=('spacecraft', 'svlbi'),
-                    layer='L3', guide='L3/spacecraft/simulator.md', fields={
+                    layer='L3', guide='L3_simulator/spacecraft/simulator.md', fields={
         '': ('Сохранённые реализации увеличенной стабилизации. Обычно создаются именованным отказом; не меняют команды SOAP. Список может сохранять уже исполненную историю.', None),
         '*.type': ('Только dump_long_stabilization: проектное требование 3600 s, без модели затухания конструкции.', None),
         '*.dump_goal_ids': ('Уникальные ID целей momentum_dump; их связанные стабилизации проверяются с требованием 3600 s. Полный план проверяет существование ID, causal prefix допускает будущие цели.', None),
     })
     rows += section('ScenarioSnapshot', 'config.science', scenarios=('antennaarray',), layer='L4',
-                    guide='L3/antenna/simulator.md', fields={
+                    guide='L3_simulator/antenna/simulator.md', fields={
         'failed_scans': ('Явная маска потери пригодных задержек в конкретном плане. Для меняющихся планов L1 используйте именованный scan_failure с goal_ids.', None),
         'failed_scans.*.scan_id': ('Существующий ID будущего science_scan; движение и состояние L3 не откатываются.', None),
         'failed_scans.*.reason': ('Непустая причина потери данных, сохраняемая в observation_failures генератора.', None),

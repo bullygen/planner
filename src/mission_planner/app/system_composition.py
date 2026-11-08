@@ -1,0 +1,163 @@
+"""Общие цели и единая временная сетка для нескольких физических исполнителей."""
+
+from copy import deepcopy
+
+from mission_planner.domain import (
+    EngineProfile,
+    ExperimentIntent,
+    Goals,
+    ObservationGoal,
+    ScenarioSnapshot,
+    TimeWindow,
+)
+from mission_planner.domain.objectives import objective_units
+from mission_planner.errors import PlannerError
+from mission_planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
+from mission_planner.storage.local_project_store import digest
+
+
+def compile_composed_system(planner, materialized, bound):
+    """Подготовить локальные программы, но искать времена только одним общим L2.
+
+    Поддерживаются атомарные наблюдения с независимой физикой исполнителей.
+    Отдельные научные L4 не выдаются за совместную обработку их измерений.
+    """
+    from mission_planner.app.system_programs import prepare_model_program
+
+    system = bound["system"]
+    if system["transfers"] or system["connections"]:
+        raise PlannerError(
+            "SYSTEM_COUPLING_UNSUPPORTED",
+            "Для передачи нужна физическая модель взаимодействия отправителя и получателя",
+        )
+    objectives = system.get("objectives")
+    if not objectives or any(item.get("source") != "planning" for item in objectives):
+        raise PlannerError(
+            "SYSTEM_OBJECTIVES_REQUIRED",
+            "Задайте общие критерии расписания; объединение физических/научных показателей требует своего оценивателя",
+        )
+    inputs = bound["stateful_inputs"]
+    records = {}
+    quantum = None
+    sandbox = False
+    execution_owners = {
+        row['component_id']: row['input_ref'] for row in bound['assignments']
+        if row['stateful'] or row.get('state_owner_component_id') is not None
+    }
+    for mount in system['mounts']:
+        owner = execution_owners.get(mount['instrument_id'])
+        if owner is None or owner != execution_owners.get(mount['carrier_id']):
+            raise PlannerError('SYSTEM_MOUNT_CROSS_MODEL_UNSUPPORTED',
+                'Прибор и его носитель должны описываться одной физической моделью')
+    for name in inputs:
+        owned = {
+            row["component_id"]
+            for row in bound["assignments"]
+            if row["input_ref"] == name and (row["stateful"] or row.get('state_owner_component_id') is not None)
+        }
+        local_system = deepcopy(system)
+        local_system['mounts'] = [deepcopy(mount) for mount in system['mounts']
+                                  if mount['instrument_id'] in owned]
+        local_system["observations"] = []
+        for observation in system["observations"]:
+            participants = [item for item in observation["instrument_ids"] if item in owned]
+            if participants:
+                local_system["observations"].append({**deepcopy(observation), "instrument_ids": participants})
+        native = prepare_model_program(planner, materialized, bound, name, local_system)
+        sandbox = sandbox or native.scenario.sandbox
+        if native.scenario.profile.observation or native.scenario.profile.science:
+            raise PlannerError(
+                "SYSTEM_JOINT_SCIENCE_REQUIRED",
+                "Нужен совместный научный канал; независимые L4 не объединяются автоматически",
+            )
+        if quantum is not None and native.scenario.time_quantum_s != quantum:
+            raise PlannerError(
+                "SYSTEM_PROGRAM_GRID_MISMATCH", "Для общего решателя нужны одинаковые сетки входов"
+            )
+        quantum = native.scenario.time_quantum_s
+        mapping = native.provenance["system_program"]["observation_goals"]
+        goals = {goal.name: goal for goal in native.goals.get_items()}
+        if native.provenance["system_program"]["support_goals"] or any(
+            len(names) != 1 for names in mapping.values()
+        ):
+            raise PlannerError(
+                "SYSTEM_PROGRAM_PROJECTION", "Нужны атомарные наблюдения без неразмещённых служебных целей"
+            )
+        for observation in local_system["observations"]:
+            goal = goals[mapping[observation["id"]][0]]
+            if goal.duration_s != observation["duration_s"]:
+                raise PlannerError(
+                    "SYSTEM_PROGRAM_PROJECTION",
+                    "Длительность локальной цели должна совпадать с общим наблюдением",
+                )
+        records[name] = {"intent": native.to_dict(), "observation_goals": deepcopy(mapping)}
+    goals = Goals(name="common-observations")
+    for observation in system["observations"]:
+        occupied = set(observation['instrument_ids'])
+        for participant in observation["instrument_ids"]:
+            matches = [
+                row for row in bound["assignments"] if row["component_id"] == participant
+                and (row["stateful"] or row.get('state_owner_component_id') is not None)
+            ]
+            if len(matches) != 1:
+                raise PlannerError(
+                    "SYSTEM_PARTICIPANT_UNSUPPORTED",
+                    "Участнику нужен один исполнитель состояния",
+                    component_id=participant,
+                )
+            if matches[0].get('state_owner_component_id') is not None:
+                occupied.add(matches[0]['state_owner_component_id'])
+        start, end = observation["window_s"]
+        goals.add(
+            ObservationGoal(
+                name=observation["id"],
+                kind="system_observation",
+                target_id=observation["target_id"],
+                resources=sorted(occupied),
+                duration_s=observation["duration_s"],
+                windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
+                optional=False,
+            )
+        )
+    resources = {key for goal in goals.get_items() for key in goal.resources}
+    stamp = {
+        "system_name": bound["system_name"],
+        "system_hash": bound["system_hash"],
+        "binding_hash": materialized.provenance["binding_hash"],
+        "observation_goals": {row["id"]: [row["id"]] for row in system["observations"]},
+        "transfer_goals": {},
+        "support_goals": [],
+        "input_refs": list(inputs),
+    }
+    scene = ScenarioSnapshot(
+        name=system["system_id"] + "-models",
+        scenario=SYSTEM_SCENARIO,
+        epoch_utc=system["epoch_utc"],
+        horizon_s=system["horizon_s"],
+        time_quantum_s=quantum,
+        frame="component_frames",
+        seed=system.get("seed", 42),
+        sandbox=sandbox,
+        profile=EngineProfile(name="system", scheduler="system_gds", twin="system"),
+        config={
+            "system_programs": records,
+            "system_programs_hash": digest(records),
+            "system_goals_hash": digest(goals.to_dict()),
+            "system_planning": deepcopy(system.get("planning", {})),
+            "objectives": deepcopy(objectives),
+            "planning_metrics": {"action_kinds": ["system_observation"]},
+            "concurrent_actions": {
+                "resource_limits": {key: {"capacity": 1.0, "unit": "1"} for key in resources},
+                "compatible_pairs": [["system_observation", "system_observation"]],
+            },
+        },
+    )
+    objective_units(scene)
+    scene.provenance["system_program"] = deepcopy(stamp)
+    return ExperimentIntent(
+        name=system["system_id"] + "-program",
+        scenario=scene,
+        goals=goals,
+        seed=scene.seed,
+        provenance={"system_program": deepcopy(stamp)},
+    )

@@ -9,7 +9,7 @@ from mission_planner.domain.configuration_help import section
 
 def entries():
     """Границы budget/grid совпадают с scheduler.momentum.configuration."""
-    scope = dict(scenarios=("spacecraft", "svlbi"), layer="L2/L3", guide="L2/spacecraft/observations.md")
+    scope = dict(scenarios=("spacecraft", "svlbi"), layer="L2/L3", guide="L2_scheduler/spacecraft/observations.md")
     rows = section(**scope, owner="ScenarioSnapshot", prefix="config.momentum_management", fields={
         "start_grid_s": ("Непустой упорядоченный список различных стартов разгрузки: неотрицательные секунды от эпохи внутри горизонта и на сетке сценария. Порядок задаёт перебор.", "s"),
         "duration_grid_s": ("Непустой упорядоченный список различных положительных длительностей разгрузки на сетке сценария; native L3 проверяет выполнение.", "s"),

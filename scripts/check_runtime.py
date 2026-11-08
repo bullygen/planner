@@ -120,7 +120,7 @@ def check(docs_root=None, *, expected_revision=None):
                 raise RuntimeError("Неполный каталог справки или сценарных плагинов")
             if docs_root is not None:
                 for page in ("index.html", "manual/README.html", "manual/docs/deployment/CONTAINER.html",
-                             "manual/docs/external/GDS.html", "manual/docs/external/SOAP.html"):
+                             "manual/docs/external_modules/GDS.html", "manual/docs/external_modules/SOAP.html"):
                     response = client.get("/reference/" + page)
                     if response.status_code != 200 or "unsafe-inline" in response.headers["content-security-policy"]:
                         raise RuntimeError(f"Недоступна автономная справка: {page}")

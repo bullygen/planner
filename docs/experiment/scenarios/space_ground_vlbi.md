@@ -49,7 +49,7 @@ L4. Без полной ARIADNA научная ветвь не выдаёт за
 Короткая цепочка существует. Полные сеансы, перестановки калибраторов и
 исследовательская приёмка не удостоверяются одним учебным входом.
 
-[Параметры поиска](../../L1/spacecraft/interferometry.md) ·
-[Построение программы](../../L2/spacecraft/observations.md) ·
-[Измерения и изображение](../../L4/spacecraft/interferometry.md) ·
+[Параметры поиска](../../L1_optimizer/spacecraft/interferometry.md) ·
+[Построение программы](../../L2_scheduler/spacecraft/observations.md) ·
+[Измерения и изображение](../../L4_science/spacecraft/interferometry.md) ·
 [Каталог заготовок](README.md).

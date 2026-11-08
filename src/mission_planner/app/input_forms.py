@@ -56,6 +56,11 @@ def _check_schema(serialized):
         if 'x-unique-key' in rule and (rule.get('type') != 'array'
                 or not isinstance(rule['x-unique-key'], str) or not rule['x-unique-key']):
             raise ValueError('Неверное описание идентификаторов коллекции')
+        if 'x-project-input' in rule and (rule.get('type') != 'string' or rule['x-project-input'] is not True):
+            raise ValueError('Неверное описание выбора входа проекта')
+        for key in ('x-input-objects-from', 'x-input-adapters-from', 'x-input-adapter-from'):
+            if key in rule and (rule.get('type') != 'string' or not isinstance(rule[key], str) or not rule[key]):
+                raise ValueError('Неверное описание выбора объекта модели')
         for child in rule.get('properties', {}).values():
             annotations(child)
         for key in ('items', 'additionalProperties'):

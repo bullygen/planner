@@ -34,7 +34,7 @@ def entries():
                           ("ScenarioSnapshot", "config.robustness.configuration"),
                           ("EnsembleResult", "configuration")):
         rows += section(owner, prefix, scenarios=("antennaarray",), layer="L2–L4 → L1",
-                        guide="L2/antenna/network.md", fields=fields)
+                        guide="L2_scheduler/antenna/network.md", fields=fields)
     common = {
         'mode': ('recovery: выбранный twin готовит событие, L2 исправляет будущее, L3/L4 проверяют результат. Конечные cases; без fidelity_policy. antenna_recovery использует отдельный контракт остановки сети.', None),
         'cases': ('Альтернативные независимые случаи от одного исходного физически проверенного плана.', None),
@@ -47,12 +47,12 @@ def entries():
     }
     for owner, prefix in (("operation:assess", "configuration"), ("ScenarioSnapshot", "config.robustness.configuration"),
                           ("EnsembleResult", "configuration")):
-        rows += section(owner, prefix, layer='L2–L4 → L1', guide='L2/README.md', fields=common)
-        rows += section(owner, prefix, scenarios=('spacecraft', 'svlbi'), layer='L2–L4 → L1', guide='L2/README.md', fields={
+        rows += section(owner, prefix, layer='L2–L4 → L1', guide='L2_scheduler/README.md', fields=common)
+        rows += section(owner, prefix, scenarios=('spacecraft', 'svlbi'), layer='L2–L4 → L1', guide='L2_scheduler/README.md', fields={
             'cases.*.event.at_s': ('Момент события от эпохи; нужен фактический отсчёт L3 точно в это время. Начатые действия фиксируются целиком.', 's'),
             'cases.*.event.failures': ('Непустой список именованных отказов из FAILURES.md; все новые воздействия не раньше at_s. Мощности после отключения задаются явно.', None),
         })
-    rows += section('operation:recover_schedule', '', layer='L2/L3', guide='L2/README.md', fields={
+    rows += section('operation:recover_schedule', '', layer='L2/L3', guide='L2_scheduler/README.md', fields={
         'event': ('Событие по контракту выбранного recovery_model. Для КА: at_s и failures.', None),
         'window_s': common['cases.*.window_s'], 'goal_ids': common['cases.*.goal_ids'],
     })

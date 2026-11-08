@@ -88,6 +88,13 @@ class EngineRegistry:
         from mission_planner.app.input_forms import describe_forms
         return describe_forms(self.application_plugins())
 
+    def describe_system_inputs(self):
+        """Типы подготовленных входов, для которых можно выбрать физические объекты."""
+        from mission_planner.app.system_inputs import adapters
+        return {name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
+                      'formats': list(item.formats), 'prepare_program': item.prepare is not None}
+                for name, item in adapters(self.application_plugins()).items()}
+
     def scenario_labels(self):
         result = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
         for plugin in self.application_plugins():

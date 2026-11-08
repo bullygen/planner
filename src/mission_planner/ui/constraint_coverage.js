@@ -20,7 +20,7 @@ const ConstraintCoverage = (() => {
     const previous = make('button', 'Предыдущие записи'), next = make('button', 'Следующие записи');
     const output = make('div', '');
     const guide = make('a', 'Как формализовать нарушение и повторно проверить правило');
-    guide.href = '/reference/manual/docs/L2/README.html'; guide.target = '_blank'; guide.rel = 'noopener';
+    guide.href = '/reference/manual/docs/L2_scheduler/README.html'; guide.target = '_blank'; guide.rel = 'noopener';
     for (const button of [refresh, previous, next]) button.type = 'button';
     host.append(title, status, refresh, previous, next, output, guide);
 

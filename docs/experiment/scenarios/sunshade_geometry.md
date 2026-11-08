@@ -42,5 +42,5 @@ assert 'polygons' in geometry and 'solar_panels' in geometry
 оптимизация экрана» отсутствует. Шаблон должен включать именно эту цепочку;
 поиск по углу поворота или только визуальное изменение сетки её не заменяют.
 
-[SOAP API и геометрические входы](../../external/SOAP.md) ·
-[Общий L1](../../L1/optimization/search.md) · [Каталог заготовок](README.md).
+[SOAP API и геометрические входы](../../external_modules/SOAP.md) ·
+[Общий L1](../../L1_optimizer/optimization/search.md) · [Каталог заготовок](README.md).

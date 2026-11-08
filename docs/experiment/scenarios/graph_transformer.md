@@ -42,5 +42,5 @@ assert set(generator.config['generation']['families'][0]) >= {'family_id', 'spli
 и аппаратная приёмка GPU не подтверждаются подготовкой этой конфигурации.
 Шаблон проекта должен сохранять настройки сравнения вместе с данными и весами.
 
-[Подготовка данных](../../training/DATA.md) · [Обучение](../../training/MODELS.md)
-· [Сравнение и допуск](../../training/EVALUATION.md) · [Каталог заготовок](README.md).
+[Подготовка данных](../../L5_training/DATA.md) · [Обучение](../../L5_training/MODELS.md)
+· [Сравнение и допуск](../../L5_training/EVALUATION.md) · [Каталог заготовок](README.md).

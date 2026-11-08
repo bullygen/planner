@@ -315,8 +315,8 @@ assert cryogenic_groups(resources) == ()
 ## Связь с остальным расчётом
 
 Шум поступает в [задачу оценивания](../statistics/estimation.md).
-Потоки и мощности поступают в [расчёт аппарата](../../L3/spacecraft/simulator.md).
-Выбор между режимами выполняется [на уровне оптимизации](../../L1/spacecraft/interferometry.md).
+Потоки и мощности поступают в [расчёт аппарата](../../L3_simulator/spacecraft/simulator.md).
+Выбор между режимами выполняется [на уровне оптимизации](../../L1_optimizer/spacecraft/interferometry.md).
 
 Определения функций:
 [радиодиапазоны](../../../src/mission_planner/physics/instrumentation/instrument_bands.py),

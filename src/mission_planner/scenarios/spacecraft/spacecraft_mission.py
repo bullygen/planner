@@ -22,7 +22,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import pointi
 
 
 def observation_goal(source, *, duration_s, windows, contract, orientation,
-                     time_quantum_s=60., optional=False, survey_id=None):
+                     time_quantum_s=60., optional=False, survey_id=None, sandbox=False):
     """Связать координаты ICRF, прибор, физические параметры и научные компоненты.
 
 Не генерирует траекторию сканирования или источник питания. Их задаёт контракт.
@@ -40,7 +40,9 @@ scientific_value, priority, urgency независимы; partial science явн
             or not math.isclose(duration_s / time_quantum_s, round(duration_s / time_quantum_s), abs_tol=1e-8, rel_tol=0)
             or not windows or not any(w.end_s - w.start_s >= duration_s for w in windows)):
         raise PlannerError("OBSERVATION_INTERVAL_INVALID", "Длительность должна лежать на сетке и помещаться в окно")
-    if mode == "point" and not 1200 <= duration_s <= 3600:
+    if type(sandbox) is not bool:
+        raise PlannerError('OBSERVATION_CONTRACT_INVALID', 'sandbox должен быть boolean')
+    if mode == "point" and not 1200 <= duration_s <= 3600 and not (sandbox and 2 <= duration_s < 1200):
         raise PlannerError("POINT_DURATION_INVALID", "Для point нужно от 20 до 60 min")
     if mode == "spectral_survey" and not survey_id:
         raise PlannerError("SURVEY_BLOCK_REQUIRED", "Точка обзора должна принадлежать SpectralSurveyBlock")

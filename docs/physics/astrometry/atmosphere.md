@@ -196,5 +196,5 @@ $$
 обратная задача будет описывать другой эксперимент.
 
 [Исходник функций](../../../src/mission_planner/physics/astrometry/atmosphere.py)
-· [Оценка ПВЗ](../../L4/astrometry/eop.md)
+· [Оценка ПВЗ](../../L4_science/astrometry/eop.md)
 · [Линейное оценивание с ковариацией](../statistics/estimation.md).

@@ -15,7 +15,8 @@ from mission_planner.plugins.experiment.experiment_system import (
 
 
 def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
-                       mounts=(), connections=(), observations=(), transfers=(), workflow_ref=None):
+                       mounts=(), connections=(), observations=(), transfers=(), workflow_ref=None,
+                       model_bindings=None, objectives=None, planning=None, seed=None):
     """Собрать обычный DataProduct из описаний одной физической системы.
 
     ``components`` содержит уникальные ID и роли; ``mounts`` — положения
@@ -29,6 +30,14 @@ def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
         'connections': list(connections), 'observations': list(observations), 'transfers': list(transfers)}
     if workflow_ref is not None:
         value['workflow_ref'] = workflow_ref
+    if model_bindings is not None:
+        value['model_bindings'] = list(model_bindings)
+    if objectives is not None:
+        value['objectives'] = list(objectives)
+    if planning is not None:
+        value['planning'] = deepcopy(planning)
+    if seed is not None:
+        value['seed'] = seed
     return system_product(name, value)
 
 
@@ -39,7 +48,7 @@ def _validate_form(entity):
 def system_input_form():
     """Общая форма состава: никакие аппараты и физические числа не подставляются."""
     schema = {'type': 'object', 'title': 'Состав и связи эксперимента',
-        'description': 'Сохранение проверяет состав и ссылки. Совместная физическая цепочка по этому описанию ещё не выполняется; параметры моделей задаются отдельными входами.',
+        'description': 'Сохранение проверяет состав и ссылки. Расчёт использует зарегистрированную подготовку программы и модели выбранного входа; неподдерживаемые сочетания дают явный отказ.',
         'required': ['type', 'name', 'format_id', 'data'], 'properties': {
             'type': {'const': 'DataProduct', 'x-hidden': True},
             'format_id': {'const': SYSTEM_FORMAT, 'x-hidden': True},
