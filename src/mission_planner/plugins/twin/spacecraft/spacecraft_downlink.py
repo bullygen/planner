@@ -52,20 +52,25 @@ def transfer_flows(active, states):
         route = action.parameters['group_fractions']
         if mode == 'independent':
             result.extend({'rate_bytes_s': row['rate_bps'] / 8, 'group_fractions': route,
-                           'channel_ids': [row['channel_id']]} for row in channels)
+                           'channel_ids': [row['channel_id']], 'flow_id': action.name + ':' + str(row['channel_id']),
+                           'destinations': [{'action_id': action.name, 'channel_id': row['channel_id'], 'station_id': row['station_id']}]}
+                          for row in channels)
         elif mode == 'duplicate':
             key = ('shared', action.parameters['data_stream_id']) if 'data_stream_id' in action.parameters else ('action', action.name)
             rate = min(row['rate_bps'] for row in channels) / 8
             if key not in duplicate:
-                duplicate[key] = {'rate_bytes_s': rate, 'group_fractions': route, 'channel_ids': []}
+                duplicate[key] = {'rate_bytes_s': rate, 'group_fractions': route, 'channel_ids': [],
+                                  'flow_id': ':'.join(key), 'destinations': []}
                 result.append(duplicate[key])
             duplicate[key]['channel_ids'].extend(row['channel_id'] for row in channels)
+            duplicate[key]['destinations'].extend({'action_id': action.name, 'channel_id': row['channel_id'],
+                                                   'station_id': row['station_id']} for row in channels)
         else:
             raise PlannerError('DOWNLINK_INVALID', 'Укажите independent или duplicate')
     return result
 
 
-def transmitted_volumes(flows, sent_bytes, dt):
+def transmitted_volumes(flows, sent_bytes, dt, *, readout_policy=None):
     """Числовой учёт без содержимого наблюдений и без выдуманного арбитра SSD.
 
     Одна очередь обслуживает один поток либо полностью покрывает все запросы:
@@ -107,8 +112,54 @@ def transmitted_volumes(flows, sent_bytes, dt):
         elif full:
             for flow, volume in requests:
                 attribute(flow, volume)
+        elif readout_policy == 'proportional':
+            for flow, volume in requests:
+                attribute(flow, sent * volume / demand)
         else:
             for flow, _ in requests:
                 attribute(flow, None, 'shared_queue_arbitration_unspecified')
     return {'downlink_' + key + '_bytes': value for key, value in totals.items()} | {
         'downlink_accounting_unavailable_reasons': sorted(reasons)}
+
+
+def readout_routes(flows, group, clock, *, readout_policy=None):
+    """Адресные доли одного FIFO-префикса; копии получают одну и ту же долю.
+
+    proportional делит каждый элемент непрерывного потока пропорционально
+    скоростям чтения группы. Без этого явного правила содержимое нескольких
+    независимых потоков остаётся неизвестным, даже при известных объёмах.
+    """
+    from mission_planner.plugins.twin.spacecraft.spacecraft_delivery_clock import station_clock
+    selected = sorted((flow for flow in flows if flow['rates_bytes_s'][group] > 0), key=lambda flow: flow['flow_id'])
+    if not selected:
+        return []
+    if len(selected) > 1 and readout_policy != 'proportional':
+        clocks = [station_clock(clock, row['station_id']) for flow in selected for row in flow['destinations']]
+        receivers = {value.get('receiver_id') for value in clocks}
+        equivalent = (len(receivers) == 1 and None not in receivers and
+                      all(value.get('status') == 'VALID' for value in clocks) and
+                      len({value['latency_s'] for value in clocks}) == 1)
+        return [{'station_id': None, 'channel_id': None, 'transmission_action_id': None, 'receiver_id': None,
+                 'possible_receiver_ids': None if None in receivers else sorted(receivers),
+                 'fragment_start': None, 'fragment_end': None, 'latency_s': None,
+                 'routing_status': 'UNKNOWN', 'coverage_status': 'UNKNOWN', 'reason': 'shared_queue_allocation_unspecified',
+                 **({'receiver_id': next(iter(receivers)), 'fragment_start': 0., 'fragment_end': 1.,
+                     'latency_s': clocks[0]['latency_s'], 'coverage_status': 'KNOWN',
+                     'reason': 'common_endpoint_equal_clock'} if equivalent else {})}]
+    total = math.fsum(float(flow['rates_bytes_s'][group]) for flow in selected)
+    routes, left = [], 0.
+    for index, flow in enumerate(selected):
+        right = 1. if index == len(selected) - 1 else left + float(flow['rates_bytes_s'][group]) / total
+        if not 0 <= left < right <= 1.:
+            raise PlannerError('DOWNLINK_ACCOUNTING_INVALID', 'Доли чтения вне численной области')
+        for destination in flow['destinations']:
+            route = station_clock(clock, destination['station_id'])
+            routes.append({'station_id': destination['station_id'], 'channel_id': destination['channel_id'],
+                'transmission_action_id': destination['action_id'], 'receiver_id': route.get('receiver_id'),
+                'fragment_start': left, 'fragment_end': right,
+                'latency_s': route.get('latency_s') if route.get('status') == 'VALID' else None,
+                'routing_status': 'KNOWN' if destination['station_id'] is not None else 'UNKNOWN',
+                'coverage_status': 'KNOWN' if destination['station_id'] is not None and route.get('receiver_id') is not None else 'UNKNOWN',
+                'reason': route.get('reason')})
+        left = right
+    return routes

@@ -21,6 +21,9 @@ class StorageLineage:
         self.losses = {}
         self.deliveries = {}
         self.delivery_events = {}
+        self.receiver_events = {}
+        self.receiver_initial_events = {}
+        self.initial_consumed = [0.] * len(used_bytes)
         self.delivery_clock = dict(delivery_clock or {'status': 'UNKNOWN', 'receiver_id': None,
                                                      'latency_s': None, 'reason': 'delivery_clock_not_configured'})
         self.lost_buffered = [0.] * len(used_bytes)
@@ -67,9 +70,9 @@ class StorageLineage:
         else:
             queue.append({'start_s': start, 'end_s': end, 'contributors': contributors})
 
-    def _save_delivery_event(self, key, record):
+    def _save_delivery_event(self, key, record, *, collection=None):
         """Merge contiguous equal affine maps; storage is independent of the step grid."""
-        entries = self.delivery_events.setdefault(key, [])
+        entries = (self.delivery_events if collection is None else collection).setdefault(key, [])
         if entries:
             previous = entries[-1]
             duration, old_duration = record['end_s'] - record['start_s'], previous['end_s'] - previous['start_s']
@@ -89,7 +92,7 @@ class StorageLineage:
                 return
         entries.append(record)
 
-    def consume(self, group, byte_count, *, timing=None):
+    def consume(self, group, byte_count, *, timing=None, routes=None):
         """Прочитать подтверждённое C++ число байтов с начала FIFO, включая частичный участок."""
         queue = self.queues[group]
         remaining = byte_count
@@ -99,6 +102,10 @@ class StorageLineage:
             rate = 0. if initial else math.fsum(c[2] for c in chunk['contributors'])
             size = chunk['initial_bytes'] if initial else (chunk['end_s']-chunk['start_s']) * rate
             take = min(remaining, size)
+            if initial and take > 0:
+                for route in routes or ():
+                    self._save_initial_receiver_event(group, take, byte_count - remaining, timing, route)
+                self.initial_consumed[group] += take
             if not initial and take > 0:
                 end = chunk['end_s'] if take == size else chunk['start_s'] + take / rate
                 if timing is None:
@@ -126,6 +133,8 @@ class StorageLineage:
                         self._save_delivery_event((action, band, group), {**segment,
                             'received_start_s': received[0], 'received_end_s': received[1],
                             'bytes': (segment['end_s'] - segment['start_s']) * contribution})
+                        for route in routes or ():
+                            self._save_receiver_event(action, band, group, segment, contribution, route)
             if take == size:
                 queue.popleft()
             elif initial:
@@ -136,6 +145,81 @@ class StorageLineage:
         # Только floating-point округление; нехватку учтённого объёма не скрывать.
         if remaining > 1e-10 * max(1., byte_count):
             raise PlannerError('STORAGE_LINEAGE_INVALID', 'Чтение превысило содержимое FIFO')
+
+    @staticmethod
+    def _route_fraction(route):
+        """Известная доля не исчезает при неизвестном адресе или времени прихода."""
+        left, right = route['fragment_start'], route['fragment_end']
+        fraction = 1.
+        if route['routing_status'] not in ('KNOWN', 'UNKNOWN'):
+            raise PlannerError('STORAGE_ROUTE_INVALID', 'Нужно явное состояние распределения')
+        if left is not None or right is not None or route['routing_status'] == 'KNOWN':
+            if (any(type(x) not in (int, float) or not math.isfinite(x) for x in (left, right)) or
+                    not 0 <= left < right <= 1.):
+                raise PlannerError('STORAGE_ROUTE_INVALID', 'Нужна непустая доля исходного потока внутри [0,1]')
+            fraction = right - left
+        latency = route['latency_s']
+        if latency is not None and (type(latency) not in (int, float) or not math.isfinite(latency) or latency < 0):
+            raise PlannerError('DELIVERY_CLOCK_INVALID', 'Нужна конечная неотрицательная длительность транспорта')
+        return fraction
+
+    def _save_receiver_event(self, action, band, group, segment, contribution, route):
+        """Сохранить адресные доли; две копии имеют один диапазон исходных данных."""
+        left, right = route['fragment_start'], route['fragment_end']
+        fraction = self._route_fraction(route)
+        latency = route['latency_s']
+        received = [segment[key] + latency if latency is not None and segment[key] is not None else None
+                    for key in ('sent_start_s', 'sent_end_s')]
+        if any(value is not None and not math.isfinite(value) for value in received):
+            raise PlannerError('FIFO_TIMING_RANGE', 'Время адресной доставки вне численной области')
+        possible = route.get('possible_receiver_ids')
+        key = (action, band, group, route['station_id'], route['receiver_id'], route['channel_id'],
+               route['transmission_action_id'], left, right, route['routing_status'], route.get('reason'),
+               tuple(possible) if possible is not None else None)
+        record = {**segment, **route, 'received_start_s': received[0], 'received_end_s': received[1],
+                  'bytes': (segment['end_s'] - segment['start_s']) * contribution * fraction}
+        self._save_delivery_event(key, record, collection=self.receiver_events)
+
+    def _save_initial_receiver_event(self, group, amount, consumed_before, timing, route):
+        """Учесть переданные исходные байты, не назначая им выдуманное наблюдение."""
+        begin = self.initial_consumed[group]
+        end = begin + amount
+        sent = [None, None]
+        if timing is not None:
+            rate = timing['service_bytes_s']
+            if not math.isfinite(rate) or rate <= 0:
+                raise PlannerError('FIFO_TIMING_INVALID', 'Переданные исходные данные требуют положительного обслуживания')
+            sent = [timing['start_s'] + value / rate for value in (consumed_before, consumed_before + amount)]
+        fraction = self._route_fraction(route)
+        latency = route['latency_s']
+        received = [value + latency if value is not None and latency is not None else None for value in sent]
+        if any(value is not None and not math.isfinite(value) for value in [*sent, *received]):
+            raise PlannerError('FIFO_TIMING_RANGE', 'Время передачи исходных данных вне численной области')
+        possible = route.get('possible_receiver_ids')
+        key = (group, route['station_id'], route['receiver_id'], route['channel_id'], route['transmission_action_id'],
+               route['fragment_start'], route['fragment_end'], route['routing_status'], route.get('reason'),
+               tuple(possible) if possible is not None else None)
+        record = {**route, 'group_index': group, 'initial_start_byte': begin, 'initial_end_byte': end,
+                  'sent_start_s': sent[0], 'sent_end_s': sent[1],
+                  'received_start_s': received[0], 'received_end_s': received[1], 'bytes': amount * fraction,
+                  'source_identity': 'initial_unknown'}
+        entries = self.receiver_initial_events.setdefault(key, [])
+        same = bool(entries) and entries[-1]['initial_end_byte'] == begin
+        if same:
+            old = entries[-1]
+            for prefix in ('sent', 'received'):
+                a, b = prefix + '_start_s', prefix + '_end_s'
+                if old[a] is None or record[a] is None:
+                    same = same and old[a] is record[a]
+                else:
+                    same = same and old[b] == record[a] and math.isclose(
+                        (old[b] - old[a]) / (old['initial_end_byte'] - old['initial_start_byte']),
+                        (record[b] - record[a]) / amount, rel_tol=1e-10, abs_tol=1e-12)
+        if same:
+            previous = entries[-1]
+            previous.update(initial_end_byte=end, sent_end_s=sent[1], received_end_s=received[1], bytes=previous['bytes'] + record['bytes'])
+        else:
+            entries.append(record)
 
     def snapshot(self):
         """Однократный компактный результат; телеметрия не копирует историю очереди."""
@@ -151,6 +235,9 @@ class StorageLineage:
                 'data_delivery_clock': dict(self.delivery_clock),
                 'data_delivery_events': [{'action_id': action, 'band': band, 'group_index': group, **record}
                     for (action, band, group), records in self.delivery_events.items() for record in records],
+                'data_receiver_events': [{'action_id': key[0], 'band': key[1], 'group_index': key[2], **record}
+                    for key, records in self.receiver_events.items() for record in records],
+                'data_receiver_initial_events': [dict(row) for rows in self.receiver_initial_events.values() for row in rows],
                 'data_delivery_intervals': [
                     {'action_id': action, 'band': band, 'group_index': group, 'start_s': start, 'end_s': end}
                     for (action, band, group), intervals in self.deliveries.items() for start, end in intervals]}

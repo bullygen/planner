@@ -13,12 +13,15 @@ STATE_UNITS = {"time_s": "s", "ready_s": "s", "cumulative_slew_deg": "deg", "lon
     "az_deg": "deg", "el_deg": "deg", "az_velocity_deg_s": "deg/s", "el_velocity_deg_s": "deg/s"}
 
 
-def tracking_reader(scenario, action, initial_reader):
+def tracking_reader(scenario, action, initial_reader, *, trajectories=None):
     """Последовательные отсчёты одного scan: O(станций) памяти, без replay от начала."""
     from mission_planner.physics.antenna.antenna import advance_drive_state
     from mission_planner.physics.astrometry.geometry import eop_values
     stations = {s["station_id"]: s for s in scenario.config["stations"]}
     sources = {s["source_id"]: s for s in scenario.config["sources"]}
+    from mission_planner.plugins.twin.antenna.antenna_state import _directions
+    directions=_directions(scenario,trajectories)
+    sources.update({name:{'source_id':name} for name,_ in directions})
     eop = eop_values(scenario.config)
     previous, states = None, None
     def read(at_s):
@@ -27,7 +30,8 @@ def tracking_reader(scenario, action, initial_reader):
             initial = initial_reader(at_s)["states"]
             states = {key: dict(initial[key]) for key in action.resources}
         elif at_s > previous:
-            states = {key: dict(advance_drive_state(stations[key], state, sources, scenario.epoch_utc, at_s, eop), time_s=at_s)
+            states = {key: dict(advance_drive_state(stations[key], state, sources, scenario.epoch_utc, at_s, eop,
+                              direction_at=directions.get((state.get('tracking_source_id'),key))), time_s=at_s)
                       for key, state in states.items()}
         previous = at_s
         return {"states": states}
@@ -57,7 +61,7 @@ def condition_samples(action, rule, entry_only, *, read_state, quantum):
                 yield {"time_s": at_s, "values": state[key], "units": STATE_UNITS, "resource_id": key}
 
 
-def monitor_antenna(schedule, violations, trace, states, executed):
+def monitor_antenna(schedule, violations, trace, states, executed, *, trajectories=None):
     """Отсечь прогноз на первой дискретной проверке; скорости не обнуляются."""
     if not has_runtime_conditions(schedule):
         return violations, trace, states, executed
@@ -66,11 +70,11 @@ def monitor_antenna(schedule, violations, trace, states, executed):
         # выполнения условий. L4 не получает непроверенные процедуры.
         return [*violations, Violation(name="routine-unavailable", code="ROUTINE_FORECAST_UNAVAILABLE",
             message="Траектория не подтверждена; условия процедур не оценены")], trace, states, []
-    read_state = forecast_state_reader(schedule, trace)
+    read_state = forecast_state_reader(schedule, trace, trajectories=trajectories)
     quantum = schedule.scenario.time_quantum_s
 
     def samples(action, rule, entry_only):
-        reader = tracking_reader(schedule.scenario, action, read_state)
+        reader = tracking_reader(schedule.scenario, action, read_state, trajectories=trajectories)
         return condition_samples(action, rule, entry_only, read_state=reader, quantum=quantum)
 
     event = first_termination(schedule, samples)

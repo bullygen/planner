@@ -93,6 +93,9 @@ def entries():
     }, layer="L2/L3", guide="L2_scheduler/README.md")
     for name in ("simulate", "synthesize"):
         rows += op(name, {"seed": ("Seed данного исполнения/синтеза. По умолчанию seed сценария; воспроизводимость требует тех же входов и версий.", None)}, layer="L3/L4")
+    for name in ('check','simulate'):
+        rows += op(name, {'inputs': ('Необязательный словарь: имя дополнительного входа модели → имя сохранённого объекта проекта. После check ссылки и версии сохраняются; simulate использует их по умолчанию и требует новой проверки при изменении данных.', None)},
+                   layer='L3', guide='L3_simulator/external.md')
     rows += op("evaluate", {"repair_limit": ("Максимум повторных исправлений после неуспешного L3, от 0 до 100; по умолчанию 3. Начальная попытка исполнения не входит в этот лимит.", "исправления")})
     rows += op("optimize", {
         "mode": ("pareto — поиск по config.objectives; extrema — отдельная оптимизация каждой цели; single — запуск по текущему списку целей без разложения на extrema; sensitivity — оценки заданных конфигураций и локальная OLS.", None),

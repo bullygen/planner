@@ -22,3 +22,14 @@
 .input-form-row{padding:10px;border-left:3px solid var(--line,#d5dce5)}
 .input-form-row>.button-row{justify-content:flex-end}
 #advanced-configuration>summary{cursor:pointer;padding:10px 0}
+
+/* На узком экране срок и объём остаются рядом с состоянием доставки. */
+.delivery-summary-table td{overflow-wrap:anywhere}
+@media(max-width:760px){
+  .delivery-summary-table,.delivery-summary-table caption,.delivery-summary-table tbody{display:block;width:100%}
+  .delivery-summary-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .delivery-summary-table tr{display:block;margin-top:14px;border-top:1px solid var(--line)}
+  .delivery-summary-table td{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px;padding:9px 0;text-align:left}
+  .delivery-summary-table td::before{content:attr(data-label);color:var(--muted);font-size:12px}
+  .delivery-summary-table td p{grid-column:2;margin:0}
+}

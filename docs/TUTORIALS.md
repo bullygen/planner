@@ -30,6 +30,10 @@
 - [пример внешнего модуля L5: архитектура PPO и среда Gym](L5_training/external.md).
 
 Утилиты физических и математических движков:
+- [траектория аппарата как вход другого вычислителя](physics/spacecraft/trajectory.md),
+- [допуск наземного приёмника и сохранение данных на борту](L3_simulator/spacecraft/storage.md#когда-наземная-станция-разрешает-передачу),
+- [сборка записи из частей и копий у получателя](physics/data_transport/coverage.md),
+- [общая программа наблюдений и доставки данных](experiment/README.md#наблюдение-на-борту-доставка-данных-и-работа-той-же-станции),
 - [приёмники, шум и запись](physics/instrumentation/receivers.md),
 - [паспорт физических параметров](physics/parameters.md),
 - [линейное оценивание и статистика](physics/statistics/estimation.md).
@@ -100,6 +104,7 @@
 | [Резерв доступных станций](../tutorials/antenna/33_antenna_network.py) | [network_availability](../src/mission_planner/physics/antenna/antenna_network.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
 | [Графики результатов антенных наблюдений](../tutorials/antenna/34_antenna_plots.py) | [observation_progress](../src/mission_planner/plugins/science/antenna/antenna_progress.py); [summarize_eop_errors](../src/mission_planner/plugins/science/antenna/antenna_statistics.py) | См. функции в файле |
 | [Экспорт сохранённого антенного результата](../tutorials/antenna/35_antenna_report.py) | [antenna_plan_report](../src/mission_planner/scenarios/antenna/antenna_report.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [Сопровождение аппарата наземной антенной по сохранённой траектории](../tutorials/antenna/41_spacecraft_tracking.py) | [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--run` |
 | [Внешний L5: PPO/Gym, сохранение модели и проверка предложения](../tutorials/antenna/external_ppo.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [PlannerError](../src/mission_planner/errors.py) | См. функции в файле |
 | [Внешний L4: радиометрические измерения и спектральный индекс через SciPy](../tutorials/antenna/external_spectrum.py) | [radiometer_sigma](../src/mission_planner/physics/instrumentation/radiometry.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--science` |
 | [Выбор источника и состава сети без генерации научных данных](../tutorials/antenna/network_search_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
@@ -120,6 +125,8 @@
 | [Выбор ранней разгрузки маховиков](../tutorials/spacecraft/17_automatic_momentum_dump.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [OuterOptimizer](../src/mission_planner/plugins/outer/optimization/nsga.py) | `--output` |
 | [Документ каталога космического телескопа](../tutorials/spacecraft/36_spacecraft_catalogue_document.py) | [ExportScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py); [GenerateScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py) | См. функции в файле |
 | [Условия пригодности научного наблюдения](../tutorials/spacecraft/37_observation_contracts.py) | [SingleDishScienceEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py); [SpacecraftObservations](../src/mission_planner/scenarios/spacecraft/spacecraft_observations.py) | См. функции в файле |
+| [Прибор на аппарате: общая программа и исполнение через SoapAdapter](../tutorials/spacecraft/40_system_instrument.py) | [compose_experiment](../src/mission_planner/scenarios/composition.py); [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py) | `--run` |
+| [Допуск наземного приёмника к бортовому потоку данных](../tutorials/spacecraft/42_receiver_admission.py) | [trajectory_product](../src/mission_planner/scenarios/astrometry/trajectories.py); [receiver_admission](../src/mission_planner/scenarios/data_transport/reception.py) | `--run` |
 | [Короткая экспозиция SOAP с учебной радиометрией](../tutorials/spacecraft/radiometer_example.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [ParameterRecord](../src/mission_planner/plugins/parameters.py) | `--output` |
 | [Состояние установки SoapAdapter](../tutorials/spacecraft/soap/01_status_and_install.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
 | [Проверка входных данных SOAP](../tutorials/spacecraft/soap/02_validate_payload.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
@@ -160,6 +167,8 @@
 | [Создание задачи по орбитальному окну](../tutorials/scenarios/21_orbit_window_workflow.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--orbit`, другие — в файле |
 | [Подготовка вариантов приёмников и записи](../tutorials/scenarios/22_svlbi_receiver_modes.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
 | [Геометрическое покрытие и диаграмма РСДБ](../tutorials/scenarios/38_svlbi_geometry.py) | Самостоятельный пример | См. функции в файле |
+| [Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../tutorials/scenarios/43_system_downlink.py) | [az_el](../src/mission_planner/physics/antenna/antenna.py); [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py) | `--run`, `--two-spacecraft` |
+| [Две станции: общий пункт сборки и независимые получатели](../tutorials/scenarios/44_multistation_delivery.py) | [system_product](../src/mission_planner/plugins/experiment/experiment_system.py); [attach_ground_receiver](../src/mission_planner/scenarios/antenna/system_transfers.py) | `--run`, `--separate-receivers` |
 | [Один скан SOAP и ARIADNA с комплексными видностями](../tutorials/scenarios/svlbi_image_example.py) | [visibility](../src/mission_planner/physics/antenna/antenna.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--ephemeris`, `--eop`, `--output` |
 
 ## Обучение

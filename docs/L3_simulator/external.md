@@ -390,6 +390,51 @@ assert forecast.telemetry[-1]['angle_rad'] != 0.1
 продолжается. Последний пример показывает именно физический прогноз,
 не законченную программу наблюдений.
 
+## Если модели нужны результаты другого расчёта
+
+Например, наземный привод должен сопровождать аппарат по уже рассчитанной
+траектории. Такая траектория является дополнительным входом модели. Её не
+следует прятать в глобальной переменной блокнота: worker на сервере должен
+получить те же данные и сохранить сведения о том, какая версия использована.
+
+Для функционального L3 объявите `runtime_inputs=True`. Сама функция остаётся
+одной — `run(schedule, context)`; именованные объекты доступны в
+`context.inputs['runtime_inputs']`. Следующий адаптер использует существующую
+модель наземного привода и показывает передачу данных, а не новую библиотеку
+физики вместо разобранного выше MuJoCo:
+
+```python
+from mission_planner.integration import Module
+from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+
+def run_with_trajectories(schedule, context):
+    twin = AntennaTwin().with_inputs(context.inputs['runtime_inputs'])
+    return twin.simulate_nominal(schedule, seed=context.seed)
+
+module = Module('receiving-array', 'L3', run_with_trajectories,
+                ('antennaarray',), runtime_inputs=True)
+```
+
+Вызов `planner.check(plan, inputs={'spacecraft-track': 'saved-trajectory'})`
+передаёт объект `saved-trajectory` из текущего проекта под именем входа
+`spacecraft-track`. Для этого антенного случая ключ соответствует цели
+действия `receive`; значение — таблица стандартного геометрического формата.
+Иной модуль определяет смысл своих входов сам. Пример данных и полного запуска —
+[сопровождение аппарата](../../tutorials/antenna/41_spacecraft_tracking.py).
+
+После успешной проверки `planner.simulate(checked)` использует закреплённые
+ссылки автоматически. Если объект изменился, возникает
+`RUNTIME_INPUT_RECHECK_REQUIRED`. Без объявления поддержки дополнительные
+данные не игнорируются: вызов отклоняется. Входы передаются копиями, проверяется
+их неизменность; сведения сохраняются в результате. Передавать Python-функцию
+или путь импорта в JSON вместо данных нельзя.
+
+Для классового L3 ту же возможность объявляет `spec.capabilities['runtime_inputs']`.
+Метод `with_inputs(objects)` возвращает отдельную привязку того же движка,
+не меняя экземпляр реестра. Объекты уже материализованы; модель проверяет
+поддерживаемые форматы и не изменяет предоставленные входы. Это расширяет
+обычные `check` и `simulate`, не создавая отдельную командную систему.
+
 Исходники общего API: [связь выбранных L2/L3](../../src/mission_planner/app/scheduling.py),
 [интерфейсы динамического адаптера](../../src/mission_planner/ports/dynamics.py),
 [проверка ответа L3](../../src/mission_planner/domain/dynamics.py).

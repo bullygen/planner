@@ -84,6 +84,7 @@ class Module:
     observation_kinds: tuple[str, ...] = ()
     modes: tuple[str, ...] = ('pareto',)
     predict: Callable | None = None
+    runtime_inputs: bool = False
 
     def __post_init__(self):
         if (not isinstance(self.name, str) or not self.name.strip() or self.level not in LEVELS
@@ -92,6 +93,8 @@ class Module:
             raise PlannerError('MODULE_INVALID', 'Нужны имя, уровень и поддерживаемые сценарии')
         if self.oracle is not None and self.level != 'L2' or self.forecast and self.level != 'L3':
             raise PlannerError('MODULE_INVALID', 'oracle относится к L2, forecast — к L3')
+        if type(self.runtime_inputs) is not bool or self.runtime_inputs and self.level != 'L3':
+            raise PlannerError('MODULE_INVALID', 'Дополнительные входы сейчас объявляются у L3 через runtime_inputs=True')
         if (self.level == 'L5' and self.predict is None) or (self.predict is not None and self.level != 'L5'):
             raise PlannerError('MODULE_INVALID', 'Для L5 нужна функция predict(input, context)')
         if self.level == 'L1' and (not self.modes or set(self.modes) - {'pareto', 'extrema', 'sensitivity'}):
@@ -119,6 +122,8 @@ class Module:
                 'packages': {name: metadata.version(name) for name in self.packages}}
         if self.predict is not None:
             identity['predict'] = _function_identity(self.predict)
+        if self.runtime_inputs:
+            identity['runtime_inputs'] = True
         return identity
 
     def engine(self):
@@ -444,11 +449,21 @@ class FunctionTwin(FunctionEngine):
     def __init__(self, module):
         super().__init__(module)
         self.spec.capabilities['planning_prefix'] = module.forecast
+        self.spec.capabilities['runtime_inputs'] = module.runtime_inputs
+        self.runtime_inputs = {}
+
+    def with_inputs(self, inputs):
+        if not self.module.runtime_inputs:
+            raise PlannerError('RUNTIME_INPUTS_UNSUPPORTED', 'Объявите runtime_inputs=True у модуля L3')
+        result=copy(self)
+        result.runtime_inputs=dict(inputs)
+        return result
 
     @measured_engine_adapter('l3_simulator_calls')
     def simulate_nominal(self, schedule, seed=42):
         require_checked(schedule)
-        return self.module.run(schedule, self.context(schedule, 'simulate', seed=seed))
+        return self.module.run(schedule, self.context(schedule, 'simulate', seed=seed,
+            **({'runtime_inputs':self.runtime_inputs} if self.module.runtime_inputs else {})))
 
     def forecast_prefix(self, schedule, seed=42):
         if not self.module.forecast:
@@ -457,7 +472,8 @@ class FunctionTwin(FunctionEngine):
         supplied.status, supplied.checked_hash = 'DRAFT', None
         supplied.state_trace, supplied.diagnostics = [], {}
         identity = schedule_hash(supplied)
-        result = self.module.run(supplied, self.context(supplied, 'forecast', seed=seed))
+        result = self.module.run(supplied, self.context(supplied, 'forecast', seed=seed,
+            **({'runtime_inputs':self.runtime_inputs} if self.module.runtime_inputs else {})))
         return checked_twin_result(result, supplied, expected_hash=identity)
 
 

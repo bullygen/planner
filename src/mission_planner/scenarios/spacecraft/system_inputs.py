@@ -13,6 +13,7 @@ def describe_spacecraft_input(intent):
     """
     scene = intent.scenario
     from mission_planner.scenarios.spacecraft.system_program import instrument_definitions
+    from mission_planner.scenarios.spacecraft.system_transfers import transmitter_definitions
     try:
         native = scene.config['soap_payload']['spacecraft']
         if not isinstance(native, dict) or not native:
@@ -23,6 +24,10 @@ def describe_spacecraft_input(intent):
             objects.append({'id': 'instrument:' + name, 'title': instrument['title'],
                 'roles': ['instrument'], 'stateful': False, 'state_owner_id': 'spacecraft',
                 'identity': instrument})
+        for name, transmitter in transmitter_definitions(intent).items():
+            objects.append({'id': 'transmitter:' + name, 'title': transmitter['title'],
+                'roles': ['transmitter'], 'stateful': False, 'state_owner_id': 'spacecraft',
+                'identity': transmitter})
         for source in scene.config.get('sources', []):
             ra, dec = source_coordinates(source)
             identity = source['source_id']

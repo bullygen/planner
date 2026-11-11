@@ -52,10 +52,8 @@ class Configure(PlannerOperation):
             raise PlannerError('CONFIG_TYPE_FORBIDDEN', 'Вход и его происхождение должны быть JSON-объектами')
         form = attributes.get('input_form', data.get('provenance', {}).get('input_form'))
         if form is not None:
-            from copy import deepcopy
-            from mission_planner.app.input_forms import validate_input
-            validate_input(self.planner.registry.application_plugins(), form, data)
-            data = deepcopy(data)
+            from mission_planner.app.input_forms import prepare_input
+            data = prepare_input(self.planner.registry.application_plugins(), form, data)
             data['provenance'] = {**data.get('provenance', {}), 'input_form': form}
         if data.get("type") not in allowed:
             raise PlannerError("CONFIG_TYPE_FORBIDDEN", "Этот тип создаётся только вычислительной операцией")
@@ -113,8 +111,19 @@ class Check(PlannerOperation):
         from mission_planner.app.scheduling import planning_engine, run_scheduler
         engine = planning_engine(self.planner, obj.scenario)
         twin = None if engine.spec.capabilities.get('physical_checks') is False else self.engine('twin', obj.scenario)
-        return self.keep(run_scheduler(engine, 'check', obj, twin=twin,
-            revalidate_block_configuration=attributes.get("revalidate_block_configuration", False)))
+        from mission_planner.app.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
+        inputs=resolve_inputs(self.planner,schedule_inputs(obj,attributes.get('inputs')))
+        if inputs and twin is None:
+            raise PlannerError('RUNTIME_INPUTS_UNSUPPORTED','Дополнительные входы требуют физической проверки выбранной моделью')
+        twin,identities=bind_inputs(twin,inputs)
+        if inputs:
+            engine=engine.with_twin(twin)
+        result=run_scheduler(engine, 'check', obj, twin=twin,
+            revalidate_block_configuration=attributes.get("revalidate_block_configuration", False))
+        check_inputs(inputs,identities)
+        if inputs:
+            result.diagnostics['runtime_inputs']=input_provenance(inputs,identities)
+        return self.keep(result)
 
 
 class Edit(PlannerOperation):
@@ -169,8 +178,19 @@ class Simulate(PlannerOperation):
         from mission_planner.domain.dynamics import checked_twin_result
         supplied = obj.clone()
         identity = schedule_hash(supplied)
-        result = self.engine('twin', obj.scenario).simulate_nominal(supplied, attributes.get('seed', obj.scenario.seed))
-        return self.keep(checked_twin_result(result, supplied, expected_hash=identity))
+        from mission_planner.app.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
+        inputs=resolve_inputs(self.planner,schedule_inputs(obj,attributes.get('inputs')))
+        engine,identities=bind_inputs(self.engine('twin',obj.scenario),inputs)
+        evidence=input_provenance(inputs,identities)
+        if obj.diagnostics.get('runtime_inputs') and obj.diagnostics['runtime_inputs']!=evidence:
+            raise PlannerError('RUNTIME_INPUT_RECHECK_REQUIRED','Дополнительный вход изменился после проверки расписания')
+        result = engine.simulate_nominal(supplied, attributes.get('seed', obj.scenario.seed))
+        check_inputs(inputs,identities)
+        result=checked_twin_result(result, supplied, expected_hash=identity)
+        if inputs:
+            result=type(result)(**(result.get() | {'provenance':{
+                **result.provenance,'runtime_inputs':evidence}}))
+        return self.keep(result)
 
 
 class Synthesize(PlannerOperation):

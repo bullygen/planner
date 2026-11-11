@@ -30,7 +30,7 @@ FILES = {"configuration": "radiometer_model.py", "schema": "schemas/single-dish-
          "exposure": "spacecraft.py", "masks": "spacecraft_masks.py", "delivery": "spacecraft_delivery.py",
          "radiometry": '../../../physics/instrumentation/radiometry.py', "estimator": '../../../physics/statistics/linear_gaussian.py',
          "statistics": '../../../physics/statistics/statistics.py', "parameters": '../../parameters.py',
-         "units": '../../../physics/units.py',
+         "units": '../../../physics/units.py', 'fragment_coverage': '../../../physics/data_transport/coverage.py',
          "parameter_schema": '../../parameter-registry-1.0.schema.json', "labels": '../label_sources.py'}
 
 

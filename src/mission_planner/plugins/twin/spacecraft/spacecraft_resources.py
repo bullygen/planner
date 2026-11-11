@@ -203,7 +203,7 @@ def _solar_profile(config, horizon_s):
                      "flight_value_confirmed": model["flight_value_confirmed"]}
 
 
-def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry=None,
+def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry=None, receiver_admissions=None,
                               retain_trace=True, sample_sink=None, violation_sink=None,
                               max_violation_records=None, control_check=None):
     """Полный forward pass по events/ресурсной сетке; локальная правка пересчитывает всё будущее."""
@@ -220,6 +220,9 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     config = schedule.scenario.config["resources"]
     from mission_planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
     battery, storage = validate_battery(schedule.scenario), config["storage"]
+    readout_policy = storage.get('readout_policy')
+    if readout_policy not in (None, 'proportional'):
+        raise PlannerError('STORAGE_READOUT_POLICY_INVALID', 'Поддержано явное proportional или отсутствие правила распределения')
     cold_groups = set(cryogenic_groups(config))
     raw_registry = schedule.scenario.config.get('parameter_registry')
     if raw_registry is not None:
@@ -244,7 +247,9 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     quantum = float(config["integration_step_s"])
     if not math.isfinite(quantum) or quantum <= 0:
         raise PlannerError("TIME_INVALID", "Шаг ресурсного интегратора положителен")
-    edges = set()
+    from mission_planner.plugins.twin.spacecraft.spacecraft_reception import ReceiverAdmissions
+    reception = ReceiverAdmissions(schedule, receiver_admissions) if receiver_admissions is not None else None
+    edges = reception.edges if reception is not None else set()
     from mission_planner.plugins.twin.spacecraft.spacecraft_hardware import compile_events
     from mission_planner.plugins.twin.spacecraft.spacecraft_hardware import disabled_bands
     from mission_planner.plugins.twin.spacecraft.spacecraft_hardware import data_losses
@@ -257,9 +262,9 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                                       schedule=schedule, prefix=True)
     for event in stations:
         edges.update((event['start_s'], event['end_s']))
-    from mission_planner.plugins.twin.spacecraft.spacecraft_delivery_clock import delivery_clock
+    from mission_planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLOCK, delivery_clock
     clock = delivery_clock(schedule.scenario)
-    lineage = StorageLineage(used, delivery_clock=clock) if hardware or storage.get('fifo_tracking', False) or clock['configured'] else None
+    lineage = StorageLineage(used, delivery_clock=clock) if hardware or storage.get('fifo_tracking', False) or clock['configured'] or readout_policy is not None else None
     for event in hardware:
         edges.add(event['at_s'])
         edges.update(_profile_edges(event['load_w'], end))
@@ -380,6 +385,14 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             if not action.kind.startswith('downlink'):
                 continue
             states[action.name] = channel_states(action, schedule.scenario.config, middle, geometry_failed=action.name in unavailable)
+        if reception is not None:
+            for station, rate, capacity in reception.apply(states, middle):
+                fail("RECEIVER_CAPACITY_EXCEEDED", "Суммарный поток выше объявленной ёмкости наземного приёмника",
+                     start, finish, {'station_id': station, 'rate_bps': rate}, capacity,
+                     [a for a in active if a.name in states and any(row['station_id'] == station for row in states[a.name])])
+        for action in active:
+            if action.name not in states:
+                continue
             if not any(row['status'] == 'active' for row in states[action.name]):
                 unavailable.add(action.name)
         flows = transfer_flows(active, states)
@@ -398,12 +411,15 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                 raise ValueError("Nonfinite storage result")
         except (ValueError, OverflowError) as error:
             raise PlannerError("RESOURCE_NUMERIC_INVALID", "Баланс данных вышел за числовую область") from error
-        transferred = transmitted_volumes(flows, memory['sent_bytes'], dt)
+        transferred = transmitted_volumes(flows, memory['sent_bytes'], dt, readout_policy=readout_policy)
         if lineage is not None:
+            from mission_planner.plugins.twin.spacecraft.spacecraft_downlink import readout_routes
             for group, sent in enumerate(memory['sent_bytes']):
                 lineage.consume(group, sent, timing={'start_s': start, 'end_s': finish,
                     'initial_bytes': float(used[group]), 'production_bytes_s': float(recording[group]),
-                    'service_bytes_s': float(downlink[group])})
+                    'service_bytes_s': float(downlink[group])},
+                    routes=readout_routes(flows, group, clock, readout_policy=readout_policy)
+                    if sent and (clock.get('model') == ROUTED_CLOCK or readout_policy is not None) else ())
         used = np.array(memory["used_bytes"])
         if memory["overflow"]:
             fail("STORAGE_OVERFLOW", "Переполнение группы форматтера", start, finish, used.tolist(), capacities.tolist(), active)
@@ -467,8 +483,11 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         if sample_sink is not None:
             sample_sink(deepcopy(row))
     final = deepcopy(final_row)
+    if reception is not None:
+        final['receiver_admissions'] = reception.provenance()
     if lineage is not None:
         final.update(lineage.snapshot())
+        final['data_readout_policy'] = readout_policy
         final['data_loss_intervals'].extend(data_losses(schedule, hardware))
     final["resource_trace_summary"] = {"samples": sample_count, "retained_samples": len(trace),
         "violation_records": violation_count, "retained_violation_records": len(violations),

@@ -2,7 +2,7 @@
 import pytest
 
 from mission_planner.app.extensions import ApplicationPlugin, validate_plugins
-from mission_planner.app.input_forms import InputForm, describe_forms, validate_input
+from mission_planner.app.input_forms import InputForm, describe_forms, prepare_input, validate_input
 from mission_planner.errors import PlannerError
 
 
@@ -49,3 +49,31 @@ def test_reference_annotations_are_validated(options):
         'owner': {'type':'string', 'x-options-from':options}}}, {})
     with pytest.raises(PlannerError, match='INPUT_FORM_INVALID'):
         validate_plugins((ApplicationPlugin(name='bad', input_forms={'bad': form}),))
+
+
+def test_preparation_is_isolated_and_domain_validation_sees_derived_fields():
+    calls = []
+    def prepare(data):
+        data['count'] = len(data['components'])
+        return data
+    def validate(data):
+        calls.append(data['count'])
+        data['components'].clear()
+    form = InputForm('Состав', {'type':'object', 'required':['name','type','components'],
+        'properties':{'components':{'type':'array','items':{'type':'number'}},
+                      'count':{'type':'integer','minimum':0}}}, {}, validate=validate, prepare=prepare)
+    plugins = (ApplicationPlugin(name='test', input_forms={'form':form}),)
+    value = {'name':'input', 'type':'DataProduct', 'components':[1.,2.]}
+    assert prepare_input(plugins, 'form', value) == {**value, 'count':2}
+    assert value == {'name':'input','type':'DataProduct','components':[1.,2.]}
+    assert calls == [2]
+
+
+@pytest.mark.parametrize('patch,code', [({'name':'another'},'INPUT_FORM_PREPARATION_INVALID'),
+    ({'type':'another'},'INPUT_FORM_PREPARATION_INVALID'), ({'count':-1},'INPUT_FORM_VALUE_INVALID')])
+def test_preparation_cannot_change_identity_or_evade_validation(patch, code):
+    form = InputForm('Состав', {'type':'object','properties':{'count':{'type':'integer','minimum':0}}},
+                     {}, prepare=lambda data: {**data, **patch})
+    with pytest.raises(PlannerError, match=code):
+        prepare_input((ApplicationPlugin(name='test', input_forms={'form':form}),),
+                      'form', {'name':'original','type':'DataProduct','count':0})

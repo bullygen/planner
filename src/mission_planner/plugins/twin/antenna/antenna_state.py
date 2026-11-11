@@ -20,7 +20,7 @@ from mission_planner.physics.astrometry.geometry import eop_values
 from mission_planner.storage.local_project_store import digest
 
 
-def antenna_state_at(schedule, at_s):
+def antenna_state_at(schedule, at_s, *, trajectories=None):
     """Восстановить q/v и режим управления без повторного прогона всей миссии.
 
 Нужна L3-трасса continuous-tracking-v3 с hash из независимого checker.
@@ -34,10 +34,10 @@ def antenna_state_at(schedule, at_s):
     if (schedule.diagnostics.get("check_level") != "dynamics"
             or schedule.diagnostics.get("antenna_trace_hash") != digest(schedule.state_trace)):
         raise PlannerError("EVENT_STATE_UNAVAILABLE", "Нужна неизменённая трасса физической проверки плана")
-    return _state_at(schedule, at_s)
+    return _state_at(schedule, at_s, directions=_directions(schedule.scenario,trajectories))
 
 
-def forecast_state_reader(schedule, trace):
+def forecast_state_reader(schedule, trace, *, trajectories=None):
     """L3 читает собственную рассчитанную трассу; hash вычисляется один раз.
 
 Этот reader не объявляет исходный план проверенным и не создаёт checkpoint.
@@ -45,10 +45,18 @@ def forecast_state_reader(schedule, trace):
 """
     context = SimpleNamespace(scenario=schedule.scenario, state_trace=trace, checked_hash=None,
                               diagnostics={"antenna_trace_hash": digest(trace)})
-    return lambda at_s: _state_at(context, at_s)
+    directions=_directions(schedule.scenario,trajectories)
+    return lambda at_s: _state_at(context, at_s, directions=directions)
 
 
-def _state_at(schedule, at_s):
+def _directions(scenario, trajectories):
+    from mission_planner.physics.astrometry.moving_target import TrajectoryDirection
+    eop=eop_values(scenario.config)
+    return {(name,station['station_id']):TrajectoryDirection(trajectory,station,scenario.epoch_utc,eop)
+            for name,trajectory in (trajectories or {}).items() for station in scenario.config['stations']}
+
+
+def _state_at(schedule, at_s, *, directions=None):
     """Общая кинематика отсечки по исходным профилям, без изменения их длительности."""
     scenario = schedule.scenario
     if type(at_s) not in (int, float) or not math.isfinite(at_s) or not 0 <= at_s <= scenario.horizon_s:
@@ -85,6 +93,8 @@ def _state_at(schedule, at_s):
             latest[key] = row
     config, states = scenario.config, {}
     sources = {source["source_id"]: source for source in config["sources"]}
+    directions=directions or {}
+    sources.update({name:{'source_id':name} for name,_ in directions})
     eop = eop_values(config)
     for station in config["stations"]:
         key = station["station_id"]
@@ -94,7 +104,8 @@ def _state_at(schedule, at_s):
                      initial_drive_state(station))
             for axis in ("az", "el"):
                 state.setdefault(axis + "_velocity_deg_s", 0.)
-            state = advance_drive_state(station, state, sources, scenario.epoch_utc, at_s, eop)
+            state = advance_drive_state(station, state, sources, scenario.epoch_utc, at_s, eop,
+                                        direction_at=directions.get((state.get('tracking_source_id'),key)))
             state.update(phase="idle", time_s=at_s)
         else:
             elapsed = at_s - row["slew_start_s"]
@@ -104,12 +115,16 @@ def _state_at(schedule, at_s):
             axis = movement["axis_motion"]["az"]
             az_motion = AxisMotion(axis["position_deg"], axis["velocity_deg_s"], tuple(map(tuple, axis["phases"])))
             acquired_az = az_motion.state(az_motion.duration_s)["position_deg"]
+            direction=directions.get((row['source_id'],key))
+            if row.get('direction_identity') and (direction is None or direction.identity!=row['direction_identity']):
+                raise PlannerError('TRACKING_DIRECTION_REQUIRED', 'Для чтения состояния нужен исходный вход направления')
             movement["tracking"] = {"station": station, "source": sources[row["source_id"]],
                                     "epoch": scenario.epoch_utc, "start_s": row["slew_start_s"],
-                                    "eop": list(eop), "reference_az_deg": acquired_az}
+                                    "eop": list(eop), "reference_az_deg": acquired_az,
+                                    **({'requires_direction':True,'direction_identity':direction.identity} if direction is not None else {})}
             base_slew = row["entry_state"]["cumulative_slew_deg"]
             if elapsed < movement["duration_s"]:
-                state = transition_state(movement, elapsed)
+                state = transition_state(movement, elapsed, direction_at=direction)
                 state["cumulative_slew_deg"] += base_slew
                 state.update(ready_s=at_s, time_s=at_s, command_source_id=row["source_id"],
                              tracking_source_id=row["source_id"] if elapsed >= movement["acquisition_s"] else None,
@@ -119,10 +134,11 @@ def _state_at(schedule, at_s):
                     base = {field: row[field] for field in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")}
                     base["ready_s"] = row["end_s"]
                 else:
-                    base = transition_state(movement, movement["duration_s"])
+                    base = transition_state(movement, movement["duration_s"], direction_at=direction)
                     base["ready_s"] = row["slew_start_s"] + movement["duration_s"]
                 base["tracking_source_id"] = row["source_id"]
-                state = advance_drive_state(station, base, sources, scenario.epoch_utc, at_s, eop)
+                state = advance_drive_state(station, base, sources, scenario.epoch_utc, at_s, eop,
+                                            direction_at=direction)
                 state.update(phase="tracking", time_s=at_s, cumulative_slew_deg=base_slew + movement["angular_path_deg"])
             state["long_slew_count"] = completed_long_slew_count(station, row["entry_state"], movement, elapsed_s=elapsed)
         state["active_scan_id"] = row["action_id"] if row and row["time_s"] <= at_s < row["end_s"] else None

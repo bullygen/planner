@@ -2,6 +2,30 @@
 from mission_planner.app.input_forms import InputForm
 
 
+def vector_fields(title, labels, units):
+    """Компоненты фиксированного вектора видны сразу; единицы могут различаться."""
+    if isinstance(units, str):
+        units = [units] * len(labels)
+    return {'type': 'array', 'title': title, 'minItems': len(labels), 'maxItems': len(labels),
+            'prefixItems': [number(label, unit) for label, unit in zip(labels, units, strict=True)], 'items': False}
+
+
+def physical_input_form(*, title, scenario, frame, config_schema, twin, validate=None, prepare=None):
+    """Физический вход для общей программы; наблюдения задаются в составе опыта."""
+    from dataclasses import replace
+    form = intent_form(title=title, scenario=scenario, frame=frame, config_schema=config_schema,
+                       twin=twin, goal_kinds=('point',))
+    form.schema['description'] = 'Здесь задаются физические условия и оборудование. Программу наблюдений и передач задайте в составе эксперимента.'
+    form.schema['properties']['scenario']['properties']['sandbox'] = {
+        'type': 'boolean', 'title': 'Проектный или учебный режим проверки',
+        'description': 'Допускает короткие контрольные наблюдения и неподтверждённые паспортом данные. Не означает аппаратный допуск.',
+    }
+    form.schema['properties']['goals'] = {'type': 'object', 'x-hidden': True, 'required': ['items'],
+        'properties': {'name': {'type': 'string', 'default': 'goals', 'x-hidden': True},
+                       'items': {'type': 'object', 'maxProperties': 0}}}
+    return replace(form, validate=validate, prepare=prepare)
+
+
 def number(title, unit=None, **bounds):
     """Конечный числовой ввод с единицей, без физического значения по умолчанию."""
     return {'type': 'number', 'title': title, **({'x-unit': unit} if unit else {}), **bounds}
@@ -42,6 +66,7 @@ def intent_form(*, title, scenario, frame, config_schema, twin, goal_kinds,
     if resource_options is not None:
         goal['properties']['resources']['items']['x-options-from'] = resource_options
     scene = object_fields('Условия опыта', {
+        'name': {'type': 'string', 'default': 'conditions', 'x-hidden': True},
         'epoch_utc': {'type': 'string', 'title': 'Начало сеанса, UTC', 'minLength': 1,
                       'description': 'Полная эпоха ISO: год-месяц-деньTчасы:минуты:секундыZ.'},
         'horizon_s': number('Горизонт', 's', exclusiveMinimum=0),
@@ -56,6 +81,7 @@ def intent_form(*, title, scenario, frame, config_schema, twin, goal_kinds,
         'type': {'const': 'ExperimentIntent', 'x-hidden': True}, 'name': label,
         'scenario': scene,
         'goals': object_fields('Программа наблюдений', {
+            'name': {'type': 'string', 'default': 'goals', 'x-hidden': True},
             'items': {'type': 'object', 'title': 'Наблюдения', 'minProperties': 1,
                       'additionalProperties': goal, 'x-key-name': 'name'},
         }, ('items',)),

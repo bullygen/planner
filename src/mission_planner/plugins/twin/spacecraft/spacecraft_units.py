@@ -5,6 +5,21 @@
 """
 
 CONFIGURATION_UNITS = {
+    'system_transmitters.*.rate_bps': 'bit/s',
+    'system_transmitters.*.additional_power_w': 'W',
+    'system_transmitters.*.group_fractions.*': '1',
+    'system_transmitters.*.mount.mount_to_body_matrix.*.*': '1',
+    **{f'system_transmitters.*.mount.{key}': 'deg' for key in
+       ('az_limits_deg.*', 'el_limits_deg.*', 'ground_min_elevation_deg', 'beam_deg', 'attitude_knowledge_deg')},
+    **{f'system_transmitters.*.mount.{key}': 'deg/s' for key in ('rate_knowledge_deg_s', 'max_direction_rate_deg_s')},
+    'system_instruments.*.mount.position_m.*': 'm',
+    'system_instruments.*.mount.quaternion_wxyz.*': '1',
+    'system_instruments.*.observation_contract.roll_rad': 'rad',
+    'system_instruments.*.observation_contract.pointing_tolerance_rad': 'rad',
+    'system_instruments.*.observation_contract.instrument.additional_power_w': 'W',
+    'system_instruments.*.observation_contract.instrument.recording_streams.*.sample_rate_hz': 'Hz',
+    **{f'system_instruments.*.observation_contract.instrument.recording_streams.*.{field}': '1'
+       for field in ('bits_per_sample', 'streams', 'group_fractions.*')},
     'receiver_modes.*.additional_power_w': 'W', 'receiver_modes.*.service_power_w': 'W',
     'receiver_modes.*.service_duration_s': 's',
     'receiver_modes.*.recording_streams.*.sample_rate_hz': 'Hz',

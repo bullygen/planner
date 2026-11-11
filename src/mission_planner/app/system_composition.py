@@ -25,11 +25,8 @@ def compile_composed_system(planner, materialized, bound):
     from mission_planner.app.system_programs import prepare_model_program
 
     system = bound["system"]
-    if system["transfers"] or system["connections"]:
-        raise PlannerError(
-            "SYSTEM_COUPLING_UNSUPPORTED",
-            "Для передачи нужна физическая модель взаимодействия отправителя и получателя",
-        )
+    from mission_planner.app.system_transfers import transfer_links
+    links = transfer_links(bound)
     objectives = system.get("objectives")
     if not objectives or any(item.get("source") != "planning" for item in objectives):
         raise PlannerError(
@@ -59,6 +56,8 @@ def compile_composed_system(planner, materialized, bound):
         local_system['mounts'] = [deepcopy(mount) for mount in system['mounts']
                                   if mount['instrument_id'] in owned]
         local_system["observations"] = []
+        local_system['transfers'] = [deepcopy(row) for row in system['transfers']
+                                     if name in (links[row['id']]['sender'], links[row['id']]['receiver'])]
         for observation in system["observations"]:
             participants = [item for item in observation["instrument_ids"] if item in owned]
             if participants:
@@ -76,21 +75,23 @@ def compile_composed_system(planner, materialized, bound):
             )
         quantum = native.scenario.time_quantum_s
         mapping = native.provenance["system_program"]["observation_goals"]
+        transfer_mapping = native.provenance['system_program']['transfer_goals']
         goals = {goal.name: goal for goal in native.goals.get_items()}
         if native.provenance["system_program"]["support_goals"] or any(
-            len(names) != 1 for names in mapping.values()
+            len(names) != 1 for names in [*mapping.values(), *transfer_mapping.values()]
         ):
             raise PlannerError(
                 "SYSTEM_PROGRAM_PROJECTION", "Нужны атомарные наблюдения без неразмещённых служебных целей"
             )
-        for observation in local_system["observations"]:
-            goal = goals[mapping[observation["id"]][0]]
+        for observation in [*local_system["observations"], *local_system['transfers']]:
+            goal = goals[{**mapping, **transfer_mapping}[observation["id"]][0]]
             if goal.duration_s != observation["duration_s"]:
                 raise PlannerError(
                     "SYSTEM_PROGRAM_PROJECTION",
                     "Длительность локальной цели должна совпадать с общим наблюдением",
                 )
-        records[name] = {"intent": native.to_dict(), "observation_goals": deepcopy(mapping)}
+        records[name] = {"intent": native.to_dict(), "observation_goals": deepcopy(mapping),
+                         'transfer_goals': deepcopy(transfer_mapping)}
     goals = Goals(name="common-observations")
     for observation in system["observations"]:
         occupied = set(observation['instrument_ids'])
@@ -119,13 +120,19 @@ def compile_composed_system(planner, materialized, bound):
                 optional=False,
             )
         )
+    for request in system['transfers']:
+        link = links[request['id']]
+        start, end = request['window_s']
+        goals.add(ObservationGoal(name=request['id'], kind='system_transfer', target_id=link['receiver_component_id'],
+            resources=[link['transmitter_component_id'], link['receiver_component_id']], duration_s=request['duration_s'],
+            windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
     resources = {key for goal in goals.get_items() for key in goal.resources}
     stamp = {
         "system_name": bound["system_name"],
         "system_hash": bound["system_hash"],
         "binding_hash": materialized.provenance["binding_hash"],
         "observation_goals": {row["id"]: [row["id"]] for row in system["observations"]},
-        "transfer_goals": {},
+        "transfer_goals": {row['id']: [row['id']] for row in system['transfers']},
         "support_goals": [],
         "input_refs": list(inputs),
     }
@@ -143,12 +150,15 @@ def compile_composed_system(planner, materialized, bound):
             "system_programs": records,
             "system_programs_hash": digest(records),
             "system_goals_hash": digest(goals.to_dict()),
+            "system_transfers": links,
+            "system_transfers_hash": digest(links),
             "system_planning": deepcopy(system.get("planning", {})),
             "objectives": deepcopy(objectives),
             "planning_metrics": {"action_kinds": ["system_observation"]},
             "concurrent_actions": {
                 "resource_limits": {key: {"capacity": 1.0, "unit": "1"} for key in resources},
-                "compatible_pairs": [["system_observation", "system_observation"]],
+                "compatible_pairs": [["system_observation", "system_observation"],
+                                     ["system_observation", "system_transfer"], ["system_transfer", "system_transfer"]],
             },
         },
     )

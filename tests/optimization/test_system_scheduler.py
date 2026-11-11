@@ -87,3 +87,24 @@ def test_physical_budget_stops_search_with_last_reason():
     assert result.diagnostics["physical_checks"] == 1
     assert result.diagnostics["stop_reason"] == "physical_check_budget"
     assert any(v["code"] == "STATION_UNAVAILABLE" for v in result.diagnostics["last_candidate_violations"])
+
+
+def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(monkeypatch):
+    from mission_planner.domain import Violation
+    planner, system = coordinated_system()
+    planner.project.get_item('network-b').scenario.config['stations'][0]['observation_unavailable'] = [[0., 120.]]
+    value = deepcopy(system.data)
+    value['observations'][0]['window_s'] = [100., 150.]
+    value['planning'].update(max_checks=16, iterations=100, repair_steps=25)
+    intent, scheduler = scheduler_for(planner, system_product('movable', value))
+    original = scheduler.twin.recheck_full_plan
+    def with_dependent_unknown(*args, **kwargs):
+        report = original(*args, **kwargs)
+        if any(error.severity == 'hard' for error in report.feedback.violations):
+            report.feedback.violations.append(Violation(name='dependent', code='DEPENDENT_NOT_RUN',
+                message='Зависимый этап не рассчитывался после физического отказа', severity='unknown'))
+        return report
+    monkeypatch.setattr(scheduler.twin, 'recheck_full_plan', with_dependent_unknown)
+    result = scheduler.plan(intent)
+    assert result.status == 'FEASIBLE'
+    assert next(a for a in result.actions if a.goal_id == 'joint-first').start_s >= 120.

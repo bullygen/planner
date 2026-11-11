@@ -22,8 +22,8 @@ def prepare_antenna_program(source, context):
     system, config = context.system, source.scenario.config
     if source.initial_schedule is not None or source.blocks or source.decisions:
         raise PlannerError('SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED', 'Нужен вход без прежних решений, расписаний и блоков')
-    if system['transfers'] or system['connections'] or system['mounts']:
-        raise PlannerError('SYSTEM_PROGRAM_UNSUPPORTED', 'Этот компилятор поддерживает наблюдения антеннами без отдельных размещений и линий передачи')
+    if system['mounts']:
+        raise PlannerError('SYSTEM_PROGRAM_UNSUPPORTED', 'Этот компилятор использует антенну как единый прибор без отдельных размещений')
     unknown = set(config) - CONFIGURATION_FIELDS
     if unknown or config.get('constraints') or config.get('science', {}).get('failed_scans'):
         raise PlannerError('SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED',
@@ -45,6 +45,8 @@ def prepare_antenna_program(source, context):
         goals.add(ObservationGoal(name=observation['id'], target_id=target[7:], kind='science_scan',
             duration_s=observation['duration_s'], resources=resources,
             windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
+    from mission_planner.scenarios.antenna.system_transfers import prepare_transfers
+    prepare_transfers(source, context, goals)
     intent = source.clone()
     intent.goals = goals
     intent.decisions = {}

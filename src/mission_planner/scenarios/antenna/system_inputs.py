@@ -13,12 +13,15 @@ def describe_antenna_input(intent):
     не подтверждает параметры приводов или научную пригодность входа.
     """
     scene = intent.scenario
+    from mission_planner.scenarios.antenna.system_transfers import receiver_configuration
     objects = []
     try:
         for station in scene.config['stations']:
             identity = station['station_id']
+            receiver = receiver_configuration(station)
             objects.append({'id': 'station:' + identity, 'title': station.get('name') or identity,
-                'roles': ['carrier', 'instrument'], 'stateful': True, 'identity': {'ecef_m': deepcopy(station['ecef_m'])}})
+                'roles': ['carrier', 'instrument', *(['receiver'] if receiver is not None else [])], 'stateful': True,
+                'identity': {'ecef_m': deepcopy(station['ecef_m']), **({'receiver': receiver} if receiver is not None else {})}})
         for source in scene.config['sources']:
             ra, dec = source_coordinates(source)
             identity = source['source_id']

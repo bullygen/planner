@@ -15,6 +15,7 @@ from mission_planner.plugins.experiment.system_runtime import (
     SYSTEM_SCENARIO,
     model_programs,
     project_schedule,
+    transfer_program,
     validate_system_goals,
 )
 from mission_planner.plugins.scheduler.checker import check_schedule
@@ -26,7 +27,11 @@ class SystemTwin:
     """Одна программа, отдельные состояния объектов и общий признак выполненного наблюдения."""
 
     SCENARIOS = (SYSTEM_SCENARIO,)
-    IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py"}
+    IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
+        'transfers': '../experiment/data_transport/system_transfers.py',
+        'receiver_admission': '../../scenarios/data_transport/reception.py',
+        'delivery_receipt': '../science/spacecraft/spacecraft_delivery.py',
+        'fragment_coverage': '../../physics/data_transport/coverage.py'}
 
     def __init__(self, registry, planner=None):
         self.registry, self.planner = registry, planner
@@ -48,35 +53,60 @@ class SystemTwin:
         return self._run(schedule, seed=seed, keep=True)
 
     @measured_engine_adapter("l3_simulator_calls")
-    def _simulate_component(self, local, *, seed, keep):
+    def _simulate_component(self, local, *, seed, keep, inputs=None):
         """Считать каждый реальный вызов, в том числе внешней модели без измерителя."""
+        check_budget()
         if keep and self.planner is not None:
-            return self.planner.simulate(local, seed=seed)
+            from mission_planner.storage.local_project_store import digest
+            references = {}
+            saved = {item.name: item for item in self.planner.project.get_items()}
+            for port, value in (inputs or {}).items():
+                if value.name in saved:
+                    existing = self.planner.materialize(saved[value.name])
+                    if digest(existing.data) != digest(value.data) or digest(existing.provenance) != digest(value.provenance):
+                        from mission_planner.errors import PlannerError
+                        raise PlannerError('SYSTEM_RUNTIME_INPUT_CONFLICT', 'Имя расчётного входа занято другими данными')
+                else:
+                    self.planner.project.add_item(value.clone())
+                references[port] = value.name
+            result = self.planner.simulate(local, seed=seed, **({'inputs': references} if references else {}))
+            return self.planner.materialize(result)
         twin = self.registry.resolve("twin", local.scenario)
+        from mission_planner.app.runtime_inputs import bind_inputs, check_inputs
+        twin, identities = bind_inputs(twin, inputs or {})
         expected = schedule_hash(local)
         result = twin.simulate_nominal(local, seed=seed)
+        check_inputs(inputs or {}, identities)
         return checked_twin_result(result, local, expected_hash=expected)
 
     def _run(self, schedule, *, seed, keep):
         validate_system_goals(schedule.scenario, schedule.goals)
         programs = model_programs(schedule.scenario)
+        links = transfer_program(schedule.scenario)
+        projected, reverses = {}, {}
+        for name, (native, mapping) in programs.items():
+            local, reverse = project_schedule(schedule, native, mapping)
+            projected[name], reverses[name] = check_schedule(local, dynamics=False), reverse
+        coupled, blocked, transfer_reports = {}, {}, {}
+        if links:
+            from mission_planner.plugins.experiment.data_transport.system_transfers import run_transfers
+            coupled, blocked, transfer_reports = run_transfers(programs, projected, links, self._simulate_component, keep=keep)
         errors, states, completed, receipts, model_seeds = [], {}, {}, {}, {}
         required = {action.goal_id: [] for action in schedule.actions}
         for name, (native, mapping) in programs.items():
             check_budget()
-            local, reverse = project_schedule(schedule, native, mapping)
-            local = check_schedule(local, dynamics=False)
+            local, reverse = projected[name], reverses[name]
             for common in mapping:
                 if common in required:
                     required[common].append((name, mapping[common][0]))
-            if local.status != "FEASIBLE":
+            if local.status != "FEASIBLE" or name in blocked:
                 result = None
-                local_errors = local.violations
+                local_errors = blocked.get(name, local.violations)
                 completed[name] = set()
                 states[name] = None
             else:
                 model_seeds[name] = native.seed
-                result = self._simulate_component(local, seed=native.seed, keep=keep)
+                result = coupled[name] if name in coupled else self._simulate_component(local, seed=native.seed, keep=keep)
                 if keep and self.planner is not None:
                     receipts[name] = {"name": result.name, "schedule_hash": schedule_hash(local)}
                 states[name] = deepcopy(result.final_state)
@@ -120,6 +150,15 @@ class SystemTwin:
                         causal_tags=[f"model:{name}", *error.causal_tags],
                     )
                 )
+        for transfer, report in transfer_reports.items():
+            sender = links[transfer]['sender']
+            if report['status'] == 'DELIVERED':
+                completed[sender].update(programs[sender][1][transfer])
+            else:
+                errors.append(Violation(name='delivery-' + transfer, code='SYSTEM_DELIVERY_' + report['status'],
+                    message='Передача не подтвердила доставку всех указанных данных к сроку',
+                    activity_ids=[transfer], observed=deepcopy(report),
+                    severity='unknown' if report['status'] == 'UNKNOWN' else 'hard'))
         executed = [
             action.clone()
             for action in schedule.actions
@@ -140,7 +179,7 @@ class SystemTwin:
             schedule=schedule.clone(),
             success=not errors,
             executed_actions=executed,
-            final_state={"models": states},
+            final_state={"models": states, **({'transfers': transfer_reports} if links else {})},
             feedback=DynamicConstraintFeedback(name="system-feedback", violations=errors),
             provenance={
                 "engine": self.spec.to_dict(),
@@ -152,7 +191,8 @@ class SystemTwin:
             fidelity="component_models",
             applicability=[
                 "Начала и длительности общих наблюдений едины для всех участников",
-                "Физические состояния рассчитывают выбранные модели; прямое взаимное воздействие моделей не добавлено",
-                "Совместный научный L4 и передача данных этим координатором не рассчитываются",
+                "Физические состояния рассчитывают выбранные модели; обмен между ними задан явными связями программы",
+                "Совместный научный L4 не рассчитывается",
+                *( ["Передача: геометрическое сопровождение, допуск потока и FIFO по явно заданным часам; RF-бюджет не вычисляется"] if links else []),
             ],
         )

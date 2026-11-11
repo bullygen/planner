@@ -38,8 +38,19 @@ def model_programs(scenario):
             raise PlannerError(
                 "SYSTEM_PROGRAM_CLOCK_MISMATCH", "Программы должны иметь общую эпоху, горизонт и сетку"
             )
-        result[name] = (native, deepcopy(record["observation_goals"]))
+        result[name] = (native, deepcopy({**record["observation_goals"], **record.get('transfer_goals', {})}))
     return result
+
+
+def transfer_program(scenario):
+    """Прочитать неизменённые физические связи общей программы."""
+    links = scenario.config.get('system_transfers', {})
+    expected = {key for record in scenario.config.get('system_programs', {}).values()
+                for key in record.get('transfer_goals', {})}
+    if (set(links) != expected or
+            'system_transfers' in scenario.config and scenario.config.get('system_transfers_hash') != digest(links)):
+        raise PlannerError('SYSTEM_TRANSFERS_CHANGED', 'Связи передачи изменились; подготовьте программу заново')
+    return deepcopy(links)
 
 
 def project_schedule(schedule, native, mapping):

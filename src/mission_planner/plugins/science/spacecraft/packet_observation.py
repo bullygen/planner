@@ -14,6 +14,7 @@ from mission_planner.plugins.science.data_transport.delivery_metrics import vali
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
 from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
+from mission_planner.plugins.science.spacecraft.spacecraft_delivery import receiver_history_complete
 from mission_planner.plugins.science.spacecraft.spacecraft_masks import assessment
 from mission_planner.plugins.science.spacecraft.spacecraft_masks import intersect
 from mission_planner.plugins.science.spacecraft.spacecraft_masks import union
@@ -41,7 +42,8 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
         'delivery_schema': '../data_transport/schemas/delivery-observations-1.0.json', 'delivery_metrics': '../data_transport/delivery_metrics.py',
         'delivery_time': 'spacecraft_delivery.py', 'resource_rates': '../../twin/spacecraft/spacecraft_resources.py',
         'fifo': '../../twin/spacecraft/spacecraft_storage.py', 'fluid_clock': '../../../physics/data_transport/fluid_fifo.py',
-        'clock_parameters': '../../twin/spacecraft/spacecraft_delivery_clock.py', 'parameters': '../../parameters.py'}
+        'clock_parameters': '../../twin/spacecraft/spacecraft_delivery_clock.py', 'parameters': '../../parameters.py',
+        'fragment_coverage': '../../../physics/data_transport/coverage.py'}
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'observation', 'packet_delivery', complete_products=True,
@@ -58,9 +60,7 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
         products, receipts, unavailable, delivered = [], [], [], {}
         known_streams = {row['stream_id'] for row in config['streams']}
         resource = execution.final_state.get('resources', {})
-        clock = resource.get('data_delivery_clock', {})
-        history_complete = (execution.success and clock.get('status') == 'VALID'
-                            and clock.get('receiver_id') == config['receiver_id'])
+        history_complete = execution.success and receiver_history_complete(resource, config['receiver_id'])
         reference = 'execution:' + execution.name + ':' + exposure.schedule_hash
         for record in exposure.records:
             action = actions[record['observation_id']]

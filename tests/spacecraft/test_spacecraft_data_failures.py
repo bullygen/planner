@@ -13,7 +13,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecr
 from mission_planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 from spacecraft.test_spacecraft_resource_contracts import schedule
 from spacecraft.test_single_dish_values import execution as sd_execution
-from scenarios.test_svlbi_sequence import plan as vlbi_plan
+from scenarios.svlbi_cases import scientific_plan as vlbi_plan
 from scenarios.test_svlbi_sequence import execution as vlbi_execution
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
 
@@ -171,6 +171,8 @@ def test_partial_vlbi_scan_uses_actual_integration_for_radiometer_noise():
     apply_failures(plan, [{'type': 'target_unavailable', 'source_ids': [scan.target_id],
         'start_s': scan.start_s + 1., 'end_s': scan.get_end_s() - 1.}])
     data = VisibilityObservationEngine().generate(vlbi_execution(plan))
+    assert data.provenance['delay_model']['model'] == 'Interferometer_Delay_Model'
+    assert data.provenance['delay_model']['orbit_coverage']['extrapolation'] is False
     rows = [r for r in data.records if r['scan_id'] == scan.name]
     assert rows and all(r['coherent_integration_s'] == 1. for r in rows)
     assert all(r['end_s'] <= scan.start_s + 1. or r['start_s'] >= scan.get_end_s() - 1. for r in rows)
@@ -225,7 +227,7 @@ def test_mission_masks_and_ssd_losses_translate_to_fixed_session_clock():
     from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
     from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
     from mission_planner.plugins.scheduler.checker import check_schedule
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     _, run = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
     scans = [a for a in run.schedule.actions if a.kind == 'science_scan']
     first, second = scans[:2]
@@ -236,7 +238,8 @@ def test_mission_masks_and_ssd_losses_translate_to_fixed_session_clock():
         'start_s': second.start_s, 'end_s': second.get_end_s(), 'reason': 'buffer_destroyed', 'group_index': 0}]}
     run.schedule = check_schedule(run.schedule, revalidate_block_configuration=True)
     before = run.to_dict()
-    data = MissionObservationEngine().generate(run)
+    from mission_planner.app.registry import default_registry
+    data = MissionObservationEngine(default_registry()).generate(run)
     svlbi = data.arrays['svlbi_sessions']['session-one']
     assert {r['scan_id'] for r in svlbi['records']} == {scans[2].name}
     assert svlbi['provenance']['observation_assessment']['usable_exposure_s'] == 10.
@@ -304,14 +307,15 @@ def test_imported_source_data_masks_follow_remapped_identifiers(selector):
     from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
     from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
     from mission_planner.plugins.scheduler.checker import check_schedule
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     scan = next(a for a in source.actions if a.kind == 'science_scan')
     identifier = scan.name if selector == 'scan_ids' else scan.goal_id
     apply_failures(source, [{'type': 'scan_failed', selector: [identifier]}])
     source = check_schedule(source, dynamics=True, spacecraft_twin=TwinFixture())
     _, run = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
     before = run.to_dict()
-    data = MissionObservationEngine().generate(run)
+    from mission_planner.app.registry import default_registry
+    data = MissionObservationEngine(default_registry()).generate(run)
     rows = data.arrays['svlbi_sessions']['session-one']['records']
     placed = run.schedule.blocks[0].action_map[scan.name]
     assert rows and placed not in {row['scan_id'] for row in rows}

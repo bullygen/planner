@@ -17,6 +17,10 @@ def entries():
         "include_horizon_edges": ("При true max_revisit_s ограничивает также интервалы от начала сеанса до первого посещения и от последнего до конца. По умолчанию false.", None),
     }
     return [
+        *section(**antenna, prefix='config.stations.*.receiver', layer='L3', guide='L3_simulator/spacecraft/storage.md', fields={
+            'capacity_bps': ('Явная суммарная цифровая ёмкость наземного приёмника. Используется при допуске бортового потока; не выводится из механической видимости.', 'bit/s'),
+            'capacity_source': ('Источник ёмкости: паспорт, измерение или явное учебное допущение. Не является подтверждением RF-бюджета.', None),
+        }),
         *section(owner="ScenarioSnapshot", scenarios=("antennaarray", "svlbi"), prefix="config.stations.*",
                  layer="L2–L4", guide="L3_simulator/antenna/simulator.md", fields={
             "horizon_mask_deg": ("Кусочно-линейная маска препятствий [азимут, высота]; азимуты возрастают от 0 до 360°, крайние высоты совпадают. Проверяется локальная часть маски с запасом между отсчётами.", "deg"),

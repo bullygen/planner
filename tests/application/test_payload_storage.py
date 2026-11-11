@@ -1,7 +1,8 @@
 """Lazy blobs проходят через настоящий MSB pipeline и переживают закрытие проекта."""
 
+from astrometry.ariadna_cases import scientific_intent
+
 from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 
 
@@ -9,7 +10,7 @@ def test_large_results_are_refs_and_rehydrate_after_reopen(tmp_path):
     """Даже принудительное externalize маленьких массивов сохраняет numerical output."""
     store = ProjectStore(tmp_path)
     project = store.create("lazy")
-    project.add_item(demo_intent(scan_count=4))
+    project.add_item(scientific_intent(scan_count=4))
     planner = MissionPlanner(project, artifact_store=store, payload_threshold_bytes=100)
     result = planner.evaluate(project.get_item("antenna-demo"))
     assert result.feasible and result.science.payload_refs

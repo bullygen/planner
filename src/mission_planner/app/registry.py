@@ -11,16 +11,47 @@ from mission_planner.storage.local_project_store import digest
 
 
 def implementation_manifest(engine_class):
-    """Зависимости объявляет установленный класс, а не входной JSON проекта."""
+    """Сохранить код класса и его предков; пути отсчитываются от места объявления.
+
+    Наследование не переносит файлы библиотеки в каталог пользовательского
+    расширения. Дополнительные объявления не скрывают зависимости предков.
+    Входной JSON проекта не определяет эти пути.
+    """
     module = Path(inspect.getfile(engine_class)).resolve()
-    declared = getattr(engine_class, "IMPLEMENTATION_FILES", {})
-    packages = getattr(engine_class, "IMPLEMENTATION_PACKAGES", ())
-    if (not isinstance(declared, dict) or any(not isinstance(key, str) or not key or key == "module" for key in declared)
-            or not isinstance(packages, (tuple, list)) or any(not isinstance(name, str) or not name for name in packages)):
-        raise PlannerError("ENGINE_PROVENANCE_INVALID", "Нужны именованные IMPLEMENTATION_FILES и список IMPLEMENTATION_PACKAGES")
-    paths = {"module": module, **{key: module.parent / Path(value) for key, value in declared.items()}}
+    owner = next((base for base in engine_class.__mro__ if 'IMPLEMENTATION_FILES' in base.__dict__), None)
+    paths, packages = {'module': module}, set()
+
+    def add(name, path):
+        if name in paths:
+            raise PlannerError('ENGINE_PROVENANCE_INVALID', 'Повтор имени зависимости в иерархии классов', dependency=name)
+        paths[name] = path
+
+    for base in engine_class.__mro__:
+        if base is object:
+            continue
+        declared = base.__dict__.get('IMPLEMENTATION_FILES', {})
+        required = base.__dict__.get('IMPLEMENTATION_PACKAGES', ())
+        if (not isinstance(declared, dict) or any(not isinstance(key, str) or not key or key == 'module' for key in declared)
+                or not isinstance(required, (tuple, list)) or any(not isinstance(name, str) or not name for name in required)):
+            raise PlannerError('ENGINE_PROVENANCE_INVALID', 'Нужны именованные IMPLEMENTATION_FILES и список IMPLEMENTATION_PACKAGES')
+        packages.update(required)
+        try:
+            origin = Path(inspect.getfile(base)).resolve()
+        except TypeError:
+            if declared:
+                raise PlannerError('ENGINE_PROVENANCE_INVALID', 'У класса с зависимостями нет исходного файла') from None
+            continue  # Встроенные типы Python учитываются версией среды.
+        prefix = f'base:{base.__module__}.{base.__qualname__}:'
+        if base is not engine_class and origin != module:
+            add(prefix + 'module', origin)
+        for key, value in declared.items():
+            try:
+                path = origin.parent / Path(value)
+            except TypeError as error:
+                raise PlannerError('ENGINE_PROVENANCE_INVALID', 'Зависимость должна задавать путь файла', dependency=key) from error
+            add(key if base is owner else prefix + key, path)
     return {"files": {key: content_hash(path) for key, path in sorted(paths.items())},
-            "packages": {name: metadata.version(name) for name in sorted(set(packages))}}
+            "packages": {name: metadata.version(name) for name in sorted(packages)}}
 
 
 def engine_spec(engine_class, kind: str, plugin_id: str, *, scenarios=None, **capabilities) -> EngineSpec:

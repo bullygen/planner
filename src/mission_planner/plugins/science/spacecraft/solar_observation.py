@@ -69,7 +69,7 @@ class SolarObservationEngine(SingleDishObservationEngine):
         'schema': 'schemas/solar-observer-1.0.json', 'data_schema': 'schemas/solar-event-observations-1.0.json',
         'solar_data': 'solar_events.py', 'mean': '../../../physics/instrumentation/temporal_measurement.py',
         'parameters': '../../parameters.py', 'parameter_schema': '../../parameter-registry-1.0.schema.json',
-        'delivery': 'spacecraft_delivery.py'}
+        'delivery': 'spacecraft_delivery.py', 'fragment_coverage': '../../../physics/data_transport/coverage.py'}
     IMPLEMENTATION_PACKAGES = ('numpy', 'jsonschema')
 
     def __init__(self):
@@ -141,11 +141,16 @@ class SolarObservationEngine(SingleDishObservationEngine):
                 if not math.isfinite(signal):
                     raise PlannerError('SOLAR_SIGNAL_RANGE', 'Синтетическое измерение вне конечного диапазона')
             receipt = delivery_receipt(execution, action, model['band'], receiver_id=model['receiver_id'])
+            arrival_bound = receipt['received_at_s'] if receipt.get('time_is_upper_bound') else None
+            if arrival_bound is not None:
+                receipt = {**receipt, 'status': 'UNKNOWN', 'received_at_s': None,
+                           'reason': 'earliest_arrival_unknown; known_path_bound_available'}
             measurements.append({'measurement_id': action.name, 'intervals_s': intervals or [[action.start_s, action.get_end_s()]],
                 'executed': True, 'usable': usable, 'signal': signal, 'delivery_status': receipt['status'],
                 'received_at_s': receipt['received_at_s'], 'source_ref': source + ':' + action.name})
             diagnostics.append({'measurement_id': action.name, 'mean_signal': mean, 'noise_sigma': sigma,
                 'usable_exposure_s': seconds, 'random_key': key, 'delivery_reason': receipt['reason'],
+                **({'known_received_by_s': arrival_bound} if arrival_bound is not None else {}),
                 'signal_status': 'KNOWN' if signal is not None else 'UNUSABLE' if not usable else 'UNKNOWN'})
             acquired[action.name] = intervals if usable and signal is not None else []
         saved_context = deepcopy(context)

@@ -28,6 +28,9 @@ class SystemScheduler:
     IMPLEMENTATION_FILES: ClassVar = {
         "system_twin": "../../twin/system.py",
         "projection": "../../experiment/system_runtime.py",
+        "transfers": "../../experiment/data_transport/system_transfers.py",
+        'delivery_receipt': '../../science/spacecraft/spacecraft_delivery.py',
+        'fragment_coverage': '../../../physics/data_transport/coverage.py',
     }
 
     def __init__(self):
@@ -183,11 +186,15 @@ class SystemScheduler:
                 checks += 1
                 report = self.twin.recheck_full_plan(structural, seed=intent.seed)
                 errors = report.feedback.violations
-                if any(error.severity == "unknown" for error in errors) or (
+                # Известный hard-отказ уже исключает этот вариант. Неизвестный
+                # зависимый этап не должен останавливать поиск другого срока.
+                if (any(error.severity == "unknown" for error in errors)
+                        and not any(error.severity == "hard" for error in errors)) or (
                     not report.success and not errors
                 ):
                     raise PlannerError(
-                        "SYSTEM_MODEL_UNCONFIRMED", "Исполнитель не подтвердил физический исход"
+                        "SYSTEM_MODEL_UNCONFIRMED", "Исполнитель не подтвердил физический исход",
+                        violations=[error.to_dict() for error in errors],
                     )
                 if report.success:
                     best = trial

@@ -50,6 +50,9 @@ def custom_registry(tmp_path, monkeypatch):
         def __init__(self):
             self.spec = engine_spec(type(self), "science", "fixture")
 
+        def infer(self, dataset):
+            raise AssertionError('Тест происхождения не должен исполнять научную модель')
+
     registry = EngineRegistry()
     registry.register(CustomScience())
     return registry, helper

@@ -1,6 +1,6 @@
 """Подготовка программы общего состава без второго механизма исполнения."""
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from mission_planner.app.functional_modules import _function_identity
@@ -19,6 +19,20 @@ class SystemProgramContext:
     assignments: list
     input_ref: str
     source: object
+    input_objects: dict = field(default_factory=dict)
+
+    def endpoint(self, component_id, role):
+        """Разрешить физический конец связи по закреплённому описанию другого входа."""
+        rows = [row for row in self.assignments if row['component_id'] == component_id
+                and role in row['provided_roles']]
+        if len(rows) != 1:
+            raise PlannerError('SYSTEM_PROGRAM_BINDING_REQUIRED', 'Нужен единственный исполнитель роли',
+                               component_id=component_id, role=role)
+        assignment = rows[0]
+        described = self.input_objects.get(assignment['input_ref'], {}).get(assignment['object_id'])
+        if described is None:
+            raise PlannerError('SYSTEM_PROGRAM_BINDING_REQUIRED', 'Нет закреплённого описания конца связи')
+        return {**deepcopy(assignment), 'identity': deepcopy(described['identity'])}
 
     def object_id(self, component_id):
         """Вернуть единственное явное соответствие объекта внутри выбранного входа."""
@@ -105,11 +119,14 @@ def prepare_model_program(planner, materialized, bound, input_ref, system):
     if adapter.prepare is None:
         raise PlannerError('SYSTEM_PROGRAM_UNAVAILABLE', 'Описатель входа не предоставляет подготовку общей программы')
     before = digest(source.to_dict())
-    context = SystemProgramContext(deepcopy(system), deepcopy(bound['assignments']), input_ref, source)
-    context_identity = digest({'system': context.system, 'assignments': context.assignments, 'input_ref': context.input_ref})
+    input_objects = {name: {row['id']: deepcopy(row) for row in record['description']['objects']}
+                     for name, record in bound['inputs'].items()}
+    context = SystemProgramContext(deepcopy(system), deepcopy(bound['assignments']), input_ref, source, input_objects)
+    context_identity = digest({'system': context.system, 'assignments': context.assignments,
+                               'input_ref': context.input_ref, 'input_objects': context.input_objects})
     result = adapter.prepare(source, context)
     if digest(source.to_dict()) != before or digest({'system': context.system, 'assignments': context.assignments,
-                                                    'input_ref': context.input_ref}) != context_identity:
+                                                    'input_ref': context.input_ref, 'input_objects': context.input_objects}) != context_identity:
         raise PlannerError('SYSTEM_PROGRAM_INPUT_CHANGED', 'Компилятор изменил переданные входы')
     intent = _coverage(result, system)
     if intent.initial_schedule is not None or intent.blocks:

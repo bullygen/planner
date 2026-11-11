@@ -1,8 +1,8 @@
 """Форма собственной антенной сети: геометрия, приводы и цели наблюдений."""
-from mission_planner.scenarios.input_forms import intent_form, number, object_fields
+from mission_planner.scenarios.input_forms import intent_form, number, object_fields, physical_input_form
 
 
-def antenna_input_form():
+def antenna_input_form(*, program=True):
     """Поля существующего AntennaTwin; ни каталог, ни ПВЗ не берутся из demo."""
     def vector(title, unit, size):
         return {'type': 'array', 'title': title, 'minItems': size, 'maxItems': size,
@@ -24,6 +24,13 @@ def antenna_input_form():
         'el_acceleration_deg_s2': number('Ускорение угла места', 'deg/s2', exclusiveMinimum=0),
         'settle_s': number('Успокоение после наведения', 's', minimum=0),
         'available': {'type': 'boolean', 'title': 'Доступна для наблюдений', 'default': True},
+        'receiver': object_fields('Приём данных с аппарата', {
+            'capacity_bps': number('Суммарная цифровая ёмкость приёмника', 'bit/s', exclusiveMinimum=0),
+            'capacity_source': {'type': 'string', 'title': 'Источник значения ёмкости', 'minLength': 1},
+        }, ('capacity_bps', 'capacity_source')),
+        'visibility_numerics': object_fields('Численная проверка движущейся цели', {
+            'angular_speed_bound_rad_s': number('Верхняя граница скорости направления', 'rad/s', exclusiveMinimum=0),
+        }, ('angular_speed_bound_rad_s',)),
     }, ('station_id', 'ecef_m', 'initial_state', 'az_limits_deg', 'el_limits_deg',
         'min_elevation_deg', 'max_az_speed_deg_s', 'max_el_speed_deg_s',
         'az_acceleration_deg_s2', 'el_acceleration_deg_s2', 'settle_s'))
@@ -44,10 +51,10 @@ def antenna_input_form():
         'direction': {'type': 'string', 'title': 'Направление улучшения', 'enum': ['max', 'min']},
     }, ('name', 'source', 'metric', 'unit', 'direction'))
     config = object_fields('Физические входы сети', {
-        'stations': {'type': 'array', 'title': 'Станции', 'items': station, 'minItems': 3,
+        'stations': {'type': 'array', 'title': 'Станции', 'items': station, 'minItems': 3 if program else 1,
                      'x-unique-key': 'station_id',
                      'description': 'Стандартный режим выбранной модели сети требует не менее трёх станций.'},
-        'sources': {'type': 'array', 'title': 'Источники', 'items': source, 'minItems': 1, 'x-unique-key': 'source_id'},
+        'sources': {'type': 'array', 'title': 'Источники', 'items': source, 'minItems': 1 if program else 0, 'x-unique-key': 'source_id'},
         'eop': object_fields('Параметры вращения Земли', {
             'xp_rad': number('Полюс X', 'rad'), 'yp_rad': number('Полюс Y', 'rad'),
             'dut1_s': number('UT1 − UTC', 's'),
@@ -62,7 +69,24 @@ def antenna_input_form():
         'objectives': {'type': 'array', 'title': 'Критерии сравнения', 'items': objective, 'minItems': 1},
     }, ('stations', 'sources', 'eop', 'minimum_stations_per_science_scan', 'scan_duration_range_s',
         'geometry_step_s', 'planning_metrics', 'objectives'))
+    if not program:
+        config['properties']['stations']['description'] = 'Одна или несколько станций; совместный научный скан требует не менее трёх.'
+        for key in ('planning_metrics', 'objectives'):
+            del config['properties'][key]
+            config['required'].remove(key)
+        return physical_input_form(title='Физическая модель антенн и приёма данных', scenario='antennaarray',
+            frame='ICRF', config_schema=config, twin='antenna', validate=validate_receiver_inputs)
     return intent_form(title='Наблюдения собственной антенной сети', scenario='antennaarray',
         frame='ICRF', config_schema=config, twin='antenna', goal_kinds=('science_scan',),
         source_options={'path': ['scenario', 'config', 'sources'], 'value': 'source_id'},
         resource_options={'path': ['scenario', 'config', 'stations'], 'value': 'station_id', 'label': 'name'})
+
+
+def validate_receiver_inputs(data):
+    """Приём от движущейся цели требует явной численной границы видимости."""
+    from mission_planner.errors import PlannerError
+    from mission_planner.scenarios.antenna.system_transfers import receiver_configuration
+    for index, station in enumerate(data['scenario']['config']['stations']):
+        if receiver_configuration(station) is not None and not station.get('visibility_numerics', {}).get('angular_speed_bound_rad_s'):
+            raise PlannerError('INPUT_FORM_VALUE_INVALID', 'Для приёма данных задайте границу скорости движущегося направления.',
+                field=['scenario', 'config', 'stations', index, 'visibility_numerics', 'angular_speed_bound_rad_s'])

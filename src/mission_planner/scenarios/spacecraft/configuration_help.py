@@ -7,6 +7,34 @@ def entries():
     """Единицы совпадают с ресурсным C++ ядром и ресурсным адаптером L3."""
     craft = dict(owner="ScenarioSnapshot", scenarios=("spacecraft", "svlbi"), layer="L3")
     return [
+        *section(**craft, prefix='config.resources.storage', guide='L3_simulator/spacecraft/storage.md', fields={
+            'readout_policy': ('proportional явно делит каждый элемент FIFO между независимыми потоками по скоростям. Без правила неоднозначное распределение остаётся неизвестным; копии потока не удваивают уникальные данные.', None),
+            'delivery_clock.model': ('common_receiver_constant_delay задаёт одни часы общего получателя; station_receiver_constant_delays задаёт отдельный маршрут каждой наземной станции. Это объявленные часы транспорта, без модели распространения сигнала.', None),
+            'delivery_clock.receiver_id': ('Логический получатель для модели общих часов.', None),
+            'delivery_clock.latency_parameter': ('Имя параметра паспорта в секундах для общих часов. Неизвестное значение не заменяется нулём.', None),
+            'delivery_clock.routes.*.receiver_id': ('Логический получатель данных через эту станцию. Одинаковые ID явно задают общий пункт сборки; разные получатели не объединяются автоматически.', None),
+            'delivery_clock.routes.*.latency_parameter': ('Параметр паспорта с длительностью транспорта от выхода бортовой очереди до доступности у указанного получателя, в s.', None),
+        }),
+        *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L3',
+                 prefix='config.system_transmitters.*', guide='L3_simulator/spacecraft/storage.md', fields={
+            'title': ('Название явно объявленного бортового передатчика.', None),
+            'channel_id': ('Физический канал a или b; один канал нельзя объявить двумя независимыми передатчиками.', None),
+            'rate_bps': ('Полезная цифровая скорость канала, без неявного расчёта радиочастотного бюджета.', 'bit/s'),
+            'additional_power_w': ('Дополнительная электрическая мощность на всём интервале команды передачи.', 'W'),
+            'group_fractions': ('Доли чтения накопителей, сумма равна единице; очередь учитывает происхождение реально прочитанных данных.', '1'),
+            'capacity_source': ('Происхождение заданной скорости канала.', None),
+            'mount': ('Геометрия крепления и пределы бортовой антенны в контракте ВИРК-М. Производственный динамический допуск этим описанием не заменяется.', None),
+        }),
+        *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L3',
+                 prefix='config.system_instruments.*', guide='L3_simulator/spacecraft/simulator.md', fields={
+            'title': ('Название явно объявленного прибора в выборе объектов общего состава.', None),
+            'mount.position_m': ('Положение опорной точки прибора в системе корпуса. Этот путь принимает явно заданное нулевое смещение; ненулевой центр требует модели его положения.', 'm'),
+            'mount.quaternion_wxyz': ('Единичный поворот осей прибора в корпус, wxyz. Локальная X — оптическая ось, Z — опорная ось крена; они сверяются с входом аппарата.', '1'),
+            'observation_contract': ('Контракт штатного point-наблюдения: крен, допуск наведения, прибор, ресурсы, мощность и цифровые потоки. Общая программа задаёт новые окна и длительности.', None),
+            'observation_contract.roll_rad': ('Крен при точечном наблюдении относительно опорной оси прибора.', 'rad'),
+            'observation_contract.pointing_tolerance_rad': ('Допустимая ошибка, проверяемая по настоящей ориентации SOAP.', 'rad'),
+            'observation_contract.instrument.additional_power_w': ('Явная дополнительная мощность на интервале работы прибора; не заменяет остальные нагрузки и мощность форматтера.', 'W'),
+        }),
         *section(owner='ObservationGoal', scenarios=('spacecraft', 'svlbi'), layer='L1–L4',
                  prefix='parameters', guide='L1_optimizer/README.md', fields={
             'high_priority': ('Явная принадлежность научной цели к программе высокого приоритета, boolean. Числовой priority не задаёт порог. Доли L4 включают все запрошенные цели; объединение с mandatory не удваивает цель.', None),

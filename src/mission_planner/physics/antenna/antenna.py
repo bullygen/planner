@@ -59,7 +59,7 @@ def wrap_target(current_deg: float, target_deg: float, limits: list[float]) -> f
 
 
 def tracking_state(station: dict, source: dict, epoch: str, time_s: float, eop: tuple,
-                   *, reference_az_deg=None) -> dict:
+                   *, reference_az_deg=None, direction_at=None) -> dict:
     """Положение и производные идеального слежения по той же IAU геометрии.
 
 Центральные пятиузловые формулы O(h⁴), сравнение h и h/2. Оценка Richardson
@@ -76,25 +76,54 @@ def tracking_state(station: dict, source: dict, epoch: str, time_s: float, eop: 
     if any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0
            for x in (step, velocity_atol, acceleration_atol, rtol, options.get("path_step_s", 5.))):
         raise PlannerError("TRACKING_NUMERICS_INVALID", "Шаг и допуски численных производных должны быть положительными")
-    positions = [az_el(source, station, epoch, time_s + i * step / 2, eop) for i in range(-4, 5)]
-    az, el = positions[4]
-    if not all(math.isfinite(value) for point in positions for value in point) or abs(el) >= 90.:
+    if direction_at is not None and not callable(direction_at):
+        raise PlannerError('TRACKING_DIRECTION_INVALID', 'Нужен вызываемый поставщик направления')
+    direction = direction_at or (lambda at: az_el(source, station, epoch, at, eop))
+    nodes = (-2, -1, 0, 1, 2)
+    weights_v, weights_a, error_divisors = (1, -8, 0, 8, -1), (-1, 16, -30, 16, -1), (15., 15.)
+    interval = getattr(direction_at, 'interval_s', None)
+    if interval is not None:
+        begin, end = interval
+        if not begin <= time_s <= end:
+            raise PlannerError('TRACKING_TIME_OUTSIDE', 'Направление не покрывает время слежения')
+        if time_s - 2*step < begin or time_s + 2*step > end:
+            if time_s-begin <= end-time_s:
+                nodes=(0,1,2,3,4)
+                weights_v,weights_a=(-25,48,-36,16,-3),(35,-104,114,-56,11)
+                step=min(step,(end-time_s)/4)
+            else:
+                nodes=(-4,-3,-2,-1,0)
+                weights_v,weights_a=(3,-16,36,-48,25),(11,-56,114,-104,35)
+                step=min(step,(time_s-begin)/4)
+            error_divisors=(15.,7.)
+    if step*step == 0 or len({time_s+node*step/2 for node in nodes}) != 5:
+        raise PlannerError('TRACKING_NUMERICS_INVALID', 'Шаг производной меньше разрешения времени')
+    az,el=direction(time_s)
+    samples={time_s:(az,el)}
+    for h in (step,step/2):
+        for node in nodes:
+            at=time_s+node*h
+            if at not in samples:
+                samples[at]=direction(at)
+    if not all(math.isfinite(value) for point in samples.values() for value in point) or abs(el) >= 90.:
         raise PlannerError("TRACKING_SINGULARITY", "Азимут не определён в зените/надире или геометрия неконечна")
     # Разворачиваем локальную ветвь вокруг центрального положения, а не вокруг 0°.
-    values = [[az + math.remainder(a - az, 360.), e] for a, e in positions]
-    def derivatives(indices, h):
-        rows = [values[i] for i in indices]
-        velocity = [(rows[0][j] - 8 * rows[1][j] + 8 * rows[3][j] - rows[4][j]) / (12 * h) for j in (0, 1)]
-        acceleration = [(-rows[0][j] + 16 * rows[1][j] - 30 * rows[2][j] + 16 * rows[3][j] - rows[4][j]) / (12 * h**2) for j in (0, 1)]
+    def derivatives(h):
+        rows=[samples[time_s+node*h] for node in nodes]
+        values=[[math.remainder(a-az,360.),e-el] for a,e in rows]
+        velocity=[math.fsum(w*row[j] for w,row in zip(weights_v,values,strict=True))/(12*h) for j in (0,1)]
+        acceleration=[math.fsum(w*row[j] for w,row in zip(weights_a,values,strict=True))/(12*h*h) for j in (0,1)]
         return velocity, acceleration
-    coarse = derivatives((0, 2, 4, 6, 8), step)
-    fine = derivatives((2, 3, 4, 5, 6), step / 2)
-    errors = [[abs(a - b) / 15 for a, b in zip(first, second)] for first, second in zip(coarse, fine)]
+    coarse, fine = derivatives(step), derivatives(step/2)
+    errors = [[abs(a-b)/divisor for a,b in zip(first,second,strict=True)]
+              for first,second,divisor in zip(coarse,fine,error_divisors,strict=True)]
     if any(error > atol + rtol * abs(value) for order, atol in enumerate((velocity_atol, acceleration_atol))
            for error, value in zip(errors[order], fine[order])):
         raise PlannerError("TRACKING_DERIVATIVE_UNCONFIRMED", "Производные слежения не сошлись; уточните tracking_numerics", error_estimate=errors)
     result = {"az_deg": az if reference_az_deg is None else wrap_target(reference_az_deg, az, station["az_limits_deg"]),
               "el_deg": el, "time_s": time_s, "phase": "tracking",
+              "derivative_stencil": 'central' if nodes[0]==-2 else 'forward' if nodes[0]==0 else 'backward',
+              "derivative_step_s": step,
               "derivative_error_estimate": {"velocity_deg_s": errors[0], "acceleration_deg_s2": errors[1]}}
     for index, axis in enumerate(("az", "el")):
         velocity, acceleration = fine[0][index], fine[1][index]
@@ -109,7 +138,7 @@ def tracking_state(station: dict, source: dict, epoch: str, time_s: float, eop: 
 
 
 def track_until(station: dict, source: dict, epoch: str, begin_s: float, end_s: float, eop: tuple,
-                *, reference_az_deg: float) -> dict:
+                *, reference_az_deg: float, direction_at=None) -> dict:
     """Провести ветвь азимута через tracking gap; память O(1) по длительности.
 
 Проверка q/v/a производится на указанной сетке, не объявляется непрерывным
@@ -123,7 +152,7 @@ servo сертификатом. Сетку нельзя пропустить р�
     az = reference_az_deg
     for index in range(count + 1):
         sample = tracking_state(station, source, epoch, begin_s + (end_s - begin_s) * index / count, eop,
-                                reference_az_deg=az)
+                                reference_az_deg=az, direction_at=direction_at)
         # Продолжается предыдущая ветвь, без выбора альтернативной механически
         # допустимой ветви при достижении cable wrap.
         continuous = az + math.remainder(sample["az_deg"] - az, 360.)
@@ -133,7 +162,8 @@ servo сертификатом. Сетку нельзя пропустить р�
     return sample
 
 
-def advance_drive_state(station: dict, state: dict, sources: dict, epoch: str, time_s: float, eop: tuple) -> dict:
+def advance_drive_state(station: dict, state: dict, sources: dict, epoch: str, time_s: float, eop: tuple,
+                        *, direction_at=None) -> dict:
     """Продолжить ранее назначенное слежение либо покой до заданного времени."""
     previous = state.get("ready_s", 0.)
     if time_s < previous:
@@ -141,14 +171,15 @@ def advance_drive_state(station: dict, state: dict, sources: dict, epoch: str, t
     source_id = state.get("tracking_source_id")
     if source_id is not None:
         sample = track_until(station, sources[source_id], epoch, previous, time_s, eop,
-                             reference_az_deg=state["az_deg"])
+                             reference_az_deg=state["az_deg"], direction_at=direction_at)
         return dict(state, **{key: sample[key] for key in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")}, ready_s=time_s)
     if time_s > previous and any(state.get(axis + "_velocity_deg_s", 0.) != 0. for axis in ("az", "el")):
         raise PlannerError("DRIVE_IDLE_COMMAND_REQUIRED", "Для движущегося начального состояния нужен заданный переход, а не неявный простой")
     return dict(state, ready_s=time_s)
 
 
-def transition(station: dict, state: dict, source: dict, epoch: str, start_s: float, eop: tuple) -> dict:
+def transition(station: dict, state: dict, source: dict, epoch: str, start_s: float, eop: tuple,
+               *, direction_at=None) -> dict:
     """Встреча с движущимся источником по положению И скорости обеих осей.
 
 Оси синхронизируются к общему времени acquisition; settle проходит уже
@@ -160,7 +191,8 @@ def transition(station: dict, state: dict, source: dict, epoch: str, start_s: fl
         raise PlannerError("DRIVE_PARAMETERS_INVALID", "settle_s должно быть конечным неотрицательным временем")
     # Геометрия меняется за время движения: решаем t = max T(q(t), v(t)).
     for _ in range(30):
-        target = tracking_state(station, source, epoch, start_s + duration, eop, reference_az_deg=state["az_deg"])
+        target = tracking_state(station, source, epoch, start_s + duration, eop,
+                                reference_az_deg=state["az_deg"], direction_at=direction_at)
         arguments = {axis: (state[axis + "_deg"], state.get(axis + "_velocity_deg_s", 0.),
                     target[axis + "_deg"], target[axis + "_velocity_deg_s"],
                     station["max_" + axis + "_speed_deg_s"], station[axis + "_acceleration_deg_s2"])
@@ -172,13 +204,15 @@ def transition(station: dict, state: dict, source: dict, epoch: str, start_s: fl
             motions = {axis: require_axis_limits(axis_motion_at_duration(*values, duration), station[axis + "_limits_deg"])
                        for axis, values in arguments.items()}
             end = track_until(station, source, epoch, start_s + duration, start_s + duration + settle, eop,
-                              reference_az_deg=target["az_deg"])
+                              reference_az_deg=target["az_deg"], direction_at=direction_at)
             return {"duration_s": duration + settle, "acquisition_s": duration,
                     **{key: end[key] for key in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")},
                     "angular_path_deg": sum(motion.state(motion.duration_s)["path_deg"] for motion in motions.values()),
                     "axis_motion": {axis: motion.record() for axis, motion in motions.items()},
                     "tracking": {"station": station, "source": source, "epoch": epoch, "start_s": start_s,
-                                 "eop": list(eop), "reference_az_deg": target["az_deg"]},
+                                 "eop": list(eop), "reference_az_deg": target["az_deg"],
+                                 **({'requires_direction':True,'direction_identity':getattr(direction_at,'identity',None)}
+                                    if direction_at is not None else {})},
                     "settle_s": settle}
         # Следующий floating-point отсчёт сверху обеспечивает T≥T_min после
         # сходимости. Это численный допуск, не запас физической длительности.
@@ -192,7 +226,7 @@ def transition(station: dict, state: dict, source: dict, epoch: str, start_s: fl
     raise PlannerError("TRANSITION_NOT_CONVERGED", "Не удалось подтвердить длительность перенаведения")
 
 
-def transition_state(movement: dict, elapsed_s: float) -> dict:
+def transition_state(movement: dict, elapsed_s: float, *, direction_at=None) -> dict:
     """Положение/скорость внутри slew и последующего settle в идеальном слежении."""
     from mission_planner.physics.antenna.antenna_motion import AxisMotion
     if not math.isfinite(elapsed_s) or not 0 <= elapsed_s <= movement["duration_s"]:
@@ -208,9 +242,12 @@ def transition_state(movement: dict, elapsed_s: float) -> dict:
     result["phase"] = "slew" if elapsed_s < movement["acquisition_s"] else "settle" if elapsed_s < movement["duration_s"] else "ready"
     if elapsed_s >= movement["acquisition_s"]:
         context = movement["tracking"]
+        if context.get('requires_direction') and (direction_at is None or
+                context.get('direction_identity') != getattr(direction_at,'identity',None)):
+            raise PlannerError('TRACKING_DIRECTION_REQUIRED', 'Для состояния слежения нужен тот же вход направления')
         sample = tracking_state(context["station"], context["source"], context["epoch"],
                                 context["start_s"] + elapsed_s, tuple(context["eop"]),
-                                reference_az_deg=context["reference_az_deg"])
+                                reference_az_deg=context["reference_az_deg"], direction_at=direction_at)
         result.update({key: sample[key] for key in sample if key not in ("phase", "time_s")})
     return result
 
@@ -235,7 +272,7 @@ station_outage запрещает данные, но не управление �
 
 
 def visibility(source: dict, station: dict, epoch: str, start: float, end: float, eop: tuple,
-               *, step_s=5., retain_samples=True) -> dict:
+               *, step_s=5., retain_samples=True, direction_at=None) -> dict:
     """Локальная маска с запасом сферической шапки между отсчётами.
 
     Граница условна на angular_speed_bound_rad_s, а не на одну лишь ERA rate.
@@ -252,6 +289,8 @@ def visibility(source: dict, station: dict, epoch: str, start: float, end: float
             or type(retain_samples) is not bool):
         raise PlannerError("VISIBILITY_NUMERICS_INVALID", "Неизвестные настройки видимости или retain_samples не bool")
     speed = options.get("angular_speed_bound_rad_s", 7.4e-5)
+    if direction_at is not None and 'angular_speed_bound_rad_s' not in options:
+        raise PlannerError('VISIBILITY_NUMERICS_INVALID', 'Для движущейся цели нужен явный предел угловой скорости')
     job_limit = memory_budget_bytes()
     memory_limit = options.get("memory_budget_bytes", job_limit or 64 * 1024**2)
     if (type(speed) not in (int, float) or not math.isfinite(speed) or speed <= 0
@@ -269,14 +308,26 @@ def visibility(source: dict, station: dict, epoch: str, start: float, end: float
         raise PlannerError("VISIBILITY_MEMORY_BUDGET", "Диагностические отсчёты превышают бюджет; отключите retain_samples или увеличьте бюджет",
                            sample_count=count + 1, estimated_bytes=estimated_bytes, memory_budget_bytes=memory_limit)
     points, positions, margin = [], [], math.inf
+    previous_direction = None
     for index in range(count + 1):
         check_budget()
         time_s = start + (end - start) * (index / count) if count else start
         if index == count:
             time_s = end
-        az, el = az_el(source, station, epoch, time_s, eop)
+        az, el = direction_at(time_s) if direction_at is not None else az_el(source, station, epoch, time_s, eop)
         if not (math.isfinite(az) and math.isfinite(el) and -90 <= el <= 90):
             raise PlannerError("VISIBILITY_GEOMETRY_INVALID", "Геометрия должна давать конечные az/el и высоту в [-90, 90]°")
+        if direction_at is not None:
+            azimuth, elevation = math.radians(az), math.radians(el)
+            vector = np.array([math.cos(elevation)*math.cos(azimuth),
+                math.cos(elevation)*math.sin(azimuth), math.sin(elevation)])
+            if previous_direction is not None and time_s > previous_direction[0]:
+                old_time,old_vector = previous_direction
+                angle = math.atan2(float(np.linalg.norm(np.cross(old_vector,vector))),float(old_vector@vector))
+                if angle/(time_s-old_time) > speed + 1e-12:
+                    raise PlannerError('VISIBILITY_BOUND_EXCEEDED',
+                        'Наблюдаемая угловая скорость уже превышает заявленную границу')
+            previous_direction=(time_s,vector)
         # Ячейка ближайшего sample: половина наибольшего соседнего шага.
         # Реальные float times учитываются, чтобы округление не уменьшало запас.
         before = start + (end - start) * ((index - 1) / count) if index else time_s

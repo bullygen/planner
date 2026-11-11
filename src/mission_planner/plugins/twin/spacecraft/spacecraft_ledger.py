@@ -27,7 +27,7 @@ class SpacecraftResourceLedger:
         self.required_coverage = tuple(required_coverage)
 
     def evaluate(self, schedule, *, sample_sink=None, violation_sink=None, control_check=None,
-                 native_telemetry=None, failed_downlinks=()):
+                 native_telemetry=None, failed_downlinks=(), receiver_admissions=None):
         """Проверить весь горизонт, передать каждый отсчёт sink и вернуть O(1) агрегаты.
 
         Память FIFO зависит от числа действий/событий, а не числа регулярных
@@ -77,7 +77,7 @@ class SpacecraftResourceLedger:
                 violation_sink(violation.to_dict())
 
         violations, trace, final = spacecraft_resource_trace(schedule, failed_downlinks=failed_downlinks,
-            native_telemetry=native_telemetry, retain_trace=False, sample_sink=emit,
+            native_telemetry=native_telemetry, receiver_admissions=receiver_admissions, retain_trace=False, sample_sink=emit,
             violation_sink=emit_violation, max_violation_records=self.max_violation_records,
             control_check=control_check)
         if trace:

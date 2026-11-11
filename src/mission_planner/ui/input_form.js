@@ -3,9 +3,10 @@
 globalThis.InputFormEditor = (() => {
   const clone = value => value === undefined ? undefined : structuredClone(value);
   function initial(rule) {
+    if (!rule || typeof rule !== 'object') return undefined;
     if (rule.default !== undefined) return clone(rule.default);
     if (rule.const !== undefined) return clone(rule.const);
-    if (rule.type === 'array') return Array.from({length: rule.minItems || 0}, () => initial(rule.items) ?? null);
+    if (rule.type === 'array') return Array.from({length: rule.minItems || 0}, (_,i) => initial(rule.prefixItems?.[i] || rule.items) ?? null);
     if (rule.type === 'object') {
       const result = {};
       for (const [key, child] of Object.entries(rule.properties || {})) {
@@ -53,7 +54,13 @@ globalThis.InputFormEditor = (() => {
     return result;
   }
   function draft(form, id) {
-    const value = clone(form.draft);
+    function merge(base,value){
+      if(value===undefined)return clone(base);
+      if(base && value && !Array.isArray(base)&&!Array.isArray(value)&&typeof base==='object'&&typeof value==='object')
+        return Object.fromEntries([...new Set([...Object.keys(base),...Object.keys(value)])].map(key=>[key,merge(base[key],value[key])]));
+      return clone(value);
+    }
+    const value = merge(initial(form.schema)||{},form.draft);
     value.provenance = {...value.provenance, input_form: id};
     return value;
   }
@@ -135,6 +142,7 @@ globalThis.InputFormEditor = (() => {
       changed();
     }
     function render(rule, value, path, parent, required = false) {
+      if (!rule || typeof rule !== 'object') return;
       if (rule['x-hidden']) return;
       if (!path.length && rule.type === 'object') {
         for (const [key, child] of Object.entries(rule.properties || {}))
@@ -148,13 +156,39 @@ globalThis.InputFormEditor = (() => {
         group.className = 'input-form-group'; group.append(legend); parent.append(group);
         if (rule.description) group.append(node('p', rule.description));
         const mapping = rule.type === 'object' && !rule.properties && typeof rule.additionalProperties === 'object';
+        const fixed = rule.type === 'array' && Number.isInteger(rule.minItems) && rule.minItems>0 && rule.minItems===rule.maxItems;
+        if (!required && (!mapping || value!==undefined)) {
+          const actions=node('div');actions.className='button-row';
+          const toggle=node('button',value===undefined ? 'Настроить: '+title.toLowerCase() : 'Не использовать: '+title.toLowerCase());
+          toggle.type='button';toggle.disabled=!canWrite();toggle.dataset.inputOptional=JSON.stringify(path);
+          toggle.addEventListener('click',()=>write(path,value===undefined?initial(rule):undefined,true));
+          actions.append(toggle);group.append(actions);
+          if(value===undefined){group.append(node('p','Не задано.'));return;}
+        }
+        if (fixed) {
+          group.classList?.add('input-form-vector');
+          for(let index=0;index<rule.minItems;index++){
+            const child=rule.prefixItems?.[index] || rule.items;
+            const label=rule.prefixItems?.[index]?.title || (child?.title || 'Компонента')+' '+(index+1);
+            render({...child,title:label},value?.[index],[...path,index],group,true);
+          }
+          if(Array.isArray(value) && value.length>rule.maxItems){
+            group.append(node('p','Ожидается '+rule.maxItems+' значений; сейчас '+value.length+'. Лишние значения сохраняются до исправления.'));
+            const actions=node('div');actions.className='button-row';
+            const trim=node('button','Удалить лишние значения');trim.type='button';trim.disabled=!canWrite();
+            trim.addEventListener('click',()=>write(path,read(ConfigurationHelp.parseEditor(editor),path).slice(0,rule.maxItems),true));
+            actions.append(trim);group.append(actions);
+          }
+          return;
+        }
         if (rule.type === 'array' || mapping) {
           const values = value || (mapping ? {} : []), entries = Object.entries(values);
           for (const [key, entry] of entries) {
             const part = mapping ? key : Number(key), child = mapping ? rule.additionalProperties : rule.items;
             const row = node('div'); row.className = 'input-form-row'; group.append(row);
             if (mapping) {
-              const label = node('label', 'Имя наблюдения'), input = node('input'); input.value = key; input.required = true;
+              const label = node('label', rule['x-key-title'] || (rule['x-key-name']==='name'?'Имя наблюдения':'Идентификатор')), input = node('input'); input.value = key; input.required = true;
+              input.dataset.inputKey = JSON.stringify([...path,key]);
               input.disabled = !canWrite(); label.append(input); row.append(label);
               input.addEventListener('change', () => {
                 const name = input.value.trim(), latest = read(ConfigurationHelp.parseEditor(editor), path) || {};
@@ -185,13 +219,15 @@ globalThis.InputFormEditor = (() => {
             const current = read(ConfigurationHelp.parseEditor(editor), path) || (mapping ? {} : []);
             const entry = initial(mapping ? rule.additionalProperties : rule.items);
             if (mapping) {
-              let index = 1; while (Object.hasOwn(current, 'observation-' + index)) index++;
-              const key = 'observation-' + index;
-              write(path, {...current, [key]: {...entry, ...(rule['x-key-name'] ? {[rule['x-key-name']]: key} : {})}}, true);
+              const prefix=rule['x-key-prefix'] || (rule['x-key-name']==='name'?'observation':'item');
+              let index = 1; while (Object.hasOwn(current, prefix+'-' + index)) index++;
+              const key = prefix+'-' + index;
+              const next=rule['x-key-name']?{...entry,[rule['x-key-name']]:key}:entry ?? null;
+              write(path, {...current, [key]: next}, true);
             } else write(path, [...current, entry ?? null], true);
           });
           actions.append(add); group.append(actions);
-          if (!entries.length) group.append(node('p', 'Элементы ещё не заданы.'));
+          if (!entries.length) group.append(node('p', 'Список пуст.'));
         } else {
           for (const [key, child] of Object.entries(rule.properties || {}))
             render(child, value?.[key], [...path, key], group, (rule.required || []).includes(key));

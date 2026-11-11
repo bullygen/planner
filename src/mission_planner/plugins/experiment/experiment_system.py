@@ -70,6 +70,7 @@ def _schema():
         'instrument_ids': {'type': 'array', 'title': 'Приборы — источники данных', 'minItems': 1,
                            'uniqueItems': True, 'items': _ref('Прибор')},
         'window_s': _vector('Окно передачи: начало, конец', 's', 2),
+        'duration_s': {'type': 'number', 'title': 'Длительность контакта', 'x-unit': 's', 'exclusiveMinimum': 0},
         'deadline_s': {'type': 'number', 'title': 'Срок поступления', 'x-unit': 's', 'exclusiveMinimum': 0},
     }, ('id', 'connection_id', 'observation_ids', 'instrument_ids', 'window_s', 'deadline_s'))
     binding = _object('Привязка входа модели', {
@@ -153,7 +154,9 @@ def validate_system(value):
     components = _index(value['components'], 'components')
     connections = _index(value['connections'], 'connections')
     observations = _index(value['observations'], 'observations')
-    _index(value['transfers'], 'transfers')
+    transfers = _index(value['transfers'], 'transfers')
+    if set(observations) & set(transfers):
+        _error('Идентификаторы наблюдений и передач должны различаться')
     parents = {}
     bindings_seen = set()
     for binding in value.get('model_bindings', []):
@@ -175,7 +178,8 @@ def validate_system(value):
         return identity
     for mount in value['mounts']:
         instrument, carrier = mount['instrument_id'], mount['carrier_id']
-        component(instrument, 'instrument')
+        if instrument not in components or not set(components[instrument]['roles']) & {'instrument', 'transmitter', 'receiver'}:
+            _error('Размещать можно наблюдательный прибор, передатчик или приёмник', component_id=instrument)
         component(carrier, 'carrier')
         if instrument == carrier or instrument in parents:
             _error('Прибор должен иметь одного отличного от него носителя', component_id=instrument)
@@ -210,6 +214,8 @@ def validate_system(value):
         if transfer['connection_id'] not in connections:
             _error('Задание передачи ссылается на отсутствующую линию', transfer_id=transfer['id'])
         interval(transfer)
+        if 'duration_s' in transfer and transfer['duration_s'] > transfer['window_s'][1] - transfer['window_s'][0]:
+            _error('Длительность контакта не помещается в окно', transfer_id=transfer['id'])
         if not transfer['window_s'][0] < transfer['deadline_s'] <= value['horizon_s']:
             _error('Срок поступления должен быть позже начала окна и внутри горизонта', transfer_id=transfer['id'])
         transmitter = connections[transfer['connection_id']]['transmitter_id']

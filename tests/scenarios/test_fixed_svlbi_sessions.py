@@ -10,6 +10,7 @@ from astropy.time import Time, TimeDelta
 import pytest
 
 from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, TimeWindow
+from mission_planner.app.registry import default_registry
 from mission_planner.domain.hierarchy import node_hash, template_actions_at_placement
 from mission_planner.domain.plans import move_block, require_checked
 from mission_planner.errors import PlannerError
@@ -29,17 +30,20 @@ class TwinFixture:
 
     def simulate_nominal(self, plan, seed=42):
         end = plan.scenario.horizon_s
-        rows = [{'table': 'ephemeris', 'time_s': t, 'coord_x': 100000. + .1 * t,
+        rows = [{'table': 'ephemeris', 'time_s': float(t), 'coord_x': 100000. + .1 * t,
                  'coord_y': 200000. + .2 * t, 'coord_z': 50000. - .1 * t,
-                 'vel_x': .1, 'vel_y': .2, 'vel_z': -.1} for t in (0., end)]
+                 'vel_x': .1, 'vel_y': .2, 'vel_z': -.1} for t in range(int(end) + 1)]
         ordered = sorted(plan.actions, key=lambda a: a.start_s)
         quaternion = ordered[-1].parameters['target_quaternion_wxyz'] if ordered else plan.scenario.config['soap_payload']['spacecraft']['quaternion']
         return TwinRunResult(name='fixture', schedule=plan.clone(), success=True, executed_actions=[a.clone() for a in plan.actions],
-            telemetry=rows, final_state={'quaternion_wxyz': quaternion, 'angular_velocity_body_rad_s': [0., 0., 0.]},
+            telemetry=rows, telemetry_units={'time_s': 's', **{f'coord_{axis}': 'km' for axis in 'xyz'},
+                                             **{f'vel_{axis}': 'km/s' for axis in 'xyz'}},
+            fidelity='synthetic_contract_input', provenance={'source_kind': 'synthetic'},
+            final_state={'quaternion_wxyz': quaternion, 'angular_velocity_body_rad_s': [0., 0., 0.]},
             feedback=DynamicConstraintFeedback(name='fixture-feedback'))
 
 
-def inputs():
+def inputs(*, science=False):
     """Три scans + calibration, на 10 SI seconds позже исходной эпохи миссии."""
     mission = sd_intent(exposure_s=3., scan_count=1)
     mission.scenario.horizon_s = 200.
@@ -48,6 +52,15 @@ def inputs():
         {'session_id': 'session-one', 'mission_year': 1, 'start_s': 10., 'end_s': 62., 'locked': True},
         {'session_id': 'session-two', 'mission_year': 1, 'start_s': 130., 'end_s': 140., 'locked': True}]
     source = svlbi_intent(scan_count=3)
+    if science:
+        from scenarios.svlbi_cases import scientific_execution
+        scientific = scientific_execution(station_count=3, scan_count=3).schedule.scenario
+        for field in ('science', 'stations', 'sources'):
+            source.scenario.config[field] = deepcopy(scientific.config[field])
+        source.scenario.profile = scientific.profile.clone()
+        mission.scenario.epoch_utc = (Time(scientific.epoch_utc) - TimeDelta(10., format='sec')).utc.isot + 'Z'
+        mission.scenario.profile.observation = 'single_dish'
+        mission.scenario.profile.science = 'single_dish_completion'
     source.scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}
     source.scenario.epoch_utc = (Time(mission.scenario.epoch_utc) + TimeDelta(10., format='sec')).utc.isot + 'Z'
     source = GdsScheduler(TwinFixture()).plan(source)
@@ -66,7 +79,7 @@ def refined(imported):
 
 
 def test_import_keeps_dates_and_requires_mission_revalidation_before_separate_l4():
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     originals = mission.to_dict(), source.to_dict()
     imported = import_fixed_session(mission, source, session_id='session-one', name='imported')
     assert (mission.to_dict(), source.to_dict()) == originals
@@ -87,9 +100,9 @@ def test_import_keeps_dates_and_requires_mission_revalidation_before_separate_l4
     assert [a.to_dict() for a in plan.actions if a.block_id == 'session-one'] == [a.to_dict() for a in actions]
     with pytest.raises(PlannerError, match='SCIENCE_PROFILE_MISMATCH'):
         SingleDishObservationEngine().generate(execution)
-    observer = MissionObservationEngine()
+    observer = MissionObservationEngine(default_registry())
     data = observer.generate(execution)
-    result = MissionScienceEngine().infer(type(data).from_dict(data.to_dict()))
+    result = MissionScienceEngine(default_registry()).infer(type(data).from_dict(data.to_dict()))
     assert result.metrics['requested_goals'] == result.metrics['completed_goals'] == 1
     assert result.metrics['svlbi:session-one:observations'] > 0
     assert result.metrics['svlbi:session-one:image_nrmse'] >= 0
@@ -126,10 +139,10 @@ def test_import_rejects_conflicting_coordinates_window_and_unchecked_source_atom
 def test_mission_l4_uses_actual_orbit_and_failed_execution_masks():
     """Орбита source не заменяет миссионную; неисполненный scan не даёт visibility."""
     import numpy as np
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     imported = import_fixed_session(mission, source, session_id='session-one', name='imported')
     plan, execution = refined(imported)
-    observer = MissionObservationEngine()
+    observer = MissionObservationEngine(default_registry())
     first = observer.generate(execution).arrays['svlbi_sessions']['session-one']
     changed = execution.clone()
     for row in changed.telemetry:
@@ -142,7 +155,7 @@ def test_mission_l4_uses_actual_orbit_and_failed_execution_masks():
     partial = observer.generate(changed)
     assert len(partial.arrays['svlbi_sessions']['session-one']['records']) < len(first['records'])
     assert not any(r['scan_id'] == failed.name for r in partial.arrays['svlbi_sessions']['session-one']['records'])
-    assert MissionScienceEngine().infer(partial).metrics['completed_goals'] == 1
+    assert MissionScienceEngine(default_registry()).infer(partial).metrics['completed_goals'] == 1
     tampered = plan.clone()
     tampered.blocks[0].node.contract.science_contract['source_context']['epoch_offset_s'] += 1.
     with pytest.raises(PlannerError):
@@ -230,7 +243,7 @@ def test_custom_l4_profiles_are_preserved_and_resolved_in_planner_registry():
     # Регистрация после создания planner выявляет случайную привязку к исходному registry.
     for engine in extensions:
         planner.registry.register(engine)
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     mission.scenario.profile.observation, mission.scenario.profile.science = 'custom_sd_observation', 'custom_sd_science'
     source.scenario.profile.observation, source.scenario.profile.science = 'custom_vlbi_observation', 'custom_vlbi_science'
     source = check_schedule(source, dynamics=True, spacecraft_twin=TwinFixture())
@@ -253,7 +266,7 @@ def test_worker_import_and_session_image_survive_project_roundtrip(tmp_path):
     from mission_planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('sessions')
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     for item in (mission, source):
         project.add_item(item)
     store.save('sessions', project)
@@ -266,10 +279,10 @@ def test_worker_import_and_session_image_survive_project_roundtrip(tmp_path):
     project = store.open('sessions')
     imported = project.get_item(final['result_name'])
     _, execution = refined(imported)
-    data = MissionObservationEngine().generate(execution)
+    data = MissionObservationEngine(default_registry()).generate(execution)
     project.add_item(data)
     store.save('sessions', project)
-    expected = MissionScienceEngine().infer(data).inference['svlbi_sessions']['session-one']['metrics']
+    expected = MissionScienceEngine(default_registry()).infer(data).inference['svlbi_sessions']['session-one']['metrics']
     job = manager.enqueue('sessions', 'run_task', data.name, {'task': 'infer_session', 'session_id': 'session-one'}, 'test', project.fingerprint())
     run_worker(tmp_path, once=True)
     final = manager.get(job['id'])

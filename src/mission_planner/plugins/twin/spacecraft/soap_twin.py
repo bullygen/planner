@@ -8,7 +8,7 @@ Upstream не имеет stateful checkpoint: prefix oracle честно пов�
 последовательность из исходного payload. Результаты имеют exact release/commit.
 """
 
-from copy import deepcopy
+from copy import copy, deepcopy
 from pathlib import Path
 import math
 
@@ -101,6 +101,11 @@ class SoapTwin:
                             "dump_failures": 'spacecraft_dump_failures.py', "dump_feedback": 'spacecraft_dump_feedback.py',
                             "hardware_failures": 'spacecraft_hardware.py', "storage_lineage": 'spacecraft_storage.py',
                             "link_availability": 'spacecraft_links.py',
+                            "receiver_admission": 'spacecraft_reception.py',
+                            "receiver_format": '../../../scenarios/data_transport/reception.py',
+                            "trajectory_reader": '../../../scenarios/spacecraft/ephemerides.py',
+                            "source_trajectory": '../../../physics/spacecraft/trajectory.py',
+                            "trajectory_format": '../../../scenarios/astrometry/trajectories.py',
                             "observation_masks": '../../science/spacecraft/spacecraft_masks.py',
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
                             "wheel_inputs": 'spacecraft_wheels.py',
@@ -142,11 +147,24 @@ class SoapTwin:
         self.cancelled = None
         self.resource_control_check = None
         self.last_native_result = None
+        self.receiver_admissions = None
         from mission_planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
         self.spec = engine_spec(type(self), "twin", "soap", configuration_units=True, stateful=False, prefix_replay=True,
-                                fault_models=list(SUPPORTED),
+                                fault_models=list(SUPPORTED), runtime_inputs=True,
                                 wheel_momenta=True, transition=True, resource_ledger=True, routine_conditions=True, routine_abort="forecast_cut",
                                 routine_state_sources=["clock", "soap_telemetry", "soap_ephemeris", "spacecraft_resources"])
+
+    def with_inputs(self, inputs):
+        """Привязать station_id → допуск приёмника к отдельной копии модели."""
+        from mission_planner.scenarios.data_transport.reception import read_receiver_admission
+        if not isinstance(inputs, dict):
+            raise PlannerError("RECEIVER_ADMISSION_INVALID", "Нужен словарь станций и допусков")
+        for key, value in inputs.items():
+            if read_receiver_admission(value)['station_id'] != key:
+                raise PlannerError("RECEIVER_STATION_MISMATCH", "ID входа отличается от станции допуска")
+        result = copy(self)
+        result.receiver_admissions = {key: value.clone() for key, value in inputs.items()}
+        return result
 
     def bind_run_control(self, control):
         """Native runner получает общий сигнал остановки выбранного задания."""
@@ -186,6 +204,8 @@ class SoapTwin:
             root = soap_installation_root(getattr(self.artifact_store, "root", None))
             data_root = soap_data_root(getattr(self.artifact_store, "root", None))
         result["installation"] = soap_manifest(root, data_root=data_root) if root is not None else None
+        if self.receiver_admissions is not None:
+            result['receiver_admissions'] = {key: digest(value.to_dict()) for key, value in self.receiver_admissions.items()}
         return result
 
     def capabilities(self):
@@ -248,6 +268,9 @@ class SoapTwin:
         """Непрерывный rollout: вывод SOAP и hard resource violations определяют execution masks."""
         self.last_native_result = None
         require_checked(schedule)
+        from mission_planner.plugins.twin.spacecraft.spacecraft_reception import ReceiverAdmissions
+        reception = (ReceiverAdmissions(schedule, self.receiver_admissions)
+                     if self.receiver_admissions is not None else None)
         from mission_planner.plugins.twin.spacecraft.spacecraft_passport import validate_attached_passport
         validate_attached_passport(schedule.scenario)
         config = schedule.scenario.config
@@ -296,8 +319,18 @@ class SoapTwin:
         failed_links = {name for violation in errors for name in violation.activity_ids}
         if not result.ok or any(not violation.activity_ids for violation in errors):
             failed_links.update(action.name for action in schedule.actions if action.kind.startswith("downlink"))
+        if reception is not None and result.ok and not output_errors:
+            from mission_planner.scenarios.spacecraft.ephemerides import trajectory_from_telemetry
+            from mission_planner.scenarios.data_transport.reception import trajectory_geometry_hash
+            from mission_planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+            for data in reception.receivers.values():
+                orbit = trajectory_from_telemetry(schedule, telemetry, telemetry_units(wheel_count, config.get('orientation', {})),
+                                                   max_gap_s=data['max_gap_s'])
+                if trajectory_geometry_hash(orbit) != data['geometry_hash']:
+                    raise PlannerError("RECEIVER_TRAJECTORY_MISMATCH", "Повторный расчёт аппарата дал другую траекторию; сопровождение нужно пересчитать")
         resource_errors, resource_trace, resource_state = spacecraft_resource_trace(schedule, failed_downlinks=failed_links,
                                                                                     native_telemetry=telemetry,
+                                                                                    receiver_admissions=self.receiver_admissions,
                                                                                     control_check=self.resource_control_check)
         errors.extend(resource_errors)
         from mission_planner.plugins.twin.spacecraft.spacecraft_dump_feedback import confirm_recovery_execution

@@ -208,8 +208,10 @@ def application_plugin():
     from mission_planner.scenarios.telemetry.telemetry_views import provide_telemetry
     from mission_planner.scenarios.web_views import extensions
     from mission_planner.scenarios.workflows import workflows
+    from mission_planner.scenarios.spacecraft.input_form import spacecraft_input_form
     return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
-        input_forms={'experiment_system': system_input_form(), 'antennaarray': antenna_input_form()},
+        input_forms={'experiment_system': system_input_form(), 'spacecraft_model': spacecraft_input_form(),
+                     'antenna_model': antenna_input_form(program=False), 'antennaarray': antenna_input_form()},
         system_inputs=(SystemInputAdapter('antenna_input', ExperimentIntent, describe_antenna_input,
                                          scenarios=('antennaarray',), prepare=prepare_antenna_program),
                        SystemInputAdapter('spacecraft_input', ExperimentIntent, describe_spacecraft_input,

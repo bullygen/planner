@@ -69,6 +69,42 @@ def test_acquisition_converges_from_both_sides_for_rotating_earth_source():
         assert final['velocity_deg_s'] == pytest.approx(target[axis+'_velocity_deg_s'], abs=1e-10)
 
 
+class FiniteDirection:
+    """Аналитическая проверка приводов на конечном интервале, не орбитальный прогноз."""
+    interval_s=(0.,10.)
+    identity='analytic-test'
+
+    def __call__(self,time_s):
+        assert 0. <= time_s <= 10., 'Interpolation must not request unknown past/future'
+        return 4.+.1*time_s+.001*time_s**2, 1.+.01*time_s
+
+
+@pytest.mark.parametrize('time,stencil',[(0.,'forward'),(.1,'forward'),(5.,'central'),(10.,'backward')])
+def test_finite_direction_has_one_sided_derivatives_at_coverage_edges(time,stencil):
+    result=antenna.tracking_state(station(),{},'unused',time,(),direction_at=FiniteDirection())
+    assert result['derivative_stencil']==stencil
+    assert result['az_velocity_deg_s']==pytest.approx(.1+.002*time,abs=1e-10)
+    assert result['az_acceleration_deg_s2']==pytest.approx(.002,abs=1e-10)
+    assert result['el_velocity_deg_s']==pytest.approx(.01,abs=1e-10)
+
+
+def test_dynamic_transition_keeps_serializable_evidence_and_requires_same_direction():
+    import json
+    direction=FiniteDirection()
+    dish=station()
+    movement=antenna.transition(dish,dish['initial_state'],{},'unused',0.,(),direction_at=direction)
+    json.dumps(movement,allow_nan=False)
+    with pytest.raises(PlannerError,match='TRACKING_DIRECTION_REQUIRED'):
+        antenna.transition_state(movement,movement['duration_s'])
+    end=antenna.transition_state(movement,movement['duration_s'],direction_at=direction)
+    assert end['az_deg']==pytest.approx(direction(movement['duration_s'])[0])
+    with pytest.raises(PlannerError,match='VISIBILITY_NUMERICS_INVALID'):
+        antenna.visibility({},dish,'unused',3.,4.,(),direction_at=direction)
+    dish['visibility_numerics']={'angular_speed_bound_rad_s':1e-5}
+    with pytest.raises(PlannerError,match='VISIBILITY_BOUND_EXCEEDED'):
+        antenna.visibility({},dish,'unused',3.,4.,(),direction_at=direction,step_s=.5)
+
+
 def test_tracking_derivatives_match_polynomial_and_cross_zero_azimuth(monkeypatch):
     monkeypatch.setattr(antenna, 'az_el', lambda s, p, e, t, x: ((359. + .2 * t + .01 * t*t) % 360, 1. + .1*t))
     sample = antenna.tracking_state(station(), {}, 'unused', 5., (), reference_az_deg=359.)

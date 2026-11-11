@@ -135,7 +135,11 @@ def test_job_budget_cannot_be_overridden_and_cancellation_is_checked(monkeypatch
 
 def test_horizon_help_exposes_shared_ground_geometry_and_units():
     from mission_planner.domain.configuration_help import configuration_help
-    rows = [r for r in configuration_help()['entries'] if r['guide'] == 'L3_simulator/antenna/simulator.md']
+    paths={('config','stations','*','horizon_mask_deg'),
+           ('config','stations','*','visibility_numerics'),
+           ('config','stations','*','visibility_numerics','angular_speed_bound_rad_s'),
+           ('config','stations','*','visibility_numerics','memory_budget_bytes')}
+    rows = [r for r in configuration_help()['entries'] if r['owner']=='ScenarioSnapshot' and tuple(r['path']) in paths]
     assert len(rows) == 4 and all(r['scenarios'] == ['antennaarray', 'svlbi'] for r in rows)
     assert next(r for r in rows if r['path'][-1] == 'angular_speed_bound_rad_s')['unit'] == 'rad/s'
 

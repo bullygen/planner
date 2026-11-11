@@ -1,87 +1,195 @@
-"""L4 view of ground-available exposure from the actual L3 FIFO delivery record."""
+"""Доступность целой записи у выбранного получателя по адресным долям FIFO."""
 
 import math
 
 from mission_planner.errors import PlannerError
+from mission_planner.physics.data_transport.coverage import complete_receipt_time, received_intervals
 from mission_planner.plugins.science.spacecraft.spacecraft_masks import intersect
-from mission_planner.plugins.science.spacecraft.spacecraft_masks import union
+from mission_planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLOCK
+
+
+def _receiver(clock, requested):
+    if clock.get("model") != ROUTED_CLOCK:
+        return clock.get("receiver_id") if requested is None else requested
+    choices = {row["receiver_id"] for row in clock["routes"].values()}
+    if requested is None:
+        return next(iter(choices)) if len(choices) == 1 else None
+    return requested if requested in choices else None
+
+
+def _affects(row, receiver):
+    if row.get("receiver_id") == receiver:
+        return True
+    if row.get("receiver_id") is not None:
+        return False
+    possible = row.get("possible_receiver_ids")
+    return possible is None or receiver in possible
+
+
+def _known(row):
+    return (
+        row.get("coverage_status", row.get("routing_status", "KNOWN")) == "KNOWN"
+        and row.get("received_start_s") is not None
+        and row.get("received_end_s") is not None
+    )
+
+
+def receiver_history_complete(resource, receiver_id):
+    """Полнота часов и распределения для показателей AoI; не признак доставки."""
+    clock = resource.get("data_delivery_clock", {})
+    if resource.get("storage_order") != "fifo":
+        return False
+    if any(
+        row["bytes"] > 0 and _affects(row, receiver_id)
+        for row in resource.get("data_receiver_initial_events", [])
+    ):
+        return False  # Получены исходные байты без идентичности наблюдения или времени формирования.
+    if clock.get("model") != ROUTED_CLOCK:
+        return (
+            clock.get("status") == "VALID"
+            and clock.get("receiver_id") == receiver_id
+            and "data_delivery_events" in resource
+        )
+    if clock.get("status") != "ROUTED" or "data_receiver_events" not in resource:
+        return False
+    routes = [row for row in clock["routes"].values() if row["receiver_id"] == receiver_id]
+    return (
+        bool(routes)
+        and all(row["status"] == "VALID" for row in routes)
+        and all(_known(row) for row in resource.get("data_receiver_events", []) if _affects(row, receiver_id))
+    )
 
 
 def _records(execution, action, band, receiver_id):
-    """Select all required FIFO stripes and the declared logical receiver."""
     resource = execution.final_state.get("resources", {})
-    clock = resource.get('data_delivery_clock', {})
-    if (resource.get('storage_order') != 'fifo' or clock.get('status') != 'VALID'
-            or receiver_id is not None and clock.get('receiver_id') != receiver_id
-            or 'data_delivery_events' not in resource):
+    clock = resource.get("data_delivery_clock", {})
+    receiver = _receiver(clock, receiver_id)
+    routed = clock.get("model") == ROUTED_CLOCK
+    if resource.get("storage_order") != "fifo" or receiver is None:
         return None
-    selected = [stream for stream in action.parameters.get("recording_streams", [])
-                if stream.get("band", action.parameters.get("bands", [None])[0]
-                              if len(action.parameters.get("bands", [])) == 1 else None) == band]
-    if not selected:
-        return None
-    groups = {index for stream in selected for index, fraction in enumerate(stream["group_fractions"]) if fraction > 0}
+    if routed:
+        if clock.get("status") != "ROUTED" or "data_receiver_events" not in resource:
+            return None
+        events = [row for row in resource["data_receiver_events"] if _affects(row, receiver)]
+    else:
+        if (
+            clock.get("status") != "VALID"
+            or clock.get("receiver_id") != receiver
+            or "data_delivery_events" not in resource
+        ):
+            return None
+        events = resource["data_delivery_events"]
+    selected = [
+        stream
+        for stream in action.parameters.get("recording_streams", [])
+        if stream.get(
+            "band",
+            action.parameters.get("bands", [None])[0]
+            if len(action.parameters.get("bands", [])) == 1
+            else None,
+        )
+        == band
+    ]
+    groups = {
+        index
+        for stream in selected
+        for index, fraction in enumerate(stream["group_fractions"])
+        if fraction > 0
+    }
     if not groups:
         return None
-    records = {group: [row for row in resource['data_delivery_events'] if row['action_id'] == action.name
-                      and row['band'] == band and row['group_index'] == group] for group in sorted(groups)}
+    records = {
+        group: [
+            row
+            for row in events
+            if row["action_id"] == action.name and row["band"] == band and row["group_index"] == group
+        ]
+        for group in sorted(groups)
+    }
     for rows in records.values():
         for row in rows:
-            if row.get('received_start_s') is None or row.get('received_end_s') is None:
-                return None
-            keys = ('start_s', 'end_s', 'received_start_s', 'received_end_s')
-            if (any(type(row.get(key)) not in (int, float) or not math.isfinite(row[key]) for key in keys)
-                    or row['end_s'] <= row['start_s'] or row['received_end_s'] < row['received_start_s']
-                    or row['received_start_s'] < row['start_s'] or row['received_end_s'] < row['end_s']):
-                raise PlannerError('DELIVERY_RECEIPT_INVALID', 'Неверные часы FIFO receipt')
+            if (
+                any(
+                    type(row.get(key)) not in (int, float) or not math.isfinite(row[key])
+                    for key in ("start_s", "end_s")
+                )
+                or row["end_s"] <= row["start_s"]
+            ):
+                raise PlannerError(
+                    "DELIVERY_RECEIPT_INVALID", "Нужен корректный интервал формирования данных"
+                )
     return records
 
 
 def delivered_intervals(execution, action, band, *, receiver_id=None, as_of_s=None):
-    """None means missing arrival evidence, [] means known zero delivered exposure.
+    """Подтверждённые целые фрагменты экспозиции к сроку у выбранного получателя.
 
-    A band striped across groups is usable only over the intersection delivered
-    from every contributing group. Piecewise affine clock maps allow clipping at
-    the requested reception time, even when the last byte arrives after horizon.
-    Unidentified initial buffer contents never become science.
+    Полосы SSD пересекаются; адресные доли и копии объединяются без удвоения.
+    None означает, что подтверждённых интервалов нет и остаются неизвестные
+    часы/распределение. Непустой список — гарантированно доступная часть записи.
     """
     records = _records(execution, action, band, receiver_id)
     if records is None:
         return None
     instant = execution.schedule.scenario.horizon_s if as_of_s is None else as_of_s
-    if type(instant) not in (int, float) or not math.isfinite(instant):
-        raise PlannerError('DELIVERY_RECEIPT_INVALID', 'Нужно конечное время получателя')
-    by_group = []
-    for rows in records.values():
-        intervals = []
-        for row in rows:
-            if instant < row['received_start_s']:
-                continue
-            end = row['end_s']
-            if instant < row['received_end_s']:
-                fraction = (instant - row['received_start_s']) / (row['received_end_s'] - row['received_start_s'])
-                end = row['start_s'] + fraction * (row['end_s'] - row['start_s'])
-            intervals.append([max(action.start_s, row['start_s']), min(action.get_end_s(), end)])
-        by_group.append(union(intervals))
-    return intersect(by_group)
+    known = [[row for row in rows if _known(row)] for rows in records.values()]
+    result = intersect(
+        [
+            received_intervals(rows, start_s=action.start_s, end_s=action.get_end_s(), as_of_s=instant)
+            for rows in known
+        ]
+    )
+    if not result and any(not _known(row) for rows in records.values() for row in rows):
+        return None
+    return result
 
 
-def delivery_receipt(execution, action, band, *, receiver_id=None):
-    """Whole-action/band product receipt; all stripes and all data are required."""
+def delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None):
+    """Полный продукт и первый подтверждённый срок готовности.
+
+    При неизвестном дополнительном пути известное время является верхней
+    границей: time_is_upper_bound=True. Срок, который раньше этой границы,
+    не объявляется нарушенным при неизвестной альтернативе. as_of_s позволяет
+    явно проверить deadline; без него сохраняется полный прогноз прихода.
+    """
+    if as_of_s is not None and (type(as_of_s) not in (int, float) or not math.isfinite(as_of_s)):
+        raise PlannerError("DELIVERY_RECEIPT_INVALID", "Нужен конечный срок проверки")
+    unknown = {
+        "status": "UNKNOWN",
+        "received_at_s": None,
+        "reason": "arrival_clock_or_recording_lineage_unavailable",
+    }
     records = _records(execution, action, band, receiver_id)
     if records is None:
-        return {'status': 'UNKNOWN', 'received_at_s': None, 'reason': 'arrival_clock_or_recording_lineage_unavailable'}
-    latest = None
+        return unknown
+    latest, uncertain, missing_unknown, missing_known = None, False, False, False
     for rows in records.values():
-        coverage = union((max(row['start_s'], action.start_s), min(row['end_s'], action.get_end_s())) for row in rows)
-        if coverage != [[action.start_s, action.get_end_s()]]:
-            return {'status': 'NOT_DELIVERED', 'received_at_s': None, 'reason': 'not_fully_transmitted_in_forecast'}
-        for row in rows:
-            end = min(row['end_s'], action.get_end_s())
-            if end <= max(row['start_s'], action.start_s):
-                continue
-            fraction = (end - row['start_s']) / (row['end_s'] - row['start_s'])
-            received = row['received_start_s'] + fraction * (row['received_end_s'] - row['received_start_s'])
-            latest = received if latest is None else max(latest, received)
-    return {'status': 'DELIVERED', 'received_at_s': latest, 'reason': None,
-            'scope': 'complete_product_at_common_receiver_under_declared_constant_delay_model'}
+        known = [row for row in rows if _known(row)]
+        incomplete = len(known) != len(rows)
+        uncertain |= incomplete
+        instant = complete_receipt_time(known, start_s=action.start_s, end_s=action.get_end_s())
+        if instant is None:
+            missing_unknown |= incomplete
+            missing_known |= not incomplete
+        else:
+            latest = instant if latest is None else max(latest, instant)
+    if missing_known:
+        return {
+            "status": "NOT_DELIVERED",
+            "received_at_s": None,
+            "reason": "not_fully_transmitted_in_forecast",
+        }
+    if missing_unknown:
+        return unknown
+    if as_of_s is not None and latest > as_of_s and uncertain:
+        return unknown | {"known_arrival_bound_s": latest}
+    routed = execution.final_state["resources"]["data_delivery_clock"].get("model") == ROUTED_CLOCK
+    return {
+        "status": "LATE" if as_of_s is not None and latest > as_of_s else "DELIVERED",
+        "received_at_s": latest,
+        "reason": None,
+        **({"time_is_upper_bound": uncertain} if routed else {}),
+        "scope": "complete_product_at_selected_receiver_under_declared_route_clocks"
+        if routed
+        else "complete_product_at_common_receiver_under_declared_constant_delay_model",
+    }

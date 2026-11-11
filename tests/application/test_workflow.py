@@ -7,13 +7,15 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
 from mission_planner.plugins.twin.uncertainty import assess_ensemble, weighted_cvar
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from astrometry.ariadna_cases import scientific_intent
 
 
 @pytest.fixture(scope="module")
 def workflow():
     """Интеграционная fixture использует установленный GDS и реальный scientific engine."""
-    intent = demo_intent(scan_count=4)
+    intent = scientific_intent(scan_count=4)
+    intent.scenario.config['objectives'].append({'name': 'elevation_margin', 'source': 'telemetry',
+        'metric': 'elevation_margin_deg', 'reduction': 'min', 'direction': 'max', 'unit': 'deg'})
     project = MissionProject(name="workflow")
     project.add_item(intent)
     planner = MissionPlanner(project)
@@ -28,7 +30,11 @@ def test_msb_pipeline_and_domain_restore(workflow):
     assert set(evaluation.objectives) == {"sigma_ut1", "elevation_margin"}
     assert len(planner.journal.entries) >= 5
     restored = MissionProject.from_dict(planner.project.to_dict())
-    assert restored == planner.project
+    # MSB восстанавливает diagnostics.dynamic_feedback/dynamic_twin как
+    # типизированные объекты; каноническое содержимое и расчёт сохраняются.
+    assert restored.to_dict() == planner.project.to_dict()
+    from_restored = MissionPlanner(restored).evaluate(restored.get_item(intent.name))
+    assert from_restored.to_dict() == evaluation.to_dict()
     repeated = planner.evaluate(intent)
     assert repeated.to_dict() == evaluation.to_dict()
 
@@ -91,7 +97,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
         assert isinstance(schedule.diagnostics["dynamic_feedback"], DynamicConstraintFeedback)
     if representation == "stale":
         schedule.scenario.horizon_s += 1.
-    engine = RecordingScheduler()
+    engine = RecordingScheduler(physical_checks=False, plugin_id='gds')
     registry = EngineRegistry()
     registry.register(engine)
     planner = MissionPlanner(project, registry=registry)

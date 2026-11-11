@@ -29,6 +29,8 @@ class InputForm:
     draft: dict
     validate: Callable | None = None
     """Необязательная проверка предметных связей доверенным пакетом, без расчёта моделей."""
+    prepare: Callable | None = None
+    """Необязательное приведение служебных полей из явных входов, без подстановки физики."""
 
 
 @lru_cache(maxsize=128)
@@ -56,6 +58,9 @@ def _check_schema(serialized):
         if 'x-unique-key' in rule and (rule.get('type') != 'array'
                 or not isinstance(rule['x-unique-key'], str) or not rule['x-unique-key']):
             raise ValueError('Неверное описание идентификаторов коллекции')
+        for key in ('x-key-title', 'x-key-prefix'):
+            if key in rule and (rule.get('type') != 'object' or not isinstance(rule[key], str) or not rule[key].strip()):
+                raise ValueError('Неверное название ключа коллекции')
         if 'x-project-input' in rule and (rule.get('type') != 'string' or rule['x-project-input'] is not True):
             raise ValueError('Неверное описание выбора входа проекта')
         for key in ('x-input-objects-from', 'x-input-adapters-from', 'x-input-adapter-from'):
@@ -65,6 +70,8 @@ def _check_schema(serialized):
             annotations(child)
         for key in ('items', 'additionalProperties'):
             annotations(rule.get(key))
+        for child in rule.get('prefixItems', []):
+            annotations(child)
     annotations(schema)
 
 
@@ -72,7 +79,8 @@ def validate_declaration(form):
     """Проверить JSON и автономную схему; внешние ссылки не разрешаются."""
     if (not isinstance(form, InputForm) or not isinstance(form.title, str) or not form.title.strip()
             or not isinstance(form.schema, dict) or form.schema.get('type') != 'object'
-            or not isinstance(form.draft, dict) or (form.validate is not None and not callable(form.validate))):
+            or not isinstance(form.draft, dict) or any(method is not None and not callable(method)
+                                                       for method in (form.validate, form.prepare))):
         raise PlannerError('INPUT_FORM_INVALID', 'Нужны название, схема объекта и словарь черновика')
     try:
         json.dumps(form.draft, allow_nan=False)
@@ -101,7 +109,7 @@ def describe_forms(plugins):
             for name, form in forms(plugins).items()}
 
 
-def validate_input(plugins, name, entity):
+def validate_input(plugins, name, entity, *, domain=True):
     """Проверить заполненный вход; вернуть ошибку с путём к полю без мутации."""
     available = forms(plugins)
     if not isinstance(name, str) or name not in available:
@@ -128,8 +136,26 @@ def validate_input(plugins, name, entity):
         reason = reasons.get(error.validator, 'значение не соответствует описанию поля')
         raise PlannerError('INPUT_FORM_VALUE_INVALID', f'{title}: {reason}.', field=path)
     _validate_relations(available[name].schema, entity, entity)
-    if available[name].validate is not None:
+    if domain and available[name].validate is not None:
         available[name].validate(deepcopy(entity))
+
+
+def prepare_input(plugins, name, entity):
+    """Подготовить и проверить независимый вход той же операции configure.
+
+    Сначала проверяется заполненная схема. Автор формы может вывести служебные
+    количества или часы из введённых значений, сохранив имя и тип объекта.
+    Физические значения по умолчанию не являются задачей этого преобразования.
+    """
+    validate_input(plugins, name, entity, domain=False)
+    result = deepcopy(entity)
+    form = forms(plugins)[name]
+    if form.prepare is not None:
+        result = form.prepare(result)
+        if not isinstance(result, dict) or any(result.get(key) != entity.get(key) for key in ('name', 'type')):
+            raise PlannerError('INPUT_FORM_PREPARATION_INVALID', 'Подготовка должна сохранить имя и тип входа')
+    validate_input(plugins, name, result)
+    return result
 
 
 def _validate_relations(rule, value, root, path=()):
@@ -165,4 +191,5 @@ def _validate_relations(rule, value, root, path=()):
                         f'{title}: нужны разные непустые идентификаторы.', field=[*path, index, unique])
                 seen.add(identity)
         for index, child in enumerate(value):
-            _validate_relations(rule.get('items'), child, root, (*path, index))
+            prefix = rule.get('prefixItems', [])
+            _validate_relations(prefix[index] if index < len(prefix) else rule.get('items'), child, root, (*path, index))

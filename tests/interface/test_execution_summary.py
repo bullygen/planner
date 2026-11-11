@@ -21,3 +21,38 @@ assert(describe({...full,science:{metrics:{data_identifiable:false,posterior_ide
 assert.strictEqual(describe({type:'DataProduct'}),null);
 '''
     subprocess.run(['node','-e',code,str(source)],check=True)
+
+
+def test_delivery_summary_requires_complete_product_execution_and_explicit_time():
+    source = Path('src/mission_planner/ui/execution_summary.js').resolve()
+    code = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const context={};vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),context);
+const describe=context.ExecutionSummary.describe;
+const input={type:'PlanEvaluation',feasible:true,schedule:{scenario:{
+  provenance:{system_program:{transfer_goals:{delivery:['contact']}}},
+  config:{system_transfers:{delivery:{sender:'spacecraft',transmitter_component_id:'radio',receiver_component_id:'station',delivery_receiver_id:'center',request:{deadline_s:10}}}}}},
+  twin:{success:true,executed_actions:[{goal_id:'contact'}],final_state:{transfers:{delivery:{
+    status:'DELIVERED',receiver_id:'center',deadline_s:10,sent_bytes:250,
+    products:[{status:'DELIVERED',received_at_s:10}]}}}}};
+let row=describe(input).transfers[0];
+assert.strictEqual(row.confirmed,true);assert.strictEqual(row.receiver,'center');assert.strictEqual(row.station,'station');
+assert.strictEqual(row.sent,250);assert.strictEqual(row.arrival,10);
+assert.strictEqual(row.sender,'radio');
+const copy=()=>JSON.parse(JSON.stringify(input));
+let changed=copy();changed.twin.executed_actions=[];
+assert.strictEqual(describe(changed).transfers[0].confirmed,false);
+changed=copy();changed.twin.payload_refs={executed_actions:'unloaded'};
+assert.strictEqual(describe(changed).transfers[0].confirmed,false);
+changed=copy();changed.twin.final_state.transfers.delivery.products.push({status:'UNKNOWN',received_at_s:null});
+assert.strictEqual(describe(changed).transfers[0].arrival,null);assert.strictEqual(describe(changed).transfers[0].confirmed,false);
+changed=copy();let report=changed.twin.final_state.transfers.delivery;
+report.status='UNKNOWN';report.sent_bytes=null;report.products=[{status:'UNKNOWN',known_arrival_bound_s:12,time_is_upper_bound:true}];
+row=describe(changed).transfers[0];assert.strictEqual(row.sent,null);assert.strictEqual(row.arrival,12);assert(row.upperBound);assert(!row.confirmed);
+report.status='LATE';report.products=[{status:'LATE',received_at_s:12}];report.sent_bytes=0;
+row=describe(changed).transfers[0];assert.strictEqual(row.sent,0);assert.strictEqual(row.label,'Доставлено с опозданием');assert(!row.confirmed);
+changed=copy();changed.twin.final_state={};changed.twin.payload_refs={final_state:'unloaded'};
+assert.strictEqual(describe(changed).transfers[0].status,'NOT_LOADED');
+delete changed.twin;row=describe(changed).transfers[0];assert.strictEqual(row.status,'NOT_EVALUATED');assert.strictEqual(row.sent,null);
+'''
+    subprocess.run(['node', '-e', code, str(source)], check=True)

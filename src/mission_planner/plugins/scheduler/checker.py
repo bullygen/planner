@@ -95,7 +95,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
                 fail("DURATION", "Наблюдение короче требуемой экспозиции", action)
             if goal.windows and not any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s for w in goal.windows):
                 fail("WINDOW", "Действие не помещается в разрешённое окно", action)
-        if scenario.scenario == "antennaarray":
+        if scenario.scenario == "antennaarray" and action.kind != 'receive':
             lower, upper = scenario.config["scan_duration_range_s"]
             if not lower <= action.duration_s <= upper:
                 fail("DURATION", "Длительность scan вне заданного диапазона", action)
