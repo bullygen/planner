@@ -4,6 +4,14 @@ import math
 
 from mission_planner.errors import PlannerError
 
+METRIC_TITLES = {
+    'scheduled_actions': 'Число выбранных действий',
+    'scheduled_time_s': 'Суммарная длительность выбранных действий',
+    'resource_time_s': 'Суммарное время ресурсов',
+    'resource_count': 'Число задействованных ресурсов',
+    'target_count': 'Число целей выбранных действий',
+}
+
 
 def schedule_metrics(schedule):
     """Выбор видов действий явный; пропуски и служебные переходы не добавляют экспозицию."""

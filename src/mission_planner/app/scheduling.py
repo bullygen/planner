@@ -40,6 +40,8 @@ def run_scheduler(engine, operation, source, *args, **options):
     from mission_planner.domain.scheduling import checked_schedule_result
     if operation not in {'plan', 'check', 'repair'}:
         raise PlannerError('SCHEDULER_OPERATION_INVALID', 'Неизвестная операция L2')
+    from mission_planner.domain.program_origin import validate_program_origin
+    validate_program_origin(source)
     scheduler_contract(engine)
     result = getattr(engine, operation)(source.clone(), *args, **options)
     return checked_schedule_result(result, source, operation=operation,

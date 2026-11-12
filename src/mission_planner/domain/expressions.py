@@ -48,6 +48,14 @@ def validate_expression(source: str):
     _expression_tree(source)
 
 
+def expression_variables(source: str):
+    """Вернуть имена входных величин, отличая их от разрешённых вызовов функций."""
+    validate_expression(source)
+    tree = _expression_tree(source)
+    functions = {node.func for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    return frozenset(node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and node not in functions)
+
+
 def evaluate_expression(source: str, context: dict):
     """Вычислить небольшое выражение с whitelist AST и конечным результатом."""
     tree = _expression_tree(source)

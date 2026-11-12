@@ -53,11 +53,15 @@ class Configure(PlannerOperation):
         form = attributes.get('input_form', data.get('provenance', {}).get('input_form'))
         if form is not None:
             from mission_planner.app.input_forms import prepare_input
-            data = prepare_input(self.planner.registry.application_plugins(), form, data)
+            data = prepare_input(self.planner.registry.application_plugins(), form, data, context=self.planner)
             data['provenance'] = {**data.get('provenance', {}), 'input_form': form}
         if data.get("type") not in allowed:
             raise PlannerError("CONFIG_TYPE_FORBIDDEN", "Этот тип создаётся только вычислительной операцией")
         entity = allowed[data["type"]].from_dict(data)
+        from mission_planner.domain import ExperimentIntent
+        if isinstance(entity, ExperimentIntent):
+            from mission_planner.domain.program_origin import validate_program_origin
+            validate_program_origin(entity)
         if not entity.name or entity.name in {item.name for item in obj.get_items()}:
             raise PlannerError("CONFIG_NAME_EXISTS", "Новая версия должна иметь новое непустое имя")
         # Произвольный JSON блока не удостоверяет его физическую проверку.
@@ -174,6 +178,8 @@ class Simulate(PlannerOperation):
     def _simulate_schedulecandidate(self, obj, attributes):
         """Seed передаётся явно и остаётся в журнале MSB."""
         obj = self.planner.materialize(obj)
+        from mission_planner.domain.program_origin import validate_program_origin
+        validate_program_origin(obj)
         require_checked(obj)
         from mission_planner.domain.dynamics import checked_twin_result
         supplied = obj.clone()

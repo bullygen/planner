@@ -37,9 +37,12 @@ globalThis.ExecutionSummary = (() => {
     const groups=program?.observation_goals;
     const requested=groups ? Object.keys(groups).length : null;
     const completed=groups && executed ? Object.values(groups).filter(goals=>goals.every(id=>executed.has(id))).length : null;
+    const goals=value.schedule?.goals?.items, planned=new Set((value.schedule?.actions || []).map(action=>action.goal_id));
+    const omitted=groups&&goals&&!value.schedule?.payload_refs?.actions
+      ? Object.values(groups).filter(ids=>ids.length&&ids.every(id=>goals[id]?.optional===true&&!planned.has(id))).length : null;
     const profile=value.schedule?.scenario?.profile || {};
     const insufficient=value.science?.metrics?.data_identifiable===false;
-    return {feasible:value.feasible, requested, completed,transfers:transfers(value,executed),epoch:value.schedule?.scenario?.epoch_utc,
+    return {feasible:value.feasible, requested, completed,omitted,transfers:transfers(value,executed),epoch:value.schedule?.scenario?.epoch_utc,
       execution:value.twin ? (value.twin.success?'Исполнение подтверждено моделью':'Исполнение содержит нарушения или неполные данные') : 'Исполнение не рассчитано',
       science:value.science ? (insufficient?'Научная оценка получена; одних данных недостаточно для определения всех параметров':'Научная оценка получена')
         : (!profile.observation&&!profile.science ? 'Научный расчёт выключен' : 'Научная оценка не получена')};
@@ -52,6 +55,7 @@ globalThis.ExecutionSummary = (() => {
     if(result.requested!==null)host.append(node('p',result.completed===null
       ? 'Запрошено общих наблюдений: '+result.requested+'. Их исполнение не рассчитано.'
       : 'Подтверждено общих наблюдений: '+result.completed+' из '+result.requested+'.'));
+    if(result.omitted>0)host.append(node('p','Не включено в план при разрешённом пропуске: '+result.omitted+'.'));
     if(result.transfers.length){
       host.append(node('h3','Доставка записей'));
       const unevaluated=result.transfers.every(row=>['NOT_EVALUATED','NOT_LOADED'].includes(row.status));

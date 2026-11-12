@@ -45,6 +45,23 @@ globalThis.ModuleSelector = (() => {
     if (['integer', 'number'].includes(schema.type) && (typeof value !== 'number' || !Number.isFinite(value))) throw new Error('Нужно конечное число.');
     return value;
   }
+  function settingsSchema(rule, value, catalogue) {
+    const spec=rule['x-module-settings']; if(!spec)return rule;
+    const properties={...rule.properties}, available=(catalogue?.engines || []).filter(engine=>
+      engine.kind===spec.kind && engine.scenarios.includes(spec.scenario) &&
+      (properties[spec.mode]?.enum || Object.keys(engine.capabilities?.optimizer_modes || {}))
+        .some(mode=>Object.hasOwn(engine.capabilities?.optimizer_modes || {},mode)));
+    const selected=value?.[spec.engine] ?? properties[spec.engine]?.default;
+    const engine=available.find(item=>item.plugin_id===selected);
+    properties[spec.engine]={...properties[spec.engine],enum:available.map(item=>item.plugin_id),
+      'x-enum-labels':Object.fromEntries(available.map(item=>[item.plugin_id,
+        item.capabilities?.title || item.capabilities?.description?.split('\n')[0] || item.name || item.plugin_id]))};
+    const modes=engine?.capabilities?.optimizer_modes || {};
+    properties[spec.mode]={...properties[spec.mode],enum:(properties[spec.mode]?.enum || Object.keys(modes)).filter(mode=>Object.hasOwn(modes,mode))};
+    const mode=value?.[spec.mode] ?? properties[spec.mode]?.default;
+    properties[spec.parameters]={...properties[spec.parameters],...(modes[mode] || {properties:{}})};
+    return {...rule,properties};
+  }
   function attach({host, editor, catalogue, canWrite, changed = () => {}}) {
     const node = (tag, text) => { const result = document.createElement(tag); if (text !== undefined) result.textContent = text; return result; };
     let stamp = '';
@@ -76,7 +93,7 @@ globalThis.ModuleSelector = (() => {
         control.dataset.moduleField = kind; control.setAttribute('aria-label', title);
         const empty = node('option', ['observation', 'science', 'training'].includes(kind) ? 'Выключено' : 'Выберите модуль'); empty.value = ''; control.append(empty);
         for (const engine of available) {
-          const option = node('option', engine.capabilities?.description?.split('\n')[0] || engine.name || engine.plugin_id);
+          const option = node('option', engine.capabilities?.title || engine.capabilities?.description?.split('\n')[0] || engine.name || engine.plugin_id);
           option.value = engine.plugin_id; control.append(option);
         }
         if (selected && !available.some(engine => engine.plugin_id === selected)) {
@@ -121,5 +138,5 @@ globalThis.ModuleSelector = (() => {
     editor.addEventListener('input', refresh);
     return {refresh};
   }
-  return {scene, choices, select, parameter, decode, attach};
+  return {scene, choices, select, parameter, decode, settingsSchema, attach};
 })();

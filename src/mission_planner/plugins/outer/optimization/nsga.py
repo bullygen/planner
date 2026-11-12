@@ -40,8 +40,8 @@ def validate_budgets(generations, population):
 def search_parameters_schema():
     """Публичные JSON-параметры этой реализации; внутренние callbacks не открываются."""
     return {'type': 'object', 'properties': {
-        'generations': {'type': 'integer', 'minimum': 1, 'default': 10},
-        'population': {'type': 'integer', 'minimum': 4, 'default': 24}},
+        'generations': {'type': 'integer', 'minimum': 1, 'default': 10, 'title': 'Число поколений'},
+        'population': {'type': 'integer', 'minimum': 4, 'default': 24, 'title': 'Вариантов в поколении'}},
         'additionalProperties': False}
 
 
@@ -193,7 +193,8 @@ class EvaluationCache:
     def evaluate(self, intent, evaluator):
         """Повторный кандидат не запускает SOAP или синтез, если версии идентичны."""
         objective_units(intent.scenario)
-        inputs = self.input_provider(intent)
+        provider = getattr(evaluator, 'evaluation_inputs', self.input_provider)
+        inputs = provider(intent)
         if 'evaluation_inputs' in self.versions and self.versions['evaluation_inputs'] != inputs:
             raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оптимизации')
         key = digest({"intent": intent.to_dict(), "versions": self.versions, "inputs": inputs})
@@ -212,7 +213,7 @@ class EvaluationCache:
             np.random.set_state(numpy_state)
             random.setstate(python_state)
         result = checked_evaluation(result, intent.scenario)
-        if self.input_provider(intent) != inputs:
+        if provider(intent) != inputs:
             raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оценки')
         value = result.to_dict()
         atomic_json(path, {"evaluation": value, "sha256": digest(value)})
@@ -253,7 +254,7 @@ def history_front(history, *, initial=()):
 class OuterOptimizer:
     """Многоцелевой поиск имеет только независимые физические/science objectives."""
 
-    SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
+    SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi', 'system-design')
     IMPLEMENTATION_FILES = {'block_decisions': '../../../domain/block_decisions.py',
                             'block_moves': '../../../domain/plans.py', 'hierarchy': '../../../domain/hierarchy.py',
                             'block_model': '../../../domain/models.py'}
@@ -264,7 +265,7 @@ class OuterOptimizer:
             from mission_planner.scenarios.builtin import decision_handlers as installed_handlers
             decision_handlers = installed_handlers()
         self.decision_handlers = dict(decision_handlers)
-        self.spec = engine_spec(type(self), "outer", "nsga", nsga2=True, nsga3=True, extrema=True, sensitivity=True,
+        self.spec = engine_spec(type(self), "outer", "nsga", title='Генетический поиск', nsga2=True, nsga3=True, extrema=True, sensitivity=True,
                                 block_start_decisions=True, optimizer_modes={
                                     'pareto': search_parameters_schema(),
                                     'extrema': search_parameters_schema(),
@@ -299,7 +300,7 @@ class OuterOptimizer:
         directory.mkdir(parents=True, exist_ok=True)
         all_specs = intent.scenario.config.get("objectives", [])
         if mode == "extrema":
-            return {s["name"]: self.optimize(intent, variables, evaluator, directory / s["name"],
+            return {s["name"]: self.optimize(intent, variables, evaluator, directory / ('objective-' + digest(s['name'])[:20]),
                                              generations=generations, population=population, mode="single",
                                              objective_names=[s["name"]], control=control, progress=progress,
                                              candidate_selector=candidate_selector, selector_contract=selector_contract,
@@ -312,9 +313,11 @@ class OuterOptimizer:
         if not specs or any(s["direction"] not in ("min", "max") for s in specs):
             raise PlannerError("OBJECTIVE_INVALID", "Нужны имена метрик и направления min/max")
         codec = DecisionCodec(intent, variables, handlers=self.decision_handlers)
+        inputs = getattr(evaluator, 'evaluation_inputs', evaluation_input_manifest)(intent)
+        input_key = 'initial_evaluation_inputs' if hasattr(evaluator, 'evaluation_inputs') else 'evaluation_inputs'
         cache = EvaluationCache(directory / "evaluations", versions={
             'software': self.version_provider(), 'decisions': self.provenance_inputs(),
-            'evaluation_inputs': evaluation_input_manifest(intent)})
+            input_key: inputs})
         problem = Problem(n_var=len(variables), n_obj=len(specs), n_ieq_constr=1, xl=codec.lower, xu=codec.upper)
         if len(specs) == 1:
             algorithm = GA(pop_size=population, n_offsprings=population * offspring_multiplier)

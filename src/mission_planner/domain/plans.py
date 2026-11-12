@@ -53,7 +53,9 @@ def schedule_approximation(schedule):
     """
     return ScheduleCandidate(name=schedule.name, scenario=schedule.scenario.clone(),
         goals=schedule.goals.clone(), actions=[a.clone() for a in schedule.actions],
-        blocks=[p.clone() for p in schedule.blocks])
+        blocks=[p.clone() for p in schedule.blocks],
+        provenance={key: deepcopy(schedule.provenance[key]) for key in
+                    ('system_generated_goals', 'system_generated_constraints') if key in schedule.provenance})
 
 
 def intent_from_schedule(schedule, *, name, seed=None):
@@ -61,7 +63,9 @@ def intent_from_schedule(schedule, *, name, seed=None):
     return ExperimentIntent(name=name, scenario=schedule.scenario.clone(), goals=schedule.goals.clone(),
         blocks=[p.clone() for p in schedule.blocks], initial_schedule=schedule_approximation(schedule),
         decisions=deepcopy(schedule.repaired_decisions), seed=schedule.scenario.seed if seed is None else seed,
-        provenance={'parent_schedule': schedule.name, 'purpose': 'optimization_input'})
+        provenance={'parent_schedule': schedule.name, 'purpose': 'optimization_input',
+                    **{key: deepcopy(schedule.provenance[key]) for key in
+                       ('system_generated_goals', 'system_generated_constraints') if key in schedule.provenance}})
 
 
 def clone_search_intent(intent):

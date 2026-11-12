@@ -39,6 +39,7 @@
 - [линейное оценивание и статистика](physics/statistics/estimation.md).
 
 Метрики оптимизации по задачам:
+- [подбор параметров исходного опыта и выбор варианта](L1_optimizer/optimization/search.md#поиск-по-общему-составу-эксперимента),
 - [выбор источников и состава сети](L1_optimizer/antenna/network.md),
 - [общий многокритериальный поиск](L1_optimizer/optimization/search.md),
 - [параметры и порядок пачек КРСДБ](L1_optimizer/spacecraft/interferometry.md).
@@ -152,6 +153,7 @@
 | [Мягкие предпочтения при планировании](../tutorials/optimization/30_soft_constraints.py) | [Action](../src/mission_planner/domain/__init__.py); [ConstraintSpec](../src/mission_planner/domain/__init__.py) | См. функции в файле |
 | [Обязательные временные ограничения](../tutorials/optimization/31_hard_constraints.py) | [ConstraintSpec](../src/mission_planner/domain/__init__.py); [bind_formula](../src/mission_planner/domain/formula_constraints.py) | См. функции в файле |
 | [Перенос целого блока наблюдений](../tutorials/optimization/32_block_search.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | См. функции в файле |
+| [Выбор параметров общего опыта и повторный расчёт найденного варианта](../tutorials/optimization/45_system_design.py) | [design_candidate](../src/mission_planner/plugins/experiment/system_search_tasks.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--directory` |
 | [Внешний оптимизатор SciPy через стандартный L1 API](../tutorials/optimization/external_optimizer.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
 | [Замена L2 алгоритмом назначения SciPy и ремонт расписания](../tutorials/optimization/external_scheduler.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [application_plugin](../src/mission_planner/scenarios/builtin.py) | См. функции в файле |
 

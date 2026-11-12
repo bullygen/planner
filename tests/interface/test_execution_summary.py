@@ -19,6 +19,12 @@ const full={...input,feasible:true,twin:{success:true,executed_actions:[{goal_id
 assert.strictEqual(describe(full).completed,2);assert.strictEqual(describe(full).feasible,true);
 assert(describe({...full,science:{metrics:{data_identifiable:false,posterior_identifiable:true}}}).science.includes('одних данных недостаточно'));
 assert.strictEqual(describe({type:'DataProduct'}),null);
+const omitted=JSON.parse(JSON.stringify(full));
+omitted.schedule.goals={items:{g1:{optional:false},g2:{optional:true},support2:{optional:true}}};
+omitted.schedule.actions=[{goal_id:'g1'}];omitted.twin.executed_actions=[{goal_id:'g1'}];
+assert.strictEqual(describe(omitted).omitted,1);assert.strictEqual(describe(omitted).completed,1);
+omitted.schedule.goals.items.g2.optional=false;assert.strictEqual(describe(omitted).omitted,0);
+delete omitted.schedule.goals;assert.strictEqual(describe(omitted).omitted,null);
 '''
     subprocess.run(['node','-e',code,str(source)],check=True)
 

@@ -31,6 +31,8 @@ class InputForm:
     """Необязательная проверка предметных связей доверенным пакетом, без расчёта моделей."""
     prepare: Callable | None = None
     """Необязательное приведение служебных полей из явных входов, без подстановки физики."""
+    validate_context: Callable | None = None
+    """Проверка (entity, planner) относительно сохранённых входов и каталога, без вычисления моделей."""
 
 
 @lru_cache(maxsize=128)
@@ -50,17 +52,50 @@ def _check_schema(serialized):
         if 'x-options-from' in rule:
             source = rule['x-options-from']
             if (rule.get('type') != 'string' or not isinstance(source, dict)
-                    or set(source) - {'path', 'value', 'label'} or not isinstance(source.get('path'), list)
-                    or not source['path'] or any(not isinstance(key, str) or not key for key in source['path'])
+                    or set(source) - {'path', 'paths', 'value', 'label', 'where'}
+                    or ('path' in source) == ('paths' in source)
+                    or not isinstance(source.get('paths', [source.get('path')]), list)
+                    or not source.get('paths', [source.get('path')])
+                    or any(not isinstance(path, list) or not path or any(not isinstance(key, str) or not key for key in path)
+                           for path in source.get('paths', [source.get('path')]))
                     or not isinstance(source.get('value'), str) or not source['value']
                     or ('label' in source and (not isinstance(source['label'], str) or not source['label']))):
                 raise ValueError('Неверное описание ссылочного поля')
+            if 'where' in source and (not isinstance(source['where'], dict)
+                    or set(source['where']) != {'field', 'contains'}
+                    or any(not isinstance(value, str) or not value for value in source['where'].values())):
+                raise ValueError('Неверное условие отбора объектов')
         if 'x-unique-key' in rule and (rule.get('type') != 'array'
                 or not isinstance(rule['x-unique-key'], str) or not rule['x-unique-key']):
             raise ValueError('Неверное описание идентификаторов коллекции')
         for key in ('x-key-title', 'x-key-prefix'):
             if key in rule and (rule.get('type') != 'object' or not isinstance(rule[key], str) or not rule[key].strip()):
                 raise ValueError('Неверное название ключа коллекции')
+        if 'x-empty-label' in rule and (not isinstance(rule['x-empty-label'], str) or not rule['x-empty-label'].strip()):
+            raise ValueError('Неверная подпись пустого выбора')
+        if 'x-discriminator' in rule:
+            key = rule['x-discriminator']
+            cases = rule.get('oneOf')
+            if (rule.get('type') != 'object' or not isinstance(key, str) or key not in rule.get('properties', {})
+                    or not isinstance(cases, list) or not cases
+                    or any(not isinstance(case, dict) or 'const' not in case.get('properties', {}).get(key, {}) for case in cases)):
+                raise ValueError('Неверное описание вариантов формы')
+        if 'x-module-settings' in rule:
+            settings = rule['x-module-settings']
+            if (rule.get('type') != 'object' or not isinstance(settings, dict)
+                    or set(settings) != {'kind', 'scenario', 'engine', 'parameters', 'mode'}
+                    or any(not isinstance(item, str) or not item for item in settings.values())
+                    or any(settings[key] not in rule.get('properties', {}) for key in ('engine', 'parameters', 'mode'))):
+                raise ValueError('Неверное описание настроек модуля')
+        if 'x-parameter-path' in rule:
+            spec = rule['x-parameter-path']
+            if (rule.get('type') != 'array' or not isinstance(spec, dict)
+                    or set(spec) != {'system_path', 'input_field', 'policy'}
+                    or not isinstance(spec['system_path'], list) or not spec['system_path']
+                    or any(not isinstance(key, str) or not key for key in spec['system_path'])
+                    or not isinstance(spec['input_field'], str) or not spec['input_field']
+                    or not isinstance(spec['policy'], dict)):
+                raise ValueError('Неверное описание выбора численного поля')
         if 'x-project-input' in rule and (rule.get('type') != 'string' or rule['x-project-input'] is not True):
             raise ValueError('Неверное описание выбора входа проекта')
         for key in ('x-input-objects-from', 'x-input-adapters-from', 'x-input-adapter-from'):
@@ -72,6 +107,8 @@ def _check_schema(serialized):
             annotations(rule.get(key))
         for child in rule.get('prefixItems', []):
             annotations(child)
+        for child in rule.get('oneOf', []):
+            annotations(child)
     annotations(schema)
 
 
@@ -80,7 +117,7 @@ def validate_declaration(form):
     if (not isinstance(form, InputForm) or not isinstance(form.title, str) or not form.title.strip()
             or not isinstance(form.schema, dict) or form.schema.get('type') != 'object'
             or not isinstance(form.draft, dict) or any(method is not None and not callable(method)
-                                                       for method in (form.validate, form.prepare))):
+                                                       for method in (form.validate, form.prepare, form.validate_context))):
         raise PlannerError('INPUT_FORM_INVALID', 'Нужны название, схема объекта и словарь черновика')
     try:
         json.dumps(form.draft, allow_nan=False)
@@ -132,7 +169,8 @@ def validate_input(plugins, name, entity, *, domain=True):
                    'uniqueItems': 'элементы не должны повторяться', 'enum': 'выберите допустимое значение',
                    'const': 'значение не соответствует выбранной форме',
                    'minimum': 'значение меньше допустимого', 'maximum': 'значение больше допустимого',
-                   'exclusiveMinimum': 'значение должно быть больше нижней границы'}
+                   'exclusiveMinimum': 'значение должно быть больше нижней границы',
+                   'exclusiveMaximum': 'значение должно быть меньше верхней границы'}
         reason = reasons.get(error.validator, 'значение не соответствует описанию поля')
         raise PlannerError('INPUT_FORM_VALUE_INVALID', f'{title}: {reason}.', field=path)
     _validate_relations(available[name].schema, entity, entity)
@@ -140,7 +178,7 @@ def validate_input(plugins, name, entity, *, domain=True):
         available[name].validate(deepcopy(entity))
 
 
-def prepare_input(plugins, name, entity):
+def prepare_input(plugins, name, entity, *, context=None):
     """Подготовить и проверить независимый вход той же операции configure.
 
     Сначала проверяется заполненная схема. Автор формы может вывести служебные
@@ -155,6 +193,8 @@ def prepare_input(plugins, name, entity):
         if not isinstance(result, dict) or any(result.get(key) != entity.get(key) for key in ('name', 'type')):
             raise PlannerError('INPUT_FORM_PREPARATION_INVALID', 'Подготовка должна сохранить имя и тип входа')
     validate_input(plugins, name, result)
+    if form.validate_context is not None:
+        form.validate_context(deepcopy(result), context)
     return result
 
 
@@ -166,14 +206,26 @@ def _validate_relations(rule, value, root, path=()):
     """
     if not isinstance(rule, dict):
         return
+    discriminator = rule.get('x-discriminator')
+    if discriminator and isinstance(value, dict):
+        selected = value.get(discriminator, rule.get('properties', {}).get(discriminator, {}).get('default'))
+        branch = next((item for item in rule.get('oneOf', [])
+                       if item.get('properties', {}).get(discriminator, {}).get('const') == selected), None)
+        if branch:
+            rule = {**rule, 'properties': {**rule.get('properties', {}), **branch.get('properties', {})}}
     title = rule.get('title') or (str(path[-1]) if path else 'Вход')
     source = rule.get('x-options-from')
     if source:
-        collection = root
-        for key in source['path']:
-            collection = collection.get(key) if isinstance(collection, dict) else None
-        available = [row[source['value']] for row in collection
-                     if isinstance(row, dict) and isinstance(row.get(source['value']), str)] if isinstance(collection, list) else []
+        available = []
+        for keys in source.get('paths', [source.get('path')]):
+            collection = root
+            for key in keys:
+                collection = collection.get(key) if isinstance(collection, dict) else None
+            if isinstance(collection, list):
+                available.extend(row[source['value']] for row in collection
+                    if isinstance(row, dict) and isinstance(row.get(source['value']), str)
+                    and ('where' not in source or isinstance(row.get(source['where']['field']), list)
+                         and source['where']['contains'] in row[source['where']['field']]))
         if value not in available:
             raise PlannerError('INPUT_FORM_REFERENCE_INVALID', f'{title}: выберите существующий объект.', field=list(path))
     if isinstance(value, dict):

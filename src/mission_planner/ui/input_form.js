@@ -2,8 +2,20 @@
 'use strict';
 globalThis.InputFormEditor = (() => {
   const clone = value => value === undefined ? undefined : structuredClone(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function variantSchema(rule,value) {
+    const key=rule?.['x-discriminator'];if(!key || rule._resolvedVariant)return rule;
+    const selected=value?.[key] ?? rule.properties?.[key]?.default;
+    const branch=rule.oneOf?.find(item=>item.properties?.[key]?.const===selected);
+    if(!branch)return rule;
+    const properties={...rule.properties,...branch.properties};properties[key]=rule.properties[key];
+    return {...rule,_resolvedVariant:true,_excludedProperties:Object.keys(properties).filter(key=>properties[key]===false),
+      properties:Object.fromEntries(Object.entries(properties).filter(([,child])=>child!==false)),
+      required:[...new Set([...(rule.required || []),...(branch.required || [])])]};
+  }
   function initial(rule) {
     if (!rule || typeof rule !== 'object') return undefined;
+    rule=variantSchema(rule,{});
     if (rule.default !== undefined) return clone(rule.default);
     if (rule.const !== undefined) return clone(rule.const);
     if (rule.type === 'array') return Array.from({length: rule.minItems || 0}, (_,i) => initial(rule.prefixItems?.[i] || rule.items) ?? null);
@@ -17,12 +29,68 @@ globalThis.InputFormEditor = (() => {
     }
     return undefined;
   }
+  function switchVariant(rule, value, key, next) {
+    function conform(schema,current) {
+      if(!schema || typeof schema!=='object')return clone(current);
+      const shape=variantSchema(schema,current);
+      if(shape.type==='object' && current && typeof current==='object' && !Array.isArray(current)){
+        const supplied={...initial(shape),...current}, result={};
+        for(const [name,item] of Object.entries(supplied)){
+          const child=shape.properties?.[name];
+          if(shape._excludedProperties?.includes(name) || child===false || child===undefined && shape.additionalProperties===false)continue;
+          result[name]=conform(child || shape.additionalProperties,item);
+        }
+        return result;
+      }
+      if(shape.type==='array' && Array.isArray(current))return current.map((item,index)=>conform(shape.prefixItems?.[index] || shape.items,item));
+      return clone(current);
+    }
+    return conform(rule,{...value,[key]:next});
+  }
   function read(value, path) { return path.reduce((current, key) => current && Object.hasOwn(current, key) ? current[key] : undefined, value); }
   function choices(value, rule) {
-    const source=rule['x-options-from'], rows=source ? read(value, source.path) : null;
-    return Array.isArray(rows) ? rows.filter(row=>typeof row?.[source.value]==='string' && row[source.value].trim())
+    const source=rule['x-options-from'], rows=source
+      ? (source.paths || [source.path]).flatMap(path=>{const rows=read(value,path);return Array.isArray(rows)?rows:[];}) : null;
+    return Array.isArray(rows) ? [...new Map(rows.filter(row=>typeof row?.[source.value]==='string' && row[source.value].trim()
+      && (!source.where || Array.isArray(row[source.where.field]) && row[source.where.field].includes(source.where.contains)))
       .map(row=>({value:row[source.value], label:source.label && row[source.label]
-        ? row[source.label]+' · '+row[source.value] : row[source.value]})) : [];
+        ? row[source.label]+' · '+row[source.value] : row[source.value]})).map(row=>[row.value,row])).values()] : [];
+  }
+  function parameterChoices(value,path,rule,project,catalogue) {
+    const spec=rule['x-parameter-path'], target=read(value,path.slice(0,-1)), name=target?.[spec.input_field];
+    const root=name?project?.items?.[name]:read(value,spec.system_path), policy=spec.policy;
+    if(!root)return {options:[],error:'Сначала выберите существующий вход.'};
+    const form=name ? catalogue?.input_forms?.[root.provenance?.input_form] || Object.values(catalogue?.input_forms || {}).find(form=>
+      form.draft?.type===root.type && (root.scenario?.scenario?form.draft?.scenario?.scenario===root.scenario.scenario:form.draft?.format_id===root.format_id))
+      : catalogue?.input_forms?.[value.provenance?.input_form];
+    const schema=name ? form?.schema || (root.data_schema?{properties:{data:root.data_schema}}:{})
+      : read(form?.schema,spec.system_path.flatMap(key=>['properties',key])) || {};
+    const prefixes=name?policy.input_prefixes:policy.system_prefixes, options=[];
+    const profile=read(root,policy.profile_path) || {}, modules=policy.module_roles.map(role=>profile[role]).filter(Boolean);
+    let visited=0,truncated=false;
+    function visit(item,keys,definition,labels) {
+      if(++visited>20000){truncated=true;return;}
+      if(keys.some(key=>policy.protected.includes(key)))return;
+      const moduleIndex=keys.indexOf(policy.module_field);
+      if(moduleIndex>=0 && keys.length>moduleIndex+1 && !modules.includes(keys[moduleIndex+1]))return;
+      if(typeof item==='boolean' || typeof item==='number' && Number.isFinite(item)){
+        if(!prefixes.some(prefix=>same(keys.slice(0,prefix.length),prefix)))return;
+        const unit=definition?.['x-unit'], current=typeof item==='boolean'?(item?'Да':'Нет'):String(item);
+        options.push({value:keys,label:labels.join(' · ')+' = '+current+(unit?' '+unit:''),unit,current:item});return;
+      }
+      if(!item || typeof item!=='object')return;
+      for(const [key,child] of Object.entries(item)){
+        if(truncated)break;
+        const part=Array.isArray(item)?Number(key):key, next=[...keys,part];
+        if(!prefixes.some(prefix=>same(next.slice(0,prefix.length),prefix)||same(prefix.slice(0,next.length),next)))continue;
+        const childRule=Array.isArray(item)?definition?.prefixItems?.[part] || definition?.items
+          : definition?.properties?.[key] || definition?.additionalProperties;
+        const title=Array.isArray(item)?child?.title || child?.name || child?.id || child?.station_id || String(part+1):childRule?.title || key;
+        visit(child,next,childRule,[...labels,title]);
+      }
+    }
+    visit(root,[],schema,[]);
+    return {options,truncated,error:''};
   }
   function inputAdapters(item, catalogue) {
     return Object.entries(catalogue?.system_inputs || {}).filter(([name,adapter])=>item &&
@@ -68,12 +136,13 @@ globalThis.InputFormEditor = (() => {
     const node = (tag, text) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; return el; };
     let stamp = '';
     const references = new Map();
+    const parameterReferences=new Map();
     const inputReferences = new Map(), descriptions = new Map();
     let describedProject = null;
     function setOptions(input, options, saved, placeholder, error='', pending=false) {
       const empty=node('option',placeholder);empty.value='';input.replaceChildren(empty);
       for(const choice of options){const option=node('option',choice.label);option.value=JSON.stringify(choice.value);input.append(option);}
-      const missing=!pending && saved!==undefined && !options.some(choice=>choice.value===saved);
+      const missing=!pending && saved!==undefined && !options.some(choice=>same(choice.value,saved));
       if(pending && saved!==undefined){const option=node('option',String(saved)+' · чтение…');option.value=JSON.stringify(saved);input.append(option);}
       if(missing){const option=node('option',String(saved)+' · недоступно');option.value=JSON.stringify(saved);option.disabled=true;input.append(option);}
       input.value=saved===undefined?'':JSON.stringify(saved);
@@ -124,13 +193,22 @@ globalThis.InputFormEditor = (() => {
     }
     function refreshReferences(value) {
       for (const [input, {rule,path}] of references) {
-        const saved=read(value,path), options=choices(value,rule), empty=node('option','Выберите объект');
+        const saved=read(value,path), options=choices(value,rule), empty=node('option',rule['x-empty-label'] || 'Выберите объект');
         empty.value=''; input.replaceChildren(empty);
         for(const choice of options){const option=node('option',choice.label);option.value=JSON.stringify(choice.value);input.append(option);}
         const missing=saved!==undefined && !options.some(choice=>choice.value===saved);
         if(missing){const option=node('option',String(saved)+' · объекта нет в каталоге');option.value=JSON.stringify(saved);option.disabled=true;input.append(option);}
         input.value=saved===undefined?'':JSON.stringify(saved);
         input.setCustomValidity(missing?'Выберите существующий объект из каталога.':'');
+      }
+      for(const [input,{rule,path,hint}] of parameterReferences){
+        const found=parameterChoices(value,path,rule,project(),catalogue()), saved=read(value,path);
+        setOptions(input,found.options,saved,'Выберите параметр',found.error);
+        const selected=found.options.find(item=>same(item.value,saved));
+        input.title=selected?.label || '';
+        const shown=typeof selected?.current==='boolean'?(selected.current?'Да':'Нет'):String(selected?.current);
+        hint.textContent=selected ? 'Сейчас: '+shown+(selected.unit?' '+selected.unit+'. Границы и шаг — в тех же единицах.':'. Единица в описании поля не объявлена; используйте единицы исходного входа.') : '';
+        if(found.truncated)hint.textContent+=' Список ограничен первыми 20 000 полями входа.';
       }
     }
     function write(path, next, redraw = false) {
@@ -144,16 +222,29 @@ globalThis.InputFormEditor = (() => {
     function render(rule, value, path, parent, required = false) {
       if (!rule || typeof rule !== 'object') return;
       if (rule['x-hidden']) return;
+      const variant=rule['x-discriminator']?rule:null;
+      rule=variantSchema(rule,value);
+      const moduleRule=rule['x-module-settings']?rule:null;
+      if(rule['x-module-settings'] && globalThis.ModuleSelector)rule=ModuleSelector.settingsSchema(rule,value,catalogue());
       if (!path.length && rule.type === 'object') {
         for (const [key, child] of Object.entries(rule.properties || {}))
           render(child, value?.[key], [key], parent, (rule.required || []).includes(key));
         return;
       }
       const title = rule.title || String(path.at(-1) || 'Задача');
+      if(rule['x-parameter-path']){
+        const label=node('label',title+(required?' *':'')), input=node('select'),hint=node('small');
+        input.dataset.inputPath=JSON.stringify(path);input.required=required;input.disabled=!canWrite();
+        input.addEventListener('input',()=>write(path,input.value?JSON.parse(input.value):undefined));
+        label.append(input,hint);parent.append(label);parameterReferences.set(input,{rule,path,hint});return;
+      }
       if (rule.type === 'object' || rule.type === 'array') {
         const group = node('fieldset'), legend = node('legend', title);
         group.dataset.inputContainer = JSON.stringify(path);
-        group.className = 'input-form-group'; group.append(legend); parent.append(group);
+        group.className = 'input-form-group'+(rule['x-inline']?' input-form-inline':'');
+        if(rule['x-inline'])legend.hidden=true;
+        if(Object.values(rule.properties || {}).some(child=>child?.['x-parameter-path']))group.classList.add('input-form-parameter-target');
+        group.append(legend); parent.append(group);
         if (rule.description) group.append(node('p', rule.description));
         const mapping = rule.type === 'object' && !rule.properties && typeof rule.additionalProperties === 'object';
         const fixed = rule.type === 'array' && Number.isInteger(rule.minItems) && rule.minItems>0 && rule.minItems===rule.maxItems;
@@ -204,6 +295,7 @@ globalThis.InputFormEditor = (() => {
             render(child, entry, [...path, part], row, true);
             const actions = node('div'); actions.className = 'button-row';
             const remove = node('button', 'Удалить элемент'); remove.type = 'button'; remove.disabled = !canWrite();
+            actions.hidden=!!rule['x-keep-minimum'] && entries.length<=(rule.minItems || 0);
             remove.addEventListener('click', () => {
               const current = read(ConfigurationHelp.parseEditor(editor), path);
               if (mapping) { const next = {...current}; delete next[key]; write(path, next, true); }
@@ -229,12 +321,17 @@ globalThis.InputFormEditor = (() => {
           actions.append(add); group.append(actions);
           if (!entries.length) group.append(node('p', 'Список пуст.'));
         } else {
-          for (const [key, child] of Object.entries(rule.properties || {}))
-            render(child, value?.[key], [...path, key], group, (rule.required || []).includes(key));
+          for (const [key, child] of Object.entries(rule.properties || {})){
+            const module=rule['x-module-settings'];
+            render({...child,...(variant && key===variant['x-discriminator']?{_variantParent:variant}:{}),
+              ...(module && [module.engine,module.mode].includes(key)?{_moduleParent:moduleRule}:{})},
+              value?.[key], [...path, key], group, (rule.required || []).includes(key));
+          }
         }
         return;
       }
       const label = node('label', title + (rule['x-unit'] ? ', ' + rule['x-unit'] : '') + (required ? ' *' : ''));
+      if(value===undefined && rule.default!==undefined)value=clone(rule.default);
       const select = rule.enum || rule.type === 'boolean' || rule['x-options-from'] || rule['x-project-input'] || rule['x-input-objects-from'] || rule['x-input-adapters-from'];
       const input = node(select ? 'select' : 'input'); input.disabled = !canWrite(); input.required = required;
       input.dataset.inputPath = JSON.stringify(path);
@@ -243,6 +340,10 @@ globalThis.InputFormEditor = (() => {
         for (const item of rule.enum || (rule.type==='boolean' ? [true, false] : [])) {
           const option = node('option', rule['x-enum-labels']?.[item] || (item === true ? 'Да' : item === false ? 'Нет' : String(item)));
           option.value = JSON.stringify(item); input.append(option);
+        }
+        if(rule.enum && value!==undefined && !rule.enum.some(item=>same(item,value))){
+          const unavailable=node('option',String(value)+' · недоступно');unavailable.value=JSON.stringify(value);
+          unavailable.disabled=true;input.append(unavailable);input.setCustomValidity('Выберите доступное значение.');
         }
         input.value = value === undefined || value === null ? '' : JSON.stringify(value);
       } else {
@@ -260,11 +361,21 @@ globalThis.InputFormEditor = (() => {
         if (input.value !== '') {
           next = select ? JSON.parse(input.value) : input.type === 'number' ? Number(input.value) : input.value;
           if (input.type === 'number' && (!Number.isFinite(next) || (rule.type === 'integer' && !Number.isInteger(next)) ||
-              (rule.exclusiveMinimum !== undefined && next <= rule.exclusiveMinimum))) {
+              (rule.exclusiveMinimum !== undefined && next <= rule.exclusiveMinimum) ||
+              (rule.exclusiveMaximum !== undefined && next >= rule.exclusiveMaximum))) {
             input.setCustomValidity('Проверьте допустимое числовое значение.'); return;
           }
         }
-        write(path, next);
+        if(rule._variantParent){
+          const latest=read(ConfigurationHelp.parseEditor(editor),path.slice(0,-1)) || {};
+          write(path.slice(0,-1),switchVariant(rule._variantParent,latest,path.at(-1),next),true);
+        }else if(rule._moduleParent){
+          const latest=read(ConfigurationHelp.parseEditor(editor),path.slice(0,-1)) || {};
+          const selected={...latest,[path.at(-1)]:next}, spec=rule._moduleParent['x-module-settings'];
+          const shape=ModuleSelector.settingsSchema(rule._moduleParent,selected,catalogue());
+          selected[spec.parameters]=initial(shape.properties[spec.parameters]);
+          write(path.slice(0,-1),selected,true);
+        }else write(path, next);
       });
       label.append(input); if (rule.description) label.append(node('small', rule.description)); parent.append(label);
       if (rule['x-options-from']) references.set(input, {rule,path});
@@ -280,6 +391,7 @@ globalThis.InputFormEditor = (() => {
       if (stamp === nextStamp) { refreshReferences(value); refreshInputReferences(value); return; }
       stamp = nextStamp;
       references.clear();
+      parameterReferences.clear();
       inputReferences.clear();
       host.replaceChildren(node('h3', form.title));
       if (form.schema.description) host.append(node('p', form.schema.description));
@@ -298,5 +410,5 @@ globalThis.InputFormEditor = (() => {
     editor.addEventListener('input', refresh);
     return {refresh, validate};
   }
-  return {initial, read, replace, choices, projectInputs, inputAdapters, adapterSelection, draft, attach};
+  return {initial, read, replace, choices, parameterChoices, variantSchema, switchVariant, projectInputs, inputAdapters, adapterSelection, draft, attach};
 })();

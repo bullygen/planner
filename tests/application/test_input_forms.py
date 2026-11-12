@@ -77,3 +77,21 @@ def test_preparation_cannot_change_identity_or_evade_validation(patch, code):
     with pytest.raises(PlannerError, match=code):
         prepare_input((ApplicationPlugin(name='test', input_forms={'form':form}),),
                       'form', {'name':'original','type':'DataProduct','count':0})
+
+
+def test_choices_can_refer_to_observations_and_transfers_without_merging_their_data():
+    form = InputForm('Общая программа', {'type':'object','properties':{
+        'chosen':{'type':'string','x-options-from':{'paths':[['observations'],['transfers']],'value':'id'}}}}, {})
+    plugins = (ApplicationPlugin(name='common', input_forms={'common':form}),)
+    for identity in ('observe', 'send'):
+        validate_input(plugins, 'common', {'observations':[{'id':'observe'}], 'transfers':[{'id':'send'}], 'chosen':identity})
+    with pytest.raises(PlannerError, match='INPUT_FORM_REFERENCE_INVALID'):
+        validate_input(plugins, 'common', {'observations':[], 'transfers':[], 'chosen':'send'})
+
+
+@pytest.mark.parametrize('paths', [[], [[]], ['observations'], [['observations'], None]])
+def test_invalid_multiple_choice_paths_are_rejected(paths):
+    form = InputForm('Bad', {'type':'object','properties':{
+        'chosen':{'type':'string','x-options-from':{'paths':paths,'value':'id'}}}}, {})
+    with pytest.raises(PlannerError, match='INPUT_FORM_INVALID'):
+        validate_plugins((ApplicationPlugin(name='bad', input_forms={'bad':form}),))

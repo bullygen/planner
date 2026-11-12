@@ -5,21 +5,7 @@
 """
 
 from mission_planner.errors import PlannerError
-
-GROUPS = ('env', 'spacecraft', 'science', 'obs_other', 'urgency', 'other')
-
-
-def predicate_groups(value):
-    """Имена групп фиксированы сценарием; каждый элемент — имя ConstraintSpec."""
-    if not isinstance(value, dict) or set(value) - set(GROUPS):
-        raise PlannerError('OBSERVATION_PREDICATES_INVALID', 'Неизвестная группа предикатов наблюдения')
-    result = {}
-    for group, names in value.items():
-        if (not isinstance(names, list) or any(not isinstance(name, str) or not name for name in names)
-                or len(set(names)) != len(names)):
-            raise PlannerError('OBSERVATION_PREDICATES_INVALID', 'Укажите уникальные имена ConstraintSpec', group=group)
-        result[group] = list(names)
-    return result
+from mission_planner.domain.observation_conditions import GROUPS as GROUPS, predicate_groups as predicate_groups
 
 
 def retain_predicate_context(scenario, goals):

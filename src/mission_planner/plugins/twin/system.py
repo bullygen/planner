@@ -28,6 +28,13 @@ class SystemTwin:
 
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
+        'checker': '../scheduler/checker.py',
+        'formulas': '../../domain/formula_constraints.py',
+        'expressions': '../../domain/expressions.py',
+        'precedence_contract': '../../domain/precedence.py',
+        'preference_contract': '../../domain/preferences.py',
+        'observation_conditions': '../../domain/observation_conditions.py',
+        'spacecraft_predicates': '../../scenarios/spacecraft/spacecraft_predicates.py',
         'transfers': '../experiment/data_transport/system_transfers.py',
         'receiver_admission': '../../scenarios/data_transport/reception.py',
         'delivery_receipt': '../science/spacecraft/spacecraft_delivery.py',

@@ -8,6 +8,7 @@ from mission_planner.domain import PipelineDefinition
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, read_system, system_view
 from mission_planner.plugins.experiment.system_bindings import BINDINGS_FORMAT, bind_system, read_bound_system
+from mission_planner.plugins.experiment.system_search_tasks import OptimizeExperimentSystem, SelectExperimentDesign
 from mission_planner.ports.tasks import ScenarioTask
 
 
@@ -125,4 +126,4 @@ class EvaluateExperimentSystem(ScenarioTask):
 
 
 TASKS = (InspectExperimentSystem, InspectSystemInput, BindExperimentSystem, InspectSystemBindings,
-         CompileExperimentSystem, EvaluateExperimentSystem)
+         CompileExperimentSystem, EvaluateExperimentSystem, OptimizeExperimentSystem, SelectExperimentDesign)

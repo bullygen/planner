@@ -23,6 +23,7 @@ def compile_composed_system(planner, materialized, bound):
     Отдельные научные L4 не выдаются за совместную обработку их измерений.
     """
     from mission_planner.app.system_programs import prepare_model_program
+    from mission_planner.app.system_requirements import native_requirements, observation_optional, project_requirements
 
     system = bound["system"]
     from mission_planner.app.system_transfers import transfer_links
@@ -61,7 +62,11 @@ def compile_composed_system(planner, materialized, bound):
         for observation in system["observations"]:
             participants = [item for item in observation["instrument_ids"] if item in owned]
             if participants:
-                local_system["observations"].append({**deepcopy(observation), "instrument_ids": participants})
+                local_system["observations"].append({**deepcopy(observation), "instrument_ids": participants,
+                                                    'optional': observation_optional(system, observation)})
+        if 'constraints' in system:
+            present = {row['id'] for row in [*local_system['observations'], *local_system['transfers']]}
+            local_system['constraints'] = project_requirements(system, present)
         native = prepare_model_program(planner, materialized, bound, name, local_system)
         sandbox = sandbox or native.scenario.sandbox
         if native.scenario.profile.observation or native.scenario.profile.science:
@@ -109,6 +114,12 @@ def compile_composed_system(planner, materialized, bound):
             if matches[0].get('state_owner_component_id') is not None:
                 occupied.add(matches[0]['state_owner_component_id'])
         start, end = observation["window_s"]
+        priorities = {record['intent']['goals']['items'][record['observation_goals'][observation['id']][0]]['priority']
+                      for record in records.values() if observation['id'] in record['observation_goals']}
+        if len(priorities) != 1:
+            raise PlannerError('SYSTEM_PRIORITY_REQUIRED',
+                'Входы моделей задают разные приоритеты; укажите общий приоритет наблюдения',
+                observation_id=observation['id'])
         goals.add(
             ObservationGoal(
                 name=observation["id"],
@@ -117,7 +128,9 @@ def compile_composed_system(planner, materialized, bound):
                 resources=sorted(occupied),
                 duration_s=observation["duration_s"],
                 windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
-                optional=False,
+                priority=priorities.pop(),
+                optional=observation_optional(system, observation),
+                parameters=({'predicates': deepcopy(observation['predicates'])} if 'predicates' in observation else {}),
             )
         )
     for request in system['transfers']:
@@ -127,6 +140,8 @@ def compile_composed_system(planner, materialized, bound):
             resources=[link['transmitter_component_id'], link['receiver_component_id']], duration_s=request['duration_s'],
             windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
     resources = {key for goal in goals.get_items() for key in goal.resources}
+    from mission_planner.domain.program_origin import constraint_identities, goal_identities
+    conditions = native_requirements(system, {goal.name: [goal.name] for goal in goals.get_items()}, sandbox=sandbox)
     stamp = {
         "system_name": bound["system_name"],
         "system_hash": bound["system_hash"],
@@ -135,6 +150,7 @@ def compile_composed_system(planner, materialized, bound):
         "transfer_goals": {row['id']: [row['id']] for row in system['transfers']},
         "support_goals": [],
         "input_refs": list(inputs),
+        "goal_identities": goal_identities(goals),
     }
     scene = ScenarioSnapshot(
         name=system["system_id"] + "-models",
@@ -154,6 +170,7 @@ def compile_composed_system(planner, materialized, bound):
             "system_transfers_hash": digest(links),
             "system_planning": deepcopy(system.get("planning", {})),
             "objectives": deepcopy(objectives),
+            "constraints": conditions,
             "planning_metrics": {"action_kinds": ["system_observation"]},
             "concurrent_actions": {
                 "resource_limits": {key: {"capacity": 1.0, "unit": "1"} for key in resources},
@@ -163,6 +180,7 @@ def compile_composed_system(planner, materialized, bound):
         },
     )
     objective_units(scene)
+    stamp['constraint_identities'] = constraint_identities(scene)
     scene.provenance["system_program"] = deepcopy(stamp)
     return ExperimentIntent(
         name=system["system_id"] + "-program",

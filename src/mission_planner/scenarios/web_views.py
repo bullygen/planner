@@ -7,7 +7,11 @@ def extensions():
     root = Path(__file__).with_name("ui")
     spacecraft = root.parent / 'spacecraft/ui'
     antenna = root.parent / 'antenna/ui'
+    optimization = root.parent / 'optimization/ui'
     result = []
+    result.append(WebExtension(name='optimization', module='results.js',
+        assets={name: optimization / name for name in ('results.js', 'results.html')},
+        fragments={'science-details': 'results.html'}))
     result.append(WebExtension(name='downlink', module='downlink.js',
         assets={name: spacecraft / name for name in ('downlink.js', 'downlink-details.html', 'downlink-plot-help.html', 'downlink-summary.html')},
         fragments={'telemetry-details': 'downlink-details.html', 'plot-controls': 'downlink-plot-help.html',

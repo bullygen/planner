@@ -32,4 +32,5 @@ def checked_schedule_result(result, source, *, operation, revalidate_block_confi
         actual = {action.name: action.to_dict() for action in result.actions}
         if any(actual.get(name) != value for name, value in protected.items()):
             raise PlannerError('SCHEDULER_PROTECTED_CHANGED', 'L2 изменил прошлое или закреплённое действие')
-    return result
+    from mission_planner.domain.program_origin import record_program_result
+    return record_program_result(source, result)

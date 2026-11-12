@@ -12,7 +12,10 @@ from functools import lru_cache
 from jsonschema import Draft202012Validator
 
 from mission_planner.domain import DataProduct
+from mission_planner.domain.observation_conditions import GROUPS
 from mission_planner.errors import PlannerError
+from mission_planner.plugins.experiment.design_form import design_schema
+from mission_planner.plugins.experiment.conditions import condition_schema
 
 SYSTEM_FORMAT = 'experiment-system-1.0'
 ROLES = ('carrier', 'instrument', 'transmitter', 'receiver', 'target', 'processor')
@@ -61,6 +64,15 @@ def _schema():
                            'uniqueItems': True, 'items': _ref('Прибор')},
         'window_s': _vector('Допустимое окно: начало, конец', 's', 2),
         'duration_s': {'type': 'number', 'title': 'Длительность наблюдения', 'x-unit': 's', 'exclusiveMinimum': 0},
+        'priority': {'type': 'number', 'title': 'Приоритет этого наблюдения', 'minimum': 0,
+                     'description': 'Если не задан, используются согласованные приоритеты входов моделей.'},
+        'optional': {'type': 'boolean', 'title': 'Можно пропустить', 'default': False,
+                     'description': 'Наблюдение для обязательной передачи данных всё равно требуется выполнить.'},
+        'predicates': {**_object('Назначение условий наблюдения', {
+            key: {'type': 'array', 'title': title, 'uniqueItems': True, 'items': {
+                **_text('Условие'), 'x-options-from': {'path': ['data', 'constraints'], 'value': 'name'}}}
+            for key, title in zip(GROUPS, ('Окружение', 'Носитель', 'Наука', 'Условия наблюдения', 'Срочность', 'Прочие'), strict=True)
+        }, ()), 'description': 'Необязательная группировка ссылок для отчёта. Формулы проверяются по указанным в них заданиям и без этой группировки.'},
     }, ('id', 'target_id', 'instrument_ids', 'window_s', 'duration_s'))
     transfer = _object('Задание передачи', {
         'id': _text('Идентификатор передачи'),
@@ -95,12 +107,14 @@ def _schema():
         'observations': collection('Программа наблюдений', observation, 'id'),
         'transfers': collection('Программа доставки', transfer, 'id'),
         'model_bindings': collection('Входы моделей и объекты', binding),
+        'constraints': collection('Условия и предпочтения программы', condition_schema(), 'name'),
         'objectives': collection('Общие критерии расписания', _object('Критерий', {
             'name': _text('Имя критерия'), 'metric': _text('Показатель'), 'unit': _text('Единица'),
             'source': {'type': 'string', 'enum': ['planning'], 'title': 'Источник показателя', 'default': 'planning'},
             'direction': {'type': 'string', 'enum': ['min','max'], 'title': 'Направление улучшения'},
         }, ('name','metric','unit','source','direction'))),
         'seed': {'type': 'integer', 'minimum': 0, 'title': 'Зерно общего поиска', 'default': 42},
+        'optimization': design_schema(),
         'planning': _object('Настройки общего поиска', {
             key: {'type': 'integer', 'minimum': 1, 'title': title} for key,title in (
                 ('max_checks','Предел физических проверок'), ('max_grid_cells','Предел размера сетки'),
@@ -157,6 +171,8 @@ def validate_system(value):
     transfers = _index(value['transfers'], 'transfers')
     if set(observations) & set(transfers):
         _error('Идентификаторы наблюдений и передач должны различаться')
+    from mission_planner.app.system_requirements import validate_requirements
+    validate_requirements(value)
     parents = {}
     bindings_seen = set()
     for binding in value.get('model_bindings', []):
@@ -235,7 +251,8 @@ def validate_system(value):
 def system_product(name, definition):
     """Создать обычный MSB DataProduct после проверки состава, не запуская опыт."""
     validate_system(definition)
-    return DataProduct(name=name, format_id=SYSTEM_FORMAT, data=deepcopy(definition), data_schema=system_schema())
+    return DataProduct(name=name, format_id=SYSTEM_FORMAT, data=deepcopy(definition), data_schema=system_schema(),
+                       provenance={'input_form': 'experiment_system'})
 
 
 def read_system(product):
