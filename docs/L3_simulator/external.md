@@ -73,6 +73,14 @@ intent.scenario.profile.twin = module.name
 
 ## Новая папка в src и подключение через HTTPS
 
+Если библиотека предоставляет состояния для пользовательских условий,
+функциональный L3 дополнительно объявляет `condition_sources`.
+`context.condition_event(execution, samples)` проверяет её фактические отсчёты
+и оформляет подтверждение; обработка события и состояние на отсечке должны
+соответствовать API самого симулятора. Полный контракт описан в
+[состояниях физического объекта](../architecture/EXTENSIONS.md#состояния-физического-объекта).
+Это необязательное расширение обычного L3, а не требование к каждому расчёту.
+
 1. Создайте `src/my_computation/__init__.py`. Поместите туда функцию,
    объявление `Module` и `application_plugin = plugin(module)`.
    Для двух функций L4 используется `plugin(observer_module, science_module)`.
@@ -116,7 +124,7 @@ my_computation = "my_computation:application_plugin"
 создаёт общий адаптер; `MujocoTwin()` — его короткая фабрика для Python.
 GDS получает прогнозы через готовый `GdsOracleAdapter` и одну
 `mechanism_oracle(query, context)`.
-Полный код — [mujoco_example.py](../../tutorials/mechanics/mujoco_example.py).
+Полный код — [01_mujoco_example.py](../../tutorials/mechanics/01_mujoco_example.py).
 Описание нативных классов и функций находится в
 [официальном Python API MuJoCo](https://mujoco.readthedocs.io/en/stable/python.html).
 
@@ -420,7 +428,7 @@ module = Module('receiving-array', 'L3', run_with_trajectories,
 `spacecraft-track`. Для этого антенного случая ключ соответствует цели
 действия `receive`; значение — таблица стандартного геометрического формата.
 Иной модуль определяет смысл своих входов сам. Пример данных и полного запуска —
-[сопровождение аппарата](../../tutorials/antenna/41_spacecraft_tracking.py).
+[сопровождение аппарата](../../tutorials/antenna/14_spacecraft_tracking.py).
 
 После успешной проверки `planner.simulate(checked)` использует закреплённые
 ссылки автоматически. Если объект изменился, возникает

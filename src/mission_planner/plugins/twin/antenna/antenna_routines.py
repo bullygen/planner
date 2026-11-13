@@ -61,7 +61,7 @@ def condition_samples(action, rule, entry_only, *, read_state, quantum):
                 yield {"time_s": at_s, "values": state[key], "units": STATE_UNITS, "resource_id": key}
 
 
-def monitor_antenna(schedule, violations, trace, states, executed, *, trajectories=None):
+def monitor_antenna(schedule, violations, trace, states, executed, *, trajectories=None, assessment=None):
     """Отсечь прогноз на первой дискретной проверке; скорости не обнуляются."""
     if not has_runtime_conditions(schedule):
         return violations, trace, states, executed
@@ -77,7 +77,7 @@ def monitor_antenna(schedule, violations, trace, states, executed, *, trajectori
         reader = tracking_reader(schedule.scenario, action, read_state, trajectories=trajectories)
         return condition_samples(action, rule, entry_only, read_state=reader, quantum=quantum)
 
-    event = first_termination(schedule, samples)
+    event = first_termination(schedule, samples, assessment=assessment)
     if event is None:
         return violations, trace, states, executed
     at_s = event["time_s"]

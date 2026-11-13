@@ -42,7 +42,7 @@
 если он расположен иначе, измените только этот путь. Каталоги EOP и нагрузок
 берутся из установленного `ariadna_data`. Никакие файлы не скачиваются.
 
-Функция [make_intent](../../../tutorials/astrometry/eop_example.py) задаёт один
+Функция [make_intent](../../../tutorials/astrometry/02_eop_example.py) задаёт один
 скан трёх станций. Координаты и скорости станций взяты из примера внешней
 библиотеки. Механические ограничения, шумы и априорное распределение заданы
 как учебные входы, а не как подтверждённый паспорт реальной сети.
@@ -53,7 +53,7 @@ from runpy import run_path
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 
-make_intent = run_path('tutorials/astrometry/eop_example.py')['make_intent']
+make_intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent']
 intent = make_intent('data/system/science/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='eop-one-scan')
 project.add_item(intent)
@@ -329,7 +329,7 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 
-intent = run_path('tutorials/astrometry/eop_example.py')['make_intent'](
+intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
     'data/system/science/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='eop-prior-comparison')
 project.add_item(intent)

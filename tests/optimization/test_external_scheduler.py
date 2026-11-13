@@ -17,7 +17,7 @@ def module():
         import scipy_scheduler_example
         return scipy_scheduler_example
     except ImportError:
-        path = Path(__file__).resolve().parents[2] / 'tutorials/optimization/external_scheduler.py'
+        path = Path(__file__).resolve().parents[2] / 'tutorials/optimization/08_external_scheduler.py'
         spec = importlib.util.spec_from_file_location('external_scheduler_example', path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module

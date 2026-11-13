@@ -1,6 +1,6 @@
 """Write explicit synthetic receiver-mode inputs for the common scenario CLI.
 
-python tutorials/scenarios/22_svlbi_receiver_modes.py --output data/scenarios/svlbi/receiver-modes
+python tutorials/scenarios/07_svlbi_receiver_modes.py --output data/scenarios/svlbi/receiver-modes
 mission-planner scenario svlbi --intent data/scenarios/svlbi/receiver-modes/intent.json \
     --operation optimize --attributes data/scenarios/svlbi/receiver-modes/search.json
 

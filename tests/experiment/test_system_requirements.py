@@ -121,7 +121,7 @@ def test_required_delivery_keeps_its_observation_required(factory):
     from pathlib import Path
     from runpy import run_path
 
-    planner, original = run_path(str(Path("tutorials/scenarios/43_system_downlink.py")))[factory]()
+    planner, original = run_path(str(Path("tutorials/scenarios/09_system_downlink.py")))[factory]()
     value = deepcopy(original.data)
     value["observations"][0]["optional"] = True
     value["transfers"] = value["transfers"][:1]

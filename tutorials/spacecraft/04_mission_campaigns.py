@@ -1,6 +1,6 @@
 """Spacecraft: назначение 1000 целей на год и native уточнение двух коротких окон.
 
-python tutorials/spacecraft/08_mission_campaigns.py --mode all --output build/certification/campaigns.json
+python tutorials/spacecraft/04_mission_campaigns.py --mode all --output build/certification/campaigns.json
 Годовой пример проверяет только assignment: окна и экспозиции синтетические,
 физические контракты нужно заполнить. Native часть использует учебный SOAP
 payload и две экспозиции по 1200 s с шагами GDS 1 s и 60 s.

@@ -1,6 +1,6 @@
 """Spacecraft: native scan 3660 s и две цели с автоматическим переходом SOAP.
 
-python tutorials/spacecraft/06_spacecraft_scan_and_slew.py [--output receipt.json]
+python tutorials/spacecraft/02_spacecraft_scan_and_slew.py [--output receipt.json]
 Нужна сборка SOAP из external/dependency_manifests/sources.lock.json. Все аппаратные данные — sandbox;
 проверка не является приёмкой реального КА или научной чувствительности.
 """

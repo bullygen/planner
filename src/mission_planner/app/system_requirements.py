@@ -13,6 +13,13 @@ from mission_planner.domain.precedence import validate_precedence
 from mission_planner.domain.preferences import bind_preference
 from mission_planner.errors import PlannerError
 
+OBSERVATION_PARAMETERS = ('scientific_value', 'urgency', 'partial_science_allowed')
+
+
+def observation_parameters(request):
+    """Явные требования наблюдения; отсутствие не заменяется нулём или False."""
+    return {key: request[key] for key in OBSERVATION_PARAMETERS if key in request}
+
 
 def required_observations(system):
     """Обязательная доставка требует получения указанных в ней наблюдений."""
@@ -126,12 +133,30 @@ def apply_requirements(intent, system, mapping):
     local_rules = {rule["name"] for rule in system.get("constraints", [])}
     for request in system["observations"]:
         names = mapping[request["id"]]
+        parameters = observation_parameters(request)
+        if parameters and len(names) != 1:
+            raise PlannerError(
+                'SYSTEM_OBSERVATION_REQUIREMENT_PROJECTION',
+                'Индивидуальные веса и допуск частичной экспозиции требуют одной нативной цели',
+                observation_id=request['id'],
+            )
         if observation_optional(system, request) and len(names) != 1:
             raise PlannerError(
                 "SYSTEM_OPTIONAL_PROJECTION", "Пропуск составного наблюдения требует атомарной группы целей"
             )
         for name in names:
             goal = intent.goals.get(name)
+            # Требование применяет предметный компилятор. Слепое добавление
+            # параметра здесь позволило бы модели молча его игнорировать.
+            for key, value in parameters.items():
+                actual = goal.parameters.get(key)
+                if (key not in goal.parameters or actual != value
+                        or isinstance(actual, bool) != isinstance(value, bool)):
+                    raise PlannerError(
+                        'SYSTEM_OBSERVATION_REQUIREMENT_UNSUPPORTED',
+                        'Компилятор модели не применил индивидуальное требование наблюдения',
+                        observation_id=request['id'], goal_id=name, field=key,
+                    )
             if "priority" in request:
                 goal.priority = float(request["priority"])
             goal.optional = observation_optional(system, request)

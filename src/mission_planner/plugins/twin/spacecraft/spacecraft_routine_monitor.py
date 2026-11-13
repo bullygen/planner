@@ -56,7 +56,9 @@ def monitor_spacecraft(schedule, result):
             if entry_only:
                 break
 
-    event = first_termination(schedule, samples)
+    assessment = {}
+    event = first_termination(schedule, samples, assessment=assessment)
+    result.provenance['condition_assessment'] = assessment
     if event is None:
         return result
     at_s = event["time_s"]

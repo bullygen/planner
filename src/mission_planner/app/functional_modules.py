@@ -85,6 +85,8 @@ class Module:
     modes: tuple[str, ...] = ('pareto',)
     predict: Callable | None = None
     runtime_inputs: bool = False
+    condition_sources: tuple[str, ...] = ()
+    """Источники состояния L3 с подтверждением проверки и отсечкой прогноза при срабатывании."""
 
     def __post_init__(self):
         if (not isinstance(self.name, str) or not self.name.strip() or self.level not in LEVELS
@@ -95,6 +97,10 @@ class Module:
             raise PlannerError('MODULE_INVALID', 'oracle относится к L2, forecast — к L3')
         if type(self.runtime_inputs) is not bool or self.runtime_inputs and self.level != 'L3':
             raise PlannerError('MODULE_INVALID', 'Дополнительные входы сейчас объявляются у L3 через runtime_inputs=True')
+        if (not isinstance(self.condition_sources, tuple) or self.condition_sources and self.level != 'L3'
+                or any(not isinstance(name, str) or not name for name in self.condition_sources)
+                or len(set(self.condition_sources)) != len(self.condition_sources)):
+            raise PlannerError('MODULE_INVALID', 'Источники условий задаются уникальными именами у L3')
         if (self.level == 'L5' and self.predict is None) or (self.predict is not None and self.level != 'L5'):
             raise PlannerError('MODULE_INVALID', 'Для L5 нужна функция predict(input, context)')
         if self.level == 'L1' and (not self.modes or set(self.modes) - {'pareto', 'extrema', 'sensitivity'}):
@@ -124,6 +130,8 @@ class Module:
             identity['predict'] = _function_identity(self.predict)
         if self.runtime_inputs:
             identity['runtime_inputs'] = True
+        if self.condition_sources:
+            identity['condition_sources'] = list(self.condition_sources)
         return identity
 
     def engine(self):
@@ -204,6 +212,27 @@ class Context:
             success=success, executed_actions=list(executed_actions), telemetry=list(telemetry),
             telemetry_units=telemetry_units or {}, final_state=final_state or {},
             feedback=feedback or DynamicConstraintFeedback(name='feedback'), fidelity=fidelity, **fields)
+
+    def condition_event(self, execution, samples):
+        """Проверить фактические отсчёты, записать подтверждение и вернуть первую отсечку.
+
+        samples(action, rule, entry_only) читает выходы внешней библиотеки.
+        При событии функция run должна оформить неуспех, маску завершённых
+        действий и состояние на отсечке по API своей модели. Состояние и
+        остановка аппаратуры этим помощником не выдумываются.
+        """
+        self.check()
+        if self.engine.module.level != 'L3' or not self.engine.module.condition_sources:
+            raise PlannerError('MODULE_CONDITIONS_UNAVAILABLE', 'Объявите condition_sources у L3')
+        if not isinstance(execution, TwinRunResult) or not callable(samples):
+            raise PlannerError('MODULE_CONDITIONS_INVALID', 'Нужны ответ L3 и функция чтения отсчётов')
+        if schedule_hash(execution.schedule) != schedule_hash(self.source):
+            raise PlannerError('TWIN_RESULT_MISMATCH', 'Отсчёты относятся к другому расписанию')
+        from mission_planner.domain.routine_conditions import first_termination
+        assessment = {}
+        event = first_termination(self.source, samples, assessment=assessment)
+        execution.provenance['condition_assessment'] = assessment
+        return event
 
     def dataset(self, *, records=(), arrays=None, fidelity='synthetic', **fields):
         """Оформить измерения для исходного исполнения; пригодность определяет генератор."""
@@ -450,6 +479,9 @@ class FunctionTwin(FunctionEngine):
         super().__init__(module)
         self.spec.capabilities['planning_prefix'] = module.forecast
         self.spec.capabilities['runtime_inputs'] = module.runtime_inputs
+        if module.condition_sources:
+            self.spec.capabilities.update(routine_conditions=True, routine_abort='forecast_cut',
+                                          routine_state_sources=list(module.condition_sources))
         self.runtime_inputs = {}
 
     def with_inputs(self, inputs):

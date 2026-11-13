@@ -14,6 +14,7 @@ def describe_antenna_input(intent):
     """
     scene = intent.scenario
     from mission_planner.scenarios.antenna.system_transfers import receiver_configuration
+    from mission_planner.scenarios.antenna.state_conditions import antenna_state_sources
     objects = []
     try:
         for station in scene.config['stations']:
@@ -21,6 +22,7 @@ def describe_antenna_input(intent):
             receiver = receiver_configuration(station)
             objects.append({'id': 'station:' + identity, 'title': station.get('name') or identity,
                 'roles': ['carrier', 'instrument', *(['receiver'] if receiver is not None else [])], 'stateful': True,
+                'state_sources': antenna_state_sources(identity),
                 'identity': {'ecef_m': deepcopy(station['ecef_m']), **({'receiver': receiver} if receiver is not None else {})}})
         for source in scene.config['sources']:
             ra, dec = source_coordinates(source)

@@ -87,7 +87,7 @@ def validated_description(value):
         for item in value['objects']:
             required = {'id', 'title', 'roles', 'stateful', 'identity'}
             if (not isinstance(item, dict) or not required <= set(item)
-                    or set(item) - required - {'state_owner_id'}
+                    or set(item) - required - {'state_owner_id', 'state_sources'}
                     or not isinstance(item['id'], str) or not item['id'].strip() or item['id'] in seen
                     or not isinstance(item['title'], str) or not item['title'].strip()
                     or type(item['stateful']) is not bool or not isinstance(item['identity'], dict)
@@ -97,6 +97,11 @@ def validated_description(value):
                     or (item['stateful'] and clock is None)):
                 raise ValueError('objects')
             seen.add(item['id'])
+            if 'state_sources' in item:
+                from mission_planner.domain.state_sources import validate_state_sources
+                validate_state_sources(item['state_sources'])
+                if item['state_sources'] and not (item['stateful'] or item.get('state_owner_id')):
+                    raise ValueError('stateless source')
         objects = {item['id']: item for item in value['objects']}
         for item in value['objects']:
             if 'state_owner_id' not in item:

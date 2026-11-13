@@ -8,7 +8,8 @@
 /.agents/
 /.codex/
 /.aws/
-/.vscode/
+/.vscode/*
+!/.vscode/settings.json
 .env
 .env.*
 *.key

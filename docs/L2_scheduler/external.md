@@ -197,7 +197,7 @@ GdsScheduler(dynamics_adapter=adapter,
 получившиеся физические результаты. Здесь заменяется именно способ размещения
 действий во времени.
 
-Учебный [адаптер SciPy](../../tutorials/optimization/external_scheduler.py)
+Учебный [адаптер SciPy](../../tutorials/optimization/08_external_scheduler.py)
 использует `scipy.optimize.linear_sum_assignment`. Исходный алгоритм остаётся
 в установленной SciPy; GDS в этом маршруте не вызывается. Полученное расписание
 проверяет выбранный антенный двойник. Внешний планировщик и физический

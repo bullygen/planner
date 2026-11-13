@@ -95,7 +95,7 @@ instrument_input = attach_observing_instrument(
 интеграционного опыта `sandbox=True` входа разрешает экспозицию от двух секунд;
 в обычном конструкторе точечного наблюдения остаётся диапазон 20–60 минут.
 Цифровой поток — модель объёма записи, а научные данные создаёт отдельный L4.
-Полный пример сборки — [40_system_instrument.py](../../../tutorials/spacecraft/40_system_instrument.py).
+Полный пример сборки — [12_system_instrument.py](../../../tutorials/spacecraft/12_system_instrument.py).
 
 Фиксированное бортовое расписание можно повторно исполнить с
 [допуском наземного приёмника](storage.md#когда-наземная-станция-разрешает-передачу).
@@ -104,7 +104,7 @@ instrument_input = attach_observing_instrument(
 Ограничение контакта управляет бортовым потоком и сохраняется в результате
 ресурсной модели. Общая программа также подготавливает `transfers` и
 пересчитывает эту связку для кандидатов единого расписания; пример —
-[наблюдение, downlink и наземный скан](../../../tutorials/scenarios/43_system_downlink.py).
+[наблюдение, downlink и наземный скан](../../../tutorials/scenarios/09_system_downlink.py).
 
 ### Создание и вызов исполнителя
 
@@ -220,7 +220,7 @@ from soap_adapter import SoapAction
 from mission_planner.plugins.twin.spacecraft.soap_twin import telemetry_rows
 from mission_planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_trace_coverage
 
-helper = run_path('tutorials/spacecraft/soap/short_example.py')
+helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter'](with_inputs=True) as adapter:
     payload = helper['sample_payload']()
     raw = adapter.propagate(payload, actions=[SoapAction.stop(0, 3)], timeout_seconds=15)
@@ -474,7 +474,7 @@ SoapTransitionOracle(simulator=None).probe(
 from runpy import run_path
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
 
-helper = run_path('tutorials/spacecraft/soap/short_example.py')
+helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter'](with_inputs=True) as adapter:
     payload = helper['sample_payload']()
     oracle = SoapTransitionOracle(simulator=adapter.simulator)

@@ -10,7 +10,7 @@
 
 Для общего расписания наблюдений, передачи и механического сопровождения
 есть готовый Python-пример
-[43_system_downlink.py](../../../tutorials/scenarios/43_system_downlink.py).
+[09_system_downlink.py](../../../tutorials/scenarios/09_system_downlink.py).
 Он связывает два разных состояния SOAP с одной наземной сетью, сохраняет
 историю её приводов и проверяет доставку целых записей к сроку.
 Запуск из блокнота в корне репозитория:
@@ -18,7 +18,7 @@
 ```python
 from runpy import run_path
 
-example = run_path('tutorials/scenarios/43_system_downlink.py')
+example = run_path('tutorials/scenarios/09_system_downlink.py')
 planner, system = example['make_pair_experiment']()
 result = planner.run_task(system, task='evaluate_experiment_system', repair_limit=0)
 assert result.feasible
@@ -31,7 +31,7 @@ print(result.twin.final_state['transfers'])
 принимающая станция участвует в научном скане сети с 10-й по 11-ю секунду.
 В примере нет генерации РСДБ-данных и расчёта RF-бюджета. У каждого борта
 один получатель. Передачу одного борта через несколько станций показывает
-[следующий пример](../../../tutorials/scenarios/44_multistation_delivery.py):
+[следующий пример](../../../tutorials/scenarios/10_multistation_delivery.py):
 по 250 byte через каждую станцию собираются в одну запись 500 byte у общего
 логического получателя к 10 s. Разные получатели не объединяются автоматически.
 Состав и смысл полей объяснены в

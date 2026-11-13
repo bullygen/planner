@@ -104,7 +104,7 @@ my_computation = "my_computation:application_plugin"
 сводку реально оценённых вариантов. Он не содержит собственной модели
 антенны или научных задержек.
 
-Полный модуль — [external_optimizer.py](../../tutorials/optimization/external_optimizer.py).
+Полный модуль — [07_external_optimizer.py](../../tutorials/optimization/07_external_optimizer.py).
 В нём функция `optimize(intent, context)` содержит только поиск и перевод
 переменных. `optimizer_module = Module(...)` объявляет её входы и настройки,
 а `application_plugin = plugin(optimizer_module)` публикует модуль.
@@ -211,7 +211,7 @@ result = planner.optimize(intent, variables=variables,
 запуска из исходного дерева есть команда:
 
 ```bash
-python tutorials/optimization/external_optimizer.py --output data/scenarios/external-l1
+python tutorials/optimization/07_external_optimizer.py --output data/scenarios/external-l1
 ```
 
 Она сохраняет JSON результата и каталог повторно используемых оценок.

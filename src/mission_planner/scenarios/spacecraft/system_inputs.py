@@ -14,12 +14,13 @@ def describe_spacecraft_input(intent):
     scene = intent.scenario
     from mission_planner.scenarios.spacecraft.system_program import instrument_definitions
     from mission_planner.scenarios.spacecraft.system_transfers import transmitter_definitions
+    from mission_planner.scenarios.spacecraft.state_conditions import spacecraft_state_sources
     try:
         native = scene.config['soap_payload']['spacecraft']
         if not isinstance(native, dict) or not native:
             raise ValueError('spacecraft')
         objects = [{'id': 'spacecraft', 'title': 'Аппарат', 'roles': ['carrier'], 'stateful': True,
-                    'identity': deepcopy(native)}]
+                    'identity': deepcopy(native), 'state_sources': spacecraft_state_sources(scene)}]
         for name, instrument in instrument_definitions(intent).items():
             objects.append({'id': 'instrument:' + name, 'title': instrument['title'],
                 'roles': ['instrument'], 'stateful': False, 'state_owner_id': 'spacecraft',

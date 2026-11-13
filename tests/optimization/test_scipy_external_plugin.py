@@ -14,7 +14,7 @@ from mission_planner.scenarios.builtin import application_plugin
 @pytest.fixture
 def module():
     name = 'scipy_plugin_contract_test'
-    spec = importlib.util.spec_from_file_location(name, Path('tutorials/optimization/external_optimizer.py'))
+    spec = importlib.util.spec_from_file_location(name, Path('tutorials/optimization/07_external_optimizer.py'))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     try:

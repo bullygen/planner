@@ -65,13 +65,13 @@ result = planner.simulate(checked)
 ```
 
 Это фрагмент после получения исходных результатов, а полный запускаемый
-опыт приведён в [примере 42](../../../tutorials/spacecraft/42_receiver_admission.py).
+опыт приведён в [примере 42](../../../tutorials/spacecraft/13_receiver_admission.py).
 В блокноте весь учебный опыт можно запустить из корня репозитория:
 
 ```python
 from runpy import run_path
 
-example = run_path('tutorials/spacecraft/42_receiver_admission.py')
+example = run_path('tutorials/spacecraft/13_receiver_admission.py')
 planner, results = example['run_example']()
 print(results['sent_bytes'], results['stored_bytes'])
 ```
@@ -139,7 +139,7 @@ rate_bps, additional_power_w, group_fractions, mount, capacity_source)`
 получателем `connections` — общий решатель разделит действия по времени.
 
 Связный пример объявления оборудования и его привязок находится в
-[43_system_downlink.py](../../../tutorials/scenarios/43_system_downlink.py).
+[09_system_downlink.py](../../../tutorials/scenarios/09_system_downlink.py).
 Общая программа принимает длительность контакта в `transfers.duration_s` и
 проверяет доставку целых продуктов к `deadline_s`. Для прежней модели общих
 часов `resources.storage.delivery_clock.receiver_id` совпадает с ID станции.
@@ -200,7 +200,7 @@ $$
 с неизвестным наблюдением находятся в `data_receiver_initial_events`;
 время формирования и научный продукт им не выдумываются.
 
-Полный пример [44_multistation_delivery.py](../../../tutorials/scenarios/44_multistation_delivery.py)
+Полный пример [10_multistation_delivery.py](../../../tutorials/scenarios/10_multistation_delivery.py)
 передаёт по 250 byte через две станции. Только вместе они дают запись 500 byte;
 по заданным часам транспорта общий получатель получает её к 10-й секунде.
 Математика сборки, функции и самостоятельный пример приведены в

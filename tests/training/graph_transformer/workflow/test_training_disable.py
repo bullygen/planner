@@ -84,7 +84,7 @@ def selection(tmp_path, monkeypatch):
         return PlanEvaluation(name='literal-evaluation', schedule=plan, feasible=True,
             objectives={'duration': plan.actions[0].duration_s}, objective_units={'duration': 's'})
     monkeypatch.setattr(planner, 'evaluate', evaluator)
-    data.switch = runpy.run_path('tutorials/training/39_disable_learned.py')['use_classical_engines']
+    data.switch = runpy.run_path('tutorials/training/02_disable_learned.py')['use_classical_engines']
     return data
 
 

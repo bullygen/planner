@@ -16,6 +16,7 @@ from mission_planner.domain.observation_conditions import GROUPS
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.design_form import design_schema
 from mission_planner.plugins.experiment.conditions import condition_schema
+from mission_planner.plugins.experiment.state_conditions import state_condition_schema
 
 SYSTEM_FORMAT = 'experiment-system-1.0'
 ROLES = ('carrier', 'instrument', 'transmitter', 'receiver', 'target', 'processor')
@@ -64,8 +65,17 @@ def _schema():
                            'uniqueItems': True, 'items': _ref('Прибор')},
         'window_s': _vector('Допустимое окно: начало, конец', 's', 2),
         'duration_s': {'type': 'number', 'title': 'Длительность наблюдения', 'x-unit': 's', 'exclusiveMinimum': 0},
+        'start_s': {'type': 'number', 'title': 'Выбранное начало', 'x-unit': 's', 'minimum': 0,
+            'description': 'Точное начало внутри допустимого окна. Удалите поле, чтобы время снова выбирал планировщик.'},
         'priority': {'type': 'number', 'title': 'Приоритет этого наблюдения', 'minimum': 0,
                      'description': 'Если не задан, используются согласованные приоритеты входов моделей.'},
+        'scientific_value': {'type': 'number', 'title': 'Заданная ценность полного наблюдения',
+            'minimum': 0, 'x-unit': '1',
+            'description': 'Вес для учёта выполненной программы, не чувствительность или точность измерения. Нужна поддержка модели; без поля сохраняется значение входа.'},
+        'urgency': {'type': 'number', 'title': 'Заданный вес срочности', 'minimum': 0, 'x-unit': '1',
+            'description': 'Отдельный вес выполнения; не срок доставки и не обязательное временное окно. Нужна поддержка модели.'},
+        'partial_science_allowed': {'type': 'boolean', 'title': 'Учитывать неполную экспозицию',
+            'description': 'Разрешить обработчику учитывать пригодную часть данных. Не отменяет ограничения исполнения и доставки. Без поля действует контракт прибора.'},
         'optional': {'type': 'boolean', 'title': 'Можно пропустить', 'default': False,
                      'description': 'Наблюдение для обязательной передачи данных всё равно требуется выполнить.'},
         'predicates': {**_object('Назначение условий наблюдения', {
@@ -83,6 +93,8 @@ def _schema():
                            'uniqueItems': True, 'items': _ref('Прибор')},
         'window_s': _vector('Окно передачи: начало, конец', 's', 2),
         'duration_s': {'type': 'number', 'title': 'Длительность контакта', 'x-unit': 's', 'exclusiveMinimum': 0},
+        'start_s': {'type': 'number', 'title': 'Выбранное начало контакта', 'x-unit': 's', 'minimum': 0,
+            'description': 'Точное начало внутри окна; требует явно заданной длительности контакта.'},
         'deadline_s': {'type': 'number', 'title': 'Срок поступления', 'x-unit': 's', 'exclusiveMinimum': 0},
     }, ('id', 'connection_id', 'observation_ids', 'instrument_ids', 'window_s', 'deadline_s'))
     binding = _object('Привязка входа модели', {
@@ -108,6 +120,7 @@ def _schema():
         'transfers': collection('Программа доставки', transfer, 'id'),
         'model_bindings': collection('Входы моделей и объекты', binding),
         'constraints': collection('Условия и предпочтения программы', condition_schema(), 'name'),
+        'state_conditions': collection('Условия состояния моделей', state_condition_schema(), 'name'),
         'objectives': collection('Общие критерии расписания', _object('Критерий', {
             'name': _text('Имя критерия'), 'metric': _text('Показатель'), 'unit': _text('Единица'),
             'source': {'type': 'string', 'enum': ['planning'], 'title': 'Источник показателя', 'default': 'planning'},
@@ -173,6 +186,8 @@ def validate_system(value):
         _error('Идентификаторы наблюдений и передач должны различаться')
     from mission_planner.app.system_requirements import validate_requirements
     validate_requirements(value)
+    from mission_planner.app.system_state import validate_state_conditions
+    validate_state_conditions(value)
     parents = {}
     bindings_seen = set()
     for binding in value.get('model_bindings', []):
@@ -219,6 +234,9 @@ def validate_system(value):
         start, end = row['window_s']
         if not 0 <= start < end <= value['horizon_s']:
             _error('Окно должно лежать внутри общего горизонта', item_id=row['id'])
+        if 'start_s' in row and ('duration_s' not in row or not
+                start <= row['start_s'] < row['start_s'] + row['duration_s'] <= end):
+            _error('Выбранное начало и длительность должны помещаться в допустимое окно', item_id=row['id'])
     for observation in observations.values():
         component(observation['target_id'], 'target')
         for instrument in observation['instrument_ids']:
@@ -232,7 +250,7 @@ def validate_system(value):
         interval(transfer)
         if 'duration_s' in transfer and transfer['duration_s'] > transfer['window_s'][1] - transfer['window_s'][0]:
             _error('Длительность контакта не помещается в окно', transfer_id=transfer['id'])
-        if not transfer['window_s'][0] < transfer['deadline_s'] <= value['horizon_s']:
+        if not transfer.get('start_s', transfer['window_s'][0]) < transfer['deadline_s'] <= value['horizon_s']:
             _error('Срок поступления должен быть позже начала окна и внутри горизонта', transfer_id=transfer['id'])
         transmitter = connections[transfer['connection_id']]['transmitter_id']
         for instrument in transfer['instrument_ids']:
@@ -243,7 +261,7 @@ def validate_system(value):
             if observation_id not in observations or not set(transfer['instrument_ids']) <= set(observations[observation_id]['instrument_ids']):
                 _error('Передавать можно данные указанных участников существующего наблюдения', transfer_id=transfer['id'])
             observed = observations[observation_id]
-            if transfer['deadline_s'] < observed['window_s'][0] + observed['duration_s']:
+            if transfer['deadline_s'] < observed.get('start_s', observed['window_s'][0]) + observed['duration_s']:
                 _error('Срок доставки полного наблюдения раньше его возможного окончания', transfer_id=transfer['id'])
     return {'components': components, 'parents': parents, 'owners': owners}
 

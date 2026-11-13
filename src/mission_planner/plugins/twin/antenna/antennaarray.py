@@ -25,7 +25,7 @@ from mission_planner.physics.astrometry.geometry import source_coordinates
 from mission_planner.physics.antenna.antenna_counters import completed_long_slew_count
 
 
-def antenna_trace(schedule, *, trajectories=None) -> tuple[list, list, dict, list]:
+def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> tuple[list, list, dict, list]:
     """Пересчитать причинную последовательность по всем станциям с исходного состояния.
 
 Каждое scan проверяется на всём интервале. Отказ не выдаёт успешное измерение;
@@ -121,7 +121,8 @@ def antenna_trace(schedule, *, trajectories=None) -> tuple[list, list, dict, lis
             trace.extend(pending_trace)
             executed.append(action.clone())
     from mission_planner.plugins.twin.antenna.antenna_routines import monitor_antenna
-    return monitor_antenna(schedule, violations, trace, states, executed, trajectories=trajectories)
+    return monitor_antenna(schedule, violations, trace, states, executed, trajectories=trajectories,
+                           assessment=condition_assessment)
 
 
 class AntennaTwin:
@@ -173,7 +174,9 @@ class AntennaTwin:
     def simulate_nominal(self, schedule, seed=42):
         """Исполнить проверенное расписание и передать конкретные причины отказов L2."""
         require_checked(schedule)
-        errors, trace, states, executed = antenna_trace(schedule,trajectories=self.trajectories)
+        assessment = {}
+        errors, trace, states, executed = antenna_trace(schedule,trajectories=self.trajectories,
+                                                        condition_assessment=assessment)
         if schedule.blocks:
             from mission_planner.domain.hierarchy import block_trace_violations
             from mission_planner.physics.telemetry.telemetry_samples import antenna_state_samples
@@ -199,6 +202,8 @@ class AntennaTwin:
                              applicability=["Кинематика твёрдых осей; settle задан входными измерениями",
                                             "Упругие деформации и servo tracking error не моделируются"])
         from mission_planner.plugins.outer.antenna.minimum_slew import MinimumSlew
+        if assessment:
+            result.provenance['condition_assessment'] = assessment
         if self.trajectories:
             result.applicability = [*result.applicability,
                 'Для receive подтверждаются геометрическое наведение и кинематическое сопровождение',

@@ -144,7 +144,7 @@ planner.run_task(intent, task='generate_antenna_candidates',
 Вместо `scan_intents` можно передать `proposal` с аргументами
 `propose_scan_intents`; одновременно оба способа не задаются.
 Подготовка каталогов на практике показана в
-[соответствующем учебном файле](../../../tutorials/antenna/22_antenna_catalogue.py).
+[соответствующем учебном файле](../../../tutorials/antenna/05_antenna_catalogue.py).
 
 ## Дискретные переменные `source_choice` и `station_subset_choice`
 
@@ -177,7 +177,7 @@ planner.run_task(intent, task='generate_antenna_candidates',
 from runpy import run_path
 from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
 
-intent, variables = run_path('tutorials/antenna/network_search_example.py')['inputs']()
+intent, variables = run_path('tutorials/antenna/17_network_search_example.py')['inputs']()
 before = intent.fingerprint()
 variant = DecisionCodec(intent, variables).decode([1, 1])
 goal = variant.goals.get_items()[0]
@@ -228,7 +228,7 @@ from tempfile import TemporaryDirectory
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 
-intent, variables = run_path('tutorials/antenna/network_search_example.py')['inputs']()
+intent, variables = run_path('tutorials/antenna/17_network_search_example.py')['inputs']()
 assert not intent.scenario.profile.observation and not intent.scenario.profile.science
 project = MissionProject(name='network-search')
 project.add_item(intent)

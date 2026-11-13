@@ -6,8 +6,6 @@
 
 import argparse
 import math
-from pathlib import Path
-from runpy import run_path
 
 import erfa
 
@@ -24,6 +22,94 @@ from mission_planner.physics.astrometry.geometry import earth_matrix, eop_values
 from mission_planner.physics.astrometry.moving_target import TrajectoryDirection
 from mission_planner.scenarios.astrometry.trajectories import trajectory_product
 from mission_planner.scenarios.spacecraft.ephemerides import trajectory_from_execution
+
+
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.domain import MissionProject
+from mission_planner.scenarios.composition import compose_experiment
+from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from mission_planner.scenarios.spacecraft.system_program import attach_observing_instrument
+
+
+def make_observing_system():
+    """Подготовить один носитель, приёмник и новое наблюдение без запуска SOAP."""
+    source = demo_intent(exposure_s=3.0, scan_count=1)
+    # От учебной фабрики нужны физические условия. Программа задаётся ниже
+    # единственный раз через observations, без второй спрятанной demo-цели.
+    source.goals = Goals(name="no-observation-program")
+    target = source.scenario.config["sources"][0]
+    target.update(mode="point", priority=1.0, scientific_value=1.0, urgency=0.0)
+    contract = {
+        "roll_rad": 0.0,
+        "pointing_tolerance_rad": 1e-4,
+        "partial_science_allowed": False,
+        "instrument": {
+            "name": "synthetic-receiver",
+            "provenance": {"synthetic": True},
+            "exclusive_resources": ["receiver"],
+            "additional_power_w": 2.0,
+            "bands": ["GP2"],
+            "recording_streams": [
+                {
+                    "sample_rate_hz": 1000.0,
+                    "bits_per_sample": 2,
+                    "streams": 1,
+                    "representation": "real",
+                    "group_fractions": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                }
+            ],
+        },
+    }
+    source = attach_observing_instrument(
+        source,
+        instrument_id="receiver",
+        title="Учебный приёмник",
+        position_m=[0.0, 0.0, 0.0],
+        quaternion_wxyz=[1.0, 0.0, 0.0, 0.0],
+        observation_contract=contract,
+    )
+    source.name = "spacecraft-conditions"
+    project = MissionProject(name="mounted-instrument")
+    project.add_item(source)
+    system = compose_experiment(
+        "observing-program",
+        system_id="spacecraft-observatory",
+        epoch_utc=source.scenario.epoch_utc,
+        horizon_s=source.scenario.horizon_s,
+        components=[
+            {"id": "body", "title": "Учебный аппарат", "kind": "spacecraft", "roles": ["carrier"]},
+            {"id": "receiver", "title": "Приёмник", "kind": "receiver", "roles": ["instrument"]},
+            {"id": "target", "title": "Учебный источник", "kind": "sky_source", "roles": ["target"]},
+        ],
+        model_bindings=[
+            {"component_id": "body", "input_ref": source.name, "object_id": "spacecraft"},
+            {"component_id": "receiver", "input_ref": source.name, "object_id": "instrument:receiver"},
+            {
+                "component_id": "target",
+                "input_ref": source.name,
+                "object_id": "source:" + target["source_id"],
+            },
+        ],
+        mounts=[
+            {
+                "instrument_id": "receiver",
+                "carrier_id": "body",
+                "position_m": [0.0, 0.0, 0.0],
+                "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0],
+            }
+        ],
+        observations=[
+            {
+                "id": "record-signal",
+                "target_id": "target",
+                "instrument_ids": ["receiver"],
+                "window_s": [3.0, 5.0],
+                "duration_s": 2.0,
+            }
+        ],
+    )
+    project.add_item(system)
+    return MissionPlanner(project), system
 
 
 def make_ground_request(execution):
@@ -111,8 +197,7 @@ def main():
             "make_ground_request(execution) принимает сохранённый результат SOAP; --run запускает короткий пример"
         )
         return
-    source = Path(__file__).resolve().parents[1] / "spacecraft/40_system_instrument.py"
-    planner, system = run_path(str(source))["make_experiment"]()
+    planner, system = make_observing_system()
     body = planner.run_task(system, task="evaluate_experiment_system", repair_limit=0).twin
     plan, trajectory = make_ground_request(body)
     planner.project.add_item(trajectory)

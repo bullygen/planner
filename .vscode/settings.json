@@ -1,0 +1,27 @@
+{
+  "chat.instructionsFilesLocations": {
+    ".github/instructions": false,
+    ".claude/rules": false
+  },
+  "chat.promptFilesLocations": {
+    ".github/prompts": false
+  },
+  "files.watcherExclude": {
+    "**/.venv/**": true,
+    "**/build/**": true,
+    "**/data/**": true,
+    "**/external/**": true,
+    "**/dist/**": true,
+    "**/results/**": true,
+    "**/__pycache__/**": true
+  },
+  "search.exclude": {
+    "**/.venv/**": true,
+    "**/build/**": true,
+    "**/data/**": true,
+    "**/external/**": true,
+    "**/dist/**": true,
+    "**/results/**": true
+  },
+  "python.analysis.exclude": ["**/.venv/**", "**/build/**", "**/data/**", "**/external/**", "**/dist/**", "**/results/**"]
+}

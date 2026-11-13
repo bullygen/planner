@@ -236,7 +236,7 @@ $$
 from runpy import run_path
 from mission_planner.plugins.science.spacecraft.solar_events import threshold_detections
 
-measurements = run_path('tutorials/spacecraft/solar_event_example.py')['make_measurements']()
+measurements = run_path('tutorials/spacecraft/16_solar_event_example.py')['make_measurements']()
 detections, unknown = threshold_detections(measurements,
     threshold=5, minimum_exposure_s=1, merge_gap_s=0)
 assert len(detections) == 2
@@ -318,7 +318,7 @@ $$
 
 ## Самостоятельный пример полного оценивания
 
-[Учебный журнал](../../../tutorials/spacecraft/solar_event_example.py)
+[Учебный журнал](../../../tutorials/spacecraft/16_solar_event_example.py)
 задаёт два события, три измерения и полный паспорт порогового правила.
 Оба события покрыты наблюдениями, но второе даёт подпороговый сигнал.
 Третье измерение превышает порог вне событий и остаётся ложной тревогой.
@@ -331,7 +331,7 @@ from runpy import run_path
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 
-example = run_path('tutorials/spacecraft/solar_event_example.py')
+example = run_path('tutorials/spacecraft/16_solar_event_example.py')
 dataset = example['make_dataset']()
 project = MissionProject(name='solar-event-analysis')
 project.add_item(dataset)
@@ -381,7 +381,7 @@ from copy import deepcopy
 from runpy import run_path
 from mission_planner.plugins.science.spacecraft.solar_events import solar_summary
 
-example = run_path('tutorials/spacecraft/solar_event_example.py')
+example = run_path('tutorials/spacecraft/16_solar_event_example.py')
 context, measurements = example['make_context'](), example['make_measurements']()
 original = solar_summary(context, measurements)
 shifted = deepcopy(context)

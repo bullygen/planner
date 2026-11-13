@@ -22,69 +22,70 @@ SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Кос�
 INDEX_START = '<!-- tutorials: generated:start -->'
 INDEX_END = '<!-- tutorials: generated:end -->'
 TITLES = {
-    'network_search_example.py': 'Выбор источника и состава сети без генерации научных данных',
-    'short_example.py': 'Короткий ввод и временная история SoapAdapter',
-    'svlbi_image_example.py': 'Один скан SOAP и ARIADNA с комплексными видностями',
-    'solar_event_example.py': 'Пороговое обнаружение событий и задержка результата',
-    'radiometer_example.py': 'Короткая экспозиция SOAP с учебной радиометрией',
-    'eop_example.py': 'Один скан с полной ARIADNA и явной моделью ошибок',
-    '01_training.py': 'Подготовка данных и обучение модели',
-    '02_hierarchy.py': 'Блок наблюдений и перенос сеанса',
-    '03_uncertainty.py': 'Отказ станции и неопределённость результата',
-    '04_planning_window.py': 'Перепланирование выбранного временного окна',
-    '05_spacecraft_catalogue.py': 'Каталог наблюдений космического телескопа',
-    '06_spacecraft_scan_and_slew.py': 'Сканирование и перенаведение аппарата',
-    '07_spacecraft_target_event.py': 'Добавление внеплановой цели',
-    '08_mission_campaigns.py': 'Распределение наблюдений по кампаниям',
-    '09_telemetry_inspector.py': 'Просмотр телеметрии антенной сети',
-    '10_spacecraft_calibration.py': 'Наблюдение и связанная калибровка',
-    '11_spacecraft_spectral_survey.py': 'Последовательность точек спектрального обзора',
-    '12_fixed_svlbi_session.py': 'КРСДБ-сеанс внутри программы аппарата',
-    '13_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
-    '14_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',
-    '15_native_propulsion.py': 'Разгрузка и расход топлива',
-    '16_dump_stabilization.py': 'Стабилизация после разгрузки маховиков',
-    '17_automatic_momentum_dump.py': 'Выбор ранней разгрузки маховиков',
-    '18_svlbi_calibrator_selection.py': 'Выбор калибратора из каталога',
-    '19_svlbi_multiday_session.py': 'Разбиение многосуточного сеанса на окна',
-    '20_alma_flux_snapshot.py': 'Получение и сохранение данных ALMA',
-    '21_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
-    '22_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
-    '22_antenna_catalogue.py': 'Импорт каталога источников ICRF3',
-    'plugin_example.py': 'Расширение приложения: показатель расписания и сохранённый отчёт',
-    'external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
-    'external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
-    'external_spectrum.py': 'Внешний L4: радиометрические измерения и спектральный индекс через SciPy',
-    'external_ppo.py': 'Внешний L5: PPO/Gym, сохранение модели и проверка предложения',
-    'mujoco_example.py': 'Новый внешний симулятор MuJoCo и физические пробы GDS',
-    '23_antenna_axis_motion.py': 'Смена цели и торможение оси антенны',
-    '24_constraint_coverage.py': 'Проверка полноты заданных ограничений',
-    '25_routines.py': 'Использование библиотечных процедур',
-    '26_antenna_quality.py': 'Участие станций и покрытие неба',
-    '27_antenna_visits.py': 'Правила повторных посещений источников',
-    '28_antenna_recovery.py': 'Оценка восстановления после отказа',
-    '29_antenna_failures.py': 'Настройка отказов антенной сети',
-    '30_soft_constraints.py': 'Мягкие предпочтения при планировании',
-    '31_hard_constraints.py': 'Обязательные временные ограничения',
-    '32_block_search.py': 'Перенос целого блока наблюдений',
-    '33_antenna_network.py': 'Резерв доступных станций',
-    '34_antenna_plots.py': 'Графики результатов антенных наблюдений',
-    '35_antenna_report.py': 'Экспорт сохранённого антенного результата',
-    '36_spacecraft_catalogue_document.py': 'Документ каталога космического телескопа',
-    '37_observation_contracts.py': 'Условия пригодности научного наблюдения',
-    '38_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
-    '39_disable_learned.py': 'Отключение обученной модели в новой задаче',
-    '40_system_instrument.py': 'Прибор на аппарате: общая программа и исполнение через SoapAdapter',
-    '41_spacecraft_tracking.py': 'Сопровождение аппарата наземной антенной по сохранённой траектории',
-    '42_receiver_admission.py': 'Допуск наземного приёмника к бортовому потоку данных',
-    '43_system_downlink.py': 'Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети',
-    '44_multistation_delivery.py': 'Две станции: общий пункт сборки и независимые получатели',
-    '45_system_design.py': 'Выбор параметров общего опыта и повторный расчёт найденного варианта',
-    '01_status_and_install.py': 'Состояние установки SoapAdapter',
-    '02_validate_payload.py': 'Проверка входных данных SOAP',
-    '03_run_propagation.py': 'Расчёт орбиты и ориентации через SoapAdapter',
-    '04_run_single_action.py': 'Исполнение одной команды аппарата',
-    '05_run_sequence.py': 'Исполнение последовательности команд аппарата',
+    'antenna/01_hierarchy.py': 'Блок наблюдений и перенос сеанса',
+    'antenna/02_uncertainty.py': 'Отказ станции и неопределённость результата',
+    'antenna/03_planning_window.py': 'Перепланирование выбранного временного окна',
+    'antenna/04_telemetry_inspector.py': 'Просмотр телеметрии антенной сети',
+    'antenna/05_antenna_catalogue.py': 'Импорт каталога источников ICRF3',
+    'antenna/06_antenna_axis_motion.py': 'Смена цели и торможение оси антенны',
+    'antenna/07_antenna_quality.py': 'Участие станций и покрытие неба',
+    'antenna/08_antenna_visits.py': 'Правила повторных посещений источников',
+    'antenna/09_antenna_recovery.py': 'Оценка восстановления после отказа',
+    'antenna/10_antenna_failures.py': 'Настройка отказов антенной сети',
+    'antenna/11_antenna_network.py': 'Резерв доступных станций',
+    'antenna/12_antenna_plots.py': 'Графики результатов антенных наблюдений',
+    'antenna/13_antenna_report.py': 'Экспорт сохранённого антенного результата',
+    'antenna/14_spacecraft_tracking.py': 'Сопровождение аппарата наземной антенной по сохранённой траектории',
+    'antenna/15_external_ppo.py': 'Внешний L5: PPO/Gym, сохранение модели и проверка предложения',
+    'antenna/16_external_spectrum.py': 'Внешний L4: радиометрические измерения и спектральный индекс через SciPy',
+    'antenna/17_network_search_example.py': 'Выбор источника и состава сети без генерации научных данных',
+    'antenna/18_plugin_example.py': 'Расширение приложения: показатель расписания и сохранённый отчёт',
+    'astrometry/01_alma_flux_snapshot.py': 'Получение и сохранение данных ALMA',
+    'astrometry/02_eop_example.py': 'Один скан с полной ARIADNA и явной моделью ошибок',
+    'mechanics/01_mujoco_example.py': 'Новый внешний симулятор MuJoCo и физические пробы GDS',
+    'optimization/01_constraint_coverage.py': 'Проверка полноты заданных ограничений',
+    'optimization/02_routines.py': 'Использование библиотечных процедур',
+    'optimization/03_soft_constraints.py': 'Мягкие предпочтения при планировании',
+    'optimization/04_hard_constraints.py': 'Обязательные временные ограничения',
+    'optimization/05_block_search.py': 'Перенос целого блока наблюдений',
+    'optimization/06_system_design.py': 'Выбор параметров общего опыта и повторный расчёт найденного варианта',
+    'optimization/07_external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
+    'optimization/08_external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
+    'scenarios/01_fixed_svlbi_session.py': 'КРСДБ-сеанс внутри программы аппарата',
+    'scenarios/02_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
+    'scenarios/03_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',
+    'scenarios/04_svlbi_calibrator_selection.py': 'Выбор калибратора из каталога',
+    'scenarios/05_svlbi_multiday_session.py': 'Разбиение многосуточного сеанса на окна',
+    'scenarios/06_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
+    'scenarios/07_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
+    'scenarios/08_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
+    'scenarios/09_system_downlink.py': 'Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети',
+    'scenarios/10_multistation_delivery.py': 'Две станции: общий пункт сборки и независимые получатели',
+    'scenarios/11_svlbi_image_example.py': 'Один скан SOAP и ARIADNA с комплексными видностями',
+    'spacecraft/01_spacecraft_catalogue.py': 'Каталог наблюдений космического телескопа',
+    'spacecraft/02_spacecraft_scan_and_slew.py': 'Сканирование и перенаведение аппарата',
+    'spacecraft/03_spacecraft_target_event.py': 'Добавление внеплановой цели',
+    'spacecraft/04_mission_campaigns.py': 'Распределение наблюдений по кампаниям',
+    'spacecraft/05_spacecraft_calibration.py': 'Наблюдение и связанная калибровка',
+    'spacecraft/06_spacecraft_spectral_survey.py': 'Последовательность точек спектрального обзора',
+    'spacecraft/07_native_propulsion.py': 'Разгрузка и расход топлива',
+    'spacecraft/08_dump_stabilization.py': 'Стабилизация после разгрузки маховиков',
+    'spacecraft/09_automatic_momentum_dump.py': 'Выбор ранней разгрузки маховиков',
+    'spacecraft/10_spacecraft_catalogue_document.py': 'Документ каталога космического телескопа',
+    'spacecraft/11_observation_contracts.py': 'Условия пригодности научного наблюдения',
+    'spacecraft/12_system_instrument.py': 'Прибор на аппарате: общая программа и исполнение через SoapAdapter',
+    'spacecraft/13_receiver_admission.py': 'Допуск наземного приёмника к бортовому потоку данных',
+    'spacecraft/14_space_space_delays.py': 'Общий опыт двух КА и полные задержки космос–космос',
+    'spacecraft/15_radiometer_example.py': 'Короткая экспозиция SOAP с учебной радиометрией',
+    'spacecraft/16_solar_event_example.py': 'Пороговое обнаружение событий и задержка результата',
+    'spacecraft/soap/01_status_and_install.py': 'Состояние установки SoapAdapter',
+    'spacecraft/soap/02_validate_payload.py': 'Проверка входных данных SOAP',
+    'spacecraft/soap/03_run_propagation.py': 'Расчёт орбиты и ориентации через SoapAdapter',
+    'spacecraft/soap/04_run_single_action.py': 'Исполнение одной команды аппарата',
+    'spacecraft/soap/05_run_sequence.py': 'Исполнение последовательности команд аппарата',
+    'spacecraft/soap/06_short_example.py': 'Короткий ввод и временная история SoapAdapter',
+    'training/01_training.py': 'Подготовка данных и обучение модели',
+    'training/02_disable_learned.py': 'Отключение обученной модели в новой задаче',
 }
 
 
@@ -100,6 +101,40 @@ def source_file(module, root=ROOT):
         return path
     path = path.with_suffix('') / '__init__.py'
     return path if path.is_file() else None
+
+
+def tutorial_issues(root=ROOT):
+    """Нумерация локальна папке; учебный файл не загружает соседние примеры."""
+    files = sorted(path for path in (root / 'tutorials').rglob('*.py') if path.name != '__init__.py')
+    names = {path.name for path in files}
+    folders, errors = {}, []
+    for path in files:
+        relative = path.relative_to(root / 'tutorials')
+        match = re.fullmatch(r'(\d{2})_.+\.py', path.name)
+        folders.setdefault(path.parent, []).append(int(match.group(1)) if match else 0)
+        if not match:
+            errors.append(f'У примера нужен номер внутри папки: {relative}')
+        try:
+            tree = ast.parse(path.read_text(), filename=str(path))
+        except SyntaxError as error:
+            errors.append(f'Синтаксис примера {relative}: {error.msg}')
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level or node.module == 'runpy' or (node.module or '').split('.')[0] == 'tutorials':
+                    errors.append(f'Пример должен быть самостоятельным, без импорта другого туториала: {relative}:{node.lineno}')
+            elif isinstance(node, ast.Import):
+                if any(alias.name.split('.')[0] in {'tutorials', 'runpy'} for alias in node.names):
+                    errors.append(f'Пример должен быть самостоятельным, без загрузки другого туториала: {relative}:{node.lineno}')
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                mentioned = set(re.findall(r'(?<![\w.-])\d{2}_[\w-]+\.py(?![\w.-])', node.value))
+                peers = (mentioned & names) - {path.name}
+                if peers:
+                    errors.append(f'Задайте необходимые входы в самом примере {relative}; ссылки на другие файлы: {", ".join(sorted(peers))}')
+    for folder, numbers in folders.items():
+        if sorted(numbers) != list(range(1, len(numbers) + 1)):
+            errors.append(f'Номера в {folder.relative_to(root / "tutorials")} должны идти от 01 без пропусков и повторений')
+    return errors
 
 
 def tutorial_index(root=ROOT):
@@ -140,20 +175,34 @@ def tutorial_index(root=ROOT):
         '[наблюдения, калибровки и окна аппарата](L2_scheduler/spacecraft/observations.md),',
         '[доставка и возраст данных](L4_science/data_transport/delivery.md).', '']
     default_intro = '\n'.join(lines)
-    lines = []
+    lines = ['Нумерация начинается с 01 отдельно в каждой папке, включая вложенные.',
+             'Каждый файл содержит собственную постановку опыта и не загружает другие туториалы.', '']
     seen = set()
     for group, label in SUBJECTS.items():
-        files = sorted((root / 'tutorials' / group).rglob('*.py'))
+        base = root / 'tutorials' / group
+        files = sorted((path for path in base.rglob('*.py') if path.name != '__init__.py'),
+                       key=lambda path: (path.parent != base, str(path.parent), path.name))
         if not files:
             continue
-        lines += ['## ' + label, '', '| Пример | Python API | Аргументы командной строки |', '| --- | --- | --- |']
+        lines += ['## ' + label, '']
+        previous_folder = None
         for path in files:
+            if path.parent != previous_folder:
+                if previous_folder is not None:
+                    lines.append('')
+                if path.parent != base:
+                    relative_folder = path.parent.relative_to(root / 'tutorials').as_posix()
+                    lines += ['### ' + ('SoapAdapter' if relative_folder == 'spacecraft/soap' else relative_folder),
+                              '', '`' + relative_folder + '`', '']
+                lines += ['| Пример | Python API | Аргументы командной строки |', '| --- | --- | --- |']
+                previous_folder = path.parent
             seen.add(path)
             tree = ast.parse(path.read_text())
-            if path.name not in TITLES:
+            tutorial_key = path.relative_to(root / 'tutorials').as_posix()
+            if tutorial_key not in TITLES:
                 raise ValueError('Добавьте понятное название примера: ' + str(path.relative_to(root)))
-            title = TITLES[path.name]
-            title = title.replace('|', '/')
+            title = TITLES[tutorial_key]
+            title = path.name.split('_', 1)[0] + '. ' + title.replace('|', '/')
             references, arguments = [], []
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom) and node.module and not node.level:
@@ -202,7 +251,7 @@ def tutorial_index(root=ROOT):
 def check(root=ROOT):
     """Отклонить смешение руководства с отчётами, старые каталоги и битые ссылки."""
     docs = root / 'docs'
-    errors = []
+    errors = tutorial_issues(root)
     for item in docs.iterdir():
         if (item.is_dir() and item.name not in SECTIONS or
                 item.is_file() and item.name not in ROOT_FILES):

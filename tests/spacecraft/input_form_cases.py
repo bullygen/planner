@@ -33,7 +33,7 @@ def fields_only(value, schema):
 
 
 def physical_inputs():
-    source = Path(__file__).resolve().parents[2] / "tutorials/scenarios/44_multistation_delivery.py"
+    source = Path(__file__).resolve().parents[2] / "tutorials/scenarios/10_multistation_delivery.py"
     planner, system = run_path(str(source))["make_experiment"]()
     original = planner.project.get_item("transmitting-spacecraft")
     body = original.to_dict()

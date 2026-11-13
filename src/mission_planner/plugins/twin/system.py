@@ -38,6 +38,8 @@ class SystemTwin:
         'transfers': '../experiment/data_transport/system_transfers.py',
         'receiver_admission': '../../scenarios/data_transport/reception.py',
         'delivery_receipt': '../science/spacecraft/spacecraft_delivery.py',
+        'science_identity': '../../domain/science.py',
+        'content_identity': '../../domain/content.py',
         'fragment_coverage': '../../physics/data_transport/coverage.py'}
 
     def __init__(self, registry, planner=None):
@@ -99,6 +101,7 @@ class SystemTwin:
             from mission_planner.plugins.experiment.data_transport.system_transfers import run_transfers
             coupled, blocked, transfer_reports = run_transfers(programs, projected, links, self._simulate_component, keep=keep)
         errors, states, completed, receipts, model_seeds = [], {}, {}, {}, {}
+        condition_assessments = {}
         required = {action.goal_id: [] for action in schedule.actions}
         for name, (native, mapping) in programs.items():
             check_budget()
@@ -115,8 +118,12 @@ class SystemTwin:
                 model_seeds[name] = native.seed
                 result = coupled[name] if name in coupled else self._simulate_component(local, seed=native.seed, keep=keep)
                 if keep and self.planner is not None:
-                    receipts[name] = {"name": result.name, "schedule_hash": schedule_hash(local)}
+                    from mission_planner.domain.science import science_identity
+                    receipts[name] = {"name": result.name, "schedule_hash": schedule_hash(local),
+                                      "result_hash": science_identity(result)}
                 states[name] = deepcopy(result.final_state)
+                if result.provenance.get('condition_assessment'):
+                    condition_assessments[name] = deepcopy(result.provenance['condition_assessment'])
                 planned = {action.goal_id: action for action in local.actions}
                 completed[name] = {
                     action.goal_id for action in result.executed_actions
@@ -193,6 +200,7 @@ class SystemTwin:
                 "seed": seed,
                 "model_seeds": model_seeds,
                 "model_results": receipts,
+                **({'condition_assessments': condition_assessments} if condition_assessments else {}),
                 "scope": "common schedule, component model execution",
             },
             fidelity="component_models",

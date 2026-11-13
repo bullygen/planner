@@ -521,7 +521,7 @@ assert ranked == [2, 1, 0, 3]
 ### Небольшой опыт в блокноте
 
 Следующий блок выполняется из корня репозитория. Он берёт подготовку
-учебной сети из [полного примера](../../../tutorials/optimization/45_system_design.py);
+учебной сети из [полного примера](../../../tutorials/optimization/06_system_design.py);
 функцию `make_experiment` можно перенести в ячейку и заменить синтетические
 станции своими входами. В ней физический вход имеет пустой список целей,
 а наблюдение задаётся только в общем составе.
@@ -533,7 +533,7 @@ from runpy import run_path
 from tempfile import TemporaryDirectory
 from mission_planner.plugins.experiment.system_search_tasks import design_candidate
 
-example = run_path('tutorials/optimization/45_system_design.py')
+example = run_path('tutorials/optimization/06_system_design.py')
 with TemporaryDirectory() as directory:
     planner, system = example['make_experiment'](Path(directory))
     variables = [
@@ -662,7 +662,7 @@ from runpy import run_path
 from tempfile import TemporaryDirectory
 from mission_planner.plugins.experiment.experiment_system import system_product
 
-example = run_path('tutorials/optimization/45_system_design.py')
+example = run_path('tutorials/optimization/06_system_design.py')
 with TemporaryDirectory() as directory:
     planner, original = example['make_experiment'](directory)
     definition = deepcopy(original.data)

@@ -201,8 +201,13 @@ def prepare_spacecraft_program(source, context):
         target = context.object_id(request["target_id"])
         if not target.startswith("source:") or target[7:] not in catalogue:
             raise PlannerError("SYSTEM_PROGRAM_BINDING_REQUIRED", "Цель должна входить в каталог аппарата")
-        selected = catalogue[target[7:]]
-        contract = instruments[native[11:]]["observation_contract"]
+        selected = deepcopy(catalogue[target[7:]])
+        contract = deepcopy(instruments[native[11:]]["observation_contract"])
+        for key in ('scientific_value', 'urgency'):
+            if key in request:
+                selected[key] = request[key]
+        if 'partial_science_allowed' in request:
+            contract['partial_science_allowed'] = request['partial_science_allowed']
         if (
             selected.get("mode") != "point"
             or contract.get("flag_is_calibration_needed")

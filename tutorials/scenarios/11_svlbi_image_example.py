@@ -3,18 +3,51 @@
 Фабрика создаёт только входы. Запуск файла сохраняет JSON и не исполняет
 сценарий. Нужны местные JPL/EOP, SoapAdapter и готовый SOAP runtime.
 Приёмники, изображение и доступность станций учебные; координаты и параметры
-ARIADNA станций берутся из публичного примера astrometry/eop_example.py.
+ARIADNA станций заданы в этом файле по эталонному CFX внешней библиотеки.
 """
 from copy import deepcopy
 import argparse
 import json
 from pathlib import Path
-from runpy import run_path
 
 from mission_planner.errors import PlannerError
 from mission_planner.physics.antenna.antenna import visibility
 from mission_planner.physics.astrometry.geometry import eop_values
 from mission_planner.scenarios.svlbi import demo_intent, demo_resources
+
+
+from mission_planner.scenarios.antenna.antennaarray import demo_intent as antenna_demo_intent
+
+
+def ground_inputs(ephemeris_path, eop_path=None, *, seed=42):
+    """Наземные координаты и параметры CFX заданы здесь, без другого примера.
+
+    XYZ — m, скорость — m/year, смещение оси — m, эпоха координат — MJD.
+    Источник чисел — эталонный CFX внешней ARIADNA; параметры приёмников
+    и доступность в make_intent остаются явно учебными.
+    """
+    ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
+    if not ephemeris.is_file():
+        raise ValueError('ephemeris_path должен указывать на файл JPL')
+    if eop_path is None:
+        import ariadna_data
+        eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+    eop = Path(eop_path).expanduser().resolve(strict=True)
+    ground = antenna_demo_intent(seed=seed, scan_count=1).scenario
+    station_data = [
+        ('BADARY', [-838200.9324, 3865751.5664, 4987670.908], [-.02696, -.00142, -.0035], -.004, 54466., 'AZEL'),
+        ('KALYAZIN', [2731190.445, 2126198.279, 5339535.645], [0., 0., 0.], 0., 51544.5, 'AZEL'),
+        ('HARTRAO', [5085442.7712, 2668263.7038, -2768696.8294], [-.0011, .0195, .01621], 6.692, 54466., 'EQUA'),
+    ]
+    parameters = {}
+    for station, (name, xyz, velocity, axis, epoch, mount) in zip(ground.config['stations'], station_data, strict=True):
+        station['ecef_m'] = xyz
+        parameters[station['station_id']] = {
+            'name': name, 'velocity_m_per_year': velocity,
+            'coordinate_epoch_mjd': epoch, 'axis_offset_m': axis, 'mount': mount,
+        }
+    return ground, {'engine': 'ariadna', 'ephemeris_path': str(ephemeris),
+                    'eop_path': str(eop), 'stations': parameters}
 
 
 def science_settings(source_id):
@@ -44,8 +77,7 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
     Если EOP не передан, используется комплект ariadna_data. Выбирается первая
     из явно заданных станций, видящая учебную цель на всём интервале скана.
     """
-    ground_factory = run_path(str(Path(__file__).resolve().parents[1] / 'astrometry/eop_example.py'))['make_intent']
-    ground = ground_factory(ephemeris_path, eop_path, seed=seed).scenario
+    ground, delay = ground_inputs(ephemeris_path, eop_path, seed=seed)
     intent = demo_intent(seed=seed, scan_count=1)
     scene, config = intent.scenario, intent.scenario.config
     scene.horizon_s += 40.
@@ -60,13 +92,12 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
     begin, end = science_scan.windows[0].start_s, science_scan.windows[0].end_s
     source = config['sources'][0]
     candidates = []
-    delay = deepcopy(ground.config['science']['delay_model'])
     for template, station in zip(config['stations'], ground.config['stations'], strict=True):
         candidate = deepcopy(template)
         candidate.update(station_id=station['station_id'], ecef_m=station['ecef_m'],
                          availability=[[0., scene.horizon_s]])
         candidate['provenance'] = {'synthetic': True,
-            'coordinates': 'upstream ARIADNA CFX example via eop_example.py',
+            'coordinates': 'upstream ARIADNA CFX example',
             'sefd': 'explicit synthetic sensitivity', 'availability': 'declared tutorial interval'}
         if visibility(source, candidate, scene.epoch_utc, begin, end,
                       eop_values(config), step_s=1., retain_samples=False)['visible']:
@@ -76,7 +107,6 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
     config['stations'] = candidates[:1]
     config['array_id'] = 'tutorial-space-ground-baseline'
     delay['stations'] = {s['station_id']: delay['stations'][s['station_id']] for s in config['stations']}
-    delay.pop('derivative_steps')
     delay.update(orbit_frame='GCRS', orbit_max_gap_s=1., block_s=6., sample_s=1., degree=3)
     config['science'] = science_settings(source['source_id']) | {'delay_model': delay}
     scene.profile.observation, scene.profile.science = 'visibility', 'image'

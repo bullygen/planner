@@ -19,7 +19,7 @@ from mission_planner.scenarios.builtin import application_plugin
 @pytest.fixture
 def module():
     name = 'mujoco_adapter_contract_test'
-    spec = importlib.util.spec_from_file_location(name, Path('tutorials/mechanics/mujoco_example.py'))
+    spec = importlib.util.spec_from_file_location(name, Path('tutorials/mechanics/01_mujoco_example.py'))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     try:

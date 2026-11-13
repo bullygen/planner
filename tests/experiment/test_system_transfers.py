@@ -21,12 +21,12 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecr
 
 
 def example():
-    path = Path(__file__).resolve().parents[2] / "tutorials/scenarios/43_system_downlink.py"
+    path = Path(__file__).resolve().parents[2] / "tutorials/scenarios/09_system_downlink.py"
     return run_path(str(path))["make_experiment"]()
 
 
 def test_station_routes_select_explicit_logical_receiver_of_each_transfer():
-    path = Path(__file__).resolve().parents[2] / 'tutorials/scenarios/44_multistation_delivery.py'
+    path = Path(__file__).resolve().parents[2] / 'tutorials/scenarios/10_multistation_delivery.py'
     planner, system = run_path(str(path))['make_experiment']()
     program = compile_system_program(planner, bind_system(planner, system))
     links = transfer_program(program.scenario)

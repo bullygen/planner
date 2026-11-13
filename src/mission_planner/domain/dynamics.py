@@ -16,4 +16,6 @@ def checked_twin_result(result, schedule, *, expected_hash):
         raise PlannerError('TWIN_RESULT_INVALID', 'Цифровой двойник должен вернуть TwinRunResult')
     if schedule_hash(result.schedule) != expected_hash:
         raise PlannerError('TWIN_RESULT_MISMATCH', 'Ответ двойника относится к другому расписанию')
+    from mission_planner.domain.routine_conditions import validate_condition_assessment
+    validate_condition_assessment(schedule, result)
     return result

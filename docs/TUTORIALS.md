@@ -34,6 +34,9 @@
 - [допуск наземного приёмника и сохранение данных на борту](L3_simulator/spacecraft/storage.md#когда-наземная-станция-разрешает-передачу),
 - [сборка записи из частей и копий у получателя](physics/data_transport/coverage.md),
 - [общая программа наблюдений и доставки данных](experiment/README.md#наблюдение-на-борту-доставка-данных-и-работа-той-же-станции),
+- [условия по рассчитанным состояниям моделей](experiment/README.md#проверить-состояние-прибора-или-носителя),
+- [календарное время наблюдения и передачи](experiment/README.md#изменить-программу-в-календаре),
+- [веса наблюдений и допуск неполной экспозиции](experiment/README.md#ценность-наблюдения-и-неполная-экспозиция),
 - [приёмники, шум и запись](physics/instrumentation/receivers.md),
 - [паспорт физических параметров](physics/parameters.md),
 - [линейное оценивание и статистика](physics/statistics/estimation.md).
@@ -88,103 +91,114 @@
 
 <!-- tutorials: generated:start -->
 
+Нумерация начинается с 01 отдельно в каждой папке, включая вложенные.
+Каждый файл содержит собственную постановку опыта и не загружает другие туториалы.
+
 ## Наземные антенны
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [Блок наблюдений и перенос сеанса](../tutorials/antenna/02_hierarchy.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
-| [Отказ станции и неопределённость результата](../tutorials/antenna/03_uncertainty.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
-| [Перепланирование выбранного временного окна](../tutorials/antenna/04_planning_window.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
-| [Просмотр телеметрии антенной сети](../tutorials/antenna/09_telemetry_inspector.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [render_plot](../src/mission_planner/adapters/web/plots.py) | `--output` |
-| [Импорт каталога источников ICRF3](../tutorials/antenna/22_antenna_catalogue.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--catalogue-file`, другие — в файле |
-| [Смена цели и торможение оси антенны](../tutorials/antenna/23_antenna_axis_motion.py) | [axis_motion](../src/mission_planner/physics/antenna/antenna_motion.py); [braking_motion](../src/mission_planner/physics/antenna/antenna_motion.py) | См. функции в файле |
-| [Участие станций и покрытие неба](../tutorials/antenna/26_antenna_quality.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
-| [Правила повторных посещений источников](../tutorials/antenna/27_antenna_visits.py) | [compile_visit_rules](../src/mission_planner/plugins/scheduler/antenna/antenna_visit_rules.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | См. функции в файле |
-| [Оценка восстановления после отказа](../tutorials/antenna/28_antenna_recovery.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [validate_assessment](../src/mission_planner/app/fidelity.py) | См. функции в файле |
-| [Настройка отказов антенной сети](../tutorials/antenna/29_antenna_failures.py) | [failure_catalogue](../src/mission_planner/plugins/twin/antenna/antenna_failures.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | См. функции в файле |
-| [Резерв доступных станций](../tutorials/antenna/33_antenna_network.py) | [network_availability](../src/mission_planner/physics/antenna/antenna_network.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
-| [Графики результатов антенных наблюдений](../tutorials/antenna/34_antenna_plots.py) | [observation_progress](../src/mission_planner/plugins/science/antenna/antenna_progress.py); [summarize_eop_errors](../src/mission_planner/plugins/science/antenna/antenna_statistics.py) | См. функции в файле |
-| [Экспорт сохранённого антенного результата](../tutorials/antenna/35_antenna_report.py) | [antenna_plan_report](../src/mission_planner/scenarios/antenna/antenna_report.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
-| [Сопровождение аппарата наземной антенной по сохранённой траектории](../tutorials/antenna/41_spacecraft_tracking.py) | [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--run` |
-| [Внешний L5: PPO/Gym, сохранение модели и проверка предложения](../tutorials/antenna/external_ppo.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [PlannerError](../src/mission_planner/errors.py) | См. функции в файле |
-| [Внешний L4: радиометрические измерения и спектральный индекс через SciPy](../tutorials/antenna/external_spectrum.py) | [radiometer_sigma](../src/mission_planner/physics/instrumentation/radiometry.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--science` |
-| [Выбор источника и состава сети без генерации научных данных](../tutorials/antenna/network_search_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
-| [Расширение приложения: показатель расписания и сохранённый отчёт](../tutorials/antenna/plugin_example.py) | [schedule_metrics](../src/mission_planner/plugins/scheduler/planning_metrics.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
+| [01. Блок наблюдений и перенос сеанса](../tutorials/antenna/01_hierarchy.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
+| [02. Отказ станции и неопределённость результата](../tutorials/antenna/02_uncertainty.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
+| [03. Перепланирование выбранного временного окна](../tutorials/antenna/03_planning_window.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
+| [04. Просмотр телеметрии антенной сети](../tutorials/antenna/04_telemetry_inspector.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [render_plot](../src/mission_planner/adapters/web/plots.py) | `--output` |
+| [05. Импорт каталога источников ICRF3](../tutorials/antenna/05_antenna_catalogue.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--catalogue-file`, другие — в файле |
+| [06. Смена цели и торможение оси антенны](../tutorials/antenna/06_antenna_axis_motion.py) | [axis_motion](../src/mission_planner/physics/antenna/antenna_motion.py); [braking_motion](../src/mission_planner/physics/antenna/antenna_motion.py) | См. функции в файле |
+| [07. Участие станций и покрытие неба](../tutorials/antenna/07_antenna_quality.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | См. функции в файле |
+| [08. Правила повторных посещений источников](../tutorials/antenna/08_antenna_visits.py) | [compile_visit_rules](../src/mission_planner/plugins/scheduler/antenna/antenna_visit_rules.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | См. функции в файле |
+| [09. Оценка восстановления после отказа](../tutorials/antenna/09_antenna_recovery.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [validate_assessment](../src/mission_planner/app/fidelity.py) | См. функции в файле |
+| [10. Настройка отказов антенной сети](../tutorials/antenna/10_antenna_failures.py) | [failure_catalogue](../src/mission_planner/plugins/twin/antenna/antenna_failures.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | См. функции в файле |
+| [11. Резерв доступных станций](../tutorials/antenna/11_antenna_network.py) | [network_availability](../src/mission_planner/physics/antenna/antenna_network.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [12. Графики результатов антенных наблюдений](../tutorials/antenna/12_antenna_plots.py) | [observation_progress](../src/mission_planner/plugins/science/antenna/antenna_progress.py); [summarize_eop_errors](../src/mission_planner/plugins/science/antenna/antenna_statistics.py) | См. функции в файле |
+| [13. Экспорт сохранённого антенного результата](../tutorials/antenna/13_antenna_report.py) | [antenna_plan_report](../src/mission_planner/scenarios/antenna/antenna_report.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [14. Сопровождение аппарата наземной антенной по сохранённой траектории](../tutorials/antenna/14_spacecraft_tracking.py) | [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--run` |
+| [15. Внешний L5: PPO/Gym, сохранение модели и проверка предложения](../tutorials/antenna/15_external_ppo.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [PlannerError](../src/mission_planner/errors.py) | См. функции в файле |
+| [16. Внешний L4: радиометрические измерения и спектральный индекс через SciPy](../tutorials/antenna/16_external_spectrum.py) | [radiometer_sigma](../src/mission_planner/physics/instrumentation/radiometry.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--science` |
+| [17. Выбор источника и состава сети без генерации научных данных](../tutorials/antenna/17_network_search_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
+| [18. Расширение приложения: показатель расписания и сохранённый отчёт](../tutorials/antenna/18_plugin_example.py) | [schedule_metrics](../src/mission_planner/plugins/scheduler/planning_metrics.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
 
 ## Космический аппарат
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [Каталог наблюдений космического телескопа](../tutorials/spacecraft/05_spacecraft_catalogue.py) | [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | См. функции в файле |
-| [Сканирование и перенаведение аппарата](../tutorials/spacecraft/06_spacecraft_scan_and_slew.py) | [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | `--output` |
-| [Добавление внеплановой цели](../tutorials/spacecraft/07_spacecraft_target_event.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py) | `--output`, `--project-output` |
-| [Распределение наблюдений по кампаниям](../tutorials/spacecraft/08_mission_campaigns.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [generate_catalogue](../src/mission_planner/scenarios/spacecraft/spacecraft.py) | `--mode`, `--output`, `--project-output` |
-| [Наблюдение и связанная калибровка](../tutorials/spacecraft/10_spacecraft_calibration.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | `--output`, `--project-output`, `--reuse-block` |
-| [Последовательность точек спектрального обзора](../tutorials/spacecraft/11_spacecraft_spectral_survey.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | `--output`, `--write-inputs`, `--cache-directory` |
-| [Разгрузка и расход топлива](../tutorials/spacecraft/15_native_propulsion.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [SoapTwin](../src/mission_planner/plugins/twin/spacecraft/soap_twin.py) | `--output` |
-| [Стабилизация после разгрузки маховиков](../tutorials/spacecraft/16_dump_stabilization.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py) | `--output` |
-| [Выбор ранней разгрузки маховиков](../tutorials/spacecraft/17_automatic_momentum_dump.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [OuterOptimizer](../src/mission_planner/plugins/outer/optimization/nsga.py) | `--output` |
-| [Документ каталога космического телескопа](../tutorials/spacecraft/36_spacecraft_catalogue_document.py) | [ExportScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py); [GenerateScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py) | См. функции в файле |
-| [Условия пригодности научного наблюдения](../tutorials/spacecraft/37_observation_contracts.py) | [SingleDishScienceEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py); [SpacecraftObservations](../src/mission_planner/scenarios/spacecraft/spacecraft_observations.py) | См. функции в файле |
-| [Прибор на аппарате: общая программа и исполнение через SoapAdapter](../tutorials/spacecraft/40_system_instrument.py) | [compose_experiment](../src/mission_planner/scenarios/composition.py); [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py) | `--run` |
-| [Допуск наземного приёмника к бортовому потоку данных](../tutorials/spacecraft/42_receiver_admission.py) | [trajectory_product](../src/mission_planner/scenarios/astrometry/trajectories.py); [receiver_admission](../src/mission_planner/scenarios/data_transport/reception.py) | `--run` |
-| [Короткая экспозиция SOAP с учебной радиометрией](../tutorials/spacecraft/radiometer_example.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [ParameterRecord](../src/mission_planner/plugins/parameters.py) | `--output` |
-| [Состояние установки SoapAdapter](../tutorials/spacecraft/soap/01_status_and_install.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Проверка входных данных SOAP](../tutorials/spacecraft/soap/02_validate_payload.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Расчёт орбиты и ориентации через SoapAdapter](../tutorials/spacecraft/soap/03_run_propagation.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Исполнение одной команды аппарата](../tutorials/spacecraft/soap/04_run_single_action.py) | [SoapAction](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Исполнение последовательности команд аппарата](../tutorials/spacecraft/soap/05_run_sequence.py) | [SoapAction](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
-| [Короткий ввод и временная история SoapAdapter](../tutorials/spacecraft/soap/short_example.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [soap_data_root](../external/spacecraft/soap_adapter/src/soap_adapter/paths.py) | См. функции в файле |
-| [Пороговое обнаружение событий и задержка результата](../tutorials/spacecraft/solar_event_example.py) | [SolarEventScienceEngine](../src/mission_planner/plugins/science/spacecraft/solar_events.py); [solar_dataset](../src/mission_planner/plugins/science/spacecraft/solar_events.py) | См. функции в файле |
+| [01. Каталог наблюдений космического телескопа](../tutorials/spacecraft/01_spacecraft_catalogue.py) | [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | См. функции в файле |
+| [02. Сканирование и перенаведение аппарата](../tutorials/spacecraft/02_spacecraft_scan_and_slew.py) | [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | `--output` |
+| [03. Добавление внеплановой цели](../tutorials/spacecraft/03_spacecraft_target_event.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py) | `--output`, `--project-output` |
+| [04. Распределение наблюдений по кампаниям](../tutorials/spacecraft/04_mission_campaigns.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [generate_catalogue](../src/mission_planner/scenarios/spacecraft/spacecraft.py) | `--mode`, `--output`, `--project-output` |
+| [05. Наблюдение и связанная калибровка](../tutorials/spacecraft/05_spacecraft_calibration.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | `--output`, `--project-output`, `--reuse-block` |
+| [06. Последовательность точек спектрального обзора](../tutorials/spacecraft/06_spacecraft_spectral_survey.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [SingleDishObservationEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py) | `--output`, `--write-inputs`, `--cache-directory` |
+| [07. Разгрузка и расход топлива](../tutorials/spacecraft/07_native_propulsion.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [SoapTwin](../src/mission_planner/plugins/twin/spacecraft/soap_twin.py) | `--output` |
+| [08. Стабилизация после разгрузки маховиков](../tutorials/spacecraft/08_dump_stabilization.py) | [check_schedule](../src/mission_planner/plugins/scheduler/checker.py); [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py) | `--output` |
+| [09. Выбор ранней разгрузки маховиков](../tutorials/spacecraft/09_automatic_momentum_dump.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [OuterOptimizer](../src/mission_planner/plugins/outer/optimization/nsga.py) | `--output` |
+| [10. Документ каталога космического телескопа](../tutorials/spacecraft/10_spacecraft_catalogue_document.py) | [ExportScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py); [GenerateScienceCatalogue](../src/mission_planner/scenarios/spacecraft/spacecraft_catalogue.py) | См. функции в файле |
+| [11. Условия пригодности научного наблюдения](../tutorials/spacecraft/11_observation_contracts.py) | [SingleDishScienceEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py); [SpacecraftObservations](../src/mission_planner/scenarios/spacecraft/spacecraft_observations.py) | См. функции в файле |
+| [12. Прибор на аппарате: общая программа и исполнение через SoapAdapter](../tutorials/spacecraft/12_system_instrument.py) | [compose_experiment](../src/mission_planner/scenarios/composition.py); [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py) | `--run` |
+| [13. Допуск наземного приёмника к бортовому потоку данных](../tutorials/spacecraft/13_receiver_admission.py) | [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--run` |
+| [14. Общий опыт двух КА и полные задержки космос–космос](../tutorials/spacecraft/14_space_space_delays.py) | [system_product](../src/mission_planner/plugins/experiment/experiment_system.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | `--run`, `--ephemeris`, `--eop`, `--output` |
+| [15. Короткая экспозиция SOAP с учебной радиометрией](../tutorials/spacecraft/15_radiometer_example.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [ParameterRecord](../src/mission_planner/plugins/parameters.py) | `--output` |
+| [16. Пороговое обнаружение событий и задержка результата](../tutorials/spacecraft/16_solar_event_example.py) | [SolarEventScienceEngine](../src/mission_planner/plugins/science/spacecraft/solar_events.py); [solar_dataset](../src/mission_planner/plugins/science/spacecraft/solar_events.py) | См. функции в файле |
+
+### SoapAdapter
+
+`spacecraft/soap`
+
+| Пример | Python API | Аргументы командной строки |
+| --- | --- | --- |
+| [01. Состояние установки SoapAdapter](../tutorials/spacecraft/soap/01_status_and_install.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [02. Проверка входных данных SOAP](../tutorials/spacecraft/soap/02_validate_payload.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [03. Расчёт орбиты и ориентации через SoapAdapter](../tutorials/spacecraft/soap/03_run_propagation.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [04. Исполнение одной команды аппарата](../tutorials/spacecraft/soap/04_run_single_action.py) | [SoapAction](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [05. Исполнение последовательности команд аппарата](../tutorials/spacecraft/soap/05_run_sequence.py) | [SoapAction](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py) | См. функции в файле |
+| [06. Короткий ввод и временная история SoapAdapter](../tutorials/spacecraft/soap/06_short_example.py) | [SoapAdapter](../external/spacecraft/soap_adapter/src/soap_adapter/__init__.py); [soap_data_root](../external/spacecraft/soap_adapter/src/soap_adapter/paths.py) | См. функции в файле |
 
 ## Астрометрия и каталоги
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [Получение и сохранение данных ALMA](../tutorials/astrometry/20_alma_flux_snapshot.py) | [calibration_catalogue](../src/mission_planner/scenarios/data_products.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | `--source`, `--date`, `--frequency-hz`, `--output`, другие — в файле |
-| [Один скан с полной ARIADNA и явной моделью ошибок](../tutorials/astrometry/eop_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--ephemeris`, `--eop`, `--output` |
+| [01. Получение и сохранение данных ALMA](../tutorials/astrometry/01_alma_flux_snapshot.py) | [calibration_catalogue](../src/mission_planner/scenarios/data_products.py); [MissionPlanner](../src/mission_planner/app/manipulator.py) | `--source`, `--date`, `--frequency-hz`, `--output`, другие — в файле |
+| [02. Один скан с полной ARIADNA и явной моделью ошибок](../tutorials/astrometry/02_eop_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--ephemeris`, `--eop`, `--output` |
 
 ## Оптимизация и ограничения
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [Проверка полноты заданных ограничений](../tutorials/optimization/24_constraint_coverage.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ConstraintSpec](../src/mission_planner/domain/__init__.py) | См. функции в файле |
-| [Использование библиотечных процедур](../tutorials/optimization/25_routines.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
-| [Мягкие предпочтения при планировании](../tutorials/optimization/30_soft_constraints.py) | [Action](../src/mission_planner/domain/__init__.py); [ConstraintSpec](../src/mission_planner/domain/__init__.py) | См. функции в файле |
-| [Обязательные временные ограничения](../tutorials/optimization/31_hard_constraints.py) | [ConstraintSpec](../src/mission_planner/domain/__init__.py); [bind_formula](../src/mission_planner/domain/formula_constraints.py) | См. функции в файле |
-| [Перенос целого блока наблюдений](../tutorials/optimization/32_block_search.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | См. функции в файле |
-| [Выбор параметров общего опыта и повторный расчёт найденного варианта](../tutorials/optimization/45_system_design.py) | [design_candidate](../src/mission_planner/plugins/experiment/system_search_tasks.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--directory` |
-| [Внешний оптимизатор SciPy через стандартный L1 API](../tutorials/optimization/external_optimizer.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
-| [Замена L2 алгоритмом назначения SciPy и ремонт расписания](../tutorials/optimization/external_scheduler.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [application_plugin](../src/mission_planner/scenarios/builtin.py) | См. функции в файле |
+| [01. Проверка полноты заданных ограничений](../tutorials/optimization/01_constraint_coverage.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ConstraintSpec](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [02. Использование библиотечных процедур](../tutorials/optimization/02_routines.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [03. Мягкие предпочтения при планировании](../tutorials/optimization/03_soft_constraints.py) | [Action](../src/mission_planner/domain/__init__.py); [ConstraintSpec](../src/mission_planner/domain/__init__.py) | См. функции в файле |
+| [04. Обязательные временные ограничения](../tutorials/optimization/04_hard_constraints.py) | [ConstraintSpec](../src/mission_planner/domain/__init__.py); [bind_formula](../src/mission_planner/domain/formula_constraints.py) | См. функции в файле |
+| [05. Перенос целого блока наблюдений](../tutorials/optimization/05_block_search.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | См. функции в файле |
+| [06. Выбор параметров общего опыта и повторный расчёт найденного варианта](../tutorials/optimization/06_system_design.py) | [design_candidate](../src/mission_planner/plugins/experiment/system_search_tasks.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--directory` |
+| [07. Внешний оптимизатор SciPy через стандартный L1 API](../tutorials/optimization/07_external_optimizer.py) | [DecisionCodec](../src/mission_planner/plugins/outer/optimization/nsga.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
+| [08. Замена L2 алгоритмом назначения SciPy и ремонт расписания](../tutorials/optimization/08_external_scheduler.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [application_plugin](../src/mission_planner/scenarios/builtin.py) | См. функции в файле |
 
 ## Сценарии нескольких предметных областей
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [КРСДБ-сеанс внутри программы аппарата](../tutorials/scenarios/12_fixed_svlbi_session.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
-| [Орбита и поиск окон наблюдения](../tutorials/scenarios/13_svlbi_orbit_window.py) | [OrbitTable](../src/mission_planner/physics/spacecraft/orbits.py); [SoapAdapter](../src/mission_planner/plugins/twin/spacecraft/soap_adapter/__init__.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
-| [Сканы, обслуживание и калибровки КРСДБ](../tutorials/scenarios/14_svlbi_service_chain.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
-| [Выбор калибратора из каталога](../tutorials/scenarios/18_svlbi_calibrator_selection.py) | [catalogue_demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
-| [Разбиение многосуточного сеанса на окна](../tutorials/scenarios/19_svlbi_multiday_session.py) | [allocate_session](../src/mission_planner/plugins/outer/svlbi.py); [refine_next_window](../src/mission_planner/plugins/scheduler/mission.py) | `--orbit-receipt`, `--output`, `--resume`, `--max-windows`, другие — в файле |
-| [Создание задачи по орбитальному окну](../tutorials/scenarios/21_orbit_window_workflow.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--orbit`, другие — в файле |
-| [Подготовка вариантов приёмников и записи](../tutorials/scenarios/22_svlbi_receiver_modes.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
-| [Геометрическое покрытие и диаграмма РСДБ](../tutorials/scenarios/38_svlbi_geometry.py) | Самостоятельный пример | См. функции в файле |
-| [Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../tutorials/scenarios/43_system_downlink.py) | [az_el](../src/mission_planner/physics/antenna/antenna.py); [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py) | `--run`, `--two-spacecraft` |
-| [Две станции: общий пункт сборки и независимые получатели](../tutorials/scenarios/44_multistation_delivery.py) | [system_product](../src/mission_planner/plugins/experiment/experiment_system.py); [attach_ground_receiver](../src/mission_planner/scenarios/antenna/system_transfers.py) | `--run`, `--separate-receivers` |
-| [Один скан SOAP и ARIADNA с комплексными видностями](../tutorials/scenarios/svlbi_image_example.py) | [visibility](../src/mission_planner/physics/antenna/antenna.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--ephemeris`, `--eop`, `--output` |
+| [01. КРСДБ-сеанс внутри программы аппарата](../tutorials/scenarios/01_fixed_svlbi_session.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
+| [02. Орбита и поиск окон наблюдения](../tutorials/scenarios/02_svlbi_orbit_window.py) | [OrbitTable](../src/mission_planner/physics/spacecraft/orbits.py); [SoapAdapter](../src/mission_planner/plugins/twin/spacecraft/soap_adapter/__init__.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
+| [03. Сканы, обслуживание и калибровки КРСДБ](../tutorials/scenarios/03_svlbi_service_chain.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
+| [04. Выбор калибратора из каталога](../tutorials/scenarios/04_svlbi_calibrator_selection.py) | [catalogue_demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
+| [05. Разбиение многосуточного сеанса на окна](../tutorials/scenarios/05_svlbi_multiday_session.py) | [allocate_session](../src/mission_planner/plugins/outer/svlbi.py); [refine_next_window](../src/mission_planner/plugins/scheduler/mission.py) | `--orbit-receipt`, `--output`, `--resume`, `--max-windows`, другие — в файле |
+| [06. Создание задачи по орбитальному окну](../tutorials/scenarios/06_orbit_window_workflow.py) | [MissionPlanner](../src/mission_planner/app/manipulator.py); [ProjectStore](../src/mission_planner/storage/local_project_store.py) | `--data-root`, `--project`, `--intent`, `--orbit`, другие — в файле |
+| [07. Подготовка вариантов приёмников и записи](../tutorials/scenarios/07_svlbi_receiver_modes.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
+| [08. Геометрическое покрытие и диаграмма РСДБ](../tutorials/scenarios/08_svlbi_geometry.py) | Самостоятельный пример | См. функции в файле |
+| [09. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../tutorials/scenarios/09_system_downlink.py) | [az_el](../src/mission_planner/physics/antenna/antenna.py); [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py) | `--run`, `--two-spacecraft` |
+| [10. Две станции: общий пункт сборки и независимые получатели](../tutorials/scenarios/10_multistation_delivery.py) | [az_el](../src/mission_planner/physics/antenna/antenna.py); [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py) | `--run`, `--separate-receivers` |
+| [11. Один скан SOAP и ARIADNA с комплексными видностями](../tutorials/scenarios/11_svlbi_image_example.py) | [visibility](../src/mission_planner/physics/antenna/antenna.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--ephemeris`, `--eop`, `--output` |
 
 ## Обучение
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [Подготовка данных и обучение модели](../tutorials/training/01_training.py) | [dataset_pipeline](../src/mission_planner/plugins/training/graph_transformer/workflow/pipelines.py); [training_pipeline](../src/mission_planner/plugins/training/graph_transformer/workflow/pipelines.py) | `--data-root`, `--project`, `--benchmark-config` |
-| [Отключение обученной модели в новой задаче](../tutorials/training/39_disable_learned.py) | Самостоятельный пример | См. функции в файле |
+| [01. Подготовка данных и обучение модели](../tutorials/training/01_training.py) | [dataset_pipeline](../src/mission_planner/plugins/training/graph_transformer/workflow/pipelines.py); [training_pipeline](../src/mission_planner/plugins/training/graph_transformer/workflow/pipelines.py) | `--data-root`, `--project`, `--benchmark-config` |
+| [02. Отключение обученной модели в новой задаче](../tutorials/training/02_disable_learned.py) | Самостоятельный пример | См. функции в файле |
 
 ## Механика и внешние цифровые двойники
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [Новый внешний симулятор MuJoCo и физические пробы GDS](../tutorials/mechanics/mujoco_example.py) | [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py); [application_plugin](../src/mission_planner/scenarios/builtin.py) | `--output` |
+| [01. Новый внешний симулятор MuJoCo и физические пробы GDS](../tutorials/mechanics/01_mujoco_example.py) | [GdsScheduler](../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py); [application_plugin](../src/mission_planner/scenarios/builtin.py) | `--output` |
 
 Указатель обновляется командой `python scripts/check_documentation.py --update-tutorials`.
 Ссылки Python API ведут к исходным определениям. Физический смысл, формулы,

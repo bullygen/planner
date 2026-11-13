@@ -68,7 +68,7 @@ def _check_schema(serialized):
         if 'x-unique-key' in rule and (rule.get('type') != 'array'
                 or not isinstance(rule['x-unique-key'], str) or not rule['x-unique-key']):
             raise ValueError('Неверное описание идентификаторов коллекции')
-        for key in ('x-key-title', 'x-key-prefix'):
+        for key in ('x-key-title', 'x-key-prefix', 'x-key-separator'):
             if key in rule and (rule.get('type') != 'object' or not isinstance(rule[key], str) or not rule[key].strip()):
                 raise ValueError('Неверное название ключа коллекции')
         if 'x-empty-label' in rule and (not isinstance(rule['x-empty-label'], str) or not rule['x-empty-label'].strip()):
@@ -96,6 +96,21 @@ def _check_schema(serialized):
                     or not isinstance(spec['input_field'], str) or not spec['input_field']
                     or not isinstance(spec['policy'], dict)):
                 raise ValueError('Неверное описание выбора численного поля')
+        if 'x-state-choice' in rule:
+            spec = rule['x-state-choice']
+            if (rule.get('type') != 'string' or not isinstance(spec, dict)
+                    or set(spec) - {'kind', 'owner_up', 'bindings_path', 'components_path', 'component_field', 'source_field', 'unit_field', 'unit_map'}
+                    or spec.get('kind') not in ('component', 'source', 'field')
+                    or type(spec.get('owner_up')) is not int or spec['owner_up'] < 1
+                    or any(not isinstance(spec.get(key), list) or not spec[key]
+                           or any(not isinstance(part, str) or not part for part in spec[key])
+                           for key in ('bindings_path', 'components_path'))
+                    or any(not isinstance(spec.get(key), str) or not spec[key]
+                           for key in ('component_field', 'source_field'))
+                    or 'unit_field' in spec and (not isinstance(spec['unit_field'], str) or not spec['unit_field'])
+                    or 'unit_map' in spec and (not isinstance(spec['unit_map'], list) or not spec['unit_map']
+                        or any(not isinstance(key, str) or not key for key in spec['unit_map']))):
+                raise ValueError('Неверное описание выбора поля состояния')
         if 'x-project-input' in rule and (rule.get('type') != 'string' or rule['x-project-input'] is not True):
             raise ValueError('Неверное описание выбора входа проекта')
         for key in ('x-input-objects-from', 'x-input-adapters-from', 'x-input-adapter-from'):

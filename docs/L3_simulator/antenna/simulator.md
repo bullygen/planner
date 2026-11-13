@@ -83,7 +83,7 @@ for station_id, state in execution.final_state.items():
 и `antenna_state_at(..., trajectories=...)` требуют ту же таблицу; отсутствие
 данных не заменяется неподвижным направлением.
 
-Пример [41_spacecraft_tracking.py](../../../tutorials/antenna/41_spacecraft_tracking.py)
+Пример [14_spacecraft_tracking.py](../../../tutorials/antenna/14_spacecraft_tracking.py)
 выполняет SOAP и механическое сопровождение. Он не рассчитывает принятые байты,
 радиотехнический бюджет и задержки распространения. Полное согласование
 передачи и бортовых накопителей этим действием не подменяется.

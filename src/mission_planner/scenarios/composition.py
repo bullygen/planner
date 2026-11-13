@@ -17,7 +17,7 @@ from mission_planner.plugins.experiment.experiment_system import (
 def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
                        mounts=(), connections=(), observations=(), transfers=(), workflow_ref=None,
                        model_bindings=None, objectives=None, planning=None, seed=None, constraints=None,
-                       optimization=None):
+                       optimization=None, state_conditions=None):
     """Собрать обычный DataProduct из описаний одной физической системы.
 
     ``components`` содержит уникальные ID и роли; ``mounts`` — положения
@@ -25,9 +25,12 @@ def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
     передачи — на линию и данные конкретных участников наблюдений.
     ``workflow_ref`` необязательно указывает имя сохранённого PipelineDefinition,
     но этот вызов не запускает последовательность операций или симуляторы.
-    ``constraints`` принимает стандартные обязательные формулы ConstraintSpec
-    или их словари; start и duration выражаются в секундах. Приоритет и
-    допустимость пропуска задаются в каждой строке observations.
+    ``constraints`` принимает обычные временные условия и предпочтения
+    ConstraintSpec. ``state_conditions`` связывает проверки по отсчётам L3
+    с объектами и заданиями. ``optimization`` сохраняет параметры поиска L1.
+    Приоритет, допустимость пропуска и индивидуальные научные требования
+    scientific_value/urgency/partial_science_allowed задаются в observations;
+    последние требуют поддержки выбранного предметного компилятора.
     """
     value = {'schema_version': SYSTEM_FORMAT, 'system_id': system_id, 'epoch_utc': epoch_utc,
         'horizon_s': horizon_s, 'components': list(components), 'mounts': list(mounts),
@@ -44,6 +47,8 @@ def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
         value['seed'] = seed
     if optimization is not None:
         value['optimization'] = deepcopy(optimization)
+    if state_conditions is not None:
+        value['state_conditions'] = deepcopy(list(state_conditions))
     if constraints is not None:
         value['constraints'] = [item.to_dict() if hasattr(item, 'to_dict') else deepcopy(item) for item in constraints]
     return system_product(name, value)
@@ -53,6 +58,35 @@ def _validate_form(entity):
     validate_system(entity['data'])
 
 
+def revise_program_time(product, *, name, request_id, start_s, duration_s=None):
+    """Подготовить новую версию времени наблюдения/передачи без запуска моделей.
+
+    start_s — секунды от эпохи опыта; None возвращает выбор времени L2.
+    duration_s=None сохраняет длительность. Допустимое window_s сохраняется.
+    Результат следует сохранить через planner.configure: там проверяется сетка
+    и перевод в нативные цели относительно текущего проекта.
+    """
+    from mission_planner.errors import PlannerError
+    from mission_planner.plugins.experiment.experiment_system import read_system
+    from mission_planner.storage.local_project_store import digest
+    value = read_system(product)
+    rows = [row for row in [*value['observations'], *value['transfers']] if row['id'] == request_id]
+    if len(rows) != 1:
+        raise PlannerError('SYSTEM_REQUEST_UNKNOWN', 'Задание отсутствует в общей программе', request_id=request_id)
+    if not name or name == product.name:
+        raise PlannerError('CONFIG_NAME_EXISTS', 'Изменению программы нужно новое имя версии')
+    row = rows[0]
+    if duration_s is not None:
+        row['duration_s'] = duration_s
+    if start_s is None:
+        row.pop('start_s', None)
+    else:
+        row['start_s'] = start_s
+    result = system_product(name, value)
+    result.provenance['program_revision'] = {'source_name': product.name, 'source_hash': digest(product.data)}
+    return result
+
+
 def _prepare_form(entity):
     """Новая версия состава получает текущую схему того же стандартного формата."""
     entity['data_schema'] = system_schema()
@@ -60,14 +94,25 @@ def _prepare_form(entity):
 
 
 def _validate_context(entity, planner):
-    """Поля поиска и алгоритм проверяются относительно того же проекта."""
-    if 'optimization' not in entity['data']:
+    """Поиск, состояние и требования наблюдений сверяются с входами проекта."""
+    from mission_planner.app.system_requirements import observation_parameters
+    needs_program = bool(entity['data'].get('state_conditions')) or any(
+        observation_parameters(row) for row in entity['data']['observations']) or any(
+        'start_s' in row for row in [*entity['data']['observations'], *entity['data']['transfers']])
+    if 'optimization' not in entity['data'] and not needs_program:
         return
     from mission_planner.errors import PlannerError
     from mission_planner.plugins.experiment.design_form import checked_design_settings
     if planner is None:
-        raise PlannerError('INPUT_FORM_CONTEXT_REQUIRED', 'Для проверки параметров поиска нужен проект')
-    checked_design_settings(planner, system_product(entity['name'], entity['data']), entity['data']['optimization'])
+        raise PlannerError('INPUT_FORM_CONTEXT_REQUIRED', 'Для проверки привязок нужен проект')
+    product = system_product(entity['name'], entity['data'])
+    bound = None
+    if 'optimization' in entity['data']:
+        bound = checked_design_settings(planner, product, entity['data']['optimization'])
+    if needs_program:
+        from mission_planner.app.system_programs import compile_system_program
+        from mission_planner.plugins.experiment.system_bindings import bind_system
+        compile_system_program(planner, bound if bound is not None else bind_system(planner, product))
 
 
 def system_input_form():

@@ -224,7 +224,7 @@ from runpy import run_path
 from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 
-helper = run_path('tutorials/scenarios/22_svlbi_receiver_modes.py')
+helper = run_path('tutorials/scenarios/07_svlbi_receiver_modes.py')
 intent, search = helper['inputs']()
 variant = DecisionCodec(intent, search['variables']).decode([1])
 scan = next(g for g in variant.goals.get_items() if g.kind == 'science_scan')

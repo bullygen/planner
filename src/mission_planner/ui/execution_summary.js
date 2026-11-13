@@ -81,5 +81,70 @@ globalThis.ExecutionSummary = (() => {
       previous.addEventListener('click',()=>{page--;draw();});next.addEventListener('click',()=>{page++;draw();});table.append(body);draw();
     }
   }
-  return {describe,render};
+  function stateConditions(value) {
+    const twin=value?.type==='TwinRunResult'?value:value?.twin;
+    const schedule=value?.type==='ScheduleCandidate'?value:value?.schedule || twin?.schedule;
+    const assessments=twin?.provenance?.condition_assessment ? {'':twin.provenance.condition_assessment}
+      : twin?.provenance?.condition_assessments || {};
+    const records=Object.entries(assessments).flatMap(([model,report])=>(report.requests || []).map(request=>({
+      request,model,check:(report.checks || []).find(row=>row.action_id===request.action_id&&row.phase===request.phase&&row.rule===request.rule.name)})));
+    const declarations=schedule?.scenario?.provenance?.system_program?.state_conditions;
+    const requests=declarations?.length?declarations:records.map(record=>({...record.request.description,
+      name:record.request.description?.name || record.request.rule.name,
+      rule:record.request.rule.name,phase:record.request.phase,program_goal_id:record.request.description?.program_goal_id || record.request.goal_id}));
+    const planned=new Set((schedule?.actions || []).map(action=>action.goal_id));
+    return requests.map(item=>{
+      const record=records.find(row=>row.request.rule.name===item.rule&&row.request.phase===item.phase&&
+        (row.request.description?.program_goal_id || row.request.goal_id)===item.program_goal_id);
+      const check=record?.check, omission=schedule?.status==='FEASIBLE'&&!planned.has(item.program_goal_id)&&
+        schedule?.goals?.items?.[item.program_goal_id]?.optional===true;
+      const sampled=Number.isInteger(check?.samples)&&check.samples>0&&finite(check.first_s)&&finite(check.last_s)
+        &&typeof check.violated==='boolean'&&check.ranges&&typeof check.ranges==='object'&&check.units
+        &&Object.entries(check.ranges).every(([key,range])=>Array.isArray(range)&&range.length===2&&range.every(finite)
+          &&range[0]<=range[1]&&typeof check.units[key]==='string');
+      const status=!sampled?(omission?'Задание пропущено':check?.not_retained_reason==='extends_after_termination'
+        ?'Нет сводки до общей отсечки':'Нет сохранённой проверки'):check.violated===true
+        ?(item.phase==='abort'?'Прогноз прерван':'Предусловие не выполнено')
+        :(item.phase==='abort'?'На отсчётах не сработало':'Предусловие выполнено');
+      return {...item,model:record?.model,status,samples:sampled?check.samples:null,
+        first:sampled&&finite(check.first_s)?check.first_s:null,last:sampled&&finite(check.last_s)?check.last_s:null,
+        ranges:sampled?check.ranges || {}:{},units:sampled?check.units || {}:{}};
+    });
+  }
+  function renderConditions(host,value) {
+    const rows=stateConditions(value);host.replaceChildren();host.hidden=!rows.length;if(host.hidden)return;
+    const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
+    const number=(value,digits=6)=>finite(value)?new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:digits}).format(value):'Нет оценки';
+    host.append(node('h3','Условия состояния моделей'));
+    host.append(node('p','Условия проверены на отсчётах модели. Диапазон — минимум и максимум проверенных значений; непрерывное соблюдение между отсчётами не подтверждается. Прерывание прогноза не означает команду аппаратуре.'));
+    const table=node('table'),head=node('thead'),titles=node('tr'),body=node('tbody');table.className='state-condition-table';
+    const columns=['Условие / объект','Задание / момент проверки','Результат','Отсчёты / время, s','Проверенные значения'];
+    for(const title of columns)titles.append(node('th',title));head.append(titles);table.append(head,body);
+    let page=0;const size=25,controls=node('div');controls.className='button-row';
+    const previous=node('button','Предыдущие'),next=node('button','Следующие'),counter=node('span');
+    previous.type=next.type='button';controls.append(previous,counter,next);controls.hidden=rows.length<=size;
+    function draw(){body.replaceChildren();for(const row of rows.slice(page*size,(page+1)*size)){
+      const tr=node('tr');tr.dataset.conditionName=row.name;
+      const samples=row.samples===null?'Нет отсчётов':row.samples+' / '+number(row.first)+(row.last!==row.first?' … '+number(row.last):'');
+      const condition=node('td',row.name+' / '+(row.component_title || row.component_id || row.model || 'Модель'));
+      if(row.expression?.kind==='threshold')condition.append(node('p',(row.fields?.value?.title || row.expression.field)+' '+row.expression.operator+' '+number(row.expression.value)+' '+row.expression.unit));
+      else if(row.expression?.source)condition.append(node('p',row.expression.source));
+      tr.append(condition,
+        node('td',row.program_goal_id+' / '+(row.phase==='abort'?'В ходе действия':'На входе')),
+        node('td',row.status),node('td',samples));
+      const values=node('td');for(const [key,range] of Object.entries(row.ranges)){
+        const title=row.fields?.[key]?.title || key;
+        let text='Нет оценки';
+        if(Array.isArray(range)&&range.length===2&&range.every(finite)){
+          let digits=6;while(digits<15&&range[0]!==range[1]&&number(range[0],digits)===number(range[1],digits))digits++;
+          text=number(range[0],digits)+(range[1]!==range[0]?' … '+number(range[1],digits):'');
+        }
+        const shown=node('p',title+': '+text+(row.units[key]?' '+row.units[key]:''));shown.title=JSON.stringify(range)+' '+(row.units[key] || '');values.append(shown);
+      }if(!values.children.length)values.textContent='Нет оценки';tr.append(values);
+      [...tr.children].forEach((cell,index)=>cell.dataset.label=columns[index]);body.append(tr);
+    }previous.disabled=page===0;next.disabled=(page+1)*size>=rows.length;counter.textContent='Страница '+(page+1)+' из '+Math.ceil(rows.length/size);}
+    previous.addEventListener('click',()=>{page--;draw();});next.addEventListener('click',()=>{page++;draw();});
+    const wrapper=node('div');wrapper.className='table-wrap';wrapper.append(table);host.append(wrapper,controls);draw();
+  }
+  return {describe,render,stateConditions,renderConditions};
 })();

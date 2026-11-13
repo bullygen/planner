@@ -28,7 +28,7 @@ assert not intent.scenario.profile.science  # Пока только програ
 ```python
 from runpy import run_path
 
-make_science_intent = run_path('tutorials/scenarios/svlbi_image_example.py')['make_intent']
+make_science_intent = run_path('tutorials/scenarios/11_svlbi_image_example.py')['make_intent']
 # Передайте настоящий местный файл JPL и, при необходимости, собственный EOP.
 science_intent = make_science_intent(ephemeris_path, eop_path)
 ```

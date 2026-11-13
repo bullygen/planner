@@ -55,7 +55,7 @@ SoapAdapter(simulator=None, *, root=None, data_root=None)
 наличие команды в интерфейсе не означает готовность конкретной установки.
 
 В примерах ниже используется
-[вспомогательный контекст](../../tutorials/spacecraft/soap/short_example.py).
+[вспомогательный контекст](../../tutorials/spacecraft/soap/06_short_example.py).
 Он подключает установленный runtime и при необходимости местные `Files`,
 но сохраняет историю во временной папке. При выходе из `with` папка удаляется;
 пути результатов действительны только внутри блока. Для сохранения расчётов
@@ -65,7 +65,7 @@ SoapAdapter(simulator=None, *, root=None, data_root=None)
 ```python
 from runpy import run_path
 
-helper = run_path('tutorials/spacecraft/soap/short_example.py')
+helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter']() as adapter:
     state = adapter.status()
     capabilities = adapter.capabilities()
@@ -174,7 +174,7 @@ import json
 from runpy import run_path
 from soap_adapter import SimulatorRequest, SimulationStatus
 
-helper = run_path('tutorials/spacecraft/soap/short_example.py')
+helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 payload = helper['sample_payload']()
 request = SimulatorRequest(simulator='soap', operation='validate', payload=payload,
     options={'native': False}, request_id='documentation-validation')
@@ -287,7 +287,7 @@ from runpy import run_path
 from soap_adapter import SoapAction, SimulationStatus
 from soap_adapter.outputs import parse_table, iter_table_rows
 
-helper = run_path('tutorials/spacecraft/soap/short_example.py')
+helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter'](with_inputs=True) as adapter:
     payload = helper['sample_payload']()
     validation = adapter.validate(payload, native=True)
@@ -396,7 +396,7 @@ with helper['temporary_adapter'](with_inputs=True) as adapter:
 from runpy import run_path
 from soap_adapter import SoapAction
 
-helper = run_path('tutorials/spacecraft/soap/short_example.py')
+helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter'](with_inputs=True) as adapter:
     original = adapter.propagate(helper['sample_payload'](),
         actions=[SoapAction.stop(0, 3)], timeout_seconds=15)

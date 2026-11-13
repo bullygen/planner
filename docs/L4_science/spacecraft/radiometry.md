@@ -56,7 +56,7 @@ $$
 `profile.science='radiometer_gls'`. Научные входы помещаются в
 `scenario.config['science']['radiometer']`.
 
-[Учебная фабрика](../../../tutorials/spacecraft/radiometer_example.py)
+[Учебная фабрика](../../../tutorials/spacecraft/15_radiometer_example.py)
 готовит одну экспозицию длительностью 4 с. Она сохраняет динамику внешнего
 SOAP и задаёт синтетические приборные характеристики: SEFD 1000 Ян,
 полосу 1 МГц, одну поляризацию, эффективность 1 и поток 5 Ян.
@@ -74,7 +74,7 @@ from runpy import run_path
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
 
-intent = run_path('tutorials/spacecraft/radiometer_example.py')['make_intent']()
+intent = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_intent']()
 project = MissionProject(name='single-dish-radiometry')
 project.add_item(intent)
 planner = MissionPlanner(project)
@@ -150,7 +150,7 @@ from mission_planner.plugins.science.spacecraft.radiometer_model import (
 )
 from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
 
-intent = run_path('tutorials/spacecraft/radiometer_example.py')['make_intent']()
+intent = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_intent']()
 config, registry = configuration(intent.scenario)
 receiver = receiver_values(registry, config['receivers']['GP3'])
 assert receiver['bandwidth_hz'] == 1e6
@@ -251,7 +251,7 @@ from mission_planner.plugins.science.spacecraft.radiometer_model import (
 from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
 from mission_planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 
-config = run_path('tutorials/spacecraft/radiometer_example.py')['make_configuration']('source')
+config = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_configuration']('source')
 registry = ParameterRegistry.from_dict(config['parameter_registry'])
 receiver = receiver_values(registry, config['receivers']['GP3'])
 rows = [{'observation_id': name, 'band': 'GP3'} for name in ('first', 'second')]

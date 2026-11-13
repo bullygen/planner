@@ -16,7 +16,7 @@ def module():
         import scipy_spectrum_example
         return scipy_spectrum_example
     except ImportError:
-        path = Path(__file__).resolve().parents[2] / 'tutorials/antenna/external_spectrum.py'
+        path = Path(__file__).resolve().parents[2] / 'tutorials/antenna/16_external_spectrum.py'
         spec = importlib.util.spec_from_file_location('external_spectrum_example', path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module

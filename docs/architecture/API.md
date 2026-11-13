@@ -129,10 +129,10 @@ execution = planner.simulate(checked)
 Модель должна явно поддерживать дополнительные входы. Они не меняют реестр
 моделей и не должны изменяться при вычислении. В результате ссылки находятся
 в `provenance['runtime_inputs']`. Пример применения —
-[сопровождение аппарата](../../tutorials/antenna/41_spacecraft_tracking.py).
+[сопровождение аппарата](../../tutorials/antenna/14_spacecraft_tracking.py).
 Для SOAP имена дополнительных входов совпадают с ID наземных станций,
 а значения указывают на сохранённые допуски потока. Пример связывает
-[сопровождение и бортовую очередь](../../tutorials/spacecraft/42_receiver_admission.py);
+[сопровождение и бортовую очередь](../../tutorials/spacecraft/13_receiver_admission.py);
 область физической применимости объяснена в
 [руководстве накопителей](../L3_simulator/spacecraft/storage.md).
 

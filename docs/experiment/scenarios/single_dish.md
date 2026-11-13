@@ -14,7 +14,7 @@ from runpy import run_path
 from mission_planner.domain import MissionProject
 
 project = MissionProject(name='single-dish-study')
-intent = run_path('tutorials/spacecraft/radiometer_example.py')['make_intent'](seed=42)
+intent = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_intent'](seed=42)
 intent.name = 'radiometric-program'
 project.add_item(intent)
 assert intent.scenario.profile.science == 'radiometer_gls'
@@ -30,7 +30,7 @@ assert intent.scenario.profile.science == 'radiometer_gls'
 ### Явный прибор и программа в общем составе
 
 Если нужно отдельно указать приёмник и его носитель, используйте
-[пример общей программы аппарата](../../../tutorials/spacecraft/40_system_instrument.py).
+[пример общей программы аппарата](../../../tutorials/spacecraft/12_system_instrument.py).
 Он создаёт подготовленный физический вход, явно объявляет прибор и размещение,
 а затем задаёт новое наблюдение через `compose_experiment`. Прибор получает
 ориентацию своего аппарата; независимое состояние корпуса не дублируется.
@@ -39,7 +39,7 @@ assert intent.scenario.profile.science == 'radiometer_gls'
 ```python
 from runpy import run_path
 
-planner, system = run_path('tutorials/spacecraft/40_system_instrument.py')['make_experiment']()
+planner, system = run_path('tutorials/spacecraft/12_system_instrument.py')['make_experiment']()
 bound = planner.run_task(system, task='bind_experiment_system')
 program = planner.run_task(bound, task='compile_experiment_system')
 goal, = program.goals.get_items()

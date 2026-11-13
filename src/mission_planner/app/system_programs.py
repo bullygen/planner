@@ -143,8 +143,16 @@ def prepare_model_program(planner, materialized, bound, input_ref, system):
              'transfer_goals': deepcopy(result['transfer_goals']), 'support_goals': list(result['support_goals'])}
     intent = intent.clone()
     intent.name = system['system_id'] + '-program'
+    from mission_planner.app.system_timing import apply_program_timing
+    apply_program_timing(intent, system, {**result['observation_goals'], **result['transfer_goals']})
     from mission_planner.app.system_requirements import apply_requirements
     apply_requirements(intent, system, {**result['observation_goals'], **result['transfer_goals']})
+    from mission_planner.app.system_state import bind_state_conditions
+    bind_state_conditions(planner, intent, context, {**result['observation_goals'], **result['transfer_goals']})
+    state_conditions = [deepcopy(item) for goal in intent.goals.get_items()
+                        for item in goal.provenance.get('system_state_conditions', [])]
+    if state_conditions:
+        stamp['state_conditions'] = state_conditions
     from mission_planner.domain.program_origin import constraint_identities, goal_identities
     stamp['goal_identities'] = goal_identities(intent.goals)
     stamp['constraint_identities'] = constraint_identities(intent.scenario)

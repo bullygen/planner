@@ -29,10 +29,10 @@ class CfxProgram:
         actions = list(actions)
         def members(action):
             return action.resources if station_members is None else station_members[action.name]
-        stations = {s['station_id']: s for s in scenario.config['stations']}
+        stations = {s['station_id']: s for s in scenario.config.get('stations', [])}
         sources = sources or {s['source_id']: s for s in scenario.config['sources']}
         selected = sorted({key for action in actions for key in members(action)})
-        if not selected or any(key not in stations for key in selected):
+        if (not selected and not space) or any(key not in stations for key in selected):
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны определённые наземные станции сканов')
         fields = ['[$TLSC]\nname = RASTRON\niam_name = sc\nORB_FILE = execution.scf\n[$end]'] if space else []
         for index, key in enumerate(selected):

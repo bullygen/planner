@@ -101,9 +101,15 @@ def test_earliest_event_is_selected_across_overlapping_actions():
     other = schedule.actions[2]; other.start_s = 1.; other.duration_s = 2.
     schedule.goals.get("routine").parameters["routine_abort_conditions"] = [rule("elapsed >= 3")]
     schedule.goals.get("after").parameters["routine_abort_conditions"] = [rule("elapsed >= 1")]
+    report = {}
     event = first_termination(schedule, lambda action, condition, entry: (
-        {"time_s": action.start_s + t, "values": {}, "units": {}} for t in range(int(action.duration_s))))
+        {"time_s": action.start_s + t, "values": {}, "units": {}} for t in range(int(action.duration_s))), assessment=report)
     assert event["action_id"] == "after" and event["time_s"] == 2.
+    rows = {row['action_id']: row for row in report['checks']}
+    assert rows['routine']['samples'] is None and rows['routine']['ranges'] == {}
+    assert rows['routine']['not_retained_reason'] == 'extends_after_termination'
+    assert rows['after']['last_s'] == report['termination_s'] == 2.
+    assert not report['complete'] and report['examined_samples'] == 6
 
 
 def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(monkeypatch):

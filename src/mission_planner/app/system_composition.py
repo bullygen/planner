@@ -14,6 +14,7 @@ from mission_planner.domain.objectives import objective_units
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
 from mission_planner.storage.local_project_store import digest
+from mission_planner.app.system_timing import request_window
 
 
 def compile_composed_system(planner, materialized, bound):
@@ -23,7 +24,9 @@ def compile_composed_system(planner, materialized, bound):
     Отдельные научные L4 не выдаются за совместную обработку их измерений.
     """
     from mission_planner.app.system_programs import prepare_model_program
-    from mission_planner.app.system_requirements import native_requirements, observation_optional, project_requirements
+    from mission_planner.app.system_requirements import (
+        native_requirements, observation_optional, observation_parameters, project_requirements,
+    )
 
     system = bound["system"]
     from mission_planner.app.system_transfers import transfer_links
@@ -113,7 +116,7 @@ def compile_composed_system(planner, materialized, bound):
                 )
             if matches[0].get('state_owner_component_id') is not None:
                 occupied.add(matches[0]['state_owner_component_id'])
-        start, end = observation["window_s"]
+        start, end = request_window(observation)
         priorities = {record['intent']['goals']['items'][record['observation_goals'][observation['id']][0]]['priority']
                       for record in records.values() if observation['id'] in record['observation_goals']}
         if len(priorities) != 1:
@@ -130,12 +133,13 @@ def compile_composed_system(planner, materialized, bound):
                 windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
                 priority=priorities.pop(),
                 optional=observation_optional(system, observation),
-                parameters=({'predicates': deepcopy(observation['predicates'])} if 'predicates' in observation else {}),
+                parameters={**observation_parameters(observation),
+                    **({'predicates': deepcopy(observation['predicates'])} if 'predicates' in observation else {})},
             )
         )
     for request in system['transfers']:
         link = links[request['id']]
-        start, end = request['window_s']
+        start, end = request_window(request)
         goals.add(ObservationGoal(name=request['id'], kind='system_transfer', target_id=link['receiver_component_id'],
             resources=[link['transmitter_component_id'], link['receiver_component_id']], duration_s=request['duration_s'],
             windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
@@ -179,6 +183,11 @@ def compile_composed_system(planner, materialized, bound):
             },
         },
     )
+    state_conditions = [deepcopy(item) for record in records.values()
+                        for goal in record['intent']['goals']['items'].values()
+                        for item in goal.get('provenance', {}).get('system_state_conditions', [])]
+    if state_conditions:
+        stamp['state_conditions'] = state_conditions
     objective_units(scene)
     stamp['constraint_identities'] = constraint_identities(scene)
     scene.provenance["system_program"] = deepcopy(stamp)

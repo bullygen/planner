@@ -1,6 +1,6 @@
 """Spacecraft: 24 точки за 4–8 h, сравнение native slew и перенос целого блока.
 
-python tutorials/spacecraft/11_spacecraft_spectral_survey.py --output build/certification/survey-native.json
+python tutorials/spacecraft/06_spacecraft_spectral_survey.py --output build/certification/survey-native.json
 Нужен закреплённый SOAP. Координаты, экспозиции и аппаратура явно учебные.
 Каждая проба повторяет причинный prefix; выполнение занимает несколько минут.
 L4 подтверждает экспозиции, не спектральную чувствительность реального прибора.

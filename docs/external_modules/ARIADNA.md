@@ -20,6 +20,7 @@ Python-модуль `ariadna`. Подготовка CFX, перевод един
 | Получить задержки из готовых файлов CFX, EOP, JPL и при необходимости SCF | `compute_polynomials(...)` |
 | Рассчитать задержки исполненной наземной сети, включая сдвиги ПВЗ | `AriadnaEopProgram(scenario, actions)` |
 | Рассчитать космические базы из исполненных сканов и орбиты L3 | `AriadnaSpaceProgram(execution, actions, ...)` |
+| Получить станционные результаты для разных орбит нескольких КА | `AriadnaArrayProgram(programs)` или `AriadnaArrayProgram.from_system(...)` |
 | Получить измерения с шумом и восстановить ПВЗ | `MissionPlanner.synthesize` и `infer`, [глава ПВЗ](../L4_science/astrometry/eop.md) |
 
 Наиболее короткий путь в блокноте — передать исполнение соответствующему
@@ -214,7 +215,7 @@ from mission_planner.domain import MissionProject
 from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from mission_planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
 
-intent = run_path('tutorials/astrometry/eop_example.py')['make_intent'](
+intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
     'data/system/science/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='ariadna-earth-baseline')
 project.add_item(intent)
@@ -256,7 +257,7 @@ from mission_planner.plugins.science.astrometry.ariadna import (
 from mission_planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant
 from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 
-intent = run_path('tutorials/astrometry/eop_example.py')['make_intent'](
+intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
     'data/system/science/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='ariadna-file-api')
 project.add_item(intent)
@@ -288,13 +289,17 @@ print('u, v в длинах волн:', frequency_hz * value['u_s'], frequency_h
 ## `AriadnaSpaceProgram` — орбита из физического исполнения
 
 ```python
-program = AriadnaSpaceProgram(execution, actions, station_members=None, sources=None)
+program = AriadnaSpaceProgram(execution, actions, station_members=None, sources=None,
+                             configuration=None)
 result = program.calculate()
 values = program.baseline(result, source_id, station_id, time_s)
 ```
 
 Это описание сигнатур; полный вход создаёт
 [сценарий КРСДБ](../L4_science/spacecraft/interferometry.md).
+`configuration` позволяет передать научные настройки отдельно, не меняя
+физический сценарий сохранённого L3. При `None` они читаются из
+`scenario.config['science']['delay_model']`, как в обычном одиночном расчёте.
 `execution` должен содержать орбитальную телеметрию L3. `actions` — выбранные
 исполненные сканы. `station_members` при необходимости задаёт словарь
 `action.name -> [station_id, ...]`; без него каждый скан использует все
@@ -352,6 +357,83 @@ $$
 задержки и всех трёх координат, в секундах. Следует сохранять этот знак
 при построении комплексных видностей.
 
+## `AriadnaArrayProgram` — разные орбиты в общей программе
+
+Публичный нативный вызов принимает один файл орбиты. Для нескольких бортов
+`AriadnaArrayProgram` делает последовательные полные вызовы с одинаковым CFX
+и разными SCF. CFX здесь задаёт одинаковые источник и интервалы, а имя
+`RASTRON` в каждом вызове обозначает именно переданный борт. Коэффициенты
+станционных полиномов копируются без изменения; собственной модели задержки
+в соединительном классе нет.
+
+```python
+from mission_planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
+from mission_planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
+
+# execution_a/b и actions_a/b — подготовленные входы L3 и выбранные сканы.
+array = AriadnaArrayProgram({
+    'space-a': AriadnaSpaceProgram(execution_a, actions_a),
+    'space-b': AriadnaSpaceProgram(execution_b, actions_b),
+})
+polynomials = array.calculate()
+values = array.baseline(polynomials, source_id, 'space-a', 'space-b', time_s)
+```
+
+Обе программы должны описывать одинаковые эпоху, источники, сканы, наземные
+станции, научные файлы и настройки полиномов. Разными остаются орбиты и пределы
+шага их исходной телеметрии. Конструктор делает независимые копии подготовленных
+программ. Несогласованность CFX или настроек отклоняется до нативного расчёта.
+
+В `polynomials.stations` борта получают имена ключей словаря, например
+`space-a` и `space-b`. Наземные участники получают `station_id` из входов
+планировщика. Их коэффициенты должны совпасть во всех вызовах и сохраняются
+один раз. Можно передать программы без наземных станций; фиктивный наземный
+телескоп для космос–космос не нужен.
+
+Метод `baseline(result, source_id, station_a, station_b, time_s)` принимает
+логическое имя источника и секунды от общей эпохи. Он возвращает вторую
+станцию минус первую для задержки и всех координат, в s. Для прямого чтения
+`PolynomialResult.sample` остаются внешнее имя источника, MJD и UTC; перевод
+имён хранится в `array.source_names`. Результат другого массива не принимается.
+
+Общие входы, двоичный модуль, настройки и станционные соглашения сравниваются
+также после каждого расчёта. Изменение общих файлов между вызовами вызывает
+ошибку; частичный набор коэффициентов не выдаётся как завершённый общий результат.
+В происхождении результата сохраняются `native_calls` для всех бортов,
+их отдельные орбиты и подтверждённые интервалы покрытия.
+
+Внешняя модель обнуляет накопленный релятивистский ход бортовых часов в начале
+каждого скана. Одинаковое начало CFX поэтому является существенным требованием,
+а не только удобством нумерации блоков. Реальные смещения часов и качество
+калибровки приёмников из этого соглашения не следуют.
+
+### Из одного общего исполнения планировщика
+
+```python
+array = AriadnaArrayProgram.from_system(
+    planner, execution,
+    input_refs=['spacecraft-a-input', 'spacecraft-b-input'],
+    observation_ids=['joint-scan'], configuration=delay_configuration,
+)
+```
+
+Это вариант подключения к уже сохранённому общему L3. `input_refs` выбирает
+имена физических входов из состава, `observation_ids` — общие наблюдения.
+Без списка наблюдений выбираются все полностью исполненные общие наблюдения;
+каждый выбранный борт должен участвовать в каждом из них. Локальные ID
+источников переводятся в ID компонентов общего опыта. `configuration`
+содержит обычные настройки ARIADNA, включая явные GCRS, предел промежутка
+между отсчётами и пути научных файлов. Для этого варианта `stations={}`:
+наземные наблюдатели из общего состава пока автоматически не подключаются.
+
+Метод использует `iter_system_executions` для проверки сохранённых результатов.
+Он не запускает L3 повторно и не расширяет орбитальный ряд за его покрытие.
+Полный пример создания двух аппаратов и расчёта —
+[космос–космос](../experiment/scenarios/space_space_vlbi.md).
+Здесь считаются задержки и координаты баз. Доступность доставленных записей,
+шум, калибровки и совместные видности остаются отдельной обработкой;
+в происхождении `record_availability_checked` имеет значение `False`.
+
 ## Ошибки, которые нужно различать
 
 | Код | Что проверять |
@@ -363,8 +445,12 @@ $$
 | `DELAY_MODEL_COVERAGE` | Область EOP и полиномов для указанного источника, станции и времени |
 | `DELAY_MODEL_ORBIT_UNITS`, `ORBIT_INVALID`, `ORBIT_GAP`, `ORBIT_COVERAGE` с префиксом `DELAY_MODEL_` | Единицы, полноту, шаг и протяжённость телеметрии L3 |
 | `DELAY_MODEL_INPUT_CHANGED` | Не изменился ли научный вход в ходе расчёта |
+| `DELAY_MODEL_ARRAY_CONTEXT` | Совпадают ли эпоха, источники, сканы и общие настройки разных бортов |
+| `DELAY_MODEL_ARRAY_INPUT_CHANGED`, `DELAY_MODEL_ARRAY_REFERENCE` | Не изменились ли общие данные между вызовами, совпадают ли станционные соглашения и наземные результаты |
+| `SYSTEM_SCIENCE_EXECUTION_MISSING`, `SYSTEM_SCIENCE_EXECUTION_CHANGED` | Сохранены ли нужные L3 и совпадает ли их содержимое с подтверждением общего исполнения |
 
 Описания функций соответствуют [общему коннектору](../../src/mission_planner/plugins/science/astrometry/ariadna.py),
 [наземной программе](../../src/mission_planner/plugins/science/astrometry/ariadna_eop.py),
 [формату CFX](../../src/mission_planner/plugins/science/astrometry/ariadna_cfx.py)
 и [космической программе](../../src/mission_planner/plugins/science/spacecraft/ariadna_orbit.py).
+Несколько орбит связывает [AriadnaArrayProgram](../../src/mission_planner/plugins/science/astrometry/ariadna_array.py).

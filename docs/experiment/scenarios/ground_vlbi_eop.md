@@ -27,7 +27,7 @@ assert not intent.scenario.profile.science
 ```python
 from runpy import run_path
 
-make_eop_intent = run_path('tutorials/astrometry/eop_example.py')['make_intent']
+make_eop_intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent']
 science_intent = make_eop_intent(ephemeris_path, eop_path, seed=42)
 ```
 

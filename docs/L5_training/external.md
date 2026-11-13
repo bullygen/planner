@@ -226,7 +226,7 @@ my_policy = "my_policy:application_plugin"
 
 ## Пример: PPO выбирает экспозицию антенной сети
 
-Полный файл: [external_ppo.py](../../tutorials/antenna/external_ppo.py).
+Полный файл: [15_external_ppo.py](../../tutorials/antenna/15_external_ppo.py).
 Он использует `stable_baselines3.PPO` с `MlpPolicy`: отдельные небольшие
 полносвязные сети задают вероятности действий и оценку ожидаемой награды.
 Это архитектура внешней библиотеки, отличная от встроенного графового Transformer.

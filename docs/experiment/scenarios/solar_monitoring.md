@@ -16,7 +16,7 @@ from mission_planner.domain import MissionProject
 from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
 
 project = MissionProject(name='solar-monitoring-study')
-dataset = run_path('tutorials/spacecraft/solar_event_example.py')['make_dataset']()
+dataset = run_path('tutorials/spacecraft/16_solar_event_example.py')['make_dataset']()
 project.add_item(dataset)
 science = SolarEventScienceEngine().infer(dataset)
 assert science.metrics

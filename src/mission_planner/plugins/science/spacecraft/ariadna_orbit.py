@@ -21,9 +21,10 @@ from mission_planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, i
 class AriadnaSpaceProgram:
     """One immutable native calculation for selected executed spacecraft scans."""
 
-    def __init__(self, execution, actions, *, station_members=None, sources=None):
+    def __init__(self, execution, actions, *, station_members=None, sources=None, configuration=None):
         scenario = execution.schedule.scenario
-        configuration = deepcopy(scenario.config.get('science', {}).get('delay_model'))
+        configuration = deepcopy(scenario.config.get('science', {}).get('delay_model')
+                                 if configuration is None else configuration)
         if not isinstance(configuration, dict) or configuration.get('engine') != 'ariadna':
             raise PlannerError('DELAY_MODEL_REQUIRED', 'КРСДБ требует явно настроенную полную ARIADNA')
         required = {'engine', 'ephemeris_path', 'eop_path', 'stations', 'orbit_frame', 'orbit_max_gap_s'}
@@ -37,7 +38,7 @@ class AriadnaSpaceProgram:
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны GCRS и положительные шаги орбиты/полиномов')
         actions = list(actions)
         if station_members is None:
-            station_members = {action.name: [s['station_id'] for s in scenario.config['stations']] for action in actions}
+            station_members = {action.name: [s['station_id'] for s in scenario.config.get('stations', [])] for action in actions}
         self.program = CfxProgram(scenario, actions, configuration, station_members=station_members,
                                   space=True, sources=sources)
         if any(abs(start - action.start_s) > 1e-7
