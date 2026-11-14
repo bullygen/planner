@@ -27,13 +27,13 @@ from mission_planner.plugins.twin.rollouts import rollout_scope
 
 
 def exposure_seconds(schedule, observation, executed_actions=None):
-    """Экспозиция только явно выбранных L4 действий; один ID учитывается один раз.
+    """Экспозиция выбранных L4 либо L3 действий; один ID учитывается один раз.
 
 Это длительность исполнения, не sensitivity и не число независимых измерений.
 Частичная экспозиция сохраняется; пригодность данных дополнительно оценивает L4.
 """
     if not callable(getattr(observation, "exposure_actions", None)):
-        raise PlannerError("EXPOSURE_CONTRACT_MISSING", "Генератор наблюдений не объявил научные действия")
+        raise PlannerError("EXPOSURE_CONTRACT_MISSING", "Выбранный L4 или L3 должен объявить exposure_actions")
     ids = observation.exposure_actions(schedule)
     history = []
     if schedule.scenario.scenario == 'antennaarray':
@@ -50,6 +50,21 @@ def exposure_seconds(schedule, observation, executed_actions=None):
     if any(actual[key].duration_s > planned[key].duration_s + 1e-8 for key in set(ids) & actual.keys()):
         raise PlannerError("EXPOSURE_CONTRACT_INVALID", "Исполненная экспозиция длиннее запланированной")
     return sum(actual[key].duration_s for key in set(ids) & actual.keys())
+
+
+def assessment_engines(scenario, registry, configuration):
+    """Разрешить только выбранные уровни; научные условия требуют полного L4.
+
+    Без L4 оцениваются исполнение и потеря длительности наблюдений, выбранных
+    методом exposure_actions двойника. Научная пригодность остаётся неизвестной.
+    """
+    selected = {kind: bool(getattr(scenario.profile, kind)) for kind in ('observation', 'science')}
+    if selected['observation'] != selected['science']:
+        raise PlannerError('SCIENCE_PROFILE_INCOMPLETE', 'Для L4 выберите генератор и обработчик вместе')
+    if not selected['science'] and (configuration.get('science_requirements') or configuration.get('science_degradation')):
+        raise PlannerError('SCIENCE_REQUIRED', 'Научные критерии ансамбля требуют включённого L4')
+    return {kind: registry.resolve(kind, scenario) for kind in ('twin', 'observation', 'science')
+            if kind == 'twin' or selected[kind]}
 
 
 def weighted_quantiles(values, weights, probabilities):
@@ -233,6 +248,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
     """MC/rare-strata: execution probability, CIs, exposure CVaR и EOP bias/std/RMSE/coverage."""
     require_checked(schedule)
     _validate_configuration(configuration)
+    engines = assessment_engines(schedule.scenario, registry, configuration)
     from mission_planner.plugins.twin.parameter_sampling import prepare_sampling
     base, sampling = prepare_sampling(configuration, schedule.scenario, registry, schedule=schedule)
     count = configuration["samples_per_stratum"]
@@ -246,8 +262,9 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         parameters, covariance, _ = plan['prepared']
         if parameters and id(covariance) not in factors:
             factors[id(covariance)] = gaussian_factor(covariance)
-    observation = registry.resolve("observation", schedule.scenario)
-    total_exposure = exposure_seconds(schedule, observation)
+    observation = engines.get('observation')
+    exposure_model = observation if observation is not None else engines['twin']
+    total_exposure = exposure_seconds(schedule, exposure_model)
     if total_exposure <= 0:
         raise PlannerError("STATISTICS_INVALID", "Нет запланированной экспозиции")
     sample_cache = {} if _sample_cache is None else _sample_cache
@@ -255,8 +272,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
              ("samples_per_stratum", "confidence", "cvar_alpha", "quantile_probabilities")}
     model_hash = digest(model)
     cache_context = digest({"schedule": schedule_hash(schedule), "model": model,
-                            "engines": [registry.resolve(k, schedule.scenario).spec.to_dict()
-                                        for k in ("twin", "observation", "science")]})
+                            "engines": [engine.spec.to_dict() for engine in engines.values()]})
     rows, summaries, comparisons_by_stratum = [], [], []
     new_runs = 0
     interval_low, interval_high, success_probability = 0., 0., 0.
@@ -315,58 +331,59 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                  'changes': changes, 'failures': sampling_plan['failures']}, evidence=row) as run:
                             execution = run.call(registry.resolve('twin', variant.scenario), 'simulate_nominal', variant, seed=run_seed)
                             row["success"] = row["execution_success"] = execution.success
-                            row["loss_exposure_fraction"] = max(0., 1 - exposure_seconds(schedule, observation, execution.executed_actions) / total_exposure)
+                            row["loss_exposure_fraction"] = max(0., 1 - exposure_seconds(schedule, exposure_model, execution.executed_actions) / total_exposure)
                             row["violations"] = [v.to_dict() for v in execution.feedback.violations]
                             row["failure_modes"] = sorted({v.code for v in execution.feedback.violations})
                             if not execution.success and not row["failure_modes"]:
                                 row["failure_modes"].append("TWIN_UNCONFIRMED")
                             row["margins"] = _margins(execution, configuration.get("margins", []))
-                            data = run.call(observation, 'generate', execution, seed=run_seed)
-                            hook = getattr(observation, 'observation_assessment', None)
-                            if callable(hook):
-                                assessment = hook(execution, data)
-                                row['observation_success'] = None
-                                if assessment is not None:
-                                    if not isinstance(assessment, dict):
-                                        raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 observation_assessment должен вернуть словарь или None')
-                                    status, seconds = assessment.get('success'), assessment.get('usable_exposure_s')
-                                    physical = exposure_seconds(schedule, observation, execution.executed_actions)
-                                    if (status is not None and type(status) is not bool or type(seconds) not in (int, float)
-                                            or not math.isfinite(seconds) or seconds < 0 or seconds > physical + 1e-9):
-                                        raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 должен вернуть статус и пригодную экспозицию в пределах физически исполненной')
-                                    row['observation_success'] = status
-                                    row['loss_exposure_fraction'] = max(0., 1-seconds/total_exposure)
-                                    if status is False:
+                            if observation is not None:
+                                data = run.call(observation, 'generate', execution, seed=run_seed)
+                                hook = getattr(observation, 'observation_assessment', None)
+                                if callable(hook):
+                                    assessment = hook(execution, data)
+                                    row['observation_success'] = None
+                                    if assessment is not None:
+                                        if not isinstance(assessment, dict):
+                                            raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 observation_assessment должен вернуть словарь или None')
+                                        status, seconds = assessment.get('success'), assessment.get('usable_exposure_s')
+                                        physical = exposure_seconds(schedule, observation, execution.executed_actions)
+                                        if (status is not None and type(status) is not bool or type(seconds) not in (int, float)
+                                                or not math.isfinite(seconds) or seconds < 0 or seconds > physical + 1e-9):
+                                            raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 должен вернуть статус и пригодную экспозицию в пределах физически исполненной')
+                                        row['observation_success'] = status
+                                        row['loss_exposure_fraction'] = max(0., 1-seconds/total_exposure)
+                                        if status is False:
+                                            row['success'] = False
+                                            row['failure_modes'].append('OBSERVATION_DATA_UNAVAILABLE')
+                                elif getattr(observation.spec, 'capabilities', {}).get('scan_observation_masks'):
+                                    # Скан может завершить движение, но не дать пригодной задержки.
+                                    # Маска L4 не откатывает q/v и телеметрию физического L3.
+                                    usable = {record['scan_id'] for record in data.records}
+                                    selected = set(observation.exposure_actions(schedule))
+                                    physical_scans = [a for a in execution.executed_actions if a.name in selected]
+                                    if not usable <= {a.name for a in physical_scans}:
+                                        raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 ссылается на неисполненный scan')
+                                    row['observation_success'] = all(a.name in usable for a in physical_scans) if physical_scans else None
+                                    row['loss_exposure_fraction'] = max(0., 1-exposure_seconds(schedule, observation,
+                                        [a for a in physical_scans if a.name in usable])/total_exposure)
+                                    if row['observation_success'] is False:
                                         row['success'] = False
-                                        row['failure_modes'].append('OBSERVATION_DATA_UNAVAILABLE')
-                            elif getattr(observation.spec, 'capabilities', {}).get('scan_observation_masks'):
-                                # Скан может завершить движение, но не дать пригодной задержки.
-                                # Маска L4 не откатывает q/v и телеметрию физического L3.
-                                usable = {record['scan_id'] for record in data.records}
-                                selected = set(observation.exposure_actions(schedule))
-                                physical_scans = [a for a in execution.executed_actions if a.name in selected]
-                                if not usable <= {a.name for a in physical_scans}:
-                                    raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 ссылается на неисполненный scan')
-                                row['observation_success'] = all(a.name in usable for a in physical_scans) if physical_scans else None
-                                row['loss_exposure_fraction'] = max(0., 1-exposure_seconds(schedule, observation,
-                                    [a for a in physical_scans if a.name in usable])/total_exposure)
-                                if row['observation_success'] is False:
-                                    row['success'] = False
-                                    row['failure_modes'].append('SCAN_OBSERVATION_FAILURE')
-                            science_engine = registry.resolve("science", variant.scenario)
-                            options = {'retain_curve': False} if getattr(science_engine.spec, 'capabilities', {}).get('compact_ensemble_inference') else {}
-                            science = run.call(science_engine, 'infer', data, **options)
-                            row["science"] = science.to_dict()
-                            for requirement in configuration.get("science_requirements", []):
-                                value = science.metrics.get(requirement["metric"])
-                                if type(value) not in (int, float) or not math.isfinite(value):
-                                    raise PlannerError("SCIENCE_METRIC_UNAVAILABLE", "Не получена метрика условия успеха")
-                                value = convert_value(value, science.metric_units.get(requirement["metric"]),
-                                                      requirement["unit"], field=requirement["metric"])
-                                accepted = value >= requirement["threshold"] if requirement["relation"] == "min" else value <= requirement["threshold"]
-                                if not accepted:
-                                    row["success"] = False
-                                    row["failure_modes"].append("SCIENCE_CRITERION:" + requirement["metric"])
+                                        row['failure_modes'].append('SCAN_OBSERVATION_FAILURE')
+                                science_engine = registry.resolve("science", variant.scenario)
+                                options = {'retain_curve': False} if getattr(science_engine.spec, 'capabilities', {}).get('compact_ensemble_inference') else {}
+                                science = run.call(science_engine, 'infer', data, **options)
+                                row["science"] = science.to_dict()
+                                for requirement in configuration.get("science_requirements", []):
+                                    value = science.metrics.get(requirement["metric"])
+                                    if type(value) not in (int, float) or not math.isfinite(value):
+                                        raise PlannerError("SCIENCE_METRIC_UNAVAILABLE", "Не получена метрика условия успеха")
+                                    value = convert_value(value, science.metric_units.get(requirement["metric"]),
+                                                          requirement["unit"], field=requirement["metric"])
+                                    accepted = value >= requirement["threshold"] if requirement["relation"] == "min" else value <= requirement["threshold"]
+                                    if not accepted:
+                                        row["success"] = False
+                                        row["failure_modes"].append("SCIENCE_CRITERION:" + requirement["metric"])
                 except (PlannerError, ValueError) as error:
                     if isinstance(error, PlannerError) and (error.code.startswith("UNIT_") or error.code in
                             ("METRIC_VALUE_INVALID", "EXPOSURE_CONTRACT_INVALID", "CANCELLED", "COMPUTE_BUDGET_EXHAUSTED",
@@ -424,6 +441,8 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
               "cvar_exposure_loss": weighted_cvar([r["loss_exposure_fraction"] for r in rows], [r["weight"] for r in rows], configuration.get("cvar_alpha", .95)),
               "sampling_protocol": {"seed": seed, "common_random_numbers": True, "scheme": "stratified_gaussian_units_v2",
                                     "parameter_transform": transforms, "covariance_transform": "D C D^T"},
+              "science_enabled": observation is not None,
+              "exposure_scope": "L4_selected_observations" if observation is not None else "L3_observation_execution",
               "data_latency": schedule.scenario.config.get("data_latency", {"status": "not_modeled"})}
     from mission_planner.plugins.twin.failure_comparison import report as comparison_report
     result['failure_comparison'] = comparison_report(schedule_hash(schedule), 'stratified_monte_carlo', comparisons, comparisons_by_stratum)

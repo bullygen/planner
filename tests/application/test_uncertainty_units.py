@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 
 from mission_planner.domain.parameter_units import configuration_unit, matched_unit, prepare_parameters
+from mission_planner.domain import EngineSpec, SyntheticDataset
+from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.physics.statistics.statistics import covariance_matrix
 from mission_planner.physics.statistics.statistics import gaussian_factor
@@ -158,12 +160,17 @@ def ensemble_fixture(monkeypatch):
         return plan
     def simulate(*args, **kwargs):
         executed.append(True)
+        twin.schedule = plan.clone()
         return twin
     engines = {
         "twin": NS(spec=spec, simulate_nominal=simulate,
             configuration_unit=lambda path, scene: matched_unit(path, {"instrument.duration": "s", "instrument.angle": "rad"})),
-        "observation": NS(spec=spec, exposure_actions=lambda _: ["a"], generate=lambda *args, **kwargs: None),
-        "science": NS(spec=spec, infer=lambda _: science),
+        "observation": NS(spec=EngineSpec(name='units', kind='observation', plugin_id='eop',
+            plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
+            generate=lambda execution, seed: SyntheticDataset(name='units', scenario=execution.schedule.scenario.clone(),
+                schedule_hash=schedule_hash(execution.schedule))),
+        "science": NS(spec=EngineSpec(name='units', kind='science', plugin_id='fisher',
+            plugin_version='1', implementation_digest='test'), infer=lambda _: science.clone()),
     }
     registry = NS(resolve=lambda kind, scene: engines[kind], application_plugins=lambda: ())
     monkeypatch.setattr(module, "require_checked", lambda _: None)

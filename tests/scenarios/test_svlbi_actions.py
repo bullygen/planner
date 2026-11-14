@@ -29,12 +29,14 @@ def test_high_level_actions_map_to_explicit_commands_without_new_msb_types():
 
 def test_action_help_is_scoped_to_spacecraft_plugins_and_describes_missing_model():
     from mission_planner.domain.configuration_help import configuration_help
-    rows = [row for row in configuration_help()['entries'] if row['guide'] == 'L2_scheduler/spacecraft/observations.md']
-    assert len(rows) == 5
     expected = {
         (owner, path) for owner in ('ObservationGoal', 'Action')
         for path in (('kind',), ('parameters', 'soap', 'kind'))}
     expected.add(('operation:edit', ('changes', '*', 'patch', 'parameters', 'soap', 'kind')))
+    rows = [row for row in configuration_help()['entries'] if (row['owner'], tuple(row['path'])) in expected
+            and row['scenarios'] == ['spacecraft', 'svlbi']]
+    assert len(rows) == 5
+    assert all(row['guide'] == 'L2_scheduler/spacecraft/observations.md' for row in rows)
     assert {(row['owner'], tuple(row['path'])) for row in rows} == expected
     assert all(row['scenarios'] == ['spacecraft', 'svlbi'] for row in rows)
     assert all('cooling_recovery' in row['description'] for row in rows if row['path'] == ['kind'])

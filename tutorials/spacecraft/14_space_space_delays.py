@@ -153,9 +153,25 @@ def calculate_delays(planner, system, *, ephemeris_path, eop_path):
     return execution,polynomials,baseline
 
 
+def run_nominal(planner, system):
+    """Общий GDS и два настоящих L3, затем обозначенный номинальный интерфейс L4."""
+    from mission_planner.plugins.science_channels import read_channel_result
+    run = planner.pipeline({
+        'execution': {'operation':'run_task', 'obj':system, 'task':'evaluate_experiment_system'},
+        'analysis': {'operation':'run_task', 'obj':'@execution', 'task':'analyze_execution_channels',
+                     'channels':[{'channel_id':'nominal-ariadna', 'observation':'ariadna_nominal',
+                                  'science':'workflow_science'}]},
+    })
+    report = read_channel_result(planner.materialize(run.output))
+    assert report['source_execution_success'] and report['workflow_status'] == 'COMPLETE'
+    assert report['channels'][0]['workflow_placeholder']
+    return report
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run',action='store_true')
+    parser.add_argument('--nominal', action='store_true', help='Пройти L4 без вычисления научных задержек')
     parser.add_argument('--ephemeris',type=Path)
     parser.add_argument('--eop',type=Path)
     parser.add_argument('--output',type=Path)
@@ -163,6 +179,15 @@ def main():
     planner,system=make_experiment()
     if not args.run:
         print('Подготовлен общий состав:',system.name)
+        return
+    if args.nominal:
+        if args.ephemeris is not None or args.eop is not None:
+            parser.error('--nominal не использует научные файлы; выберите один из двух режимов')
+        report = run_nominal(planner, system)
+        print(json.dumps(report, ensure_ascii=False))
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
         return
     if args.ephemeris is None or args.eop is None:
         parser.error('--run требует --ephemeris и --eop')

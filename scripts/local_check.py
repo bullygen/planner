@@ -1,4 +1,7 @@
-"""Одна короткая локальная проверка в отдельной cgroup: 1 GiB RAM, без swap, 60 s.
+"""Локальная проверка в cgroup: 1 GiB RAM, без swap, один CPU.
+
+Обычный предел времени — 60 s; явно разрешённый владельцем --tutorial
+даёт туториалу до 600 s с прежними ограничениями памяти, CPU и числа задач.
 
 Не запускает реальные сценарии и не делает тест обязательным. Команду выбирает
 разработчик. Если ядро не подтвердило пределы, команда вообще не запускается.
@@ -14,6 +17,8 @@ import sys
 import uuid
 
 MAX_BYTES = 1024**3
+CHECK_SECONDS = 60
+TUTORIAL_SECONDS = 600
 
 
 def check_cgroup():
@@ -32,9 +37,13 @@ def check_cgroup():
 def main():
     """Без неограниченного fallback, без shell и без параллельных local checks."""
     arguments = sys.argv[1:]
+    tutorial = arguments[:1] == ['--tutorial']
+    if tutorial:
+        arguments = arguments[1:]
+    runtime_seconds = TUTORIAL_SECONDS if tutorial else CHECK_SECONDS
     if arguments[:1] == ['--inside-unit']:
         root = check_cgroup()
-        print(f'Локальный предел: RAM={MAX_BYTES}, swap=0, cgroup={root.name}', flush=True)
+        print(f'Локальный предел: RAM={MAX_BYTES}, swap=0, time={runtime_seconds} s, cgroup={root.name}', flush=True)
         # Считываем peak до удаления transient cgroup. Сводка systemd может
         # не обновить пик после последнего события и не заменяет этот счётчик.
         result = subprocess.run(arguments[1:], check=False)
@@ -68,12 +77,15 @@ def main():
                    '--working-directory=' + str(Path.cwd()), '--property=MemoryAccounting=yes',
                    f'--property=MemoryHigh={3 * MAX_BYTES // 4}', f'--property=MemoryMax={MAX_BYTES}',
                    '--property=MemorySwapMax=0', '--property=OOMPolicy=kill',
-                   '--property=RuntimeMaxSec=60', '--property=TimeoutStopSec=2', '--property=KillMode=control-group',
+                   f'--property=RuntimeMaxSec={runtime_seconds}', '--property=TimeoutStopSec=2', '--property=KillMode=control-group',
                    '--property=TasksMax=128', '--property=CPUQuota=100%']
         for key in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
             command.append('--setenv=' + key + '=1')
         command += ['--setenv=PYTHONDONTWRITEBYTECODE=1', '--setenv=MPLCONFIGDIR=/tmp/aps-check-matplotlib',
-                    str(Path(sys.executable).absolute()), str(Path(__file__).absolute()), '--inside-unit', *arguments]
+                    str(Path(sys.executable).absolute()), str(Path(__file__).absolute())]
+        if tutorial:
+            command.append('--tutorial')
+        command += ['--inside-unit', *arguments]
         return subprocess.run(command, check=False).returncode
 
 

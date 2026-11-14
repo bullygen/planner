@@ -25,6 +25,9 @@ from mission_planner.scenarios.svlbi import demo_resources
 def main(output, project_output=None):
     """Полный native replay сохраняет начатую экспозицию и исходный контракт."""
     intent = demo_intent(exposure_s=1200., scan_count=1)
+    # Явно включён учёт завершённой экспозиции; это не модель чувствительности.
+    intent.scenario.profile.observation = 'single_dish'
+    intent.scenario.profile.science = 'single_dish_completion'
     intent.scenario.horizon_s = 2500.
     intent.scenario.config["soap_payload"]["simulation"]["interval"] = 2500.
     intent.scenario.config["resources"] = demo_resources(2500.)

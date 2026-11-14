@@ -35,7 +35,7 @@ def fixture():
 
 
 def schema():
-    return json.loads(files('mission_planner.scenarios').joinpath('schemas/spacecraft-plan-result-1.0.schema.json').read_text())
+    return json.loads(files('mission_planner.scenarios.spacecraft').joinpath('schemas/spacecraft-plan-result-1.0.schema.json').read_text())
 
 
 def test_required_result_fields_use_exact_saved_sources_units_and_no_hidden_sum():

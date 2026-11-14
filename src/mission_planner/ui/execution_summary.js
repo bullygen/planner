@@ -21,7 +21,7 @@ globalThis.ExecutionSummary = (() => {
       const confirmed=executionConfirmed&&products.length>0&&products.every(row=>row.status==='DELIVERED')&&arrival!==null&&finite(deadline)&&arrival<=deadline;
       const labels={DELIVERED:confirmed?'Доставлено к сроку':'Исполнение не подтверждено',LATE:'Доставлено с опозданием',
         NOT_DELIVERED:'Запись доставлена не полностью',UNKNOWN:'Не удалось подтвердить доставку',NOT_EVALUATED:'Доставка не рассчитана',NOT_LOADED:'Сведения о доставке не загружены'};
-      return {id,sender:link.transmitter_component_id || link.sender || null,station:link.receiver_component_id || link.station_id || null,
+      return {id,sender:link.transmitter_component_id || link.sender || null,station:link.receiver_component_id || link.receiver || null,
         receiver:report?.receiver_id || link.delivery_receiver_id || null,deadline,
         status,label:labels[status] || 'Неизвестное состояние доставки',confirmed:status==='DELIVERED'&&confirmed,
         arrival,upperBound:products.some(row=>row.time_is_upper_bound===true||finite(row.known_arrival_bound_s)),
@@ -42,12 +42,17 @@ globalThis.ExecutionSummary = (() => {
       ? Object.values(groups).filter(ids=>ids.length&&ids.every(id=>goals[id]?.optional===true&&!planned.has(id))).length : null;
     const profile=value.schedule?.scenario?.profile || {};
     const insufficient=value.science?.metrics?.data_identifiable===false;
-    return {feasible:value.feasible, requested, completed,omitted,transfers:transfers(value,executed),epoch:value.schedule?.scenario?.epoch_utc,
+    const workflow=value.provenance?.system_workflow;
+    const placeholder=value.science?.fidelity==='workflow_placeholder' || value.science?.provenance?.workflow_placeholder===true;
+    return {feasible:value.feasible, requested, completed,omitted,workflow,transfers:transfers(value,executed),epoch:value.schedule?.scenario?.epoch_utc,
       execution:value.twin ? (value.twin.success?'Исполнение подтверждено моделью':'Исполнение содержит нарушения или неполные данные') : 'Исполнение не рассчитано',
-      science:value.science ? (insufficient?'Научная оценка получена; одних данных недостаточно для определения всех параметров':'Научная оценка получена')
+      science:placeholder ? 'Научный этап выполнен как заглушка; научные показатели не вычислены'
+        : value.science ? (['NOT_AVAILABLE','UNKNOWN','INVALID'].includes(value.science.inference?.status)
+          ?'Научный этап завершён без подтверждённой оценки':insufficient?'Научная оценка получена; одних данных недостаточно для определения всех параметров':'Научная оценка получена')
+        : workflow?.status==='COMPLETE' ? 'Результаты дополнительной обработки сохранены отдельно'
         : (!profile.observation&&!profile.science ? 'Научный расчёт выключен' : 'Научная оценка не получена')};
   }
-  function render(host,value) {
+  function render(host,value,{select,available=()=>true}={}) {
     const result=describe(value);host.replaceChildren();host.hidden=!result;if(!result)return;
     const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
     host.append(node('h2',result.feasible?'Программа допустима в выбранных моделях':'Программа требует проверки ограничений'));
@@ -56,6 +61,18 @@ globalThis.ExecutionSummary = (() => {
       ? 'Запрошено общих наблюдений: '+result.requested+'. Их исполнение не рассчитано.'
       : 'Подтверждено общих наблюдений: '+result.completed+' из '+result.requested+'.'));
     if(result.omitted>0)host.append(node('p','Не включено в план при разрешённом пропуске: '+result.omitted+'.'));
+    if(result.workflow){
+      const section=node('section','');section.append(node('h3','Обработка результата'));
+      section.append(node('p',result.workflow.status==='COMPLETE'?'Последовательность выполнена':'Обработка не запущена: нет результата исполнения'));
+      const outputs=Object.entries(result.workflow.outputs || {});
+      if(outputs.some(([,entry])=>entry.placeholder))section.append(node('p','Среди результатов есть номинальный научный этап; он не подтверждает физические оценки.'));
+      const actions=node('div','');actions.className='button-row';
+      for(const [step,entry] of outputs){
+        const open=node('button','Открыть: '+(entry.title || step));open.type='button';open.disabled=!select || !available(entry.name);
+        open.addEventListener('click',()=>{if(select && available(entry.name))select(entry.name);});actions.append(open);
+      }
+      section.append(actions);host.append(section);
+    }
     if(result.transfers.length){
       host.append(node('h3','Доставка записей'));
       const unevaluated=result.transfers.every(row=>['NOT_EVALUATED','NOT_LOADED'].includes(row.status));

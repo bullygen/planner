@@ -181,6 +181,13 @@ class SelectExperimentDesign(ScenarioTask):
         from mission_planner.plugins.experiment.system_bindings import restore_bound_input
 
         bound = DataProduct.from_dict(payload["bindings"])
+        from mission_planner.app.system_workflow import read_workflow
+        from mission_planner.plugins.experiment.system_bindings import read_bound_system
+        bound_data = read_bound_system(bound, require_complete=True)
+        workflow = read_workflow(self.planner, bound_data)
+        if workflow is not None:
+            workflow.provenance['source_workflow'] = {
+                'name': workflow.name, 'hash': bound_data['workflow']['hash']}
         renames = {}
         prepared = []
         for name in payload["inputs"]:
@@ -194,6 +201,8 @@ class SelectExperimentDesign(ScenarioTask):
         for name, source in prepared:
             renames[name] = self.keep(source).name
         definition = deepcopy(payload["system"])
+        if workflow is not None:
+            definition['workflow_ref'] = self.keep(workflow).name
         for section in ("model_bindings", "components", "connections"):
             for row in definition.get(section, []):
                 if row.get("input_ref") in renames:

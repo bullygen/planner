@@ -153,6 +153,7 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
     parent.scenario.config['gds'] = {'iterations': 30, 'restarts': 1, 'repair_steps': 20, 'seed': 42}
     parent.scenario.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
+    parent.scenario.profile.observation, parent.scenario.profile.science = 'eop', 'fisher'
     intent = ExperimentIntent(name='fixture-intent', scenario=parent.scenario, goals=parent.goals)
     store = ProjectStore(tmp_path / 'data')
     project = store.create('search')
@@ -178,7 +179,8 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
     planner.registry.engines[('observation', 'eop')] = Observation()
     planner.registry.engines[('science', 'fisher')] = Science()
     entry = ModelRegistryEntry(name='fixture-model', contract={'weights_sha256': 'fake',
-        'trained_stages': ['simulator_value_training'], 'regression_heads': ['objective:cost', 'objective:science']})
+        'trained_stages': ['simulator_value_training'], 'regression_heads': ['objective:cost', 'objective:science'],
+        'head_label_sources': {name: {'trained':True} for name in ('objective:cost', 'objective:science')}})
     project.add_item(entry)
     bundle = NS(contract=entry.contract, ood=lambda *args, **kwargs: {'detected': False})
     predictions = []

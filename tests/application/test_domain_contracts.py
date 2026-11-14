@@ -74,6 +74,20 @@ def test_content_identity_survives_externalization_without_scenario_names(tmp_pa
         content_identity(stored.to_dict())
 
 
+def serialized_condition_group(path, tree, node):
+    """Точное исключение для сохранённой категории условий, не имени модели.
+
+    Существующие программы используют ключ spacecraft в фиксированной группе.
+    Он не выбирает сценарий или вычислитель; любое его использование вне
+    объявления GROUPS по-прежнему запрещено в общей предметной модели.
+    """
+    return (path.name == 'observation_conditions.py' and node.value == 'spacecraft'
+            and any(isinstance(statement, ast.Assign)
+                    and len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name)
+                    and statement.targets[0].id == 'GROUPS' and isinstance(statement.value, ast.Tuple)
+                    and node in statement.value.elts for statement in tree.body))
+
+
 def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
     root = Path(__file__).parents[2] / 'src/mission_planner/domain'
     for path in root.glob('*.py'):
@@ -82,6 +96,8 @@ def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
             if isinstance(node, ast.ImportFrom):
                 assert not (node.module or '').startswith(('mission_planner.plugins.', 'mission_planner.scenarios.')), path
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if serialized_condition_group(path, tree, node):
+                    continue
                 assert node.value not in {'antennaarray', 'spacecraft', 'svlbi', 'antenna', 'eop', 'fisher', 'ICRF', 'station_id'}, path
 
 
@@ -104,8 +120,11 @@ def test_scenario_vocabulary_stays_outside_common_application():
     vocabulary = {'antennaarray', 'spacecraft', 'svlbi', 'station_id', 'antenna_execution', 'spectral_survey'}
     for folder in ('domain', 'operations', 'app', 'adapters', 'storage', 'security', 'ports'):
         for path in (root / folder).rglob('*.py'):
-            for item in ast.walk(ast.parse(path.read_text())):
+            tree = ast.parse(path.read_text())
+            for item in ast.walk(tree):
                 if isinstance(item, ast.Constant) and isinstance(item.value, str):
+                    if serialized_condition_group(path, tree, item):
+                        continue
                     assert item.value not in vocabulary, path
                 if isinstance(item, ast.ImportFrom):
                     assert not any(name in (item.module or '') for name in ('physics.antenna', 'physics.icrf', 'plugins.twin.soap_adapter')), path

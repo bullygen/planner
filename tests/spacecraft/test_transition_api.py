@@ -37,6 +37,29 @@ def source():
     return value
 
 
+@pytest.mark.parametrize('requested,reported,code', [
+    (9.99999, 5., None),  # Реальный OutputInfo короткого slew на 10 s.
+    (10., 10.00003, None),
+    (9.99, 5., 'SOAP_DURATION_OUTPUT_INVALID'),
+    (10., 10.01, 'SLEW_DURATION_TOO_SHORT'),
+])
+def test_native_duration_uses_declared_roundoff_without_changing_raw_values(tmp_path, requested, reported, code):
+    value = source()
+    action = Action(name='slew', goal_id='slew', kind='slew', target_id='', start_s=0., duration_s=10.,
+                    parameters={'soap': {'kind': 'slew'}})
+    plan = ScheduleCandidate(name='duration-binding', scenario=value.scenario, goals=Goals(name='empty'), actions=[action])
+    path = tmp_path / 'native-outcomes.json'
+    row = {'mode':'slew', 'start_time_utc':value.scenario.epoch_utc, 'isObserved':True,
+           'duration_s':requested, 'sd_time_s':reported}
+    path.write_text(json.dumps({'schema_version':'soap-action-outcomes-1.0', 'records':[row]}))
+    errors, hints, measurements = action_duration_feedback(plan, SimpleNamespace(artifacts={'action_outcomes':str(path)}))
+    assert [e.code for e in errors] == ([] if code is None else [code])
+    if code != 'SOAP_DURATION_OUTPUT_INVALID':
+        assert measurements[0]['requested_duration_s'] == requested
+        assert measurements[0]['native_reported_duration_s'] == reported
+    assert hints == ({'slew':11.} if code == 'SLEW_DURATION_TOO_SHORT' else {})
+
+
 class MeasuredFixture(ReplayFixture):
     """Заданные числа и реальные файлы receipt; ни один исполняемый файл не запускается."""
 

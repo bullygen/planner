@@ -27,11 +27,12 @@ def _orbit_path(store, project_id, reference):
 
 
 def search_windows(intent, store, project_id, *, orbit_path, search_start_utc, search_end_utc,
-                   max_mean_projection_m, search_step_s, max_gap_s, max_search_samples=1_000_000):
+                   max_mean_projection_m, search_step_s, max_gap_s, max_search_samples=1_000_000, source_id=None):
     """Зафиксировать OEM из files проекта и найти окна длиной intent.horizon_s.
 
     Ограничение числа отсчётов — явный вычислительный бюджет. Координаты берутся
-    из источника sky_model; даты качества калибраторов не меняются при поиске.
+    из явно выбранного source_id либо источника sky_model. L4 не требуется;
+    даты качества калибраторов не меняются при поиске.
     """
     if intent.scenario.scenario != "svlbi":
         raise PlannerError("ORBIT_SCENARIO_INVALID", "Поиск предназначен для КРСДБ")
@@ -46,13 +47,16 @@ def search_windows(intent, store, project_id, *, orbit_path, search_start_utc, s
             or not math.isfinite(left) or not math.isfinite(right)
             or (right - left) / search_step_s + 2 > max_search_samples):
         raise PlannerError("ORBIT_SEARCH_BUDGET", "Проверьте шаг поиска и max_search_samples")
-    source_id = intent.scenario.config["science"]["sky_model"]["source_id"]
+    if source_id is None:
+        source_id = intent.scenario.config.get('science', {}).get('sky_model', {}).get('source_id')
+    if not isinstance(source_id, str) or not source_id:
+        raise PlannerError('SOURCE_REQUIRED', 'Выберите source_id для геометрического поиска орбиты')
     sources = [s for s in intent.scenario.config["sources"] if s["source_id"] == source_id]
     if len(sources) != 1:
-        raise PlannerError("SOURCE_UNAVAILABLE", "Нужен один каталожный источник sky_model")
+        raise PlannerError("SOURCE_UNAVAILABLE", "Нужен один каталожный источник с выбранным source_id")
     parameters = {"search_start_utc": search_start_utc, "search_end_utc": search_end_utc,
                   "max_mean_projection_m": max_mean_projection_m, "search_step_s": search_step_s,
-                  "max_gap_s": max_gap_s, "max_search_samples": max_search_samples}
+                  "max_gap_s": max_gap_s, "max_search_samples": max_search_samples, "source_id": source_id}
     candidates = orbit.projected_windows(sources[0], window_s=intent.scenario.horizon_s,
         max_mean_projected_baseline_m=max_mean_projection_m, step_s=search_step_s,
         start_offset_s=left, end_offset_s=right)

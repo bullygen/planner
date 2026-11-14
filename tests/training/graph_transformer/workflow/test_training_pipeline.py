@@ -12,11 +12,15 @@ from mission_planner.storage.local_project_store import ProjectStore
 
 
 def generator_config():
-    """Разные горизонты/числа scans — разные физические families, а не копии seeds."""
-    return {"generation": {"max_instances": 4, "families": [
-                {"family_id": split, "split": split, "instances": 1, "seed": index, "scenario": "antennaarray",
-                 "options": {"scan_count": index + 2}, "objective_names": ["sigma_ut1"]}
-                for index, split in enumerate(("train", "validation", "test", "ood_test"))]},
+    """Разные горизонты — разные families; размер validation покрывает train."""
+    from astrometry.ariadna_cases import scientific_intent
+    families = []
+    for index, split in enumerate(('train', 'validation', 'test', 'ood_test')):
+        intent = scientific_intent(scan_count=2)
+        intent.scenario.horizon_s += 5. * index
+        families.append({'family_id':split, 'split':split, 'instances':1, 'seed':index,
+                         'intent':intent.to_dict(), 'objective_names':['sigma_ut1']})
+    return {"generation": {"max_instances": 4, "families": families},
             "teacher": {"restarts": 2}, "perturbations": {"per_plan": 1, "seed": 7, "move_slots": 1},
             "selection": {"max_rollouts": 12, "per_instance": 1}, "simulation": {"workers": 2}, "science": {"enabled": True, "workers": 2},
             "dataset": {"max_pairs_per_instance": 8}}
@@ -37,7 +41,7 @@ def test_dataset_is_msb_pipeline_with_measured_labels(dataset_workflow):
     planner, source, dataset = dataset_workflow
     manifest = dataset.manifest
     assert manifest["splits"] == {"train": 4, "validation": 4, "test": 4, "ood_test": 4}
-    assert manifest["prefix_count"] == 72
+    assert manifest["prefix_count"] == 48
     assert manifest["ranking_pair_count"] > 0
     assert "objective:sigma_ut1" in manifest["target_normalization"]
     episodes = [read_json(planner, row["reference"]) for row in iter_records(planner, by_role(dataset, "episodes-index"))]
@@ -56,8 +60,9 @@ def test_seed_changes_cannot_hide_family_split_leakage(tmp_path):
     store = ProjectStore(tmp_path); project = store.create("leakage")
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / "run")
     configuration = generator_config()["generation"]
+    from astrometry.ariadna_cases import scientific_intent
     for family in configuration["families"]:
-        family["options"]["scan_count"] = 2
+        family['intent'] = scientific_intent(scan_count=2).to_dict()
     with pytest.raises(PlannerError, match="TRAINING_SPLIT_LEAKAGE"):
         generate_instances(planner, configuration)
 
@@ -124,8 +129,8 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     )
     from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
     from mission_planner.plugins.training.graph_transformer.model.network import tensor_graph
-    from mission_planner.scenarios.antenna.antennaarray import demo_intent
-    intent = demo_intent(scan_count=2)
+    from astrometry.ariadna_cases import scientific_intent
+    intent = scientific_intent(scan_count=2)
     intent.scenario.config["objectives"] = intent.scenario.config["objectives"][:1]
     bundle = ModelBundle(planner, entry)
     for mode in ("neural_proposal_gds_repair", "neural_guided_search", "teacher_assist"):
@@ -159,7 +164,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     assert not response.ok and "MODEL_BENCHMARK_FAILED" in response.error
     new_configuration = {"generation": {"max_instances": 1, "families": [
         {"family_id": "new-training", "split": "train", "instances": 1, "seed": 781,
-         "scenario": "antennaarray", "options": {"scan_count": 2}, "objective_names": ["sigma_ut1"]}]}}
+         "intent": scientific_intent(scan_count=2).to_dict(), "objective_names": ["sigma_ut1"]}]}}
     generator = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name="new-families", config=new_configuration).to_dict())
     instances = planner.generate_training_instances(generator)
     selection = {"max_ensemble_parameters": 2000000, "max_instances": 1, "max_proposals_per_model": 2,
@@ -176,13 +181,13 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     after = [row for row in iter_records(planner, by_role(expanded, "episodes-index")) if row["split"] != "train"]
     assert before == after
     # Переназванный validation instance не становится разрешённым train sample.
-    new_configuration["generation"]["families"][0]["options"]["scan_count"] = 3
+    new_configuration["generation"]["families"][0]['intent'] = generator_config()['generation']['families'][1]['intent']
     generator = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name="leaky-families", config=new_configuration).to_dict())
     leaked = planner.generate_training_instances(generator)
     response = planner.dataset_aggregation(dataset, instances=leaked.name, models=[result.name], configuration=selection,
                                             simulation={"workers": 1}, raise_on_error=False)
     assert not response.ok and "TRAINING_SPLIT_LEAKAGE" in response.error
-    second_training = planner.train(dataset, configuration={**configuration, "seed": 29, "stages": configuration["stages"][:2]})
+    second_training = planner.train(dataset, configuration={**configuration, "seed": 29})
     second_entry = candidate_from_training(planner, second_training)
     ensemble = planner.collect_model_plans(instances, models=[result.name, second_training.name], configuration={
         **selection, "max_ensemble_parameters": 4000000, "selection_priority": ["high_uncertainty"],

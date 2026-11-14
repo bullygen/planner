@@ -219,6 +219,9 @@ def test_every_holdout_is_required_before_training(manifest_factory, missing):
         entry['counts'].pop(missing, None)
     if missing == 'train':
         manifest['target_normalization'] = {}
+    if missing == 'validation':
+        from mission_planner.plugins.training.graph_transformer.inference.graph_size_ood import empty_ranges
+        manifest['validation_graph_size'] = empty_ranges()
     dataset.manifest = finalize_manifest(planner, manifest)
     reference = publish_json(planner, 'dataset-manifest', dataset.manifest)
     dataset.artifacts = [reference if ref.role == 'dataset-manifest' else ref for ref in dataset.artifacts]

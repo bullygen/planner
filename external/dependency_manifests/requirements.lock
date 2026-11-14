@@ -1,6 +1,6 @@
 # Python 3.12; exact resolved CPU build/test/runtime environment
 # GDS source commit is in sources.lock.json; install its locally built wheel.
-asc-gds==0.2.0
+asc-gds==0.3.0
 about-time==4.2.1
 alive-progress==3.3.0
 annotated-types==0.8.0

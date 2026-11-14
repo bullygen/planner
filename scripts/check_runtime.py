@@ -72,6 +72,9 @@ def check(docs_root=None, *, expected_revision=None):
                 "duration_context": 1, "network_weights": 2, "initial_assignment": 1,
                 "empty_domain_error": 1, "run_diagnostics": 1, "comparison_policy": 1}
     capabilities = gds.capabilities()
+    if not all(callable(getattr(gds.CompiledProblem, name, None))
+               for name in ('evaluate_summary', 'domain_columns', 'placement', 'cache_memory')):
+        raise RuntimeError('GDS не предоставляет компактный Python API версии 0.3.0')
     if gds.API_VERSION != 2 or any(capabilities.get(key, 0) < value for key, value in required.items()):
         raise RuntimeError("GDS не предоставляет требуемые публичные контракты API 2")
     package = Path(sys.modules["mission_planner"].__file__).resolve().parent

@@ -9,6 +9,27 @@ from pathlib import Path
 from soap_adapter.outputs import inspect_artifacts, parse_table
 from soap_adapter.runner import SoapRunner
 
+
+def test_fast_native_exit_keeps_error_output_instead_of_broken_pipe(tmp_path, monkeypatch):
+    import soap_adapter.runner as module
+    executable = tmp_path / 'fast-failure'
+    executable.write_text("#!/usr/bin/env python3\nimport sys\nprint('#1110_interval failure', file=sys.stderr)\nsys.exit(7)\n")
+    executable.chmod(0o755)
+    source = tmp_path / 'input.json'
+    source.write_text('{}')
+    launch = module.subprocess.Popen
+
+    def exited_before_write(*args, **kwargs):
+        process = launch(*args, **kwargs)
+        process.wait(timeout=2.)
+        return process
+
+    monkeypatch.setattr(module.subprocess, 'Popen', exited_before_write)
+    result = SoapRunner(executable).run(source, {}, timeout_seconds=2.)
+    assert result.exit_code == 7
+    assert result.stderr.strip() == '#1110_interval failure'
+    assert result.reason == 'completed'
+
 EPHEMERIS_COLUMNS = (
     "timestamp",
     "coord_x",

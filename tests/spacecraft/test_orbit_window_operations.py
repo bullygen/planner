@@ -28,6 +28,7 @@ def workflow(tmp_path):
     project.add_item(intent)
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / "run")
     search = planner.run_task(intent, orbit_path="orbit.oem", search_start_utc="2020-01-01T00:00:00Z",
+        source_id=next(g.target_id for g in intent.goals.get_items() if g.kind == 'science_scan'),
         search_end_utc="2020-01-01T00:00:30Z", max_mean_projection_m=10000., search_step_s=10., max_gap_s=11., task='search_orbit_windows')
     return planner, store, intent, search
 
@@ -36,6 +37,8 @@ def test_search_and_materialize_preserve_template_and_store_portable_orbit(workf
     planner, store, intent, search = workflow
     before = intent.to_dict()
     assert len(search.candidates) == 3
+    assert not intent.scenario.profile.observation and not intent.scenario.profile.science
+    assert search.parameters['source_id'] == search.context['source_id']
     variant = planner.run_task(search, candidate_index=1, soap_step_s=1., task='materialize_orbit_window')
     assert variant.scenario.epoch_utc == search.candidates[1]["epoch_utc"]
     assert variant.goals.to_dict() == intent.goals.to_dict() and intent.to_dict() == before

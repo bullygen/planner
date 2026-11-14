@@ -4,6 +4,7 @@ from copy import deepcopy
 import hashlib
 from importlib.resources import files
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -136,7 +137,9 @@ def test_reference_and_repeated_requests_use_python_adapter(tmp_path, monkeypatc
     assert prepared['simulation']['interval'] == 0 and not prepared['simulation']['input_statistics']
     original['simulation'].update(interval=0, input_statistics=False)
     original['filenames'] = deepcopy(prepared['filenames'])
-    assert original == prepared  # ни один физический параметр reference не заменён
+    q = original['spacecraft']['quaternion']
+    original['spacecraft']['quaternion'] = pytest.approx([x / math.hypot(*q) for x in q], abs=1e-15)
+    assert original == prepared  # Нормализация сохраняет ориентацию; остальные входы точные.
     report = json.loads((args[3] / 'report.json').read_text())
     assert report['status'] == 'passed'
     assert not list(args[3].rglob('*.bsp'))  # большие inputs не копируются в сертификат

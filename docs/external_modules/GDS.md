@@ -7,7 +7,7 @@ GDS выбирает для каждого действия одно допус�
 В планировщике это подключение выполняет
 [GdsScheduler](../L2_scheduler/optimization/gds.md).
 
-Python-модуль `gds` предоставляется внешним пакетом `asc-gds` и вызывает
+Python-модуль `gds` предоставляется внешним пакетом `asc-gds==0.3.0` и вызывает
 его C++ вычислитель. Приложение использует обычный публичный API. Ниже
 описаны основные вызовы, нужные для подключения модели и работы в блокноте.
 Для научного сценария с каталогами и физическим исполнением обычно удобнее
@@ -218,6 +218,55 @@ else:
 бюджете, это другой исход. Он не доказывает отсутствия решения даже на
 той же сетке. `solve_gds` — эвристический поиск допустимости; он завершает
 работу при первом независимо допустимом плане, не доказывая его оптимальность.
+
+## Как просматривать большие области и не создавать лишние массивы
+
+`compiled.domains` создаёт Python-представление всех вариантов. Для вопроса
+«сколько вариантов у каждого действия?» достаточно `compiled.domain_sizes`.
+Один вариант читается через `compiled.placement(action, value)`. Если нужны
+начала всех вариантов одного действия, `compiled.domain_columns(action)`
+возвращает числовые столбцы; `memoryview(columns['start'])` позволяет прочитать
+их без списка отдельных Python-чисел. Столбцы — снимки, доступные только для чтения.
+
+`compiled.evaluate_summary(assignment, exact=True)` проверяет те же ограничения
+и вычисляет те же критерии, что `evaluate`, но обычно не разворачивает плотные
+временные ряды ресурсов. У результата можно позднее вызвать
+`materialize_traces()`: ряды восстанавливаются из сохранённых событий без нового
+запуска физических функций. Пользовательская функция критериев, которой нужны
+полные ряды, получает их и при компактном вызове.
+
+<!-- example: runnable gds_compact_result -->
+```python
+import gds
+
+problem = gds.Problem(20, 1.0)
+resource = gds.Resource()
+resource.name = 'Измерительная линия'
+resource_id = problem.add_resource(resource)
+mode = gds.Mode()
+mode.resource, mode.duration = resource_id, 3.0
+action = gds.Action()
+action.name, action.modes = 'Измерение', [mode]
+action.windows = [gds.Window(2, 8)]
+problem.add_action(action)
+compiled = problem.compile()
+starts = memoryview(compiled.domain_columns(0)['start'])
+assert starts.readonly and compiled.domain_sizes == [4]
+result = compiled.evaluate_summary([0])
+assert result.feasible and not result.traces
+assert compiled.placement(0, 0).start == starts[0] == 2
+result.materialize_traces()
+load = memoryview(result.traces[0].load_buffer())
+assert load.readonly and load[2] == 1.0
+print(compiled.cache_memory())
+```
+
+`compiled.set_cache_limit_bytes(n)` ограничивает учтённый объём сохранённых
+ответов внешних моделей; по умолчанию это 128 МиБ. Ноль отключает сохранение.
+`cache_memory()` возвращает предел, оценку занятого объёма, число записей и
+вытеснений. Это память кэша, а не всего Python-процесса. `compiled.fork()`
+разделяет неизменную постановку, но имеет отдельный пустой кэш с тем же пределом.
+Плотные ряды, матрицы научной обработки и память SOAP учитываются отдельно.
 
 ## Физические длительности и переходы
 

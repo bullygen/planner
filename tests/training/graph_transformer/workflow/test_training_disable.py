@@ -68,7 +68,8 @@ def selection(tmp_path, monkeypatch):
         monkeypatch.setattr(planner.registry.get('scheduler',engine), 'plan', plan(engine))
     def learned_outer(*args, **kwargs):
         data.calls.append(('outer','learned'))
-        return {'front': [], 'fixture_only': True}
+        return {'front': [], 'fixture_only': True, 'objective_units': {'duration':'s'},
+                'evaluation_count': 0, 'feasible_count': 0}
     monkeypatch.setattr(planner.registry.get('outer','learned'), 'optimize', learned_outer)
     original_outer = planner.registry.get('outer','nsga').optimize
     def classical_outer(*args, **kwargs):
@@ -99,7 +100,7 @@ def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(
     original = data.intent.to_dict(); model = data.entry.to_dict()
     # Обе первоначально выбранные ветви действительно доступны через тот же MSB.
     planner.schedule(data.intent)
-    planner.optimize(data.intent, variables=[], generations=1, population=4)
+    planner.optimize(data.intent, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], generations=1, population=4)
     assert data.calls == [('scheduler','learned'),('outer','learned')]
     data.calls.clear()
     revised = data.switch(planner, data.intent, name='classical-copy',
@@ -134,16 +135,24 @@ def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(s
         def plan(self, intent):
             data.calls.append(('scheduler','bench'))
             return ScheduleCandidate(name='bench', scenario=intent.scenario.clone(), goals=intent.goals.clone())
+        def check(self, schedule, *, twin=None, dynamics=True, revalidate_block_configuration=False):
+            return schedule.clone()
+        def repair(self, schedule, feedback):
+            return schedule.clone()
     class LaboratoryOuter:
         spec = EngineSpec(name='bench-search', kind='outer', plugin_id='bench-search', plugin_version='1.0',
-                          implementation_digest='c'*64, scenarios=['laboratory'])
+                          implementation_digest='c'*64, scenarios=['laboratory'], capabilities={
+                              'optimizer_modes': {'pareto': {'type':'object', 'properties': {
+                                  'generations': {'type':'integer'}, 'population': {'type':'integer'}},
+                                  'additionalProperties':False}}})
         def optimize(self, *args, **kwargs):
             data.calls.append(('outer','bench-search'))
-            return {'fixture': True}
+            return {'fixture': True, 'front': [], 'objective_units': {'duration':'s'},
+                    'evaluation_count': 0, 'feasible_count': 0}
     for engine in (LaboratoryScheduler(), LaboratoryOuter()): data.planner.registry.register(engine)
     before = data.intent.to_dict()
     revised = data.switch(data.planner, data.intent, name='bench-copy', scheduler='bench', outer='bench-search')
     data.planner.schedule(revised)
-    data.planner.optimize(revised, variables=[], generations=1, population=4)
+    data.planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], generations=1, population=4)
     assert data.calls == [('scheduler','bench'),('outer','bench-search')]
     assert data.intent.to_dict() == before and revised.scenario.config == data.intent.scenario.config

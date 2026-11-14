@@ -24,9 +24,15 @@ from mission_planner.scenarios.svlbi import demo_resources
 def calibrated_intent():
     """Все научные пороги, интервалы и приборные параметры заданы явно."""
     intent = demo_intent(exposure_s=1200., scan_count=1)
+    # Явное подключение масок и учёта экспозиции; точность калибровки не моделируется.
+    intent.scenario.profile.observation = 'single_dish'
+    intent.scenario.profile.science = 'single_dish_completion'
     scenario = intent.scenario
     scenario.horizon_s = 1360.
     scenario.config["resources"] = demo_resources(scenario.horizon_s)
+    # После разворота до окна калибратора требуется явное удержание ориентации.
+    # Его учебная дополнительная мощность входит в тот же ресурсный расчёт.
+    scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}
     scenario.config["orientation"]["reference_axis_body"] = [0., 0., 1.]
     target = scenario.config["sources"][0]
     calibrator = dict(deepcopy(target), source_id="synthetic-calibrator", ra_rad=target["ra_rad"] + .001,
@@ -89,6 +95,13 @@ def main():
     project.add_item(intent)
     planner = MissionPlanner(project)
     evaluation = planner.evaluate(intent)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    if not evaluation.feasible:
+        args.output.write_text(json.dumps({
+            'status': evaluation.schedule.status, 'feasible': False,
+            'violations': [v.to_dict() for v in evaluation.schedule.violations],
+            'diagnostics': evaluation.schedule.diagnostics,
+        }, ensure_ascii=False, indent=2))
     require_checked(evaluation.schedule)
     if not evaluation.feasible or not evaluation.twin.success:
         raise RuntimeError("Калибровочная цепочка не подтверждена L3")

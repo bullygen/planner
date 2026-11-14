@@ -6,6 +6,7 @@
 from copy import deepcopy
 
 from mission_planner.app.input_forms import InputForm
+from mission_planner.plugins.experiment.workflow_form import analysis_workflow
 from mission_planner.plugins.experiment.experiment_system import (
     SYSTEM_FORMAT,
     system_product,
@@ -99,13 +100,15 @@ def _validate_context(entity, planner):
     needs_program = bool(entity['data'].get('state_conditions')) or any(
         observation_parameters(row) for row in entity['data']['observations']) or any(
         'start_s' in row for row in [*entity['data']['observations'], *entity['data']['transfers']])
-    if 'optimization' not in entity['data'] and not needs_program:
+    if 'optimization' not in entity['data'] and not needs_program and not entity['data'].get('workflow_ref'):
         return
     from mission_planner.errors import PlannerError
     from mission_planner.plugins.experiment.design_form import checked_design_settings
     if planner is None:
         raise PlannerError('INPUT_FORM_CONTEXT_REQUIRED', 'Для проверки привязок нужен проект')
     product = system_product(entity['name'], entity['data'])
+    from mission_planner.app.system_workflow import snapshot_workflow
+    snapshot_workflow(planner, entity['data'])
     bound = None
     if 'optimization' in entity['data']:
         bound = checked_design_settings(planner, product, entity['data']['optimization'])

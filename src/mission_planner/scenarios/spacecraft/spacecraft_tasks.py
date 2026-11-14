@@ -62,6 +62,8 @@ class AddTargetOfOpportunity(ScenarioTask):
                                   blocks=[b.clone() for b in draft.blocks],
                                   decisions=dict(draft.repaired_decisions, event_parent_schedule_hash=schedule_hash(draft),
                                                  event_hash=receipt["event_hash"]), seed=draft.scenario.seed)
+        from mission_planner.operations.workflow import configured_science
+        observation, scientific = configured_science(self.planner.registry, intent.scenario)
 
         def evaluate(candidate):
             local = draft.clone()
@@ -82,13 +84,13 @@ class AddTargetOfOpportunity(ScenarioTask):
             execution = self.planner.simulate(checked, seed=candidate.seed)
             if not execution.success:
                 return self.keep(PlanEvaluation(name="event-infeasible", schedule=checked, feasible=False, twin=execution))
-            data = self.planner.synthesize(execution, seed=candidate.seed)
-            science = self.planner.infer(data)
+            science = (self.planner.infer(self.planner.synthesize(execution, seed=candidate.seed))
+                       if scientific is not None else None)
             robustness = {}
             if candidate.scenario.config.get("robustness"):
                 robustness = self.planner.assess(checked, **candidate.scenario.config["robustness"]).summary
             values = objective_values(checked, science, self.planner.materialize(execution), robustness,
-                                      observation=self.engine("observation", checked.scenario))
+                                      observation=observation)
             return self.keep(PlanEvaluation(name="event-evaluation", schedule=checked, feasible=True,
                                             twin=execution, science=science, robustness=robustness, objectives=values,
                                             objective_units=objective_units(checked.scenario)))

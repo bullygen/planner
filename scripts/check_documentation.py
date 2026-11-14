@@ -62,6 +62,7 @@ TITLES = {
     'scenarios/09_system_downlink.py': 'Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети',
     'scenarios/10_multistation_delivery.py': 'Две станции: общий пункт сборки и независимые получатели',
     'scenarios/11_svlbi_image_example.py': 'Один скан SOAP и ARIADNA с комплексными видностями',
+    'scenarios/12_science_workflow.py': 'Конструктор и повторные pipeline через номинальный L4',
     'spacecraft/01_spacecraft_catalogue.py': 'Каталог наблюдений космического телескопа',
     'spacecraft/02_spacecraft_scan_and_slew.py': 'Сканирование и перенаведение аппарата',
     'spacecraft/03_spacecraft_target_event.py': 'Добавление внеплановой цели',

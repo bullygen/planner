@@ -55,9 +55,15 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from mission_planner.plugins.twin.system import SystemTwin
+    from mission_planner.plugins.science.workflow import (
+        WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine,
+    )
+    from mission_planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
     spacecraft_twin = SoapTwin(artifact_store=artifact_store, project_id=project_id)
     registry.register(SystemTwin(registry))
     registry.register(SystemScheduler())
+    for engine in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
+        registry.register(engine(scenarios=('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)))
     for engine in (GdsScheduler(spacecraft_twin=spacecraft_twin), SvlbiWindowScheduler(spacecraft_twin), AntennaWindowScheduler(), AntennaTwin(), spacecraft_twin, EopObservationEngine(), FisherScienceEngine(),
                    VisibilityObservationEngine(), VisibilityScienceEngine(), GeometryObservationEngine(), GeometryScienceEngine(), SingleDishObservationEngine(),
                    SingleDishScienceEngine(), RadiometerObservationEngine(), RadiometerScienceEngine(), PacketDeliveryObservationEngine(), DataFreshnessScienceEngine(), SolarObservationEngine(), SolarEventScienceEngine(), MissionObservationEngine(registry), MissionScienceEngine(registry), OuterOptimizer()):
@@ -210,9 +216,11 @@ def application_plugin():
     from mission_planner.scenarios.web_views import extensions
     from mission_planner.scenarios.workflows import workflows
     from mission_planner.scenarios.spacecraft.input_form import spacecraft_input_form
+    from mission_planner.plugins.experiment.workflow_form import processing_input_form
     return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
         input_forms={'experiment_system': system_input_form(), 'spacecraft_model': spacecraft_input_form(),
-                     'antenna_model': antenna_input_form(program=False), 'antennaarray': antenna_input_form()},
+                     'antenna_model': antenna_input_form(program=False), 'antennaarray': antenna_input_form(),
+                     'analysis_workflow': processing_input_form()},
         system_inputs=(SystemInputAdapter('antenna_input', ExperimentIntent, describe_antenna_input,
                                          scenarios=('antennaarray',), prepare=prepare_antenna_program),
                        SystemInputAdapter('spacecraft_input', ExperimentIntent, describe_spacecraft_input,

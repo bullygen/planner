@@ -80,6 +80,12 @@ class SoapTwin:
     """Сочетание SOAP attitude/wheels и независимых ресурсных балансов."""
 
     SCENARIOS = ('spacecraft', 'svlbi')
+
+    def exposure_actions(self, schedule):
+        """Исполнение целей наблюдений; пригодность измерений определяет только L4."""
+        goals = {g.name for g in schedule.goals.get_items() if g.parameters.get('produces_observations')}
+        return [a.name for a in schedule.actions if a.goal_id in goals]
+
     IMPLEMENTATION_FILES = {"units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
                             "svlbi_sequence": '../../../scenarios/svlbi_sequence.py',
                             "svlbi_order": '../../../scenarios/svlbi_order.py',

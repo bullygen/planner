@@ -1,6 +1,8 @@
 """Полный трёхсуточный КРСДБ: GDS по окнам → native SOAP → visibility/image.
 
-Сначала tutorial 13 должен подготовить фактический OEM с шагом 1 s.
+На вход подаётся JSON-паспорт с epoch_utc, каталоговым target и prepared_orbit.
+В prepared_orbit нужны path к фактическому OEM с шагом 1 s, initial_state_vector
+и provenance с SHA256, возвращаемые prepare_orbit_file из Python API адаптера.
 Промежуточный MissionProgress сохраняется после каждого окна; --resume
 продолжает только тот же неизменённый intent. Учебные приборные параметры
 не превращают прогон в flight/scientific acceptance.

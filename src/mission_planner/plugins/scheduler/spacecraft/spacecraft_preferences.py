@@ -35,7 +35,7 @@ class SpacecraftPreferenceProvider:
         if self.evaluations >= self.policy['max_evaluations']:
             raise PlannerError('COMPUTE_BUDGET', 'Исчерпан бюджет условных оценок предпочтений L2', evaluations=self.evaluations)
         self.evaluations += 1
-        candidate = compiled.evaluate(list(key))
+        candidate = compiled.evaluate_summary(list(key))
         result = None
         # Незаданные строки допустимы как условие, но не как финальный план.
         # Другие hard-нарушения никогда не превращаются в мягкий штраф.
@@ -87,17 +87,17 @@ class SpacecraftPreferenceProvider:
     def __call__(self, compiled, state):
         """Обновить unary часть W по всему состоянию; без произвольного выбора из конфликтной строки."""
         self.updates += 1
-        domains = compiled.domains
+        sizes = compiled.domain_sizes
         active = [[j for j, enabled in enumerate(row) if enabled] for row in state]
         assignment = [row[0] if len(row) == 1 else -1 for row in active]
         biases = []
-        for index, domain in enumerate(domains):
+        for index, size in enumerate(sizes):
             if any(len(row) > 1 for other, row in enumerate(active) if other != index):
                 self.unknown_rows += 1
-                biases.extend(0. for _ in domain)
+                biases.extend(0. for _ in range(size))
                 continue
             costs = []
-            for value in range(len(domain)):
+            for value in range(size):
                 trial = list(assignment)
                 trial[index] = value
                 costs.append(self.cost(self.evaluate(compiled, trial), complete=all(i >= 0 for i in trial)))

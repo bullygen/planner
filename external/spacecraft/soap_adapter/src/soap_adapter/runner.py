@@ -131,8 +131,15 @@ class SoapRunner:
             )
             try:
                 assert process.stdin is not None
-                process.stdin.write((input_file.name + "\n").encode("utf-8"))
-                process.stdin.close()
+                try:
+                    try:
+                        process.stdin.write((input_file.name + "\n").encode("utf-8"))
+                    finally:
+                        process.stdin.close()
+                except BrokenPipeError:
+                    # A fast validation failure may exit before consuming stdin.
+                    # Preserve its exit status and diagnostic output below.
+                    pass
 
                 while process.poll() is None:
                     stdout_stream.flush()

@@ -152,6 +152,11 @@ class AntennaTwin:
         from mission_planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 
+    def exposure_actions(self, schedule):
+        """Интервалы наблюдений для надёжности L3 без расчёта научных данных."""
+        return [a.name for a in [*completed_history_actions(schedule.scenario), *schedule.actions]
+                if a.kind == 'science_scan']
+
     def __init__(self):
         self.spec = engine_spec(type(self), "twin", "antenna", configuration_units=True, transition=True, stateful=False,
                                 runtime_inputs=True,

@@ -301,7 +301,7 @@ class EvaluateAssetStudy(ScenarioTask):
                         eligibility = getattr(estimator, 'evaluation_status', lambda scenario, result: {})(data.scenario, science)
                         row.update(dataset_name=data.name, science_name=science.name,
                                    metrics=deepcopy(science.metrics), metric_units=deepcopy(science.metric_units))
-                    if science.fidelity != 'proxy':
+                    if science.fidelity not in ('proxy', 'workflow_placeholder'):
                         row['verified_scopes'].append('science_evaluated')
                 if asset['asset_id'] in science_enabled or 'science_evaluated' in value['required_scopes']:
                     row['checks']['science'] = ({'status': channel_result['status'], 'source_ref': 'analysis:' + row['analysis_result_name']}

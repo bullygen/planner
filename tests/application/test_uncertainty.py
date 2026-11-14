@@ -1,4 +1,4 @@
-"""F0–F4: реальный антенный twin/L4, CI, CRN, frozen blocks и научная экспозиция."""
+"""F0–F4: антенный L3 без науки и отдельный лабораторный контракт L4."""
 
 import pytest
 
@@ -40,6 +40,9 @@ def test_service_duration_is_not_lost_science_exposure(workflow):
     assert result["planned_exposure_s"] == 50.
     assert result["success_probability"] == 1
     assert result["cvar_exposure_loss"] == 0.
+    assert result['science_enabled'] is False
+    assert result['exposure_scope'] == 'L3_observation_execution'
+    assert all(row['science'] is None for row in result['samples'])
 
 
 def test_adaptive_cache_and_simultaneous_confidence(workflow):
@@ -98,13 +101,33 @@ def test_frozen_fault_revalidates_physics_without_reusing_certificate(workflow):
     assert "BLOCK_CONTENT_CHANGED" in changed["failure_mode_counts"]
 
 
-def test_explicit_science_requirement_is_part_of_success(workflow):
-    planner, evaluation = workflow
-    result = assess_ensemble(evaluation.schedule, planner.registry, {"seed": 6, "samples_per_stratum": 1,
-        "science_requirements": [{"metric": "observations", "relation": "min", "threshold": 10000, "unit": "1"}]})
+def test_explicit_science_requirement_is_part_of_success():
+    from application.test_science_degradation import fixture
+    plan, registry = fixture()
+    result = assess_ensemble(plan, registry, {"seed": 6, "samples_per_stratum": 1,
+        "science_requirements": [{"metric": "duration", "relation": "min", "threshold": 10000, "unit": "s"}]})
     assert result["samples"][0]["execution_success"]
     assert result["success_probability"] == 0.
-    assert result["failure_mode_counts"] == {"SCIENCE_CRITERION:observations": 1}
+    assert result["failure_mode_counts"] == {"SCIENCE_CRITERION:duration": 1}
+
+
+@pytest.mark.parametrize('adaptive', [False, True])
+@pytest.mark.parametrize('partial', [False, True])
+def test_science_requirement_needs_selected_l4_before_any_simulation(adaptive, partial):
+    from application.test_science_degradation import fixture
+    plan, registry = fixture()
+    plan.scenario.profile.science = ''
+    if not partial:
+        plan.scenario.profile.observation = ''
+    plan = check_schedule(plan)
+    config = {'seed': 6, 'science_requirements': [
+        {'metric': 'duration', 'relation': 'min', 'threshold': 1., 'unit': 's'}]}
+    with pytest.raises(PlannerError, match='SCIENCE_PROFILE_INCOMPLETE' if partial else 'SCIENCE_REQUIRED'):
+        if adaptive:
+            assess_fidelity(plan, registry, config, {'stages': [{'tier': 'F2', 'samples_per_stratum': 1}]})
+        else:
+            assess_ensemble(plan, registry, config | {'samples_per_stratum': 1})
+    assert registry.resolve('twin', plan.scenario).calls == []
 
 
 def test_robustness_objective_enters_actual_msb_evaluation():

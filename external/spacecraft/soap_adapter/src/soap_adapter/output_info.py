@@ -13,6 +13,26 @@ from pathlib import Path
 COLUMNS = ('START_TIME', 'MODE', 'FLAG', 'DURATION', 'ACTUAL_DURATION', 'MOMENTUM', 'FUEL')
 
 
+def duration_roundoff_s(start_time_utc, seconds):
+    """Граница округления времени в SOAP OutputInfo, а не физический допуск.
+
+    Time::operator- вычитает два binary64 Julian Date и умножает на 86400.
+    Integrator печатает результат с шестью значащими цифрами. Учитываются
+    сумма двух половин ULP календарных отметок и округление текстового числа.
+    Исходный reported duration не изменяется и не заменяется requested duration.
+    """
+    from soap_adapter.outputs import parse_timestamp
+    if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+        raise ValueError('Expected a finite nonnegative native duration')
+    begin = parse_timestamp(start_time_utc).timestamp() / 86400. + 2440587.5
+    end = begin + seconds / 86400.
+    if not math.isfinite(end):
+        raise ValueError('Native duration exceeds the calendar range')
+    calendar = .5 * (math.ulp(begin) + math.ulp(end)) * 86400.
+    text = .5 * 10. ** (math.floor(math.log10(seconds)) - 5) if seconds else 0.
+    return calendar + text
+
+
 def parse_output_info(path):
     """Читать построчно; переменная длина MOMENTUM не привязана к четырём колёсам.
 

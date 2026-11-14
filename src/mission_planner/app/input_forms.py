@@ -68,6 +68,14 @@ def _check_schema(serialized):
         if 'x-unique-key' in rule and (rule.get('type') != 'array'
                 or not isinstance(rule['x-unique-key'], str) or not rule['x-unique-key']):
             raise ValueError('Неверное описание идентификаторов коллекции')
+        if 'x-project-types' in rule and (rule.get('type') != 'string'
+                or not isinstance(rule['x-project-types'], list) or not rule['x-project-types']
+                or any(not isinstance(name, str) or not name.strip() for name in rule['x-project-types'])
+                or len(set(rule['x-project-types'])) != len(rule['x-project-types'])):
+            raise ValueError('Нужны разные типы сохраняемых объектов для выбора ссылки')
+        if 'x-engine-kind' in rule and (rule.get('type') != 'string'
+                or rule['x-engine-kind'] not in ('outer','scheduler','twin','observation','science','training')):
+            raise ValueError('Нужен известный тип вычислительного модуля')
         for key in ('x-key-title', 'x-key-prefix', 'x-key-separator'):
             if key in rule and (rule.get('type') != 'object' or not isinstance(rule[key], str) or not rule[key].strip()):
                 raise ValueError('Неверное название ключа коллекции')

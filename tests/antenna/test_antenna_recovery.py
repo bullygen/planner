@@ -10,7 +10,7 @@ import math
 
 import pytest
 
-from mission_planner.domain import MissionProject, SyntheticDataset
+from mission_planner.domain import EngineSpec, MissionProject, SyntheticDataset
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.twin.antenna.antenna_recovery import assess_antenna_recovery
@@ -29,7 +29,8 @@ from antenna.test_antenna_events import outage
 
 class LinearObservation:
     """Три независимых уравнения y=I θ+noise с заданной covariance 1 или 4."""
-    spec = SimpleNamespace(to_dict=lambda: {'engine_id': 'analytic-linear-fixture'})
+    spec = EngineSpec(name='linear-fixture', kind='observation', plugin_id='linear-fixture',
+                      plugin_version='1', implementation_digest='test', scenarios=['antennaarray'])
 
     def generate(self, execution, seed):
         import numpy as np
@@ -62,6 +63,8 @@ def fixture(monkeypatch):
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     plan = checked_plan(monkeypatch)
     plan.scenario.config.update(science={}, gds={'iterations': 30, 'restarts': 1, 'repair_steps': 20})
+    plan.scenario.profile.observation = 'linear-fixture'
+    plan.scenario.profile.science = 'fisher'
     return check_schedule(plan, dynamics=True), Registry()
 
 

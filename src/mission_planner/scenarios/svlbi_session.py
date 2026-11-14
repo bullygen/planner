@@ -23,7 +23,7 @@ from mission_planner.scenarios.svlbi import scan_batch
 def multiday_demo_intent(orbit_receipt, *, shared_bus_capacity_bps, seed=42):
     """Три science/service/calibration/downlink окна и явное удержание между ними.
 
-    orbit_receipt — результат tutorial 13, включая epoch_utc, target и
+    orbit_receipt — явный паспорт орбитального входа, включая epoch_utc, target и
     prepared_orbit с SHA256. Нативный шаг 1 s; GDS — 1 s внутри science окна
     и 60 s для одного длинного удержания. L3 всегда пересчитывает полный prefix.
     """

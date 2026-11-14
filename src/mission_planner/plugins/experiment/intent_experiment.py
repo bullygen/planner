@@ -109,7 +109,7 @@ class IntentEvaluationFamily:
                    for metric in protocol.metrics))
         if science_requested:
             checks['science'] = science_check(science, reference)
-        if science is not None and science.fidelity != 'proxy':
+        if science is not None and science.fidelity not in ('proxy', 'workflow_placeholder'):
             scopes.append('science_evaluated')
         metrics = {}
         for metric in protocol.metrics:

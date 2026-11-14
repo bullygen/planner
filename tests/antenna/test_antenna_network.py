@@ -92,6 +92,9 @@ def assessment_fixture():
     spec=SimpleNamespace(to_dict=lambda:{'fixture':'station-count-error'})
     twin=SimpleNamespace(spec=spec,simulate_nominal=lambda schedule,seed: TwinRunResult(name='failed',schedule=schedule.clone(),success=False,
         feedback=DynamicConstraintFeedback(name='feedback',violations=[Violation(name='count',code='STATION_COUNT',message='Выбран неверный состав')])) )
+    twin.exposure_actions = lambda schedule: [a.name for a in schedule.actions]
+    plan.scenario.profile.observation = plan.scenario.profile.science = ''
+    plan = check_schedule(plan)
     observation=SimpleNamespace(spec=spec,exposure_actions=lambda schedule:[a.name for a in schedule.actions],
         generate=lambda execution,seed:SyntheticDataset(name='empty',scenario=execution.schedule.scenario,schedule_hash='fixture'))
     science=SimpleNamespace(spec=spec,infer=lambda data:ScienceEvaluation(name='empty'))

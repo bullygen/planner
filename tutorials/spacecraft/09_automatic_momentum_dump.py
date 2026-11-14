@@ -40,6 +40,9 @@ def export_example(output, items):
 
 def main(output):
     source = automatic_demo_intent()
+    # Отдельный L4 подтверждает долю экспозиции, без SNR и модели задержки.
+    source.scenario.profile.observation = 'single_dish'
+    source.scenario.profile.science = 'single_dish_completion'
     baseline = source.clone()
     baseline.name = "without-momentum-management"
     baseline.scenario.config.pop("momentum_management")

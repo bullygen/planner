@@ -26,7 +26,8 @@ class SearchOrbitWindows(ScenarioTask):
         if any(key not in attributes for key in required):
             raise PlannerError("ORBIT_SEARCH_INVALID", "Задайте файл, границы UTC, шаг, порог проекции и max_gap_s")
         return self.keep(search_windows(self.planner.materialize(obj), self.planner.artifact_store, self.planner.project.name,
-            **{key: attributes[key] for key in required}, max_search_samples=attributes.get("max_search_samples", 1_000_000)))
+            **{key: attributes[key] for key in required}, max_search_samples=attributes.get("max_search_samples", 1_000_000),
+            source_id=attributes.get('source_id')))
 
 
 class MaterializeOrbitWindow(ScenarioTask):
@@ -79,10 +80,10 @@ class CompareOrbitWindows(ScenarioTask):
             for entity in (evaluation.schedule, evaluation):
                 if entity.name not in {item.name for item in self.planner.project.get_items()}:
                     self.planner.project.add_item(entity)
-            if evaluation.feasible and (evaluation.science is None or any(
+            if evaluation.feasible and ((evaluation.science is None and any(s['source'] == 'science' for s in specs)) or any(
                     type(evaluation.objectives.get(s["name"])) not in (int, float)
                     or not math.isfinite(evaluation.objectives[s["name"]]) for s in specs)):
-                raise PlannerError("OBJECTIVE_UNAVAILABLE", "Допустимое окно требует конечных метрик L4")
+                raise PlannerError("OBJECTIVE_UNAVAILABLE", "Допустимое окно требует конечных выбранных критериев и запрошенного L4")
             record = {"candidate_index": index, "epoch_utc": intent.scenario.epoch_utc,
                 "intent": intent.name, "evaluation": evaluation.name, "cache_key": key,
                 "schedule": evaluation.schedule.name, "feasible": evaluation.feasible,

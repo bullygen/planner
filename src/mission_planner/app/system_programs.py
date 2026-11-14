@@ -93,11 +93,14 @@ def compile_system_program(planner, product):
         raise PlannerError('SYSTEM_PROGRAM_EMPTY', 'Задайте наблюдения или передачи общего эксперимента')
     if not bound['stateful_inputs']:
         raise PlannerError('SYSTEM_PROGRAM_COORDINATION_REQUIRED', 'Нет входа модели для исполнения программы')
-    if system.get('workflow_ref'):
-        raise PlannerError('SYSTEM_PROGRAM_WORKFLOW_UNSUPPORTED', 'Произвольная последовательность ещё не объединена с общей программой')
+    from mission_planner.app.system_workflow import read_workflow, validate_workflow
+    workflow = read_workflow(planner, bound)
     if len(bound['stateful_inputs']) > 1:
         from mission_planner.app.system_composition import compile_composed_system
-        return compile_composed_system(planner, materialized, bound)
+        program = compile_composed_system(planner, materialized, bound)
+        if workflow is not None:
+            validate_workflow(planner, workflow, scenario=program.scenario)
+        return program
     program = prepare_model_program(planner, materialized, bound, bound['stateful_inputs'][0], system)
     if system.get('planning'):
         raise PlannerError('SYSTEM_SEARCH_SETTINGS',
@@ -108,6 +111,8 @@ def compile_system_program(planner, product):
         objective_units(program.scenario)
     if 'seed' in system:
         program.seed = program.scenario.seed = system['seed']
+    if workflow is not None:
+        validate_workflow(planner, workflow, scenario=program.scenario)
     return program
 
 

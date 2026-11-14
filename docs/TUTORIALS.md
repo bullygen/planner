@@ -58,6 +58,7 @@
 - [исполнение наземной сети](L3_simulator/antenna/simulator.md).
 
 Доопределение процедур генерации синтетических научных данных и их оценки:
+- [проход через номинальный научный блок и повторные серии](L4_science/WORKFLOW.md),
 - [доставка и возраст данных](L4_science/data_transport/delivery.md),
 - [видности и изображение КРСДБ](L4_science/spacecraft/interferometry.md),
 - [радиометрия одиночного телескопа](L4_science/spacecraft/radiometry.md),
@@ -112,7 +113,7 @@
 | [12. Графики результатов антенных наблюдений](../tutorials/antenna/12_antenna_plots.py) | [observation_progress](../src/mission_planner/plugins/science/antenna/antenna_progress.py); [summarize_eop_errors](../src/mission_planner/plugins/science/antenna/antenna_statistics.py) | См. функции в файле |
 | [13. Экспорт сохранённого антенного результата](../tutorials/antenna/13_antenna_report.py) | [antenna_plan_report](../src/mission_planner/scenarios/antenna/antenna_report.py); [EngineProfile](../src/mission_planner/domain/__init__.py) | См. функции в файле |
 | [14. Сопровождение аппарата наземной антенной по сохранённой траектории](../tutorials/antenna/14_spacecraft_tracking.py) | [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--run` |
-| [15. Внешний L5: PPO/Gym, сохранение модели и проверка предложения](../tutorials/antenna/15_external_ppo.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py); [PlannerError](../src/mission_planner/errors.py) | См. функции в файле |
+| [15. Внешний L5: PPO/Gym, сохранение модели и проверка предложения](../tutorials/antenna/15_external_ppo.py) | [by_role](../src/mission_planner/plugins/training/core/storage.py); [read_json](../src/mission_planner/plugins/training/core/storage.py) | `--output`, `--steps` |
 | [16. Внешний L4: радиометрические измерения и спектральный индекс через SciPy](../tutorials/antenna/16_external_spectrum.py) | [radiometer_sigma](../src/mission_planner/physics/instrumentation/radiometry.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--science` |
 | [17. Выбор источника и состава сети без генерации научных данных](../tutorials/antenna/17_network_search_example.py) | [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
 | [18. Расширение приложения: показатель расписания и сохранённый отчёт](../tutorials/antenna/18_plugin_example.py) | [schedule_metrics](../src/mission_planner/plugins/scheduler/planning_metrics.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
@@ -134,7 +135,7 @@
 | [11. Условия пригодности научного наблюдения](../tutorials/spacecraft/11_observation_contracts.py) | [SingleDishScienceEngine](../src/mission_planner/plugins/science/spacecraft/spacecraft.py); [SpacecraftObservations](../src/mission_planner/scenarios/spacecraft/spacecraft_observations.py) | См. функции в файле |
 | [12. Прибор на аппарате: общая программа и исполнение через SoapAdapter](../tutorials/spacecraft/12_system_instrument.py) | [compose_experiment](../src/mission_planner/scenarios/composition.py); [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py) | `--run` |
 | [13. Допуск наземного приёмника к бортовому потоку данных](../tutorials/spacecraft/13_receiver_admission.py) | [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--run` |
-| [14. Общий опыт двух КА и полные задержки космос–космос](../tutorials/spacecraft/14_space_space_delays.py) | [system_product](../src/mission_planner/plugins/experiment/experiment_system.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | `--run`, `--ephemeris`, `--eop`, `--output` |
+| [14. Общий опыт двух КА и полные задержки космос–космос](../tutorials/spacecraft/14_space_space_delays.py) | [system_product](../src/mission_planner/plugins/experiment/experiment_system.py); [check_schedule](../src/mission_planner/plugins/scheduler/checker.py) | `--run`, `--nominal`, `--ephemeris`, `--eop`, другие — в файле |
 | [15. Короткая экспозиция SOAP с учебной радиометрией](../tutorials/spacecraft/15_radiometer_example.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [ParameterRecord](../src/mission_planner/plugins/parameters.py) | `--output` |
 | [16. Пороговое обнаружение событий и задержка результата](../tutorials/spacecraft/16_solar_event_example.py) | [SolarEventScienceEngine](../src/mission_planner/plugins/science/spacecraft/solar_events.py); [solar_dataset](../src/mission_planner/plugins/science/spacecraft/solar_events.py) | См. функции в файле |
 
@@ -175,7 +176,7 @@
 
 | Пример | Python API | Аргументы командной строки |
 | --- | --- | --- |
-| [01. КРСДБ-сеанс внутри программы аппарата](../tutorials/scenarios/01_fixed_svlbi_session.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output` |
+| [01. КРСДБ-сеанс внутри программы аппарата](../tutorials/scenarios/01_fixed_svlbi_session.py) | [demo_intent](../src/mission_planner/scenarios/spacecraft/spacecraft.py); [demo_intent](../src/mission_planner/scenarios/svlbi.py) | `--output`, `--mission-intent`, `--session-intent` |
 | [02. Орбита и поиск окон наблюдения](../tutorials/scenarios/02_svlbi_orbit_window.py) | [OrbitTable](../src/mission_planner/physics/spacecraft/orbits.py); [SoapAdapter](../src/mission_planner/plugins/twin/spacecraft/soap_adapter/__init__.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
 | [03. Сканы, обслуживание и калибровки КРСДБ](../tutorials/scenarios/03_svlbi_service_chain.py) | [demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
 | [04. Выбор калибратора из каталога](../tutorials/scenarios/04_svlbi_calibrator_selection.py) | [catalogue_demo_intent](../src/mission_planner/scenarios/svlbi.py); [execution_dependencies](../src/mission_planner/scenarios/svlbi_sequence.py) | `--output`, `--intent` |
@@ -186,6 +187,7 @@
 | [09. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../tutorials/scenarios/09_system_downlink.py) | [az_el](../src/mission_planner/physics/antenna/antenna.py); [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py) | `--run`, `--two-spacecraft` |
 | [10. Две станции: общий пункт сборки и независимые получатели](../tutorials/scenarios/10_multistation_delivery.py) | [az_el](../src/mission_planner/physics/antenna/antenna.py); [earth_matrix](../src/mission_planner/physics/astrometry/geometry.py) | `--run`, `--separate-receivers` |
 | [11. Один скан SOAP и ARIADNA с комплексными видностями](../tutorials/scenarios/11_svlbi_image_example.py) | [visibility](../src/mission_planner/physics/antenna/antenna.py); [eop_values](../src/mission_planner/physics/astrometry/geometry.py) | `--ephemeris`, `--eop`, `--output` |
+| [12. Конструктор и повторные pipeline через номинальный L4](../tutorials/scenarios/12_science_workflow.py) | [read_channel_result](../src/mission_planner/plugins/science_channels.py); [demo_intent](../src/mission_planner/scenarios/antenna/antennaarray.py) | `--output` |
 
 ## Обучение
 

@@ -38,6 +38,8 @@ def configuration_unit(scenario, registry, path):
         raise PlannerError("PARAMETER_PATH_INVALID", "Случайный параметр должен указывать конечный числовой скаляр", path=path)
     declared = []
     for kind in ("twin", "observation", "science"):
+        if kind != "twin" and not getattr(scenario.profile, kind):
+            continue
         engine = registry.resolve(kind, scenario)
         reader = getattr(engine, "configuration_unit", None)
         if callable(reader):

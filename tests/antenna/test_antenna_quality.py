@@ -112,7 +112,7 @@ def test_empty_or_failed_scans_are_not_successful_coverage(monkeypatch):
     {'nside': 1, 'window_s': 10., 'unknown': True}])
 def test_invalid_coverage_rejected_before_data_generation(settings):
     from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-    config = {'science': {'sky_coverage': settings}}
+    config = {'science': {'sky_coverage': settings, 'delay_model': {'engine': 'ariadna'}}}
     with pytest.raises(PlannerError, match='SKY_COVERAGE_INVALID'):
         coverage_configuration(config)
     with pytest.raises(PlannerError, match='SKY_COVERAGE_INVALID'):
@@ -137,7 +137,7 @@ def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypat
     quality = antenna_quality(execution, records)
     # Независимая малая линейная задача подтверждает перенос результатов через infer.
     scenario = demo_intent(scan_count=1).scenario
-    scenario.config['science']['prior_covariance_scaled'] = np.eye(3).tolist()
+    scenario.config['science'] = {'prior_covariance_scaled': np.eye(3).tolist()}
     data = SyntheticDataset(name='fixture', scenario=scenario, schedule_hash='fixture',
         records=[{'scan_end_s': 20.}]*3, arrays={'antenna_quality': quality, 'design': np.eye(3).tolist(),
         'covariance': np.eye(3).tolist(), 'residual': [0., 0., 0.], 'truth_scaled': [0., 0., 0.],
@@ -180,14 +180,14 @@ def test_http_catalogue_requires_login_and_has_no_histogram_payload(tmp_path, mo
 
 
 def test_one_synthetic_scan_flows_from_l3_through_real_delay_generator():
-    """Один scan/3 delays: без GDS поиска и без реальных каталогов/станций."""
+    """Один scan/3 delays: полная ARIADNA с явными каталогами, без поиска GDS."""
     from mission_planner.domain import ScheduleCandidate
     from mission_planner.plugins.scheduler.checker import check_schedule
     from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-    from mission_planner.scenarios.antenna.antennaarray import demo_intent
-    intent = demo_intent(scan_count=1)
+    from astrometry.ariadna_cases import scientific_intent
+    intent = scientific_intent()
     intent.scenario.config['science']['sky_coverage'] = {'nside': 2, 'window_s': 60.}
     for source in intent.scenario.config['sources']:
         source['quality'] = {'custom_weight': 2.}

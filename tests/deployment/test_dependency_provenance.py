@@ -34,7 +34,7 @@ def test_declared_dependency_closure_captures_numerics_without_unrelated_package
 def test_current_inventory_records_actual_scientific_stack():
     result = provenance.dependency_versions()
     assert result['numpy'] and result['scipy'] and result['astropy'] and result['pyerfa']
-    assert result['asc-gds'] == '0.2.0'
+    assert result['asc-gds'] == '0.3.0'
     assert result['msb_arch'] == '3.1.2'
 
 

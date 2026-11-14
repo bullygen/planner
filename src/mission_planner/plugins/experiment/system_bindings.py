@@ -117,8 +117,11 @@ def bind_system(planner, product):
             snapshot = source.to_dict()
             inputs[name] = {'snapshot': deepcopy(snapshot), 'input_hash': digest(snapshot), 'description': description}
     inventory = _inventory(system, inputs)
+    from mission_planner.app.system_workflow import snapshot_workflow
+    workflow = snapshot_workflow(planner, system)
     data = {'schema_version': BINDINGS_FORMAT, 'content_fields': ['inputs'], 'system': system,
-            'system_name': product.name, 'system_hash': digest(system), 'inputs': inputs, **inventory}
+            'system_name': product.name, 'system_hash': digest(system), 'inputs': inputs, **inventory,
+            **({'workflow': workflow} if workflow is not None else {})}
     return DataProduct(name=product.name + '-bindings', format_id=BINDINGS_FORMAT, data=data,
         provenance={'binding_hash': digest(data)},
         data_schema={'type': 'object', 'required': ['schema_version', 'system', 'inputs', 'assignments'],

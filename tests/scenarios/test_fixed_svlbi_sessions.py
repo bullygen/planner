@@ -35,12 +35,18 @@ class TwinFixture:
                  'vel_x': .1, 'vel_y': .2, 'vel_z': -.1} for t in range(int(end) + 1)]
         ordered = sorted(plan.actions, key=lambda a: a.start_s)
         quaternion = ordered[-1].parameters['target_quaternion_wxyz'] if ordered else plan.scenario.config['soap_payload']['spacecraft']['quaternion']
-        return TwinRunResult(name='fixture', schedule=plan.clone(), success=True, executed_actions=[a.clone() for a in plan.actions],
-            telemetry=rows, telemetry_units={'time_s': 's', **{f'coord_{axis}': 'km' for axis in 'xyz'},
+        result = TwinRunResult(name='fixture', schedule=plan.clone(), success=True, executed_actions=[a.clone() for a in plan.actions],
+            telemetry=[*rows, *[{'table':'telemetry', 'time_s':a.start_s} for a in ordered]],
+            telemetry_units={'time_s': 's', **{f'coord_{axis}': 'km' for axis in 'xyz'},
                                              **{f'vel_{axis}': 'km/s' for axis in 'xyz'}},
             fidelity='synthetic_contract_input', provenance={'source_kind': 'synthetic'},
             final_state={'quaternion_wxyz': quaternion, 'angular_velocity_body_rad_s': [0., 0., 0.]},
             feedback=DynamicConstraintFeedback(name='fixture-feedback'))
+        # Контрактная fixture имеет отсчёт часов в начале каждого действия.
+        # Условие между отсчётами не считается проверенным непрерывно; тест
+        # монитора отдельно добавляет отсчёт на границе требуемой отсечки.
+        from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+        return monitor_spacecraft(plan, result)
 
 
 def inputs(*, science=False):
@@ -146,7 +152,8 @@ def test_mission_l4_uses_actual_orbit_and_failed_execution_masks():
     first = observer.generate(execution).arrays['svlbi_sessions']['session-one']
     changed = execution.clone()
     for row in changed.telemetry:
-        row['coord_x'] += 1000.
+        if row['table'] == 'ephemeris':
+            row['coord_x'] += 1000.
     second = observer.generate(changed).arrays['svlbi_sessions']['session-one']
     assert not np.allclose(first['arrays']['uvw_lambda'], second['arrays']['uvw_lambda'])
     failed = next(a for a in changed.executed_actions if a.kind == 'science_scan')

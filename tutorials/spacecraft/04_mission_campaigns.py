@@ -53,6 +53,9 @@ def year_program():
 def native_program():
     """Весь prefix остаётся в исходной эпохе; первый старт 2 s не кратен 60 s."""
     intent = demo_intent(exposure_s=1200., scan_count=2)
+    # L4 здесь считает только выполнение экспозиции по маске L3.
+    intent.scenario.profile.observation = 'single_dish'
+    intent.scenario.profile.science = 'single_dish_completion'
     intent.name = "native-campaign-program"
     intent.scenario.horizon_s = 2520.
     intent.scenario.config["resources"] = demo_resources(2520.)

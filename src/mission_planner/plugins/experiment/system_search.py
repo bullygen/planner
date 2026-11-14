@@ -53,6 +53,8 @@ class SystemDesignEvaluator:
         self.bound = planner.materialize(bound)
         data = read_bound_system(self.bound, require_complete=True)
         self.system = data["system"]
+        from mission_planner.app.system_workflow import read_workflow
+        self.workflow = read_workflow(planner, data)
         self.sources = {name: restore_bound_input(planner, self.bound, name) for name in data["inputs"]}
         self.snapshots = {name: source.to_dict() for name, source in self.sources.items()}
         self.fixed_inputs = self._input_manifest(self.sources)
@@ -153,6 +155,8 @@ class SystemDesignEvaluator:
         project = MissionProject(name=self.planner.project.name)
         for name, snapshot in snapshots.items():
             project.add_item(type(self.sources[name]).from_dict(snapshot))
+        if self.workflow is not None:
+            project.add_item(self.workflow.clone())
         child = MissionPlanner(
             project,
             registry=self.planner.registry,
@@ -193,7 +197,9 @@ class SystemDesignEvaluator:
             project.add_item(product)
             project.add_item(bound)
             project.add_item(program)
-            result = child.materialize(child.evaluate(program, repair_limit=self.repair_limit)).clone()
+            result = child.evaluate(program, repair_limit=self.repair_limit)
+            from mission_planner.app.system_workflow import process_result
+            result = child.materialize(process_result(child, bound, result)).clone()
         result.provenance[DESIGN_KEY] = {
             "identity": self.identity,
             "candidate_id": candidate_id,

@@ -116,25 +116,25 @@ def test_station_binding_must_be_known_and_unique_even_for_a_single_rate():
 
 
 def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_calibration():
-    from scenarios.test_svlbi_sequence import plan
+    from scenarios.svlbi_cases import scientific_plan
     from scenarios.test_svlbi_sequence import execution
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    schedule = plan(); observer = VisibilityObservationEngine()
+    schedule = scientific_plan(); observer = VisibilityObservationEngine()
     station = schedule.scenario.config['stations'][0]['station_id']
     calibration = schedule.actions[-1]
     nominal = observer.generate(execution(schedule))
     apply_failures(schedule, [outage([station], calibration.start_s, calibration.get_end_s())])
     data = observer.generate(execution(schedule))
-    assert data.records and all(row['station_id'] != station for row in data.records)
-    assert len(data.records) == len([row for row in nominal.records if row['station_id'] != station])
+    assert data.records and all(row['ground_station_id'] != station for row in data.records)
+    assert len(data.records) == len([row for row in nominal.records if row['ground_station_id'] != station])
     assert data.provenance['observation_assessment']['usable_exposure_s'] == 30.
 
 
 def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_data():
-    from scenarios.test_svlbi_sequence import plan
+    from scenarios.svlbi_cases import scientific_plan
     from scenarios.test_svlbi_sequence import execution
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    schedule = plan(); scan = schedule.actions[1]
+    schedule = scientific_plan(); scan = schedule.actions[1]
     stations = [row['station_id'] for row in schedule.scenario.config['stations']]
     apply_failures(schedule, [outage(stations, scan.start_s+2., scan.get_end_s()-2.)])
     data = VisibilityObservationEngine().generate(execution(schedule))
@@ -150,7 +150,7 @@ def test_ground_station_event_reaches_fixed_session_in_its_local_clock():
     from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
     from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
     from mission_planner.plugins.scheduler.checker import check_schedule
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     _, run = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
     scan = next(action for action in run.schedule.actions if action.kind == 'science_scan')
     stations = [row['station_id'] for row in source.scenario.config['stations']]

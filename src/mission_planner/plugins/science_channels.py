@@ -66,6 +66,22 @@ class AnalyzeExecutionChannels(ScenarioTask):
 
     TASK = 'analyze_execution_channels'
 
+    @classmethod
+    def validate_for_scenario(cls, registry, scenario, attributes):
+        """Проверить выбранные L4 до расчёта программы конструктора."""
+        if set(attributes) - {'channels','seed'} or 'channels' not in attributes:
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите channels и необязательный seed')
+        if 'seed' in attributes and (type(attributes['seed']) is not int or attributes['seed'] < 0):
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Seed должен быть неотрицательным целым')
+        channel_engines(registry, scenario, attributes['channels'])
+
+    def run_planevaluation(self, obj, attributes):
+        """Принять результат общего evaluate непосредственно в следующем шаге pipeline."""
+        value = self.planner.materialize(obj)
+        if value.twin is None:
+            raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
+        return self.run_twinrunresult(value.twin, attributes)
+
     def run_twinrunresult(self, obj, attributes):
         if not {'channels'} <= set(attributes) or set(attributes) - {'channels', 'seed'}:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите channels и необязательный seed')
@@ -106,6 +122,8 @@ class AnalyzeExecutionChannels(ScenarioTask):
             check = science_check(science, 'science:' + science.name + ':' + science.fingerprint(), evaluation_status=eligibility)
             supported = getattr(observer.generate, '__aps_measured_stage__', None) == 'l4_synthetic_runs'
             rows.append({**channel, 'status': check['status'], 'check': check, 'fidelity': science.fidelity,
+                'workflow_status': 'COMPLETE',
+                'workflow_placeholder': bool(estimator.spec.capabilities.get('workflow_placeholder')),
                 'dataset_name': saved.name, 'dataset_hash': saved.fingerprint(), 'science_name': science.name,
                 'science_hash': science.fingerprint(), 'metrics': deepcopy(science.metrics),
                 'metric_units': deepcopy(science.metric_units),
@@ -116,11 +134,13 @@ class AnalyzeExecutionChannels(ScenarioTask):
         statuses = [row['status'] for row in rows]
         report = {'schema_version': FORMAT, 'source_execution_name': execution.name, 'source_execution_hash': source_hash,
             'source_schedule_hash': plan_hash, 'source_execution_success': execution.success, 'seed': seed, 'channels': rows,
+            'workflow_status': 'COMPLETE',
             'status': 'INVALID' if 'INVALID' in statuses else 'VALID' if all(status == 'VALID' for status in statuses) else 'UNKNOWN',
             'scope': 'scientific analyses of one saved execution; no renewed L3 or hardware/dynamics certification',
             'metric_aggregation': 'none; channels retain distinct estimands, units and outcomes', 'hardware_certified': False}
         return self.keep(DataProduct(name='science-channels', format_id=FORMAT, data=report,
-            data_schema={'type': 'object', 'required': list(report)}, provenance={'result_hash': digest(report)}))
+            data_schema={'type': 'object', 'required': list(report)}, provenance={'result_hash': digest(report),
+                'workflow_placeholder': any(row['workflow_placeholder'] for row in rows)}))
 
 
 class ScienceChannelsView(ScenarioTask):

@@ -101,7 +101,8 @@ def test_science_status_requires_matching_dataset_schedule_and_reports_stage():
     from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
     checked=check_schedule(schedule())
     dataset=SyntheticDataset(name='synthetic',scenario=checked.scenario,schedule_hash=schedule_hash(checked),
-        arrays={'goals':[{'goal_id':'g0','priority':1.,'mode':'point','scheduled':True}]},
+        arrays={'goals':[{'goal_id':'g0','priority':1.,'mode':'point','scheduled':True,
+                          'optional':False, 'high_priority':False}]},
         records=[{'goal_id':'g0','science_completion':.5,'exposure_s':1.}])
     science=SingleDishScienceEngine().infer(dataset)
     result=PlanEvaluation(name='evaluated',schedule=checked,feasible=True,science=science)

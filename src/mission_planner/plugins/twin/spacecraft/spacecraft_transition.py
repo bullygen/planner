@@ -26,6 +26,7 @@ def action_duration_feedback(schedule, native):
     if not path:
         return [], {}, []
     try:
+        from soap_adapter.output_info import duration_roundoff_s
         document = json.loads(Path(path).read_text(encoding="utf-8"))
         if document["schema_version"] != "soap-action-outcomes-1.0":
             raise ValueError("Unknown outcome schema")
@@ -45,14 +46,14 @@ def action_duration_feedback(schedule, native):
             if (action.name in seen or type(row["isObserved"]) is not bool
                     or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                            for value in (requested, reported))
-                    or abs(requested - action.duration_s) > 1e-6):
+                    or abs(requested - action.duration_s) > duration_roundoff_s(row['start_time_utc'], requested)):
                 raise ValueError("Inconsistent native action duration")
             seen.add(action.name)
             measurements.append({"action_id": action.name, "goal_id": action.goal_id,
                                  "start_s": action.start_s, "requested_duration_s": requested,
                                  "native_reported_duration_s": reported, "is_observed": row["isObserved"],
                                  "measurement_source": "SOAP.OutputInfo.ACTUAL_DURATION"})
-            if reported > action.duration_s + 1e-6:
+            if reported > action.duration_s + duration_roundoff_s(row['start_time_utc'], reported):
                 # Repair резервирует ближайшее целое число базовых квантов.
                 quantum = schedule.scenario.time_quantum_s
                 hints[action.goal_id] = math.ceil((reported - 1e-8) / quantum) * quantum

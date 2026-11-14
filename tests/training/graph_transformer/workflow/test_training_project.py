@@ -244,7 +244,8 @@ def test_http_composition_uses_existing_queue_and_reopens_with_exact_sources(pro
         assert response.status_code == 200, response.text
         job = response.json()['job']
         jobs = JobManager(store)
-        claim = jobs.claim(kind='worker', job_id=job['id'])
+        assert job['execution_kind'] == 'trainer'
+        claim = jobs.claim(kind='trainer', job_id=job['id'])
         run_controller.execute_job(store.root, job['id'], claim['token'])
         finished = jobs.get(job['id'])
         assert finished['status'] == 'COMPLETE', finished
@@ -258,7 +259,7 @@ def test_http_composition_uses_existing_queue_and_reopens_with_exact_sources(pro
             'object_name': 'source-v1', 'fingerprint': reopened.fingerprint(),
             'attributes': {'task': 'training_project'}})
         initial_job = response.json()['job']
-        claim = jobs.claim(kind='worker', job_id=initial_job['id'])
+        claim = jobs.claim(kind='trainer', job_id=initial_job['id'])
         run_controller.execute_job(store.root, initial_job['id'], claim['token'])
         initial = jobs.get(initial_job['id'])
         assert initial['status'] == 'COMPLETE'
@@ -267,7 +268,7 @@ def test_http_composition_uses_existing_queue_and_reopens_with_exact_sources(pro
             'attributes': {'task': 'training_project_files'}})
         assert response.status_code == 200, response.text
         files_job = response.json()['job']
-        claim = jobs.claim(kind='worker', job_id=files_job['id'])
+        claim = jobs.claim(kind='trainer', job_id=files_job['id'])
         run_controller.execute_job(store.root, files_job['id'], claim['token'])
         finished = jobs.get(files_job['id'])
         assert finished['status'] == 'COMPLETE', finished

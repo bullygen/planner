@@ -65,7 +65,8 @@ def test_common_assessment_exports_eop_statistics_without_stochastic_science_run
 
 
 def test_model_scope_preserved_in_small_generator_gls_recovery_and_failed_inference():
-    intent = demo_intent(scan_count=1)
+    from astrometry.ariadna_cases import scientific_intent
+    intent = scientific_intent()
     goal = intent.goals.get_items()[0]
     action = Action(name='scan', goal_id=goal.name, target_id=goal.target_id, kind='science_scan',
                     resources=goal.resources, start_s=60., duration_s=25.)

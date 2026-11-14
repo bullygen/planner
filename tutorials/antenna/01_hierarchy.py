@@ -1,6 +1,6 @@
 """Антенная сеть: вложенный immutable блок, перенос сеанса и rolling repair.
 
-Запуск: python tutorials/antenna/02_hierarchy.py. Внешние телеметрические envelopes
+Запуск: python tutorials/antenna/01_hierarchy.py. Внешние телеметрические envelopes
 здесь пусты: tutorial демонстрирует структуру, а фактическую механику проверяет
 антенный L3 на каждом новом размещении. Это synthetic sandbox, не flight receipt.
 """

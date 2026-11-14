@@ -132,7 +132,9 @@ def _schema():
             key: {'type': 'integer', 'minimum': 1, 'title': title} for key,title in (
                 ('max_checks','Предел физических проверок'), ('max_grid_cells','Предел размера сетки'),
                 ('iterations','Итерации GDS'), ('restarts','Старты GDS'), ('repair_steps','Шаги исправления GDS'))}, ()),
-        'workflow_ref': _text('Сохранённая последовательность операций MSB'),
+        'workflow_ref': {**_text('Обработка результата'), 'x-project-types': ['PipelineDefinition'],
+            'x-empty-label': 'Без дополнительной обработки',
+            'description': 'Сохранённые шаги выполняются после L2/L3. Их вход @execution — результат опыта; версии шагов закрепляются вместе с входами.'},
     }, ('schema_version', 'system_id', 'epoch_utc', 'horizon_s', 'components', 'mounts',
         'connections', 'observations', 'transfers'))
     Draft202012Validator.check_schema(schema)

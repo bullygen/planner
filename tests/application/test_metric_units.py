@@ -7,7 +7,7 @@ from astropy import units as u
 import numpy as np
 import pytest
 
-from mission_planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, ExperimentIntent, Goals,
+from mission_planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, ExperimentIntent, Goals,
     MissionProject, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
 from mission_planner.domain.objectives import checked_evaluation, objective_units
 from mission_planner.errors import PlannerError
@@ -179,7 +179,7 @@ def test_builtin_l3_units_are_scenario_specific(monkeypatch):
     plan, _, _ = objects()
     plan.scenario.scenario = 'antennaarray'
     monkeypatch.setattr(antennaarray, "require_checked", lambda _: None)
-    monkeypatch.setattr(antennaarray, "antenna_trace", lambda _: ([], [{"elevation_margin_deg": 10.}], {}, []))
+    monkeypatch.setattr(antennaarray, "antenna_trace", lambda _, **kwargs: ([], [{"elevation_margin_deg": 10.}], {}, []))
     result = antennaarray.AntennaTwin().simulate_nominal(plan)
     assert result.telemetry_units["elevation_margin_deg"] == "deg"
     assert "battery_charge_ah" not in result.telemetry_units
@@ -231,9 +231,14 @@ def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
     monkeypatch.setattr(uncertainty, "require_checked", lambda _: None)
     monkeypatch.setattr(uncertainty, "fault_variant", lambda *args, **kwargs: plan)
     spec = NS(to_dict=lambda: {"fixture": True})
-    observation = NS(spec=spec, exposure_actions=lambda _: ["a"], generate=lambda *args, **kwargs: None)
+    from mission_planner.domain.plans import schedule_hash
+    observation = NS(spec=EngineSpec(name='fixture', kind='observation', plugin_id='eop',
+        plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
+        generate=lambda execution, seed: SyntheticDataset(name='units', scenario=execution.schedule.scenario.clone(),
+            schedule_hash=schedule_hash(execution.schedule)))
     engines = {"twin": NS(spec=spec, simulate_nominal=lambda *args, **kwargs: twin), "observation": observation,
-               "science": NS(spec=spec, infer=lambda _: science)}
+               "science": NS(spec=EngineSpec(name='fixture', kind='science', plugin_id='fisher',
+                   plugin_version='1', implementation_digest='test'), infer=lambda _: science.clone())}
     registry = NS(resolve=lambda kind, _: engines[kind])
     config = {"seed": 1, "samples_per_stratum": 1,
               "margins": [{"name": "reserve", "field": "charge", "unit": "J", "lower": 0.}]}

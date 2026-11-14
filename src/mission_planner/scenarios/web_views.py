@@ -9,6 +9,9 @@ def extensions():
     antenna = root.parent / 'antenna/ui'
     optimization = root.parent / 'optimization/ui'
     result = []
+    result.append(WebExtension(name='processing', module='processing.js',
+        assets={name: root / name for name in ('processing.js','processing.html')},
+        fragments={'science-details':'processing.html'}))
     result.append(WebExtension(name='optimization', module='results.js',
         assets={name: optimization / name for name in ('results.js', 'results.html')},
         fragments={'science-details': 'results.html'}))

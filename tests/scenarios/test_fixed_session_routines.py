@@ -45,7 +45,7 @@ def bind_goal(obj, goal, *, definition_name, start=None, abort=None):
 
 
 def bound_inputs():
-    mission, source = inputs()
+    mission, source = inputs(science=True)
     sd = mission.goals.get_items()[0]
     bind_goal(mission, sd, definition_name='single-dish-procedure')
     science = next(a for a in source.actions if a.kind == 'science_scan')

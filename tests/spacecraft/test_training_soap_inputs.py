@@ -1,6 +1,7 @@
 """Training §13: паспорт SOAP JSON и явные параметры, без native расчёта."""
 
 from copy import deepcopy
+import math
 from types import SimpleNamespace as NS
 
 import pytest
@@ -71,8 +72,11 @@ def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_fac
     prepared, issues = prepare_payload(restored.scenario.config['soap_payload'], source_dir=tmp_path,
         run_dir=tmp_path/'sandbox', files_dir=tmp_path/'files')
     assert not issues
+    expected = deepcopy(source)
+    q = source['spacecraft']['quaternion']
+    expected['spacecraft']['quaternion'] = pytest.approx([x / math.hypot(*q) for x in q], abs=1e-15)
     for key in ('spacecraft', 'geometry', 'control_systems', 'forces', 'attitude_modes', 'simulation'):
-        assert prepared[key] == source[key]
+        assert prepared[key] == expected[key]
     assert all(str(tmp_path/'sandbox') in path for path in prepared['filenames']['output'].values())
     prepared['control_systems']['reaction_wheels']['parameters'][0]['dump_speed'] = 99.
     assert restored.to_dict() == original and intent.to_dict() == original

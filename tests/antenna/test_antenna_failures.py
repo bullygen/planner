@@ -23,9 +23,18 @@ from mission_planner.plugins.twin.uncertainty import assess_ensemble, exposure_s
 from mission_planner.scenarios.antenna.antennaarray import demo_intent
 
 
-def fixture(monkeypatch=None):
+def fixture(monkeypatch=None, *, science=False):
     """Настоящие три baseline; при запросе механика имеет аналитический az/el."""
     intent = demo_intent(scan_count=1)
+    if science:
+        from astrometry.ariadna_cases import scientific_intent
+        intent = scientific_intent()
+    else:
+        intent.scenario.profile.observation, intent.scenario.profile.science = 'eop', 'fisher'
+        intent.scenario.config['science'] = {'delay_sigma_ps': 20.}
+        for station in intent.scenario.config['stations']:
+            station['clock_noise'] = {'random_walk_s2_per_s': 1e-26, 'integrated_walk_s2_per_s3': 1e-33}
+            station['wet_turbulence'] = {'cn_m_minus_one_third': 1e-7}
     goal = intent.goals.get_items()[0]
     action = Action(name='actual-scan', goal_id=goal.name, kind='science_scan', target_id=goal.target_id,
                     resources=goal.resources, start_s=60., duration_s=25.)
@@ -149,7 +158,7 @@ def test_preflight_scope_engine_support_duplicates_and_stratum_typos():
 
 
 def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monkeypatch):
-    plan, registry = fixture(monkeypatch)
+    plan, registry = fixture(monkeypatch, science=True)
     twin, observation = registry.resolve('twin', plan.scenario), registry.resolve('observation', plan.scenario)
     nominal = twin.simulate_nominal(plan)
     data = observation.generate(nominal, seed=53)

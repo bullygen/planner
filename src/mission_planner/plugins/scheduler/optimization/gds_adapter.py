@@ -75,8 +75,10 @@ class GdsScheduler:
                     "duration_context": 1, "network_weights": 2, "initial_assignment": 1,
                     "empty_domain_error": 1, "run_diagnostics": 1, "comparison_policy": 1}
         capabilities = gds.capabilities()
-        if gds.API_VERSION != 2 or any(capabilities.get(key, 0) < value for key, value in required.items()):
-            raise PlannerError("ENGINE_CAPABILITY_REQUIRED", "Нужен GDS API 2 с контрактами планирования",
+        compact_api = all(callable(getattr(gds.CompiledProblem, name, None))
+                          for name in ('evaluate_summary', 'domain_columns', 'placement'))
+        if gds.API_VERSION != 2 or not compact_api or any(capabilities.get(key, 0) < value for key, value in required.items()):
+            raise PlannerError("ENGINE_CAPABILITY_REQUIRED", "Нужен GDS 0.3.0 с API 2 и компактной оценкой",
                                required=required, available=capabilities)
         if spacecraft_twin is not None and twin is not None and spacecraft_twin is not twin:
             raise PlannerError('TWIN_BINDING_CONFLICT', 'Переданы разные исполнители динамики')
@@ -158,8 +160,13 @@ class GdsScheduler:
         intent = prepare_controls(intent, window)
         scenario, config = intent.scenario, intent.scenario.config
         if self.physical_checks and self.dynamics_adapter is None and scenario.scenario == 'antennaarray':
+            from inspect import unwrap
             from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-            if self._selected_twin is not None and type(self._selected_twin) is not AntennaTwin:
+            try:
+                model = unwrap(self._selected_twin)
+            except ValueError as error:
+                raise PlannerError('SCHEDULER_TWIN_INCOMPATIBLE', 'Циклическая обёртка цифрового двойника') from error
+            if self._selected_twin is not None and type(model) is not AntennaTwin:
                 raise PlannerError('SCHEDULER_TWIN_INCOMPATIBLE',
                                    'Встроенные антенные callbacks требуют своей физики; выберите совместимый L2 для нового двойника')
             if self._selected_twin is None and scenario.profile.twin not in ('', 'antenna'):
@@ -465,6 +472,7 @@ class GdsScheduler:
                     "planning_quantum_s": problem.slot_seconds,
                     "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s]})
         options = gds.SolverOptions()
+        options.detailed_traces = False
         options.seed = intent.seed
         for key, value in intent.scenario.config.get("gds", {}).items():
             if not hasattr(options, key):
@@ -473,9 +481,12 @@ class GdsScheduler:
         if intent.initial_schedule:
             starts = {a.goal_id: a.start_s for a in intent.initial_schedule.actions}
             initial = []
-            for goal, domain in zip(goals, compiled.domains):
-                candidates = [(abs(origin + p.start * problem.slot_seconds - starts.get(goal.name, origin)), i) for i, p in enumerate(domain) if not p.omitted]
-                initial.append(min(candidates)[1] if candidates else 0)
+            for action_index, goal in enumerate(goals):
+                columns = compiled.domain_columns(action_index)
+                domain_starts, omitted = memoryview(columns['start']), memoryview(columns['omitted'])
+                candidates = ((abs(origin + start * problem.slot_seconds - starts.get(goal.name, origin)), index)
+                              for index, start in enumerate(domain_starts) if not omitted[index])
+                initial.append(min(candidates, default=(0., 0))[1])
             if report.get('network_preferences') is not None:
                 solved = audit.solve('solve_gds', lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
             else:

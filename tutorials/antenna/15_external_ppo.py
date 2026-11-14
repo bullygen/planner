@@ -2,6 +2,9 @@
 
 Архитектура и обучение принадлежат stable_baselines3. Маленькая одношаговая
 Gym-среда показывает связь API, а не обученный научный планировщик.
+Дополнительно установите stable-baselines3==2.7.1 и gymnasium==1.2.2
+в среду планировщика. Запуск файла обучает четыре шага, применяет модель
+и повторно читает её сохранение; --output задаёт новую папку результата.
 """
 import random
 
@@ -135,3 +138,49 @@ def example_intent():
     intent = demo_intent(scan_count=1)
     intent.scenario.config['training_module'] = training_module.name
     return intent
+
+
+def run_example(directory, *, steps=4):
+    """Обучить внешнюю модель, применить её и проверить чтение сохранения."""
+    from pathlib import Path
+    from mission_planner.app.manipulator import MissionPlanner
+    from mission_planner.integration import notebook_plugins
+    from mission_planner.plugins.training.core.storage import by_role, read_json
+    from mission_planner.storage.local_project_store import ProjectStore
+    root = Path(directory)
+    store = ProjectStore(root / 'data')
+    project = store.create('ppo-example')
+    intent = example_intent()
+    intent.scenario.config['module_parameters'] = {training_module.name: {'steps': steps}}
+    project.add_item(intent)
+    planner = MissionPlanner(project, plugins=notebook_plugins(training_module),
+                             artifact_store=store, run_directory=root / 'run')
+    model = planner.train(intent)
+    assert model.state == 'COMPLETE' and model.metrics['steps'] == steps
+    contract = read_json(planner, by_role(model, 'external-contract'))
+    rewards = contract['metadata']['rewards']
+    assert len(rewards) == steps
+    assert set(rewards) <= {20. / intent.scenario.horizon_s, 25. / intent.scenario.horizon_s}
+    result = planner.propose(intent, model_entry=model, sandbox=True)
+    assert result.feasible and result.science is None
+    assert planner.train(intent, resume=True).to_dict() == model.to_dict()
+    store.save(project.name, project)
+    return {'state': model.state, 'steps': steps, 'objectives': result.objectives,
+            'objective_units': result.objective_units, 'science_enabled': False,
+            'resumed_without_training': True}
+
+
+if __name__ == '__main__':
+    import argparse
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, help='Новая папка для проекта и модели')
+    parser.add_argument('--steps', type=int, default=4)
+    args = parser.parse_args()
+    if args.output is not None:
+        print(json.dumps(run_example(args.output, steps=args.steps), ensure_ascii=False))
+    else:
+        with TemporaryDirectory(prefix='ppo-example-') as directory:
+            print(json.dumps(run_example(directory, steps=args.steps), ensure_ascii=False))

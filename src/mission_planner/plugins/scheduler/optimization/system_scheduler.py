@@ -268,6 +268,7 @@ class SystemScheduler:
 
         problem.set_schedule_validator(validate, self.spec.implementation_digest)
         options = gds.SolverOptions()
+        options.detailed_traces = False
         options.seed = intent.seed
         options.iterations = settings.get("iterations", 100)
         options.restarts = settings.get("restarts", 1)

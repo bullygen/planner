@@ -3,9 +3,9 @@
   "repositories": {
     "gds": {
       "url": "https://github.com/bullygen/GDS.git",
-      "commit": "7841700dd96c18b2e03ce7fabc1948ce13c3e7e5",
+      "commit": "f130bcba4296a5a3c6a40cdac6c31fcd4e70bcb0",
       "package": "asc-gds",
-      "package_version": "0.2.0",
+      "package_version": "0.3.0",
       "path": "optimization/gds"
     },
     "soap": {

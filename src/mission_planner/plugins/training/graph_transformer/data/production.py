@@ -291,10 +291,10 @@ def select_simulation_batch(planner, teachers, *, max_rollouts, per_instance, sa
         counters,
         validate_mix,
     )
-    require_storage(planner)
     if any(type(value) is not int or value < 0 for value in (max_rollouts, per_instance)):
         raise PlannerError("SIMULATION_BUDGET_INVALID", "Квоты rollout — неотрицательные целые числа")
     mix = validate_mix(sampling_mix)
+    require_storage(planner)
     selected, counts = 0, {}
 
     def records():

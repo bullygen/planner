@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "asc-mission-planner"
 version = "0.1.0"
-description = "Модульное планирование научных экспериментов: MSB, GDS, SOAP"
+description = "Модульное планирование научных космических экспериментов"
 requires-python = ">=3.12"
 dependencies = [
   "msb_arch==3.1.2", "numpy==2.3.3", "scipy==1.16.2",
@@ -16,7 +16,7 @@ dependencies = [
   "jsonschema==4.25.1",
   "referencing==0.37.0",
   "packaging==26.3",
-  "asc-gds==0.2.0",
+  "asc-gds==0.3.0",
   "asc-soap-adapter==0.2.0",
 ]
 

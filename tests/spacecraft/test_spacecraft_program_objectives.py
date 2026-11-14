@@ -168,7 +168,7 @@ def test_visibility_generate_saves_missing_requested_program_without_allocating_
     monkeypatch.setattr(svlbi_ground,'validate_ground_array',lambda scenario: None)
     monkeypatch.setattr(svlbi,'validate_spectral_configuration',lambda config: None)
     monkeypatch.setattr(svlbi,'image_grid',lambda model: (np.zeros((1,1)),np.zeros((1,2))))
-    monkeypatch.setattr(svlbi,'observation_geometry',lambda execution,model: ([],[],{}))
+    monkeypatch.setattr(svlbi,'observation_geometry',lambda execution,model: ([],[],{'delay_model_provenance':None}))
     for action in twin.schedule.actions: action.parameters['bands'] = ['test']
     data = VisibilityObservationEngine().generate(twin)
     if outside_model:
@@ -197,7 +197,7 @@ def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(
     monkeypatch.setattr(svlbi_ground,'validate_ground_array',lambda scenario:None)
     monkeypatch.setattr(svlbi,'validate_spectral_configuration',lambda config:None)
     monkeypatch.setattr(svlbi,'image_grid',lambda model:(np.ones((1,1)),np.zeros((1,2))))
-    monkeypatch.setattr(svlbi,'observation_geometry',lambda execution,model:(rows,[1.]*len(rows),{}))
+    monkeypatch.setattr(svlbi,'observation_geometry',lambda execution,model:(rows,[1.]*len(rows),{'delay_model_provenance':None}))
     monkeypatch.setattr(svlbi,'averaged_operator',lambda geometry,model:np.ones((len(rows),1),dtype=complex))
     data = VisibilityObservationEngine().generate(twin)
     assert data.arrays['program_completion']['fractions'] == {'g0':0.,'g1':.5,'g2':0.,'g3':0.}

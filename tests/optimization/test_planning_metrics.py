@@ -65,7 +65,7 @@ def test_external_provider_declares_units_and_runs_once_per_evaluation():
 def test_default_profiles_do_not_resolve_scientific_engines(scenario):
     from mission_planner.scenarios import demo
     intent = demo(scenario, scan_count=1)
-    def forbidden(*args):
+    def forbidden(*args, **kwargs):
         pytest.fail('Default profile must not resolve a scientific engine')
     assert configured_science(NS(resolve=forbidden), intent.scenario) == (None, None)
     assert 'science' not in intent.scenario.config
@@ -74,7 +74,7 @@ def test_default_profiles_do_not_resolve_scientific_engines(scenario):
 
 def test_tiny_network_evaluation_has_schedule_objectives_without_l4(monkeypatch, tmp_path):
     from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-    def forbidden(*args):
+    def forbidden(*args, **kwargs):
         pytest.fail('No delay model or scientific generator may be called')
     monkeypatch.setattr(EopObservationEngine, 'generate', forbidden)
     planner = MissionPlanner(MissionProject(name='planning-only'), run_directory=tmp_path / 'run')

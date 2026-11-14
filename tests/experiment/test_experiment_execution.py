@@ -22,7 +22,10 @@ def protocol_definition():
     value.update(protocol_id='antenna-queue-contract', experiment_family='intent_evaluation', scenario_id='antennaarray',
         hypothesis='An already feasible small case is unaffected by an unused repair allowance',
         scientific_goal='Pipeline contract with declared synthetic antenna inputs, not mission validation')
-    intent = demo_intent(scan_count=4)
+    # Два последовательных наблюдения достаточны для проверки сохранённого
+    # плана, физического исполнения и привязки receipt. Масштаб поиска
+    # проверяется отдельно; бюджет этого контрактного теста остаётся 30 s.
+    intent = demo_intent(scan_count=2)
     value['inputs']['cases'] = [{'case_id': 'small', 'family_id': 'synthetic-family', 'split': 'test',
                                 'snapshot': {'intent': intent.to_dict()}}]
     value['uncertainty'].update(seeds=[17], families=['synthetic-family'])

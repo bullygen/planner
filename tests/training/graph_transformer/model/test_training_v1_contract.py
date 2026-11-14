@@ -28,7 +28,7 @@ def test_expensive_selection_is_deterministic_bounded_and_keeps_unselected_recor
     planner, _ = input_factory
     rows = []
     for instance in ('a', 'b'):
-        for generator in ('GDS', 'PERTURBATION'):
+        for generator in ('GDS', 'GDS_PERTURBED'):
             for seed in (1, 2):
                 ref = publish_json(planner, 'ready-plan', {'generator_id': generator, 'seed': seed})
                 rows.append({'instance_id': instance, 'reference': ref.to_dict()})
@@ -39,7 +39,8 @@ def test_expensive_selection_is_deterministic_bounded_and_keeps_unselected_recor
     output = list(iter_records(planner, by_role(selected, 'plans-index')))
     assert len(output) == len(rows) == 8
     assert [i for i, row in enumerate(output) if row['simulate']] == expected
-    assert [{k: v for k, v in row.items() if k != 'simulate'} for row in output] == rows
+    assert all(row['include_in_dataset'] is True for row in output)
+    assert [{k: v for k, v in row.items() if k not in ('simulate', 'include_in_dataset')} for row in output] == rows
     repeated = dataset.select_simulation_batch(planner, teachers, max_rollouts=budget, per_instance=per_instance)
     assert repeated.to_dict() == selected.to_dict()
     assert selected.provenance['selected_rollouts'] == len(expected)

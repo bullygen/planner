@@ -45,6 +45,11 @@ class CountingTwin:
     def __init__(self, twin):
         self.twin, self.calls = twin, 0
 
+    @property
+    def __wrapped__(self):
+        """Стандартная ссылка на измеряемую модель для проверки совместимости L2."""
+        return self.twin
+
     def __getattr__(self, name):
         return getattr(self.twin, name)
 

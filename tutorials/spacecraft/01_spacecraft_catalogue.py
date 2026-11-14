@@ -1,6 +1,6 @@
 """Single Dish: контракт каталога → GDS → native SOAP → раздельные L4 метрики.
 
-Запуск: python tutorials/spacecraft/05_spacecraft_catalogue.py. Нужна установленная по
+Запуск: python tutorials/spacecraft/01_spacecraft_catalogue.py. Нужна установленная по
 external/dependency_manifests/sources.lock.json сборка SOAP. Одна 20-min экспозиция, синтетический прибор,
 без годовой программы; SNR/точность источника остаются неизвестными.
 """

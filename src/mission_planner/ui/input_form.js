@@ -85,7 +85,7 @@ globalThis.InputFormEditor = (() => {
         if(!prefixes.some(prefix=>same(next.slice(0,prefix.length),prefix)||same(prefix.slice(0,next.length),next)))continue;
         const childRule=Array.isArray(item)?definition?.prefixItems?.[part] || definition?.items
           : definition?.properties?.[key] || definition?.additionalProperties;
-        const title=Array.isArray(item)?child?.title || child?.name || child?.id || child?.station_id || String(part+1):childRule?.title || key;
+        const title=Array.isArray(item)?child?.title || child?.name || child?.id || child?.[definition?.['x-unique-key']] || String(part+1):childRule?.title || key;
         visit(child,next,childRule,[...labels,title]);
       }
     }
@@ -101,6 +101,14 @@ globalThis.InputFormEditor = (() => {
   function projectInputs(project, catalogue) {
     return Object.values(project?.items || {}).filter(item=>inputAdapters(item,catalogue).length)
       .map(item=>({value:item.name,label:item.name}));
+  }
+  function projectEntities(project, types) {
+    return Object.values(project?.items || {}).filter(item=>types.includes(item.type))
+      .map(item=>({value:item.name,label:item.name}));
+  }
+  function engineChoices(catalogue, kind) {
+    return (catalogue?.engines || []).filter(engine=>engine.kind===kind).map(engine=>({value:engine.plugin_id,
+      label:engine.capabilities?.title || engine.capabilities?.description?.split('\n')[0] || engine.name || engine.plugin_id}));
   }
   function adapterSelection(value,path,inputField,adapterField){
     const current=read(value,path.slice(0,-1)), siblings=read(value,path.slice(0,-2));
@@ -191,6 +199,14 @@ globalThis.InputFormEditor = (() => {
       if(context!==describedProject){descriptions.clear();describedProject=context;}
       for(const [input, record] of inputReferences){
         const {rule,path}=record, saved=read(value,path);
+        if(rule['x-engine-kind']){
+          setOptions(input,engineChoices(catalogue(),rule['x-engine-kind']),saved,'Выберите установленный модуль');
+          input.disabled=!canWrite();continue;
+        }
+        if(rule['x-project-types']){
+          setOptions(input,projectEntities(context,rule['x-project-types']),saved,rule['x-empty-label'] || 'Выберите объект');
+          input.disabled=!canWrite();continue;
+        }
         if(rule['x-state-choice']){
           const offered=stateChoices(value,path,rule,context,(name,adapter)=>descriptionEntry(name,adapter,context));
           setOptions(input,offered.options,saved,'Выберите '+({component:'объект',source:'источник',field:'поле'}[rule['x-state-choice'].kind]),offered.error,offered.pending);
@@ -368,7 +384,7 @@ globalThis.InputFormEditor = (() => {
       }
       const label = node('label', title + (rule['x-unit'] ? ', ' + rule['x-unit'] : '') + (required ? ' *' : ''));
       if(value===undefined && rule.default!==undefined)value=clone(rule.default);
-      const select = rule.enum || rule.type === 'boolean' || rule['x-options-from'] || rule['x-project-input'] || rule['x-input-objects-from'] || rule['x-input-adapters-from'] || rule['x-state-choice'];
+      const select = rule.enum || rule.type === 'boolean' || rule['x-options-from'] || rule['x-project-input'] || rule['x-project-types'] || rule['x-engine-kind'] || rule['x-input-objects-from'] || rule['x-input-adapters-from'] || rule['x-state-choice'];
       const input = node(select ? 'select' : 'input'); input.disabled = !canWrite(); input.required = required;
       input.dataset.inputPath = JSON.stringify(path);
       if (select) {
@@ -429,7 +445,7 @@ globalThis.InputFormEditor = (() => {
       });
       label.append(input); if (rule.description) label.append(node('small', rule.description)); parent.append(label);
       if (rule['x-options-from']) references.set(input, {rule,path});
-      if (rule['x-project-input'] || rule['x-input-objects-from'] || rule['x-input-adapters-from'] || rule['x-state-choice']) {
+      if (rule['x-project-input'] || rule['x-project-types'] || rule['x-engine-kind'] || rule['x-input-objects-from'] || rule['x-input-adapters-from'] || rule['x-state-choice']) {
         const hint=rule['x-state-choice']?node('small'):null;if(hint)label.append(hint);
         inputReferences.set(input, {rule,path,hint});
       }
@@ -448,7 +464,7 @@ globalThis.InputFormEditor = (() => {
       inputReferences.clear();
       host.replaceChildren(node('h3', form.title));
       if (form.schema.description) host.append(node('p', form.schema.description));
-      host.append(node('p', 'Заполните физические входы. Обязательные поля отмечены *. Сохранение создаёт новую версию; расчёт запускается отдельно.'));
+      host.append(node('p', 'Обязательные поля отмечены *. Сохранение создаёт новую версию; расчёт запускается отдельно.'));
       render(form.schema, value, [], host);
       refreshReferences(value);
       refreshInputReferences(value);
@@ -463,5 +479,5 @@ globalThis.InputFormEditor = (() => {
     editor.addEventListener('input', refresh);
     return {refresh, validate};
   }
-  return {initial, read, replace, choices, parameterChoices, stateChoices, variantSchema, switchVariant, projectInputs, inputAdapters, adapterSelection, draft, attach};
+  return {initial, read, replace, choices, parameterChoices, stateChoices, variantSchema, switchVariant, projectInputs, projectEntities, engineChoices, inputAdapters, adapterSelection, draft, attach};
 })();

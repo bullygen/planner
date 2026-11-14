@@ -122,7 +122,9 @@ class EvaluateExperimentSystem(ScenarioTask):
             raise PlannerError('REPAIR_LIMIT_INVALID', 'Бюджет исправления должен быть целым в [0,100]')
         bound = self.planner.run_task(obj, task='bind_experiment_system') if obj.format_id == SYSTEM_FORMAT else obj
         intent = self.planner.run_task(bound, task='compile_experiment_system')
-        return self.planner.evaluate(intent, repair_limit=limit)
+        evaluation = self.planner.evaluate(intent, repair_limit=limit)
+        from mission_planner.app.system_workflow import process_result
+        return process_result(self.planner, bound, evaluation)
 
 
 TASKS = (InspectExperimentSystem, InspectSystemInput, BindExperimentSystem, InspectSystemBindings,

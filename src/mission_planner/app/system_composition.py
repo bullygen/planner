@@ -29,7 +29,7 @@ def compile_composed_system(planner, materialized, bound):
     )
 
     system = bound["system"]
-    from mission_planner.app.system_transfers import transfer_links
+    from mission_planner.plugins.experiment.data_transport.system_links import transfer_links
     links = transfer_links(bound)
     objectives = system.get("objectives")
     if not objectives or any(item.get("source") != "planning" for item in objectives):
