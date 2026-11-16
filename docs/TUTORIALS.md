@@ -96,7 +96,7 @@
 
 | Пример | Аргументы командной строки |
 | --- | --- |
-| [01. КРСДБ-сеанс внутри программы аппарата](../tutorials/scenarios/01_user_blocks.py) | `--output`, `--mission-intent`, `--session-intent` |
+| [01. Свой блок и явные области анализа одного исполнения](../tutorials/scenarios/01_user_blocks.py) | `--output` |
 | [02. Орбита и поиск окон наблюдения](../tutorials/scenarios/02_svlbi_orbit_window.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
 | [03. Сканы, обслуживание и калибровки КРСДБ](../tutorials/scenarios/03_svlbi_service_chain.py) | `--output`, `--intent` |
 | [04. Выбор калибратора из каталога](../tutorials/scenarios/04_svlbi_calibrator_selection.py) | `--output`, `--intent` |

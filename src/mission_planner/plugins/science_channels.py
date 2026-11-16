@@ -1,7 +1,7 @@
 """Several registered L4 channels over one immutable, already executed L3 result.
 
-Channels select only observation/science engines. They neither change physical
-inputs nor repeat simulation, and they retain separate metrics and units.
+Channels explicitly select engines, goals and scientific assumptions. They
+retain the physical timeline, do not repeat L3 and keep separate metrics/units.
 """
 
 from copy import deepcopy
@@ -38,7 +38,7 @@ def validate_channels(channels, *, primary=None):
                 raise PlannerError('SCIENCE_CHANNEL_INVALID', 'goal_ids перечисляет различные цели анализа')
         pair = digest({key: value for key, value in row.items() if key != 'channel_id'})
         if row['channel_id'] in names or pair in pairs:
-            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Каналы и пары движков не повторяются; повтор реализации не является новым измерением')
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Имена каналов и одинаковые области анализа не повторяются')
         names.add(row['channel_id']); pairs.add(pair)
     if primary is not None and (channels[0]['observation'], channels[0]['science']) != (primary.observation, primary.science):
         raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Первый канал должен совпадать с основным L4 профилем задачи')
@@ -183,8 +183,8 @@ class AnalyzeExecutionChannels(ScenarioTask):
                 raise PlannerError('SCIENCE_SOURCE_MUTATED', 'L4 observer изменил исходное исполнение')
             if not isinstance(data, SyntheticDataset) or data.schedule_hash != analysis_hash:
                 raise PlannerError('SCIENCE_CHANNEL_OUTPUT_INVALID', 'Observer должен вернуть данные выбранной области исполнения')
-            # Only the derived dataset receives a new L4 selection. The source
-            # schedule, executed actions and telemetry are not copied or edited.
+            # The derived dataset records this L4 selection. The original
+            # execution, physical inputs and telemetry remain unchanged.
             data.scenario = data.scenario.clone()
             data.scenario.profile.observation = channel['observation']
             data.scenario.profile.science = channel['science']

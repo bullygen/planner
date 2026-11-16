@@ -85,6 +85,11 @@ def check(docs_root=None, *, expected_revision=None):
         raise RuntimeError('Wheel содержит удалённые аппаратные пресеты')
     if list((package / 'plugins/experiment').rglob('*-plan-result-*.schema.json')):
         raise RuntimeError('Wheel содержит схемы отчётов конкретных опытов')
+    for retired in ('plugins/science/spacecraft/spacecraft_mission.py',
+                    'plugins/scheduler/spacecraft/spacecraft_sessions.py',
+                    'plugins/twin/spacecraft/spacecraft_post_cryo.py'):
+        if (package / retired).exists():
+            raise RuntimeError('Wheel содержит удалённый сценарный исполнитель: ' + retired)
     from mission_planner.plugins.builtin import application_plugin
     builtin = application_plugin()
     if builtin.examples or builtin.operation_defaults:

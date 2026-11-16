@@ -4,6 +4,7 @@
 общими freeze/insert_block/simulate, без специального импорта КРСДБ-сеанса.
 L4 здесь явно номинальный: проверяются раздельные области данных, не наука.
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import BlockContract, Goals, MissionProject, ScheduleCandidate, TimeWindow
 from mission_planner.domain.hierarchy import configuration_hash, node_hash
 from mission_planner.domain.plans import require_checked
+
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
     """Физический вход этого примера: все параметры аппарата заданы здесь.
@@ -134,6 +136,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
         },
     }
 
+
 def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
 
@@ -143,7 +146,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     import math
     import numpy as np
     from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
+    from mission_planner.domain import Goals, ObservationGoal
     from mission_planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
@@ -189,7 +192,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
         "description": "SOAP integration sandbox; не flight acceptance и не годовая программа",
         # Имена радиоканалов и их RF/IF границы заданы в этом опыте явно.
         # RF в GHz; максимальная мгновенная полоса в Hz, не частота отсчётов.
-        "receiver_bands": {name: {'rf_range_ghz': list(limits), 'max_bandwidth_hz': 4e9} for name, limits in [('GP2', (33., 50.)), ('GP3', (84., 116.)), ('GP4', (211., 275.)), ('GP5', (300., 373.))]},
+        "receiver_bands": {
+            name: {"rf_range_ghz": list(limits), "max_bandwidth_hz": 4e9}
+            for name, limits in [
+                ("GP2", (33.0, 50.0)),
+                ("GP3", (84.0, 116.0)),
+                ("GP4", (211.0, 275.0)),
+                ("GP5", (300.0, 373.0)),
+            ]
+        },
         "sources": [
             {
                 "source_id": "synthetic-point",
@@ -278,6 +289,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
         )
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
+
 def resource_inputs(horizon_s):
     """Учебные коэффициенты отдельно от неутверждённой аппаратной схемы SSD/formatter."""
     return {
@@ -335,290 +347,68 @@ def resource_inputs(horizon_s):
         "integration_step_s": 5.0,
     }
 
-def observation_sequence(
-    science_source_id,
-    calibrator_id,
-    *,
-    scan_count,
-    scan_duration_s,
-    service_s,
-    calibration_duration_s,
-    window_start_s,
-    window_end_s,
-    bands,
-    routine_parameters,
-    calibration_parameters,
-    service_parameters,
-    batch_id="svlbi-batch",
-):
-    """L1→L2: явные service/scan/triplet calibration, без оценки времени slew.
-
-    routine_parameters и calibration_parameters задают разные наведения и
-    запись. service_parameters задаёт собственную мощность обслуживания;
-    только его наведение/stop наследуются от следующего скана. Сервис не
-    записывает научные данные. После него скан начинается без дополнительной
-    паузы; произвольная пауза и native slew допускаются перед обслуживанием.
-    """
-    import math
-    from copy import deepcopy
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
-
-    if (
-        type(scan_count) is not int
-        or scan_count < 1
-        or (not batch_id)
-        or (not bands)
-        or any(
-            (
-                type(v) not in (float, int) or not math.isfinite(v)
-                for v in (scan_duration_s, service_s, calibration_duration_s, window_start_s, window_end_s)
-            )
-        )
-        or (not 10 <= scan_duration_s <= 300)
-        or (service_s < 1)
-        or (calibration_duration_s <= 0)
-        or (not 0 <= window_start_s < window_end_s)
-    ):
-        raise PlannerError("SCAN_BATCH_INVALID", "Нарушены scan/service/calibration интервалы")
-    if (
-        set(service_parameters) != {"additional_power_w"}
-        or type(service_parameters["additional_power_w"]) not in (float, int)
-        or (not math.isfinite(service_parameters["additional_power_w"]))
-        or (service_parameters["additional_power_w"] < 0)
-    ):
-        raise PlannerError(
-            "SCAN_BATCH_INVALID",
-            "Укажите дополнительную мощность service; запись и полосы ему не назначаются",
-        )
-    goals, constraints, previous = (Goals(name=batch_id), [], None)
-    anchor = f"{batch_id}:science-0"
-
-    def append(name, target, kind, duration, parameters, *, adjacent=False):
-        """Порядок задаётся hard precedence; начальные даты остаются решениями GDS."""
-        nonlocal previous
-        goals.add(
-            ObservationGoal(
-                name=name,
-                target_id=target,
-                kind=kind,
-                duration_s=duration,
-                resources=["spacecraft"],
-                windows=[TimeWindow(name="science-window", start_s=window_start_s, end_s=window_end_s)],
-                parameters=deepcopy(parameters),
-            )
-        )
-        if previous:
-            constraints.append(
-                {
-                    "name": f"before-{name}",
-                    "kind": "hard",
-                    "approval_state": "draft",
-                    "owner": "scenario",
-                    "evidence_refs": ["vision_svlbi:scan-calibration"],
-                    "expression": {
-                        "kind": "precedence",
-                        "before": previous,
-                        "after": name,
-                        "min_gap_s": 0.0,
-                        **({"max_gap_s": 0.0} if adjacent else {}),
-                    },
-                }
-            )
-        previous = name
-
-    def scan(name, target, kind, duration, parameters):
-        service = "service-for-" + name
-        params = deepcopy(parameters)
-        params.update(
-            bands=list(bands),
-            produces_observations=True,
-            batch_id=batch_id,
-            batch_anchor_goal_id=anchor,
-            service_goal_id=service,
-        )
-        support = dict(
-            service_parameters,
-            soap={"kind": "stop"},
-            requires_pointing=True,
-            produces_observations=False,
-            services_goal_id=name,
-            batch_anchor_goal_id=anchor,
-            target_quaternion_wxyz=deepcopy(params["target_quaternion_wxyz"]),
-            pointing_tolerance_rad=params["pointing_tolerance_rad"],
-        )
-        append(service, target, "service_scan", service_s, support)
-        append(name, target, kind, duration, params, adjacent=True)
-
-    for index in range(scan_count):
-        parameters = dict(routine_parameters, scan_index=index)
-        if index // 3 < scan_count // 3:
-            parameters["calibration_goal_id"] = f"{batch_id}:calibration-{index // 3}"
-        scan(f"{batch_id}:science-{index}", science_source_id, "science_scan", scan_duration_s, parameters)
-        if (index + 1) % 3 == 0:
-            scan(
-                f"{batch_id}:calibration-{index // 3}",
-                calibrator_id,
-                "calibration_scan",
-                calibration_duration_s,
-                dict(
-                    calibration_parameters,
-                    calibrates_goal_ids=[f"{batch_id}:science-{i}" for i in range(index - 2, index + 1)],
-                ),
-            )
-    return (goals, constraints)
-
-def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
-    """Короткое расписание с SOAP, тремя станциями и GP3, без генератора данных.
-
-    Источник, stations/SEFD, sky и post-calibration assumptions синтетические.
-    Это проверка цепочки, не готовая программа наблюдений Sgr A* или 2–3 суток.
-    """
-    import math
-    from copy import deepcopy
-    from mission_planner.domain import TimeWindow
-    import erfa
-    from mission_planner.domain import EngineProfile, ExperimentIntent
-    from mission_planner.physics.astrometry.geometry import apparent_direction
-    from mission_planner.physics.astrometry.geometry import earth_matrix
-
-    base = build_spacecraft_input(seed=seed, exposure_s=10.0, scan_count=1)
-    scenario = base.scenario
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-
-    scenario.scenario, scenario.name = ("svlbi", "svlbi-demo")
-    scenario.goal_reference_fields = goal_reference_fields("svlbi")
-    scenario.profile = EngineProfile(name="svlbi", twin="soap")
-    source = scenario.config["sources"][0]
-    source["source_id"] = "synthetic-image-source"
-    calibrator = deepcopy(source)
-    calibrator["source_id"] = "synthetic-calibrator"
-    calibrator["provenance"]["co_located_test_calibrator"] = True
-    scenario.config["sources"].append(calibrator)
-    parameters = deepcopy(base.goals.get_items()[0].parameters)
-    parameters["recording_streams"] = [
-        {
-            "sample_rate_hz": 4000000000.0,
-            "bits_per_sample": 2,
-            "streams": 2,
-            "representation": "real",
-            "group_fractions": [0.0, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0],
-        }
-    ]
-    horizon = float((scan_count + scan_count // 3) * (10.0 + service_s) + 4)
-    goals, constraints = observation_sequence(
-        source["source_id"],
-        calibrator["source_id"],
-        scan_count=scan_count,
-        scan_duration_s=10.0,
-        service_s=service_s,
-        calibration_duration_s=10.0,
-        window_start_s=0.0,
-        window_end_s=horizon - 2.0,
-        bands=["GP3"],
-        routine_parameters=parameters,
-        calibration_parameters=parameters,
-        service_parameters={"additional_power_w": 20.0},
-    )
-    start = 0.0
-    for goal in goals.get_items():
-        goal.windows = [TimeWindow(name="reference", start_s=start, end_s=start + goal.duration_s)]
-        start += goal.duration_s
-    scenario.horizon_s = horizon
-    scenario.config["soap_payload"]["simulation"]["interval"] = horizon
-    scenario.config["constraints"] = constraints
-    scenario.config["resources"] = resource_inputs(horizon)
-    scenario.config["geometry_step_s"] = 5.0
-    direction = earth_matrix(scenario.epoch_utc, 0.0, 0.0, 0.0, 0.0) @ apparent_direction(
-        source["ra_rad"], source["dec_rad"], scenario.epoch_utc, 0.0, 0.0
-    )
-    lon, lat = (math.atan2(direction[1], direction[0]), math.asin(direction[2]))
-    scenario.config["array_id"] = "synthetic-three-stations"
-    scenario.config["stations"] = [
-        {
-            "station_id": f"synthetic-{i}",
-            "ecef_m": erfa.gd2gc(1, lon + dl, lat + dp, 100.0).tolist(),
-            "bands": ["GP3"],
-            "availability": [[0.0, horizon]],
-            "available": True,
-            "min_elevation_deg": 10.0,
-            "sefd_jy": {"GP3": 2000.0 + i * 100.0},
-            "provenance": {"synthetic": True},
-        }
-        for i, (dl, dp) in enumerate(((-0.2, -0.1), (0.1, 0.1), (0.2, -0.1)))
-    ]
-    scenario.config.pop("science", None)
-    scenario.config["planning_metrics"] = {"action_kinds": ["science_scan"]}
-    scenario.config["objectives"] = [
-        {
-            "name": "scheduled_time",
-            "source": "planning",
-            "metric": "scheduled_time_s",
-            "direction": "max",
-            "unit": "s",
-        },
-        {
-            "name": "battery_margin",
-            "source": "telemetry",
-            "metric": "battery_reserve_margin_ah",
-            "reduction": "min",
-            "direction": "max",
-            "unit": "Ah",
-        },
-    ]
-    return ExperimentIntent(name="svlbi-demo", scenario=scenario, goals=goals, seed=seed)
 
 def main(output):
     # Один физический мир и общая эпоха для всех действий.
-    intent = build_interferometry_input(scan_count=1)
+    intent = build_spacecraft_input(scan_count=2, exposure_s=4.0)
     intent.name = "my-observations"
-    scene = intent.scenario
-    scene.horizon_s = 40.
-    scene.config["soap_payload"]["simulation"]["interval"] = 40.
-    scene.config["resources"] = resource_inputs(40.)
-    scene.config["constraints"] = []  # Окна фиксированы; подготовка связана через service_goal_id.
-    for station in scene.config["stations"]:
-        station["availability"] = [[0., 40.]]
-    point = build_spacecraft_input(scan_count=1, exposure_s=4.).goals.get_items()[0].clone()
-    point.name = "extra-point"
-    point.target_id = scene.config["sources"][0]["source_id"]
-    point.windows = [TimeWindow(name="my-window", start_s=20., end_s=24.)]
-    point.parameters["target_quaternion_wxyz"] = scene.config["soap_payload"]["spacecraft"]["quaternion"]
-    intent.goals.add(point)
+    first, point = intent.goals.get_items()
     project = MissionProject(name="user-blocks")
     project.add_item(intent)
     planner = MissionPlanner(project)
     source = planner.schedule(intent)
     require_checked(source)
-    selected = [a for a in source.actions if a.goal_id != point.name and a.get_end_s() <= 20.
-                and a.parameters.get('hold_for') != point.name
-                and a.parameters.get('transition_to') != point.name]
+    selected = [
+        a
+        for a in source.actions
+        if a.goal_id == first.name
+        or a.parameters.get("hold_for") == first.name
+        or a.parameters.get("transition_to") == first.name
+    ]
     origin = min(a.start_s for a in selected)
     duration = max(a.get_end_s() for a in selected) - origin
-    contract = BlockContract(name="my-block-contract", duration={"nominal": duration},
+    contract = BlockContract(
+        name="my-block-contract",
+        duration={"nominal": duration},
         validated_config_hashes=[configuration_hash(source.scenario)],
-        allowed_external_transitions=["point", "science_scan", "service_scan", "slew", "attitude_hold"])
-    block = planner.freeze(source, action_ids=[a.name for a in selected], name="my-block", contract=contract.to_dict())
+        allowed_external_transitions=["point", "science_scan", "service_scan", "slew", "attitude_hold"],
+    )
+    block = planner.freeze(
+        source, action_ids=[a.name for a in selected], name="my-block", contract=contract.to_dict()
+    )
     remaining = Goals(name="remaining-goals")
     selected_names = {a.name for a in selected}
     remaining_actions = [a.clone() for a in source.actions if a.name not in selected_names]
     for goal in source.goals.get_items():
         if goal.name in {a.goal_id for a in remaining_actions}:
             remaining.add(goal.clone())
-    target = ScheduleCandidate(name="assembled", scenario=source.scenario.clone(), goals=remaining,
-        actions=remaining_actions)
+    target = ScheduleCandidate(
+        name="assembled", scenario=source.scenario.clone(), goals=remaining, actions=remaining_actions
+    )
     project.add_item(target)
-    inserted = planner.insert_block(target, block_name=block.name, placement_id="observation-block", start_s=origin, recheck=True)
+    inserted = planner.insert_block(
+        target, block_name=block.name, placement_id="observation-block", start_s=origin, recheck=True
+    )
     checked = planner.check(inserted)
     require_checked(checked)
     execution = planner.simulate(checked)
     assert execution.success
     block_goals = list(checked.blocks[0].goal_map.values())
     channels = [
-        {"channel_id": "block", "domain": "svlbi", "goal_ids": block_goals,
-         "observation": "workflow_observation", "science": "workflow_science"},
-        {"channel_id": "point", "domain": "spacecraft", "goal_ids": [point.name],
-         "observation": "workflow_observation", "science": "workflow_science"},
+        {
+            "channel_id": "block",
+            "domain": "spacecraft",
+            "goal_ids": block_goals,
+            "observation": "workflow_observation",
+            "science": "workflow_science",
+        },
+        {
+            "channel_id": "point",
+            "domain": "spacecraft",
+            "goal_ids": [point.name],
+            "observation": "workflow_observation",
+            "science": "workflow_science",
+        },
     ]
     # Для научного анализа выберите свои L4 и science_config в тех же строках.
     analyzed = planner.run_task(execution, task="analyze_execution_channels", channels=channels)
@@ -629,7 +419,11 @@ def main(output):
     assert node_hash(checked.blocks[0].node) == node_hash(block)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2))
-    print(json.dumps({"native_success": execution.success, "channels": analyzed.data["channels"]}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {"native_success": execution.success, "channels": analyzed.data["channels"]}, ensure_ascii=False
+        )
+    )
     return project
 
 

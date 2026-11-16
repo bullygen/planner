@@ -439,7 +439,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
         "description": "SOAP integration sandbox; не flight acceptance и не годовая программа",
         # Имена радиоканалов и их RF/IF границы заданы в этом опыте явно.
         # RF в GHz; максимальная мгновенная полоса в Hz, не частота отсчётов.
-        "receiver_bands": {name: {'rf_range_ghz': list(limits), 'max_bandwidth_hz': 4e9} for name, limits in [('GP2', (33., 50.)), ('GP3', (84., 116.)), ('GP4', (211., 275.)), ('GP5', (300., 373.))]},
+        "receiver_bands": {
+            name: {"rf_range_ghz": list(limits), "max_bandwidth_hz": 4e9}
+            for name, limits in [
+                ("GP2", (33.0, 50.0)),
+                ("GP3", (84.0, 116.0)),
+                ("GP4", (211.0, 275.0)),
+                ("GP5", (300.0, 373.0)),
+            ]
+        },
         "sources": [
             {
                 "source_id": "synthetic-point",
@@ -851,17 +859,19 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
 
 
 REPORT_SCHEMA = {
-    'type': 'object', 'required': ['feasible', 'executed_scans', 'science_metrics', 'metric_units'],
-    'properties': {
-        'feasible': {'type': 'boolean'},
-        'executed_scans': {'type': ['integer', 'null'], 'minimum': 0},
-        'science_metrics': {'type': ['object', 'null']},
-        'metric_units': {'type': 'object'},
-    }, 'additionalProperties': False,
+    "type": "object",
+    "required": ["feasible", "executed_scans", "science_metrics", "metric_units"],
+    "properties": {
+        "feasible": {"type": "boolean"},
+        "executed_scans": {"type": ["integer", "null"], "minimum": 0},
+        "science_metrics": {"type": ["object", "null"]},
+        "metric_units": {"type": "object"},
+    },
+    "additionalProperties": False,
 }
 
 
-def make_report(planner, evaluation, *, name='my-interferometry-report'):
+def make_report(planner, evaluation, *, name="my-interferometry-report"):
     """Схема передачи принадлежит этому опыту; измените её под свой анализ.
 
     Здесь выбраны число исполненных сканов и метрики научной модели.
@@ -869,14 +879,23 @@ def make_report(planner, evaluation, *, name='my-interferometry-report'):
     Неизвестная наука остаётся None, единицы берутся из ответа L4.
     """
     from mission_planner.domain import DataProduct
-    report = DataProduct(name=name, format_id='my-interferometry-report-1.0',
+
+    report = DataProduct(
+        name=name,
+        format_id="my-interferometry-report-1.0",
         data_schema=REPORT_SCHEMA,
-        data={'feasible': evaluation.feasible,
-              'executed_scans': (sum(a.kind == 'science_scan' for a in evaluation.twin.executed_actions)
-                                 if evaluation.twin else None),
-              'science_metrics': deepcopy(evaluation.science.metrics) if evaluation.science else None,
-              'metric_units': deepcopy(evaluation.science.metric_units) if evaluation.science else {}},
-        provenance={'evaluation_ref': evaluation.name, 'evaluation_fingerprint': evaluation.fingerprint()})
+        data={
+            "feasible": evaluation.feasible,
+            "executed_scans": (
+                sum(a.kind == "science_scan" for a in evaluation.twin.executed_actions)
+                if evaluation.twin
+                else None
+            ),
+            "science_metrics": deepcopy(evaluation.science.metrics) if evaluation.science else None,
+            "metric_units": deepcopy(evaluation.science.metric_units) if evaluation.science else {},
+        },
+        provenance={"evaluation_ref": evaluation.name, "evaluation_fingerprint": evaluation.fingerprint()},
+    )
     return planner.configure(planner.project, entity=report.to_dict())
 
 
@@ -894,14 +913,19 @@ def main():
     if args.run:
         from mission_planner.app.manipulator import MissionPlanner
         from mission_planner.domain import MissionProject
+
         project = MissionProject(name="image-example")
         project.add_item(intent)
         planner = MissionPlanner(project)
         result = planner.evaluate(intent)
-        args.output.with_suffix(".result.json").write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+        args.output.with_suffix(".result.json").write_text(
+            json.dumps(result.to_dict(), ensure_ascii=False, indent=2)
+        )
         assert result.feasible and result.science is not None
         report = make_report(planner, result)
-        args.output.with_suffix('.report.json').write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        args.output.with_suffix(".report.json").write_text(
+            json.dumps(report.to_dict(), ensure_ascii=False, indent=2)
+        )
     print(args.output)
 
 
