@@ -20,7 +20,7 @@ from mission_planner.plugins.science.astrometry.antennaarray import FisherScienc
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.uncertainty import assess_ensemble, exposure_seconds, fault_variant, _validate_configuration
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def fixture(monkeypatch=None, *, science=False):
@@ -47,7 +47,7 @@ def fixture(monkeypatch=None, *, science=False):
         plan = check_schedule(plan, dynamics=True)
         assert plan.status == 'FEASIBLE'
     engines = {'twin': AntennaTwin(), 'observation': EopObservationEngine(), 'science': FisherScienceEngine()}
-    from mission_planner.scenarios.builtin import application_plugin
+    from mission_planner.plugins.builtin import application_plugin
     return plan, SimpleNamespace(resolve=lambda kind, scenario: engines[kind],
                                  application_plugins=lambda: (application_plugin(),))
 
@@ -188,7 +188,7 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
 
 
 def test_exposure_contract_accepts_completed_history_once(monkeypatch):
-    from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event
+    from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
     plan, registry = fixture(monkeypatch)
     draft, receipt = prepare_antenna_event(plan, interval(at_utc='2026-10-09T00:01:40Z', end_utc='2026-10-09T00:02:00Z'))
     assert not draft.actions

@@ -62,6 +62,6 @@ def geometry_record(*, scenario, action, station, band, begin, end, frequency, u
             'u_lambda': float(uvw[0]), 'v_lambda': float(uvw[1]), 'w_lambda': float(uvw[2]),
             'frequency_hz': frequency, 'visibility_real': None, 'visibility_imag': None,
             'sigma_visibility': None, 'usable': True,
-            'service_goal_id': action.parameters['service_goal_id'],
+            'service_goal_id': action.parameters.get('service_goal_id'),
             'calibration_goal_id': calibration.goal_id if calibration else None,
-            'calibration_status': 'executed_same_station' if calibration else 'not_due_partial_triplet'}
+            'calibration_status': 'executed_same_station' if calibration else 'not_requested'}

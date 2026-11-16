@@ -34,7 +34,7 @@ TITLES = {
     'antenna/10_antenna_failures.py': 'Настройка отказов антенной сети',
     'antenna/11_antenna_network.py': 'Резерв доступных станций',
     'antenna/12_antenna_plots.py': 'Графики результатов антенных наблюдений',
-    'antenna/13_antenna_report.py': 'Экспорт сохранённого антенного результата',
+    'antenna/13_antenna_report.py': 'Собственная схема отчёта и сохранение DataProduct',
     'antenna/14_spacecraft_tracking.py': 'Сопровождение аппарата наземной антенной по сохранённой траектории',
     'antenna/15_external_ppo.py': 'Внешний L5: PPO/Gym, сохранение модели и проверка предложения',
     'antenna/16_external_spectrum.py': 'Внешний L4: радиометрические измерения и спектральный индекс через SciPy',
@@ -51,11 +51,11 @@ TITLES = {
     'optimization/06_system_design.py': 'Выбор параметров общего опыта и повторный расчёт найденного варианта',
     'optimization/07_external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
     'optimization/08_external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
-    'scenarios/01_fixed_svlbi_session.py': 'КРСДБ-сеанс внутри программы аппарата',
+    'scenarios/01_user_blocks.py': 'Свой блок и явные области анализа одного исполнения',
     'scenarios/02_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
     'scenarios/03_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',
     'scenarios/04_svlbi_calibrator_selection.py': 'Выбор калибратора из каталога',
-    'scenarios/05_svlbi_multiday_session.py': 'Разбиение многосуточного сеанса на окна',
+    'scenarios/05_windowed_execution.py': 'Собственная программа окон и перенос физического состояния',
     'scenarios/06_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
     'scenarios/07_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
     'scenarios/08_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
@@ -195,7 +195,7 @@ def tutorial_index(root=ROOT):
                     relative_folder = path.parent.relative_to(root / 'tutorials').as_posix()
                     lines += ['### ' + ('SoapAdapter' if relative_folder == 'spacecraft/soap' else relative_folder),
                               '', '`' + relative_folder + '`', '']
-                lines += ['| Пример | Python API | Аргументы командной строки |', '| --- | --- | --- |']
+                lines += ['| Пример | Аргументы командной строки |', '| --- | --- |']
                 previous_folder = path.parent
             seen.add(path)
             tree = ast.parse(path.read_text())
@@ -227,14 +227,12 @@ def tutorial_index(root=ROOT):
             options = ', '.join('`' + value + '`' for value in list(dict.fromkeys(arguments))[:4]) or 'См. функции в файле'
             if len(set(arguments)) > 4:
                 options += ', другие — в файле'
-            lines.append(f'| [{title}]({os.path.relpath(path, docs)}) | '+('; '.join(refs) or 'Самостоятельный пример')+' | '+options+' |')
+            lines.append(f'| [{title}]({os.path.relpath(path, docs)}) | '+options+' |')
         lines.append('')
     unclassified = {p for p in (root / 'tutorials').rglob('*.py') if p.name != '__init__.py'} - seen
     if unclassified:
         raise ValueError('Примеры без предметной группы: ' + ', '.join(str(p.relative_to(root)) for p in sorted(unclassified)))
-    lines += ['Указатель обновляется командой `python scripts/check_documentation.py --update-tutorials`.',
-              'Ссылки Python API ведут к исходным определениям. Физический смысл, формулы,',
-              'входы, результаты и примеры описываются в главах Markdown-руководства.', '']
+    lines += ['Указатель обновляется командой `python scripts/check_documentation.py --update-tutorials`.', '']
     generated = '\n'.join(lines)
     path = docs / 'TUTORIALS.md'
     if path.is_file():

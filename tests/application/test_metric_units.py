@@ -206,19 +206,6 @@ def test_eop_output_converts_true_parameter_units_and_empty_output_has_contract(
     assert empty.metric_units["observations"] == "1" and empty.metrics["observations"] == 0
 
 
-def test_mission_l4_preserves_custom_child_metric_units():
-    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
-    plan, _, _ = objects()
-    sd = SyntheticDataset(name="sd", scenario=plan.scenario, schedule_hash="fixture")
-    svlbi = SyntheticDataset(name="svlbi", scenario=plan.scenario, schedule_hash="fixture")
-    results = {"sd": ScienceEvaluation(name="sd", metrics={"exposure": 2.}, metric_units={"exposure": "h"}),
-               "svlbi": ScienceEvaluation(name="svlbi", metrics={"custom": 3.}, metric_units={"custom": "Jy"})}
-    registry = NS(resolve=lambda *_: NS(infer=lambda data: results[data.name]))
-    data = SyntheticDataset(name="mission", scenario=plan.scenario, schedule_hash="fixture",
-        arrays={"single_dish": sd.to_dict(), "svlbi_sessions": {"session": svlbi.to_dict()}})
-    result = MissionScienceEngine(registry).infer(data)
-    assert result.metric_units == {"exposure": "h", "svlbi:session:custom": "Jy"}
-    assert result.metrics["svlbi:session:custom"] == 3.
 
 
 def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):

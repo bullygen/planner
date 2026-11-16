@@ -9,15 +9,16 @@ from copy import deepcopy
 from datetime import datetime
 from typing import ClassVar
 
-from mission_planner.domain import EngineProfile, ScenarioSnapshot
+from mission_planner.domain import EngineProfile, ScenarioSnapshot, SyntheticDataset
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.asset_studies import RESULT
-from mission_planner.plugins.experiment.asset_studies import read_asset_result
-from mission_planner.plugins.experiment.asset_studies import read_study
-from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
-from mission_planner.plugins.science.data_transport.delivery_metrics import read_delivery_dataset
+from mission_planner.plugins.experiment.asset_studies import RESULT, read_asset_result, read_study
+from mission_planner.plugins.science.data_transport.delivery_metrics import (
+    delivery_dataset,
+    read_delivery_dataset,
+)
 from mission_planner.plugins.science_channels import read_channel_result
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.runtime_budget import memory_budget_bytes
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest
@@ -132,6 +133,11 @@ class CollectReceiverData(ScenarioTask):
     """Общий каталог получателя из сохранённых L4 каналов одного исследования."""
 
     TASK = 'collect_receiver_data'
+    PARAMETERS_SCHEMA = object_schema({'receiver_id': {'type': 'string'},
+        'sources': {'type': 'object', 'minProperties': 1}, 'stream_mapping': {'type': ['object', 'null']},
+        'equivalence_source_ref': {'type': ['string', 'null']}}, required=('receiver_id', 'sources'),
+        error_code='RECEIVER_SELECTION_INVALID')
+    RESULT_TYPES = (SyntheticDataset,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (RESULT,)}
 
     def run_dataproduct(self, obj, attributes):

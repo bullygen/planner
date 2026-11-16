@@ -19,14 +19,3 @@
 Паспорт параметров хранит физическую величину, единицу и происхождение
 значения. Проектное, наследуемое, синтетическое и неизвестное значения имеют
 разный смысл при интерпретации результата.
-
-## Python API
-
-| Модуль | Определения в исходном коде |
-| --- | --- |
-| [physics.units](../../src/mission_planner/physics/units.py) | `physical_unit`, `metric_converter`, `convert_value`, `converted_values` |
-| [plugins.parameters](../../src/mission_planner/plugins/parameters.py) | `registry_schema`, `ParameterRecord`, `ParameterRegistry`, `registry_product`, `read_registry` |
-
-Ссылка на модуль открывает исходное определение для сверки реализации.
-
-[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

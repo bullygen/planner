@@ -18,7 +18,7 @@ from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsSchedu
 from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def test_motion_and_mapping_limits():

@@ -18,7 +18,7 @@ from threading import Thread
 def main(*, fixture='tests/training/ui/training_dashboard_browser.html', screenshot='training-dashboard.png'):
     """Изолированный профиль и конечный deadline; завершение всех дочерних процессов."""
     installed, output, browser = map(lambda text: Path(text).resolve(), sys.argv[1:])
-    assert (installed / 'scenarios/ui/training.js').is_file()
+    assert (installed / 'plugins/training/core/ui/training.js').is_file()
     # Snap/desktop launcher может менять профиль окружения и cgroup. Запускаем
     # сам ELF-процесс, который наследует проверенные local_check.py ограничения.
     with browser.open('rb') as stream:

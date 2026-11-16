@@ -12,7 +12,7 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import TrainingRun
 from mission_planner.errors import PlannerError
 from mission_planner.integration import Module, notebook_plugins
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore, safe_path
 
 
@@ -66,8 +66,25 @@ def test_train_load_propose_and_complete_resume(tmp_path):
     assert result.feasible and result.science is None
     assert result.twin.success and result.objectives['scheduled_time'] == 20.
     assert result.provenance['external_model']['sandbox'] is True
+    from mission_planner.domain import PlanEvaluation
+    evaluations = [item for item in planner.project.get_items()
+                   if isinstance(item, PlanEvaluation) and item.name.startswith('evaluate-')]
+    assert evaluations and all('external_model' not in item.provenance for item in evaluations)
     assert intent.to_dict() == original
     assert not list(planner.run_directory.glob('external-*'))
+
+
+def test_external_predict_may_return_actions_with_the_declared_schedule_result(tmp_path):
+    from mission_planner.domain import Action, ScheduleCandidate
+    def actions(source, context):
+        goal = source.goals.get_items()[0]
+        return [Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
+                       start_s=60., duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)]
+    planner, intent, _ = setup(tmp_path, inference=actions)
+    model = planner.train(intent)
+    result = planner.propose(intent, model_entry=model, sandbox=True)
+    assert isinstance(result, ScheduleCandidate) and result.status == 'FEASIBLE'
+    assert result.provenance['external_model']['sandbox'] is True
 
 
 class Stop:

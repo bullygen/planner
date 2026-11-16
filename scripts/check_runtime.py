@@ -46,7 +46,7 @@ def installed_files(name):
 
 
 def check(docs_root=None, *, expected_revision=None):
-    """Проверить импорты, регистрацию сценариев, файлы UI и HTTP с временным auth/store."""
+    """Проверить установленный конструктор, доменные плагины, UI и HTTP."""
     if not sys.flags.isolated:
         raise RuntimeError("Проверка требует python -I без исходников в sys.path")
     version, files = installed_files("asc-mission-planner")
@@ -58,7 +58,8 @@ def check(docs_root=None, *, expected_revision=None):
     modules = ("mission_planner", "mission_planner.adapters.web.api",
                "mission_planner.adapters.cli", "mission_planner.app.worker",
                "mission_planner.plugins.twin.spacecraft._resource_core",
-               "mission_planner.domain.configuration_help", "mission_planner.scenarios.workflows",
+               "mission_planner.domain.configuration_help", "mission_planner.app.pipelines",
+               "mission_planner.plugins.outer.windows", "mission_planner.plugins.scheduler.windows",
                "mission_planner.app.scenario_runner")
     for name in modules:
         module = importlib.import_module(name)
@@ -78,6 +79,16 @@ def check(docs_root=None, *, expected_revision=None):
     if gds.API_VERSION != 2 or any(capabilities.get(key, 0) < value for key, value in required.items()):
         raise RuntimeError("GDS не предоставляет требуемые публичные контракты API 2")
     package = Path(sys.modules["mission_planner"].__file__).resolve().parent
+    if (package / 'scenarios').exists():
+        raise RuntimeError('Wheel содержит удалённую сценарную обвязку')
+    if (package / 'plugins/twin/spacecraft/navigator_profiles.py').exists():
+        raise RuntimeError('Wheel содержит удалённые аппаратные пресеты')
+    if list((package / 'plugins/experiment').rglob('*-plan-result-*.schema.json')):
+        raise RuntimeError('Wheel содержит схемы отчётов конкретных опытов')
+    from mission_planner.plugins.builtin import application_plugin
+    builtin = application_plugin()
+    if builtin.examples or builtin.operation_defaults:
+        raise RuntimeError('Встроенный конструктор не должен подставлять учебные конфигурации')
     from mission_planner.app.source_version import source_version
     application_source = source_version()
     if package / 'data/build-source.json' not in files:
@@ -120,7 +131,9 @@ def check(docs_root=None, *, expected_revision=None):
             entries = catalogue["configuration_help"]["entries"]
             engines = catalogue["engines"]
             if not entries or not engines or any(not item["scenarios"] for item in engines):
-                raise RuntimeError("Неполный каталог справки или сценарных плагинов")
+                raise RuntimeError("Неполный каталог справки или доменных плагинов")
+            if not {'run_pipeline', 'run_training_pipeline'} <= set(catalogue['public_operations']):
+                raise RuntimeError('Нет общих операций пользовательского графа')
             if docs_root is not None:
                 for page in ("index.html", "manual/README.html", "manual/docs/deployment/CONTAINER.html",
                              "manual/docs/external_modules/GDS.html", "manual/docs/external_modules/SOAP.html"):

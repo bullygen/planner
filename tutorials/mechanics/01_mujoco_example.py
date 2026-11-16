@@ -11,7 +11,7 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 
-from mission_planner.app.extensions import ExampleTemplate, ScenarioWorkflow
+from mission_planner.app.extensions import ExampleTemplate
 from mission_planner.domain import (
     DynamicConstraintFeedback,
     EngineProfile,
@@ -165,25 +165,19 @@ def example_intent(*, seed=42):
         provenance={'synthetic_hardware': True, 'purpose': 'external simulator API example'})
 
 
-def prepare_workflow(name, source, operation, attributes, configuration):
-    if name != source.scenario.scenario or configuration is not None:
-        raise PlannerError('SCENARIO_INPUT', 'Маршрут требует свой тип задачи и параметры операций')
-    return [(operation or 'evaluate', attributes)]
-
 
 application_plugin = plugin(mujoco_module, name='example-mujoco-mechanism',
     factories=(partial(GdsScheduler, dynamics_adapter=MechanismPlanningAdapter(),
         scenarios=(SCENARIO,), plugin_id='example-mujoco-gds'),),
     scenario_labels={SCENARIO: 'Механизм с одним шарниром'},
     examples={SCENARIO: ExampleTemplate(title='Два импульса момента в MuJoCo', factory=example_intent,
-        instruction='Учебный механизм; физика во внешнем MuJoCo, наука выключена.')},
-    scenario_workflows={SCENARIO: ScenarioWorkflow(input_type=ExperimentIntent, prepare=prepare_workflow)})
+        instruction='Учебный механизм; физика во внешнем MuJoCo, наука выключена.')})
 
 
 def run_example():
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import MissionProject
-    from mission_planner.scenarios.builtin import application_plugin as builtins
+    from mission_planner.plugins.builtin import application_plugin as builtins
     intent = example_intent()
     project = MissionProject(name='external-mechanism')
     project.add_item(intent)

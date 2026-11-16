@@ -149,7 +149,7 @@ def test_invalid_teacher_result_not_published_or_cached(teacher_fixture, monkeyp
     assert not list((data.planner.run_directory / 'teacher-checkpoints').glob('*.json'))
 
 
-@pytest.mark.parametrize('restarts,physical', [(True, False), (2.5, False), (1, False), (2, 'false')])
+@pytest.mark.parametrize('restarts,physical', [(True, False), (2.5, False), (0, False), (2, 'false')])
 def test_invalid_restart_and_physical_flag_rejected_before_teacher(teacher_fixture, restarts, physical):
     data = teacher_fixture
     with pytest.raises(PlannerError, match='TEACHER_CONFIG_INVALID'):

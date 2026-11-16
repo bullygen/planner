@@ -100,6 +100,7 @@ def test_auth_csrf_roles_revocation_and_audit(server):
     assert client.post("/api/projects", json={"id": "denied"}).status_code == 403
     login(client)
     assert client.post("/api/projects", json={"id": "origin"}, headers={"origin": "https://attacker.example"}).status_code == 403
+    assert client.post("/api/projects", json={"id": "example"}).status_code == 200
     app.state.auth.create_user("reader", "test-reader-password", "viewer")
     login(client, "reader", "test-reader-password")
     assert client.get("/api/projects").status_code == 200
@@ -108,7 +109,10 @@ def test_auth_csrf_roles_revocation_and_audit(server):
     app.state.auth.set_access("reader", "planner", True, "operator")
     assert client.get("/api/projects").status_code == 401
     login(client, "reader", "test-reader-password")
-    assert client.post("/api/projects/example/operations/promote_model", json={}).status_code == 403
+    denied = client.post("/api/projects/example/operations/promote_model", json={
+        "fingerprint": client.get('/api/projects/example').json()['fingerprint'],
+        "attributes": {"state": "VALIDATED"}})
+    assert denied.status_code == 403, denied.text
     login(client)
     assert client.patch("/api/admin/users/operator", json={"role": "viewer", "active": True}).json()["code"] == "LAST_ADMIN"
     serialized = json.dumps(client.get("/api/admin/audit").json())
@@ -137,7 +141,10 @@ def test_browser_job_edit_recheck_plots_and_portable_bundle(server, tmp_path):
     login(client)
     assert client.post("/api/projects", json={"id": "science"}).status_code == 200
     fingerprint = client.get("/api/projects/science").json()["fingerprint"]
-    response = client.post("/api/projects/science/demo", json={"fingerprint": fingerprint, "options": {"scan_count": 4}})
+    from fixtures.antenna import demo_intent
+    response = client.post("/api/projects/science/operations/configure", json={"fingerprint": fingerprint,
+        "attributes": {"entity": demo_intent(scan_count=2).to_dict()}})
+    assert response.status_code == 200, response.text
     fingerprint = response.json()["fingerprint"]
     response = client.post("/api/projects/science/operations/evaluate", json={"object_name": "antenna-demo", "fingerprint": fingerprint, "attributes": {}})
     assert response.status_code == 200, response.text
@@ -192,14 +199,16 @@ def test_paths_upload_trash_optimistic_concurrency(server):
     body = {"fingerprint": fingerprint, "attributes": {"scenario": {"config": {"egm_path": "/etc/passwd"}}}}
     response = client.post("/api/projects/files/operations/snapshot", json=body)
     assert response.json()["code"] == "CONFIG_PATH_FORBIDDEN"
-    client.post("/api/projects/files/demo", json={"fingerprint": fingerprint, "options": {"scan_count": 4}})
-    assert client.post("/api/projects/files/demo", json={"fingerprint": fingerprint}).status_code == 409
+    entity = {"type": "DataProduct", "name": "input", "format_id": "explicit-input-1.0", "data": {}}
+    body = {"fingerprint": fingerprint, "attributes": {"entity": entity}}
+    assert client.post("/api/projects/files/operations/configure", json=body).status_code == 200
+    assert client.post("/api/projects/files/operations/configure", json=body).status_code == 409
 
 
 def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server):
     """Web summary видит externalized trace, основной project JSON остаётся компактным."""
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.scenarios.antenna.antennaarray import demo_intent
+    from fixtures.antenna import demo_intent
 
     app, client = server
     assert client.get("/api/projects/lazy/objects/result/telemetry").status_code == 401

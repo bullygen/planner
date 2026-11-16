@@ -10,7 +10,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_delivery_clock import (
     delivery_clock,
     station_clock,
 )
-from mission_planner.scenarios.antenna.system_transfers import transfer_target
+from mission_planner.plugins.experiment.antenna.system_transfers import transfer_target
 
 
 def transfer_links(bound):

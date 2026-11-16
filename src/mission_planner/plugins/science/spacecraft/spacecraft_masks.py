@@ -143,10 +143,10 @@ def compile_events(scenario, failures, *, schedule=None):
                 raise PlannerError('OBSERVATION_FAULT_INVALID', 'Интервал недоступности должен лежать в будущем горизонте')
             calibrator_only = event['type'] == 'calibrator_unavailable'
             known = set() if calibrator_only else {s['source_id'] for s in scenario.config.get('sources', [])}
-            from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_sources
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
             known.update(s['source_id'] for s in calibration_sources(scenario))
             if scenario.config.get('svlbi_calibration'):
-                from mission_planner.scenarios.svlbi_calibration import catalogue
+                from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue
                 known.update(s['source_id'] for s in catalogue(scenario).data['sources'])
             if schedule is not None:
                 known.update(a.target_id for a in schedule.actions if not calibrator_only or a.kind in CALIBRATIONS)

@@ -9,8 +9,8 @@ import math
 import numpy as np
 
 from mission_planner.domain import Violation
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import propulsion_actions
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import stabilization_after_dump
+from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_actions
+from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import stabilization_after_dump
 from mission_planner.plugins.twin.spacecraft.spacecraft_dump_failures import effective_policy
 
 
@@ -22,7 +22,7 @@ def dump_feedback(schedule, telemetry):
     соседнего вывода. Полный причинный replay пересчитывает требования заново.
     """
     actions = propulsion_actions(schedule)
-    dumps = [a for a in actions if a.kind == "momentum_dump"]
+    dumps = [a for a in actions if a.kind == "momentum_dump" and 'stabilization_goal_id' in a.parameters]
     by_goal = {a.goal_id: a for a in actions}
     rows = [r for r in telemetry if r.get("table") == "telemetry"]
     errors, durations, measurements = [], {}, []

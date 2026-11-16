@@ -9,7 +9,7 @@ import mission_planner
 from mission_planner.adapters.web.api import create_app
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.worker import run_worker
-from mission_planner.scenarios.composition import revise_program_time
+from mission_planner.plugins.experiment.composition import revise_program_time
 
 
 def test_calendar_client_preserves_drafts_and_does_not_treat_requested_time_as_verified():

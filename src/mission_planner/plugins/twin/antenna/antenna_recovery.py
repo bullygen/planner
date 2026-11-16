@@ -13,9 +13,9 @@ from time import perf_counter
 from mission_planner.domain.plans import require_checked, schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.physics.units import physical_unit
-from mission_planner.scenarios.antenna.antenna_events import validate_antenna_event
-from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event
-from mission_planner.scenarios.antenna.antenna_events import repair_antenna_event
+from mission_planner.plugins.scheduler.antenna.antenna_events import validate_antenna_event
+from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
+from mission_planner.plugins.scheduler.antenna.antenna_events import repair_antenna_event
 from mission_planner.storage.local_project_store import digest
 from mission_planner.plugins.twin.rollouts import rollout_scope
 from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import changed_goal_count

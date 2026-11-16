@@ -34,28 +34,7 @@ L2–L4. Для одного варианта строится расписан�
 протоколы раньше возвращают неподтверждённый вариант с явной причиной:
 например, когда не достигнут заданный порог информации ПВЗ.
 
-<!-- example: runnable objective_unit_conversion -->
-```python
-import math
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-intent.scenario.config['objectives'] = [
-    {'name': 'exposure', 'source': 'planning', 'metric': 'scheduled_time_s',
-     'direction': 'max', 'unit': 'min'},
-    {'name': 'motion', 'source': 'execution', 'metric': 'total_slew_path_deg',
-     'direction': 'min', 'unit': 'deg'},
-]
-project = MissionProject(name='objective-units')
-project.add_item(intent)
-result = MissionPlanner(project).evaluate(intent)
-assert result.feasible
-assert math.isclose(result.objectives['exposure'], 25/60)
-assert result.objective_units == {'exposure': 'min', 'motion': 'deg'}
-print(result.objectives)
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/07_external_optimizer.py).
 
 Критерий в минутах и тот же критерий в секундах описывают одну физическую
 величину. Их численные значения преобразуются; единица не становится
@@ -113,27 +92,7 @@ L2 может сдвинуть предпочтительное начало, п
 обрезается к границе с сохранением чужих физических показателей.
 Для недопустимого результата сохраняется исходное предложение.
 
-<!-- example: runnable decoded_and_repaired_start -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-variable = {'kind': 'preferred_start', 'goal_id': 'scan-0', 'bounds': [60, 75]}
-codec = DecisionCodec(intent, [variable])
-variant = codec.decode([70.1])
-project = MissionProject(name='repaired-start')
-project.add_item(variant)
-evaluation = MissionPlanner(project).evaluate(variant)
-assert evaluation.feasible
-actual = codec.repaired([70.1], evaluation)
-assert actual[0] == evaluation.schedule.actions[0].start_s
-assert actual[0] % intent.scenario.time_quantum_s == 0
-assert 'preferred_starts_s' not in intent.decisions
-print('Запрошено и размещено, с:', 70.1, actual[0])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/07_external_optimizer.py).
 
 `CandidateIntents(codec, vectors)` даёт последовательность таких задач
 для предварительного отбора. Отдельная задача создаётся при обращении
@@ -168,32 +127,7 @@ cache.evaluate(intent, evaluator)
 `checked_evaluation`: у допустимого варианта должны быть все объявленные
 критерии с совместимыми единицами.
 
-<!-- example: runnable reuse_identical_evaluation -->
-```python
-from tempfile import TemporaryDirectory
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='repeated-input')
-project.add_item(intent)
-planner = MissionPlanner(project)
-calls = []
-def evaluate(candidate):
-    calls.append(candidate.name)
-    return planner.evaluate(candidate)
-
-with TemporaryDirectory() as directory:
-    cache = EvaluationCache(directory)
-    first, first_key = cache.evaluate(intent, evaluate)
-    repeated, repeated_key = cache.evaluate(intent, evaluate)
-    assert first.feasible and repeated.feasible
-    assert first_key == repeated_key
-    assert len(calls) == 1
-    assert first.objectives == repeated.objectives
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/07_external_optimizer.py).
 
 Смена случайного зерна является сменой входа, если она меняет эксперимент.
 Повторно используемая оценка не является новой независимой реализацией шума.
@@ -260,36 +194,7 @@ Python-объекты из файла `pickle` для восстановлени
 Если генетическая последовательность не воспроизводится, возникает
 `REPLAY_DIVERGED`; старые оценки не приписываются другим предложениям.
 
-<!-- example: runnable resume_completed_search_without_new_evaluation -->
-```python
-from tempfile import TemporaryDirectory
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='search-resume')
-project.add_item(intent)
-planner = MissionPlanner(project)
-variables = [{'kind': 'preferred_start', 'goal_id': 'scan-0', 'bounds': [60, 75]}]
-calls = []
-def evaluate(candidate):
-    calls.append(candidate.name)
-    return planner.evaluate(candidate)
-
-with TemporaryDirectory() as directory:
-    optimizer = OuterOptimizer()
-    first = optimizer.optimize(intent, variables, evaluate, directory,
-        generations=1, population=4)
-    count = len(calls)
-    resumed = optimizer.optimize(intent, variables, evaluate, directory,
-        generations=1, population=4)
-    assert first['feasible_count'] > 0
-    assert len(calls) == count
-    assert resumed['front'] == first['front']
-    assert resumed['generations'] == 1
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/07_external_optimizer.py).
 
 Пример показывает продолжение уже завершённого короткого бюджета, а не
 качество оптимума. Для реального исследования каталог расчёта сохраняют.
@@ -361,32 +266,7 @@ $$
 на изменение входа. Она не является частной производной физической
 метрики при неизменном расписании и не доказывает причинную связь.
 
-<!-- example: runnable antenna_speed_sensitivity -->
-```python
-from tempfile import TemporaryDirectory
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-intent.scenario.config['objectives'] = [{
-    'name': 'slowest_transition', 'source': 'execution',
-    'metric': 'max_network_slew_time_s', 'direction': 'min', 'unit': 's',
-}]
-project = MissionProject(name='speed-sensitivity')
-project.add_item(intent)
-planner = MissionPlanner(project)
-configurations = [{'changes': [{'path': ['stations', 0, 'max_az_speed_deg_s'], 'value': speed}],
-                   'regressors': [speed]} for speed in (2.0, 5.0, 10.0)]
-with TemporaryDirectory() as directory:
-    result = OuterOptimizer().sensitivity(intent, configurations, planner.evaluate, directory)
-    assert all(record['feasible'] for record in result['records'])
-    fit = result['regressions']['slowest_transition']
-    assert fit['rank'] == 2 and fit['identifiable']
-    print('Переходы сети, с:', [r['objectives']['slowest_transition'] for r in result['records']])
-    print('Коэффициенты локального описания:', fit['coefficients'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/07_external_optimizer.py).
 
 Время всей сети определяется самым медленным участником. Изменение скорости
 одной антенны может перестать влиять на максимум, когда ограничивающей

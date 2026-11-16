@@ -18,7 +18,7 @@ from mission_planner.plugins.training.graph_transformer.model.network import (
     tensor_graph,
     tensor_states,
 )
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def test_resource_mutex_uses_linear_incidence_edges():
@@ -87,7 +87,7 @@ def test_teacher_forcing_learns_and_masks_have_finite_gradients():
 def test_spacecraft_prefix_uses_body_momentum_and_only_past_telemetry():
     """Момент корпуса преобразуется H=Iω, сумма RW не подменяет индивидуальный предел."""
     from mission_planner.domain import Action
-    from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as spacecraft_demo
+    from fixtures.spacecraft import demo_intent as spacecraft_demo
     intent = spacecraft_demo(exposure_s=3, scan_count=1)
     intent.scenario.config["soap_payload"]["spacecraft"]["inertia_tensor"] = [2., 3., 4.]
     goal = intent.goals.get_items()[0]

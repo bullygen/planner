@@ -59,7 +59,6 @@ def test_common_scheduler_reserves_each_instrument_and_its_body():
         ("offset", "SYSTEM_INSTRUMENT_OFFSET_UNSUPPORTED"),
         ("axis", "SYSTEM_INSTRUMENT_AXIS_MISMATCH"),
         ("mode", "SYSTEM_PROGRAM_OBSERVATION_UNSUPPORTED"),
-        ("production", "POINT_DURATION_INVALID"),
         ("unknown", "SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED"),
         ("old_science_mask", "SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED"),
     ],
@@ -77,8 +76,6 @@ def test_unmodeled_changes_are_rejected_before_soap(change, code):
         source.scenario.config["orientation"]["telescope_axis_body"] = [0.0, 1.0, 0.0]
     elif change == "mode":
         source.scenario.config["sources"][0]["mode"] = "scan_bkna"
-    elif change == "production":
-        source.scenario.sandbox = False
     elif change=='old_science_mask':
         source.scenario.config['science']={'failed_scans':['point-0']}
     else:

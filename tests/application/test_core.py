@@ -11,6 +11,7 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, TimeWindow
 from mission_planner.domain.expressions import evaluate_expression
 from mission_planner.errors import PlannerError
+from mission_planner.ports.operation import OperationDescriptor, object_schema
 from mission_planner.storage.local_project_store import ArtifactCache, ProjectStore, safe_path
 
 
@@ -64,20 +65,23 @@ def test_snapshot_journal_replay_and_catalogue(tmp_path):
 def test_pipeline_dependencies_and_branch_skip():
     """DAG исполняет @step и не запускает downstream после ошибки."""
     class Example(Super):
-        OPERATION = "example"
+        OPERATION = "example__increment"
 
-        def _example(self, obj, attributes):
+        def _example__increment(self, obj, attributes):
             if attributes.get("fail"):
                 raise ValueError("rejected")
             return obj + 1
 
     planner = MissionPlanner(MissionProject(name="test"))
-    planner.register_operation(Example(planner))
-    result = planner.pipeline({"a": {"operation": "example", "obj": 1},
-                               "b": {"operation": "example", "obj": "@a"}})
+    planner.register_operation(Example(planner), descriptor=OperationDescriptor(
+        id=Example.OPERATION, provider_id='example', provider_version='1.0', role='test',
+        input_types=(int,), result_types=(int,), side_effect_class='read', execution_kind='interactive',
+        parameters_schema=object_schema({'fail': {'type': 'boolean'}})))
+    result = planner.pipeline({"a": {"operation": Example.OPERATION, "obj": 1},
+                               "b": {"operation": Example.OPERATION, "obj": "@a"}})
     assert result.output == 3
-    failed = planner.pipeline({"a": {"operation": "example", "obj": 1, "fail": True},
-                               "b": {"operation": "example", "obj": "@a"}}, raise_on_error=False)
+    failed = planner.pipeline({"a": {"operation": Example.OPERATION, "obj": 1, "fail": True},
+                               "b": {"operation": Example.OPERATION, "obj": "@a"}}, raise_on_error=False)
     assert failed.failed == ["a", "b"]
     assert "skip" in failed["b"]["error"].lower()
 

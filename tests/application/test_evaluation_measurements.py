@@ -16,7 +16,7 @@ from mission_planner.domain import (DynamicConstraintFeedback, ExperimentIntent,
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.ports.execution_measurements import measure_engine_calls, measured_engine_method
-from antenna.test_antenna_report import fixture
+from fixtures.saved_evaluations import antenna_evaluation as fixture
 
 
 class Scheduler:
@@ -110,10 +110,10 @@ def test_repair_attempts_are_counted_separately_from_cheap_transitions(tmp_path)
     assert measured['planning_wall_time_s'] >= 0 and measured['random_seed'] == 123
     assert measured['schedule_hash'] == schedule_hash(evaluation.schedule)
     assert json.loads((tmp_path/FILENAME).read_text()) == measured
-    report = planner.run_task(evaluation, task='antenna_report')
-    assert report['run_metadata']['l3_simulator_calls'] == 2
-    assert report['run_metadata']['random_seed'] == 123  # Не default snapshot seed=7.
-    assert report['run_metadata']['measurement_source']['selection'] == 'latest_in_process_evaluation'
+    report = planner.run_task(evaluation, task='evaluation_measurements')
+    assert report['measurement']['l3_simulator_calls'] == 2
+    assert report['measurement']['random_seed'] == 123  # Не default snapshot seed=7.
+    assert report['source']['selection'] == 'latest_in_process_evaluation'
 
 
 def test_measurements_do_not_change_science_identity_or_grow_project(tmp_path):
@@ -138,7 +138,7 @@ def test_uninstrumented_override_is_unknown_not_zero():
     assert measured['l3_simulator_calls'] is None
     assert measured['stage_details']['l3_simulator_calls']['attempts'] == 1  # Наблюдаемая часть известна.
     assert measured['counter_support']['l3_simulator_calls'] is False
-    assert planner.run_task(result, task='antenna_report')['run_metadata']['l3_simulator_calls'] is None
+    assert planner.run_task(result, task='evaluation_measurements')['measurement']['l3_simulator_calls'] is None
 
 
 def test_failed_method_is_counted_and_context_does_not_leak(tmp_path):
@@ -226,8 +226,8 @@ def test_proven_zero_calls_on_structurally_rejected_plan():
     planner.registry.get('scheduler', 'gds').plan = rejected
     result = planner.evaluate(intent)
     assert not result.feasible
-    report = planner.run_task(result, task='antenna_report')
-    assert report['run_metadata']['l3_simulator_calls'] == report['run_metadata']['l4_synthetic_runs'] == 0
+    report = planner.run_task(result, task='evaluation_measurements')
+    assert report['measurement']['l3_simulator_calls'] == report['measurement']['l4_synthetic_runs'] == 0
 
 
 def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path, monkeypatch):
@@ -242,15 +242,15 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
     project.add_item(evaluation); project.add_item(manifest); store.save('measured', project)
     reopened = MissionPlanner(store.open('measured'), artifact_store=store)
     monkeypatch.setattr(store, 'read_artifact', lambda *a, **kw: pytest.fail('JSONL нельзя читать целиком в RAM'))
-    latest = reopened.run_task(reopened.project.get_item(evaluation.name), task='antenna_report')
-    assert latest['run_metadata']['l3_simulator_calls'] == 1
-    assert latest['run_metadata']['measurement_source']['matching_evaluations_in_run'] == 2
-    assert latest['run_metadata']['project_revision'] == 'a'*64
-    selected = reopened.run_task(reopened.project.get_item(evaluation.name), run_name='run', measurement_id=first['id'], task='antenna_report')
-    assert selected['run_metadata']['measurement']['id'] == first['id']
-    assert selected['run_metadata']['measurement_source']['selection'] == 'explicit_id'
+    latest = reopened.run_task(reopened.project.get_item(evaluation.name), task='evaluation_measurements')
+    assert latest['measurement']['l3_simulator_calls'] == 1
+    assert latest['source']['matching_evaluations_in_run'] == 2
+    assert latest['source']['source_sha256'] == 'a'*64
+    selected = reopened.run_task(reopened.project.get_item(evaluation.name), run_name='run', measurement_id=first['id'], task='evaluation_measurements')
+    assert selected['measurement']['id'] == first['id']
+    assert selected['source']['selection'] == 'explicit_id'
     with pytest.raises(Exception, match='REPORT_MEASUREMENT_MISSING'):
-        reopened.run_task(reopened.project.get_item(evaluation.name), run_name='run', measurement_id='missing', task='antenna_report')
+        reopened.run_task(reopened.project.get_item(evaluation.name), run_name='run', measurement_id='missing', task='evaluation_measurements')
     ref = manifest.provenance['evaluation_measurements']
     path = store.project_path('measured')/ref['relative_path']
     content = path.read_bytes(); path.write_bytes(content.replace(b'"random_seed":123', b'"random_seed":124'))
@@ -259,15 +259,15 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
 
 
 def test_wrong_measurement_and_negative_counts_are_rejected():
-    from mission_planner.scenarios.antenna.antenna_report import antenna_plan_report
+    from mission_planner.plugins.experiment.measurement_task import validate_measurement
     planner, intent = setup(); evaluation = planner.evaluate(intent)
     measured = deepcopy(planner.measurements.latest)
     measured['l3_simulator_calls'] = -1
     with pytest.raises(PlannerError, match='REPORT_MEASUREMENT_INVALID'):
-        antenna_plan_report(evaluation, measurement=measured)
+        validate_measurement(measured, evaluation)
     measured['schedule_hash'] = 'different'
     with pytest.raises(PlannerError, match='REPORT_SOURCE_MISMATCH'):
-        antenna_plan_report(evaluation, measurement=measured)
+        validate_measurement(measured, evaluation)
 
 
 def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeypatch):
@@ -300,15 +300,15 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('reader', 'short-counter-password', 'viewer', bootstrap=True)
     with TestClient(app) as client:
-        url = f"/api/projects/measured/objects/{final['result_name']}/tasks/antenna_report"
+        url = f"/api/projects/measured/objects/{final['result_name']}/tasks/evaluation_measurements"
         assert client.get(url).status_code == 401
         assert client.post('/api/session/login', json={'username': 'reader', 'password': 'short-counter-password'}).status_code == 200
         response = client.get(url)
         assert response.status_code == 200, response.text
-        metadata = response.json()['run_metadata']
+        metadata = response.json()['measurement']
         assert metadata['l3_simulator_calls'] == metadata['l4_synthetic_runs'] == 1
-        assert metadata['measurement_source']['run_name'] == job['id']
-        assert metadata['project_revision'] == 'a'*64
+        assert response.json()['source']['run_name'] == job['id']
+        assert response.json()['source']['source_sha256'] == 'a'*64
         log = client.get(f"/api/jobs/{job['id']}/artifacts/{FILENAME}")
         assert log.status_code == 200
         assert json.loads(log.content)['evaluation_ref'] == final['result_name']

@@ -1,19 +1,28 @@
 """L3: neutral planner envelopes and job budgets at the external SOAP API boundary."""
 
+import json
+import mimetypes
+from pathlib import Path
+
 from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator
 from soap_adapter.contracts import SimulationResult as NativeResult, SimulationStatus as NativeStatus
 from soap_adapter.contracts import SimulationIssue as NativeIssue
 from soap_adapter.errors import SoapAdapterError
 
 from mission_planner.errors import PlannerError
+from mission_planner.domain.simulation import simulator_request
 from mission_planner.ports.runtime_budget import consume_simulator_call
 from mission_planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
+from mission_planner.storage.local_project_store import digest
 
 
 def _native_result(value):
     if isinstance(value, SimulationResult):
         fields = value.to_dict()
-        fields['status'] = NativeStatus(fields['status'])
+        try:
+            fields['status'] = NativeStatus(fields['status'])
+        except ValueError as error:
+            raise PlannerError('SIMULATOR_STATUS_UNSUPPORTED', 'SOAP backend вернул статус вне контракта своей библиотеки') from error
         fields['issues'] = tuple(NativeIssue(**item) for item in fields['issues'])
         return NativeResult(**fields)
     return value
@@ -74,7 +83,38 @@ class SoapAdapter:
     def run(self, request, *, cancelled=None):
         if isinstance(request, SimulatorRequest):
             request = request.to_dict()
-        return self._call('run', request, cancelled=cancelled)
+        envelope = simulator_request(request)
+        return self._call('run', envelope.native_dict(), cancelled=cancelled)
+
+    def capture_result(self, result, *, store=None, project_id=None):
+        """Capture the completed native call as MSB data and optional portable output files.
+
+        Only files inside the run's own directory are eligible for copying.
+        Original native locators remain diagnostic provenance, never verified
+        ArtifactRefs invented for missing files.
+        """
+        references, evidence = {}, {}
+        root = result.run_directory
+        if root is not None:
+            root = root.resolve()
+            for role, filename in result.artifacts.items():
+                path = Path(filename).resolve()
+                if not path.is_relative_to(root) or not path.is_file():
+                    continue
+                if store is not None:
+                    references[role] = store.put_artifact_file(project_id, path, role='simulator-' + role,
+                        media_type=mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+                if role == 'provenance' and path.stat().st_size <= 1024 * 1024:
+                    try:
+                        raw = store.read_artifact(project_id, references[role]) if store is not None else path.read_bytes()
+                        receipt = json.loads(raw)
+                        if isinstance(receipt, dict):
+                            evidence = {'native_receipt': receipt, 'native_receipt_hash': digest(receipt)}
+                    except (OSError, ValueError):
+                        # Missing evidence stays unavailable. It does not change
+                        # the native execution outcome or certify its physics.
+                        pass
+        return result.to_envelope(simulator=self.simulator_id, artifact_refs=references, provenance=evidence)
 
     def status(self):
         return self._call('status')
@@ -103,4 +143,4 @@ class SoapAdapter:
 
 def propagation_request(payload, actions, *, timeout_seconds):
     from soap_adapter.adapter import propagation_request as native_request
-    return SimulatorRequest.from_dict(native_request(payload, actions, timeout_seconds=timeout_seconds).to_dict())
+    return simulator_request(native_request(payload, actions, timeout_seconds=timeout_seconds).to_dict())

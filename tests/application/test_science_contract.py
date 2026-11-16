@@ -150,7 +150,7 @@ def test_invalid_inference_cannot_change_project(damage, code):
 
 def test_incompatible_data_rejected_before_scientific_algorithm():
     planner, execution, _, science = context()
-    data = planner.synthesize(execution)
+    data = planner.synthesize(execution).clone()
     data.arrays['format'] = 'wrong'
     response = planner.infer(data, raise_on_error=False)
     assert not response.ok and 'SCIENCE_DATA_INVALID' in response.error
@@ -182,13 +182,13 @@ def test_controlled_caller_does_not_bypass_validation():
 def test_invalid_seed_does_not_call_generator():
     planner, execution, observer, _ = context()
     response = planner.synthesize(execution, seed=True, raise_on_error=False)
-    assert not response.ok and 'SCIENCE_SEED_INVALID' in response.error
+    assert not response.ok and 'OPERATION_PARAMETERS_INVALID' in response.error
     assert observer.calls == 0
 
 
 def test_nonfinite_input_rejected_before_external_inference():
     planner, execution, _, science = context()
-    data = planner.synthesize(execution)
+    data = planner.synthesize(execution).clone()
     data.arrays['invalid_measurement'] = float('nan')
     response = planner.infer(data, raise_on_error=False)
     assert not response.ok and 'SCIENCE_INPUT_INVALID' in response.error

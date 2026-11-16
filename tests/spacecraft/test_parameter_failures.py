@@ -15,7 +15,7 @@ from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
 from mission_planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND
 from mission_planner.plugins.twin.uncertainty import assess_ensemble
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 from application.test_science_degradation import fixture as laboratory
 from application.test_science_degradation import LaboratoryFaults
 

@@ -1,7 +1,7 @@
 """Описание SOAP-входа не создаёт несуществующий наземный исполнитель."""
 from mission_planner.app.registry import EngineRegistry
 from mission_planner.app.system_inputs import describe_system_input
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 
 
 def test_spacecraft_descriptor_exposes_one_body_and_catalogue_without_native_run():

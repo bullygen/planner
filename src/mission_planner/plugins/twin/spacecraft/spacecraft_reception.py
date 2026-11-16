@@ -6,7 +6,7 @@ from copy import deepcopy
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.twin.spacecraft.spacecraft_links import channel_bindings
-from mission_planner.scenarios.data_transport.reception import read_receiver_admission
+from mission_planner.plugins.experiment.data_transport.reception import read_receiver_admission
 
 
 class ReceiverAdmissions:

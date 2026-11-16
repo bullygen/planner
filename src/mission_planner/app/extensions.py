@@ -5,11 +5,11 @@ JSON проекта выбирает зарегистрированные име
 Новый прибор поставляется через entry point ``mission_planner.plugins``.
 """
 
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from pathlib import Path
-import re
-from typing import Callable
 
 from mission_planner.errors import PlannerError
 
@@ -48,12 +48,13 @@ class ApplicationPlugin:
     """Функции schedule -> {metric: (value, unit)}; без запуска L3/L4."""
     evaluation_inputs: Callable | None = None
     """Intent -> identities of explicit external inputs; no model execution."""
-    scenario_workflows: dict = field(default_factory=dict)
-    """Named typed inputs and operation sequences for the shared scenario runner."""
     input_forms: dict = field(default_factory=dict)
     """Формы создания собственных входов; не фабрики заполненных примеров."""
     system_inputs: tuple = ()
     """Описатели объектов подготовленных входов для общего состава эксперимента."""
+    version: str = '0.1.0'
+    operations: tuple = ()
+    """Pairs (Super class, OperationDescriptor); new verbs belong to the provider namespace."""
 
     def __call__(self):
         """Объявление можно передать напрямую или использовать как обычную фабрику."""
@@ -122,21 +123,6 @@ class ExampleTemplate:
 
 
 @dataclass(frozen=True)
-class ScenarioWorkflow:
-    """Trusted declaration of input type, preparation and optional CLI hooks.
-
-    prepare(name, source, operation, attributes, configuration) returns an
-    ordered sequence of (operation, JSON attributes). It performs no jobs.
-    """
-
-    input_type: type
-    prepare: Callable
-    default_configuration: Callable | None = None
-    configure_parser: Callable | None = None
-    prepare_environment: Callable | None = None
-
-
-@dataclass(frozen=True)
 class TelemetryView:
     """Формат сохранённых отсчётов: описания, время величины и независимые каналы."""
 
@@ -179,7 +165,7 @@ def plot_view(entity, kind, plugins=None):
 
 def installed_plugins():
     """Композиция штатного пакета и установленных провайдеров, в стабильном порядке."""
-    from mission_planner.scenarios.builtin import application_plugin
+    from mission_planner.plugins.builtin import application_plugin
     providers = [application_plugin]
     providers.extend(point.load() for point in sorted(
         entry_points(group='mission_planner.plugins'), key=lambda point: (point.name, point.value)))
@@ -219,21 +205,22 @@ def validate_plugins(plugins):
     web_names = set()
     training_domains = set()
     experiment_families = set()
-    scenario_workflows = set()
     for plugin in result:
         if not isinstance(plugin, ApplicationPlugin) or not plugin.name or plugin.name in names:
             raise PlannerError('PLUGIN_INVALID', 'Нужно расширение с уникальным непустым именем')
         names.add(plugin.name)
-        if not isinstance(plugin.scenario_workflows, dict):
-            raise PlannerError('PLUGIN_WORKFLOW_INVALID', 'Нужен словарь сценарных маршрутов')
-        for name, workflow in plugin.scenario_workflows.items():
-            if (not isinstance(name, str) or not name.strip() or name in scenario_workflows
-                    or not isinstance(workflow, ScenarioWorkflow) or not isinstance(workflow.input_type, type)
-                    or not callable(getattr(workflow.input_type, 'from_dict', None)) or not callable(workflow.prepare)
-                    or any(value is not None and not callable(value) for value in
-                           (workflow.default_configuration, workflow.configure_parser, workflow.prepare_environment))):
-                raise PlannerError('PLUGIN_WORKFLOW_INVALID', 'Нужны уникальный маршрут, тип входа и callable обработчики')
-            scenario_workflows.add(name)
+        from msb_arch import Super
+
+        from mission_planner.ports.operation import OperationDescriptor
+        if not isinstance(plugin.version, str) or not plugin.version or not isinstance(plugin.operations, tuple):
+            raise PlannerError('PLUGIN_INVALID', 'Нужны версия провайдера и кортеж операций')
+        for binding in plugin.operations:
+            if (not isinstance(binding, tuple) or len(binding) != 2
+                    or not isinstance(binding[0], type) or not issubclass(binding[0], Super)
+                    or not isinstance(binding[1], OperationDescriptor)
+                    or binding[1].task is not None or binding[0].OPERATION != binding[1].operation
+                    or (binding[1].provider_id, binding[1].provider_version) != (plugin.name, plugin.version)):
+                raise PlannerError('PLUGIN_OPERATION_INVALID', 'Нужны согласованные Super и контракт своего провайдера')
         if plugin.evaluation_inputs is not None and not callable(plugin.evaluation_inputs):
             raise PlannerError('PLUGIN_INVALID', 'Нужен callable провайдер входов оценки')
         if (not isinstance(plugin.planning_metric_providers, tuple) or
@@ -255,7 +242,7 @@ def validate_plugins(plugins):
                 raise PlannerError('PLUGIN_INPUT_FILES_INVALID', 'Нужны кортежи уникальных имён входных файлов и ключей без путей')
         if not isinstance(plugin.training_domains, dict):
             raise PlannerError('PLUGIN_TRAINING_INVALID', 'Нужен словарь учебных адаптеров')
-        for scenario, adapter in plugin.training_domains.items():
+        for scenario in plugin.training_domains:
             if not isinstance(scenario, str) or not scenario or scenario in training_domains:
                 raise PlannerError('PLUGIN_TRAINING_INVALID', 'Нужен единственный учебный адаптер сценария', scenario=scenario)
             training_domains.add(scenario)

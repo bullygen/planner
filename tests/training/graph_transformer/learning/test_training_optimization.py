@@ -13,7 +13,7 @@ import torch
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.training.graph_transformer.learning import optimization
 from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
-from mission_planner.scenarios.training import smoke_training_configuration
+from fixtures.training import smoke_training_configuration
 from mission_planner.storage.local_project_store import digest
 
 

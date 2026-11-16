@@ -10,7 +10,7 @@ from mission_planner.physics.astrometry.moving_target import TrajectoryDirection
 from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.data_transport.reception import receiver_admission
+from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
 
 
 def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiver_id="a"):

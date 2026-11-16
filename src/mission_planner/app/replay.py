@@ -58,7 +58,7 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     if changed and not allow_version_change:
         raise PlannerError("VERSION_MISMATCH", "Версии отличаются; явно разрешите новый опыт с новой реализацией")
     # До проверки версий target не создаётся. Clone переносит content-addressed inputs.
-    store.clone(source_id, target_id)
+    store.clone(source_id, target_id, initial_project=project)
     run_directory.mkdir()
     failures = []
     # MSB 3.1.2 разрешает все object paths до начала одного replay DAG. В нашем

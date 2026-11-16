@@ -70,7 +70,7 @@ def test_forms_create_and_bind_workflow_then_execute_it_through_http(tmp_path):
 def test_channel_view_reads_saved_data_and_discards_late_response():
     code = r'''
 import fs from 'node:fs';import assert from 'node:assert/strict';
-const {install}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('src/mission_planner/scenarios/ui/processing.js','utf8')).toString('base64'));
+const {install}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('src/mission_planner/plugins/science/ui/processing.js','utf8')).toString('base64'));
 class Node {constructor(tag,text){this.tag=tag;this.textContent=text;this.children=[];}append(...v){this.children.push(...v);}replaceChildren(...v){this.children=v;}}
 const elements=Object.fromEntries(['processing-result','processing-result-status','processing-result-rows'].map(x=>[x,new Node('div')]));
 const value={type:'DataProduct',format_id:'science-channel-result-1.0',name:'report'};

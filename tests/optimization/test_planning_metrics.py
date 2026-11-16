@@ -10,7 +10,7 @@ from mission_planner.domain import Action, MissionProject, ScheduleCandidate
 from mission_planner.errors import PlannerError
 from mission_planner.operations.workflow import configured_science, objective_values
 from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def schedule():
@@ -63,7 +63,7 @@ def test_external_provider_declares_units_and_runs_once_per_evaluation():
 
 @pytest.mark.parametrize('scenario', ['antennaarray', 'spacecraft', 'svlbi'])
 def test_default_profiles_do_not_resolve_scientific_engines(scenario):
-    from mission_planner.scenarios import demo
+    from fixtures.factory import demo
     intent = demo(scenario, scan_count=1)
     def forbidden(*args, **kwargs):
         pytest.fail('Default profile must not resolve a scientific engine')

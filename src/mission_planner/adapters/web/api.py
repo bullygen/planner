@@ -9,15 +9,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import msb_arch
-from msb_arch import ValidationError
-
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from msb_arch import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from mission_planner.adapters.web.hosts import AllowedHostMiddleware, allowed_host_names
 
+from mission_planner.adapters.web.hosts import AllowedHostMiddleware, allowed_host_names
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
@@ -27,8 +26,6 @@ from mission_planner.storage.local_project_store import ProjectStore, safe_path
 
 MAX_JSON_BYTES = 4 * 1024**2
 MAX_UPLOAD_BYTES = 32 * 1024**2
-SYNC_OPERATIONS = {"snapshot", "configure", "edit", "freeze", "reference_block", "fork_block", "edit_block",
-                   "expand_block", "insert_block", "move_block", "advance_horizon"}
 
 
 def operation_value(response):
@@ -103,6 +100,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     if mode not in ('password', 'none'):
         raise PlannerError('AUTH_MODE_INVALID', 'Режим доступа должен быть password или none')
     from functools import partial
+
     from mission_planner.app.extensions import installed_plugins, validate_plugins, web_descriptors
     extensions = installed_plugins() if plugins is None else validate_plugins(plugins)
     input_files = frozenset(name for plugin in extensions for name in plugin.configuration_files)
@@ -384,35 +382,58 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.post("/api/projects/{project_id}/operations/{operation}")
     async def operation(project_id: str, operation: str, request: Request):
         """Тонкий operation adapter: тяжелый запрос превращается в immutable worker job."""
-        user = authorize(request, "admin" if operation == "promote_model" else "planner", mutation=True)
+        authorize(request)
         body = await json_body(request)
+        if (set(body) - {'object_name', 'attributes', 'fingerprint', 'dry_run', 'contract_version'}
+                or type(body.get('dry_run', False)) is not bool
+                or 'object_name' in body and not isinstance(body['object_name'], (str, type(None)))
+                or not body.get('dry_run') and not isinstance(body.get('fingerprint'), str)):
+            raise PlannerError('INPUT_INVALID', 'Неизвестные управляющие поля запроса операции')
         attributes = body.get("attributes", {})
         if not isinstance(attributes, dict) or "raise_on_error" in attributes:
             raise PlannerError("INPUT_INVALID", "Аргументы операции должны быть JSON объектом без служебного поля raise_on_error")
+        descriptor = jobs.catalogue.resolve(operation, attributes)
+        if 'http' not in descriptor.interfaces or not descriptor.permissions:
+            raise PlannerError('OPERATION_FORBIDDEN', 'Операция не опубликована для HTTP')
+        role = 'admin' if 'admin' in descriptor.permissions else 'planner' if 'write' in descriptor.permissions else 'viewer'
+        user = authorize(request, role, mutation=True)
         check_server_input_paths(attributes, allowed_files=input_files, file_keys=input_file_keys)
         # Импортированный локальным CLI проект проходит ту же границу перед исполнением.
         project_input = await run_in_threadpool(store.open, project_id)
-        if operation not in ("snapshot", "configure"):
-            obj = project_input.get_item(body["object_name"])
+        target = body.get('object_name')
+        obj = project_input if target in (None, project_input.name) else project_input.get_item(target)
+        if obj is not project_input:
             from mission_planner.domain import ModelRegistryEntry
             # ModelContract содержит source paths build provenance, которые не
             # используются как native inputs. Model loader отдельно проверяет
             # content-addressed ArtifactRef, hash и weights_only state_dict.
             if not isinstance(obj, ModelRegistryEntry):
                 check_server_input_paths(obj.to_dict(), allowed_files=input_files, file_keys=input_file_keys)
+        if body.get('dry_run'):
+            if body.get('fingerprint', project_input.fingerprint()) != project_input.fingerprint():
+                raise PlannerError('REVISION_CONFLICT', 'Исходный проект уже изменён')
+            planner = planner_factory(project_input, artifact_store=store)
+            normalized = await run_in_threadpool(planner.validate_request, operation, obj, attributes,
+                                                 contract_version=body.get('contract_version'))
+            return {'valid': True, 'operation': descriptor.id, 'attributes': normalized,
+                    'contract_version': descriptor.contract_version, 'fingerprint': project_input.fingerprint()}
+        if body.get('contract_version', descriptor.contract_version) != descriptor.contract_version:
+            raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Несовместимая версия операции')
         if operation in jobs.HEAVY_OPERATIONS:
-            result = await run_in_threadpool(jobs.enqueue, project_id, operation, body["object_name"], attributes, user["username"], body["fingerprint"])
+            result = await run_in_threadpool(jobs.enqueue, project_id, operation,
+                '' if obj is project_input else obj.name, attributes, user["username"], body["fingerprint"])
             result.pop("token", None)
             auth.audit(user["username"], "enqueue:" + operation, result["id"])
             return {"job": result}
-        if operation not in SYNC_OPERATIONS:
-            raise PlannerError("OPERATION_FORBIDDEN", "Операция отсутствует в HTTP allowlist")
+        if descriptor.execution_kind != 'interactive':
+            raise PlannerError("OPERATION_FORBIDDEN", "Операция требует другую среду исполнения")
         def apply(project):
             planner = planner_factory(project, artifact_store=store,
                                      journal_path=store.project_path(project_id) / "runs" / f"manual-{uuid.uuid4().hex}" / "journal.json")
-            obj = project if operation in ("snapshot", "configure") else project.get_item(body["object_name"])
+            obj = project if target in (None, project.name) else project.get_item(target)
             result = operation_value(getattr(planner, operation)(obj, raise_on_error=False, **attributes))
-            return result.to_dict()
+            from mission_planner.ports.operation import portable
+            return portable(result)
         result = await run_in_threadpool(store.mutate, project_id, apply, body["fingerprint"])
         auth.audit(user["username"], operation, project_id)
         return {"result": result, "fingerprint": store.open(project_id).fingerprint()}

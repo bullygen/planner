@@ -150,7 +150,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
         if twin is not None:
             gate.engine(twin)
         engines = {'twin': prepared(twin, intent.scenario)} if twin is not None else {}
-        key = digest({'stage': 'training-l3-3', 'plan': row['reference'], 'adapter': adapter_version,
+        key = digest({'stage': 'training-l3-4', 'plan': row['reference'], 'adapter': adapter_version,
                       'engines': engines, 'diagnostic_every': diagnostic_every, 'versions': versions, 'version_policy': gate.policy})
         cached = directory / f'{key}.json'
         if cached.is_file():
@@ -199,6 +199,21 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                 label['state_features'] = [prefix_state(intent, ordered[:index], execution.telemetry,
                     plugins=planner.registry.application_plugins()) for index in range(len(ordered) + 1)]
                 label['state_goal_ids'] = [action.goal_id for action in ordered]
+                if execution.success:
+                    # Engineering criteria use already measured L3, independently
+                    # of whether the user's program includes a scientific stage.
+                    from mission_planner.domain.objectives import objective_units
+                    from mission_planner.operations.workflow import objective_values
+                    try:
+                        values = objective_values(schedule, None, execution,
+                            plugins=planner.registry.application_plugins(),
+                            source_kinds={'planning', 'execution', 'telemetry'})
+                        if values:
+                            units = objective_units(schedule.scenario)
+                            label['objectives'] = values
+                            label['objective_units'] = {name: units[name] for name in values}
+                    except PlannerError as error:
+                        label['objective_error'] = str(error)
                 # Поля telemetry/resource_profiles всегда отдельно; в index только refs.
                 saved = externalize(execution, planner.artifact_store, planner.project.name, threshold_bytes=0)
                 execution_ref = publish_json(planner, 'training-execution', saved.to_dict()).to_dict()

@@ -12,8 +12,8 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_resources import Formatt
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.scenarios.spacecraft.spacecraft_power import navigator_heritage_array
-from mission_planner.scenarios.svlbi import demo_resources
+from fixtures.power_inputs import reference_solar_array
+from fixtures.interferometry import demo_resources
 
 
 def schedule():
@@ -79,7 +79,7 @@ def test_ambiguous_cryo_state_is_rejected_by_resources_and_before_native(value):
     ('duplicate', ('transmission-a', 'transmission-b'), 0.),
 ])
 def test_two_brtk_actions_count_unique_data_and_sum_both_power_loads(mode, failed, expected_rate):
-    from mission_planner.scenarios.spacecraft.spacecraft_downlink import paired_downlinks
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
     plan = schedule()
     goals = paired_downlinks('transmission', start_s=0., end_s=6., ground_links=[{}, {}],
         group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[2., 3.], bus_resource='bus', data_mode=mode)
@@ -111,7 +111,7 @@ def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
 
 
 def test_resource_prefix_does_not_change_auxiliary_duration_or_integrate_future():
-    from mission_planner.scenarios.spacecraft.spacecraft_downlink import paired_downlinks
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
     plan = schedule()
     goal = paired_downlinks('long-link', start_s=0., end_s=6., ground_links=[{}, {}],
         group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[0., 0.], bus_resource='bus').get_items()[0]
@@ -151,7 +151,7 @@ def test_power_profile_and_array_have_identical_energy_balances():
 
 
 def test_heritage_coefficients_keep_provenance_and_eol_meaning():
-    model = navigator_heritage_array(bus_efficiency=1.)
+    model = reference_solar_array(bus_efficiency=1.)
     assert model["solar_irradiance_w_m2"] == 1361.
     assert model["source"] == "navigator_heritage" and model["flight_value_confirmed"] is False
     parameters = {key: model[key] for key in ("area_m2", "efficiency_bol", "degradation_fraction", "bus_efficiency")}
@@ -292,7 +292,7 @@ def test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance(tmp_p
     plan = schedule()
     config = plan.scenario.config
     del config["resources"]["solar_generation_w"]
-    config["resources"]["solar_array"] = navigator_heritage_array(bus_efficiency=1.)
+    config["resources"]["solar_array"] = reference_solar_array(bus_efficiency=1.)
     config["objectives"] = [{"name": "charge", "metric": "battery_charge_ah", "source": "telemetry",
                              "reduction": "max", "direction": "max", "unit": "A h"}]
     intent = ExperimentIntent(name="sensitivity", scenario=plan.scenario, goals=plan.goals)

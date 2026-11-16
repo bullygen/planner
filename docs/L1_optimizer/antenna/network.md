@@ -48,24 +48,7 @@ $$
 `preferred_start_s`, `duration_s`, `flexibility_s`, `optional=True`.
 Шаг предложений не гарантирует такой же темп реально исполненных наблюдений.
 
-<!-- example: runnable antenna_candidate_proposals -->
-```python
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.scenarios.antenna.antenna_candidates import propose_scan_intents
-
-scene = demo_intent(scan_count=2).scenario
-options = dict(
-    source_ids=[s['source_id'] for s in scene.config['sources']],
-    station_ids=[s['station_id'] for s in scene.config['stations']],
-    start_s=60, end_s=280, cadence_s=60, duration_s=25,
-    flexibility_s=10, seed=7, max_candidates=5,
-)
-first = propose_scan_intents(scene, **options)
-assert first == propose_scan_intents(scene, **options)
-assert [row['preferred_start_s'] for row in first] == [60, 120, 180, 240]
-assert all(row['optional'] for row in first)
-print([row['source_id'] for row in first])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/17_network_search_example.py).
 
 ## `candidate_intent(template, catalogue, requests, proposal=None)`
 
@@ -99,35 +82,7 @@ $$
 учебного шаблона. Формат совместим с антенной задачей, но происхождение
 не выдаётся за официальный каталог ICRF3.
 
-<!-- example: runnable antenna_candidates_from_declared_catalogue -->
-```python
-import json
-from tempfile import TemporaryDirectory
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.scenarios.antenna.antenna_candidates import candidate_intent
-from mission_planner.scenarios.data_products import antenna_catalogue
-from mission_planner.storage.local_project_store import ProjectStore
-
-original = demo_intent(scan_count=1)
-before = original.fingerprint()
-rows = original.scenario.config['sources']
-with TemporaryDirectory() as temporary:
-    store = ProjectStore(temporary)
-    project = store.create('candidate-catalogue')
-    artifact = store.put_artifact(project.name, json.dumps(rows).encode(),
-        role='declared-directions', media_type='application/json')
-    catalogue = antenna_catalogue(name='synthetic-directions', artifact=artifact, sources=rows,
-        provenance={'source_kind': 'synthetic', 'source_ref': 'demo_intent'})
-    request = {'candidate_id': 'candidate', 'source_id': rows[0]['source_id'],
-        'station_ids': [s['station_id'] for s in original.scenario.config['stations']],
-        'preferred_start_s': 60, 'duration_s': 25, 'flexibility_s': 15}
-    candidate = candidate_intent(original, catalogue, [request])
-    goal = candidate.goals.get('candidate')
-    assert goal.optional
-    assert (goal.windows[0].start_s, goal.windows[0].end_s) == (45, 100)
-    assert candidate.initial_schedule is None
-assert original.fingerprint() == before
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/17_network_search_example.py).
 
 Для реального текстового ICRF3 S/X используется
 `planner.run_task(project_or_intent, task='import_icrf3', file_path=...)`.
@@ -280,7 +235,7 @@ with TemporaryDirectory() as directory:
 Время готовности продукта с учётом передачи и коррелятора остаётся
 отдельной задачей: число сканов за сутки не заменяет эту задержку.
 
-Исходники: [кандидаты](../../../src/mission_planner/scenarios/antenna/antenna_candidates.py),
+Исходники: [кандидаты](../../../src/mission_planner/plugins/scheduler/antenna/antenna_candidates.py),
 [обработчик выбора](../../../src/mission_planner/plugins/outer/antenna/antenna_decisions.py),
 [общий кодек и поиск](../../../src/mission_planner/plugins/outer/optimization/nsga.py),
 [критерии движения](../../../src/mission_planner/plugins/outer/antenna/minimum_slew.py).

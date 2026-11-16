@@ -12,6 +12,7 @@ from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.intent_experiment import science_check
 from mission_planner.ports.execution_measurements import measure_engine_calls
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest
 
@@ -23,10 +24,19 @@ def validate_channels(channels, *, primary=None):
         raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Нужен непустой список научных каналов')
     names, pairs = set(), set()
     for row in channels:
-        if (not isinstance(row, dict) or set(row) != {'channel_id', 'observation', 'science'}
-                or any(not isinstance(value, str) or not value.strip() for value in row.values())):
-            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Канал задаётся channel_id и двумя ID установленных L4 движков')
-        pair = (row['observation'], row['science'])
+        required = {'channel_id', 'observation', 'science'}
+        if (not isinstance(row, dict) or not required <= set(row)
+                or set(row) - required - {'goal_ids', 'domain', 'science_config'}
+                or any(not isinstance(row[key], str) or not row[key].strip() for key in required)
+                or 'domain' in row and (not isinstance(row['domain'], str) or not row['domain'])
+                or 'science_config' in row and not isinstance(row['science_config'], dict)):
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Канал задаёт ID движков и необязательную явную область анализа')
+        if 'goal_ids' in row:
+            ids = row['goal_ids']
+            if (not isinstance(ids, list) or not ids or any(not isinstance(key, str) or not key for key in ids)
+                    or len(set(ids)) != len(ids)):
+                raise PlannerError('SCIENCE_CHANNEL_INVALID', 'goal_ids перечисляет различные цели анализа')
+        pair = digest({key: value for key, value in row.items() if key != 'channel_id'})
         if row['channel_id'] in names or pair in pairs:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Каналы и пары движков не повторяются; повтор реализации не является новым измерением')
         names.add(row['channel_id']); pairs.add(pair)
@@ -42,8 +52,51 @@ def channel_engines(registry, scenario, channels):
         selection = scenario.clone()
         selection.profile.observation = row['observation']
         selection.profile.science = row['science']
+        if 'domain' in row:
+            selection.scenario = row['domain']
+        if 'science_config' in row:
+            selection.config['science'] = deepcopy(row['science_config'])
         engines.append((registry.resolve('observation', selection), registry.resolve('science', selection)))
     return engines
+
+
+def execution_view(execution, channel):
+    """Select an explicit L4 scope while retaining the real L3 timeline and telemetry.
+
+    No physical input, command time, state or execution verdict is recalculated.
+    The caller supplies every selection and scientific assumption; dependencies
+    are not inserted automatically. The complete parent remains unchanged.
+    """
+    if not {'goal_ids', 'domain', 'science_config'} & channel.keys():
+        return execution
+    from mission_planner.domain import Goals
+    result = execution.clone()
+    result.schedule.checked_hash = None
+    result.schedule.status = 'DRAFT'
+    if 'goal_ids' in channel:
+        ids = set(channel['goal_ids'])
+        if not ids <= {goal.name for goal in execution.schedule.goals.get_items()}:
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Выбрана неизвестная цель анализа')
+        result.schedule.goals = Goals(name='analysis-goals')
+        for goal in execution.schedule.goals.get_items():
+            if goal.name in ids:
+                result.schedule.goals.add(goal.clone())
+        result.schedule.actions = [a for a in result.schedule.actions if a.goal_id in ids]
+        result.executed_actions = [a for a in result.executed_actions if a.goal_id in ids]
+        # These are data selections, not newly checked physical plans or block placements.
+        result.schedule.blocks = []
+        result.schedule.checked_hash = None
+        result.schedule.status = 'DRAFT'
+    scene = result.schedule.scenario
+    scene.profile.observation, scene.profile.science = channel['observation'], channel['science']
+    if 'domain' in channel:
+        scene.scenario = channel['domain']
+    if 'science_config' in channel:
+        scene.config['science'] = deepcopy(channel['science_config'])
+    result.provenance['analysis_selection'] = {'channel': deepcopy(channel),
+        'parent_execution': execution.name, 'parent_execution_hash': execution.fingerprint(),
+        'parent_schedule_hash': schedule_hash(execution.schedule), 'physical_reexecution': False}
+    return result
 
 
 def _check(planner):
@@ -65,6 +118,29 @@ class AnalyzeExecutionChannels(ScenarioTask):
     """Оценить сохранённое исполнение несколькими L4 моделями без нового L3."""
 
     TASK = 'analyze_execution_channels'
+    CONTRACT_VERSION = '2.0'
+    PARAMETERS_SCHEMA = object_schema({'channels': {'type': 'array', 'minItems': 1, 'items': object_schema({
+        'channel_id': {'type': 'string', 'minLength': 1},
+        'observation': {'type': 'string', 'minLength': 1},
+        'science': {'type': 'string', 'minLength': 1},
+        'goal_ids': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}},
+        'domain': {'type': 'string', 'minLength': 1}, 'science_config': {'type': 'object'}},
+        required=('channel_id', 'observation', 'science'))},
+        'seed': {'type': 'integer', 'minimum': 0}}, required=('channels',))
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (FORMAT,)
+    PUBLICATION_TYPES = (SyntheticDataset,)
+
+    @classmethod
+    def validate_parameters(cls, obj, attributes, context):
+        """Run the same L4 admission before dispatch and from the saved workflow."""
+        execution = getattr(obj, 'twin', obj)
+        if execution is None:
+            raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
+        cls.validate_for_scenario(context.registry, execution.schedule.scenario, attributes)
+        known = {goal.name for goal in execution.schedule.goals.get_items()}
+        if any('goal_ids' in row and not set(row['goal_ids']) <= known for row in attributes['channels']):
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Выбрана неизвестная цель анализа')
 
     @classmethod
     def validate_for_scenario(cls, registry, scenario, attributes):
@@ -95,16 +171,18 @@ class AnalyzeExecutionChannels(ScenarioTask):
         engines = channel_engines(self.planner.registry, scene, channels)
         source_hash = execution.fingerprint()
         plan_hash = schedule_hash(execution.schedule)
+        views = [execution_view(execution, channel) for channel in channels]
         rows = []
-        for channel, (observer, estimator) in zip(channels, engines, strict=True):
+        for channel, view, (observer, estimator) in zip(channels, views, engines, strict=True):
             _check(self.planner)
+            analysis_hash = schedule_hash(view.schedule)
             with measure_engine_calls() as calls:
                 from mission_planner.app.science import run_science
-                data = run_science(observer, 'generate', execution, seed=seed)
+                data = run_science(observer, 'generate', view, seed=seed)
             if execution.fingerprint() != source_hash:
                 raise PlannerError('SCIENCE_SOURCE_MUTATED', 'L4 observer изменил исходное исполнение')
-            if not isinstance(data, SyntheticDataset) or data.schedule_hash != plan_hash:
-                raise PlannerError('SCIENCE_CHANNEL_OUTPUT_INVALID', 'Observer должен вернуть данные исходного расписания')
+            if not isinstance(data, SyntheticDataset) or data.schedule_hash != analysis_hash:
+                raise PlannerError('SCIENCE_CHANNEL_OUTPUT_INVALID', 'Observer должен вернуть данные выбранной области исполнения')
             # Only the derived dataset receives a new L4 selection. The source
             # schedule, executed actions and telemetry are not copied or edited.
             data.scenario = data.scenario.clone()
@@ -113,6 +191,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
             self.planner.registry.resolve('science', data.scenario)
             data.provenance['analysis_channel'] = {**channel, 'source_execution_name': execution.name,
                 'source_execution_hash': source_hash, 'source_schedule_hash': plan_hash, 'seed': seed,
+                'analysis_schedule_hash': analysis_hash,
                 'observation_implementation': observer.spec.implementation_digest,
                 'science_implementation': estimator.spec.implementation_digest}
             saved = self.keep(data)
@@ -147,6 +226,7 @@ class ScienceChannelsView(ScenarioTask):
     """Прочитать сохранённые результаты каналов без повторного вычисления."""
 
     TASK = 'science_channels_view'
+    RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 

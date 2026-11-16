@@ -128,10 +128,10 @@ def test_invalid_policy_weight_is_not_a_physical_measurement(monkeypatch, weight
 
 
 def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypatch):
-    from mission_planner.scenarios.antenna.antennaarray import demo_intent
+    from fixtures.antenna import demo_intent
     from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     from mission_planner.operations.workflow import objective_values
-    from mission_planner.scenarios.antenna.antenna_quality_view import quality_metadata
+    from mission_planner.plugins.science.astrometry.antenna_quality_view import quality_metadata
     from mission_planner.adapters.web.plots import render_plot
     execution, records, calls = fixture(monkeypatch)
     quality = antenna_quality(execution, records)

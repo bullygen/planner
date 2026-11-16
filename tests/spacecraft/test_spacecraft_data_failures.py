@@ -13,8 +13,8 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecr
 from mission_planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 from spacecraft.test_spacecraft_resource_contracts import schedule
 from spacecraft.test_single_dish_values import execution as sd_execution
-from scenarios.svlbi_cases import scientific_plan as vlbi_plan
-from scenarios.test_svlbi_sequence import execution as vlbi_execution
+from interferometry.svlbi_cases import scientific_plan as vlbi_plan
+from interferometry.test_svlbi_sequence import execution as vlbi_execution
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
 
 
@@ -221,31 +221,6 @@ def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branc
     assert 'OBSERVATION_DATA_UNAVAILABLE' in result['samples'][1]['failure_modes']
 
 
-def test_mission_masks_and_ssd_losses_translate_to_fixed_session_clock():
-    from scenarios.test_fixed_svlbi_sessions import inputs
-    from scenarios.test_fixed_svlbi_sessions import refined
-    from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
-    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    mission, source = inputs(science=True)
-    _, run = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
-    scans = [a for a in run.schedule.actions if a.kind == 'science_scan']
-    first, second = scans[:2]
-    apply_failures(run.schedule, [{'type': 'target_unavailable', 'source_ids': [first.target_id],
-        'start_s': first.start_s, 'end_s': first.get_end_s()}])
-    # Данные другого скана уже утрачены в FIFO на общей временной оси.
-    run.final_state['resources'] = {'data_loss_intervals': [{'action_id': second.name, 'band': 'GP3',
-        'start_s': second.start_s, 'end_s': second.get_end_s(), 'reason': 'buffer_destroyed', 'group_index': 0}]}
-    run.schedule = check_schedule(run.schedule, revalidate_block_configuration=True)
-    before = run.to_dict()
-    from mission_planner.app.registry import default_registry
-    data = MissionObservationEngine(default_registry()).generate(run)
-    svlbi = data.arrays['svlbi_sessions']['session-one']
-    assert {r['scan_id'] for r in svlbi['records']} == {scans[2].name}
-    assert svlbi['provenance']['observation_assessment']['usable_exposure_s'] == 10.
-    assert data.provenance['observation_assessment']['usable_exposure_s'] == 13.
-    assert data.arrays['single_dish']['records'][0]['science_completion'] == 1.
-    assert run.to_dict() == before
 
 
 def test_abort_snapshot_does_not_import_future_ssd_loss_or_forget_failed_downlink():
@@ -299,28 +274,6 @@ def test_invalid_observer_contract_is_not_counted_as_random_hardware_failure(ass
         assess_ensemble(plan, registry, configuration())
 
 
-@pytest.mark.parametrize('selector', ['scan_ids', 'goal_ids'])
-def test_imported_source_data_masks_follow_remapped_identifiers(selector):
-    from scenarios.test_fixed_svlbi_sessions import inputs
-    from scenarios.test_fixed_svlbi_sessions import refined
-    from scenarios.test_fixed_svlbi_sessions import TwinFixture
-    from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
-    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    mission, source = inputs(science=True)
-    scan = next(a for a in source.actions if a.kind == 'science_scan')
-    identifier = scan.name if selector == 'scan_ids' else scan.goal_id
-    apply_failures(source, [{'type': 'scan_failed', selector: [identifier]}])
-    source = check_schedule(source, dynamics=True, spacecraft_twin=TwinFixture())
-    _, run = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
-    before = run.to_dict()
-    from mission_planner.app.registry import default_registry
-    data = MissionObservationEngine(default_registry()).generate(run)
-    rows = data.arrays['svlbi_sessions']['session-one']['records']
-    placed = run.schedule.blocks[0].action_map[scan.name]
-    assert rows and placed not in {row['scan_id'] for row in rows}
-    assert data.arrays['svlbi_sessions']['session-one']['provenance']['observation_assessment']['usable_exposure_s'] == 20.
-    assert run.to_dict() == before
 
 
 def test_hardware_fault_never_treats_missing_recording_model_as_zero_rate():

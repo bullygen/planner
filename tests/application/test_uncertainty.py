@@ -18,7 +18,7 @@ from mission_planner.errors import PlannerError
 from mission_planner.physics.statistics.statistics import binomial_interval
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.uncertainty import assess_ensemble
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 @pytest.fixture

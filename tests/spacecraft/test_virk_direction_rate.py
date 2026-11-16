@@ -14,7 +14,7 @@ from mission_planner.physics.astrometry.geometry import eop_values
 from mission_planner.physics.spacecraft.orientation import direction_rate_lower_bound
 from mission_planner.physics.spacecraft.orientation import validate_virk_configuration
 from mission_planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 
 
 def ray(azimuth, elevation):

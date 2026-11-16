@@ -71,8 +71,10 @@ def generate_instances(planner, configuration):
         apply_parameters,
         draw_parameters,
         generation_size,
+        validate_inputs,
     )
     size = generation_size(configuration)
+    validate_inputs(configuration)
     families = configuration["families"]
     total = size['instance_count']
     seen, physical_splits, passports = set(), {}, {}
@@ -87,20 +89,15 @@ def generate_instances(planner, configuration):
             for index in range(family["instances"]):
                 seed = int(rng.integers(0, 2**31 - 1))
                 draws = draw_parameters(family, rng)
-                if "intent" in family:
-                    intent = ExperimentIntent.from_dict(deepcopy(family["intent"]))
-                    intent.seed = intent.scenario.seed = seed
-                else:
-                    options = apply_parameters(family.get('options', {}), draws, 'options')
-                    intent = planner.registry.make_example(family['scenario'], seed=seed, options=options)
+                intent = ExperimentIntent.from_dict(deepcopy(family["intent"]))
+                intent.seed = intent.scenario.seed = seed
                 if "objective_names" in family:
                     names = family["objective_names"]
                     available = {item["name"]: item for item in intent.scenario.config.get("objectives", [])}
                     if not names or len(names) != len(set(names)) or set(names) - available.keys():
                         raise PlannerError("TRAINING_GENERATOR_INVALID", "Выбраны неизвестные или повторяющиеся objectives")
                     intent.scenario.config["objectives"] = [available[name] for name in names]
-                # Вход только что восстановлен из отдельной копии либо создан
-                # фабрикой; не дублируем весь config ради нескольких скаляров.
+                # Вход восстановлен из явного прототипа пользователя.
                 apply_parameters(intent.scenario.config, draws, 'config', copy_inputs=False)
                 # Проверяем семантические дубликаты через splits без служебных seed/name.
                 semantic_hash = physical_identity(intent)
@@ -138,8 +135,8 @@ def generate_instances(planner, configuration):
 def solve_teacher(planner, instances, *, restarts, physical_checks=False):
     """Несколько seeds каждого instance; уже завершённые restart не повторяются."""
     require_storage(planner)
-    if type(restarts) is not int or not 2 <= restarts <= 1000 or type(physical_checks) is not bool:
-        raise PlannerError("TEACHER_CONFIG_INVALID", "Для разнообразия нужны 2–1000 teacher restarts")
+    if type(restarts) is not int or restarts < 1 or type(physical_checks) is not bool:
+        raise PlannerError("TEACHER_CONFIG_INVALID", "Задайте положительное число teacher restarts и boolean physical_checks")
     reference = by_role(instances, "instances-index")
     directory = planner.run_directory / "teacher-checkpoints"
     directory.mkdir(exist_ok=True)

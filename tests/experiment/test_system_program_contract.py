@@ -10,7 +10,7 @@ from mission_planner.app.system_programs import compile_system_program
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.experiment_system import system_product
 from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.scenarios.antenna.system_program import prepare_antenna_program
+from mission_planner.plugins.experiment.antenna.system_program import prepare_antenna_program
 
 
 def with_prepare(planner, function):

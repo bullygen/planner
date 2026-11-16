@@ -9,6 +9,7 @@ import json
 import re
 from copy import deepcopy
 from importlib.resources import files
+from typing import ClassVar
 
 from jsonschema import Draft202012Validator
 
@@ -16,6 +17,7 @@ from mission_planner.domain import ArtifactRef, DataProduct
 from mission_planner.domain.content import content_identity
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.training.core.storage import by_role, publish_json, read_json
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest, file_digest, safe_path
 
@@ -37,9 +39,7 @@ def _select(value, path):
     """Только буквальные ключи JSON и индексы списков; никакого исполнения кода."""
     try:
         for part in path:
-            if isinstance(value, dict) and isinstance(part, str):
-                value = value[part]
-            elif isinstance(value, list) and type(part) is int and 0 <= part < len(value):
+            if isinstance(value, dict) and isinstance(part, str) or isinstance(value, list) and type(part) is int and 0 <= part < len(value):
                 value = value[part]
             else:
                 raise KeyError(part)
@@ -207,8 +207,13 @@ class SaveTrainingProject(ScenarioTask):
     """Сохранить состав учебного проекта."""
 
     TASK = 'training_project'
+    PARAMETERS_SCHEMA = object_schema({'bindings': {'type': 'object'}}, error_code='TRAINING_PROJECT_BINDING_INVALID')
+    PARAMETER_VARIANTS: ClassVar = {'DataProduct': object_schema({'bindings': {'type': 'object'}}, required=('bindings',),
+        error_code='TRAINING_PROJECT_BINDING_INVALID')}
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (FORMAT,)
     EXECUTION_KIND = 'trainer'
-    INPUT_FORMATS = {'dataproduct': (FORMAT,)}
+    INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 
     def _save(self, attributes, *, defaults=None, parent=None):
         if set(attributes) - {'bindings'}:

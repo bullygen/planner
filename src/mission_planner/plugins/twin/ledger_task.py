@@ -10,6 +10,7 @@ from mission_planner.domain import DataProduct
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.twin.resource_ledger import ledger_schema
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import json_bytes, safe_path
 
@@ -18,6 +19,9 @@ class EvaluateResourceLedger(ScenarioTask):
     """Оценить ресурсы по заявленной модели и сохранить полные потоки в CAS."""
 
     TASK = "evaluate_resource_ledger"
+    PARAMETERS_SCHEMA = object_schema({'configuration': {'type': 'object'}}, error_code='RESOURCE_LEDGER_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = ('resource-ledger-result-1.0',)
 
     def run_schedulecandidate(self, obj, attributes):
         """configuration передаётся фабрике ledger доверенного twin, не исполняется как код."""

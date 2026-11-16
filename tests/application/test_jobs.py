@@ -5,7 +5,7 @@ import pytest
 
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.worker import run_worker
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 
 
@@ -92,6 +92,7 @@ def test_finished_run_replay_preserves_source_project(tmp_path):
     jobs = JobManager(store)
     job = jobs.enqueue("original", "evaluate", "antenna-demo", {}, "local-test", project.fingerprint())
     run_worker(tmp_path, once=True)
+    assert jobs.get(job["id"])["status"] == "COMPLETE", jobs.get(job["id"])
     source_hash = store.open("original").fingerprint()
     report = replay_run(store, "original", job["id"], "reproduced")
     assert not report["versions_changed"] and not report["failed_steps"], report

@@ -25,6 +25,19 @@ BINDINGS = {
 }
 
 
+DEFINITIONS = {
+    'solar.array_area': ('Активная площадь солнечных батарей', 'area', 'm2'),
+    'solar.efficiency_bol': ('КПД фотоэлементов в начале эксплуатации', 'dimensionless', '1'),
+    'solar.degradation_fraction': ('Утрата начального КПД в объявленной модели', 'dimensionless', '1'),
+    'battery.capacity': ('Ёмкость аккумулятора как электрический заряд', 'charge', 'A h'),
+    'battery.bus_voltage': ('Напряжение шины для пересчёта Ah в энергию', 'voltage', 'V'),
+    'thermal.heat_capacity': ('Тепловая ёмкость выбранного изотермического узла', 'heat_capacity', 'J/K'),
+    'thermal.emissivity': ('Излучательная способность радиатора выбранного узла', 'dimensionless', '1'),
+    'thermal.radiator_area': ('Площадь радиатора выбранного узла', 'area', 'm2'),
+    'thermal.max_temperature': ('Верхняя допустимая температура выбранного узла', 'temperature', 'K'),
+}
+
+
 def configuration_value(config, path):
     """Отсутствующая модель или поле возвращает None, без подстановки нуля."""
     current = config

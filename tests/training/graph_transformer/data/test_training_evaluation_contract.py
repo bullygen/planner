@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
+from dataclasses import replace
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import (
     DynamicConstraintFeedback,
@@ -123,7 +123,7 @@ def ready_evaluation(input_factory, monkeypatch, request):
     def engines(registry, **kwargs):
         assert kwargs['artifact_store'] is planner.artifact_store
         for item in (ReadyTwin(), ReadyObserver(), ReadyScience()): registry.register(item)
-    planner.registry.plugins = (ApplicationPlugin(name='laboratory', register_engines=engines,
+    planner.registry.plugins = (replace(planner.registry.plugins[0], register_engines=engines,
         training_domains={'laboratory': LaboratoryDomain()}),)
     planner.registry.engines['scheduler', 'fixture-scheduler'] = ReadyTeacher(planner.registry.get('scheduler', 'fixture-scheduler').spec)
     monkeypatch.setattr(evaluation, 'software_manifest', lambda **kwargs: {'fixture_version': data.version})

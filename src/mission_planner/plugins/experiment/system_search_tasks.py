@@ -7,12 +7,13 @@ from pathlib import Path
 from typing import ClassVar
 
 from mission_planner.app.optimization import run_optimizer
-from mission_planner.domain import OptimizationResult
+from mission_planner.domain import DataProduct, ExperimentIntent, OptimizationResult, PipelineDefinition
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product
 from mission_planner.plugins.experiment.system_bindings import BINDINGS_FORMAT, bind_system
 from mission_planner.plugins.experiment.system_design import DESIGN_KEY
 from mission_planner.plugins.experiment.system_search import SystemDesignEvaluator
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest, safe_path
 
@@ -21,6 +22,10 @@ class OptimizeExperimentSystem(ScenarioTask):
     """Исследовать объявленные параметры и участников исходного состава."""
 
     TASK = "optimize_experiment_system"
+    PARAMETERS_SCHEMA = object_schema({'variables': {'type': 'array'}, 'engine': {'type': 'string', 'minLength': 1},
+        'mode': {'enum': ['pareto', 'extrema']}, 'parameters': {'type': 'object'},
+        'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}})
+    RESULT_TYPES = (OptimizationResult,)
     INPUT_FORMATS: ClassVar = {"dataproduct": (SYSTEM_FORMAT, BINDINGS_FORMAT)}
 
     def run_dataproduct(self, obj, attributes):
@@ -172,6 +177,10 @@ class SelectExperimentDesign(ScenarioTask):
     """Сохранить выбранные физические входы и состав отдельными версиями."""
 
     TASK = "select_experiment_design"
+    PARAMETERS_SCHEMA = object_schema({'index': {'type': 'integer', 'minimum': 0},
+                                       'objective': {'type': ['string', 'null']}})
+    RESULT_TYPES = (DataProduct,)
+    PUBLICATION_TYPES = (ExperimentIntent, PipelineDefinition)
 
     def run_optimizationresult(self, obj, attributes):
         if set(attributes) - {"index", "objective"}:

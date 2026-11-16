@@ -270,27 +270,7 @@ spacecraft_resource_trace(
 описывают состояние. Поля `load_w`, `solar_w` и `formatter_power_w`
 позволяют проследить, откуда получился электрический баланс.
 
-<!-- example: runnable spacecraft_resource_balance -->
-```python
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-
-intent = demo_intent(exposure_s=3.0, scan_count=1)
-goal = intent.goals.get_items()[0]
-action = Action(
-    name='point', goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-    start_s=goal.windows[0].start_s, duration_s=goal.duration_s,
-    resources=goal.resources, parameters=goal.parameters,
-)
-plan = ScheduleCandidate(
-    name='resources-only', scenario=intent.scenario, goals=intent.goals, actions=[action],
-)
-violations, trace, final = spacecraft_resource_trace(plan)
-assert not violations
-assert trace
-print(final['battery_charge_ah'], final['temperature_k'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/spacecraft/15_radiometer_example.py).
 
 Пример вызывает ресурсный расчёт учебной конфигурации; он не исполняет
 движение аппарата через SOAP. Для полной проверки используется
@@ -302,28 +282,7 @@ print(final['battery_charge_ah'], final['temperature_k'])
 нарушений, но полные счётчики остаются в `resource_trace_summary`.
 Поэтому ограниченную страницу нельзя считать полным перечнем событий.
 
-<!-- example: runnable streamed_resource_balance -->
-```python
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-
-intent = demo_intent(exposure_s=3.0, scan_count=1)
-goal = intent.goals.get_items()[0]
-plan = ScheduleCandidate(
-    name='streamed-resources', scenario=intent.scenario, goals=intent.goals,
-    actions=[Action(name='point', goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                    start_s=goal.windows[0].start_s, duration_s=goal.duration_s,
-                    resources=goal.resources, parameters=goal.parameters)],
-)
-summary = {'samples': 0}
-def receive(row):
-    summary['samples'] += 1
-
-violations, trace, final = spacecraft_resource_trace(plan, retain_trace=False, sample_sink=receive)
-assert trace == []
-assert summary['samples'] == final['resource_trace_summary']['samples']
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/spacecraft/15_radiometer_example.py).
 
 [Мощность солнечной батареи](../../../src/mission_planner/physics/spacecraft/solar.py)
 · [Ресурсный расчёт](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_resources.py)

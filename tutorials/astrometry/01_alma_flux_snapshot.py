@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
-from mission_planner.scenarios.data_products import calibration_catalogue
+from mission_planner.plugins.science.data_products import calibration_catalogue
 from mission_planner.storage.local_project_store import atomic_json
 
 

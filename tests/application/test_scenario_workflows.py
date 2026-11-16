@@ -1,173 +1,137 @@
-"""Installed workflow declarations drive common CLI/project behavior without physics."""
+"""User-authored MSB graphs replace per-experiment Python workflow callbacks."""
 
 import json
-import os
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
+from mission_planner.app.manipulator import MissionPlanner
+from mission_planner.app.pipelines import validate_pipeline
 from mission_planner.app import scenario_runner
-from mission_planner.app.extensions import ApplicationPlugin, ExampleTemplate, ScenarioWorkflow, validate_plugins
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.domain import DataProduct, ScenarioGeneratorConfig
+from mission_planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
 from mission_planner.errors import PlannerError
+from mission_planner.integration import ApplicationPlugin, OperationDescriptor, PlannerOperation, object_schema
 
 
-@pytest.fixture(autouse=True)
-def isolated_cli_environment(tmp_path, monkeypatch):
-    monkeypatch.setenv('MISSION_PLANNER_DATA', str(tmp_path / 'default-data'))
+class Scale(PlannerOperation):
+    OPERATION = 'laboratory__scale'
+
+    def _laboratory__scale_dataproduct(self, obj, attributes):
+        if attributes['factor'] == 0:
+            raise PlannerError('LAB_INVALID_FACTOR', 'Нулевой коэффициент запрещён моделью')
+        return self.keep(DataProduct(name='scaled', format_id='lab-1.0',
+                                     data={'value': obj.data['value'] * attributes['factor']}))
 
 
-def product(**kwargs):
-    return DataProduct(name='input', format_id='laboratory-input-1.0', data={'literal': True})
+CONTRACT = OperationDescriptor(id=Scale.OPERATION, provider_id='laboratory', provider_version='0.1.0',
+    role='analysis', input_types=(DataProduct,), result_types=(DataProduct,), execution_kind='worker',
+    parameters_schema=object_schema({'factor': {'type': 'number'}}, required=('factor',)))
 
 
-def declaration(prepare=None):
-    def steps(name, source, operation, attributes, configuration):
-        return [(operation or 'run_task', {**attributes, 'task': 'prepare_lab'}),
-                ('run_task', {'task': 'inspect_lab', 'configuration': configuration})]
-    return ApplicationPlugin(name='laboratory',
-        examples={'laboratory': ExampleTemplate(title='Laboratory', factory=product, instruction='Choose inputs')},
-        scenario_workflows={'laboratory': ScenarioWorkflow(input_type=DataProduct, prepare=prepare or steps)})
+def graph(steps):
+    return PipelineDefinition(name='experiment', profile=EngineProfile(name='explicit-inputs'), steps=steps)
 
 
-def fake_executor(monkeypatch):
+def setup(*, trainer=False):
+    project = MissionProject(name='laboratory')
+    project.add_item(DataProduct(name='input', format_id='lab-1.0', data={'value': 3}))
+    plugin = ApplicationPlugin(name='laboratory', operations=((Scale,
+        replace(CONTRACT, execution_kind='trainer') if trainer else CONTRACT),))
+    return MissionPlanner(project, plugins=(plugin,))
+
+
+def test_saved_graph_restores_and_composes_values_without_scenario_code():
+    planner = setup()
+    original = planner.project.get_item('input').to_dict()
+    definition = PipelineDefinition.from_dict(graph({
+        'amount': {'operation': 'inspect', 'obj': '@input', 'get': 'data'},
+        'scaled': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': '@amount.value'},
+        'read': {'operation': 'inspect', 'obj': '@scaled', 'get': 'data'},
+    }).to_dict())
+    result = planner.run_pipeline(definition, bindings={'input': 'input'})
+    assert result.data['status'] == 'COMPLETE'
+    assert result.data['steps']['read']['output']['value'] == {'value': 9}
+    assert planner.project.get_item('input').to_dict() == original
+    output = result.data['steps']['scaled']['output']
+    assert planner.project.get_item(output['name']).fingerprint() == output['fingerprint']
+    assert result.provenance['definition']['steps'] == definition.steps
+
+
+def test_failure_skips_dependent_branch_and_preserves_independent_results():
+    planner = setup()
+    result = planner.run_pipeline(graph({
+        'broken': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 0},
+        'dependent': {'operation': 'inspect', 'obj': '@broken', 'get': 'data'},
+        'independent': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2},
+    }), bindings={'input': 'input'})
+    rows = result.data['steps']
+    assert result.data['status'] == 'FAILED'
+    assert [row['status'] for row in rows.values()] == ['FAILED', 'SKIPPED', 'COMPLETE']
+    assert 'LAB_INVALID_FACTOR' in rows['broken']['error']
+    assert planner.project.get_item(rows['independent']['output']['name']).data == {'value': 6}
+
+
+@pytest.mark.parametrize('bad,code', [
+    ({'operation': Scale.OPERATION, 'obj': '@missing', 'factor': 2}, 'PIPELINE_REFERENCE'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2, 'typo': True}, 'OPERATION_PARAMETERS_INVALID'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 'wrong'}, 'OPERATION_PARAMETERS_INVALID'),
+    ({'operation': Scale.OPERATION, 'obj': '@input'}, 'OPERATION_PARAMETERS_INVALID'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': float('nan')}, 'PIPELINE_INVALID'),
+    ({'operation': 'save', 'obj': '@input', 'path': '/tmp/should-never-exist'}, 'PIPELINE_OPERATION'),
+    ({'operation': 'run_pipeline', 'obj': '@input'}, 'PIPELINE_OPERATION'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 1, 'after': 'late'}, 'PIPELINE_CYCLE'),
+])
+def test_invalid_late_step_is_rejected_before_early_publication(bad, code):
+    planner = setup()
+    before = planner.project.to_dict()
+    definition = graph({'early': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2}, 'late': bad})
+    with pytest.raises(PlannerError, match=code):
+        planner.validate_request('run_pipeline', definition, {'bindings': {'input': 'input'}})
+    assert planner.project.to_dict() == before
+
+
+def test_same_graph_selects_trainer_by_declared_operations():
+    planner = setup(trainer=True)
+    definition = graph({'trained': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2}})
+    with pytest.raises(PlannerError, match='PIPELINE_QUEUE'):
+        validate_pipeline(planner, definition, bindings={'input': 'input'})
+    assert planner.run_training_pipeline(definition, bindings={'input': 'input'}).data['status'] == 'COMPLETE'
+
+
+def test_cli_uses_same_arguments_for_any_domain_without_factory_registration(tmp_path, monkeypatch, capsys):
+    from mission_planner.adapters.cli import main
+    path = tmp_path / 'input.json'
+    path.write_text(json.dumps(DataProduct(name='source', format_id='new-domain-1.0', data={}).to_dict()))
     calls = []
-    def execute(store, project_id, operation, object_name, attributes):
-        calls.append((operation, object_name, attributes))
-        result = DataProduct(name=f'output-{len(calls)}', format_id='laboratory-result-1.0', data={'literal': True})
-        store.mutate(project_id, lambda project: project.add_item(result))
-        return result, f'job-{len(calls)}'
-    monkeypatch.setattr(scenario_runner, 'execute_operation', execute)
-    return calls
+    def capture(label, **kwargs):
+        calls.append((label, kwargs))
+        return {'status': 'COMPLETE', 'result_name': 'captured'}
+    monkeypatch.setattr(scenario_runner, 'run', capture)
+    main(['scenario', 'user-experiment', '--intent', str(path), '--operation', 'inspect',
+          '--data-root', str(tmp_path / 'data')])
+    assert calls[0][0] == 'user-experiment'
+    assert calls[0][1]['source'].format_id == 'new-domain-1.0'
+    assert json.loads(capsys.readouterr().out)['result_name'] == 'captured'
+    assert not (tmp_path / 'data').exists()
+    with pytest.raises(SystemExit) as missing:
+        main(['scenario', 'user-experiment', '--data-root', str(tmp_path / 'data')])
+    assert missing.value.code == 2 and '--intent' in capsys.readouterr().err
+    assert len(calls) == 1 and not (tmp_path / 'data').exists()
 
 
-def test_unknown_domain_runs_declared_steps_and_preserves_source(tmp_path, monkeypatch):
-    calls = fake_executor(monkeypatch)
-    source = product()
-    before = source.to_dict()
-    receipt = scenario_runner.run('laboratory', data_root=tmp_path / 'data', project_id='lab', source=source,
-        attributes={'compute_budget': {'cpu_count': 1}}, workflow_configuration={'inspection': 2},
-        plugins=(declaration(),))
-    assert source.to_dict() == before
-    assert [call[0] for call in calls] == ['run_task', 'run_task']
-    assert calls[1][1] == 'output-1' and calls[1][2]['configuration'] == {'inspection': 2}
-    assert receipt['jobs'] == ['job-1', 'job-2'] and receipt['result_name'] == 'output-2'
-    assert json.loads(Path(receipt['receipt_path']).read_text()) == receipt
-
-
-def test_generic_cli_loads_declared_type_without_calling_example(tmp_path, monkeypatch, capsys):
-    calls = fake_executor(monkeypatch)
-    source = tmp_path / 'input.json'
-    source.write_text(json.dumps(product().to_dict()))
-    configuration = tmp_path / 'settings.json'
-    configuration.write_text('{"inspection":3}')
-    scenario_runner.main('laboratory', plugins=(declaration(),), argv=[
-        '--intent', str(source), '--workflow-config', str(configuration),
-        '--project', 'lab', '--data-root', str(tmp_path / 'data')])
-    assert json.loads(capsys.readouterr().out)['result_name'] == 'output-2'
-    assert calls[1][2]['configuration'] == {'inspection': 3}
-
-
-@pytest.mark.parametrize('steps', [[], [('run_task', [])], [('', {})], [('run_task', {'bad': float('nan')})]])
-def test_invalid_workflow_never_creates_project_or_job(tmp_path, monkeypatch, steps):
-    calls = fake_executor(monkeypatch)
-    plugin = declaration(lambda *args: steps)
-    with pytest.raises(PlannerError, match='SCENARIO_WORKFLOW_INVALID'):
-        scenario_runner.run('laboratory', data_root=tmp_path / 'absent', project_id='lab',
-                            source=product(), plugins=(plugin,))
-    assert not (tmp_path / 'absent').exists() and not calls
-
-
-def test_wrong_input_and_missing_training_config_fail_before_mutation(tmp_path):
-    with pytest.raises(PlannerError, match='SCENARIO_INPUT'):
-        scenario_runner.run('training', data_root=tmp_path / 'absent', project_id='lab', source=product())
-    with pytest.raises(PlannerError, match='TRAINING_CONFIGURATION_REQUIRED'):
-        scenario_runner.run('training', data_root=tmp_path / 'absent', project_id='lab',
-                            source=ScenarioGeneratorConfig(name='generator', config={'literal': True}))
+def test_invalid_graph_never_creates_project(tmp_path):
+    with pytest.raises(PlannerError, match='OPERATION_UNAVAILABLE'):
+        scenario_runner.run('user-experiment', data_root=tmp_path / 'absent', project_id='lab',
+            source=DataProduct(name='source', format_id='lab-1.0', data={}),
+            definition=graph({'bad': {'operation': 'not_installed', 'obj': '@input'}}), plugins=())
     assert not (tmp_path / 'absent').exists()
 
 
-def test_training_cli_spelling_and_budget_still_belong_to_training(tmp_path, monkeypatch, capsys):
-    from mission_planner.adapters.cli import main
-    calls = fake_executor(monkeypatch)
-    source = tmp_path / 'input.json'
-    source.write_text(json.dumps(ScenarioGeneratorConfig(name='generator', config={'literal': True}).to_dict()))
-    configuration = tmp_path / 'configuration.json'
-    configuration.write_text('{"literal":true}')
-    attributes = tmp_path / 'attributes.json'
-    attributes.write_text('{"compute_budget":{"cpu_count":1}}')
-    main(['scenario', 'training', '--intent', str(source), '--training-config', str(configuration),
-        '--attributes', str(attributes), '--data-root', str(tmp_path / 'data')])
-    assert [call[0] for call in calls] == ['dataset', 'train']
-    assert calls[0][2]['compute_budget'] == calls[1][2]['compute_budget'] == {'cpu_count': 1}
-    assert calls[1][2]['configuration'] == {'literal': True}
-    assert json.loads(capsys.readouterr().out)['result_name'] == 'output-2'
-
-
-@pytest.mark.parametrize('scenario,domain_option', [
-    ('antennaarray', None), ('spacecraft', '--soap-root'),
-    ('svlbi', '--soap-root'), ('training', '--training-config')])
-def test_application_cli_delegates_help_without_creating_data(tmp_path, capsys, scenario, domain_option):
-    from mission_planner.adapters.cli import main
-    with pytest.raises(SystemExit) as error:
-        main(['scenario', scenario, '--help'])
-    assert error.value.code == 0
-    help_text = capsys.readouterr().out
-    assert f'mission-planner scenario {scenario}' in help_text
-    assert '--intent' in help_text and '--attributes' in help_text
-    if domain_option:
-        assert domain_option in help_text
-    if scenario == 'antennaarray':
-        assert '--soap-root' not in help_text and '--training-config' not in help_text
-    assert not (tmp_path / 'default-data').exists()
-
-
-@pytest.mark.parametrize('location', ['global', 'workflow', 'both', 'environment'])
-def test_application_cli_uses_selected_data_root_for_project_and_dependencies(tmp_path, monkeypatch, capsys, location):
-    from mission_planner.adapters.cli import main
-    selected = tmp_path / 'selected-data'
-    args = ['scenario', 'antennaarray', '--options', '{"scan_count":1}']
-    if location in ('global', 'both'):
-        args = ['--data-root', str(selected if location == 'global' else tmp_path / 'unused'), *args]
-    if location in ('workflow', 'both'):
-        args += ['--data-root', str(selected)]
-    if location == 'environment':
-        monkeypatch.setenv('MISSION_PLANNER_DATA', str(selected))
-    def capture(scenario, **kwargs):
-        assert scenario == 'antennaarray'
-        assert kwargs['data_root'].resolve() == selected
-        assert os.environ['MISSION_PLANNER_DATA'] == str(selected)
-        return {'result_name': 'captured'}
-    monkeypatch.setattr(scenario_runner, 'run', capture)
-    main(args)
-    assert json.loads(capsys.readouterr().out)['result_name'] == 'captured'
-    assert not selected.exists()
-
-
-def test_application_cli_reports_unknown_workflow_without_creating_data(tmp_path, capsys):
-    from mission_planner.adapters.cli import main
-    with pytest.raises(SystemExit) as error:
-        main(['scenario', 'unknown-workflow'])
-    assert error.value.code == 2
-    assert 'SCENARIO_WORKFLOW_UNAVAILABLE' in capsys.readouterr().err
-    assert not (tmp_path / 'default-data').exists()
-
-
-def test_duplicate_workflow_ids_and_unknown_selection_are_rejected():
-    plugin = declaration()
-    other = ApplicationPlugin(name='other', scenario_workflows=plugin.scenario_workflows)
-    with pytest.raises(PlannerError, match='PLUGIN_WORKFLOW_INVALID'):
-        validate_plugins((plugin, other))
-    with pytest.raises(PlannerError, match='SCENARIO_WORKFLOW_UNAVAILABLE'):
-        EngineRegistry(plugins=(plugin,)).scenario_workflow('undeclared')
-
-
-def test_training_example_uses_existing_planning_objectives_without_science():
-    registry = EngineRegistry()
-    source = registry.make_example('training', seed=7)
-    assert source.config['science']['enabled'] is False
-    for family in source.config['generation']['families']:
-        instance = registry.make_example(family['scenario'], seed=family['seed'], options=family['options'])
-        assert set(family['objective_names']) <= {row['name'] for row in instance.scenario.config['objectives']}
-        assert not instance.scenario.profile.observation and not instance.scenario.profile.science
+def test_saved_graph_runs_in_separate_worker_and_survives_reopen(tmp_path):
+    from mission_planner.storage.local_project_store import ProjectStore
+    receipt = scenario_runner.run('user-experiment', data_root=tmp_path / 'data', project_id='lab',
+        source=DataProduct(name='source', format_id='lab-1.0', data={'value': 7}),
+        definition=graph({'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
+    assert receipt['status'] == 'COMPLETE' and len(receipt['jobs']) == 1
+    result = ProjectStore(tmp_path / 'data').open('lab').get_item(receipt['result_name'])
+    assert result.data['steps']['read']['output']['value'] == {'value': 7}

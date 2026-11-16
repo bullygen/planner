@@ -87,7 +87,7 @@ class PlanningWindow:
             snapshot_precedences(self.source.scenario, self.source.goals.get_items())
             present = {action.goal_id for action in actions}
             if scenario.scenario == 'spacecraft':
-                from mission_planner.scenarios.spacecraft.spacecraft_predicates import retain_predicate_context
+                from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
                 retain_predicate_context(scenario, self.source.goals.get_items())
             scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], present)
         names = {a.name for a in actions}
@@ -104,7 +104,7 @@ class PlanningWindow:
         from mission_planner.domain.precedence import block_precedences
         constraints.extend(block_precedences(self.source.scenario, self.source.blocks))
         if self.source.scenario.scenario == "spacecraft":
-            from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_constraints
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_constraints
             constraints.extend(calibration_constraints(self.source.goals))
         for constraint in constraints:
             rule = constraint.get("expression", {})

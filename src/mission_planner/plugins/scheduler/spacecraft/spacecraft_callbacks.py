@@ -48,11 +48,9 @@ class SpacecraftCallbacks:
     def __init__(self, scenario, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
                  constraint_goals=None, parallel=False, forecast_end_s=None):
         from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-        from mission_planner.scenarios.spacecraft.spacecraft_post_cryo import validate_post_cryo
-        validate_post_cryo(scenario.config)
         self.scenario, self.goals = scenario, goals
         self.constraint_goals = goals if constraint_goals is None else constraint_goals
-        from mission_planner.scenarios.spacecraft.spacecraft_preferences import validate
+        from mission_planner.plugins.scheduler.spacecraft.preference_contract import validate
         self.preference_policy = validate(scenario, self.constraint_goals)
         self.origin_s, self.prefix = origin_s, prefix
         self.parallel = parallel
@@ -209,7 +207,7 @@ class SpacecraftCallbacks:
         if scenario.config.get('constraints'):
             from mission_planner.domain.formula_constraints import project_snapshot_constraints
             if scenario.scenario == 'spacecraft':
-                from mission_planner.scenarios.spacecraft.spacecraft_predicates import retain_predicate_context
+                from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
                 retain_predicate_context(scenario, self.constraint_goals)
             scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], {a.goal_id for a in actions})
         names = {a.name for a in actions}
@@ -237,7 +235,8 @@ class SpacecraftCallbacks:
             result = self.twin.simulate_nominal(checked, scenario.seed)
             from mission_planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
             data_errors = data_violations(result)
-            native = result.provenance.get("soap_result") or {}
+            from mission_planner.domain.simulation import native_result_view
+            native = native_result_view(result.provenance.get("soap_result"))
             computation = native.get("status", "SUCCESS" if result.success else "INFEASIBLE")
             missing_evidence = {"SOAP_OUTPUT_INVALID", "SOAP_TRACE_INCOMPLETE", "TELEMETRY_MISSING",
                                 "DUMP_TELEMETRY_MISSING", "STABILIZATION_TELEMETRY_MISSING",

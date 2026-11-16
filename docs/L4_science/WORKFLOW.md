@@ -29,26 +29,7 @@
 Ниже геометрию и движение антенн рассчитывают действующие L2/L3, а научный
 этап проверяет только передачу записей. Входы антенн явно учебные.
 
-<!-- example: runnable nominal_science_evaluation -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-intent.scenario.profile.observation = 'ariadna_nominal'
-intent.scenario.profile.science = 'workflow_science'
-project = MissionProject(name='nominal-science')
-project.add_item(intent)
-planner = MissionPlanner(project)
-result = planner.evaluate(intent)
-
-assert result.feasible and result.twin.success
-assert result.science.inference['workflow_status'] == 'COMPLETE'
-assert result.science.inference['status'] == 'NOT_AVAILABLE'
-assert result.science.provenance['external_model_called'] is False
-print(result.science.metrics)  # {'processed_records': 1}
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/scenarios/12_science_workflow.py).
 
 `processed_records` — служебный счётчик в единицах `1`. Он не определяет
 качество наблюдения. Значение `COMPLETE` означает завершение шага программы,
@@ -67,7 +48,7 @@ print(result.science.metrics)  # {'processed_records': 1}
 
 <!-- example: runnable saved_nominal_workflow -->
 ```python
-from mission_planner.scenarios.composition import analysis_workflow
+from mission_planner.plugins.experiment.composition import analysis_workflow
 
 workflow = analysis_workflow('nominal-processing', [
     {'channel_id': 'Основной', 'observation': 'ariadna_nominal', 'science': 'workflow_science'},
@@ -143,3 +124,27 @@ run = planner.pipeline({
 
 Реализация: [workflow.py](../../src/mission_planner/plugins/science/workflow.py).
 Физический интерфейс библиотеки описан отдельно в [ARIADNA](../external_modules/ARIADNA.md).
+
+## Явные области анализа одного исполнения
+
+Для одного физического исполнения можно выбрать разные наборы целей и L4.
+В каждой строке `analyze_execution_channels` необязательные `goal_ids`
+перечисляют именно ваши цели, `domain` задаёт область выбранного научного
+плагина, `science_config` содержит его научные параметры. Библиотека не
+выбирает состав этих областей и не суммирует их показатели.
+
+```python
+channels = [
+    {'channel_id': 'my-observations', 'goal_ids': observation_ids,
+     'domain': 'spacecraft', 'observation': 'single_dish', 'science': 'single_dish_completion'},
+    {'channel_id': 'other-analysis', 'goal_ids': other_ids,
+     'observation': 'workflow_observation', 'science': 'workflow_science'},
+]
+analysis = planner.run_task(execution, task='analyze_execution_channels', channels=channels)
+```
+
+Имена целей берутся из вашего исполненного плана. Укажите также необходимые
+подготовки и калибровки: они не добавляются скрыто. Время команд, телеметрия
+и исходное состояние L3 сохраняются; физическая модель не запускается заново.
+Выборка для L4 не является новым проверенным расписанием.
+Полный самостоятельный пример — [свой блок и каналы](../../tutorials/scenarios/01_user_blocks.py).

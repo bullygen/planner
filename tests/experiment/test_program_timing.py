@@ -10,7 +10,7 @@ from mission_planner.domain.program_origin import validate_program_origin
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.system_bindings import bind_system
 from mission_planner.plugins.experiment.system_runtime import model_programs
-from mission_planner.scenarios.composition import revise_program_time
+from mission_planner.plugins.experiment.composition import revise_program_time
 
 
 def test_calendar_revision_preserves_original_window_and_rebuilds_checked_goals():

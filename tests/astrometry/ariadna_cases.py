@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def scientific_intent(scan_count=1):

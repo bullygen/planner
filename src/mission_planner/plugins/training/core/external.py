@@ -244,6 +244,9 @@ class FunctionTrainer(FunctionEngine):
                 from mission_planner.app.scheduling import planning_engine, run_scheduler
                 result = run_scheduler(planning_engine(planner, source.scenario), 'check', candidate,
                     twin=planner.registry.resolve('twin', source.scenario))
+            # evaluate may have published this value already. Attribution of
+            # the selected model belongs to a new version, not to that result.
+            result = result.clone()
             result.provenance = {**result.provenance, 'external_model': {
                 'module': self.module.name, 'model': model.name, 'sandbox': True}}
             return result

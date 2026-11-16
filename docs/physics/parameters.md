@@ -268,25 +268,32 @@ read_registry(product)
 ```python
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import DataProduct, MissionProject
-from mission_planner.plugins.parameters import read_registry, registry_product
-from mission_planner.scenarios.spacecraft.navigator_profiles import navigator_registry
+from datetime import date
+from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry, read_registry, registry_product
 
-registry = navigator_registry('navigator_generic')
-product = registry_product(registry, name='declared-platform-inputs')
+area = ParameterRecord(parameter_id='collector.area', label='Площадь коллектора',
+    quantity='area', unit='m2', value=None, parameter_bounds=(10., 12.),
+    source_kind='synthetic', calibration_status='not_calibrated', coverage=('my-device',),
+    model_assumptions=('Учебный проектный диапазон, не измерение',),
+    source_url_or_ref='notebook:explicit-design-range', retrieval_date=date.today().isoformat(),
+    unknown_reason='Точечная площадь ещё не выбрана')
+registry = ParameterRegistry(registry_id='my-inputs', configuration_id='my-device',
+                             revision=1, parameters=(area,))
+product = registry_product(registry, name='declared-inputs')
 restored = DataProduct.from_dict(product.to_dict())
 assert read_registry(restored) == registry
 
 planner = MissionPlanner(MissionProject(name='parameter-example'))
 planner.project.add_item(restored)
 report = planner.run_task(restored, task='parameter_passport_view')
-assert report['configuration_id'] == 'navigator_generic'
+assert report['configuration_id'] == 'my-device'
 assert any(row['value_status'] == 'range_only' for row in report['rows'])
 print([(row['parameter_id'], row['value_status']) for row in report['rows'][:3]])
 ```
 
-Этот пример читает установленный набор исходных сведений общего семейства.
-Наличие чисел или диапазонов в нём не заполняет автоматически полную массу
-SOAP, параметры приёмника или тепловые характеристики.
+Этот пример задаёт свой паспорт прямо в блокноте. В библиотеке нет готовых
+паспортов аппаратов и подстановки значений по имени платформы. Диапазон
+площади не заполняет автоматически массу, приёмник или тепловые характеристики.
 
 ## Привязка к задаче космического аппарата
 
@@ -300,13 +307,13 @@ SOAP, параметры приёмника или тепловые характ
 отсутствующие остаются `unknown`. Прочая конфигурация не объявляется
 автоматически покрытой паспортом. `attach_passport` возвращает новую задачу,
 сверяет связанные числа и сохраняет паспорт; физические настройки исходной
-задачи не заменяются значениями пресета.
+задачи не заменяются числами из паспорта.
 
 Через `MissionPlanner.run_task` доступны:
 
 | Объект и `task` | Аргументы |
 | --- | --- |
-| Проект, `parameter_passport` | Либо `preset`, либо `registry` с полным словарём |
+| Проект, `parameter_passport` | `registry` с полным явным словарём пользователя |
 | Задача опыта, `parameter_passport` | `passport_name` — имя сохранённого продукта |
 | Задача опыта, `capture_parameter_passport` | `configuration_id` — имя пользовательской конфигурации |
 | Продукт паспорта, `parameter_passport_view` | Без дополнительных аргументов; только чтение |
@@ -317,5 +324,5 @@ SOAP, параметры приёмника или тепловые характ
 
 Исходники: [общий паспорт](../../src/mission_planner/plugins/parameters.py),
 [JSON-схема](../../src/mission_planner/plugins/parameter-registry-1.0.schema.json),
-[привязка к задаче](../../src/mission_planner/scenarios/parameter_passports.py),
-[наборы конфигураций аппарата](../../src/mission_planner/scenarios/spacecraft/navigator_profiles.py).
+[привязка к задаче](../../src/mission_planner/plugins/parameter_passports.py),
+[связи с физическими полями аппарата](../../src/mission_planner/plugins/twin/spacecraft/spacecraft_passport.py).

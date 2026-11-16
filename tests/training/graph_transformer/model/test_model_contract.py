@@ -217,7 +217,7 @@ def test_promotion_is_explicit_immutable_and_requires_saved_evidence(registry_fi
     assert [validated.state, production.state, retired.state, rejected.state] == ['VALIDATED', 'PRODUCTION', 'RETIRED', 'REJECTED']
     assert set(production.benchmark['roles']) == {'l2'}
     for terminal in (retired, rejected):
-        with pytest.raises(Exception, match='MODEL_PROMOTION_INVALID'):
+        with pytest.raises(Exception, match='OPERATION_PARAMETERS_INVALID'):
             planner.promote_model(terminal, state='EXPERIMENTAL')
     planner.project.get_item(benchmark.name).metrics['gates']['cost_improvement'] = False
     with pytest.raises(Exception, match='BENCHMARK_EVIDENCE_MISMATCH'):

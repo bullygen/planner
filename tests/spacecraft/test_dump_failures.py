@@ -20,7 +20,7 @@ from application.test_recovery import craft_registry
 
 
 def fault():
-    return {'type': 'dump_long_stabilization', 'dump_goal_ids': ['recovery:dump']}
+    return {'type': 'dump_long_stabilization', 'dump_goal_ids': ['recovery:dump'], 'policy': {'offset_s': 3600., 'slope_s_per_mm_s': 0.}}
 
 
 def test_named_pessimistic_rule_preserves_commands_and_measured_impulse():
@@ -33,7 +33,7 @@ def test_named_pessimistic_rule_preserves_commands_and_measured_impulse():
     errors, durations, measured = dump_feedback(variant, telemetry(variant))
     assert durations == {'recovery:stabilize': 3600.}
     assert [v.code for v in errors] == ['STABILIZATION_TOO_SHORT']
-    assert measured[0]['policy'] == 'pessimistic' and measured[0]['command_policy'] == 'nominal'
+    assert measured[0]['policy'] == {'offset_s': 3600., 'slope_s_per_mm_s': 0.} and measured[0]['command_policy'] == {'offset_s': 70., 'slope_s_per_mm_s': 14.}
     assert measured[0]['delta_v_for_policy_mm_s'] == 1.
     assert measured[0]['propellant_used_kg'] == .001
     assert not measured[0]['complete'] and parent.to_dict() == before
@@ -53,7 +53,7 @@ def test_named_ensemble_dispatch_changes_configuration_without_changing_commands
 
 
 @pytest.mark.parametrize('bad', [
-    {'type': 'dump_long_stabilization'},
+    {'type': 'dump_long_stabilization', 'policy': {'offset_s': 3600., 'slope_s_per_mm_s': 0.}},
     fault() | {'factor': 2.}, fault() | {'dump_goal_ids': []},
     fault() | {'dump_goal_ids': ['recovery:stabilize']},
     fault() | {'dump_goal_ids': ['missing']}, fault() | {'dump_goal_ids': ['recovery:dump']*2},

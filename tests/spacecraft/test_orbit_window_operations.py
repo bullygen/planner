@@ -9,7 +9,7 @@ from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import art
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.app.registry import default_registry
 from mission_planner.domain import ExperimentIntent, PlanEvaluation, ScheduleCandidate, ScienceEvaluation
-from mission_planner.scenarios.svlbi import demo_intent
+from fixtures.interferometry import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 from spacecraft.test_orbit_files import orbit_fixture
 
@@ -23,7 +23,7 @@ def workflow(tmp_path):
     source.write_bytes((tmp_path / "original.oem").read_bytes())
     intent = demo_intent(scan_count=1)
     intent.scenario.horizon_s = 10.
-    intent.scenario.config["objectives"] = [{"name": "image", "source": "science", "metric": "image", "unit": "1", "direction": "max"},
+    intent.scenario.config["objectives"] = [{"name": "image", "source": "planning", "metric": "target_count", "unit": "1", "direction": "max"},
                                              {"name": "cost", "source": "execution", "metric": "cost", "unit": "1", "direction": "min"}]
     project.add_item(intent)
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / "run")
@@ -74,8 +74,8 @@ def test_shared_registry_binds_twin_and_both_schedulers_to_project(workflow):
     twin = bound.get("twin", "soap")
     assert twin.artifact_store is store and twin.project_id == planner.project.name
     assert bound.get("scheduler", "gds").spacecraft_twin is twin
-    assert bound.get("scheduler", "svlbi_windows").twin is twin
-    assert bound.get("scheduler", "svlbi_windows").local.spacecraft_twin is twin
+    assert bound.get("scheduler", "windowed_gds").twin is twin
+    assert bound.get("scheduler", "windowed_gds").local.spacecraft_twin is twin
     assert registry.get("twin", "soap").artifact_store is None
 
 

@@ -33,15 +33,23 @@ class Snapshot(Super):
 
     OPERATION = "snapshot"
 
+    def __init__(self, planner):
+        """Связать операцию с контекстом её проекта без обращения к внутренним полям MSB."""
+        super().__init__(planner)
+        self.planner = planner
+
     def _snapshot_missionproject(self, obj, attributes):
         """Имя зависит от содержания; прежние snapshots не перезаписываются."""
+        if obj is not self.planner.project:
+            from mission_planner.errors import PlannerError
+            raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
         data = dict(attributes["scenario"])
         data["name"] = "scenario-" + digest(data)[:20]
         scenario = ScenarioSnapshot.from_dict(data)
         if scenario.name in {item.name for item in obj.get_items()}:
             return obj.get_item(scenario.name)
-        obj.add_item(scenario)
-        return obj.get_item(scenario.name)
+        from mission_planner.app.results import publish_named
+        return publish_named(self.planner, scenario)
 
 
 class MissionPlanner(Manipulator):
@@ -52,6 +60,8 @@ class MissionPlanner(Manipulator):
                  artifact_store=None, payload_threshold_bytes=256 * 1024, routine_registry=None, plugins=None):
         super().__init__(managing_object=project, base_classes=DOMAIN_TYPES)
         self.project = project
+        from mission_planner.domain.publications import validate_publications
+        self._publication_baseline = validate_publications(project)
         from mission_planner.app.routines import default_routine_registry
         self.run_directory, self.control, self.progress = run_directory, control, progress
         self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
@@ -69,22 +79,52 @@ class MissionPlanner(Manipulator):
         from mission_planner.app.evaluation_measurements import EvaluationMeasurements
         self.measurements = EvaluationMeasurements(self)
         self.add_interceptor(self.measurements)
-        self.register_operation(Snapshot(self))
+        from mission_planner.app.operation_catalogue import OperationBoundary, assemble_operations
+        implementations, catalogue = assemble_operations(self.registry.application_plugins(),
+                                                         self.operation_implementations())
+        for operation in implementations:
+            self.register_operation(operation(self))
+        published = {item['operation'] for item in catalogue.describe().values()}
+        if set(self.get_supported_operations()) != published:
+            from mission_planner.errors import PlannerError
+            raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Каждая MSB-операция должна иметь описание в общем каталоге')
+        self.operation_catalogue = catalogue
+        self.add_interceptor(OperationBoundary(self, catalogue))
+
+    @staticmethod
+    def operation_implementations():
+        """Shared MSB verbs; numerical and architecture-specific implementations belong to plugins."""
         from mission_planner.operations.constraints import ConstraintCoverage
-        self.register_operation(ConstraintCoverage(self))
-        from mission_planner.operations.routines import InstantiateRoutine
-        self.register_operation(InstantiateRoutine(self))
         from mission_planner.operations.hierarchy import OPERATIONS as HIERARCHY_OPERATIONS
-        from mission_planner.operations.workflow import OPERATIONS
-        for operation in (*OPERATIONS, *HIERARCHY_OPERATIONS):
-            self.register_operation(operation(self))
+        from mission_planner.operations.routines import InstantiateRoutine
         from mission_planner.operations.tasks import RunTask
-        from mission_planner.plugins.training.graph_transformer.workflow.operations import (
-            OPERATIONS as TRAINING_OPERATIONS,
-        )
-        self.register_operation(RunTask(self))
-        for operation in TRAINING_OPERATIONS:
-            self.register_operation(operation(self))
+        from mission_planner.operations.pipelines import RunPipeline, RunTrainingPipeline
+        from mission_planner.operations.workflow import OPERATIONS
+        from mission_planner.plugins.training.core.operations import Propose, Train
+        return (Snapshot, ConstraintCoverage, InstantiateRoutine, *OPERATIONS, *HIERARCHY_OPERATIONS,
+                RunTask, RunPipeline, RunTrainingPipeline, Train, Propose)
+
+    def register_operation(self, super_instance, operation=None, *, descriptor=None):
+        """Register an installed extension through MSB, with the same mandatory public contract."""
+        catalogue = self.__dict__.get('operation_catalogue')
+        if catalogue is not None:
+            from mission_planner.errors import PlannerError
+            if descriptor is None:
+                raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Дополнительной операции нужен OperationDescriptor')
+            name = operation or super_instance.OPERATION
+            if descriptor.operation != name or descriptor.task is not None:
+                raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Контракт должен описывать регистрируемый глагол')
+            catalogue.check_registration(descriptor, namespace=descriptor.provider_id)
+        super().register_operation(super_instance, operation=operation)
+        if catalogue is not None:
+            catalogue.register(descriptor)
+
+    def validate_request(self, operation, obj=None, attributes=None, *, contract_version=None):
+        """Dry-run the same contract used by dispatch and worker admission; run no algorithms."""
+        from mission_planner.domain.publications import validate_publications
+        validate_publications(self.project, expected=self._publication_baseline)
+        return self.operation_catalogue.normalize(operation, self.project if obj is None else obj,
+            {} if attributes is None else attributes, context=self, contract_version=contract_version)
 
     def history(self, name=None, changed_only=False):
         """Прочитать журнал запросов в памяти или на диске через public MSB.
@@ -122,6 +162,7 @@ class MissionPlanner(Manipulator):
                   for cls in DOMAIN_TYPES}
         descriptions = {cls.__name__: cls.__doc__ for cls in DOMAIN_TYPES}
         return {"model": self.describe_model(), "operations": self.describe_operations(),
+                "public_operations": self.operation_catalogue.describe(),
                 "tasks": self.registry.describe_tasks(),
                 "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
                 "input_forms": self.registry.describe_input_forms(),

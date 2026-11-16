@@ -13,7 +13,7 @@ from mission_planner.plugins.science.spacecraft.spacecraft_delivery import deliv
 from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
-from mission_planner.scenarios.parameter_passports import attach_passport
+from mission_planner.plugins.parameter_passports import attach_passport
 
 
 def clock(latency=2.):

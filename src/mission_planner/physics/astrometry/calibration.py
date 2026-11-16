@@ -66,7 +66,7 @@ transition_probe(source) должен вернуть success, duration_s и cert
 Выбор оптимален только среди рассмотренных допустимых калибраторов при этом
 входном состоянии; после изменения prefix сертификат нужно получить заново.
 """
-        from mission_planner.scenarios.data_products import require_product, CALIBRATION
+        from mission_planner.plugins.science.data_products import require_product, CALIBRATION
 
         catalogue = require_product(catalogue, CALIBRATION)
         if role not in {"flux", "phase", "bandpass", "instrumental"}:

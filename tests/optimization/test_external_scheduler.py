@@ -78,7 +78,7 @@ def test_assignment_success_does_not_hide_physical_failure(module):
 @pytest.mark.parametrize('protected', ['locked', 'past'])
 def test_edit_check_repair_preserves_protected_action(module, protected):
     planner, intent = module.example_planner()
-    plan = planner.schedule(intent)
+    plan = planner.schedule(intent).clone()
     first, second = plan.actions
     if protected == 'locked':
         first.locked = True

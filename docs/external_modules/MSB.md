@@ -187,26 +187,7 @@ print(duplicate.error)
 Ссылка `@имя_шага` обозначает результат предыдущего шага; `after` задаёт
 зависимость по порядку без передачи результата.
 
-<!-- example: runnable msb_pipeline_execution -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='sequential-operations')
-project.add_item(intent)
-planner = MissionPlanner(project)
-run = planner.pipeline({
-    'plan': {'operation': 'schedule', 'obj': intent},
-    'execution': {'operation': 'simulate', 'obj': '@plan'},
-}, concurrent=False)
-assert run.failed == []
-plan, execution = run.of('plan'), run.of('execution')
-assert plan.status == 'FEASIBLE' and execution.success
-assert run.output is execution
-print([action.goal_id for action in execution.executed_actions])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/scenarios/12_science_workflow.py).
 
 `run.of(name)` возвращает результат нужного шага, `run.output` — последнего,
 `run.failed` — имена неуспешных запросов. Ошибка шага не позволяет исполнить
@@ -300,7 +281,10 @@ replica = MissionPlanner(MissionProject(name='reproducible-project'), plugins=()
 replayed = replica.replay(entries)
 assert replayed.failed == []
 assert replica.project.to_dict() == before
-replica.project.get_item('input').data['value'] = 8
+changed = replica.project.get_item('input').clone()
+changed.name = 'changed-input'
+changed.data['value'] = 8
+replica.configure(replica.project, entity=changed.to_dict())
 assert original.project.to_dict() == before
 assert original.history() == entries
 ```
@@ -355,10 +339,16 @@ from mission_planner.app.extensions import ApplicationPlugin
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject, TimeWindow
 from mission_planner.ports.tasks import ScenarioTask
+from mission_planner.ports.operation import object_schema
 
 class WindowDuration(ScenarioTask):
+    """Прочитать длительность заданного пользователем окна в секундах."""
     TASK = 'example_window_duration'
     READ_ONLY = True
+    PARAMETERS_SCHEMA = object_schema()
+    RESULT_TYPES = (dict,)
+    RESULT_SCHEMA = object_schema({'duration': {'type': 'number'}, 'unit': {'const': 's'}},
+                                  required=('duration', 'unit'))
 
     def run_timewindow(self, obj, attributes):
         if attributes:

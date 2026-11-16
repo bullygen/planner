@@ -42,6 +42,7 @@ def test_msb_pipeline_and_domain_restore(workflow):
 def test_fault_strata_common_random_numbers(workflow):
     """Трёхстанционная сеть теряет EOP при потере станции; редкий stratum взвешен корректно."""
     planner, _, evaluation = workflow
+    evaluation = evaluation.clone()
     config = {"seed": 17, "samples_per_stratum": 2, "remove_failed_stations": True,
               "fault_strata": [{"name": "nominal", "probability": .99, "changes": []},
                                {"name": "lost-station", "probability": .01,
@@ -75,7 +76,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
     from mission_planner.domain import DynamicConstraintFeedback, ScheduleCandidate, Violation
     from mission_planner.domain.plans import schedule_hash
     from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from mission_planner.scenarios.spacecraft.spacecraft_propulsion import demo_intent as recovery_demo
+    from fixtures.propulsion import demo_intent as recovery_demo
 
     class RecordingScheduler(GdsScheduler):
         """Изолировать передачу feedback; физический repair проверяет native tutorial 16."""
@@ -107,9 +108,16 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
     assert [v.code for v in engine.received.violations] == ["STABILIZATION_TOO_SHORT"]
 
 
-def test_outer_checkpoint_replays_without_domain_execution(workflow, tmp_path):
+def test_outer_checkpoint_replays_without_domain_execution(tmp_path):
     """JSON checkpoint продолжает тот же NSGA-II; кэш запрещает повторный expensive evaluation."""
-    planner, intent, _ = workflow
+    from fixtures.antenna import demo_intent
+    intent = demo_intent(scan_count=2)
+    intent.scenario.config['objectives'] = [intent.scenario.config['objectives'][0],
+        {'name': 'elevation_margin', 'source': 'telemetry', 'metric': 'elevation_margin_deg',
+         'reduction': 'min', 'direction': 'max', 'unit': 'deg'}]
+    project = MissionProject(name='checkpoint')
+    project.add_item(intent)
+    planner = MissionPlanner(project)
     variables = [{"kind": "preferred_start", "goal_id": "scan-0", "bounds": [60., 75.]},
                  {"kind": "preferred_start", "goal_id": "scan-1", "bounds": [180., 195.]}]
     engine = OuterOptimizer()

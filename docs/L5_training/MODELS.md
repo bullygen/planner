@@ -147,39 +147,7 @@ $$
 нужна только для самостоятельного примера формата; рабочий вызов читает
 нормировку сохранённого обучающего набора.
 
-<!-- example: runnable training_network_forward -->
-```python
-import torch
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.plugins.training.graph_transformer.model.graph import (
-    build_graph, prefix_state, fit_normalization,
-)
-from mission_planner.plugins.training.graph_transformer.model.network import (
-    PlannerNetwork, tensor_graph, tensor_states,
-)
-
-intent = demo_intent(scan_count=1)
-graph = build_graph(intent)
-states = [prefix_state(intent, [])]
-normalization = fit_normalization([graph], states)
-vocabulary = sorted(set(graph['node_types']))
-architecture = {'hidden_size': 32, 'layers': 1, 'attention_heads': 4,
-                'feedforward_size': 64, 'dropout': 0.}
-torch.manual_seed(7)
-model = PlannerNetwork(architecture, vocabulary, ['duration_s']).eval()
-inputs = tensor_graph(graph, normalization, vocabulary)
-state_tensor = tensor_states(states, normalization)
-# Для показа API явно разрешаем единственную цель и запрещаем EOS.
-mask = torch.tensor([[True, False]])
-with torch.no_grad():
-    encoded = model.encode(inputs)
-    output = model(inputs, state_tensor, torch.empty(0, dtype=torch.long), mask, encoded=encoded)
-assert output['l2_values'].shape == (1, 3)
-assert output['policy_log_probability'].shape == (1, 2)
-assert torch.exp(output['policy_log_probability'][0, 1]).item() == 0.
-assert torch.allclose(output['policy_log_probability'].exp().sum(dim=1), torch.ones(1))
-print('Узлов:', len(graph['node_types']), 'Параметров:', sum(p.numel() for p in model.parameters()))
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/training/01_training.py).
 
 В настоящем построении программы маску предоставляет внешний проверяющий
 код предметной области; её нельзя произвольно заполнить `True` ради
@@ -283,23 +251,7 @@ $$
 PyTorch. Встроенный JSON не импортирует произвольный код по имени. Если
 нужен иной алгоритм и архитектура, используется общий внешний L5.
 
-<!-- example: runnable training_configuration_validation -->
-```python
-from mission_planner.scenarios.training import smoke_training_configuration
-from mission_planner.plugins.training.graph_transformer.learning.optimization import (
-    optimization_configuration, training_schedule,
-)
-from mission_planner.plugins.training.graph_transformer.learning.trainer import STAGES
-
-configuration = smoke_training_configuration(seed=7)
-configuration.update(cpu_threads=1, max_training_steps=2, max_validation_steps=2)
-configuration['stages'] = [{'name': 'gds_imitation_pretrain', 'epochs': 1}]
-resolved = optimization_configuration(configuration, ['duration_s'])
-stages, limits = training_schedule(resolved, STAGES)
-assert stages[0]['epochs'] == 1 and limits['cpu_threads'] == 1
-assert resolved['loss_weights']['outcome']['duration_s'] == 1.
-assert resolved is not configuration
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/training/01_training.py).
 
 Этот блок только проверяет настройки. Полный запуск с подготовленным набором
 имеет вид `planner.train(dataset, configuration=resolved)`; выбор размеров

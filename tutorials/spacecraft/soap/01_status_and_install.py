@@ -1,4 +1,5 @@
 """Состояние установки SOAP через публичный адаптер, без установки и сети."""
+
 from soap_adapter import SoapAdapter
 
 
@@ -7,7 +8,7 @@ def installation_status(*, adapter=None):
     return (adapter or SoapAdapter()).status()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     status = installation_status()
-    print('Состояние:', status['state'])
-    print('Исполняемые файлы доступны:', status['runtime']['ok'])
+    print("Состояние:", status["state"])
+    print("Исполняемые файлы доступны:", status["runtime"]["ok"])

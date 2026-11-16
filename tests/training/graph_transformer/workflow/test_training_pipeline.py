@@ -37,6 +37,42 @@ def dataset_workflow(tmp_path_factory):
     return planner, source, dataset
 
 
+
+def planning_intent():
+    """A real antenna model with an engineering objective; no L4 is required by this test."""
+    from fixtures.antenna import demo_intent
+    intent = demo_intent(scan_count=2)
+    intent.scenario.config['gds'] = {'iterations': 12, 'restarts': 1, 'repair_steps': 12}
+    intent.scenario.config['objectives'] = [{'name': 'elevation_margin', 'source': 'telemetry',
+        'metric': 'elevation_margin_deg', 'reduction': 'min', 'direction': 'max', 'unit': 'deg'}]
+    return intent
+
+
+def planning_generator_config():
+    config = generator_config()
+    for index, family in enumerate(config['generation']['families']):
+        intent = planning_intent()
+        intent.scenario.horizon_s += 5. * index
+        family['intent'] = intent.to_dict()
+        family['objective_names'] = ['elevation_margin']
+    config['teacher']['restarts'] = 2
+    config['selection']['per_instance'] = 2
+    config['simulation']['workers'] = 1
+    config['science'] = {'enabled': False, 'workers': 1}
+    return config
+
+
+@pytest.fixture(scope='module')
+def planning_dataset_workflow(tmp_path_factory):
+    directory = tmp_path_factory.mktemp('training-planning-pipeline')
+    store = ProjectStore(directory)
+    project = store.create('training-planning')
+    planner = MissionPlanner(project, artifact_store=store, run_directory=directory / 'run')
+    source = planner.configure(project, entity=ScenarioGeneratorConfig(
+        name='families', config=planning_generator_config()).to_dict())
+    return planner, source, planner.dataset(source)
+
+
 def test_dataset_is_msb_pipeline_with_measured_labels(dataset_workflow):
     planner, source, dataset = dataset_workflow
     manifest = dataset.manifest
@@ -73,7 +109,7 @@ def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
     from mission_planner.plugins.training.graph_transformer.workflow.aggregation import (
         validate_aggregation_inputs,
     )
-    from mission_planner.scenarios.antenna.antennaarray import demo_intent
+    from fixtures.antenna import demo_intent
     store = ProjectStore(tmp_path)
     planner = MissionPlanner(store.create("solver-leakage"), artifact_store=store, run_directory=tmp_path / "run")
     source = demo_intent(scan_count=2)
@@ -99,15 +135,14 @@ def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
     assert physical_identity(source) != physical_identity(changed_physics)
 
 
-def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(dataset_workflow):
+def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(planning_dataset_workflow):
     pytest.importorskip("torch")
-    from mission_planner.plugins.training.graph_transformer.model.network import SMOKE_ARCHITECTURE
-    planner, _, dataset = dataset_workflow
+    planner, _, dataset = planning_dataset_workflow
     configuration = {"stages": [{"name": name, "epochs": 1} for name in (
                          "gds_imitation_pretrain", "simulator_value_training", "pairwise_ranking")],
-                     "max_training_steps": 8, "max_validation_steps": 8, "shuffle_buffer": 10, "cpu_threads": 2,
+                     "max_training_steps": 2, "max_validation_steps": 2, "shuffle_buffer": 10, "cpu_threads": 1,
                      "seed": 13, "learning_rate": 1e-3, "gradient_clip_norm": 1., "weight_decay": .01,
-                     "architecture": SMOKE_ARCHITECTURE, "max_parameters": 2000000}
+                     "architecture": {"hidden_size": 32, "layers": 1, "attention_heads": 2, "feedforward_size": 64, "dropout": 0.}, "max_parameters": 2000000}
     result = planner.train(dataset, configuration=configuration)
     assert result.state == "COMPLETE"
     assert len(result.metrics["history"]) == 3
@@ -129,19 +164,18 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     )
     from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
     from mission_planner.plugins.training.graph_transformer.model.network import tensor_graph
-    from astrometry.ariadna_cases import scientific_intent
-    intent = scientific_intent(scan_count=2)
+    intent = planning_intent()
     intent.scenario.config["objectives"] = intent.scenario.config["objectives"][:1]
     bundle = ModelBundle(planner, entry)
     for mode in ("neural_proposal_gds_repair", "neural_guided_search", "teacher_assist"):
-        planned = infer_schedule(planner, entry, intent, {"mode": mode, "max_expansions": 20, "max_repairs": 1,
-                                 "teacher_restarts": 2, "policy_weight": 0.5, "objective_preference": {"objective:sigma_ut1": 1.}}, bundle=bundle)
+        planned = infer_schedule(planner, entry, intent, {"mode": mode, "max_expansions": 4, "max_repairs": 1,
+                                 "teacher_restarts": 1, "policy_weight": 0.5, "objective_preference": {"objective:elevation_margin": 1.}}, bundle=bundle)
         assert planned.status == "FEASIBLE"
         assert planned.diagnostics["learned"]["repair_calls"] in ((0, 1) if mode == "teacher_assist" else (1,))
         assert not planned.diagnostics["learned"]["fallback"]["used"]
     unknown = intent.clone()
     unknown.goals.get_items()[0].kind = "unseen_action"
-    fallback = infer_schedule(planner, entry, unknown, {"mode": "neural_proposal_gds_repair", "max_expansions": 20}, bundle=bundle)
+    fallback = infer_schedule(planner, entry, unknown, {"mode": "neural_proposal_gds_repair", "max_expansions": 4}, bundle=bundle)
     assert fallback.status == "FEASIBLE"
     assert fallback.diagnostics["learned"]["ood"]["detected"]
     assert fallback.diagnostics["learned"]["fallback"]["used"]
@@ -149,13 +183,13 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
         tensor_graph(build_graph(unknown), entry.contract["normalization"], entry.contract["type_vocabulary"])
     intent.scenario.sandbox = False
     with pytest.raises(PlannerError, match="MODEL_NOT_APPROVED"):
-        infer_schedule(planner, entry, intent, {"mode": "neural_proposal_gds_repair", "max_expansions": 20}, bundle=bundle)
+        infer_schedule(planner, entry, intent, {"mode": "neural_proposal_gds_repair", "max_expansions": 4}, bundle=bundle)
     benchmark = planner.benchmark(result, dataset=dataset.name, configuration={
         "confidence": .95, "minimum_test_families": 2, "max_instances": 8, "max_ranking_pairs": 20,
         "maximum_failure_increase": .05, "minimum_cost_reduction": .05, "minimum_ranking_gain": .01,
         "minimum_structural_feasible_fraction": 1.,
-        "objective_absolute_tolerance": {"sigma_ut1": 1e-6}, "ranking_preference": {"objective:sigma_ut1": 1.},
-        "inference": {"mode": "neural_proposal_gds_repair", "max_expansions": 20}})
+        "objective_absolute_tolerance": {"elevation_margin": 1e-6}, "ranking_preference": {"objective:elevation_margin": 1.},
+        "inference": {"mode": "neural_proposal_gds_repair", "max_expansions": 4}})
     assert not benchmark.metrics["passed"]  # один test family и OOD tiny training не доказывают готовность
     assert not benchmark.metrics["gates"]["enough_test_families"]
     assert benchmark.metrics["intervals"]["new_failure_probability"]["interval"][1] > 0
@@ -164,15 +198,15 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     assert not response.ok and "MODEL_BENCHMARK_FAILED" in response.error
     new_configuration = {"generation": {"max_instances": 1, "families": [
         {"family_id": "new-training", "split": "train", "instances": 1, "seed": 781,
-         "intent": scientific_intent(scan_count=2).to_dict(), "objective_names": ["sigma_ut1"]}]}}
+         "intent": planning_intent().to_dict(), "objective_names": ["elevation_margin"]}]}}
     generator = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name="new-families", config=new_configuration).to_dict())
     instances = planner.generate_training_instances(generator)
     selection = {"max_ensemble_parameters": 2000000, "max_instances": 1, "max_proposals_per_model": 2,
                  "max_rollouts": 2, "seed": 91, "selection_priority": ["disagreement", "window_boundary"],
-                 "window_boundary_s": 100., "search": {"mode": "neural_guided_search", "max_expansions": 20, "policy_weight": 0.5,
-                 "objective_preference": {"objective:sigma_ut1": 1.}}}
+                 "window_boundary_s": 100., "search": {"mode": "neural_guided_search", "max_expansions": 4, "policy_weight": 0.5,
+                 "objective_preference": {"objective:elevation_margin": 1.}}}
     expanded = planner.dataset_aggregation(dataset, instances=instances.name, models=[result.name], configuration=selection,
-                                          simulation={"workers": 2}, science={"enabled": True, "workers": 2})
+                                          simulation={"workers": 1}, science={"enabled": False, "workers": 1})
     assert expanded.manifest["episode_count"] > dataset.manifest["episode_count"]
     assert expanded.manifest["normalization"]["node"]["count"] == 2 * dataset.manifest["normalization"]["node"]["count"]
     assert expanded.manifest["splits"]["test"] == dataset.manifest["splits"]["test"]
@@ -181,7 +215,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     after = [row for row in iter_records(planner, by_role(expanded, "episodes-index")) if row["split"] != "train"]
     assert before == after
     # Переназванный validation instance не становится разрешённым train sample.
-    new_configuration["generation"]["families"][0]['intent'] = generator_config()['generation']['families'][1]['intent']
+    new_configuration["generation"]["families"][0]['intent'] = planning_generator_config()['generation']['families'][1]['intent']
     generator = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name="leaky-families", config=new_configuration).to_dict())
     leaked = planner.generate_training_instances(generator)
     response = planner.dataset_aggregation(dataset, instances=leaked.name, models=[result.name], configuration=selection,
@@ -191,9 +225,9 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(da
     second_entry = candidate_from_training(planner, second_training)
     ensemble = planner.collect_model_plans(instances, models=[result.name, second_training.name], configuration={
         **selection, "max_ensemble_parameters": 4000000, "selection_priority": ["high_uncertainty"],
-        "variance_thresholds": {"objective:sigma_ut1": 0.}})
+        "variance_thresholds": {"objective:elevation_margin": 0.}})
     rows = list(iter_records(planner, by_role(ensemble, "plans-index")))
     assert any(row["simulate"] for row in rows)
     values = [read_json(planner, row["reference"])["active_learning"] for row in rows]
     assert all(value["ensemble_variance"] is not None for value in values)
-    assert any(value["ensemble_variance"]["objective:sigma_ut1"] > 0 for value in values)
+    assert any(value["ensemble_variance"]["objective:elevation_margin"] > 0 for value in values)

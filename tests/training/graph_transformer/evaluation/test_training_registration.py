@@ -78,19 +78,3 @@ def test_collect_can_use_training_run_without_registering_it(registry_fixture, m
         return TeacherPlans(name='collected', instances_ref=by_role(run, 'dataset-manifest'))
     monkeypatch.setattr(aggregation, 'collect_model_plans', collect)
     assert isinstance(planner.collect_model_plans(TrainingInstances(name='fixture'), models=[run.name], configuration={}), TeacherPlans)
-
-
-def test_training_cli_preserves_run_without_automatic_registration(tmp_path, monkeypatch):
-    from mission_planner.app import scenario_runner
-    from mission_planner.domain import DatasetManifest, ScenarioGeneratorConfig, TrainingRun
-    calls = []
-    def execute(store, project_id, operation, object_name, attributes):
-        calls.append(operation)
-        result = DatasetManifest(name='literal-dataset') if operation == 'dataset' else TrainingRun(name='literal-trained', state='COMPLETE')
-        store.mutate(project_id, lambda project: project.add_item(result))
-        return result, 'literal-job-' + operation
-    monkeypatch.setattr(scenario_runner, 'execute_operation', execute)
-    receipt = scenario_runner.run('training', data_root=tmp_path/'data', project_id='fixture',
-        source=ScenarioGeneratorConfig(name='input', config={'literal': True}), workflow_configuration={'literal': True})
-    assert calls == ['dataset','train'] and receipt['result_name'] == 'literal-trained'
-    assert not any(isinstance(item, ModelRegistryEntry) for item in scenario_runner.ProjectStore(tmp_path/'data').open('fixture').get_items())

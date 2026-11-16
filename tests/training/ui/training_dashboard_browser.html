@@ -13,7 +13,7 @@ try {
   const host={$,state,node,items:()=>Object.values(state.project.items),button:(text,action)=>{const element=node('button',text);element.addEventListener('click',action);return element;},
     selectObject:()=>{},projectURL:path=>path,formatMetric:String,statuses:{},api:async url=>fetch(url)};
   const extensions=UIExtensions.create();
-  await extensions.load([{name:'training',module:'/scenarios/ui/training.js',fragments:{'training-details':'/scenarios/ui/training-details.html'}}],host);
+  await extensions.load([{name:'training',module:'/plugins/training/core/ui/training.js',fragments:{'training-details':'/plugins/training/core/ui/training-details.html'}}],host);
   check($('training-summary')&&$('training-jobs-summary'),'installed module and fragment loaded');
   state.selected={type:'TrainingRun',metrics:{history:Array.from({length:101},(_,epoch)=>({stage:'gds_imitation_pretrain',epoch,train:{loss:0,samples:2},validation:{loss:.25,samples:1}})),best:{gds_imitation_pretrain:{epoch:4,loss:.25}}}};
   extensions.emit('renderTraining');

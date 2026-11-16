@@ -117,7 +117,7 @@ class GeometryScienceEngine:
         if data.fidelity != 'geometry_only':
             raise PlannerError('SCIENCE_PROFILE_MISMATCH', 'uv_beam принимает только geometry_only')
         settings = geometry_configuration(data.scenario.config)
-        from mission_planner.scenarios.svlbi_ground import validate_ground_array
+        from mission_planner.plugins.science.astrometry.ground_array import validate_ground_array
         validate_ground_array(data.scenario, require_sensitivity=False)
         validate_spectral_configuration(data.scenario.config, geometry_only=True)
         coordinates = np.asarray(data.arrays.get('uvw_lambda', []), dtype=float)

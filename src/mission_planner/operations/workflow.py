@@ -45,6 +45,8 @@ class Configure(PlannerOperation):
 
     def _configure_missionproject(self, obj, attributes):
         """JSON восстанавливает только перечисленные доменные типы, без загрузки кода."""
+        if obj is not self.planner.project:
+            raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
         from mission_planner.domain import PlanNode
         allowed = self.configurable_types()
         data = attributes["entity"]
@@ -72,8 +74,8 @@ class Configure(PlannerOperation):
             if has_sealed(entity) or entity.contract is not None:
                 raise PlannerError("PLAN_RECHECK_REQUIRED", "Проверенные блоки и контракты создаются из проверенного расписания")
             validate_node(entity)
-        obj.add_item(entity)
-        return obj.get_item(entity.name)
+        from mission_planner.app.results import publish_named
+        return publish_named(self.planner, entity)
 
 
 class Freeze(PlannerOperation):
@@ -221,13 +223,15 @@ class Infer(PlannerOperation):
         return self.keep(run_science(self.engine('science', obj.scenario), 'infer', self.planner.materialize(obj)))
 
 
-def objective_values(schedule, science, twin, robustness=None, *, observation=None, plugins=None):
+def objective_values(schedule, science, twin, robustness=None, *, observation=None, plugins=None, source_kinds=None):
     """Выбрать метрики и перевести из объявленных L3/L4 единиц в единицы цели."""
     objective_units(schedule.scenario)
     values = {}
     planning = None
     for spec in schedule.scenario.config.get("objectives", []):
         source, key = spec["source"], spec["metric"]
+        if source_kinds is not None and source not in source_kinds:
+            continue
         if source == "science":
             if science is None:
                 raise PlannerError('OBJECTIVE_UNAVAILABLE', 'Нет результата L4 для научной цели', metric=key)

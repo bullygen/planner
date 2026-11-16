@@ -9,7 +9,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_fa
 from mission_planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
-from mission_planner.scenarios.spacecraft.spacecraft_downlink import paired_downlinks
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
 from spacecraft.test_spacecraft_resource_contracts import schedule
 from spacecraft.test_spacecraft_data_failures import recording
 from spacecraft.test_spacecraft_data_failures import fault
@@ -116,8 +116,8 @@ def test_station_binding_must_be_known_and_unique_even_for_a_single_rate():
 
 
 def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_calibration():
-    from scenarios.svlbi_cases import scientific_plan
-    from scenarios.test_svlbi_sequence import execution
+    from interferometry.svlbi_cases import scientific_plan
+    from interferometry.test_svlbi_sequence import execution
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); observer = VisibilityObservationEngine()
     station = schedule.scenario.config['stations'][0]['station_id']
@@ -131,8 +131,8 @@ def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_cali
 
 
 def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_data():
-    from scenarios.svlbi_cases import scientific_plan
-    from scenarios.test_svlbi_sequence import execution
+    from interferometry.svlbi_cases import scientific_plan
+    from interferometry.test_svlbi_sequence import execution
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); scan = schedule.actions[1]
     stations = [row['station_id'] for row in schedule.scenario.config['stations']]
@@ -144,23 +144,6 @@ def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_d
     assert data.provenance['observation_assessment']['usable_exposure_s'] == 24.
 
 
-def test_ground_station_event_reaches_fixed_session_in_its_local_clock():
-    from scenarios.test_fixed_svlbi_sessions import inputs
-    from scenarios.test_fixed_svlbi_sessions import refined
-    from mission_planner.scenarios.spacecraft.spacecraft_sessions import import_fixed_session
-    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    mission, source = inputs(science=True)
-    _, run = refined(import_fixed_session(mission, source, session_id='session-one', name='imported'))
-    scan = next(action for action in run.schedule.actions if action.kind == 'science_scan')
-    stations = [row['station_id'] for row in source.scenario.config['stations']]
-    apply_failures(run.schedule, [outage(stations, scan.start_s, scan.get_end_s())])
-    run.schedule = check_schedule(run.schedule, revalidate_block_configuration=True)
-    before = run.to_dict()
-    data = MissionObservationEngine().generate(run)
-    assert data.arrays['svlbi_sessions']['session-one']['provenance']['observation_assessment']['usable_exposure_s'] == 20.
-    assert data.provenance['observation_assessment']['usable_exposure_s'] == 23.
-    assert run.to_dict() == before
 
 
 def test_dual_ground_link_mapping_is_by_channel_id_and_not_ground_link_order():

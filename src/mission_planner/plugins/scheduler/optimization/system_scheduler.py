@@ -39,7 +39,7 @@ class SystemScheduler:
         "native_formulas": "../formulas.py",
         "native_preferences": "../preferences.py",
         "observation_conditions": "../../../domain/observation_conditions.py",
-        "spacecraft_predicates": "../../../scenarios/spacecraft/spacecraft_predicates.py",
+        "spacecraft_predicates": '../spacecraft/spacecraft_predicates.py',
         "system_twin": "../../twin/system.py",
         "projection": "../../experiment/system_runtime.py",
         "transfers": "../../experiment/data_transport/system_transfers.py",

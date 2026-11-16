@@ -45,7 +45,7 @@ def test_form_rejects_unknown_or_nonphysical_required_value_before_mutation(bad)
     data = custom_network(planner.get_catalogue())
     data['scenario']['config']['stations'][0]['max_az_speed_deg_s'] = bad
     before = project.to_dict()
-    with pytest.raises(HandlerError, match='INPUT_FORM_VALUE_INVALID'):
+    with pytest.raises(HandlerError, match='OPERATION_DATA_INVALID' if bad != bad else 'INPUT_FORM_VALUE_INVALID'):
         planner.configure(project, entity=data)
     assert project.to_dict() == before
 

@@ -207,7 +207,7 @@ def test_separate_brtks_share_bus_and_duplicate_stream_requires_synchronous_star
 
 def test_session_constructor_declares_two_radios_and_science_bus_without_execution(monkeypatch):
     """Только несколько десятков записей конфигурации; орбита и solver не запускаются."""
-    from mission_planner.scenarios import svlbi_session
+    from fixtures import session as svlbi_session
     monkeypatch.setattr(svlbi_session, 'with_orbit_file', lambda payload, orbit: payload)
     source = svlbi_session.multiday_demo_intent({'epoch_utc': '2026-01-01T00:00:00Z',
         'target': {'source_id': 'fixture', 'ra_rad': 0., 'dec_rad': 0.}, 'prepared_orbit': {}},

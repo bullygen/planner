@@ -15,7 +15,7 @@ let selected=null;
 const host={$,state,node,button:(text,handler)=>Object.assign(node('button',text),{click:handler}),
  items:()=>Object.values(state.project.items),selectObject:name=>{selected=name;},projectURL:path=>'/api/projects/fixture'+path,
  formatMetric:value=>value,statuses:{RUNNING:'Выполняется',QUEUED:'В очереди',COMPLETE:'Завершён'}};
-const source=read('src/mission_planner/scenarios/ui/training.js');
+const source=read('src/mission_planner/plugins/training/core/ui/training.js');
 const install=new Function(source.replace('export function install','function install')+';return install;')();
 const extension=install(host);
 const model={type:'ModelRegistryEntry',name:'model <img onerror=fail()>',state:'EXPERIMENTAL',contract:{weights_sha256:'a'.repeat(64),training_dataset_id:'dataset'}};

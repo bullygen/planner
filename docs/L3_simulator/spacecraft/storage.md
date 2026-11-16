@@ -29,7 +29,7 @@
 общего расписания.
 
 Функция `receiver_admission` находится в
-`mission_planner.scenarios.data_transport.reception`. Она принимает:
+`mission_planner.plugins.experiment.data_transport.reception`. Она принимает:
 
 | Аргумент | Что передать и зачем |
 | --- | --- |
@@ -50,7 +50,7 @@
 После подготовки `ground`, `track` и бортового `body_plan` связь выглядит так:
 
 ```python
-from mission_planner.scenarios.data_transport.reception import receiver_admission
+from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
 
 permission = receiver_admission(
     'ground-permission', ground, track,
@@ -154,12 +154,12 @@ rate_bps, additional_power_w, group_fractions, mount, capacity_source)`
 Логический ID центра описывает учёт доставки, а не создаёт модель его оборудования.
 
 Функция `configure_delivery_routes` из
-`mission_planner.scenarios.data_transport.routes` возвращает новую версию
+`mission_planner.plugins.experiment.data_transport.routes` возвращает новую версию
 подготовленного входа. Имена параметров времени должны находиться в паспорте;
 величины задаются в секундах. Неизвестная величина остаётся неизвестной.
 
 ```python
-from mission_planner.scenarios.data_transport.routes import configure_delivery_routes
+from mission_planner.plugins.experiment.data_transport.routes import configure_delivery_routes
 
 source = configure_delivery_routes(source, {
     'ground-a': {'receiver_id': 'science-center', 'latency_parameter': 'latency'},

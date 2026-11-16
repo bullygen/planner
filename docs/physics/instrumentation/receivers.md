@@ -27,33 +27,30 @@
 преобразования частот и дискретизации требует аппаратного описания;
 функция записи не восстанавливает его из имени диапазона.
 
-## `default_receiver_bands()` — исходные радиодиапазоны
+## Явно задать радиодиапазоны
 
-Функция не принимает аргументов и возвращает новый словарь. Каждый элемент
-содержит `rf_range_ghz` и `max_bandwidth_hz`:
-
-| Группа | Радиочастотные границы | Максимальная полоса |
-| --- | --- | --- |
-| GP2 | 33–50 ГГц | 4 ГГц |
-| GP3 | 84–116 ГГц | 4 ГГц |
-| GP4 | 211–275 ГГц | 4 ГГц |
-| GP5 | 300–373 ГГц | 4 ГГц |
-
-Это значения фабрики конфигурации. Расчёт читает параметры, сохранённые в
-вашей задаче. Изменение возвращённого словаря не меняет следующий вызов фабрики.
+В каждом опыте задайте имена приёмников, RF-границы в GHz и максимальную
+мгновенную полосу в Hz. В библиотеке нет фабрики аппаратных диапазонов.
+Ниже — учебные значения; для своего прибора замените их обоснованными входами.
 
 <!-- example: runnable receiver_configuration -->
 ```python
-from mission_planner.physics.instrumentation.instrument_bands import default_receiver_bands
+from copy import deepcopy
+from mission_planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 
-receivers = default_receiver_bands()
-receivers['GP5']['rf_range_ghz'][0] = 275.0
-assert default_receiver_bands()['GP5']['rf_range_ghz'][0] == 300.0
+receivers = {
+    'my-radio': {'rf_range_ghz': [84., 116.], 'max_bandwidth_hz': 4e9},
+    'another-radio': {'rf_range_ghz': [300., 373.], 'max_bandwidth_hz': 4e9},
+}
+variant = deepcopy(receivers)
+variant['another-radio']['rf_range_ghz'][0] = 275.
+assert validate_receiver_bands(variant) is variant
+assert receivers['another-radio']['rf_range_ghz'][0] == 300.
 ```
 
 ## `validate_receiver_bands(receivers)` — проверка описания
 
-Аргумент — непустой словарь с ключами из GP2–GP5. Можно описать только
+Аргумент — непустой словарь с непустыми строковыми именами. Можно описать только
 используемые группы. Для каждой нужны ровно два поля:
 `rf_range_ghz=[lower, upper]` и `max_bandwidth_hz`.
 
@@ -100,10 +97,10 @@ $$
 ```python
 from mission_planner.errors import PlannerError
 from mission_planner.physics.instrumentation.instrument_bands import (
-    default_receiver_bands, validate_frequency,
+    validate_frequency,
 )
 
-receivers = default_receiver_bands()
+receivers = {'GP3': {'rf_range_ghz': [84., 116.], 'max_bandwidth_hz': 4e9}}
 validate_frequency(receivers, 'GP3', 100e9, 4e9)
 try:
     # Полоса выходит за верхнюю границу GP3.

@@ -116,8 +116,12 @@ def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
     class Read(ScenarioTask):
         TASK = 'read_laboratory'
         READ_ONLY = True
+        RESULT_TYPES = (dict,)
+        from mission_planner.ports.operation import object_schema
+        PARAMETERS_SCHEMA = object_schema({'value': {'type': 'string'}})
         def run_missionproject(self, obj, attributes):
             return {'name': obj.name, 'value': attributes.get('value')}
+    Read.run_projectmetadata = Read.run_missionproject
     app = create_app(tmp_path, plugins=(ApplicationPlugin(name='lab', tasks=(Read,)),),
         allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)

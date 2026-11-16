@@ -59,7 +59,7 @@ def test_known_icrf_geometry_preserves_analytic_direction_and_angles():
 def test_gds_rejects_unknown_source_frame_before_allocating_problem(scenario_name, monkeypatch):
     import mission_planner.plugins.scheduler.optimization.gds_adapter as adapter
     monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
-    from mission_planner.scenarios import demo
+    from fixtures.factory import demo
     intent = demo(scenario_name, scan_count=1)
     intent.scenario.config["sources"][0]["frame"] = "GCRS"
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
@@ -77,12 +77,12 @@ def test_l3_and_l4_reject_source_before_states_or_science_arrays():
 
 def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
     from mission_planner.plugins.science.svlbi import observation_geometry
-    import mission_planner.scenarios.svlbi_sequence as sequence
-    import mission_planner.scenarios.svlbi_calibration as calibration
+    import mission_planner.plugins.scheduler.spacecraft.observation_sequence as sequence
+    import mission_planner.plugins.scheduler.spacecraft.interferometry_calibration as calibration
     monkeypatch.setattr(sequence, "sequence_violations", lambda *_, **__: [])
     monkeypatch.setattr(sequence, "execution_dependencies", lambda *_: ([], {}))
     monkeypatch.setattr(calibration, "resolved_sources", lambda _: {"fixture": source(frame="ITRS")})
-    from mission_planner.scenarios.svlbi import demo_intent
+    from fixtures.interferometry import demo_intent
     scenario = demo_intent(scan_count=1).scenario
     scenario.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
     from mission_planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult

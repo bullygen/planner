@@ -116,20 +116,7 @@ $$
 Шкала задаётся через `suitability_time_scale_s`. Такое предпочтение не
 фиксирует время и не отменяет окно, видимость или ограничение ресурса.
 
-<!-- example: runnable inspect_gds_domains -->
-```python
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-problem, goals = GdsScheduler().compile(intent)
-compiled = problem.compile()
-assert len(compiled.domains) == len(goals)
-for goal, domain in zip(goals, compiled.domains, strict=True):
-    placements = [p for p in domain if not p.omitted]
-    print(goal.name, 'допустимых размещений:', len(placements))
-    assert placements
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/08_external_scheduler.py).
 
 Наличие размещения для каждой цели по отдельности ещё не означает,
 что все цели можно выполнить совместно. Их согласованность проверяется
@@ -175,24 +162,7 @@ for goal, domain in zip(goals, compiled.domains, strict=True):
 симулятору нужен собственный `dynamics_adapter`; название движка само по себе
 не делает его совместимым со встроенными моделями движения антенны.
 
-<!-- example: runnable gds_plan_with_measured_work -->
-```python
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-with measure_gds('one-antenna-plan') as counter:
-    plan = GdsScheduler().plan(intent)
-assert plan.status == 'FEASIBLE'
-assert plan.diagnostics['check_level'] == 'dynamics'
-work = counter.result()
-assert work['compiled_problems'] >= 1
-assert work['native_solver_invocations'] >= 1
-assert work['native_solver_invocations'] == plan.diagnostics['gds_counters']['native_solver_invocations']
-print('Вызовов поиска:', work['native_solver_invocations'])
-print('Повторных стартов:', work['actual_restarts'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/08_external_scheduler.py).
 
 ### Как интерпретировать исход
 
@@ -240,28 +210,7 @@ repair(
 пример намеренно портит время действия, затем возвращает его в допустимую
 программу:
 
-<!-- example: runnable repair_outside_horizon -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='repair-example')
-project.add_item(intent)
-planner = MissionPlanner(project)
-original = planner.schedule(intent)
-draft = planner.edit(original, changes=[{
-    'action_id': original.actions[0].name,
-    'patch': {'start_s': intent.scenario.horizon_s + 1},
-}])
-rejected = planner.check(draft)
-assert rejected.status == 'INFEASIBLE'
-repaired = planner.repair(rejected)
-assert repaired.status == 'FEASIBLE'
-assert all(action.get_end_s() <= intent.scenario.horizon_s for action in repaired.actions)
-assert original.status == 'FEASIBLE'
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/08_external_scheduler.py).
 
 ## Локальное окно `PlanningWindow`
 
@@ -282,25 +231,7 @@ assert original.status == 'FEASIBLE'
 времени. `boundary_limits(goal_id)` учитывает предшествования через границы
 окна. Этот контекст не является самостоятельным доказательством исполнения.
 
-<!-- example: runnable local_gds_repair_preserves_prefix -->
-```python
-from mission_planner.domain import DynamicConstraintFeedback
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=2)
-scheduler = GdsScheduler()
-plan = scheduler.plan(intent)
-assert plan.status == 'FEASIBLE'
-first, second = sorted(plan.actions, key=lambda action: action.start_s)
-fixed_record = first.to_dict()
-repaired = scheduler.repair(plan, DynamicConstraintFeedback(name='no-duration-change'),
-    window_s=[first.get_end_s(), intent.scenario.horizon_s], goal_ids=[second.goal_id])
-assert repaired.status == 'FEASIBLE'
-assert next(action for action in repaired.actions if action.name == first.name).to_dict() == fixed_record
-print('Сохранённое действие:', first.name)
-print('Окно поиска, с:', repaired.diagnostics['search_window_s'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/optimization/08_external_scheduler.py).
 
 Увеличение длительности цели за пределами выбранного окна вызывает
 `WINDOW_FEEDBACK_OUTSIDE`: окно нужно расширить до затронутой цели.

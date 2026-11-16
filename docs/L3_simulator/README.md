@@ -25,20 +25,7 @@
 сканы, SOAP — цели с явным `produces_observations`. Служебные интервалы
 не входят в сумму. Длительность считается один раз на действие, а не на станцию.
 
-<!-- example: runnable execution_ensemble_without_science -->
-```python
-from mission_planner.app.registry import default_registry
-from mission_planner.plugins.twin.uncertainty import assess_ensemble
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-registry = default_registry()
-plan = registry.resolve('scheduler', intent.scenario).plan(intent)
-report = assess_ensemble(plan, registry, {'seed': 42, 'samples_per_stratum': 1})
-assert report['science_enabled'] is False
-assert report['samples'][0]['science'] is None
-print(report['success_probability'], report['planned_exposure_s'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/mechanics/01_mujoco_example.py).
 
 В этом примере повторяется номинальное исполнение; распределение отказов
 не задано. Полученная доля успеха не является измеренной надёжностью реальных
@@ -54,17 +41,3 @@ print(report['success_probability'], report['planned_exposure_s'])
 научных модуля. Иначе `SCIENCE_REQUIRED` или `SCIENCE_PROFILE_INCOMPLETE`
 возвращается до первого физического расчёта, в том числе при адаптивном
 `assess_fidelity` из `app.fidelity`.
-
-## Python API
-
-| Модуль | Определения в исходном коде |
-| --- | --- |
-| [ports.engines](../../src/mission_planner/ports/engines.py) | `RoutineCompiler`, `SchedulerEngine`, `TwinEngine`, `SyntheticObservationEngine`, `ScienceEvaluator` |
-| [plugins.twin.spacecraft.soap_twin](../../src/mission_planner/plugins/twin/spacecraft/soap_twin.py) | `action_sequence`, `telemetry_rows`, `SoapTwin`, `SoapTransitionOracle` |
-| [plugins.twin.antenna.antennaarray](../../src/mission_planner/plugins/twin/antenna/antennaarray.py) | `antenna_trace`, `AntennaTwin` |
-| [ports.dynamics](../../src/mission_planner/ports/dynamics.py) | `PlanningTwinEngine`, `GdsDynamicsAdapter`, `GdsDynamicsContext` |
-| [domain.dynamics](../../src/mission_planner/domain/dynamics.py) | `checked_twin_result` |
-
-Ссылка на модуль открывает исходное определение для сверки реализации.
-
-[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

@@ -16,7 +16,7 @@ from soap_adapter.simulator import SoapSimulator
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from mission_planner.storage.local_project_store import ProjectStore, file_digest
 from spacecraft.soap.test_simulator_history import FakeLifecycle
-from scenarios.test_svlbi_sequence import plan
+from interferometry.test_svlbi_sequence import plan
 
 
 @pytest.mark.parametrize('failed_flag', [False, True])
@@ -77,7 +77,7 @@ with Path(outputs['output_info_path']).open('a') as report:
     assert native['release'] == 'v-test' and native['commit'] == 'a'*40
     assert native['ok'] is not failed_flag
     assert result.provenance['seed'] == 71
-    artifacts = native['artifacts']
+    artifacts = native.native_artifacts
     assert {'input', 'result', 'provenance', 'ephemeris', 'telemetry', 'output_info', 'action_outcomes'} <= artifacts.keys()
     assert Path(artifacts['run_directory']).is_dir()
     assert all(Path(path).is_file() for key, path in artifacts.items() if key != 'run_directory')

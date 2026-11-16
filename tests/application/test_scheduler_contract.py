@@ -73,7 +73,7 @@ def test_check_cannot_silently_move_actions_even_with_new_certificate(revalidate
 @pytest.mark.parametrize('protected', ['locked', 'past'])
 def test_repair_cannot_change_protected_action(protected):
     planner, intent, _, engine = context()
-    plan = planner.schedule(intent)
+    plan = planner.schedule(intent).clone()
     if protected == 'locked':
         plan.actions[0].locked = True
     else:

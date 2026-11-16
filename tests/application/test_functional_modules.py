@@ -8,7 +8,7 @@ from mission_planner.domain import Action, MissionProject
 from mission_planner.errors import PlannerError
 from mission_planner.integration import Module, notebook_plugins, plugin
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def action(intent, start):
@@ -157,7 +157,7 @@ def test_module_parameters_are_validated_before_call():
 def test_initial_locked_actions_are_exposed_and_preserved():
     definition = Module('one-function', 'L2', solve, ('antennaarray',), parameters=PARAMETERS)
     planner, intent = planner_for([definition])
-    plan = planner.schedule(intent)
+    plan = planner.schedule(intent).clone()
     plan.actions[0].locked = True
     plan = planner.check(plan)
     def repair(source, context):

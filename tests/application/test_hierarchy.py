@@ -12,7 +12,7 @@ from mission_planner.domain.plans import (advance_horizon, edit_schedule, freeze
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 @pytest.fixture
@@ -154,7 +154,7 @@ def test_nested_goal_links_use_scenario_contract_without_rewriting_arbitrary_str
     """Структурная проверка ссылок; физическая конфигурация здесь не исполняется."""
     from mission_planner.domain.hierarchy import realized_node
 
-    from mission_planner.scenarios.goal_references import goal_reference_fields
+    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     source.scenario.scenario = scenario
     source.scenario.goal_reference_fields = goal_reference_fields(scenario)
     first, second = (a.clone() for a in source.actions)

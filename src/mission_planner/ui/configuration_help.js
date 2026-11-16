@@ -207,7 +207,7 @@ globalThis.ConfigurationHelp = (() => {
     return rows;
   }
 
-  function attach({editor, host, catalogue, owner = () => null, operations = null}) {
+  function attach({editor, host, catalogue, owner = () => null, operations = null, subject = () => null, canWrite = () => true, project = () => null}) {
     const element = (tag, text) => { const value = document.createElement(tag); if (text !== undefined) value.textContent = text; return value; };
     const heading = element('h3', 'Справка по параметру'), instruction = element('p', 'Поставьте курсор на ключ или значение JSON.');
     const pathBox = element('code'), detail = element('p'), units = element('p'), guide = element('a', 'Описание модели и параметров');
@@ -227,6 +227,11 @@ globalThis.ConfigurationHelp = (() => {
     scenarioLabel.append(scenario);
     const operation = operations ? element('select') : null;
     if (operation) { const label = element('label', 'Операция для справки'); label.append(operation); host.append(label); }
+    const formHost=operation && globalThis.InputFormEditor ? element('div') : null;
+    if(formHost)host.append(formHost);
+    const form=formHost?InputFormEditor.attach({host:formHost,editor,catalogue,canWrite,project,
+      formProvider:()=>InputFormEditor.operationForm(catalogue(),operation.value,subject()),
+      notice:'Обязательные поля отмечены *. Параметры проверяются перед запуском.'}):null;
     const search = element('input'), searchLabel = element('label', 'Найти параметр'); search.type = 'search'; searchLabel.append(search);
     const listing = element('div'), status = element('p'); listing.className = 'parameter-list';
     host.append(heading, instruction, scenarioLabel, pathBox, detail, units, guide, searchLabel, status, listing);
@@ -241,6 +246,7 @@ globalThis.ConfigurationHelp = (() => {
         for (const [key, name] of available) { const option = element('option', name); option.value = key; operation.append(option); }
         if (available.some(([key]) => key === previous)) operation.value = previous;
       }
+      form?.refresh();
       try {
         if (lastText !== editor.value) { root = parseEditor(editor); lastText = editor.value; }
         const location = locate(editor.value, editor.selectionStart || 0);

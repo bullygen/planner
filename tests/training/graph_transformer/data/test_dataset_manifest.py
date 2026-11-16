@@ -89,9 +89,12 @@ class FixtureTrainingDomain:
 
 
 def fixture_registry(version='1.0'):
+    from mission_planner.plugins.training.graph_transformer.workflow.operations import OPERATIONS
+    from mission_planner.plugins.training.core.contracts import operation_contracts
     def metadata_only(*args, **kwargs):
         raise AssertionError('Этот fixture объявляет происхождение; вычислитель должен быть задан тестом явно')
-    registry = EngineRegistry(plugins=(ApplicationPlugin(name='fixture', training_domains={'laboratory': FixtureTrainingDomain()}),))
+    registry = EngineRegistry(plugins=(ApplicationPlugin(name='fixture', training_domains={'laboratory': FixtureTrainingDomain()},
+        operations=tuple(zip(OPERATIONS, operation_contracts(provider_id='fixture'), strict=True))),))
     for kind in ('scheduler', 'twin', 'observation', 'science'):
         registry.register(NS(spec=EngineSpec(name=kind, kind=kind, plugin_id='fixture-' + kind, plugin_version=version,
             implementation_digest=digest([kind, version]), scenarios=['laboratory']),

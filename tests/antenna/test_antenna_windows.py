@@ -8,7 +8,7 @@ from mission_planner.domain.plans import require_checked
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.antenna.antenna import allocate_antenna
 from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def program():

@@ -8,7 +8,7 @@ from data_transport.reception_cases import reception_case
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.scenarios.data_transport.reception import receiver_admission
+from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
 
 
 def test_contact_edges_preserve_storage_and_fifo_at_any_integration_step():

@@ -10,7 +10,7 @@ from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 
 
 def plan():

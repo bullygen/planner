@@ -54,8 +54,7 @@ def test_foreign_workflow_or_link_is_not_executed_as_an_independent_substitute()
     planner,_source,system=observing_system()
     value=deepcopy(system.data)
     value['workflow_ref']='different-workflow'
-    bound=bind_system(planner,system_product('with-workflow',value))
-    with pytest.raises(PlannerError,match='SYSTEM_PROGRAM_WORKFLOW_UNSUPPORTED'):
-        compile_system_program(planner,bound)
-    with pytest.raises(HandlerError,match='REPAIR_LIMIT_INVALID'):
+    with pytest.raises(PlannerError,match='SYSTEM_WORKFLOW_MISSING'):
+        bind_system(planner,system_product('with-workflow',value))
+    with pytest.raises(HandlerError,match='OPERATION_PARAMETERS_INVALID'):
         planner.run_task(system,task='evaluate_experiment_system',repair_limit=True)

@@ -6,25 +6,24 @@ import pytest
 
 from mission_planner.domain import DataProduct, EngineProfile, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.spacecraft import goals_from_catalogue
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import FORMAT
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import catalogue_rows
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import schema
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue_identity import KEY
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue_identity import catalogue_identity
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue_identity import catalogue_report
-from mission_planner.scenarios.spacecraft.spacecraft_report import spacecraft_plan_report
+from mission_planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import FORMAT
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import catalogue_rows
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import schema
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue_identity import KEY
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue_identity import catalogue_identity
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue_identity import catalogue_report
 
 
 @pytest.fixture(autouse=True)
 def no_generator(monkeypatch):
     """Любая случайная генерация каталога считается ошибкой этой проверки."""
-    import mission_planner.scenarios.spacecraft.spacecraft as factory
+    import mission_planner.plugins.science.spacecraft.catalogue_inputs as factory
     monkeypatch.setattr(factory, 'generate_catalogue', lambda **kwargs: pytest.fail('Генератор запрещён'))
 
 
 def product():
-    """Минимальный размер формата — 20; все поля буквальные и заранее известны."""
+    """Двадцать явно заданных строк этого теста; генерация запрещена."""
     rows = [{'id': f's{index}', 'ra_rad': 0., 'dec_rad': 0., 'frame': 'ICRF', 'program': 'point',
              'required_exposure_s': 1200., 'priority': 1., 'is_too': index < 4,
              'scientific_value': 1., 'urgency': 0., 'enabled': True,
@@ -58,9 +57,8 @@ def test_catalogue_subset_keeps_full_version_through_goal_snapshot_and_report():
     assert plan.goals.get('observe-s0').provenance[KEY]['reference'] == identity['reference']
     restored = ScheduleCandidate.from_dict(plan.to_dict())
     evaluation = PlanEvaluation(name='evaluation', schedule=restored, feasible=False)
-    report = spacecraft_plan_report(evaluation)
-    assert report['catalogue_ref'] == identity['reference']
-    metadata = report['run_metadata']['catalogue']
+    reference, metadata = catalogue_report(evaluation.schedule)
+    assert reference == identity['reference']
     assert metadata['status'] == 'bound' and metadata['source_projection_verified']
     assert metadata['versions'][0]['source_ids'] == ['s0'] and not metadata['unbound_goal_ids']
     assert catalogue.to_dict() == before
@@ -69,7 +67,6 @@ def test_catalogue_subset_keeps_full_version_through_goal_snapshot_and_report():
 def test_identity_survives_storage_name_and_payload_placement(tmp_path, monkeypatch):
     from mission_planner.storage.local_project_store import ProjectStore
     from mission_planner.storage.payloads import externalize, hydrate
-    from mission_planner.app.manipulator import MissionPlanner
     store = ProjectStore(tmp_path); project = store.create('bound-catalogue')
     catalogue = product(); expected = catalogue_identity(catalogue)['reference']
     catalogue.name = 'renamed-object'
@@ -81,11 +78,10 @@ def test_identity_survives_storage_name_and_payload_placement(tmp_path, monkeypa
     project.add_item(evaluation); project.add_item(stored); store.save(project.name, project)
     reopened = store.open(project.name)
     monkeypatch.setattr(store, 'read_artifact', lambda *args, **kwargs: pytest.fail('Отчёт не читает CAS'))
-    planner = MissionPlanner(reopened, artifact_store=store)
     before = reopened.fingerprint()
-    report = planner.run_task(reopened.get_item('evaluation'), task='spacecraft_report')
-    assert report['catalogue_ref'] == expected
-    assert report['run_metadata']['catalogue']['versions'][0]['object_names'] == ['renamed-object']
+    reference, metadata = catalogue_report(reopened.get_item('evaluation').schedule)
+    assert reference == expected
+    assert metadata['versions'][0]['object_names'] == ['renamed-object']
     assert reopened.fingerprint() == before
 
 
@@ -129,7 +125,7 @@ def test_bad_selection_fails_before_observation_compilation(selection):
 def test_public_task_builds_new_intent_without_changing_template_or_running_engines(monkeypatch):
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import ExperimentIntent, MissionProject
-    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
+    from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
     from mission_planner.app.extensions import ApplicationPlugin
     catalogue = product(); old = schedule(catalogue)
     template = ExperimentIntent(name='template', scenario=old.scenario, goals=old.goals,
@@ -156,7 +152,7 @@ def test_public_task_builds_new_intent_without_changing_template_or_running_engi
     {'template_name': 'template', 'contracts': {}, 'orientation': {}, 'optional': 'false'},
     {'template_name': 'template', 'contracts': {}, 'orientation': {}, 'unknown': 1}])
 def test_task_rejects_bad_attributes_before_project_lookup(attributes):
-    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
+    from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
     with pytest.raises(PlannerError, match='CATALOGUE_CONFIG'):
         CreateCatalogueIntent(None).run_dataproduct(product(), attributes)
 

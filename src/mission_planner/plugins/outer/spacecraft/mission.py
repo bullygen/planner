@@ -16,7 +16,7 @@ from mission_planner.domain import MissionAllocation
 from mission_planner.domain.mission import allocation_hash
 from mission_planner.domain.hierarchy import flatten_node
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.spacecraft import validate_mission_events
+from mission_planner.plugins.scheduler.spacecraft.session_calendar import validate_reserved_windows
 from mission_planner.storage.local_project_store import digest
 
 
@@ -25,8 +25,8 @@ def validate_calendar(intent, windows):
     if intent.scenario.scenario != "spacecraft" or intent.initial_schedule is not None:
         raise PlannerError("MISSION_INPUT_INVALID", "Нужен spacecraft intent; начальные старты задайте в decisions")
     scenario = intent.scenario
-    validate_mission_events(scenario.config, horizon_s=scenario.horizon_s)
-    sessions = scenario.config.get("fixed_svlbi_sessions", [])
+    validate_reserved_windows(scenario.config, horizon_s=scenario.horizon_s)
+    sessions = scenario.config.get("reserved_windows", [])
     ids, previous_end = set(), 0.
     for window in sorted(windows, key=lambda w: w["start_s"]):
         try:
@@ -40,16 +40,12 @@ def validate_calendar(intent, windows):
                     or not isinstance(window["allowed_modes"], list) or not window["allowed_modes"]):
                 raise ValueError("calendar")
             if any(start < s["end_s"] and s["start_s"] < end for s in sessions):
-                raise PlannerError("MISSION_CALENDAR_OVERLAP", "Окно науки пересекает fixed КРСДБ сеанс", window_id=window["window_id"])
+                raise PlannerError("MISSION_CALENDAR_OVERLAP", "Окно наблюдений пересекает зарезервированный интервал", window_id=window["window_id"])
             ids.add(window["window_id"]); previous_end = end
         except (KeyError, TypeError, ValueError) as exc:
             raise PlannerError("MISSION_CALENDAR_INVALID", "Нужны непересекающиеся окна с годом, кампанией, режимами и шагом сетки") from exc
     if not windows:
         raise PlannerError("MISSION_CALENDAR_INVALID", "Задайте хотя бы одно окно кампании")
-    if not scenario.sandbox:
-        years = {str(w["mission_year"]) for w in windows}
-        if any(not 2 <= sum(str(s["mission_year"]) == year for s in sessions) <= 5 for year in years):
-            raise PlannerError("FIXED_SESSION_INVALID", "Для каждого года production программы нужны 2–5 согласованных сеансов")
     result = sorted(deepcopy(windows), key=lambda w: w["start_s"])
     from astropy.time import TimeDelta
     from mission_planner.physics.astrometry.time import utc_time
@@ -74,16 +70,10 @@ def _tasks(intent, groups):
                 or set(members) - goals.keys() or set(members) & used or not 0 <= span < math.inf):
             raise PlannerError("MISSION_GROUP_INVALID", "Группы требуют уникальные ID, непересекающиеся цели и конечный minimum_span_s")
         rows = [goals[g] for g in members]
-        if any(g.kind == "spectral_survey" for g in rows):
-            group.setdefault("maximum_span_s", 28800.)
-            if sum(g.kind == "spectral_survey" for g in rows) < 20 or not 14400. <= span <= group["maximum_span_s"] <= 28800.:
-                raise PlannerError("SURVEY_GROUP_INVALID", "Обзор требует минимум 20 точек и границы длительности 4–8 h")
         if "maximum_span_s" in group and not span <= group["maximum_span_s"] < math.inf:
             raise PlannerError("MISSION_GROUP_INVALID", "maximum_span_s должен быть конечным и не меньше minimum_span_s")
         tasks.append((group["group_id"], rows, max(span, sum(g.duration_s for g in rows))))
         used.update(members); ids.add(group["group_id"])
-    if any(g.kind == "spectral_survey" and g.name not in used for g in goals.values()):
-        raise PlannerError("SURVEY_BLOCK_REQUIRED", "Точки спектрального обзора назначаются только целой группой")
     tasks.extend((g.name, [g], g.duration_s) for g in goals.values() if g.name not in used)
     if len({t[0] for t in tasks}) != len(tasks):
         raise PlannerError("MISSION_GROUP_INVALID", "ID группы конфликтует с ID самостоятельной цели")

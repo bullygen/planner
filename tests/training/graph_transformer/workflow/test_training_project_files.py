@@ -117,7 +117,14 @@ def test_complete_layout_keeps_msb_root_and_uses_streamed_refs(files_fixture, mo
     assert list((root / 'runs/benchmark').glob('*/run.ref.json'))
     assert list((root / 'reports').glob('*/report.ref.json'))
     assert not list((root / 'tmp').glob('training-files-*'))
-    assert all(planner.project.get_item(name).to_dict() == value for name, value in source_before['items'].items())
+    assert all(planner.project.get_item(name).to_dict() == value for name, value in source_before['items'].items() if name != 'metadata')
+    from mission_planner.domain.publications import KEY, validate_publications
+    validate_publications(planner.project, previous=source_before)
+    before_metadata = dict(source_before['items']['metadata'])
+    after_metadata = planner.project.get_item('metadata').to_dict()
+    for metadata in (before_metadata, after_metadata):
+        metadata['provenance'] = {key: value for key, value in metadata['provenance'].items() if key != KEY}
+    assert after_metadata == before_metadata
     assert 'training_project_files' not in planner.describe_operations()
 
 

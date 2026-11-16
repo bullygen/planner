@@ -11,7 +11,7 @@ from mission_planner.plugins.training.graph_transformer.data import production a
 from mission_planner.plugins.training.graph_transformer.inference import engine as inference
 from mission_planner.plugins.training.graph_transformer.learning import optimization
 from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
-from mission_planner.scenarios.training import smoke_training_configuration
+from fixtures.training import smoke_training_configuration
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory
 

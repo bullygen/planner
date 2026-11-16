@@ -13,7 +13,7 @@ from mission_planner.app.worker import supervise_job
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.experiment_results import read_run
 from mission_planner.plugins.experiment.experiments import read_protocol
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 
 

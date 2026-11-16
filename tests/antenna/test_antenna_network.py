@@ -44,8 +44,8 @@ def test_overlapping_drive_and_observation_outages_count_station_once():
     assert after['insufficient_stations_duration_s']==0. and 'intervals' not in after
 
 
-def test_static_flags_legacy_mode_and_horizon_without_sampling():
-    value=scene(5,legacy_two_station_mode=True)
+def test_static_flags_explicit_minimum_and_horizon_without_sampling():
+    value=scene(5,minimum_stations_per_science_scan=2)
     value.config['stations'][0]['available']=False
     value.config['stations'][1]['enabled']=False
     value.config['stations'][1]['observation_unavailable']=[[1.,9.]]
@@ -63,7 +63,7 @@ def test_invalid_station_contract_is_not_assumed_available(patch):
     with pytest.raises(PlannerError,match='NETWORK_AVAILABILITY_INVALID'):network_availability(value)
 
 
-@pytest.mark.parametrize('config',[{'minimum_stations_per_science_scan':2},{'minimum_stations_per_science_scan':True},
+@pytest.mark.parametrize('config',[{'minimum_stations_per_science_scan':0},{'minimum_stations_per_science_scan':True},
     {'legacy_two_station_mode':'false'}])
 def test_minimum_and_mode_are_explicit(config):
     with pytest.raises(PlannerError):network_availability(scene(**config))

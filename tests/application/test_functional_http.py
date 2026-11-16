@@ -9,7 +9,7 @@ from mission_planner.app.job_manager import JobManager
 from mission_planner.app.run_controller import execute_job
 from mission_planner.adapters.web.api import create_app
 from mission_planner.integration import Module, plugin
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 
 

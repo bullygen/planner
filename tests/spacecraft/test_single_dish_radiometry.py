@@ -168,17 +168,6 @@ def test_independent_synthetic_noise_ensemble_matches_formal_variance():
     assert np.var(estimates, ddof=1) == pytest.approx(1 / 6., rel=.35)
 
 
-def test_mission_delegate_does_not_promote_unknown_delivery_to_success(monkeypatch):
-    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionObservationEngine
-    twin = twin_fixture()
-    twin.schedule.scenario.config["science"]["radiometer"]["data_location"] = "ground"
-    # The synthetic receipt is deliberately independent of structural checking;
-    # this test exercises only aggregation of the delegate's UNKNOWN evidence.
-    monkeypatch.setattr("mission_planner.plugins.science.spacecraft.spacecraft_mission.require_checked", lambda plan: None)
-    engine = MissionObservationEngine()
-    monkeypatch.setattr(engine, "_scopes", lambda actual: iter([(None, actual, RadiometerObservationEngine())]))
-    result = engine.generate(twin)
-    assert result.provenance["observation_assessment"]["success"] is None
 
 
 def test_ground_delivery_does_not_relax_all_or_nothing_goal():

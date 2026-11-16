@@ -10,8 +10,8 @@ from mission_planner.errors import PlannerError
 from mission_planner.plugins.parameters import ParameterRegistry, registry_product
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.scenarios.parameter_passports import attach_passport
-from mission_planner.scenarios.spacecraft.spacecraft_downlink import apply_recording_bus
+from mission_planner.plugins.parameter_passports import attach_passport
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
 
 
 def payload_plan():

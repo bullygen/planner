@@ -9,11 +9,13 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import ClassVar
 
 from mission_planner.domain import ArtifactRef, DataProduct, DatasetManifest
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.training.core.storage import by_role, read_json, require_storage
 from mission_planner.plugins.training.graph_transformer.workflow.project import FORMAT, _select, read_project
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import (
     atomic_json,
@@ -226,8 +228,10 @@ class SaveTrainingFiles(ScenarioTask):
     """Создать файловую структуру учебного проекта."""
 
     TASK = 'training_project_files'
+    PARAMETERS_SCHEMA = object_schema(error_code='TRAINING_FILES_INVALID')
+    RESULT_TYPES = (DataProduct,)
     EXECUTION_KIND = 'trainer'
-    INPUT_FORMATS = {'dataproduct': (FORMAT,)}
+    INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
         """Структура строится из выбранной immutable revision, без current settings."""

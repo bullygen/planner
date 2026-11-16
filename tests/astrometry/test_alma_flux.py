@@ -8,10 +8,10 @@ import urllib.error
 
 import pytest
 
-from mission_planner.scenarios.astrometry.alma_flux import parse_flux_response
-from mission_planner.scenarios.astrometry.alma_flux import query_parameters
-from mission_planner.scenarios.astrometry.alma_flux import refresh_flux
-from mission_planner.scenarios.data_products import flux_snapshot
+from mission_planner.plugins.science.astrometry.alma_flux import parse_flux_response
+from mission_planner.plugins.science.astrometry.alma_flux import query_parameters
+from mission_planner.plugins.science.astrometry.alma_flux import refresh_flux
+from mission_planner.plugins.science.data_products import flux_snapshot
 from mission_planner.errors import PlannerError
 
 XML = Path(__file__).parent.joinpath("fixtures/alma/flux-2026.08.01.xml").read_bytes()
@@ -88,7 +88,7 @@ def test_xml_entities_and_multiple_rows_are_rejected():
 def test_msb_operation_preserves_catalogue_and_records_parent(monkeypatch):
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import MissionProject
-    from mission_planner.scenarios.data_products import calibration_catalogue
+    from mission_planner.plugins.science.data_products import calibration_catalogue
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: BytesIO(XML))
     project = MissionProject(name="catalogue-test")
     catalogue = calibration_catalogue(name="before")

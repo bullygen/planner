@@ -44,11 +44,11 @@ def test_invalid_or_over_policy_requests_rejected(tmp_path, capacity, budget_req
 
 def test_enqueue_captures_policy_and_resume_ignores_later_policy(tmp_path, capacity):
     from mission_planner.app.job_manager import JobManager
-    from mission_planner.domain import ScienceEvaluation
+    from mission_planner.domain import EngineProfile, PipelineDefinition
     from mission_planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('budget')
-    project.add_item(ScienceEvaluation(name='input', inference={'x': [1.]}))
+    project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
     store.save('budget', project)
     status = policy_status(tmp_path)
     values = copy.deepcopy(status['policies'])
@@ -57,8 +57,8 @@ def test_enqueue_captures_policy_and_resume_ignores_later_policy(tmp_path, capac
     updated = update_policy(tmp_path, values, status['revision'])
     jobs = JobManager(store)
     # Только очередь: операции на этих объектах не исполняются.
-    job = jobs.enqueue('budget', 'infer', 'input', {}, 'tester', project.fingerprint())
-    trained = jobs.enqueue('budget', 'train', 'input', {}, 'tester', project.fingerprint())
+    job = jobs.enqueue('budget', 'run_pipeline', 'input', {}, 'tester', project.fingerprint())
+    trained = jobs.enqueue('budget', 'run_training_pipeline', 'input', {}, 'tester', project.fingerprint())
     snapshot = job['attributes']['compute_budget']
     assert snapshot['rss_bytes'] == 1024**3
     assert trained['attributes']['compute_budget']['rss_bytes'] == 2 * 1024**3
@@ -122,7 +122,7 @@ def test_resource_http_auth_roles_csrf_revision_and_static_ui(tmp_path, capacity
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-with-length'})
         initial = client.get('/api/resources').json()
         assert initial['ceilings'] == capacity  # Web-local cgroup 1 GiB не подменяет metadata worker.
-        assert 'evaluate' in initial['heavy_operations'] and 'train' in initial['training_operations']
+        assert 'evaluate' in initial['heavy_operations'] and 'run_training_pipeline' in initial['training_operations']
         body = {'policies': copy.deepcopy(initial['policies']), 'revision': initial['revision']}
         body['policies']['worker']['rss_bytes'] = 1024**3
         assert client.put('/api/admin/resources', json=body).status_code == 403
@@ -130,11 +130,11 @@ def test_resource_http_auth_roles_csrf_revision_and_static_ui(tmp_path, capacity
         assert client.put('/api/admin/resources', json=body).status_code == 200
         assert client.put('/api/admin/resources', json=body).status_code == 409
         assert client.get('/api/resources').json()['policies']['worker']['rss_bytes'] == 1024**3
-        from mission_planner.domain import ScienceEvaluation
+        from mission_planner.domain import EngineProfile, PipelineDefinition
         project = app.state.store.create('queued')
-        project.add_item(ScienceEvaluation(name='input', inference={'x': [1.]}))
+        project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
         app.state.store.save('queued', project)
-        app.state.jobs.enqueue('queued', 'infer', 'input', {}, 'operator', project.fingerprint())
+        app.state.jobs.enqueue('queued', 'run_pipeline', 'input', {}, 'operator', project.fingerprint())
         queued = client.get('/api/jobs?project_id=queued').json()[0]
         assert queued['compute_budget']['rss_bytes'] == 1024**3
         assert 'token' not in queued and 'attributes' not in queued

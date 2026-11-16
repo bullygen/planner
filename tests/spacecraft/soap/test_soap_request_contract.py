@@ -138,7 +138,7 @@ def test_explicit_actions_use_existing_mapping_and_replace_empty_sequence(adapte
     assert data.calls[1][0] == 'run_sequence' and data.calls[1][1][1] == []
 
 
-@pytest.mark.parametrize('status', list(SimulationStatus))
+@pytest.mark.parametrize('status', [status for status in SimulationStatus if status != SimulationStatus.UNKNOWN])
 def test_result_preserves_failure_status_and_artifacts(adapter_fixture, status):
     data = adapter_fixture
     result = SimulationResult(ok=status == SimulationStatus.SUCCESS, status=status, run_id='literal',
@@ -147,6 +147,13 @@ def test_result_preserves_failure_status_and_artifacts(adapter_fixture, status):
     data.backend.run = lambda *a, **k: result
     returned = data.adapter.run(request())
     assert returned.to_dict() == {**result.to_dict(), 'request_id': 'literal-request'}
+
+
+def test_soap_backend_does_not_translate_unsupported_unknown_into_infeasible(adapter_fixture):
+    adapter_fixture.backend.run = lambda *args, **kwargs: SimulationResult(
+        ok=False, status=SimulationStatus.UNKNOWN, run_id='unconfirmed')
+    with pytest.raises(PlannerError, match='SIMULATOR_STATUS_UNSUPPORTED'):
+        adapter_fixture.adapter.run(request())
 
 
 def test_backend_cannot_mutate_request_and_invalid_result_is_rejected(adapter_fixture):

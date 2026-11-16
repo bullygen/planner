@@ -94,22 +94,7 @@ assert telemetry_features({'time_s': 30.}) == {}
 программы неизвестные физические величины не рассчитываются по одному
 только истёкшему времени. Телеметрия из будущего не используется.
 
-<!-- example: runnable antenna_training_missing_flags -->
-```python
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES, prefix_state
-
-intent = demo_intent(scan_count=1)
-vector = prefix_state(intent, [])
-def feature(name):
-    position = 2 * STATE_FEATURES.index(name)
-    return vector[position:position + 2]
-
-assert feature('elapsed_s') == [0., 1.]
-assert feature('available_resource_fraction') == [1., 1.]
-assert feature('battery_charge_ah') == [0., 0.]
-assert feature('elevation_margin_deg') == [0., 0.]
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/training/01_training.py).
 
 Физические ограничения движения, временные окна и геометрия остаются
 в [антенном L3](../../L3_simulator/antenna/simulator.md). Создание учебных эпизодов

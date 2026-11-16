@@ -8,7 +8,7 @@ import json
 import os
 import platform
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
 from importlib.resources import files
 
@@ -21,6 +21,7 @@ from mission_planner.plugins.training.graph_transformer.data.manifests import va
 from mission_planner.plugins.training.graph_transformer.evaluation.approval import benchmark_role
 from mission_planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import read_summary
 from mission_planner.plugins.training.graph_transformer.model.contracts import validate_model_contract
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest
 
@@ -43,7 +44,7 @@ def training_hardware(torch, device):
 def begin_training_context(planner, dataset, configuration, versions, hardware, *, previous=None, resumed=False,
                            attempt_started_at=None):
     """Сохранить фактическое начало/устройство попытки, без имени каталога как ID."""
-    now = attempt_started_at or datetime.now(timezone.utc).isoformat()
+    now = attempt_started_at or datetime.now(UTC).isoformat()
     previous = deepcopy(previous or {})
     old = previous.get('run_metadata', {})
     pipeline = {'training': {'operation': 'train', 'obj': dataset.name, 'configuration': deepcopy(configuration)}}
@@ -219,6 +220,9 @@ class TrainingResult(ScenarioTask):
     """Сформировать итоговый отчёт обучения."""
 
     TASK = 'training_result'
+    PARAMETERS_SCHEMA = object_schema({'benchmarks': {'type': 'array', 'maxItems': 2,
+        'items': {'type': 'string', 'minLength': 1}}}, error_code='REPORT_ARGUMENT_INVALID')
+    RESULT_TYPES = (DataProduct,)
 
     def run_trainingrun(self, obj, attributes):
         """Явные имена benchmark; общий run_task сохраняет DataProduct и MSB journal."""

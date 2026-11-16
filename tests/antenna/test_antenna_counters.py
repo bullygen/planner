@@ -15,7 +15,7 @@ from mission_planner.plugins.scheduler.antenna import antenna_callbacks as callb
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.antenna.antenna_state import antenna_state_at
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event
+from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 
 from antenna.test_antenna_state import checked_plan
 from antenna.test_antenna_events import outage

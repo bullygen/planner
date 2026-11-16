@@ -69,16 +69,27 @@ def action_duration_feedback(schedule, native):
 
 def native_evidence(result):
     """Читать фактический hash binary из паспорта вызова, а не из имени установки."""
-    native = result.provenance.get("soap_result") or {}
+    from mission_planner.domain.simulation import SimulatorResultEnvelope, native_result_view, simulator_result
+    source = result.provenance.get('soap_result')
+    native = native_result_view(source)
+    saved = (simulator_result(source) if isinstance(source, SimulatorResultEnvelope) or
+             isinstance(source, dict) and source.get('type') == 'SimulatorResultEnvelope' else None)
     evidence = {"status": native.get("status"), "run_id": native.get("run_id"),
                 "issues": list(native.get("issues", [])), "artifacts": dict(native.get("artifacts", {})),
                 "binary_hash": None, "inputs_unchanged": None,
                 "measurement_source": "soap_native" if native else "custom_twin",
                 "action_durations": list(result.provenance.get("native_action_durations", []))}
     path = evidence["artifacts"].get("provenance")
-    if path:
+    inline = saved.provenance.get('native_receipt') if saved is not None else None
+    if path or inline is not None:
         try:
-            receipt = json.loads(Path(path).read_text(encoding="utf-8"))
+            if inline is not None:
+                from mission_planner.storage.local_project_store import digest
+                if digest(inline) != saved.provenance.get('native_receipt_hash'):
+                    raise ValueError('Native receipt identity changed')
+                receipt = inline
+            else:
+                receipt = json.loads(Path(path).read_text(encoding="utf-8"))
             before, after = receipt["before"], receipt["after"]
             unchanged = receipt["inputs_unchanged"] is True and before == after
             value = before.get("executable_sha256")

@@ -34,8 +34,8 @@ def parser():
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
     sub.add_parser("catalogue", help="Публичные типы, поля, операции и движки")
-    scenario = sub.add_parser('scenario', help='Запустить объявленный сценарный маршрут через общую очередь')
-    scenario.add_argument('workflow_name', help='Имя установленного маршрута')
+    scenario = sub.add_parser('scenario', help='Запустить собственный вход и граф MSB через общую очередь')
+    scenario.add_argument('workflow_name', help='Подпись опыта или имя учебного входа')
     scenario.add_argument('workflow_arguments', nargs=argparse.REMAINDER,
                           help='Параметры маршрута; после имени можно передать --help')
     sub.add_parser("projects", help="Список сохранённых проектов")
@@ -53,6 +53,7 @@ def parser():
     run.add_argument("object_name")
     run.add_argument("--attributes", type=Path, help="JSON параметров операции")
     run.add_argument("--wait", action="store_true")
+    run.add_argument('--dry-run', action='store_true', help='Проверить общий контракт без постановки в очередь')
     sub.add_parser("jobs", help="Состояние очереди")
     control = sub.add_parser("job", help="Пауза, продолжение или отмена")
     control.add_argument("job_id")
@@ -128,6 +129,14 @@ def dispatch(args):
     elif args.command == "run":
         attributes = json.loads(args.attributes.read_text()) if args.attributes else {}
         project = store.open(args.project_id)
+        if args.dry_run:
+            planner = MissionPlanner(project, artifact_store=store)
+            subject = project if args.object_name == project.name else project.get_item(args.object_name)
+            normalized = planner.validate_request(args.operation, subject, attributes)
+            descriptor = planner.operation_catalogue.resolve(args.operation, normalized)
+            output({'valid': True, 'operation': descriptor.id, 'attributes': normalized,
+                    'contract_version': descriptor.contract_version, 'fingerprint': project.fingerprint()})
+            return
         jobs = JobManager(store)
         job = jobs.enqueue(args.project_id, args.operation, args.object_name, attributes, "local-cli", project.fingerprint())
         if args.wait:

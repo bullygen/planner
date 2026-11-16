@@ -16,8 +16,8 @@ from mission_planner.physics.astrometry.geometry import times_array
 from mission_planner.physics.spacecraft.orbits import OrbitTable
 from mission_planner.physics.astrometry.time import utc_time
 from mission_planner.ports.simulator import SimulationStatus
-from mission_planner.scenarios.antenna.antenna_events import antenna_event_offset
-from mission_planner.scenarios.spacecraft.spacecraft_sessions import _supported_epoch_offset
+from mission_planner.plugins.scheduler.antenna.antenna_events import antenna_event_offset
+from mission_planner.physics.astrometry.time import datetime_compatible_offset
 
 
 @pytest.mark.parametrize("suffix", ["Z", "+00:00"])
@@ -58,11 +58,11 @@ def test_orbit_and_fixed_sessions_accept_the_same_utc_spellings(tmp_path):
     np.testing.assert_allclose(orbit.offsets("2020-01-01T00:00:05+00:00", [0., 2.]), [5., 7.], atol=1e-8)
     mission = SimpleNamespace(epoch_utc="2020-01-01T00:00:00+00:00", horizon_s=20.)
     source = SimpleNamespace(epoch_utc="2020-01-01T00:00:05Z", horizon_s=5.)
-    assert _supported_epoch_offset(mission, source) == pytest.approx(5.)
+    assert datetime_compatible_offset(mission, source) == pytest.approx(5.)
     mission.epoch_utc, mission.horizon_s = "2016-12-31T23:59:59+00:00", 2.
     source.epoch_utc = "2017-01-01T00:00:00Z"
-    with pytest.raises(PlannerError, match="FIXED_SESSION_TIME_SCALE_UNSUPPORTED"):
-        _supported_epoch_offset(mission, source)
+    with pytest.raises(PlannerError, match="DATETIME_TIME_SCALE_UNSUPPORTED"):
+        datetime_compatible_offset(mission, source)
 
 
 def test_mission_calendar_formats_utc_without_running_allocation():

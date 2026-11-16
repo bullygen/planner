@@ -9,7 +9,7 @@ import pytest
 
 from mission_planner.domain import Action, ObservationGoal
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.spacecraft_preferences import validate
+from mission_planner.plugins.scheduler.spacecraft.preference_contract import validate
 from mission_planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import summarize
 from mission_planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import momentum_growth
 from mission_planner.plugins.scheduler.spacecraft.spacecraft_preferences import SpacecraftPreferenceProvider

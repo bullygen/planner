@@ -14,7 +14,7 @@ from mission_planner.plugins.twin.antenna.antenna_execution import (
 )
 from mission_planner.plugins.twin.antenna.antenna_state import antenna_state_at
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event, repair_antenna_event
+from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event, repair_antenna_event
 
 
 def outage(at=11, end=13, **extra):
@@ -221,7 +221,7 @@ def test_local_pareto_uses_modified_future_and_l4_routing(monkeypatch, tmp_path)
     from mission_planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
     from mission_planner.domain.plans import schedule_hash
     from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-    from mission_planner.scenarios.antenna.antenna_tasks import ApplyAntennaEvent
+    from mission_planner.plugins.scheduler.antenna.antenna_tasks import ApplyAntennaEvent
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch)
     parent.scenario.config['sources'] = [{'source_id': key, 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.} for key in ('fixed', 'alternate')]

@@ -9,8 +9,8 @@ import math
 
 from mission_planner.errors import PlannerError
 from mission_planner.physics.units import metric_converter
-from mission_planner.scenarios.spacecraft.spacecraft_preferences import METRICS
-from mission_planner.scenarios.spacecraft.spacecraft_preferences import mode_value
+from mission_planner.plugins.scheduler.spacecraft.preference_contract import METRICS
+from mission_planner.plugins.scheduler.spacecraft.preference_contract import mode_value
 
 
 def intervals(actions):

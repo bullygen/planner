@@ -13,7 +13,10 @@ const host={$,state,node,button:(label,action)=>Object.assign(node('button',labe
   api:async()=>apiReply?apiReply():({text:async()=>'<p>Прибор</p>'}),projectURL:x=>x,formatMetric:String,canWrite:()=>true,current:()=>state.selected,items:()=>[],runOperation:()=>{},selectObject:()=>{},loadPlot:()=>Promise.resolve(),renderTelemetryField:()=>{},updatePlotControls:()=>{},operationInputAllowed:()=>true,statuses:{},notify:()=>{}};
 globalThis.document={createElement:tag=>{const x=node(tag);if(tag==='template')x.content=node('fragment');return x;}};
 const modules={};
-for(const name of ['antenna','spacecraft','svlbi','training','failure_comparison','downlink']){const code=read('src/mission_planner/scenarios/'+(name==='antenna'?'antenna/':(['spacecraft','downlink'].includes(name)?'spacecraft/':''))+'ui/'+(name==='failure_comparison'?'failure-comparison':name)+'.js');modules[name]={install:new Function(code.replace('export function install','function install')+';return install;')()};}
+const moduleFiles={antenna:'experiment/antenna/ui/antenna.js',spacecraft:'experiment/spacecraft/ui/spacecraft.js',
+ svlbi:'experiment/ui/svlbi.js',training:'training/core/ui/training.js',
+ failure_comparison:'twin/ui/failure-comparison.js',downlink:'experiment/spacecraft/ui/downlink.js'};
+for(const [name,path] of Object.entries(moduleFiles)){const code=read('src/mission_planner/plugins/'+path);modules[name]={install:new Function(code.replace('export function install','function install')+';return install;')()};}
 async function run(){
  const extensions=create({importModule:async name=>modules[name]});
  await extensions.load(Object.keys(modules).map(name=>({name,module:name,fragments:{}})),host);
@@ -35,18 +38,6 @@ async function run(){
  check(!extensions.allow('operationAllowed','create_catalogue_intent',{type:'DataProduct',format_id:'laboratory-data'}),'Unrelated instrument does not receive catalogue action');
  extensions.emit('renderPlan',null,null);extensions.emit('renderScience',{});extensions.emit('renderSelection',null);
  check($('calibration-details').hidden&&$('svlbi-chain-details').hidden&&$('mission-tab').hidden,'Selection reset clears scenario panels');
- // Экспорт КРСДБ: только PlanEvaluation данного сценария и совместимые ансамбли.
- state.project.items={mc:{type:'EnsembleResult',name:'mc & one',schedule_hash:'same'},
-   foreign:{type:'EnsembleResult',name:'wrong',schedule_hash:'other'},
-   unrelated:{type:'DataProduct',name:'not-ensemble',schedule_hash:'same'}};
- extensions.emit('renderScience',{type:'PlanEvaluation',name:'eval & one',schedule:{checked_hash:'same',scenario:{scenario:'svlbi'}}});
- const reportPanel=$('svlbi-report-export'),ensembleSelect=reportPanel.children[0].children[0],reportLink=reportPanel.children[1];
- check(!reportPanel.hidden&&ensembleSelect.children.length===2,'Only matching saved ensemble offered');
- check(reportLink.href==='/objects/eval%20%26%20one/tasks/svlbi_report','Report uses common read-only route and escaped object');
- ensembleSelect.value='mc & one';ensembleSelect.handlers.change();
- check(reportLink.href.endsWith('?ensemble_name=mc%20%26%20one'),'Selected ensemble passed as escaped parameter');
- extensions.emit('renderScience',{type:'PlanEvaluation',schedule:{scenario:{scenario:'laboratory'}}});
- check(reportPanel.hidden&&reportPanel.children.length===0,'Report selection reset removes link for another instrument');
  state.telemetry={scenario:'laboratory',fields:[]};extensions.emit('telemetryLoaded');check($('spacecraft-resource-cards').hidden,'No spacecraft resource assumptions for unknown instrument');
  // Минимальный запас ищется по всем роторам; кнопка открывает именно опасный ряд.
  for(const scenario of ['spacecraft','svlbi']){
@@ -60,17 +51,6 @@ async function run(){
  check($('spacecraft-resource-cards').children[1].disabled,'No fabricated wheel margin when telemetry is empty');
  state.telemetry={scenario:'laboratory',fields:[]};extensions.emit('telemetryLoaded');
  check($('spacecraft-resource-cards').hidden&&$('spacecraft-resource-cards').children.length===0,'Other instrument clears spacecraft cards');
-
- // Экспорт КА: тот же read-only task, отдельный сценарий и совместимые samples.
- extensions.emit('renderScience',{type:'PlanEvaluation',name:'craft & one',schedule:{checked_hash:'same',scenario:{scenario:'spacecraft'}}});
- const craftPanel=$('spacecraft-report-export'),craftSelect=craftPanel.children[0].children[0],craftLink=craftPanel.children[1];
- check(!craftPanel.hidden&&craftSelect.children.length===2,'Spacecraft export offers only matching ensembles');
- check(craftLink.href==='/objects/craft%20%26%20one/tasks/spacecraft_report','Spacecraft report uses the existing task endpoint');
- craftSelect.value='mc & one';craftSelect.handlers.change();
- check(craftLink.href.endsWith('?ensemble_name=mc%20%26%20one'),'Spacecraft report escapes selected ensemble');
- extensions.emit('renderScience',{type:'ScienceEvaluation'});
- check(craftPanel.hidden&&craftPanel.children.length===0,'Spacecraft report clears when selection changes');
- state.project.items={};
 
  // Сценарная панель статусов: страницы и поздний ответ после смены объекта.
  state.selected={type:'ExperimentIntent',name:'program',scenario:{scenario:'spacecraft',config:{}},goals:{items:{}}};
@@ -95,7 +75,8 @@ async function run(){
  const choices=source.slice(source.indexOf('function renderPlotChoices('),source.indexOf('async function preparePlot('));
  const renderChoices=new Function('$','node','extensions',choices+';return renderPlotChoices;')($,node,extensions);
  const section=source.slice(source.indexOf('function formatMetric('),source.indexOf('async function refreshJobs('));
- const renderScience=new Function('$','state','node','card','json','updatePlotControls','extensions','renderPlotChoices',section+';return renderScience;')($,state,node,host.card,JSON.stringify,()=>{},extensions,renderChoices);
+ // This test isolates domain plot selectors; the common execution summary has its own tests.
+ const renderScience=new Function('$','state','node','card','json','updatePlotControls','extensions','renderPlotChoices','ExecutionSummary',section+';return renderScience;')($,state,node,host.card,JSON.stringify,()=>{},extensions,renderChoices,{render(){},renderConditions(){}});
  state.selected={type:'ScienceEvaluation',fidelity:'laboratory',metrics:{voltage:2},metric_units:{voltage:'V'}};
  renderScience();check($('science-metrics').children[0].label==='voltage, V','Unknown quantity keeps its declared unit');
  check($('plot-kind').children.length===2,'Unknown instrument sees only common plots');

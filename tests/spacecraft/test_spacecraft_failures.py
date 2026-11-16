@@ -15,7 +15,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_failures import failure_
 from mission_planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.plugins.twin.fault_dispatch import selected_model
-from mission_planner.scenarios.spacecraft.spacecraft_power import navigator_heritage_array
+from fixtures.power_inputs import reference_solar_array
 from spacecraft.test_spacecraft_resource_contracts import schedule
 
 
@@ -58,7 +58,7 @@ def test_lower_generation_changes_exact_balance_and_preserves_load_and_plan():
 def test_panel_loss_preserves_user_unshadowed_sun_tracking_assumption():
     plan, registry = fixture()
     resources = plan.scenario.config['resources']
-    del resources['solar_generation_w']; resources['solar_array'] = navigator_heritage_array(bus_efficiency=.9)
+    del resources['solar_generation_w']; resources['solar_array'] = reference_solar_array(bus_efficiency=.9)
     nominal = spacecraft_resource_trace(plan)[1][0]['solar_w']
     before = deepcopy(resources['solar_array'])
     fault = {'type': 'solar_generation_low', 'degradation_fraction': .65}

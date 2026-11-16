@@ -10,6 +10,20 @@ from mission_planner.adapters.web import api
 from mission_planner.app.extensions import ApplicationPlugin, validate_plugins
 from mission_planner.domain import DataProduct
 from mission_planner.errors import PlannerError
+from mission_planner.ports.tasks import ScenarioTask
+
+
+class InspectImported(ScenarioTask):
+    TASK = 'inspect_imported_fixture'
+    READ_ONLY = True
+    RESULT_TYPES = (dict,)
+    INPUT_FORMATS = {'dataproduct': ('laboratory-1.0',)}
+
+    def run_dataproduct(self, obj, attributes):
+        return obj.data
+
+
+INSPECTION = ApplicationPlugin(name='fixture-inspection', tasks=(InspectImported,))
 
 
 LAB = ApplicationPlugin(name='laboratory', configuration_files=('detector-response.dat',),
@@ -24,7 +38,7 @@ def test_invalid_plugin_file_declarations_are_rejected(field, values):
 
 
 def test_server_has_no_soap_file_vocabulary_and_builtin_declares_existing_inputs():
-    from mission_planner.scenarios.builtin import application_plugin
+    from mission_planner.plugins.builtin import application_plugin
     from soap_adapter.payload import DEFAULT_INPUT_FILES
     plugin = application_plugin()
     validate_plugins((plugin, LAB))
@@ -58,7 +72,7 @@ def test_artifact_and_provenance_paths_are_preserved_without_becoming_runtime_in
 
 @pytest.mark.parametrize('plugins,accepted', [((), False), ((LAB,), True)])
 def test_http_configuration_uses_only_installed_file_declarations(tmp_path, plugins, accepted):
-    app = api.create_app(tmp_path, plugins=plugins, allow_insecure_lan=True, allowed_hosts=['testserver'])
+    app = api.create_app(tmp_path, plugins=(*plugins, INSPECTION), allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)
     with TestClient(app) as client:
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-with-length'})
@@ -84,7 +98,7 @@ def test_http_configuration_uses_only_installed_file_declarations(tmp_path, plug
         project = app.state.store.open('laboratory')
         project.add_item(DataProduct(name='imported', format_id='laboratory-1.0', data={'input_file': 'detector-response.dat'}))
         app.state.store.save('laboratory', project)
-        response = client.post(url + '/operations/not_registered', json={
-            'fingerprint': project.fingerprint(), 'object_name': 'imported', 'attributes': {}})
-        assert response.status_code == 400
-        assert response.json()['code'] == ('OPERATION_FORBIDDEN' if accepted else 'CONFIG_PATH_FORBIDDEN')
+        response = client.post(url + '/operations/run_task', json={
+            'fingerprint': project.fingerprint(), 'object_name': 'imported', 'attributes': {'task': InspectImported.TASK}})
+        assert response.status_code == 400, response.text
+        assert response.json()['code'] == ('TASK_READ_ONLY' if accepted else 'CONFIG_PATH_FORBIDDEN')

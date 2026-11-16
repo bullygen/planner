@@ -170,7 +170,8 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
 
         from mission_planner.app.provenance import content_hash
         from mission_planner.errors import PlannerError
-        result = execution.provenance.get('soap_result', {})
+        from mission_planner.domain.simulation import native_result_view
+        result = native_result_view(execution.provenance.get('soap_result'))
         outputs = {}
         for kind, value in result.get('artifacts', {}).items():
             path = Path(value)
@@ -211,6 +212,6 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
         from types import SimpleNamespace
         result = getattr(twin, 'last_native_result', None)
         if result is not None:
-            label['provenance']['execution'] = {'soap_result': result.to_dict()}
+            label['provenance']['execution'] = {'soap_result': result.to_envelope(simulator='soap').to_dict()}
             self.retain_rollout_outputs(planner, SimpleNamespace(provenance=label['provenance']['execution']),
                                         label, retain_raw=True)

@@ -43,7 +43,7 @@ def validate_parameters(family):
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Неизвестные поля диапазона генератора')
         path, bounds = item.get('path'), item.get('bounds')
         target, distribution = item.get('target', 'config'), item.get('distribution', 'uniform')
-        if (target not in ('config', 'options') or distribution not in ('uniform', 'uniform_integer')
+        if (target != 'config' or distribution not in ('uniform', 'uniform_integer')
                 or not isinstance(path, list) or not path
                 or any(type(key) not in (int, str) or key == '' or type(key) is int and key < 0 for key in path)
                 or not isinstance(bounds, list) or len(bounds) != 2):
@@ -63,11 +63,7 @@ def validate_parameters(family):
         if any(key[:len(other)] == other or other[:len(key)] == key for other in used):
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Диапазоны одного объекта не должны перекрываться')
         used.add(key)
-        if target == 'options':
-            if 'intent' in family:
-                raise PlannerError('TRAINING_GENERATOR_INVALID', 'options диапазоны требуют фабрику scenario, а не готовый intent')
-            _parameter_slot(family.get('options', {}), path)
-        elif 'intent' in family:
+        if 'intent' in family:
             try:
                 config = family['intent']['scenario']['config']
             except (KeyError, TypeError) as error:
@@ -138,3 +134,13 @@ def generation_size(configuration):
         raise PlannerError('TRAINING_BUDGET', 'Количество instances превышает явный бюджет',
                            requested=total, max_instances=maximum)
     return {'instance_count': total, 'family_counts': counts, 'split_counts': dict(splits)}
+
+
+def validate_inputs(configuration):
+    """Validate every explicit prototype before generating or publishing any instance."""
+    from mission_planner.domain import ExperimentIntent
+    for row in configuration['families']:
+        if 'intent' not in row or any(key in row for key in ('scenario', 'options')):
+            raise PlannerError('TRAINING_INPUT_REQUIRED', 'Семейство требует явный intent; готовые сценарии не выбираются',
+                               family=row['family_id'])
+        ExperimentIntent.from_dict(row['intent'])

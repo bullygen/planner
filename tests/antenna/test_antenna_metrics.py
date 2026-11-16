@@ -7,7 +7,7 @@ from scipy.linalg import cho_factor
 from mission_planner.domain import SyntheticDataset
 from mission_planner.plugins.science.antenna.antenna_metrics import eop_information_curve
 from mission_planner.plugins.science.antenna.antenna_metrics import observation_speed
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def correlated_data():

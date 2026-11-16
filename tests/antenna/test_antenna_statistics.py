@@ -12,7 +12,7 @@ from mission_planner.plugins.science.antenna.antenna_statistics import summarize
 from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 def error_row(weight, error, *, identifiable=True):

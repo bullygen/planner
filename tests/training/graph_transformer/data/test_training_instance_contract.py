@@ -1,6 +1,7 @@
 """Training §10: сохранённые малые входы и расширение неизвестным прибором."""
 
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
@@ -53,7 +54,7 @@ def input_factory(manifest_factory):
         if adapter is None:
             adapter = {'laboratory': LaboratoryDomain(), 'antennaarray': AntennaTrainingDomain(),
                        'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[scenario]
-        planner.registry.plugins = (ApplicationPlugin(name='inputs', training_domains={scenario: adapter}),)
+        planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={scenario: adapter}),)
         for engine in planner.registry.engines.values():
             engine.spec.scenarios = [scenario]
         scene = ScenarioSnapshot(name='input', scenario=scenario, epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1.,
@@ -312,24 +313,18 @@ def test_duplicate_or_missing_training_provider_is_explicit():
         training_domain('laboratory', plugins=())
 
 
-def test_generator_routes_example_through_installed_plugin_without_solver(input_factory, monkeypatch):
+def test_generator_uses_explicit_prototype_without_example_factory(input_factory, monkeypatch):
     from mission_planner.plugins.training.graph_transformer.data import production as dataset
     planner, make = input_factory
     intent, _ = make()
-    calls = []
-    def ready_template(*, seed, marker):
-        calls.append((seed, marker))
-        result = intent.clone()
-        result.seed = result.scenario.seed = seed
-        return result
-    planner.registry.plugins = (ApplicationPlugin(name='custom', training_domains={'laboratory': LaboratoryDomain()},
-        examples={'laboratory-example': ExampleTemplate(title='fixture', factory=ready_template, instruction='fixture')}),)
+    original = intent.to_dict()
+    monkeypatch.setattr(planner.registry, 'make_example', lambda *a, **k: pytest.fail('No hidden input factory'))
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': '1'})
     output = dataset.generate_instances(planner, {'max_instances': 1, 'families': [{'family_id': 'family', 'split': 'train',
-        'instances': 1, 'seed': 11, 'scenario': 'laboratory-example', 'options': {'marker': 'ready'}}]})
+        'instances': 1, 'seed': 11, 'intent': intent.to_dict()}]})
     rows = list(iter_records(planner, by_role(output, 'instances-index')))
     record = read_instance(planner, rows[0]['reference'])
-    assert calls == [(record['seed'], 'ready')]
+    assert intent.to_dict() == original
     assert output.provenance['requested_size'] == {'instance_count': 1, 'family_counts': {'family': 1}, 'split_counts': {'train': 1}}
     assert output.provenance['instance_count'] == 1
     assert record['scenario_type'] == 'laboratory' and record['goals'][0]['name'] == 'z'

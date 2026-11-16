@@ -116,27 +116,7 @@ $$
 история окон, `validated_until_s`, исходный горизонт и максимальный размер
 местной сетки. Успешный первый фрагмент не объявляется полной программой.
 
-<!-- example: runnable antenna_window_scheduler -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=2)
-intent.scenario.profile.scheduler = 'antenna_windows'
-intent.scenario.config['antenna_windows'] = {'window_duration_s': 120}
-intent.scenario.config['max_gds_grid_cells'] = 30
-project = MissionProject(name='antenna-windows')
-project.add_item(intent)
-plan = MissionPlanner(project).schedule(intent)
-assert plan.status == 'FEASIBLE'
-report = plan.diagnostics['antenna_windows']
-assert report['status'] == 'REFINED'
-assert report['validated_until_s'] == intent.scenario.horizon_s
-assert report['max_gds_grid_cells'] <= 30
-assert plan.scenario.epoch_utc == intent.scenario.epoch_utc
-print('Размер самой большой местной сетки:', report['max_gds_grid_cells'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/03_planning_window.py).
 
 Для пошаговой работы общего API сначала вызывается
 `planner.run_task(intent, task='allocate_antenna_windows', ...)`,
@@ -184,26 +164,7 @@ $$
 Ограничение `max_consecutive` считает подряд идущие сканы всей программы,
 которые принадлежат выбранному сектору.
 
-<!-- example: runnable antenna_revisit_rule -->
-```python
-from mission_planner.domain import ConstraintSpec
-from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import (
-    ScanVisit, compile_visit_rules, sequence_issues,
-)
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-scene = demo_intent(scan_count=1).scenario
-source = scene.config['sources'][0]['source_id']
-rule = ConstraintSpec(name='repeat-spacing', kind='hard',
-    expression={'kind': 'antenna_visit', 'source_ids': [source], 'min_revisit_s': 60},
-    units={'min_revisit_s': 's'})
-scene.config['constraints'].append(rule.to_dict())
-rules = compile_visit_rules(scene)
-visits = [ScanVisit('first', source, 60), ScanVisit('second', source, 100)]
-issues = list(sequence_issues(rules, visits, scene.horizon_s))
-assert len(issues) == 1 and issues[0]['code'] == 'ANTENNA_REVISIT_MIN'
-assert issues[0]['observed']['value'] == 40
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/03_planning_window.py).
 
 Пример проверяет именно правило последовательности. Кинематическую
 допустимость этих двух заданных посещений он не утверждает.
@@ -238,31 +199,7 @@ assert issues[0]['observed']['value'] == 40
 рассматриваемому прогнозу. Для изменения привода в конкретный момент
 используется событийная операция следующего раздела.
 
-<!-- example: runnable antenna_fixed_forecast_outage -->
-```python
-from astropy.time import Time, TimeDelta
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.twin.antenna.antenna_failures import apply_failures
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='antenna-outage')
-project.add_item(intent)
-planner = MissionPlanner(project)
-original = planner.schedule(intent)
-before = original.fingerprint()
-variant = original.clone()
-epoch = Time(intent.scenario.epoch_utc, scale='utc')
-apply_failures(variant, [{'type': 'station_outage',
-    'station_ids': [intent.scenario.config['stations'][0]['station_id']],
-    'at_utc': (epoch + TimeDelta(60, format='sec')).utc.isot + 'Z',
-    'end_utc': (epoch + TimeDelta(100, format='sec')).utc.isot + 'Z'}])
-checked = planner.check(variant)
-assert checked.status == 'INFEASIBLE'
-assert original.fingerprint() == before
-assert any(v.code == 'STATION_OBSERVATION_UNAVAILABLE' for v in checked.violations)
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/03_planning_window.py).
 
 Потери измерений требуют явно выбранного научного генератора с такой
 возможностью. [Пример настройки отказов](../../../tutorials/antenna/10_antenna_failures.py)
@@ -334,41 +271,7 @@ planner.run_task(plan, task='apply_antenna_event', event=event,
 можно отдельно настроить последующий поиск Парето; сам факт события
 не делает научные метрики доступными без соответствующего L4.
 
-<!-- example: runnable antenna_event_interrupt_and_repeat -->
-```python
-from astropy.time import Time, TimeDelta
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=3)
-intent.goals.get('scan-1').windows[0].end_s = 280
-project = MissionProject(name='antenna-event-example')
-project.add_item(intent)
-planner = MissionPlanner(project)
-plan = planner.schedule(intent)
-plan = planner.check(planner.edit(plan, changes=[{
-    'action_id': 'scan-1', 'patch': {'start_s': 180},
-}]))
-assert plan.status == 'FEASIBLE'
-parent_identity = plan.fingerprint()
-epoch = Time(plan.scenario.epoch_utc, scale='utc')
-event = {'type': 'station_outage',
-    'station_ids': [intent.scenario.config['stations'][0]['station_id']],
-    'at_utc': (epoch + TimeDelta(185, format='sec')).utc.isot + 'Z',
-    'end_utc': (epoch + TimeDelta(195, format='sec')).utc.isot + 'Z'}
-continued = planner.run_task(plan, task='apply_antenna_event', event=event)
-assert continued.status == 'FEASIBLE'
-assert plan.fingerprint() == parent_identity
-checkpoint = execution_checkpoint(continued.scenario)
-assert len(checkpoint['history']['completed_actions']) == 1
-assert len(checkpoint['history']['interrupted_scans']) == 1
-assert checkpoint['history']['interrupted_scans'][0]['science_status'] == 'not_assessed'
-execution = planner.simulate(continued)
-assert execution.success and len(execution.executed_actions) == 3
-print('Продолжение разрешено с момента, с:', checkpoint['resume_s'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/03_planning_window.py).
 
 Два остальных скана вместе с полным повтором прерванного дают три
 подтверждённых наблюдения. История хранит также факт прерывания;
@@ -385,4 +288,4 @@ print('Продолжение разрешено с момента, с:', checkp
 [физические функции GDS](../../../src/mission_planner/plugins/scheduler/antenna/antenna_callbacks.py),
 [посещения](../../../src/mission_planner/plugins/scheduler/antenna/antenna_visit_rules.py),
 [отказы](../../../src/mission_planner/plugins/twin/antenna/antenna_failures.py),
-[событие и продолжение](../../../src/mission_planner/scenarios/antenna/antenna_events.py).
+[событие и продолжение](../../../src/mission_planner/plugins/scheduler/antenna/antenna_events.py).

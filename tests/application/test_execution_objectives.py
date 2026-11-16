@@ -11,7 +11,7 @@ from mission_planner.operations.workflow import objective_values
 from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
 from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
 from mission_planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 
 
 def execution():

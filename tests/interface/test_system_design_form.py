@@ -34,7 +34,7 @@ def test_optimization_view_selects_exact_saved_point_and_ignores_stale_actions()
         [
             "node",
             "tests/interface/system_design_results_ui.js",
-            str(Path("src/mission_planner/scenarios/optimization/ui/results.js")),
+            str(Path("src/mission_planner/plugins/outer/optimization/ui/results.js")),
         ],
         check=True,
     )

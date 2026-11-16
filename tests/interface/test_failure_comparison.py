@@ -10,7 +10,7 @@ from mission_planner.domain import EnsembleResult, MissionProject
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.twin.failure_comparison import group, report
-from mission_planner.scenarios.failure_comparison import comparison_view, FailureComparison
+from mission_planner.plugins.twin.failure_comparison_task import comparison_view, FailureComparison
 
 SPECS = [{'name':'delay','metric':'duration','direction':'min','unit':'s'},
          {'name':'completion','metric':'completion','direction':'max','unit':'1'}]
@@ -110,7 +110,7 @@ def test_real_mc_aggregation_and_recovery_publish_compact_comparison_without_phy
 
 def test_public_task_matches_exact_plan_and_rejects_wrong_ensemble_without_new_operation():
     from mission_planner.app.manipulator import MissionPlanner
-    from spacecraft.test_spacecraft_report import fixture
+    from fixtures.saved_evaluations import spacecraft_evaluation as fixture
     evaluation=fixture(); identity=schedule_hash(evaluation.schedule)
     mc=EnsembleResult(name='mc',schedule_hash=identity,summary={'failure_comparison':snapshot(identity)})
     project=MissionProject(name='view');project.add_item(evaluation);project.add_item(mc)

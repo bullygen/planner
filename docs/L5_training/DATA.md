@@ -31,9 +31,9 @@ L5 может иметь собственный формат данных и с�
 ## Семейства и независимость выборок
 
 Каждое семейство имеет `family_id`, `split`, число `instances` и `seed`.
-Входы задаются либо полным `intent`, либо именем зарегистрированной фабрики
-`scenario` с её `options`. Во втором случае неизвестная фабрика не выбирается
-автоматически. Изменяемые числовые параметры описываются в `parameters`.
+Входы задаются полным `intent`, самостоятельно собранным в блокноте.
+Изменяемые числовые параметры его конфигурации описываются в `parameters`.
+Генератор не выбирает готовый эксперимент и не подставляет аппаратные настройки.
 
 | `split` | Для чего используются данные |
 | --- | --- |
@@ -54,22 +54,7 @@ L1/L2 и начальное приближение, сохраняя физич�
 почти одинаковые источники или переименованные объекты требуют содержательного
 решения о границах семейств.
 
-<!-- example: runnable training_physical_identity -->
-```python
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.plugins.training.graph_transformer.data.production import physical_identity
-
-original = demo_intent(scan_count=1)
-another_search = original.clone()
-another_search.name = 'another-search'
-another_search.seed = another_search.scenario.seed = 91
-another_search.scenario.config['gds']['iterations'] = 10
-assert physical_identity(original) == physical_identity(another_search)
-
-another_instrument = original.clone()
-another_instrument.scenario.config['stations'][0]['max_az_speed_deg_s'] = 8.
-assert physical_identity(original) != physical_identity(another_instrument)
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/training/01_training.py).
 
 Для полного встроенного обучения нужны четыре непустые выборки;
 `require_training_splits(manifest)` проверяет это перед обучением.
@@ -92,9 +77,8 @@ $$
 или число физических исполнений: у этих стадий отдельные настройки.
 
 Описание диапазона содержит `target`, `path`, `bounds` и `distribution`.
-`target='config'` выбирает существующее число в конфигурации сценария;
-`target='options'` выбирает аргумент фабрики и применяется только при работе
-через фабрику. Путь состоит из ключей словарей и индексов списков.
+`target='config'` выбирает существующее число в явной конфигурации модели.
+Путь состоит из ключей словарей и индексов списков.
 `uniform` выбирает вещественное значение, `uniform_integer` — целое с
 включёнными обеими границами. Перекрывающиеся пути запрещены.
 
@@ -106,21 +90,16 @@ $$
 ```python
 import numpy as np
 from mission_planner.plugins.training.graph_transformer.data.generation import (
-    generation_size, draw_parameters, apply_parameters,
+    draw_parameters, apply_parameters,
 )
 
-family = {
-    'family_id': 'different-scan-counts', 'split': 'train',
-    'instances': 3, 'seed': 7, 'scenario': 'antennaarray',
-    'options': {'scan_count': 2},
-    'parameters': [{'target': 'options', 'path': ['scan_count'],
-                    'bounds': [1, 3], 'distribution': 'uniform_integer'}],
-}
-assert generation_size({'max_instances': 3, 'families': [family]})['instance_count'] == 3
+physical_input = {'stations': [{'max_az_speed_deg_s': 5.}]}
+family = {'parameters': [{'target': 'config', 'path': ['stations', 0, 'max_az_speed_deg_s'],
+                          'bounds': [2., 8.], 'distribution': 'uniform'}]}
 draws = draw_parameters(family, np.random.default_rng(7))
-options = apply_parameters(family['options'], draws, 'options')
-assert 1 <= options['scan_count'] <= 3
-assert family['options']['scan_count'] == 2
+variant = apply_parameters(physical_input, draws, 'config')
+assert 2. <= variant['stations'][0]['max_az_speed_deg_s'] <= 8.
+assert physical_input['stations'][0]['max_az_speed_deg_s'] == 5.
 ```
 
 `draw_parameters(family, rng)` возвращает конкретные значения вместе с путями
@@ -139,7 +118,7 @@ assert family['options']['scan_count'] == 2
 `input_bindings` связывает разделы учебного входа с конкретными полями исходной
 задачи. При чтении `read_instance(planner, reference)` проверяет файл и формат;
 `restore_intent(instance)` восстанавливает задачу из сохранённых условий.
-Текущие настройки фабрики не подставляются вместо сохранённого входа.
+Текущие настройки блокнота не подставляются вместо сохранённого входа.
 
 Возвращаемый `TrainingInstances` содержит артефакт `instances-index`.
 Индекс хранит лёгкие ссылки; полная задача находится в отдельном файле.
@@ -148,7 +127,7 @@ assert family['options']['scan_count'] == 2
 ## Учитель, возмущения и квота физических расчётов
 
 `planner.solve_teacher(instances, restarts=..., physical_checks=False)` получает
-решения установленного учителя. `restarts` — целое от 2 до 1000. Штатный
+решения установленного учителя. `restarts` — положительное целое. Штатный
 адаптер использует GDS, а общий механизм записывает фактическое имя движка,
 параметры, seed и область проверки. Другой адаптер не должен обозначать
 свой алгоритм как GDS.
@@ -309,41 +288,7 @@ assert scaling['scale'] == [5., 1.]
 собирает формат набора. Он не обучает сеть и не запускает L3/L4.
 В собственном опыте временный каталог заменяется постоянным хранилищем.
 
-<!-- example: runnable training_structural_dataset -->
-```python
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import ScenarioGeneratorConfig
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
-from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-
-with TemporaryDirectory() as directory:
-    root = Path(directory)
-    store = ProjectStore(root / 'data')
-    project = store.create('dataset-example')
-    config = ScenarioGeneratorConfig(name='families', config={'generation': {
-        'max_instances': 1,
-        'families': [{'family_id': 'short-scan', 'split': 'train',
-                      'instances': 1, 'seed': 7,
-                      'intent': demo_intent(scan_count=1).to_dict()}],
-    }})
-    project.add_item(config)
-    planner = MissionPlanner(project, artifact_store=store, run_directory=root / 'run')
-    instances = planner.generate_training_instances(config)
-    teachers = planner.solve_teacher(instances, restarts=2, physical_checks=False)
-    batch = planner.select_simulation_batch(teachers, max_rollouts=0, per_instance=0)
-    dataset = planner.build_dataset(batch, max_pairs_per_instance=0)
-    assert dataset.manifest['episode_count'] == 2
-    assert dataset.manifest['prefix_count'] == 4
-    assert dataset.manifest['expensive_rollout_count'] == 0
-    row = next(iter_records(planner, by_role(dataset, 'episodes-index')))
-    episode = read_json(planner, row['reference'])
-    assert episode['simulation_success'] is None
-    store.save(project.name, project)
-    print(dataset.manifest['splits'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/training/01_training.py).
 
 Для добавления физических меток выберите ненулевую квоту, выполните
 `simulate_training`, а затем соберите набор из возвращённого объекта.

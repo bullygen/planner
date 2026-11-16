@@ -81,22 +81,7 @@ $$
 восстанавливается по train или test. Такая проверка ограничивает область
 применения, но не является статистическим доказательством обобщения модели.
 
-<!-- example: runnable inference_graph_size_scope -->
-```python
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
-from mission_planner.plugins.training.graph_transformer.inference.graph_size_ood import (
-    empty_ranges, add_graph, assess_graph_size,
-)
-
-reference = empty_ranges()
-small = build_graph(demo_intent(scan_count=1))
-add_graph(reference, small)
-assert assess_graph_size(small, reference)['status'] == 'within_validation_range'
-larger = build_graph(demo_intent(scan_count=2))
-check = assess_graph_size(larger, reference)
-assert 'GOALS_COUNT_OUTSIDE_VALIDATION' in check['reasons']
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/training/01_training.py).
 
 Здесь проверяется только API контроля размеров на явно созданном учебном
 диапазоне. Сохранённая рабочая модель использует диапазоны своего датасета.
@@ -223,43 +208,7 @@ features=None)` формирует `partial_plan`, `current_state` и `valid_act
 модели. Устаревшая или вручную расширенная маска вызывает отказ.
 Закреплённый префикс проверяется и после ремонта или резервного планирования.
 
-<!-- example: runnable inference_request_context -->
-```python
-from copy import deepcopy
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.plugins.training.graph_transformer.inference.inference_context import (
-    make_context, prepare_context,
-)
-from mission_planner.plugins.training.graph_transformer.inference.inference_request import validate_message
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='inference-format-example')
-project.add_item(intent)
-planner = MissionPlanner(project)
-request = {
-    'schema_version': 'planner-inference-request-1.0',
-    'model_id': 'format-example-without-loaded-weights',
-    'scenario': intent.to_dict(),
-    **make_context(planner, intent),
-    'search': {'mode': 'beam', 'beam_width': 2, 'top_k': 2, 'max_expansions': 8},
-    'fallback': {'engine': 'gds', 'on_ood': True, 'on_failure': True},
-}
-validate_message(request, 'planner-inference-request-1.0')
-prepared, context = prepare_context(planner, intent, request)
-assert context['mask']['mask'] == request['valid_action_mask']['allowed']
-
-changed = deepcopy(request)
-changed['valid_action_mask']['allowed'][0] = not changed['valid_action_mask']['allowed'][0]
-try:
-    prepare_context(planner, intent, changed)
-except PlannerError as error:
-    assert error.code == 'INFERENCE_REQUEST_INVALID'
-else:
-    raise AssertionError('Изменённая внешняя маска должна быть отклонена')
-```
+Полный пример с явными физическими входами: [код для блокнота](../../tutorials/training/01_training.py).
 
 Блок проверяет формат и контекст. Указанный демонстрационный `model_id`
 не загружает и не регистрирует модель. Для расчёта требуется идентификатор

@@ -8,7 +8,7 @@ import math
 
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.science.spacecraft import spacecraft_masks as masks
-from mission_planner.scenarios.spacecraft.spacecraft_programs import labels
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import labels
 
 METRICS = ('high_priority_completion_fraction', 'mandatory_high_priority_completion_fraction',
            'missed_high_priority_goals', 'missed_mandatory_high_priority_goals')

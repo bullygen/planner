@@ -59,8 +59,8 @@ def optimizer_parameters(attributes, schema):
     return parameters
 
 
-def run_optimizer(engine, intent, attributes, evaluator, directory, *, control=None, progress=None):
-    """Запустить выбранный метод и проверить ответ до сохранения OptimizationResult."""
+def validate_optimizer_request(engine, attributes):
+    """Дешёвая проверка одного запроса для MSB, enqueue и вызова вычислителя."""
     modes = optimizer_contract(engine)
     mode = attributes.get('mode', 'pareto')
     if not isinstance(mode, str) or mode not in modes:
@@ -72,6 +72,12 @@ def run_optimizer(engine, intent, attributes, evaluator, directory, *, control=N
     opposite = 'variables' if mode == 'sensitivity' else 'configurations'
     if opposite in attributes:
         raise PlannerError('OPTIMIZER_INPUT_INVALID', 'Вход не относится к выбранному режиму', field=opposite)
+    return mode, field, parameters
+
+
+def run_optimizer(engine, intent, attributes, evaluator, directory, *, control=None, progress=None):
+    """Запустить выбранный метод и проверить ответ до сохранения OptimizationResult."""
+    mode, field, parameters = validate_optimizer_request(engine, attributes)
     method = getattr(engine, 'sensitivity' if mode == 'sensitivity' else 'optimize')
     kwargs = dict(parameters, control=control, progress=progress)
     if mode != 'sensitivity':

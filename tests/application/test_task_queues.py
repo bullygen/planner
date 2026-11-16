@@ -16,6 +16,7 @@ from mission_planner.storage.local_project_store import ProjectStore
 
 class LabCopy(ScenarioTask):
     TASK = 'laboratory_copy'
+    RESULT_TYPES = (DataProduct,)
 
     def run_dataproduct(self, obj, attributes):
         result = obj.clone()
@@ -31,6 +32,7 @@ class LabTrainerCopy(LabCopy):
 class LabView(ScenarioTask):
     TASK = 'laboratory_view'
     READ_ONLY = True
+    RESULT_TYPES = (dict,)
 
     def run_dataproduct(self, obj, attributes):
         return obj.data
@@ -55,7 +57,7 @@ def setup(tmp_path, monkeypatch):
 
 
 def enqueue(setup, task, **attributes):
-    store, project, jobs = setup
+    _store, project, jobs = setup
     return jobs.enqueue(project.name, 'run_task', 'input', {'task': task, **attributes},
                         'operator', project.fingerprint())
 
@@ -67,8 +69,14 @@ def test_task_declares_pool_without_new_operations_and_freezes_it(setup):
     assert tasks[LabTrainerCopy.TASK]['execution_kind'] == 'trainer'
     assert LabTrainerCopy.TASK not in planner.describe_operations()
     assert jobs.task_kinds() == {LabCopy.TASK: 'worker', LabTrainerCopy.TASK: 'trainer'}
-    first = enqueue(setup, LabTrainerCopy.TASK, execution_kind='worker')
-    second = enqueue(setup, LabCopy.TASK, execution_kind='trainer')
+    # Undeclared control fields used to be silently ignored. The common
+    # contract now refuses them before creating either queue's job.
+    for task, kind in ((LabTrainerCopy.TASK, 'worker'), (LabCopy.TASK, 'trainer')):
+        with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
+            enqueue(setup, task, execution_kind=kind)
+    assert jobs.list() == []
+    first = enqueue(setup, LabTrainerCopy.TASK)
+    second = enqueue(setup, LabCopy.TASK)
     assert first['execution_kind'] == 'trainer' and second['execution_kind'] == 'worker'
     assert first['attributes']['compute_budget']['rss_bytes'] == 4 * 1024**3
     assert second['attributes']['compute_budget']['rss_bytes'] == 1024**3
@@ -147,7 +155,7 @@ def test_old_database_keeps_original_queue_and_snapshots(tmp_path):
 
 
 def test_controller_and_supervisor_use_frozen_task_pool(setup, monkeypatch):
-    from mission_planner.app import worker, run_controller
+    from mission_planner.app import run_controller, worker
     store, project, jobs = setup
     job = enqueue(setup, LabTrainerCopy.TASK)
     claimed = jobs.claim(kind='trainer', job_id=job['id'])
@@ -172,6 +180,7 @@ def test_controller_and_supervisor_use_frozen_task_pool(setup, monkeypatch):
 
 def test_http_uses_selected_plugins_for_task_budgets(setup):
     from fastapi.testclient import TestClient
+
     from mission_planner.adapters.web.api import create_app
     store, project, _ = setup
     app = create_app(store.root, plugins=(PLUGIN,), allow_insecure_lan=True, allowed_hosts=['testserver'])
@@ -194,8 +203,8 @@ def test_http_uses_selected_plugins_for_task_budgets(setup):
 
 @pytest.mark.parametrize('entrypoint', ['cli', 'scenario'])
 def test_waiting_helpers_dispatch_by_saved_kind(setup, monkeypatch, entrypoint, capsys):
-    from mission_planner.app import worker, scenario_runner
     from mission_planner.adapters import cli
+    from mission_planner.app import scenario_runner, worker
     store, project, jobs = setup
     calls = []
     def finish(data_root, *, kind, once, job_id):

@@ -9,7 +9,7 @@ import pytest
 from mission_planner.domain import DynamicConstraintFeedback, Goals, TwinRunResult, Violation
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import demo_intent
+from fixtures.propulsion import demo_intent
 
 
 def intent(*, scenario='spacecraft'):
@@ -31,7 +31,7 @@ def intent(*, scenario='spacecraft'):
     source.scenario.config["momentum_management"] = {
         "start_grid_s": [130., 1.], "duration_grid_s": [1., 20.], "max_dumps": 1,
         "max_candidates": 20, "max_duration_updates": 2, "selection_order": "first_feasible_in_grid_order",
-        "template": {"policy": "nominal", "delta_v_measure": "total",
+        "template": {"policy": {'offset_s': 70., 'slope_s_per_mm_s': 14.}, "delta_v_measure": "total",
             "target_quaternion_wxyz": stabilize.parameters["target_quaternion_wxyz"],
             "pointing_tolerance_rad": 1e-5, "wheel_residual_limits_nms": [1e-6]*4,
             "angular_rate_limit_rad_s": 1e-7, "dump_power_w": 0., "stabilization_power_w": 0.}}
@@ -109,7 +109,7 @@ def test_no_saturation_does_not_insert_unrequested_dump():
 def test_session_defers_future_requests_and_preserves_previous_dump_constraints():
     """Два окна: будущий индекс не исполняется раньше, первый dump не теряется."""
     from mission_planner.domain import TimeWindow
-    from mission_planner.plugins.outer.svlbi import allocate_session
+    from mission_planner.plugins.outer.windows import allocate_windows
     from mission_planner.plugins.scheduler.mission import refine_next_window
 
     source, twin = intent(scenario='svlbi'), DumpFixture(())
@@ -124,7 +124,7 @@ def test_session_defers_future_requests_and_preserves_previous_dump_constraints(
     original = source.to_dict()
     windows = [{"window_id": "first", "start_s": 0., "end_s": 140., "quantum_s": 1., "goal_ids": [first.name]},
                {"window_id": "second", "start_s": 140., "end_s": 285., "quantum_s": 1., "goal_ids": [second.name]}]
-    allocation = allocate_session(source, windows)
+    allocation = allocate_windows(source, windows)
     scheduler = GdsScheduler(twin)
     progress = refine_next_window(allocation, scheduler, twin)
     assert progress.status == "PARTIAL"
@@ -144,7 +144,7 @@ def test_session_defers_future_requests_and_preserves_previous_dump_constraints(
 
 def test_initial_limit_uses_input_before_first_native_output():
     from mission_planner.plugins.twin.spacecraft.spacecraft_wheels import initial_wheel_violations
-    from mission_planner.scenarios.spacecraft.spacecraft_propulsion import automatic_demo_intent
+    from fixtures.propulsion import automatic_demo_intent
     source = automatic_demo_intent()
     payload = source.scenario.config["soap_payload"]
     assert not initial_wheel_violations(payload, [.9]*4, 140.)

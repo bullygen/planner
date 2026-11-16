@@ -3,14 +3,14 @@
 Это преобразование явно заданных входов существующих моделей, без эвристик
 шума от полосы, прогноза погоды или выдуманной модели доставки данных.
 Изменения задают реализацию фиксированного плана; operational stop_and_replan
-остаётся отдельной операцией в scenarios/antenna/antenna_events.py.
+остаётся отдельной операцией в plugins/scheduler/antenna/antenna_events.py.
 """
 
 import math
 from copy import deepcopy
 
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.antenna.antenna_events import antenna_event_offset
+from mission_planner.plugins.scheduler.antenna.antenna_events import antenna_event_offset
 
 SCHEMA = 'antennaarray-failure-models-1.0'
 TWIN_FAILURES = ('station_outage', 'station_degraded_slew', 'source_unavailable',

@@ -2,8 +2,8 @@
 
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.scenarios.composition import compose_experiment
+from fixtures.antenna import demo_intent
+from mission_planner.plugins.experiment.composition import compose_experiment
 
 
 def coordinated_system(*, shared=True, second_speed=3.0):

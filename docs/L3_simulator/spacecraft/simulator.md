@@ -17,27 +17,7 @@
 а его содержимое — соответствовать сохранённому подтверждению.
 Изменённое вручную расписание требует новой проверки.
 
-<!-- example: runnable spacecraft_execution_result -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-
-intent = demo_intent(exposure_s=3, scan_count=1)
-project = MissionProject(name='spacecraft-execution')
-project.add_item(intent)
-planner = MissionPlanner(project)
-plan = planner.check(planner.schedule(intent))
-assert plan.status == 'FEASIBLE'
-execution = planner.simulate(plan, seed=42)
-assert execution.success
-requested = {goal.name for goal in intent.goals.get_items()
-             if goal.parameters.get('produces_observations')}
-assert requested <= {action.goal_id for action in execution.executed_actions}
-print('Подтверждённые цели:', [action.goal_id for action in execution.executed_actions])
-print('Моменты маховиков, Н·м·с:', execution.final_state['wheel_momenta_nms'])
-print('Заряд АКБ, А·ч:', execution.final_state['resources']['battery_charge_ah'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/spacecraft/soap/03_run_propagation.py).
 
 Пример использует настоящую SOAP и короткие учебные входы. Построение
 расписания с динамическими проверками тоже может обращаться к SOAP;
@@ -55,7 +35,7 @@ print('Заряд АКБ, А·ч:', execution.final_state['resources']['battery_
 копию аппарата.
 
 ```python
-from mission_planner.scenarios.spacecraft.system_program import attach_observing_instrument
+from mission_planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
 instrument_input = attach_observing_instrument(
     intent, instrument_id='receiver', title='Приёмник',
@@ -172,24 +152,7 @@ SOAP и ресурсы описаны в [паспортах](../../physics/para
 возникает `ROUTINE_ADAPTER_MISSING`. Длительность `slew` берётся из
 размещённого действия, а не вычисляется по углу внутри этой функции.
 
-<!-- example: runnable spacecraft_action_mapping -->
-```python
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-
-intent = demo_intent(exposure_s=3, scan_count=1)
-goal = intent.goals.get_items()[0]
-action = Action(name='scheduled-point', goal_id=goal.name, kind=goal.kind,
-    target_id=goal.target_id, start_s=goal.windows[0].start_s,
-    duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
-plan = ScheduleCandidate(name='mapping-only', scenario=intent.scenario,
-    goals=intent.goals, actions=[action])
-commands = action_sequence(plan)
-assert len(commands) == 1 and commands[0].kind == 'stop'
-assert commands[0].start_s == action.start_s
-assert commands[0].duration_s == action.duration_s
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/spacecraft/soap/03_run_propagation.py).
 
 Это проверка преобразования команд. Сам `ScheduleCandidate` в примере
 ещё не проверен на физическое исполнение.
@@ -384,34 +347,7 @@ $$
 Следующий пример сначала сохраняет эту неопределённость, затем задаёт
 учебную дополнительную мощность 20 Вт:
 
-<!-- example: runnable spacecraft_resource_ledger -->
-```python
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-
-intent = demo_intent(exposure_s=3, scan_count=1)
-goal = intent.goals.get_items()[0]
-action = Action(name='resource-point', goal_id=goal.name, kind=goal.kind,
-    target_id=goal.target_id, start_s=goal.windows[0].start_s, duration_s=goal.duration_s,
-    resources=goal.resources, parameters=goal.parameters)
-plan = ScheduleCandidate(name='resource-ledger-example', scenario=intent.scenario,
-    goals=intent.goals, actions=[action])
-ledger = SpacecraftResourceLedger()
-unknown = ledger.evaluate(plan)
-assert unknown.status == 'UNKNOWN'
-assert unknown.summary['missing_action_power'] == [action.name]
-
-plan.actions[0].parameters['additional_power_w'] = 20.0
-rows = []
-report = ledger.evaluate(plan, sample_sink=rows.append)
-assert report.status == 'VALID'
-assert report.summary['conservation_checks']['energy']['passed']
-assert report.summary['conservation_checks']['storage']['passed']
-assert report.summary['retained_samples'] == 0
-print('Ресурсных интервалов:', len(rows))
-print('Область проверки:', report.to_dict()['model_fidelity'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/spacecraft/soap/03_run_propagation.py).
 
 Здесь проверен баланс заданного расписания с учебными коэффициентами,
 без запуска SOAP. Полное исполнение проверяется отдельно первым примером

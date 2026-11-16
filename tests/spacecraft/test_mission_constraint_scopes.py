@@ -7,7 +7,7 @@ from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 from spacecraft.test_mission_campaigns import TwinFixture
 from spacecraft.test_mission_campaigns import window
 
@@ -58,7 +58,7 @@ def test_typo_in_future_constraint_is_rejected_before_first_window_simulation():
 
 
 def test_deferred_groups_are_visible_and_active_rule_removal_is_rejected():
-    from mission_planner.scenarios.spacecraft.spacecraft_observations import observations_report
+    from mission_planner.plugins.science.spacecraft.spacecraft_observations import observations_report
     from mission_planner.plugins.scheduler.checker import check_schedule
     value,windows=program();allocation=allocate_mission(value,windows)
     twin=TwinFixture();solver=GdsScheduler(spacecraft_twin=twin)
@@ -97,11 +97,11 @@ def test_coarse_local_grid_reserves_slots_but_retains_physical_transition_second
 
 
 def test_calendar_assignment_preserves_campaign_labels_and_excludes_fixed_session(monkeypatch):
-    from mission_planner.scenarios.spacecraft.spacecraft_campaigns import campaign_windows
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
     value,_=program();value.scenario.horizon_s=18.
-    sessions=[{'session_id':'fixed','mission_year':1,'start_s':6.,'end_s':7.,'locked':True},
-              {'session_id':'fixed2','mission_year':1,'start_s':17.,'end_s':18.,'locked':True}]
-    value.scenario.config['fixed_svlbi_sessions']=sessions
+    sessions=[{'window_id':'fixed','mission_year':1,'start_s':6.,'end_s':7.,'locked':True},
+              {'window_id':'fixed2','mission_year':1,'start_s':17.,'end_s':18.,'locked':True}]
+    value.scenario.config['reserved_windows']=sessions
     windows=campaign_windows([
         {'mission_year':1,'campaign_id':'cold','start_s':0.,'end_s':6.,'allowed_modes':['point']},
         {'mission_year':1,'campaign_id':'later','start_s':6.,'end_s':18.,'allowed_modes':['point']}],

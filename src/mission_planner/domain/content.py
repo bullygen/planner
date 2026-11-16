@@ -7,7 +7,7 @@ from mission_planner.storage.local_project_store import digest
 
 
 def schema_fields(value):
-    """JSON Schema описывает данные; её properties не являются самими данными.
+    """Opaque JSON fields: schemas and foreign simulator payloads are not MSB subgraphs.
 
     Это поля общих контрактов MSB. Имена внутри схем, в том числе content_fields,
     payload_refs и type, не запускают рекурсивную обработку артефактов.
@@ -16,7 +16,8 @@ def schema_fields(value):
     if not isinstance(kind, str):
         return ()
     return {"DataProduct": ("data_schema",), "RoutineDefinition": ("parameters_schema",),
-            "EngineSpec": ("capabilities",)}.get(kind, ())
+            "EngineSpec": ("capabilities",), 'SimulatorRequestEnvelope': ('payload', 'options'),
+            'SimulatorResultEnvelope': ('final_state',)}.get(kind, ())
 
 
 def content_fields(value):

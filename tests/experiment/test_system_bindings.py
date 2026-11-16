@@ -110,7 +110,7 @@ def test_adapter_choice_applies_to_whole_input_independently_of_row_order():
     from mission_planner.app.extensions import ApplicationPlugin, SystemInputAdapter
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import ExperimentIntent
-    from mission_planner.scenarios.antenna.system_inputs import describe_antenna_input
+    from mission_planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
     planner,source,product=prepared()
     extra=ApplicationPlugin(name='alternative-description',system_inputs=(SystemInputAdapter(
         'alternative',ExperimentIntent,describe_antenna_input,scenarios=('antennaarray',)),))

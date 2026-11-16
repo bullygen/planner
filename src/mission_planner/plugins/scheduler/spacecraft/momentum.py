@@ -10,8 +10,8 @@ import math
 
 from mission_planner.domain import Goals, ScheduleCandidate, TimeWindow, Violation
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import dump_and_stabilize
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import stabilization_after_dump
+from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
+from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import stabilization_after_dump
 
 
 def configuration(intent, quantum, *, window=None):

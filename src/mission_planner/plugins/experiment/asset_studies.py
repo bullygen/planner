@@ -10,7 +10,7 @@ from copy import deepcopy
 from datetime import datetime
 from typing import ClassVar
 
-from mission_planner.domain import Action, DataProduct, ExperimentIntent
+from mission_planner.domain import Action, DataProduct, ExperimentIntent, ScheduleCandidate
 from mission_planner.domain.concurrent_resources import ConcurrentResources
 from mission_planner.domain.plans import require_checked, schedule_hash
 from mission_planner.errors import PlannerError
@@ -20,6 +20,7 @@ from mission_planner.plugins.experiment.intent_experiment import science_check
 from mission_planner.plugins.scheduler.shared_contacts import coordinate_contacts, validate_planning
 from mission_planner.plugins.science_channels import channel_engines, read_channel_result, validate_channels
 from mission_planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.runtime_budget import memory_budget_bytes
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest
@@ -159,6 +160,12 @@ class CreateAssetStudy(ScenarioTask):
     """Зафиксировать независимые задачи объектов и совместно используемые ресурсы."""
 
     TASK = 'create_asset_study'
+    PARAMETERS_SCHEMA = object_schema({'study_id': {'type': 'string'}, 'assets': {'type': 'array'},
+        'shared_resources': {'type': 'object'}, 'required_scopes': {'type': 'array'},
+        'assumptions': {'type': 'array'}, 'planning': {'type': 'object'}},
+        required=('study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'), error_code='ASSET_STUDY_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (FORMAT,)
 
     def run_missionproject(self, obj, attributes):
         required = {'study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'}
@@ -183,6 +190,10 @@ class EvaluateAssetStudy(ScenarioTask):
     """Планы → совместный допуск → отдельные L3/L4; результаты не усредняются."""
 
     TASK = 'evaluate_asset_study'
+    PARAMETERS_SCHEMA = object_schema(error_code='ASSET_STUDY_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (RESULT,)
+    PUBLICATION_TYPES = (ExperimentIntent, ScheduleCandidate)
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 
     def _scope_plan(self, plan, context):

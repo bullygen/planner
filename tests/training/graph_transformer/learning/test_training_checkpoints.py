@@ -17,7 +17,7 @@ from mission_planner.errors import PlannerError
 from mission_planner.plugins.training.core.storage import by_role, read_json
 from mission_planner.plugins.training.graph_transformer.learning import checkpoints, optimization
 from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
-from mission_planner.scenarios.training import smoke_training_configuration
+from fixtures.training import smoke_training_configuration
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
@@ -260,7 +260,7 @@ def test_worker_pause_resume_uses_same_checkpoint_directory_and_saved_request(sc
     data = scripted_trainer
     store, project = data.planner.artifact_store, data.planner.project
     store.save(project.name, project)
-    jobs = JobManager(store)
+    jobs = JobManager(store, plugins=data.planner.registry.application_plugins())
     job = jobs.enqueue(project.name, 'train', data.dataset.name, {'configuration': data.config},
                        'fixture', project.fingerprint())
     original_planner = run_controller.MissionPlanner

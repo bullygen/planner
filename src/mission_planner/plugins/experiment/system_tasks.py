@@ -4,11 +4,15 @@ from typing import ClassVar
 
 from mission_planner.app.system_inputs import describe_system_input
 from mission_planner.app.system_programs import compile_system_program
-from mission_planner.domain import PipelineDefinition
+from mission_planner.domain import DataProduct, ExperimentIntent, PipelineDefinition, PlanEvaluation
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, read_system, system_view
 from mission_planner.plugins.experiment.system_bindings import BINDINGS_FORMAT, bind_system, read_bound_system
-from mission_planner.plugins.experiment.system_search_tasks import OptimizeExperimentSystem, SelectExperimentDesign
+from mission_planner.plugins.experiment.system_search_tasks import (
+    OptimizeExperimentSystem,
+    SelectExperimentDesign,
+)
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 
 
@@ -16,6 +20,7 @@ class InspectExperimentSystem(ScenarioTask):
     """Прочитать состав, размещение приборов и общие носители без запуска моделей."""
 
     TASK = 'inspect_experiment_system'
+    RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT,)}
 
@@ -52,6 +57,8 @@ class InspectSystemInput(ScenarioTask):
     """Показать объекты подготовленного входа без вызова его физической модели."""
 
     TASK = 'inspect_system_input'
+    PARAMETERS_SCHEMA = object_schema({'adapter': {'type': ['string', 'null'], 'minLength': 1}})
+    RESULT_TYPES = (dict,)
     READ_ONLY = True
 
     def _describe(self, obj, attributes):
@@ -71,6 +78,8 @@ class BindExperimentSystem(ScenarioTask):
     """Проверить и закрепить входы моделей."""
 
     TASK = 'bind_experiment_system'
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (BINDINGS_FORMAT,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
@@ -83,6 +92,7 @@ class InspectSystemBindings(ScenarioTask):
     """Прочитать закреплённые входы и неподключённые роли без физического расчёта."""
 
     TASK = 'inspect_system_bindings'
+    RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {'dataproduct': (BINDINGS_FORMAT,)}
 
@@ -100,6 +110,7 @@ class CompileExperimentSystem(ScenarioTask):
     """Подготовить расчётную программу эксперимента."""
 
     TASK = 'compile_experiment_system'
+    RESULT_TYPES = (ExperimentIntent,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (BINDINGS_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
@@ -112,6 +123,8 @@ class EvaluateExperimentSystem(ScenarioTask):
     """Рассчитать программу эксперимента."""
 
     TASK = 'evaluate_experiment_system'
+    PARAMETERS_SCHEMA = object_schema({'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}})
+    RESULT_TYPES = (PlanEvaluation,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT, BINDINGS_FORMAT)}
 
     def run_dataproduct(self, obj, attributes):

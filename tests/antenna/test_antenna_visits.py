@@ -180,7 +180,7 @@ def test_native_callback_is_rechecked_and_validates_its_contract():
 def test_event_history_participates_in_future_visit_rules(monkeypatch):
     from antenna.test_antenna_state import checked_plan
     from antenna.test_antenna_events import outage
-    from mission_planner.scenarios.antenna.antenna_events import prepare_antenna_event
+    from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
     from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
     parent = checked_plan(monkeypatch)
     draft, _ = prepare_antenna_event(parent, outage(at=15, end=18))

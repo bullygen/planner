@@ -12,6 +12,7 @@ from mission_planner.domain.content import content_identity
 from mission_planner.domain.goal_references import rebind_goal_parameters
 from mission_planner.errors import PlannerError
 from mission_planner.ports.tasks import ScenarioTask
+from mission_planner.ports.operation import object_schema
 from mission_planner.storage.local_project_store import ProjectStore
 from mission_planner.storage.payloads import externalize, hydrate
 
@@ -20,6 +21,8 @@ def test_new_data_format_uses_same_msb_type_and_task_dispatch():
     class Normalize(ScenarioTask):
         TASK = 'normalize_test_data'
         INPUT_FORMATS = {'dataproduct': ('laboratory-readings-1.0',)}
+        PARAMETERS_SCHEMA = object_schema({'scale': {'type': 'number', 'exclusiveMinimum': 0}}, required=('scale',))
+        RESULT_TYPES = (DataProduct,)
 
         def run_dataproduct(self, obj, attributes):
             result = obj.clone()

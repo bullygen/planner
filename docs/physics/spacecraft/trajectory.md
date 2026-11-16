@@ -59,7 +59,7 @@ $$
 <!-- example: runnable sampled_trajectory_data -->
 ```python
 from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
-from mission_planner.scenarios.astrometry.trajectories import trajectory_product, read_trajectory
+from mission_planner.plugins.science.astrometry.trajectories import trajectory_product, read_trajectory
 
 trajectory = SampledTrajectory(
     epoch_utc='2026-01-01T00:00:00Z', offsets_s=[0., 1.],
@@ -84,7 +84,7 @@ assert restored.identity == trajectory.identity
 ## Получить таблицу из исполнения SOAP
 
 ```python
-from mission_planner.scenarios.spacecraft.ephemerides import trajectory_from_execution
+from mission_planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
 
 trajectory = trajectory_from_execution(spacecraft_execution, max_gap_s=1.)
 ```

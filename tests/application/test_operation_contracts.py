@@ -1,0 +1,232 @@
+"""Portable operation contracts: independent of any instrument or experiment."""
+
+import json
+from dataclasses import replace
+
+import pytest
+
+from mission_planner.domain import DataProduct, MissionProject, TimeWindow
+from mission_planner.errors import PlannerError
+from mission_planner.ports.operation import OperationDescriptor, object_schema
+
+
+def descriptor(**changes):
+    fields = {'id': 'laboratory.measure', 'provider_id': 'laboratory', 'provider_version': '1.0',
+              'role': 'analysis', 'input_types': (DataProduct,), 'result_types': (DataProduct,),
+              'input_formats': ('sensor-1.0',), 'result_formats': ('measurement-1.0',),
+              'parameters_schema': object_schema({
+                      'duration': {'type': 'number', 'exclusiveMinimum': 0, 'x-unit': 's'},
+                      'unit': {'const': 's'},
+                      'seed': {'type': 'integer', 'default': 7}}, required=('duration', 'unit'))}
+    return OperationDescriptor(**(fields | changes))
+
+
+def source():
+    return DataProduct(name='input', format_id='sensor-1.0', data={'unknown_measurement': None})
+
+
+def test_normalization_is_repeatable_portable_and_preserves_inputs():
+    contract = descriptor()
+    obj, attributes = source(), {'duration': 3., 'unit': 's'}
+    original = obj.to_dict()
+    accepted = contract.validate_request(obj, attributes)
+    assert accepted == {'duration': 3., 'unit': 's', 'seed': 7}
+    restored = DataProduct.from_dict(json.loads(json.dumps(original)))
+    assert contract.validate_request(restored, json.loads(json.dumps(accepted))) == accepted
+    assert attributes == {'duration': 3., 'unit': 's'} and obj.to_dict() == original
+    assert restored.data['unknown_measurement'] is None
+
+
+@pytest.mark.parametrize('attributes', [
+    {}, {'duration': 3., 'unit': 'ms'}, {'duration': True, 'unit': 's'},
+    {'duration': -1., 'unit': 's'}, {'duration': '3', 'unit': 's'},
+    {'duration': 3., 'unit': 's', 'module_path': 'untrusted.module'},
+    {'duration': float('nan'), 'unit': 's'}, {'duration': 3., 'unit': 's', 'seed': False},
+])
+def test_invalid_contract_never_calls_provider(attributes):
+    called = []
+    contract = descriptor(request_validator=lambda *args: called.append(args))
+    with pytest.raises(PlannerError):
+        contract.validate_request(source(), attributes)
+    assert not called
+
+
+def test_version_type_format_and_capability_are_checked_before_computation():
+    def compatible(obj, parameters, context):
+        if not context['capabilities'].get('time_series'):
+            raise PlannerError('ENGINE_CAPABILITY_UNSUPPORTED', 'Нужна поддержка временного ряда')
+    contract = descriptor(request_validator=compatible)
+    parameters = {'duration': 3., 'unit': 's'}
+    with pytest.raises(PlannerError, match='OPERATION_VERSION_UNSUPPORTED'):
+        contract.validate_request(source(), parameters, contract_version='2.0')
+    with pytest.raises(PlannerError, match='OPERATION_INPUT_UNSUPPORTED'):
+        contract.validate_request(MissionProject(name='project'), parameters)
+    with pytest.raises(PlannerError, match='OPERATION_INPUT_UNSUPPORTED'):
+        contract.validate_request(DataProduct(name='wrong', format_id='sensor-2.0'), parameters)
+    with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_UNSUPPORTED'):
+        contract.validate_request(source(), parameters, context={'capabilities': {}})
+    assert contract.validate_request(source(), parameters, context={'capabilities': {'time_series': True}})
+
+
+def test_result_schema_and_semantics_do_not_turn_unknown_into_zero():
+    contract = descriptor(result_schema={'type': 'object', 'properties': {'data': object_schema({
+        'value': {'type': ['number', 'null']}, 'unit': {'const': 's'}}, required=('value', 'unit'))}})
+    result = DataProduct(name='result', format_id='measurement-1.0', data={'value': None, 'unit': 's'})
+    assert contract.validate_result(result, source(), {}) is result
+    for bad in ({'value': 1}, {'value': 1, 'unit': 'm'}, {'value': float('inf'), 'unit': 's'}):
+        result.data = bad
+        with pytest.raises(PlannerError):
+            contract.validate_result(result, source(), {})
+    with pytest.raises(PlannerError, match='OPERATION_RESULT_INVALID'):
+        contract.validate_result({'value': 1}, source(), {})
+
+
+def test_catalogue_is_serializable_and_cannot_mutate_the_declared_schema():
+    schema = object_schema({'sample': {'type': 'integer', 'default': 3}})
+    contract = descriptor(parameters_schema=schema)
+    schema['properties']['sample']['default'] = 99
+    view = json.loads(json.dumps(contract.describe()))
+    view['parameters_schema']['properties']['sample']['default'] = 88
+    assert contract.validate_request(source(), {}) == {'sample': 3}
+    assert view['input_types'] == ['DataProduct']
+    assert view['schema_id'] == 'laboratory/laboratory.measure/1.0'
+
+
+def test_same_verb_can_declare_different_input_contracts():
+    contract = descriptor(input_types=(DataProduct, TimeWindow), input_formats=(),
+                          parameter_variants={'TimeWindow': object_schema({'count': {'type': 'integer'}},
+                                                                         required=('count',))})
+    window = TimeWindow(name='window', start_s=0., end_s=1.)
+    assert contract.validate_request(window, {'count': 2}) == {'count': 2}
+    with pytest.raises(PlannerError):
+        contract.validate_request(window, {'duration': 3., 'unit': 's'})
+
+
+def test_bad_provider_declarations_and_remote_schema_references_are_rejected():
+    with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
+        descriptor(parameters_schema={'type': 'object'})
+    with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
+        descriptor(parameter_variants={'UnregisteredType': object_schema()})
+    with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
+        replace(descriptor(), task='sample', operation='another_route')
+    contract = descriptor(parameters_schema=object_schema({'remote': {'$ref': 'https://invalid.test/schema'}}))
+    with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
+        contract.validate_request(source(), {'remote': 1})
+
+
+def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
+    from mission_planner.app.operation_catalogue import OperationCatalogue
+    verb = descriptor()
+    task = descriptor(id='laboratory.sample', task='sample')
+    catalogue = OperationCatalogue((verb, task))
+    request = {'task': 'sample', 'duration': 2., 'unit': 's'}
+    assert catalogue.normalize('run_task', source(), request) == {**request, 'seed': 7}
+    assert set(catalogue.describe()) == {verb.id, task.id}
+    assert catalogue.resolve('run_task', request).id == task.id
+    with pytest.raises(PlannerError, match='OPERATION_DUPLICATE'):
+        catalogue.register(task)
+    with pytest.raises(PlannerError, match='OPERATION_NAMESPACE_INVALID'):
+        catalogue.register(descriptor(id='core.overwrite'), namespace='laboratory')
+    with pytest.raises(PlannerError, match='TASK_UNAVAILABLE'):
+        catalogue.normalize('run_task', source(), {'task': 'os.system'})
+    task.parameters_schema['properties']['seed']['default'] = 99
+    assert catalogue.normalize('run_task', source(), request)['seed'] == 7
+    catalogue.resolve('run_task', request).parameters_schema['additionalProperties'] = True
+    with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
+        catalogue.normalize('run_task', source(), {**request, 'unexpected': 1})
+
+
+def test_msb_facade_pipeline_journal_and_dry_run_share_validation():
+    from msb_arch import Manipulator, RequestJournal, Super
+
+    from mission_planner.app.operation_catalogue import (
+        OperationBoundary,
+        OperationCatalogue,
+        validate_publication,
+    )
+
+    calls = []
+    contract = descriptor(id='measure')
+    catalogue = OperationCatalogue((contract,))
+    obj = source()
+    manipulator = Manipulator(managing_object=obj, base_classes=[DataProduct], builtins=False)
+
+    class Measure(Super):
+        OPERATION = 'measure'
+
+        def _measure_dataproduct(self, source, attributes):
+            calls.append(attributes)
+            result = DataProduct(name='result', format_id='measurement-1.0',
+                                 data={'value': attributes['duration'], 'unit': attributes['unit']})
+            validate_publication(manipulator, result)
+            return result
+
+    manipulator.register_operation(Measure(manipulator))
+    journal = RequestJournal(fingerprints=True)
+    manipulator.add_interceptor(journal)
+    manipulator.add_interceptor(OperationBoundary(manipulator, catalogue))
+    accepted = catalogue.normalize('measure', obj, {'duration': 2., 'unit': 's'})
+    assert not calls
+    result = manipulator.measure(obj, **accepted)
+    assert result.data == {'value': 2., 'unit': 's'} and calls == [accepted]
+    invalid = manipulator.measure(obj, duration=2., unit='ms', raise_on_error=False)
+    assert not invalid.ok and invalid.error_type == 'PlannerError'
+    assert len(calls) == 1 and journal.entries[-1]['status'] is False
+    pipeline = manipulator.pipeline({'result': {'operation': 'measure', 'obj': obj,
+                                               'duration': 2., 'unit': 's'}})
+    assert pipeline.output.to_dict() == result.to_dict()
+    assert calls == [accepted, accepted]
+
+
+def test_invalid_output_cannot_cross_publication_boundary():
+    from msb_arch import Manipulator, Super
+
+    from mission_planner.app.operation_catalogue import (
+        OperationBoundary,
+        OperationCatalogue,
+        validate_publication,
+    )
+
+    published = []
+    obj = source()
+    manipulator = Manipulator(managing_object=obj, base_classes=[DataProduct], builtins=False)
+
+    class Invalid(Super):
+        OPERATION = 'measure'
+
+        def _measure_dataproduct(self, source, attributes):
+            result = DataProduct(name='bad', format_id='wrong-version')
+            validate_publication(manipulator, result)
+            published.append(result)
+            return result
+
+    manipulator.register_operation(Invalid(manipulator))
+    manipulator.add_interceptor(OperationBoundary(manipulator, OperationCatalogue((descriptor(id='measure'),))))
+    response = manipulator.measure(obj, duration=2., unit='s', raise_on_error=False)
+    assert not response.ok and 'OPERATION_RESULT_INVALID' in response.error
+    assert not published
+
+
+def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
+    from mission_planner.app.manipulator import MissionPlanner
+    from mission_planner.app.operation_catalogue import OperationBoundary, OperationCatalogue
+    from mission_planner.operations.contracts import planning_contracts
+    from fixtures.antenna import demo_intent
+
+    intent = demo_intent(scan_count=1)
+    project = MissionProject(name='contract-control')
+    project.add_item(intent)
+    planner = MissionPlanner(project)
+    baseline = planner.evaluate(intent).to_dict()
+    catalogue = OperationCatalogue(planning_contracts())
+    planner.add_interceptor(OperationBoundary(planner, catalogue))
+    assert planner.evaluate(intent).to_dict() == baseline
+    before = project.to_dict()
+    invalid = planner.evaluate(intent, python_module='untrusted', raise_on_error=False)
+    assert not invalid.ok and 'OPERATION_PARAMETERS_INVALID' in invalid.error
+    assert project.to_dict() == before
+    wrong_profile = intent.clone()
+    wrong_profile.scenario.profile.scheduler = 'uninstalled'
+    with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
+        catalogue.normalize('evaluate', wrong_profile, {}, context=planner)
+    assert project.to_dict() == before

@@ -8,16 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.scenarios.astrometry.alma_flux import refresh_flux
+from mission_planner.plugins.science.astrometry.alma_flux import refresh_flux
 from mission_planner.domain import MissionProject, ScheduleCandidate
-from mission_planner.scenarios.data_products import calibration_catalogue
+from mission_planner.plugins.science.data_products import calibration_catalogue
 from mission_planner.errors import PlannerError
 from mission_planner.physics.astrometry.calibration import CalibrationSourceSelector
 from mission_planner.physics.astrometry.calibration import calibration_time
 from mission_planner.physics.astrometry.calibration import measurement_evidence
 from mission_planner.physics.astrometry.calibration import measurement_interval
-from mission_planner.scenarios.astrometry.calibration_updates import apply_flux_snapshot
-from mission_planner.physics.instrumentation.instrument_bands import default_receiver_bands
+from mission_planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
+from fixtures.receiver_inputs import receiver_bands
 
 REQUEST = {"source_name": "J0854+2006", "date_utc": "2015-06-01", "frequency_hz": 233e9}
 ASSIGNMENT = {"estimate_index": 0, "source_id": "local-oj287", "band": "GP4"}
@@ -41,7 +41,7 @@ def test_merge_preserves_dates_roundtrip_and_reparses_derived_flux(inputs):
     catalogue, snapshot = inputs
     before = catalogue.to_dict()
     snapshot.data["estimates"][0]["flux_jy"] = 999.  # Не доверяем редактируемой производной.
-    result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=default_receiver_bands())
+    result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     value = result.data["sources"][0]["measurements"]["GP4"]
     assert value["flux_jy"] == pytest.approx(1.8612303059877)
     assert value["compact_fraction"] == .9 and value["fractional_variability"] == .03
@@ -58,7 +58,7 @@ def test_merge_preserves_dates_roundtrip_and_reparses_derived_flux(inputs):
 
 def test_selector_cannot_refresh_old_quality_with_new_flux(inputs):
     catalogue, snapshot = inputs
-    result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=default_receiver_bands())
+    result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     quality = CalibrationSourceSelector().select(result.data["sources"][0], result.data["sources"], bands=["GP4"],
         max_separation_deg=1., minimum_flux_jy={"GP4": 1.}, minimum_compactness=.8,
         max_fractional_variability=.1, epoch_utc="2015-06-01T00:00:01Z",
@@ -75,17 +75,17 @@ def test_invalid_assignment_cannot_mutate_catalogue(inputs, changed):
     catalogue, snapshot = inputs
     original = catalogue.to_dict()
     with pytest.raises(PlannerError, match="CALIBRATION_UPDATE_INVALID"):
-        apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT | changed], receiver_bands=default_receiver_bands())
+        apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT | changed], receiver_bands=receiver_bands())
     assert catalogue.to_dict() == original
 
 
 def test_duplicate_band_and_changed_query_rejected(inputs):
     catalogue, snapshot = inputs
     with pytest.raises(PlannerError, match="CALIBRATION_UPDATE_INVALID"):
-        apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT, ASSIGNMENT], receiver_bands=default_receiver_bands())
+        apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT, ASSIGNMENT], receiver_bands=receiver_bands())
     snapshot.data["responses"][0]["query"]["FREQUENCY"] = "1e11"
     with pytest.raises(PlannerError, match="CALIBRATION_UPDATE_INVALID"):
-        apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=default_receiver_bands())
+        apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
 
 
 def test_nearest_measurement_date_limits_future_fit_and_negative_age(inputs, monkeypatch):
@@ -97,7 +97,7 @@ def test_nearest_measurement_date_limits_future_fit_and_negative_age(inputs, mon
         monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: BytesIO(
             XML.replace(b"<TD>1.0</TD>", f"<TD>{offset}</TD>".encode())))
         snapshot = refresh_flux([REQUEST])
-        result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=default_receiver_bands())
+        result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
         begin, end = measurement_interval(result.data["sources"][0]["measurements"]["GP4"], 30.)
         assert not begin <= calibration_time("2015-06-01T00:00:00Z") <= end
 
@@ -112,8 +112,8 @@ def test_partial_component_evidence_is_not_silently_filled(inputs):
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, scenario_name):
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as spacecraft_intent
-    from mission_planner.scenarios.svlbi import demo_intent as svlbi_intent
+    from fixtures.spacecraft import demo_intent as spacecraft_intent
+    from fixtures.interferometry import demo_intent as svlbi_intent
 
     catalogue, snapshot = inputs
     intent = (spacecraft_intent if scenario_name == "spacecraft" else svlbi_intent)()
@@ -134,10 +134,10 @@ def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, s
 
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_both_window_builders_honor_independent_stale_compactness(scenario_name):
-    from mission_planner.scenarios.svlbi import catalogue_demo_intent
-    from mission_planner.scenarios.svlbi_calibration import calibration_options as vlbi_options
+    from fixtures.interferometry import catalogue_demo_intent
+    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options as vlbi_options
     from spacecraft.test_calibration_planning import program
-    from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_options as sd_options
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options as sd_options
 
     intent = program() if scenario_name == "spacecraft" else catalogue_demo_intent()
     key = "calibration" if scenario_name == "spacecraft" else "svlbi_calibration"

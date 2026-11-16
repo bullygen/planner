@@ -86,7 +86,7 @@ def test_editing_a_prepared_formula_requires_recompilation():
 
 def test_existing_constraintspec_api_controls_the_single_model_schedule():
     from mission_planner.domain import ConstraintSpec
-    from mission_planner.scenarios.composition import compose_experiment
+    from mission_planner.plugins.experiment.composition import compose_experiment
 
     planner, _, original = observing_system()
     arguments = {key: deepcopy(value) for key, value in original.data.items() if key != "schema_version"}
@@ -161,7 +161,7 @@ def test_models_with_different_default_priorities_need_an_explicit_common_priori
     from dataclasses import replace
 
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.scenarios.antenna.system_program import prepare_antenna_program
+    from mission_planner.plugins.experiment.antenna.system_program import prepare_antenna_program
 
     planner, original = coordinated_system()
 

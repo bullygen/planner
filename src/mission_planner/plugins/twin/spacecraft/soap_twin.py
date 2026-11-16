@@ -87,20 +87,17 @@ class SoapTwin:
         return [a.name for a in schedule.actions if a.goal_id in goals]
 
     IMPLEMENTATION_FILES = {"units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
-                            "svlbi_sequence": '../../../scenarios/svlbi_sequence.py',
-                            "svlbi_order": '../../../scenarios/svlbi_order.py',
-                            "svlbi_receivers": '../../../scenarios/svlbi_receivers.py',
+                            "svlbi_sequence": '../../scheduler/spacecraft/observation_sequence.py',
+                            "svlbi_receivers": 'receiver_modes.py',
                             "transition_measurements": 'spacecraft_transition.py',
                             "parameter_passport": 'spacecraft_passport.py',
                             "parameter_registry": '../../parameters.py',
                             "parameter_schema": '../../parameter-registry-1.0.schema.json',
-                            'program_labels': '../../../scenarios/spacecraft/spacecraft_programs.py',
+                            'program_labels': '../../scheduler/spacecraft/spacecraft_programs.py',
                             'program_metrics': '../../outer/spacecraft/spacecraft_programs.py',
                             "receiver_groups": '../../../physics/instrumentation/instrument_bands.py',
                             "label_sources": 'spacecraft_label_sources.py', "label_contract": '../label_sources.py',
                             "simulator_request": '../../../ports/simulator.py', "simulator_adapter": 'soap_adapter/adapter.py',
-                            "post_cryo": '../../../scenarios/spacecraft/spacecraft_post_cryo.py',
-                            "post_cryo_schema": '../../../scenarios/spacecraft/schemas/spacecraft-post-cryo-1.0.json',
                             "recovery": 'spacecraft_recovery.py', "recovery_assessment": '../recovery.py',
                             "named_failures": 'spacecraft_failures.py',
                             "parameter_failures": 'spacecraft_parameter_failures.py', "parameter_sampling": '../parameter_sampling.py',
@@ -108,10 +105,10 @@ class SoapTwin:
                             "hardware_failures": 'spacecraft_hardware.py', "storage_lineage": 'spacecraft_storage.py',
                             "link_availability": 'spacecraft_links.py',
                             "receiver_admission": 'spacecraft_reception.py',
-                            "receiver_format": '../../../scenarios/data_transport/reception.py',
-                            "trajectory_reader": '../../../scenarios/spacecraft/ephemerides.py',
+                            "receiver_format": '../../experiment/data_transport/reception.py',
+                            "trajectory_reader": 'ephemerides.py',
                             "source_trajectory": '../../../physics/spacecraft/trajectory.py',
-                            "trajectory_format": '../../../scenarios/astrometry/trajectories.py',
+                            "trajectory_format": '../../science/astrometry/trajectories.py',
                             "observation_masks": '../../science/spacecraft/spacecraft_masks.py',
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
                             "wheel_inputs": 'spacecraft_wheels.py',
@@ -162,7 +159,7 @@ class SoapTwin:
 
     def with_inputs(self, inputs):
         """Привязать station_id → допуск приёмника к отдельной копии модели."""
-        from mission_planner.scenarios.data_transport.reception import read_receiver_admission
+        from mission_planner.plugins.experiment.data_transport.reception import read_receiver_admission
         if not isinstance(inputs, dict):
             raise PlannerError("RECEIVER_ADMISSION_INVALID", "Нужен словарь станций и допусков")
         for key, value in inputs.items():
@@ -282,8 +279,6 @@ class SoapTwin:
         config = schedule.scenario.config
         from mission_planner.plugins.twin.spacecraft.spacecraft_wheels import validated_wheel_limits
         limits, wheel_count = validated_wheel_limits(config)
-        from mission_planner.scenarios.spacecraft.spacecraft_post_cryo import validate_post_cryo
-        validate_post_cryo(schedule.scenario.config)
         from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
         validate_thermal(schedule.scenario)
         from mission_planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
@@ -292,7 +287,7 @@ class SoapTwin:
         cryocooler_available(config)
         from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
         from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-        from mission_planner.scenarios.spacecraft.spacecraft_programs import validate as validate_programs
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import validate as validate_programs
         validate_programs(schedule.scenario, schedule.goals.get_items())
         normalization(schedule.scenario)
         payload = deepcopy(config["soap_payload"])
@@ -326,8 +321,8 @@ class SoapTwin:
         if not result.ok or any(not violation.activity_ids for violation in errors):
             failed_links.update(action.name for action in schedule.actions if action.kind.startswith("downlink"))
         if reception is not None and result.ok and not output_errors:
-            from mission_planner.scenarios.spacecraft.ephemerides import trajectory_from_telemetry
-            from mission_planner.scenarios.data_transport.reception import trajectory_geometry_hash
+            from mission_planner.plugins.twin.spacecraft.ephemerides import trajectory_from_telemetry
+            from mission_planner.plugins.experiment.data_transport.reception import trajectory_geometry_hash
             from mission_planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
             for data in reception.receivers.values():
                 orbit = trajectory_from_telemetry(schedule, telemetry, telemetry_units(wheel_count, config.get('orientation', {})),
@@ -431,7 +426,7 @@ class SoapTwin:
             errors.extend(extra)
             rejected = {action for error in extra for action in error.activity_ids}
             executed = [action for action in executed if action.name not in rejected]
-        from mission_planner.scenarios.svlbi_sequence import execution_dependencies
+        from mission_planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies
         # Prefix L2 ещё может ожидать будущую калибровку; если она присутствует,
         # её неуспешное исполнение уже исключает все зависимые measurements.
         executed, dependency_errors = execution_dependencies(schedule, executed, allow_pending=True)
@@ -449,7 +444,8 @@ class SoapTwin:
                              telemetry_units=telemetry_units(wheel_count, config.get("orientation", {})),
                              feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=resource_trace,
                                                                 realized_durations=realized_durations),
-                             fidelity="F1", provenance={"engine": self.spec.clone(), "seed": seed, "soap_result": result.to_dict(),
+                             fidelity="F1", provenance={"engine": self.spec.clone(), "seed": seed,
+                                                        "soap_result": self.adapter.capture_result(result),
                                                         "native_action_durations": native_durations,
                                                         'failed_downlinks': sorted(failed_links)},
                              applicability=["SOAP certified console; wheel dynamics из native telemetry",

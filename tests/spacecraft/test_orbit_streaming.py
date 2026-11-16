@@ -104,7 +104,7 @@ def test_l4_projection_uses_external_ariadna_and_declared_wavelength():
     from mission_planner.plugins.science.astrometry.ariadna import PolynomialResult
     from mission_planner.plugins.science.astrometry.ariadna_cfx import instant
     from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    from scenarios.svlbi_cases import scientific_execution
+    from interferometry.svlbi_cases import scientific_execution
     run = scientific_execution(station_count=3)
     dataset = VisibilityObservationEngine().generate(run)
     polynomials = PolynomialResult(dataset.arrays['delay_polynomials'], dataset.provenance['delay_model'])

@@ -24,30 +24,10 @@
 `seed` сохраняется в происхождении. Номинальная кинематика детерминирована;
 смена зерна сама по себе не добавляет шум или случайную поломку.
 
-<!-- example: runnable antenna_nominal_execution -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/06_antenna_axis_motion.py).
 
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='antenna-execution')
-project.add_item(intent)
-planner = MissionPlanner(project)
-plan = planner.schedule(intent)
-assert plan.status == 'FEASIBLE'
-execution = planner.simulate(plan)
-assert execution.success
-assert len(execution.executed_actions) == 1
-assert len(execution.telemetry) == 3
-for station_id, state in execution.final_state.items():
-    print(station_id, state['az_deg'], state['el_deg'],
-          state['az_velocity_deg_s'], state['el_velocity_deg_s'])
-```
-
-В примере три станции исполняют один общий скан. Их три строки трассы
-не являются тремя отдельными сканами. Научные задержки не генерируются:
-фабрика `demo_intent` по умолчанию создаёт задачу расписания и механики.
+Строки трассы разных станций одного скана не являются отдельными сканами.
+Научные задержки рассчитываются только при явном выборе соответствующего L4.
 
 ## `antenna_trace(schedule)` — причинный проход по станции за станцией
 
@@ -107,9 +87,9 @@ for station_id, state in execution.final_state.items():
 При отказе отдельной станции этот скан не превращается автоматически
 в успешное наблюдение меньшей сетью. Выбор нового состава — задача L1/L2.
 
-Основной режим требует не менее трёх станций. Двухстанционный режим
-разрешается отдельно через `legacy_two_station_mode=True`; это не
-обещание достаточного ранга обратной задачи ПВЗ.
+Минимум участников задаётся явно в `minimum_stations_per_science_scan`
+положительным целым числом. Механическое исполнение одной или двух антенн
+не доказывает достаточный ранг обратной задачи ПВЗ; это проверяет выбранный L4.
 
 ## Входы станции и состояние привода
 
@@ -188,22 +168,7 @@ $$
 по этой записи и возвращает фазу `slew`, `settle` или `ready`.
 Время вне интервала даёт `MOTION_TIME_RANGE`.
 
-<!-- example: runnable antenna_acquisition_and_tracking -->
-```python
-from mission_planner.physics.antenna.antenna import initial_drive_state, transition, transition_state
-from mission_planner.physics.astrometry.geometry import eop_values
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-scene = demo_intent(scan_count=1).scenario
-station, source = scene.config['stations'][0], scene.config['sources'][0]
-movement = transition(station, initial_drive_state(station), source,
-    scene.epoch_utc, 0, eop_values(scene.config))
-assert movement['duration_s'] == movement['acquisition_s'] + station['settle_s']
-acquired = transition_state(movement, movement['acquisition_s'])
-assert acquired['phase'] == 'settle'
-assert any(abs(acquired[axis + '_velocity_deg_s']) > 0 for axis in ('az', 'el'))
-print('Захват и стабилизация, с:', movement['acquisition_s'], movement['settle_s'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/06_antenna_axis_motion.py).
 
 ## `tracking_state`, `track_until`, `advance_drive_state`
 
@@ -313,21 +278,7 @@ ICRF-источников. Это не универсальная констан
 но весь интервал проверяется. Большие сохраняемые списки ограничиваются
 `visibility_numerics.memory_budget_bytes` и бюджетом задачи.
 
-<!-- example: runnable antenna_visibility_without_saved_samples -->
-```python
-from mission_planner.physics.antenna.antenna import visibility
-from mission_planner.physics.astrometry.geometry import eop_values
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-scene = demo_intent(scan_count=1).scenario
-view = visibility(scene.config['sources'][0], scene.config['stations'][0],
-    scene.epoch_utc, 60, 85, eop_values(scene.config), step_s=5, retain_samples=False)
-assert view['visible']
-assert view['times_s'] == [] and view['az_el_deg'] == []
-assert view['sample_count'] == 6
-assert view['verification'] == 'spherical_cap_conditional_on_angular_speed_bound'
-print('Нижний запас над горизонтом, градусы:', view['elevation_margin_deg'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/06_antenna_axis_motion.py).
 
 ## Трасса, итоговые состояния и стоимость движения
 
@@ -389,27 +340,7 @@ $$
 счётчики. После события доступна также фаза торможения. Если нужное время
 лежит в прошлом предыдущей отсечки, читать его нужно в родительской версии.
 
-<!-- example: runnable antenna_intermediate_state -->
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.twin.antenna.antenna_state import antenna_state_at
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-intent = demo_intent(scan_count=1)
-project = MissionProject(name='antenna-state')
-project.add_item(intent)
-plan = MissionPlanner(project).schedule(intent)
-original = plan.fingerprint()
-row = plan.state_trace[0]
-instant = row['slew_start_s'] + row['movement']['acquisition_s'] / 2
-snapshot = antenna_state_at(plan, instant)
-state = snapshot['states'][row['station_id']]
-assert state['phase'] == 'slew'
-assert state['time_s'] == instant
-assert plan.fingerprint() == original
-print('Состояние внутри перенаведения:', state['az_deg'], state['az_velocity_deg_s'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/06_antenna_axis_motion.py).
 
 `forecast_state_reader(schedule, trace)` используется внутри исполнения
 для чтения собственной рассчитанной трассы. Он не присваивает исходному
@@ -434,20 +365,7 @@ $$
 одного отказа, но не гарантирует возможность наблюдать выбранный источник
 или восстановить научную программу.
 
-<!-- example: runnable antenna_network_count_reserve -->
-```python
-from mission_planner.physics.antenna.antenna_network import network_availability
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-
-scene = demo_intent(scan_count=1).scenario
-scene.config['stations'][0]['observation_unavailable'] = [[60, 90]]
-report = network_availability(scene)
-assert report['minimum_available_stations'] == 2
-assert report['structural_redundancy'] == -1
-assert report['insufficient_stations_duration_s'] == 30
-assert not report['n_minus_one_count_condition']
-print(report['intervals'])
-```
+Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/antenna/06_antenna_axis_motion.py).
 
 Поле `structural_redundancy` в сводке — минимум по времени,
 `bottleneck_duration_s` — время с резервом меньше единицы,

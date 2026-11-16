@@ -10,9 +10,8 @@ from mission_planner.plugins.outer.spacecraft.spacecraft_programs import summari
 from mission_planner.plugins.science.spacecraft import spacecraft_programs as programs
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-from mission_planner.scenarios.spacecraft.spacecraft_programs import validate
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
 from spacecraft.test_single_dish_values import execution
 
 
@@ -123,41 +122,16 @@ def test_visibility_program_uses_existing_all_band_intervals_and_keeps_missing_g
     assert report['metrics']['high_priority_completion_fraction'] == .5
 
 
-def mission_data():
-    twin = marked(); sd = SingleDishObservationEngine().generate(twin)
-    sd.scenario.profile.science = 'single_dish_completion'
-    scene = sd.scenario.clone(); scene.scenario = 'svlbi'; scene.profile.science = 'image'
-    scene.sandbox = True
-    vis = SyntheticDataset(name='empty-session', scenario=scene, schedule_hash='fixture', records=[], fidelity='visibility_and_image',
-        arrays={'program_completion': {'goals': [{'goal_id':'session-goal', 'optional':False, 'high_priority':True}],
-                                      'fractions': {'session-goal':0.}}})
-    return SyntheticDataset(name='mission',scenario=twin.schedule.scenario,schedule_hash='fixture',records=[],fidelity='mixed_single_dish_and_visibility',
-        arrays={'single_dish':sd.to_dict(),'svlbi_sessions':{'session':vis.to_dict()}})
 
 
-def test_mission_projects_all_programs_without_averaging_scientific_scores():
-    data = mission_data(); original = data.to_dict()
-    result = MissionScienceEngine().infer(data)
-    assert result.metrics['high_priority_completion_fraction'] == .375  # SD 1,.5,0 и КРСДБ 0.
-    assert result.metrics['mandatory_high_priority_completion_fraction'] == .3
-    assert result.metrics['svlbi:session:high_priority_completion_fraction'] == 0.
-    assert result.metrics['scientific_value'] == 105.  # Прежний SD score, не сумма с изображением.
-    assert result.provenance['training_labels']['metrics']['high_priority_completion_fraction']['producer'] == 'mission.program_completion'
-    assert data.to_dict() == original
 
 
-def test_old_session_without_denominator_does_not_claim_complete_mission_program():
-    data = mission_data(); data.arrays['svlbi_sessions']['session']['arrays'] = {}
-    result = MissionScienceEngine().infer(data)
-    assert 'high_priority_completion_fraction' not in result.metrics
-    assert 'high_priority_completion_fraction' not in result.provenance['training_labels']['metrics']
-    assert result.metrics['scientific_value'] == 105.
 
 
 @pytest.mark.parametrize('outside_model', [False, True])
 def test_visibility_generate_saves_missing_requested_program_without_allocating_image_covariance(monkeypatch, outside_model):
     from mission_planner.plugins.science import svlbi
-    from mission_planner.scenarios import svlbi_ground
+    from mission_planner.plugins.science.astrometry import ground_array as svlbi_ground
     import numpy as np
     twin = marked()
     for goal in twin.schedule.goals.get_items(): goal.kind = 'science_scan'
@@ -184,7 +158,7 @@ def test_visibility_generate_saves_missing_requested_program_without_allocating_
 def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(monkeypatch):
     """Пять заданных visibility-интервалов; геометрия не рассчитывается."""
     from mission_planner.plugins.science import svlbi
-    from mission_planner.scenarios import svlbi_ground
+    from mission_planner.plugins.science.astrometry import ground_array as svlbi_ground
     import numpy as np
     twin = marked()
     for goal in twin.schedule.goals.get_items(): goal.kind = 'science_scan'
@@ -205,7 +179,7 @@ def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(
 
 
 def test_gui_categories_document_scope():
-    from mission_planner.scenarios.spacecraft.configuration_help import entries
+    from mission_planner.plugins.experiment.spacecraft.configuration_help import entries
     selected = [row for row in entries() if row['path'] in (['parameters','high_priority'], ['parameters','critical'])]
     assert len(selected) == 2
     assert all(set(row['scenarios']) == {'spacecraft','svlbi'} for row in selected)

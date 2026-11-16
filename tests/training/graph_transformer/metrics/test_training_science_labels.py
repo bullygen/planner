@@ -180,38 +180,6 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
     if engine_name == 'antenna': assert checked.provenance['training_labels']['quality']['estimate']['label_kind'] == 'validated_science_outcome'
 
 
-def test_composite_mission_preserves_child_fidelity_and_exact_paths(input_factory, monkeypatch):
-    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-    from mission_planner.plugins.science.spacecraft.spacecraft_mission import MissionScienceEngine
-    from mission_planner.plugins.science.svlbi import VisibilityScienceEngine
-    planner, make = input_factory
-    intent, _ = make()
-    child = SyntheticDataset(name='child', scenario=intent.scenario, schedule_hash='child-plan', arrays={'goals': []})
-    child.scenario.profile.science = 'single_dish_completion'
-    visibility = child.clone()
-    visibility.scenario.profile.science = 'image'
-    data = SyntheticDataset(name='parent', scenario=intent.scenario, schedule_hash='parent-plan',
-        arrays={'single_dish': child.to_dict(), 'svlbi_sessions': {'session.with.dots': visibility.to_dict()}})
-    monkeypatch.setattr(SingleDishScienceEngine, '_infer', lambda *args: ScienceEvaluation(
-        name='completion', fidelity='proxy', metrics={'completion': .5, 'observation_completion': {}},
-        metric_units={'completion': '1', 'observation_completion': '1'}))
-    monkeypatch.setattr(VisibilityScienceEngine, '_infer', lambda *args: ScienceEvaluation(
-        name='image', fidelity='visibility_and_image', metrics={'image_ssim': .8}, metric_units={'image_ssim': '1'},
-        inference={'fisher_image': [[1.]], 'solver_message': 'literal'}))
-    evaluated = MissionScienceEngine().infer(data)
-    sources = metadata(evaluated, data)
-    assert sources['completion']['fidelity'] == 'proxy' and sources['completion']['label_kind'] == 'fast_estimate'
-    assert sources['svlbi:session.with.dots:image_ssim']['fidelity'] == 'visibility_and_image'
-    _, summary = summarize(planner, data, evaluated)
-    assert summary['science_metrics'] == {'svlbi:session.with.dots:image_ssim': .8}
-    # The visibility stub declares no program denominator: the composite must
-    # not promote the empty Single Dish denominator to the whole mission.
-    assert summary['fast_estimate'] == {'completion': .5, 'observation_completion': {}}
-    entry = summary['fisher_or_information_metrics']['svlbi:session.with.dots:fisher_image']
-    assert entry['path'] == ['inference', 'svlbi_sessions', 'session.with.dots', 'inference', 'fisher_image']
-    science = hydrate(ScienceEvaluation.from_dict(read_json(planner, entry['reference'])), planner.artifact_store, planner.project.name)
-    from mission_planner.plugins.twin.label_sources import field_value
-    assert field_value(science.to_dict(), entry['path']) == [[1.]]
 
 
 @pytest.mark.parametrize('ready_evaluation', [{'config': {'objectives': [

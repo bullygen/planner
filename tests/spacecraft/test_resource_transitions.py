@@ -8,7 +8,7 @@ import pytest
 from mission_planner.app.compute_budget import default_limits, resolve_limits, validate_limits
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.resource_policy import policy_status, resource_ceilings, update_policy
-from mission_planner.domain import ScienceEvaluation
+from mission_planner.domain import EngineProfile, PipelineDefinition
 from mission_planner.errors import PlannerError
 from mission_planner.storage.local_project_store import ProjectStore
 
@@ -21,10 +21,10 @@ def capacities(monkeypatch):
     return caps
 
 
-def queued(store, operation='infer'):
+def queued(store, operation='run_pipeline'):
     """Записать малую MSB сущность и snapshot в очередь, не выполняя операцию."""
     project = store.create('fixture')
-    project.add_item(ScienceEvaluation(name='input', inference={'value': [1.]}))
+    project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
     store.save('fixture', project)
     jobs = JobManager(store)
     return jobs, jobs.enqueue('fixture', operation, 'input', {}, 'operator', project.fingerprint())
@@ -47,7 +47,7 @@ def test_saved_policy_reports_capacity_reduction_without_rewriting_it(tmp_path, 
     assert resolve_limits({'rss_bytes': 1024**3}, data_root=tmp_path)['rss_bytes'] == 1024**3
 
 
-@pytest.mark.parametrize('operation,kind', [('infer', 'worker'), ('train', 'trainer')])
+@pytest.mark.parametrize('operation,kind', [('run_pipeline', 'worker'), ('run_training_pipeline', 'trainer')])
 def test_resume_rejection_preserves_pause_and_all_snapshot_files(tmp_path, capacities, monkeypatch, operation, kind):
     store = ProjectStore(tmp_path)
     jobs, job = queued(store, operation)

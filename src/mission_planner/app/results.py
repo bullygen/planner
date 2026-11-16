@@ -1,17 +1,60 @@
 """Сохранение любого результата MSB по содержимому, независимо от прибора."""
 
+from contextlib import nullcontext
+
+from msb_arch import BaseEntity
+
+from mission_planner.errors import PlannerError
 from mission_planner.storage.local_project_store import digest
 
 
 def keep_result(planner, entity, *, namespace):
     """Вынести большие поля и сохранить одну версию идентичного результата."""
-    if planner.artifact_store is not None:
-        from mission_planner.storage.payloads import externalize
-        entity = externalize(entity, planner.artifact_store, planner.project.name,
-                             threshold_bytes=planner.payload_threshold_bytes)
-    data = entity.to_dict()
-    data.pop('name', None)
-    entity.name = f'{namespace}-{digest(data)[:20]}'
-    if entity.name not in {item.name for item in planner.project.get_items()}:
-        planner.project.add_item(entity)
-    return planner.project.get_item(entity.name)
+    from mission_planner.app.operation_catalogue import remember_publication, validate_publication
+    from mission_planner.domain.publications import record_publication, validate_publications
+    from mission_planner.storage.payloads import staged_externalize
+    if not isinstance(entity, BaseEntity):
+        raise PlannerError('OPERATION_RESULT_INVALID', 'Публикация требует сохраняемый объект MSB')
+    validate_publications(planner.project)
+    # Publishing a version of an existing object must not rename its source.
+    if any(entity is item for item in planner.project.get_items()):
+        entity = entity.clone()
+    stage = (staged_externalize(entity, planner.artifact_store, planner.project.name,
+                               threshold_bytes=planner.payload_threshold_bytes)
+             if planner.artifact_store is not None else nullcontext((entity, lambda: None)))
+    with stage as (stored, publish):
+        data = stored.to_dict()
+        data.pop('name', None)
+        stored.name = f'{namespace}-{digest(data)[:20]}'
+        entity.name = stored.name
+        fingerprint = entity.fingerprint()
+        validate_publication(planner, entity)
+        if entity.fingerprint() != fingerprint:
+            raise PlannerError('OPERATION_RESULT_CHANGED', 'Проверяющий код изменил результат')
+        existing = {item.name: item for item in planner.project.get_items()}.get(stored.name)
+        if existing is not None and existing.to_dict() != stored.to_dict():
+            raise PlannerError('RESULT_COLLISION', 'Опубликованное имя занято другим содержимым')
+        publish()
+        if existing is None:
+            planner.project.add_item(stored)
+        result = planner.project.get_item(stored.name)
+        publication_hash = record_publication(planner.project, result)
+        if hasattr(planner, '_publication_baseline'):
+            planner._publication_baseline[result.name] = publication_hash
+        remember_publication(planner, result)
+        return result
+
+
+def publish_named(planner, entity):
+    """Publish an explicitly named input version after its ordinary MSB operation validates it."""
+    from mission_planner.app.operation_catalogue import remember_publication, validate_publication
+    from mission_planner.domain.publications import record_publication, validate_publications
+    validate_publications(planner.project, expected=planner._publication_baseline)
+    if entity.name == 'metadata':
+        raise PlannerError('CONFIG_NAME_EXISTS', 'Имя metadata зарезервировано метаданными проекта')
+    validate_publication(planner, entity)
+    planner.project.add_item(entity)
+    result = planner.project.get_item(entity.name)
+    planner._publication_baseline[result.name] = record_publication(planner.project, result)
+    remember_publication(planner, result)
+    return result

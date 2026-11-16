@@ -89,22 +89,20 @@ class EngineRegistry:
         raise PlannerError('TASK_UNAVAILABLE', 'Шаг сценария не установлен', task=name)
 
     def describe_tasks(self):
-        """Самоописание UI; ни один task не добавляет метод в MSB manipulator."""
-        return {task.TASK: {'description': task.__doc__, 'read_only': task.READ_ONLY, 'input_formats': task.INPUT_FORMATS,
-                'execution_kind': task.EXECUTION_KIND,
-                'inputs': [name[4:] for name in dir(task) if name.startswith('run_')]}
-                for plugin in self.application_plugins() for task in plugin.tasks}
+        """Compatibility view of the common operation descriptors, with no second schema source."""
+        result = {}
+        for plugin in self.application_plugins():
+            for task in plugin.tasks:
+                descriptor = task.operation_descriptor(plugin.name, plugin.version)
+                result[task.TASK] = {**descriptor.describe(), 'description': descriptor.description,
+                    'read_only': descriptor.side_effect_class == 'read',
+                    'input_formats': {name.lower(): formats for name, formats in descriptor.input_format_variants.items()},
+                    'inputs': [kind.__name__.lower() for kind in descriptor.input_types]}
+        return result
 
     def example_templates(self):
         """Имена предоставляют установленные модели; ядро не перечисляет приборы."""
         return {key: value for plugin in self.application_plugins() for key, value in plugin.examples.items()}
-
-    def scenario_workflow(self, name):
-        """Resolve a trusted typed workflow without recognizing built-in scenario IDs."""
-        for plugin in self.application_plugins():
-            if name in plugin.scenario_workflows:
-                return plugin.scenario_workflows[name]
-        raise PlannerError('SCENARIO_WORKFLOW_UNAVAILABLE', 'Сценарный маршрут не установлен', workflow=name)
 
     def default_example(self):
         templates = self.example_templates()

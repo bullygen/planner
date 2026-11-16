@@ -188,15 +188,20 @@ def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypat
 
 def test_training_stages_are_claimed_only_by_trainer(workflow):
     from mission_planner.app.job_manager import JobManager
+    from mission_planner.domain import EngineProfile, PipelineDefinition
     planner, source, calls = workflow
+    for operation in [*OPERATIONS, "dataset", "train", "benchmark", "register_model", "promote_model"]:
+        assert planner.operation_catalogue.resolve(operation, {}).execution_kind == 'trainer'
+    # The queue still validates input types; use a real, portable training graph.
+    flow = PipelineDefinition(name='queue-proof', profile=EngineProfile(name='explicit'),
+        steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}})
+    planner.project.add_item(flow)
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)
-    jobs = JobManager(store)
-    # Только очередь/claim; ни одна стадия не исполняется.
-    for operation in [*OPERATIONS, "dataset", "train", "benchmark", "register_model", "promote_model"]:
-        job = jobs.enqueue(planner.project.name, operation, source.name, {}, "fixture", planner.project.fingerprint())
-        assert jobs.claim(kind="worker", job_id=job['id']) is None
-        assert jobs.claim(kind="trainer", job_id=job['id'])['id'] == job['id']
+    jobs = JobManager(store, plugins=planner.registry.application_plugins())
+    job = jobs.enqueue(planner.project.name, 'run_training_pipeline', flow.name, {}, 'fixture', planner.project.fingerprint())
+    assert jobs.claim(kind='worker', job_id=job['id']) is None
+    assert jobs.claim(kind='trainer', job_id=job['id'])['id'] == job['id']
     assert not calls
 
 
@@ -281,5 +286,5 @@ def test_aggregation_rejects_redirect_before_collecting_plans(workflow, section,
     settings = {"simulation": {}, "science": {}, "dataset": {}}
     settings[section][field] = "injected"
     with pytest.raises(Exception, match="TRAINING_PIPELINE_CONFIG_INVALID"):
-        planner.dataset_aggregation(DatasetManifest(name="base"), **settings)
+        planner.dataset_aggregation(DatasetManifest(name="base"), instances="not-read", models=[], configuration={}, **settings)
     assert not calls

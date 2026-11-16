@@ -12,10 +12,10 @@ from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.scenarios.spacecraft.spacecraft_observations import SpacecraftObservations
-from mission_planner.scenarios.spacecraft.spacecraft_observations import observations_report
-from mission_planner.scenarios.spacecraft.spacecraft_predicates import GROUPS
-from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
+from mission_planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
+from mission_planner.plugins.science.spacecraft.spacecraft_observations import observations_report
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import GROUPS
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
 
 
 def intent(count=1):
@@ -119,7 +119,7 @@ def test_mismatched_twin_is_never_used_as_evidence():
 
 
 def test_observation_factory_preserves_full_contract_without_inventing_missing_values():
-    from mission_planner.scenarios.spacecraft.spacecraft_mission import observation_goal
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
     value=intent();source=value.scenario.config['sources'][0]|{'mode':'point','scientific_value':3.,'urgency':.2,'priority':1.}
     contract={'roll_rad':0.,'pointing_tolerance_rad':1e-4,'partial_science_allowed':False,
         'instrument':{'name':'receiver','provenance':{'synthetic':True},'exclusive_resources':['receiver'],
@@ -238,7 +238,7 @@ def test_execution_mask_cannot_invent_placements_or_duplicate_goals(mutation):
 
 
 def test_calibration_coordinates_are_read_from_their_catalogue_and_conflicts_rejected():
-    from mission_planner.scenarios.data_products import calibration_catalogue
+    from mission_planner.plugins.science.data_products import calibration_catalogue
     value=intent();goal=value.goals.get('g0');goal.kind='calibration';goal.target_id='cal'
     source={'source_id':'cal','frame':'ICRF','ra_rad':2.,'dec_rad':.1,'priority':1.,'roles':['flux'],
         'measurements':{'band':{'epoch_utc':value.scenario.epoch_utc,'evidence_ref':'synthetic-fixture',

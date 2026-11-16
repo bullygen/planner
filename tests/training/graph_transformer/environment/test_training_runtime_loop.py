@@ -111,7 +111,7 @@ def test_failed_validation_stops_at_budget_without_science_or_objectives(runtime
 def test_bad_repair_limit_fails_before_planning(runtime_fixture, monkeypatch, value):
     data = runtime_fixture
     install_loop(data, monkeypatch)
-    with pytest.raises(HandlerError, match='REPAIR_LIMIT_INVALID'):
+    with pytest.raises(HandlerError, match='OPERATION_PARAMETERS_INVALID'):
         data.planner.evaluate(data.intent, repair_limit=value)
     assert data.loop == [] and data.events == []
 

@@ -1,7 +1,7 @@
 /* Сохранённая геометрия: выбор полей/окон, unknown instrument, сброс панели. */
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
-const code=B.toString(G.file_get_contents(ARGV[0]||'src/mission_planner/scenarios/spacecraft/ui/downlink.js')[1]);
+const code=B.toString(G.file_get_contents(ARGV[0]||'src/mission_planner/plugins/experiment/spacecraft/ui/downlink.js')[1]);
 const install=new Function(code.replace('export function install','function install')+';return install;')();
 const nodes={};const $=id=>nodes[id]??={hidden:false,value:'',children:[],replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);}};
 const node=(tag,text)=>({tag,text,children:[],append(...x){this.children.push(...x);}});

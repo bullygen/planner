@@ -8,16 +8,20 @@ from typing import ClassVar
 
 from mission_planner.domain import DataProduct
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_export import archive_export
-from mission_planner.plugins.experiment.experiment_export import export_saved
-from mission_planner.plugins.experiment.experiment_results import analysis_product
-from mission_planner.plugins.experiment.experiment_results import compare_runs
-from mission_planner.plugins.experiment.experiment_results import read_analysis
-from mission_planner.plugins.experiment.experiment_results import read_run
-from mission_planner.plugins.experiment.experiments import PROTOCOL_FORMAT
-from mission_planner.plugins.experiment.experiments import ExperimentProtocol
-from mission_planner.plugins.experiment.experiments import protocol_product
-from mission_planner.plugins.experiment.experiments import read_protocol
+from mission_planner.plugins.experiment.experiment_export import archive_export, export_saved
+from mission_planner.plugins.experiment.experiment_results import (
+    analysis_product,
+    compare_runs,
+    read_analysis,
+    read_run,
+)
+from mission_planner.plugins.experiment.experiments import (
+    PROTOCOL_FORMAT,
+    ExperimentProtocol,
+    protocol_product,
+    read_protocol,
+)
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import safe_path
 
@@ -46,6 +50,9 @@ class FreezeExperimentProtocol(ScenarioTask):
     """Зафиксировать гипотезу, входы, метрики, методы и бюджеты до запусков."""
 
     TASK = "freeze_experiment_protocol"
+    PARAMETERS_SCHEMA = object_schema({'protocol': {'type': 'object'}}, required=('protocol',), error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (PROTOCOL_FORMAT,)
 
     def run_missionproject(self, obj, attributes):
         if set(attributes) != {"protocol"}:
@@ -60,6 +67,9 @@ class ReviseExperimentProtocol(ScenarioTask):
     """Сохранить новую версию протокола со ссылкой на неизменённую предыдущую."""
 
     TASK = "revise_experiment_protocol"
+    PARAMETERS_SCHEMA = object_schema({'changes': {'type': 'object', 'minProperties': 1}}, required=('changes',), error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (PROTOCOL_FORMAT,)
     INPUT_FORMATS: ClassVar = {"dataproduct": (PROTOCOL_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
@@ -73,6 +83,10 @@ class AnalyzeExperiment(ScenarioTask):
     """Сравнить явно выбранные сохранённые запуски; сохранить отказы и неполные пары."""
 
     TASK = "analyze_experiment"
+    PARAMETERS_SCHEMA = object_schema({'run_names': {'type': 'array', 'minItems': 1,
+        'items': {'type': 'string', 'minLength': 1}}}, required=('run_names',), error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = ('experiment-analysis-1.0',)
     INPUT_FORMATS: ClassVar = {"dataproduct": (PROTOCOL_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
@@ -96,6 +110,8 @@ class ExperimentAnalysisView(ScenarioTask):
     """Показать сохранённые оценки и ссылки; вычислений и сетевых запросов нет."""
 
     TASK = "experiment_analysis_view"
+    PARAMETERS_SCHEMA = object_schema(error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {"dataproduct": ("experiment-analysis-1.0",)}
 
@@ -109,6 +125,9 @@ class ExportExperiment(ScenarioTask):
     """Построить публикационные файлы из сохранённых оценок, не повторяя эксперимент."""
 
     TASK = "export_experiment"
+    PARAMETERS_SCHEMA = object_schema(error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = ('experiment-export-1.0',)
     INPUT_FORMATS: ClassVar = {"dataproduct": ("experiment-analysis-1.0",)}
 
     def run_dataproduct(self, obj, attributes):

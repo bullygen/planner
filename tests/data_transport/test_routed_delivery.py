@@ -13,8 +13,8 @@ from mission_planner.plugins.science.spacecraft.spacecraft_delivery import (
     receiver_history_complete,
 )
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.scenarios.data_transport.routes import configure_delivery_routes
-from mission_planner.scenarios.parameter_passports import attach_passport
+from mission_planner.plugins.experiment.data_transport.routes import configure_delivery_routes
+from mission_planner.plugins.parameter_passports import attach_passport
 
 
 def routed_case(

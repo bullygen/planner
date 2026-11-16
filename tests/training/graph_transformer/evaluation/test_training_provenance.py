@@ -55,7 +55,7 @@ def test_resolved_optimizer_defaults_preserve_original_python_request(recorded_t
     from mission_planner.plugins.training.graph_transformer.learning.optimization import (
         optimization_configuration,
     )
-    from mission_planner.scenarios.training import smoke_training_configuration
+    from fixtures.training import smoke_training_configuration
     planner, dataset, template = recorded_training
     requested = smoke_training_configuration()
     for key in ('batch_size', 'optimizer', 'loss_weights'):
@@ -81,7 +81,7 @@ def test_editable_optimizer_configuration_survives_msb_save_and_bundle(recorded_
     from mission_planner.plugins.training.graph_transformer.learning.optimization import (
         optimization_configuration,
     )
-    from mission_planner.scenarios.training import smoke_training_configuration
+    from fixtures.training import smoke_training_configuration
     from mission_planner.storage.local_project_store import digest
     planner, dataset, template = recorded_training
     requested = {**smoke_training_configuration(), 'batch_size': 3, 'optimizer': optimizer,
@@ -180,6 +180,10 @@ def test_registration_rejects_corrupted_training_evidence(completed_job, tmp_pat
         (store.project_path(project_id)/ref.relative_path).write_bytes(b'x'*ref.size_bytes)
     elif damage == 'reference': source.journal_sha256 = '0'*64
     else: source.versions['changed'] = True
+    if damage != 'journal':
+        with pytest.raises(Exception, match='PUBLISHED_RESULT_CHANGED'):
+            MissionPlanner(project, artifact_store=store, run_directory=tmp_path/'registration')
+        return
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path/'registration')
     before = project.to_dict()
     with pytest.raises(Exception, match=code):

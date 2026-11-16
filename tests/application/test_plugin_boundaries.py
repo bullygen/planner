@@ -1,10 +1,10 @@
 """Границы расширения: неизвестный прибор, общий MSB шаг и сохранённые изменения."""
 from pathlib import Path
-from types import SimpleNamespace as NS
 
 import pytest
 from msb_arch import Super
 
+from application.test_evaluation_measurements import setup
 from mission_planner.app.extensions import ApplicationPlugin, validate_plugins
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.app.registry import EngineRegistry
@@ -12,13 +12,15 @@ from mission_planner.domain import MissionProject
 from mission_planner.domain.decision_changes import decision_changes
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
-from application.test_evaluation_measurements import setup
 
 
 class ReadFixture(ScenarioTask):
     TASK = 'fixture_read'
     READ_ONLY = True
+    PARAMETERS_SCHEMA = object_schema({'value': {'type': 'integer'}}, required=('value',))
+    RESULT_TYPES = (dict,)
 
     def run_missionproject(self, obj, attributes):
         return {'name': obj.name, 'value': attributes['value']}
@@ -30,6 +32,7 @@ def test_extension_adds_task_without_new_msb_operation_or_builtin_engines():
     assert planner.registry.engines == {}
     assert not issubclass(ReadFixture, Super)
     assert 'fixture_read' not in planner.describe_operations()
+    assert 'fixture_read' in planner.get_catalogue()['public_operations']
     assert 'antenna_report' not in planner.describe_operations()
     assert planner.run_task(planner.project, task='fixture_read', value=17) == {'name': 'lab', 'value': 17}
     assert planner.registry.describe_tasks()['fixture_read']['read_only'] is True
@@ -86,21 +89,14 @@ def test_decision_report_compares_opaque_instrument_parameters():
     assert not any(row['path'][-1] == 'mode' for row in rows)
 
 
-def test_evaluate_saves_deterministic_comparison_and_report_preserves_unknown_scalar():
+def test_evaluate_saves_deterministic_decision_comparison():
     planner, intent = setup()
     intent.decisions = {'preferred_starts_s': {'g0': 3.}}
     first = planner.evaluate(intent)
     second = planner.evaluate(intent)
     assert first.name == second.name
-    report = planner.run_task(first, task='antenna_report')
-    assert report['decision_changes_status'] == 'saved'
-    assert report['feasibility']['repair_distance'] is None
-    assert report['decision_changes']['entries']
-    clone = first.clone()
-    clone.provenance['decision_changes']['schedule_hash'] = 'wrong'
-    from mission_planner.scenarios.antenna.antenna_report import antenna_plan_report
-    with pytest.raises(PlannerError, match='REPORT_SOURCE_MISMATCH'):
-        antenna_plan_report(clone)
+    assert first.provenance['decision_changes']['entries']
+    assert first.provenance['decision_changes'] == second.provenance['decision_changes']
 
 
 def test_plugin_tree_has_computation_levels_training_and_experiments():

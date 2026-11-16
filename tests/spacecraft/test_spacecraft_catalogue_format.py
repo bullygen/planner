@@ -1,7 +1,7 @@
 """§§2–3/31 на двадцати синтетических строках; без миссии, обучения и сети."""
 
 from collections import Counter
-from inspect import signature
+from inspect import signature, Parameter
 import math
 
 import erfa
@@ -13,20 +13,23 @@ from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.domain import DataProduct, EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
 from mission_planner.errors import PlannerError
 from mission_planner.physics.astrometry.geometry import unit_direction
-from mission_planner.scenarios.spacecraft.spacecraft import goals_from_catalogue
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import FORMAT
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import catalogue_rows
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import generate_science_catalogue
-from mission_planner.scenarios.spacecraft.spacecraft_catalogue import require_catalogue
+from mission_planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import FORMAT
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import catalogue_rows
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import generate_science_catalogue
+from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import require_catalogue
 
 
 def test_small_catalogue_preserves_format_coordinates_modes_and_saved_exposures():
-    assert signature(generate_science_catalogue).parameters['count'].default == 1000
-    product = generate_science_catalogue(count=20, seed=42)
-    assert product.to_dict() == generate_science_catalogue(count=20, seed=42).to_dict()
-    assert product.data != generate_science_catalogue(count=20, seed=43).data
+    assert signature(generate_science_catalogue).parameters['count'].default is Parameter.empty
+    configuration = {'count': 20, 'exclusion_radius_deg': 10., 'too_fraction': .2, 'time_quantum_s': 60.,
+        'modes': ['point'] * 16 + ['scan_bkna'] * 2 + ['scan_spacecraft', 'spectral_survey'],
+        'duration_ranges_s': {'point': [1200., 3600.], 'scan_bkna': [3601., 7200.], 'scan_spacecraft': [3601., 7200.]}}
+    product = generate_science_catalogue(**configuration, seed=42)
+    assert product.to_dict() == generate_science_catalogue(**configuration, seed=42).to_dict()
+    assert product.data != generate_science_catalogue(**configuration, seed=43).data
     assert type(product) is DataProduct and product.format_id == FORMAT
     data = DataProduct.from_dict(product.to_dict()).data
     assert data['schema_version'] == FORMAT and data['seed'] == 42
@@ -78,7 +81,7 @@ def test_generation_and_export_use_existing_msb_run_task_only():
     exported = planner.run_task(product, task='export_science_catalogue')
     assert exported == {key:value for key,value in product.data.items() if key != 'content_fields'}
     from jsonschema import Draft202012Validator
-    from mission_planner.scenarios.spacecraft.spacecraft_catalogue import schema
+    from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import schema
     Draft202012Validator(schema()).validate(exported)
     exported['sources'].clear()
     assert len(product.data['sources']) == 20
@@ -87,7 +90,7 @@ def test_generation_and_export_use_existing_msb_run_task_only():
     assert planner.get_catalogue()['tasks']['export_science_catalogue']['read_only']
 
 
-@pytest.mark.parametrize('kwargs', [{'seed': True}, {'seed': -1}, {'time_quantum_s': float('nan')}, {'time_quantum_s': 10000.}, {'calibration_catalogue_ref': ''}])
+@pytest.mark.parametrize('kwargs', [{'seed': True}, {'seed': -1}, {'time_quantum_s': float('nan')}, {'time_quantum_s': 10000., 'duration_ranges_s': {'point': [2., 3.]}}, {'calibration_catalogue_ref': ''}])
 def test_invalid_generation_configuration_is_rejected(kwargs):
     with pytest.raises(PlannerError, match='CATALOGUE_CONFIG'):
         generate_science_catalogue(count=20, **kwargs)
@@ -106,3 +109,12 @@ def test_catalogue_sources_are_externalized_and_exported_without_losing_content(
     result = planner.run_task(stored,task='export_science_catalogue')
     assert result['sources'] == product.data['sources'] and 'payload_refs' not in result
     assert stored.data['sources'] == []
+
+
+def test_catalogue_does_not_choose_experiments_or_exposures_for_the_user():
+    source = generate_science_catalogue(count=1)
+    assert source.data['sources'][0]['required_exposure_s'] is None
+    assert not source.data['sources'][0]['is_too']
+    explicit = generate_science_catalogue(count=2, modes=['point', 'spectral_survey'],
+        duration_ranges_s={'point': [3., 3.], 'spectral_survey': [7., 7.]})
+    assert [row['required_exposure_s'] for row in explicit.data['sources']] == [3., 7.]

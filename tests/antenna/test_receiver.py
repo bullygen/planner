@@ -10,7 +10,7 @@ from mission_planner.errors import PlannerError
 from mission_planner.physics.antenna import antenna
 from mission_planner.physics.astrometry import moving_target
 from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.scenarios.astrometry.trajectories import trajectory_product
+from mission_planner.plugins.science.astrometry.trajectories import trajectory_product
 
 
 def geometry(monkeypatch):

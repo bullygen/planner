@@ -13,9 +13,9 @@ from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.mission import refine_next_window
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.scenarios.spacecraft.spacecraft import generate_catalogue
-from mission_planner.scenarios.spacecraft.spacecraft_campaigns import campaign_windows
+from fixtures.spacecraft import demo_intent
+from mission_planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
 
 
 class TwinFixture:
@@ -48,11 +48,12 @@ def test_year_catalogue_allocation_has_no_year_gds_matrix():
     intent = demo_intent()
     day = 86400.
     intent.scenario.horizon_s, intent.scenario.time_quantum_s = 365 * day, 60.
-    sources = generate_catalogue()
+    sources = generate_catalogue(count=1000, modes=['point'] * 800 + ['scan_bkna'] * 100
+                                 + ['scan_spacecraft'] * 50 + ['spectral_survey'] * 50)
     intent.scenario.config["sources"] = sources
-    sessions = [{"session_id": f"vlbi-{i}", "mission_year": 1, "start_s": d * day, "end_s": (d + 1) * day,
+    sessions = [{"window_id": f"vlbi-{i}", "mission_year": 1, "start_s": d * day, "end_s": (d + 1) * day,
                  "locked": True} for i, d in enumerate((100, 200, 300))]
-    intent.scenario.config["fixed_svlbi_sessions"] = sessions
+    intent.scenario.config["reserved_windows"] = sessions
     groups = []
     survey = [s["source_id"] for s in sources if s["mode"] == "spectral_survey"]
     for index in range(2):
@@ -148,19 +149,19 @@ def test_l3_failure_keeps_last_confirmed_prefix():
         refine_next_window(mutated, scheduler, twin)
 
 
-def test_reserved_session_cannot_be_silently_skipped_by_refinement():
+def test_reserved_intervals_do_not_invent_an_experiment_or_observations():
     intent, _ = mixed_grid_program()
     intent.scenario.horizon_s = 5040.
-    sessions = [{"session_id": f"s{i}", "mission_year": 1, "start_s": float(a), "end_s": float(b), "locked": True}
+    sessions = [{"window_id": f"s{i}", "mission_year": 1, "start_s": float(a), "end_s": float(b), "locked": True}
                 for i, (a, b) in enumerate(((0, 60), (120, 180)))]
-    intent.scenario.config["fixed_svlbi_sessions"] = sessions
+    intent.scenario.config["reserved_windows"] = sessions
     for goal in intent.goals.get_items():
         goal.windows = [TimeWindow(name="later", start_s=180., end_s=5040.)]
     allocation = allocate_mission(intent, [window("after-sessions", 180., 5040., 60.)])
     twin = TwinFixture()
-    with pytest.raises(PlannerError, match="FIXED_SESSION_UNMATERIALIZED"):
-        refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
-    assert not twin.calls
+    progress = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
+    assert progress.status == 'REFINED'
+    assert all(a.start_s >= 180. for a in progress.schedule.actions if a.kind == 'point')
 
 
 def test_materialized_fixed_sessions_are_replayed_before_science_window():
@@ -171,8 +172,8 @@ def test_materialized_fixed_sessions_are_replayed_before_science_window():
 
     intent = demo_intent(exposure_s=3., scan_count=3)
     intent.scenario.horizon_s = 100.
-    intent.scenario.config["fixed_svlbi_sessions"] = [
-        {"session_id": f"s{i}", "mission_year": 1, "start_s": a, "end_s": b, "locked": True}
+    intent.scenario.config["reserved_windows"] = [
+        {"window_id": f"s{i}", "mission_year": 1, "start_s": a, "end_s": b, "locked": True}
         for i, (a, b) in enumerate(((0., 6.), (6., 12.)))]
     twin = TwinFixture()
     placed = ScheduleCandidate(name="fixed", scenario=intent.scenario.clone(), goals=Goals(name="fixed-goals"))
@@ -186,7 +187,7 @@ def test_materialized_fixed_sessions_are_replayed_before_science_window():
                                  dynamics=True, spacecraft_twin=twin)
         node = freeze_selection(checked, [action.name], name=f"session-{i}", contract=BlockContract(
             name="contract", validated_config_hashes=[configuration_hash(intent.scenario)]))
-        node.provenance["fixed_session_id"] = f"s{i}"
+        node.provenance["fixed_window_id"] = f"s{i}"
         placed = insert_block(placed, node, start, {}, name=f"placed-{i}")
     future = intent.goals.get_items()[2].clone()
     future.windows = [TimeWindow(name="future", start_s=30., end_s=33.)]

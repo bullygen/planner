@@ -8,9 +8,9 @@ from pathlib import Path
 @lru_cache(maxsize=1)
 def model_field_descriptions():
     """Стандартные attribute docstrings читаются как данные, без import/exec из проекта."""
-    from mission_planner.domain import DOMAIN_TYPES, models, data, mission
+    from mission_planner.domain import DOMAIN_TYPES, models, data, mission, simulation
     local = {}
-    nodes = [node for module in (models, data, mission) for node in ast.parse(Path(module.__file__).read_text()).body]
+    nodes = [node for module in (models, data, mission, simulation) for node in ast.parse(Path(module.__file__).read_text()).body]
     for node in nodes:
         if not isinstance(node, ast.ClassDef):
             continue

@@ -8,7 +8,7 @@ import math
 from copy import deepcopy
 
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.spacecraft_roll import rolled_parameters
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_roll import rolled_parameters
 
 
 def selected_goals(intent, spec):
@@ -39,11 +39,11 @@ def selected_goals(intent, spec):
 class SpacecraftRoll:
     """Смещение rad от исходной ориентации каждой выбранной цели."""
 
-    IMPLEMENTATION_FILES = {'roll': '../../../scenarios/spacecraft/spacecraft_roll.py',
+    IMPLEMENTATION_FILES = {'roll': '../../scheduler/spacecraft/spacecraft_roll.py',
         'orientation': '../../../physics/spacecraft/orientation.py', 'pointing': '../../twin/spacecraft/spacecraft_instrument.py',
         'sky_field': '../../../physics/spacecraft/sky_field.py',
-        'single_dish_calibration': '../../../scenarios/spacecraft/spacecraft_calibration.py',
-        'svlbi_calibration': '../../../scenarios/svlbi_calibration.py'}
+        'single_dish_calibration': '../../scheduler/spacecraft/spacecraft_calibration.py',
+        'svlbi_calibration': '../../scheduler/spacecraft/interferometry_calibration.py'}
 
     def validate(self, intent, variables):
         """Две переменные не должны независимо менять одну и ту же ориентацию."""
@@ -85,12 +85,12 @@ class SpacecraftRoll:
                 goal.parameters = rolled_parameters(goal, orientation['telescope_axis_body'], value)
         for goal in calibrations:
             if goal.kind == 'calibration':
-                from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_options
+                from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options
                 science = intent.goals.get(goal.parameters['calibrates_goal_id'])
                 science.parameters['calibration_roll_offset_rad'] = value
                 options, _ = calibration_options(intent.scenario, science)
             else:
-                from mission_planner.scenarios.svlbi_calibration import calibration_options
+                from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
                 goal.parameters['roll_offset_rad'] = value
                 options, _ = calibration_options(intent.scenario, intent.goals, goal)
             option = next((o for o in options if o['goal'].target_id == goal.target_id), None)

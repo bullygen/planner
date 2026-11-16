@@ -5,7 +5,7 @@ import json
 import os
 import traceback
 
-from mission_planner.app.job_manager import JobManager, utc_now
+from mission_planner.app.job_manager import JobManager, job_subject, utc_now
 from mission_planner.app.manipulator import MissionPlanner
 from mission_planner.app.provenance import software_manifest
 from mission_planner.domain import MissionProject, RunManifest
@@ -48,6 +48,7 @@ def execute_job(data_root, job_id, token):
                             data_root=store.root, kind=kind, snapshot=True))
     install_budget(budget)
     project = MissionProject.from_dict(json.loads((directory / "input-project.json").read_text()))
+    subject = job_subject(project, job['object_name'])
     initial_names = {item.name for item in project.get_items()}
 
     def control():
@@ -82,7 +83,7 @@ def execute_job(data_root, job_id, token):
         install_budget(None)
         return
     manifest = RunManifest(name=job_id, project_fingerprint=job["fingerprint"],
-                           scenario_hash=digest(project.get_item(job["object_name"]).to_dict()),
+                           scenario_hash=digest(subject.to_dict()),
                            provenance={'execution_kind': kind},
                            started_at=previous["started_at"] if previous else utc_now(), versions=versions,
                            pipeline={"operation": job["operation"], "obj": job["object_name"], **job["attributes"]})
@@ -93,8 +94,21 @@ def execute_job(data_root, job_id, token):
     manifest.state = "EVALUATING"
     atomic_json(manifest_path, manifest.to_dict())
     try:
-        attributes = {key: value for key, value in job["attributes"].items() if key != "compute_budget"}
-        result = getattr(planner, job["operation"])(project.get_item(job["object_name"]), **attributes)
+        request = json.loads((directory / 'request.json').read_text())
+        if project.fingerprint() != job['fingerprint'] or any(request.get(key) != expected for key, expected in {
+                'operation': job['operation'], 'object_name': job['object_name'], 'attributes': job['attributes'],
+                'project_fingerprint': job['fingerprint'], 'execution_kind': kind}.items()):
+            raise PlannerError('JOB_INPUT_CHANGED', 'Закреплённые входы задания изменились')
+        descriptor = planner.operation_catalogue.resolve(job['operation'], job['attributes'])
+        fixed = request.get('operation_contract')
+        if fixed is not None and fixed != {'id': descriptor.id, 'schema_id': descriptor.schema_id,
+                'contract_version': descriptor.contract_version, 'provider_id': descriptor.provider_id,
+                'provider_version': descriptor.provider_version, 'descriptor_sha256': digest(descriptor.describe())}:
+            raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Контракт провайдера изменился после enqueue')
+        normalized = planner.validate_request(job['operation'], subject, job['attributes'],
+                                             contract_version=fixed['contract_version'] if fixed else None)
+        attributes = {key: value for key, value in normalized.items() if key != "compute_budget"}
+        result = getattr(planner, job["operation"])(subject, **attributes)
         control()
         atomic_json(directory / "output-project.json", project.to_dict())
         from mission_planner.app.evaluation_measurements import publish_measurements
@@ -112,7 +126,11 @@ def execute_job(data_root, job_id, token):
                         raise PlannerError("RESULT_COLLISION", "Имя результата занято другим содержимым")
                 else:
                     current.add_item(item)
+            from mission_planner.domain.publications import merge_publications
+            merge_publications(current, project)
             current.add_item(manifest)
+            from mission_planner.domain.publications import record_publication
+            record_publication(current, manifest)
         manifest.state, manifest.finished_at = "COMPLETE", utc_now()
         from mission_planner.app.run_artifacts import publish_run_evidence
         publish_run_evidence(store, job['project_id'], directory, manifest,
@@ -123,7 +141,7 @@ def execute_job(data_root, job_id, token):
     except JobInterrupted as error:
         manifest.state = error.state
         jobs.update(job_id, token, status=error.state)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - persist arbitrary installed-provider failures at the worker boundary
         manifest.state, manifest.finished_at = "FAILED", utc_now()
         atomic_json(directory / "error.json", {"error": str(error), "traceback": traceback.format_exc()})
         jobs.update(job_id, token, status="FAILED", error=str(error))

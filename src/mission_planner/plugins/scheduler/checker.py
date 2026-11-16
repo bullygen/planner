@@ -31,10 +31,8 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         from mission_planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_lanes
         validate_lanes(result.actions)
     if scenario.scenario == 'spacecraft':
-        from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
-        from mission_planner.scenarios.spacecraft.spacecraft_post_cryo import validate_post_cryo
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
         try:
-            validate_post_cryo(scenario.config)
             validate_predicate_bindings(scenario, result.goals.get_items(), result.blocks)
         except PlannerError as error:
             errors.append(Violation(name='observation-predicate', code=error.code, message=str(error)))
@@ -181,12 +179,12 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         fail(error.code, str(error))
     errors.extend(block_violations(result, revalidate_configuration=revalidate_block_configuration))
     if scenario.scenario == "spacecraft":
-        from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_violations
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_violations
         errors.extend(calibration_violations(result, allow_pending=allow_pending_calibration))
     if scenario.scenario in ("spacecraft", "svlbi"):
-        from mission_planner.scenarios.svlbi_sequence import sequence_violations
+        from mission_planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations
         errors.extend(sequence_violations(result, allow_pending=allow_pending_calibration))
-        from mission_planner.scenarios.spacecraft.spacecraft_propulsion import propulsion_sequence_violations
+        from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
         errors.extend(propulsion_sequence_violations(result, allow_pending=allow_pending_controls))
     if dynamics and selected_twin is None and scenario.scenario == "antennaarray" and not errors:
         from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace

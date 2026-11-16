@@ -1,8 +1,7 @@
 """Приёмники КА/КРСДБ: явные RF/IF границы и проверка частот.
 
 Это описание приёмников, а не численный движок; scientific engine не импортирует
-C++ баланс ресурсов цифрового двойника. Defaults используются только фабрикой
-новой конфигурации; расчёт и применение каталога читают сохранённые параметры.
+C++ баланс ресурсов цифрового двойника. Расчёт и применение каталога читают явные параметры пользователя.
 """
 
 import math
@@ -34,16 +33,12 @@ def cryogenic_groups(resources):
     return tuple(result)
 
 
-def default_receiver_bands():
-    """Новая независимая конфигурация по vision_svlbi §3; GP5 default 300–373 GHz."""
-    return {name: {'rf_range_ghz': list(pair), 'max_bandwidth_hz': 4e9}
-            for name, pair in zip(RECEIVER_GROUPS, ((33., 50.), (84., 116.), (211., 275.), (300., 373.)))}
 
 
 def validate_receiver_bands(receivers):
     """Конечные положительные RF пределы и максимальная IF полоса, без fallback."""
     try:
-        if not isinstance(receivers, dict) or not receivers or set(receivers) - set(RECEIVER_GROUPS):
+        if not isinstance(receivers, dict) or not receivers or any(not isinstance(name, str) or not name.strip() for name in receivers):
             raise ValueError('receiver groups')
         for receiver in receivers.values():
             if not isinstance(receiver, dict) or set(receiver) != {'rf_range_ghz', 'max_bandwidth_hz'}:
@@ -57,7 +52,7 @@ def validate_receiver_bands(receivers):
                 raise ValueError('RF/IF limits')
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise PlannerError('RECEIVER_CONFIGURATION_INVALID',
-            'Нужны receiver_bands: GP2–GP5 с rf_range_ghz=[min,max] и положительной max_bandwidth_hz') from error
+            'Нужны именованные receiver_bands с rf_range_ghz=[min,max] и положительной max_bandwidth_hz') from error
     return receivers
 
 

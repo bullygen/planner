@@ -21,6 +21,9 @@ def configuration_help(plugins=None):
                for row in plugin.configuration_entries()]
     entries += section(owner='operation:run_task', prefix='', layer='L1–L4', guide='architecture/EXTENSIONS.md',
         fields={'task': ('Имя установленного шага сценария. Остальные аргументы описаны в справке выбранного шага.', None)})
+    for operation in ('run_pipeline', 'run_training_pipeline'):
+        entries += section(owner='operation:' + operation, prefix='', layer='MSB', guide='architecture/API.md',
+            fields={'bindings': ('Имена входов графа и соответствующие им объекты проекта. В шагах вход выбирается ссылкой @имя.', None)})
     entries += section(owner='PipelineDefinition', prefix='steps.*', layer='MSB', guide='architecture/API.md', fields={
         'operation': ('Имя публичной операции из каталога. Шаг выполняется средствами MSB; произвольный Python код здесь не задаётся.', None),
         'obj': ('Вход операции либо @имя_шага для ссылки на предыдущий результат. Для выбора сохранённого объекта по имени используйте шаг inspect/get_item. null оставляет выбор входа контексту pipeline.', None),

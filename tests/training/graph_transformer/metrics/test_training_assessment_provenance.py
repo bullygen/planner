@@ -368,7 +368,10 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
         value.provenance = {'soap_result': {'run_id': 'literal-native', 'release': 'fixture', 'commit': 'b'*40,
             'artifacts': {'input': str(input_file), 'provenance': str(metadata), 'telemetry': str(telemetry)}}}
         if postprocess_error:
-            self.last_native_result = SimpleNamespace(to_dict=lambda: value.provenance['soap_result'])
+            from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+            native = value.provenance['soap_result']
+            self.last_native_result = SimulationResult(ok=True, status=SimulationStatus.SUCCESS,
+                run_id=native['run_id'], release=native['release'], commit=native['commit'], artifacts=native['artifacts'])
             raise ValueError('postprocess fixture error')
         return value
     monkeypatch.setattr(LaboratoryTwin, 'simulate_nominal', simulate)

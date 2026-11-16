@@ -407,7 +407,7 @@ from scipy_scheduler_example import example_planner
 from mission_planner.domain.plans import require_checked
 
 planner, intent = example_planner()
-original = planner.schedule(intent)
+original = planner.schedule(intent).clone()
 original.actions[0].locked = True
 original = planner.check(original)
 fixed = original.actions[0].to_dict()
@@ -455,9 +455,9 @@ assert attempt.violations[0].code == 'ASSIGNMENT_INFEASIBLE'
 
 ## Очередь и диагностика ошибок
 
-Устанавливаемый пакет объявляет маршрут `example-scipy-assignment` для
-`app.scenario_runner.run`. Вход — `example_intent()`, операция по умолчанию —
-`evaluate`. Дочерний worker должен иметь тот же пакет и SciPy в своей среде;
+`app.scenario_runner.run` принимает явно собранный вход и выбранную операцию
+либо граф. Подпись `example-scipy-assignment` не выбирает сценарный код.
+Операция по умолчанию — `evaluate`. Дочерний worker должен иметь тот же пакет и SciPy в своей среде;
 он загружает расширение сам, а не наследует объект планировщика из блокнота.
 
 | Код | Что проверять |

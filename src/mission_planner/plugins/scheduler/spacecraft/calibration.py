@@ -9,7 +9,7 @@ import math
 
 from mission_planner.domain import Goals, ScheduleCandidate, Violation
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_options
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options
 
 
 def calibration_targets(intent, window=None):

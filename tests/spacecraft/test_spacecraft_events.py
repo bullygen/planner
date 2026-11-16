@@ -14,10 +14,10 @@ from mission_planner.domain.plans import freeze_selection, insert_block, require
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.scenarios.spacecraft.spacecraft_events import prepare_target_event
-from mission_planner.scenarios.spacecraft.spacecraft_events import repair_target_event
-from mission_planner.scenarios.spacecraft.spacecraft_mission import observation_goal
+from fixtures.spacecraft import demo_intent
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_target_event
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_events import repair_target_event
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 
 
 class ReplayFixture:

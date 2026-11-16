@@ -4,11 +4,11 @@ import ast
 from pathlib import Path
 
 import msb_arch
-from msb_arch import Response, ValidationError
 import pytest
+from msb_arch import Response, ValidationError
 
 import mission_planner
-from mission_planner.adapters.web.api import operation_value, create_app
+from mission_planner.adapters.web.api import create_app, operation_value
 from mission_planner.errors import PlannerError
 
 
@@ -77,6 +77,7 @@ def test_grouped_msb_edit_is_atomic_and_preserves_identity_after_rejection():
 def test_planner_history_reads_success_failure_and_changed_objects(tmp_path, durable):
     """Одинаковое чтение журнала для блокнота и сохранённой сессии."""
     import json
+
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import DataProduct, MissionProject, TimeWindow
 
@@ -133,6 +134,7 @@ def test_planner_default_replay_and_replay_in_an_independent_project(tmp_path, d
 def test_super_dispatches_existing_base_handler_for_new_subclass():
     """Расширению не нужен второй dispatcher или новый метод для каждого подтипа."""
     from msb_arch import Super
+
     from mission_planner.app.manipulator import MissionPlanner
     from mission_planner.domain import MissionProject, TimeWindow
 
@@ -140,14 +142,18 @@ def test_super_dispatches_existing_base_handler_for_new_subclass():
         tag: str = 'literal'
 
     class Duration(Super):
-        OPERATION = 'duration'
+        OPERATION = 'test__duration'
 
-        def _duration_timewindow(self, obj, attributes):
+        def _test__duration_timewindow(self, obj, attributes):
             return obj.end_s - obj.start_s
 
     planner = MissionPlanner(MissionProject(name='dispatch'), plugins=())
-    planner.register_operation(Duration(planner))
-    assert planner.duration(TaggedWindow(name='child', start_s=1., end_s=3.)) == 2.
+    from mission_planner.integration import OperationDescriptor
+    descriptor = OperationDescriptor(id=Duration.OPERATION, provider_id='test', provider_version='1.0',
+        role='inspection', input_types=(TimeWindow,), result_types=(float, int),
+        execution_kind='interactive', side_effect_class='read', permissions=('read',))
+    planner.register_operation(Duration(planner), descriptor=descriptor)
+    assert planner.test__duration(TaggedWindow(name='child', start_s=1., end_s=3.)) == 2.
     assert planner.metrics.snapshot()
 
 

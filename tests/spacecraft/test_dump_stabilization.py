@@ -5,13 +5,14 @@ import pytest
 from mission_planner.domain import Action, ScheduleCandidate, TimeWindow
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import dump_and_stabilize
-from mission_planner.scenarios.spacecraft.spacecraft_propulsion import propulsion_sequence_violations
+from fixtures.spacecraft import demo_intent
+from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
+from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
 
 
-def plan(*, duration=70., metric="total", policy="nominal"):
+def plan(*, duration=70., metric="total", policy=None):
     """Одна пара; импульс задаётся далее только как тестовая native telemetry."""
+    policy = {'offset_s': 70., 'slope_s_per_mm_s': 14.} if policy is None else policy
     source = demo_intent(exposure_s=3., scan_count=1)
     source.scenario.horizon_s = 21. + duration
     goals, constraints = dump_and_stabilize(name="recovery", window=TimeWindow(name="free", start_s=0., end_s=4000.),
@@ -54,7 +55,7 @@ def test_native_delta_v_defines_time_and_measure_is_explicit():
 
 
 def test_pessimistic_rule_is_3600_without_replacing_measured_impulse():
-    schedule = plan(duration=3600., policy="pessimistic")
+    schedule = plan(duration=3600., policy={'offset_s': 3600., 'slope_s_per_mm_s': 0.})
     errors, durations, measured = dump_feedback(schedule, telemetry(schedule))
     assert not errors and durations["recovery:stabilize"] == 3600.
     assert measured[0]["delta_v_for_policy_mm_s"] == 1.

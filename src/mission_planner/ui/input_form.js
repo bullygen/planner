@@ -164,7 +164,23 @@ globalThis.InputFormEditor = (() => {
     value.provenance = {...value.provenance, input_form: id};
     return value;
   }
-  function attach({host, editor, catalogue, canWrite, project = () => null, describeInput = null, changed = () => {}}) {
+  function operationForm(catalogue, id, subject) {
+    const descriptor=catalogue?.public_operations?.[id];
+    if(!descriptor)return null;
+    function fields(rule) {
+      if(!rule || typeof rule!=='object')return {'x-json':true};
+      const copy={...rule};
+      if(Array.isArray(rule.type) || rule.type==='object' && !rule.properties || rule.type==='array' && !rule.items
+          || !rule.type && !rule.enum && rule.const===undefined)copy['x-json']=true;
+      if(rule.properties)copy.properties=Object.fromEntries(Object.entries(rule.properties).map(([key,value])=>[key,fields(value)]));
+      if(rule.items)copy.items=fields(rule.items);
+      return copy;
+    }
+    const schema=descriptor.parameter_variants?.[subject?.type] || descriptor.parameters_schema;
+    return {title:descriptor.description?.split('\n')[0] || id,schema:fields(schema)};
+  }
+  function attach({host, editor, catalogue, canWrite, project = () => null, describeInput = null, changed = () => {}, formProvider = null,
+                   notice = 'Обязательные поля отмечены *. Сохранение создаёт новую версию; расчёт запускается отдельно.'}) {
     const node = (tag, text) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; return el; };
     let stamp = '';
     const references = new Map();
@@ -271,6 +287,18 @@ globalThis.InputFormEditor = (() => {
       changed();
     }
     function render(rule, value, path, parent, required = false) {
+      if(rule?.['x-json']) {
+        const label=node('label',(rule.title || String(path.at(-1) || 'Параметры'))+(required?' *':'')), input=node('textarea');
+        input.dataset.inputPath=JSON.stringify(path);input.required=required;input.disabled=!canWrite();
+        input.value=value===undefined?'':JSON.stringify(value,null,2);
+        input.addEventListener('change',()=>{
+          try{const parsed=input.value.trim()?JSON.parse(input.value):undefined;
+            if(required && parsed===undefined)throw new Error('Заполните обязательное поле.');
+            input.setCustomValidity('');write(path,parsed,true);
+          }catch(error){input.setCustomValidity('Проверьте JSON: '+error.message);input.reportValidity();}
+        });
+        label.append(input);if(rule.description)label.append(node('small',rule.description));parent.append(label);return;
+      }
       if (!rule || typeof rule !== 'object') return;
       if (rule['x-hidden']) return;
       const variant=rule['x-discriminator']?rule:null;
@@ -453,10 +481,10 @@ globalThis.InputFormEditor = (() => {
     function refresh() {
       let value;
       try { value = ConfigurationHelp.parseEditor(editor); } catch (_) { host.hidden = true; stamp = ''; return; }
-      const form = catalogue()?.input_forms?.[value?.provenance?.input_form];
+      const form = formProvider ? formProvider(value) : catalogue()?.input_forms?.[value?.provenance?.input_form];
       host.hidden = !form;
       if (!form) { stamp = ''; return; }
-      const nextStamp=JSON.stringify([editor.value, canWrite()]);
+      const nextStamp=JSON.stringify([editor.value, canWrite(), form.title, form.schema]);
       if (stamp === nextStamp) { refreshReferences(value); refreshInputReferences(value); return; }
       stamp = nextStamp;
       references.clear();
@@ -464,7 +492,7 @@ globalThis.InputFormEditor = (() => {
       inputReferences.clear();
       host.replaceChildren(node('h3', form.title));
       if (form.schema.description) host.append(node('p', form.schema.description));
-      host.append(node('p', 'Обязательные поля отмечены *. Сохранение создаёт новую версию; расчёт запускается отдельно.'));
+      host.append(node('p', notice));
       render(form.schema, value, [], host);
       refreshReferences(value);
       refreshInputReferences(value);
@@ -472,12 +500,12 @@ globalThis.InputFormEditor = (() => {
     function validate() {
       if (host.hidden) return;
       if(host.querySelector('[data-binding-loading="true"]'))throw new Error('Дождитесь чтения объектов модели.');
-      for (const input of host.querySelectorAll('input, select')) {
+      for (const input of host.querySelectorAll('input, select, textarea')) {
         if (!input.reportValidity()) throw new Error('Заполните обязательные поля и исправьте отмеченные значения.');
       }
     }
     editor.addEventListener('input', refresh);
     return {refresh, validate};
   }
-  return {initial, read, replace, choices, parameterChoices, stateChoices, variantSchema, switchVariant, projectInputs, projectEntities, engineChoices, inputAdapters, adapterSelection, draft, attach};
+  return {initial, read, replace, choices, parameterChoices, stateChoices, variantSchema, switchVariant, projectInputs, projectEntities, engineChoices, inputAdapters, adapterSelection, draft, operationForm, attach};
 })();

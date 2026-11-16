@@ -14,7 +14,7 @@ from mission_planner.plugins.experiment.experiment_system import (
     system_view,
     validate_system,
 )
-from mission_planner.scenarios.composition import compose_experiment
+from mission_planner.plugins.experiment.composition import compose_experiment
 
 
 def test_joint_composition_preserves_one_ground_identity_and_distinct_receiver():

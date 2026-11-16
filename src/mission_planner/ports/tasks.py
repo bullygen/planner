@@ -1,6 +1,9 @@
 """Одинаковый интерфейс шагов сценария: данные и контекст, без новых MSB операций."""
 
+from typing import ClassVar
+
 from mission_planner.errors import PlannerError
+from mission_planner.ports.operation import OperationDescriptor, object_schema
 
 
 class ScenarioTask:
@@ -10,7 +13,44 @@ class ScenarioTask:
     READ_ONLY = False
     EXECUTION_KIND = 'worker'
     """Очередь и бюджет вычислительного шага: worker или trainer; задаёт плагин."""
-    INPUT_FORMATS = {}
+    INPUT_FORMATS: ClassVar = {}
+    PARAMETERS_SCHEMA = object_schema()
+    PARAMETER_VARIANTS: ClassVar = {}
+    RESULT_TYPES = ()
+    RESULT_SCHEMA: ClassVar = {}
+    RESULT_FORMATS = ()
+    PUBLICATION_TYPES = ()
+    ROLE = 'task'
+    CONTRACT_VERSION = '1.0'
+
+    @classmethod
+    def operation_descriptor(cls, provider_id, provider_version):
+        """Publish a step through the same declared contract as an ordinary MSB verb.
+
+        Only implemented input handlers are inspected. Parameter schemas and
+        result types must be declared by the provider, never guessed from code.
+        An external entity type can be supplied explicitly in INPUT_TYPES.
+        """
+        from mission_planner.domain import DOMAIN_TYPES
+        inputs = getattr(cls, 'INPUT_TYPES', tuple(kind for kind in DOMAIN_TYPES
+            if callable(getattr(cls, 'run_' + kind.__name__.lower(), None))))
+        formats = {kind.__name__: tuple(cls.INPUT_FORMATS[kind.__name__.lower()])
+                   for kind in inputs if kind.__name__.lower() in cls.INPUT_FORMATS}
+        return OperationDescriptor(id=cls.TASK, provider_id=provider_id, provider_version=provider_version,
+            role=cls.ROLE, input_types=inputs, result_types=cls.RESULT_TYPES,
+            parameters_schema=cls.PARAMETERS_SCHEMA, result_schema=cls.RESULT_SCHEMA,
+            parameter_variants=cls.PARAMETER_VARIANTS,
+            input_format_variants=formats, result_formats=cls.RESULT_FORMATS,
+            publication_types=cls.PUBLICATION_TYPES, contract_version=cls.CONTRACT_VERSION,
+            task=cls.TASK, side_effect_class='read' if cls.READ_ONLY else 'publish',
+            execution_kind='interactive' if cls.READ_ONLY else cls.EXECUTION_KIND,
+            permissions=('read',) if cls.READ_ONLY else ('write',),
+            description=cls.__doc__ or '', request_validator=cls.validate_parameters)
+
+    @classmethod
+    def validate_parameters(cls, obj, attributes, context):
+        """Optional cheap semantic admission; physical computation remains in the handler."""
+        return
 
     @classmethod
     def submission_budget(cls, obj, attributes):
@@ -19,7 +59,7 @@ class ScenarioTask:
         Return None for ordinary tasks. A declared budget is authoritative:
         conflicting caller overrides are rejected rather than silently changed.
         """
-        return None
+        return
 
     @classmethod
     def execution_requirements(cls, obj, attributes):

@@ -103,6 +103,7 @@ def test_policy_and_mix_reach_actual_episode_builder_and_keep_negative_label(rea
     row = next(iter_records(data.planner, by_role(result, 'episodes-index')))
     assert read_json(data.planner, row['reference'])['simulation_success'] is False
     assert [call[0] for call in data.calls] == ['twin', 'observation', 'science']
+    evaluated = evaluated.clone()
     evaluated.configuration['version_policy']['engines']['twin']['fixture-twin'] = '0' * 64
     with pytest.raises(Exception, match='PROVENANCE_INPUT_CHANGED'):
         data.planner.build_dataset(evaluated)

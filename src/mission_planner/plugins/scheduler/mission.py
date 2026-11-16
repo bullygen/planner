@@ -3,7 +3,7 @@
 Годовая программа остаётся в MissionAllocation. ScheduleCandidate содержит
 только проверяемый prefix до конца текущего окна, без фиктивного выполнения
 будущих обязательных целей и без переноса эпохи/начального состояния SOAP.
-Spacecraft задаёт годовой MILP; svlbi — окна фиксированного сеанса в outer/svlbi.py.
+Spacecraft задаёт годовой MILP; svlbi — окна фиксированного сеанса в outer/windows.py.
 Антенная сеть задаёт своё назначение в outer/antenna.py и использует только
 общий перенос prefix. SOAP-контракты и управление моментом относятся к КА.
 """
@@ -47,19 +47,6 @@ def _fixed_prefix(allocation, end_s, previous):
     for action in actions:
         action.locked = True
     names = {b.name for b in blocks}
-    sessions = intent.scenario.config.get("fixed_svlbi_sessions", [])
-    for session in sessions:
-        if session["start_s"] >= end_s:
-            continue
-        matching = [p for p in intent.blocks if p.node.provenance.get("fixed_session_id") == session["session_id"]]
-        if len(matching) != 1:
-            raise PlannerError("FIXED_SESSION_UNMATERIALIZED", "Перед уточнением окна нужен реальный frozen блок прошедшего КРСДБ сеанса",
-                               session_id=session["session_id"])
-        placement = matching[0]
-        span = max(a.get_end_s() for a in flatten_node(placement.node))
-        if (placement.start_s < session["start_s"] or placement.start_s + span > session["end_s"]
-                or placement.node.mode not in ("FROZEN", "REFERENCE")):
-            raise PlannerError("FIXED_SESSION_INVALID", "Блок должен быть frozen и целиком лежать в согласованном внешнем окне")
     for placement in intent.blocks:
         if placement.name in names:
             continue
@@ -116,8 +103,8 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     snapshot_precedences(expected_scenario, context_goals)
     soft_preferences(expected_scenario, context_goals)
     if expected_scenario.scenario == 'spacecraft':
-        from mission_planner.scenarios.spacecraft.spacecraft_predicates import retain_predicate_context
-        from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
         validate_predicate_bindings(allocation.intent.scenario, allocation.intent.goals.get_items(), allocation.intent.blocks)
         retain_predicate_context(expected_scenario, allocation.intent.goals.get_items())
     if previous is not None:

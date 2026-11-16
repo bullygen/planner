@@ -50,9 +50,8 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> 
     checkpoint = execution_checkpoint(scenario)
     states = (deepcopy(checkpoint["resume_states"]) if checkpoint else
               {key: initial_drive_state(value) for key, value in stations.items()})
-    minimum = 2 if config.get("legacy_two_station_mode", False) else config["minimum_stations_per_science_scan"]
-    if minimum < 3 and not config.get("legacy_two_station_mode", False):
-        raise PlannerError("STATION_COUNT", "Основной ПВЗ-режим требует не менее трёх станций")
+    from mission_planner.physics.antenna.antenna_network import minimum_stations
+    minimum = minimum_stations(config)
     eop = eop_values(config)
     violations, trace, executed = [], [], []
     for action in sorted(schedule.actions, key=lambda a: (a.start_s, a.name)):
@@ -133,7 +132,7 @@ class AntennaTwin:
     IMPLEMENTATION_FILES = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
                             'moving_target': '../../../physics/astrometry/moving_target.py',
                             'source_trajectory': '../../../physics/spacecraft/trajectory.py',
-                            'trajectory_format': '../../../scenarios/astrometry/trajectories.py',
+                            'trajectory_format': '../../science/astrometry/trajectories.py',
                             "label_sources": 'antenna_label_sources.py', "label_contract": '../label_sources.py',
                             "routine_conditions": '../../../domain/routine_conditions.py', "state_reader": 'antenna_state.py',
                             "condition_feedback": '../routine_monitor.py', "drive_counters": '../../../physics/antenna/antenna_counters.py',
@@ -168,7 +167,7 @@ class AntennaTwin:
 
     def with_inputs(self, inputs):
         """Связать именованные цели приёма с готовыми траекториями, без нового расчёта КА."""
-        from mission_planner.scenarios.astrometry.trajectories import input_trajectory
+        from mission_planner.plugins.science.astrometry.trajectories import input_trajectory
         if (not isinstance(inputs,dict) or any(not isinstance(name,str) or not name for name in inputs)):
             raise PlannerError('TARGET_INPUT_INVALID', 'Нужен словарь ID целей и проверенных траекторий')
         result=copy(self)

@@ -346,7 +346,7 @@ where = ["src"]
 ```
 
 Установите пакет в среду приложения и worker. Entry point добавляет оба
-исполнителя и сценарный маршрут. Сам код SciPy не изменяется. Ручная
+исполнителя. Программу операций задаёт пользователь. Сам код SciPy не изменяется. Ручная
 регистрация в `example_planner` пригодна для блокнота; дочерний процесс
 обнаруживает установленное расширение самостоятельно.
 
@@ -433,7 +433,9 @@ with TemporaryDirectory() as directory:
         source=example_intent(science=True), attributes={'compute_budget': {
             'cpu_count': 1, 'rss_bytes': 1024**3, 'wall_time_s': 30.0,
             'cpu_time_s': 30.0, 'simulator_calls': 20}})
-    result = ProjectStore(directory).open('spectrum-example').get_item(receipt['result_name'])
+    assert receipt['status'] == 'COMPLETE'
+    project = ProjectStore(directory).open('spectrum-example')
+    result = project.get_item(receipt['results']['result']['output']['name'])
     assert result.feasible and result.science.metrics['observations'] == 3
     print(result.objectives)
 ```

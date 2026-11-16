@@ -7,11 +7,9 @@ from typing import ClassVar
 
 from mission_planner.domain import DataProduct, MissionProject
 from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_results import run_key
-from mission_planner.plugins.experiment.experiment_results import run_product
-from mission_planner.plugins.experiment.experiment_results import run_record
-from mission_planner.plugins.experiment.experiments import PROTOCOL_FORMAT
-from mission_planner.plugins.experiment.experiments import read_protocol
+from mission_planner.plugins.experiment.experiment_results import run_key, run_product, run_record
+from mission_planner.plugins.experiment.experiments import PROTOCOL_FORMAT, read_protocol
+from mission_planner.ports.operation import object_schema
 from mission_planner.ports.tasks import ScenarioTask
 from mission_planner.storage.local_project_store import digest, file_digest
 
@@ -42,6 +40,20 @@ class RunExperimentCase(ScenarioTask):
     """Выполнить одну ячейку протокола с прежними MSB движками и очередью worker."""
 
     TASK = 'run_experiment_case'
+    PARAMETERS_SCHEMA = object_schema({'case_id': {'type': 'string', 'minLength': 1},
+        'method_id': {'type': 'string', 'minLength': 1}, 'seed': {'type': 'integer'}},
+        required=('case_id', 'method_id', 'seed'), error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (DataProduct,)
+    RESULT_FORMATS = (OUTCOME_FORMAT,)
+
+    @classmethod
+    def validate_parameters(cls, obj, attributes, context):
+        """Check the fixed matrix before running its selected family."""
+        protocol, _, _ = select_cell(context.materialize(obj), attributes)
+        family = family_for(context.registry, protocol)
+        family.validate(protocol)
+        if family.execution_kind != cls.EXECUTION_KIND:
+            raise PlannerError('EXPERIMENT_QUEUE_INVALID', 'Семейство требует другую очередь')
     INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
 
     @classmethod
@@ -107,6 +119,8 @@ class ExperimentMatrix(ScenarioTask):
     """Показать обычные enqueue-запросы матрицы, без автоматического запуска при чтении."""
 
     TASK = 'experiment_matrix'
+    PARAMETERS_SCHEMA = object_schema(error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
 
@@ -130,6 +144,9 @@ class CollectExperimentRun(ScenarioTask):
     """Связать завершённый worker, его RunManifest и ресурсный receipt с записью сравнения."""
 
     TASK = 'collect_experiment_run'
+    PARAMETERS_SCHEMA = object_schema({'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}},
+        required=('job_id',), error_code='EXPERIMENT_REQUEST_INVALID')
+    RESULT_TYPES = (DataProduct,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):

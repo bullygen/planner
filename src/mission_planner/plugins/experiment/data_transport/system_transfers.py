@@ -11,9 +11,9 @@ from mission_planner.errors import PlannerError
 from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
 from mission_planner.plugins.science.spacecraft.spacecraft_masks import union
 from mission_planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
-from mission_planner.scenarios.astrometry.trajectories import trajectory_product
-from mission_planner.scenarios.data_transport.reception import receiver_admission
-from mission_planner.scenarios.spacecraft.ephemerides import trajectory_from_execution
+from mission_planner.plugins.science.astrometry.trajectories import trajectory_product
+from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
+from mission_planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
 from mission_planner.storage.local_project_store import digest
 
 

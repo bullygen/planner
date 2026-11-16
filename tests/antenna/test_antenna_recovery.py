@@ -54,7 +54,7 @@ class Registry:
         return self.engines[kind]
 
     def application_plugins(self):
-        from mission_planner.scenarios.builtin import application_plugin
+        from mission_planner.plugins.builtin import application_plugin
         return (application_plugin(),)
 
 
@@ -86,7 +86,7 @@ def test_real_repair_and_linear_gls_preserve_input_and_report_actual_outcomes(mo
     assert result['p05_science_retention'] == result['worst_case_science_retention'] == result['mean_science_retention']
     row = result['samples'][0]
     assert result['network_availability']['station_pool_count'] == 4  # Включая незапланированную idle станцию.
-    assert not result['network_availability']['legacy_two_station_mode']
+    assert result['network_availability']['minimum_stations_per_science_scan'] == 3
     assert result['structural_redundancy'] == 1
     assert row['network_availability']['structural_redundancy'] == 0
     assert row['network_availability']['interval_s'][0] == row['at_s']

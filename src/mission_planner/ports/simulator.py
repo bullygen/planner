@@ -1,11 +1,10 @@
-"""Small, simulator-neutral contracts used by the application."""
+"""Runtime DTOs for native adapter APIs; canonical persisted data live in domain.simulation."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from copy import deepcopy
 from enum import Enum
-import json
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 from uuid import uuid4
@@ -25,19 +24,12 @@ class SimulatorRequest:
     request_id: str = field(default_factory=lambda: uuid4().hex)
 
     def __post_init__(self):
-        if self.contract_version != "1.0":
-            raise PlannerError("SIMULATOR_CONTRACT_UNSUPPORTED", "Поддерживается simulator contract 1.0")
-        if (any(not isinstance(value, str) or not value.strip() for value in (self.simulator, self.operation, self.request_id))
-                or not isinstance(self.payload, dict) or not isinstance(self.options, dict)):
-            raise PlannerError("SIMULATOR_REQUEST_INVALID", "Нужны simulator, operation, request_id и JSON объекты payload/options")
-        try:
-            # Не создавать большую JSON строку ради проверки конечности payload.
-            for _ in json.JSONEncoder(allow_nan=False).iterencode([self.payload, self.options]):
-                pass
-        except (TypeError, ValueError, OverflowError) as error:
-            raise PlannerError("SIMULATOR_REQUEST_INVALID", "Payload/options должны быть конечными JSON данными") from error
-        object.__setattr__(self, "payload", deepcopy(self.payload))
-        object.__setattr__(self, "options", deepcopy(self.options))
+        """Keep one validator: this adapter DTO delegates its boundary to the canonical MSB format."""
+        from mission_planner.domain.simulation import SimulatorRequestEnvelope
+        value = SimulatorRequestEnvelope.from_native({key: getattr(self, key)
+            for key in SimulatorRequestEnvelope.NATIVE_FIELDS})
+        object.__setattr__(self, 'payload', deepcopy(value.payload))
+        object.__setattr__(self, 'options', deepcopy(value.options))
 
     @classmethod
     def from_dict(cls, value):
@@ -52,6 +44,17 @@ class SimulatorRequest:
                 "simulator": self.simulator, "operation": self.operation,
                 "payload": deepcopy(self.payload), "options": deepcopy(self.options)}
 
+    def to_envelope(self, *, provenance=None, artifacts=None):
+        """Canonical project/worker representation; to_dict remains the native adapter API."""
+        from mission_planner.domain.simulation import SimulatorRequestEnvelope
+        return SimulatorRequestEnvelope.from_native(self.to_dict(), provenance=provenance, artifacts=artifacts)
+
+    @classmethod
+    def from_envelope(cls, value):
+        """Adapt a restored MSB request to the existing native Python interface."""
+        from mission_planner.domain.simulation import simulator_request
+        return cls.from_dict(simulator_request(value).native_dict())
+
 
 class SimulationStatus(str, Enum):
     """Stable statuses on which callers may branch."""
@@ -62,6 +65,7 @@ class SimulationStatus(str, Enum):
     FAILED = "FAILED"
     TIMEOUT = "TIMEOUT"
     CANCELLED = "CANCELLED"
+    UNKNOWN = "UNKNOWN"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +98,7 @@ class SimulationResult:
     final_state: Mapping[str, Any] = field(default_factory=dict)
     artifacts: Mapping[str, str] = field(default_factory=dict)
     issues: tuple[SimulationIssue, ...] = ()
-    duration_seconds: float = 0.0
+    duration_seconds: float | None = None
     exit_code: int | None = None
     parent_run_id: str | None = None
     request_id: str | None = None
@@ -119,6 +123,21 @@ class SimulationResult:
             "parent_run_id": self.parent_run_id,
             **({"request_id": self.request_id} if self.request_id is not None else {}),
         }
+
+    def to_envelope(self, *, simulator, provenance=None, artifact_refs=None, state_units=None):
+        """Canonical persisted result; no files are opened and no measurements are invented."""
+        from mission_planner.domain.simulation import SimulatorResultEnvelope
+        return SimulatorResultEnvelope.from_native(self.to_dict(), simulator=simulator, provenance=provenance,
+            artifact_refs=artifact_refs, state_units=state_units)
+
+    @classmethod
+    def from_envelope(cls, value, *, simulator=None, store=None, project_id=None):
+        """Translate an MSB result to the native adapter interface, optionally resolving CAS files."""
+        from mission_planner.domain.simulation import simulator_result
+        fields = simulator_result(value, simulator=simulator).native_dict(store=store, project_id=project_id)
+        fields['status'] = SimulationStatus(fields['status'])
+        fields['issues'] = tuple(SimulationIssue(**issue) for issue in fields['issues'])
+        return cls(**fields)
 
 
 class SimulatorAdapter(Protocol):

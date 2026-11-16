@@ -73,15 +73,3 @@ JSON-схемы лежат рядом с потребляющей их част�
 Поэтому `MissionPlanner.train` и `MissionPlanner.propose` сохраняют единые
 имена, хотя реализации для внешней модели и встроенного Transformer
 находятся в разных файлах.
-
-## Python API
-
-| Модуль | Определения в исходном коде |
-| --- | --- |
-| [core.operations](../../src/mission_planner/plugins/training/core/operations.py) | Общие `Train` и `Propose` внешних моделей |
-| [graph_transformer.workflow.operations](../../src/mission_planner/plugins/training/graph_transformer/workflow/operations.py) | `GenerateTrainingInstances`, `SolveTeacher`, `PerturbPlans`, `SelectSimulationBatch`, `SimulateTraining`, `RunScienceGenerator`, `BuildDataset`, `Dataset`, `Train`, `RegisterModel` и другие |
-| [scenarios.training](../../src/mission_planner/scenarios/training.py) | `prepare_workflow`, `configure_parser`, `workflow`, `demo_intent`, `smoke_training_configuration` |
-
-Ссылка на модуль открывает исходное определение для сверки реализации.
-
-[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

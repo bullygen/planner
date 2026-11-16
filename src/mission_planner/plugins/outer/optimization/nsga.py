@@ -65,7 +65,7 @@ class DecisionCodec:
         if not variables:
             raise PlannerError("DECISION_INVALID", "Нужна хотя бы одна переменная")
         if handlers is None:
-            from mission_planner.scenarios.builtin import decision_handlers
+            from mission_planner.plugins.builtin import decision_handlers
             handlers = decision_handlers()
         self.handlers = dict(handlers)
         if (set(self.handlers) & {'block_start', 'preferred_start', 'duration', 'config', 'decision'}
@@ -262,7 +262,7 @@ class OuterOptimizer:
     def __init__(self, *, version_provider=None, decision_handlers=None):
         self.version_provider = version_provider or software_manifest
         if decision_handlers is None:
-            from mission_planner.scenarios.builtin import decision_handlers as installed_handlers
+            from mission_planner.plugins.builtin import decision_handlers as installed_handlers
             decision_handlers = installed_handlers()
         self.decision_handlers = dict(decision_handlers)
         self.spec = engine_spec(type(self), "outer", "nsga", title='Генетический поиск', nsga2=True, nsga3=True, extrema=True, sensitivity=True,

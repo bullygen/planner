@@ -11,12 +11,20 @@
 - [Внешние библиотеки](docs/external_modules/README.md).
 - [Образ результата и техническое задание](docs/temporary/goal/README.md).
 
-В подготовленном окружении короткий пример антенного расписания запускается так:
+Соберите опыт через [Python API](docs/architecture/API.md) или начните
+с самостоятельного примера, в котором все входы заданы прямо в коде:
 
 ```bash
-mission-planner scenario antennaarray --data-root data --options '{"scan_count": 1}'
+python tutorials/antenna/18_plugin_example.py
 ```
 
+Для очереди передайте свой сохранённый вход:
+
+```bash
+mission-planner scenario my-experiment --intent input.json --operation evaluate --data-root data
+```
+
+Подпись опыта не выбирает скрытый сценарий внутри библиотеки.
 Научные модели подключаются явно. Для динамики аппарата используется SOAP
 через SoapAdapter; для научных задержек РСДБ — полная внешняя ARIADNA.
 Исходники находятся в `src` и `external`, данные — в `data`, примеры — в `tutorials`.

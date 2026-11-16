@@ -81,7 +81,15 @@ def test_all_roles_share_exact_source_versions_and_do_not_load_weights(project_f
     assert value['bindings']['ScenarioGeneratorConfig'][0]['source_ref'] == value['bindings']['TeacherEngineConfig'][0]['source_ref']
     assert len([key for key in result.artifacts if key.startswith('source-')]) == 6
     for name, item in before['items'].items():
-        assert planner.project.get_item(name).to_dict() == item
+        if name != 'metadata':
+            assert planner.project.get_item(name).to_dict() == item
+    from mission_planner.domain.publications import KEY, validate_publications
+    validate_publications(planner.project, previous=before)
+    old_metadata = dict(before['items']['metadata'])
+    new_metadata = planner.project.get_item('metadata').to_dict()
+    for metadata in (old_metadata, new_metadata):
+        metadata['provenance'] = {key: value for key, value in metadata['provenance'].items() if key != KEY}
+    assert old_metadata == new_metadata
     assert save(planner, bindings).to_dict() == result.to_dict()
     assert planner.journal.entries[-1]['operation'] == 'run_task'
     catalogue = planner.get_catalogue()

@@ -30,18 +30,16 @@ class GdsScheduler:
                             "dynamic_result_contract": '../../../domain/dynamics.py',
                             "routine_guard": '../routine_callbacks.py', "routine_contract": '../../../domain/routines.py',
                             "receiver_bands": '../../../physics/instrumentation/instrument_bands.py',
-                            "calibration_frequencies": '../../../scenarios/astrometry/calibration_updates.py',
-                            "ground_array": '../../../scenarios/svlbi_ground.py',
-                            "post_cryo": '../../../scenarios/spacecraft/spacecraft_post_cryo.py',
-                            "post_cryo_schema": '../../../scenarios/spacecraft/schemas/spacecraft-post-cryo-1.0.json',
+                            "calibration_frequencies": '../../science/astrometry/calibration_updates.py',
+                            "ground_array": '../../science/astrometry/ground_array.py',
                             "recovery_data": '../../twin/spacecraft/spacecraft_recovery.py',
                             "dump_requirements": '../../twin/spacecraft/spacecraft_dump_failures.py',
                             "soft_preferences": '../preferences.py', "preference_contract": '../../../domain/preferences.py',
                             "network_preferences": 'network_preferences.py',
                             "spacecraft_preferences": '../spacecraft/spacecraft_preferences.py',
                             "spacecraft_preference_metrics": '../spacecraft/spacecraft_preference_metrics.py',
-                            "spacecraft_preference_policy": '../../../scenarios/spacecraft/spacecraft_preferences.py',
-                            'program_labels': '../../../scenarios/spacecraft/spacecraft_programs.py',
+                            "spacecraft_preference_policy": '../spacecraft/preference_contract.py',
+                            'program_labels': '../spacecraft/spacecraft_programs.py',
                             "formula_language": '../../../domain/expressions.py',
                             "planning_window": '../window.py', "checker": '../checker.py', "plan_validation": '../../../domain/plans.py',
                             "hard_formulas": '../formulas.py', "formula_contract": '../../../domain/formula_constraints.py',
@@ -49,7 +47,7 @@ class GdsScheduler:
                             "block_decisions": '../../../domain/block_decisions.py', "hierarchy": '../../../domain/hierarchy.py',
                             "block_model": '../../../domain/models.py',
                             "conditions": '../../../domain/routine_conditions.py', "antenna_callbacks": '../antenna/antenna_callbacks.py',
-                            "observation_predicates": '../../../scenarios/spacecraft/spacecraft_predicates.py',
+                            "observation_predicates": '../spacecraft/spacecraft_predicates.py',
                             "observation_condition_groups": '../../../domain/observation_conditions.py',
                             "spacecraft_callbacks": '../spacecraft/spacecraft_callbacks.py', "antenna_conditions": '../../twin/antenna/antenna_routines.py',
                             "transition_evidence": '../../twin/spacecraft/spacecraft_transition.py',
@@ -58,13 +56,12 @@ class GdsScheduler:
                             "resource_contract": '../../../domain/concurrent_resources.py',
                             "spacecraft_parallel": '../spacecraft/spacecraft_parallel.py',
                             "downlink_streams": '../../twin/spacecraft/spacecraft_downlink.py',
-                            "downlink_goals": '../../../scenarios/spacecraft/spacecraft_downlink.py',
-                            "spacecraft_calibration": '../../../scenarios/spacecraft/spacecraft_calibration.py',
-                            "svlbi_calibration": '../../../scenarios/svlbi_calibration.py',
-                            "svlbi_sequence": '../../../scenarios/svlbi_sequence.py',
-                            "svlbi_order": '../../../scenarios/svlbi_order.py',
-                            "svlbi_receivers": '../../../scenarios/svlbi_receivers.py',
-                            "roll_contract": '../../../scenarios/spacecraft/spacecraft_roll.py',
+                            "downlink_goals": '../spacecraft/spacecraft_downlink.py',
+                            "spacecraft_calibration": '../spacecraft/spacecraft_calibration.py',
+                            "svlbi_calibration": '../spacecraft/interferometry_calibration.py',
+                            "svlbi_sequence": '../spacecraft/observation_sequence.py',
+                            "svlbi_receivers": '../../twin/spacecraft/receiver_modes.py',
+                            "roll_contract": '../spacecraft/spacecraft_roll.py',
                             "antenna_counters": '../../../physics/antenna/antenna_counters.py',
                             "antenna_geometry": '../../../physics/antenna/antenna.py', "horizon_mask": '../../../physics/antenna/antenna_horizon.py',
                             "antenna_visits": '../antenna/antenna_visits.py', "visit_rules": '../antenna/antenna_visit_rules.py'}
@@ -171,14 +168,14 @@ class GdsScheduler:
                                    'Встроенные антенные callbacks требуют своей физики; выберите совместимый L2 для нового двойника')
             if self._selected_twin is None and scenario.profile.twin not in ('', 'antenna'):
                 raise PlannerError('SCHEDULER_BINDING_REQUIRED', 'Сначала свяжите L2 с выбранным цифровым двойником')
-        from mission_planner.scenarios.spacecraft.spacecraft_preferences import validate as validate_preferences
+        from mission_planner.plugins.scheduler.spacecraft.preference_contract import validate as validate_preferences
         validate_preferences(scenario, intent.goals.get_items())
-        from mission_planner.scenarios.spacecraft.spacecraft_programs import validate as validate_programs
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import validate as validate_programs
         validate_programs(scenario, intent.goals.get_items())
         from mission_planner.domain.routines import validate_routine_bindings
         validate_routine_bindings(intent)
         if scenario.scenario == 'spacecraft':
-            from mission_planner.scenarios.spacecraft.spacecraft_predicates import validate_predicate_bindings
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
             validate_predicate_bindings(scenario, intent.goals.get_items(), intent.blocks)
         from mission_planner.domain.preferences import soft_preferences
         preferences = soft_preferences(scenario, intent.goals.get_items(), intent.blocks)
@@ -226,13 +223,13 @@ class GdsScheduler:
                 goal.parameters = deepcopy(saved["parameters"])
         sources = {s["source_id"]: s for s in source_rows}
         if scenario.scenario == "svlbi":
-            from mission_planner.scenarios.svlbi_calibration import resolved_sources
+            from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import resolved_sources
             sources = resolved_sources(scenario)
         constraints = list(config.get("constraints", [])) + nested_precedences
         block_members = {key for block in intent.blocks for key in block.goal_map.values()}
         if scenario.scenario == "spacecraft":
-            from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_constraints
-            from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_sources
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_constraints
+            from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
             constraints.extend(calibration_constraints(intent.goals))
             for source in calibration_sources(scenario):
                 previous = sources.get(source["source_id"])

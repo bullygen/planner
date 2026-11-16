@@ -5,16 +5,16 @@ from copy import deepcopy
 import pytest
 
 from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, TimeWindow
-from mission_planner.scenarios.data_products import calibration_catalogue
+from mission_planner.plugins.science.data_products import calibration_catalogue
 from mission_planner.domain.hierarchy import configuration_hash
 from mission_planner.domain.plans import edit_schedule, require_checked
 from mission_planner.errors import PlannerError
 from mission_planner.physics.astrometry.calibration import calibration_time
-from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_options
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options
 from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from mission_planner.plugins.scheduler.checker import check_schedule
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 
 
 def program(*, optional=False):

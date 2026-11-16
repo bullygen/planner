@@ -4,29 +4,47 @@ import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import ClassVar
 
 from mission_planner.errors import PlannerError
 from mission_planner.storage.local_project_store import atomic_json, json_bytes
 
 
+def _standard_queues():
+    """Compatibility names and legacy database migration derive from the shared contracts."""
+    from mission_planner.operations.contracts import planning_contracts
+    from mission_planner.plugins.training.core.contracts import operation_contracts
+    return {item.operation: item.execution_kind for item in (*planning_contracts(), *operation_contracts())}
+
+
 def utc_now():
     """Единый timezone-aware timestamp для manifest, audit и job transitions."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
+
+
+def job_subject(project, object_name):
+    """An empty address explicitly selects the project; existing item names keep their meaning."""
+    return project if object_name == '' else project.get_item(object_name)
 
 
 class JobManager:
     """Atomic claim и управление pause/cancel; server не выполняет heavy operations."""
 
-    TRAINING_OPERATIONS = {"train", "dataset", "benchmark", "generate_training_instances", "solve_teacher", "perturb_plans",
-                           "select_simulation_batch", "simulate_training", "run_science_generator", "build_dataset", "register_model", "promote_model",
-                           "collect_model_plans", "merge_datasets", "dataset_aggregation"}
-    HEAVY_OPERATIONS = {"run_task", "prepare_optimization", "instantiate_routine", "evaluate", "optimize", "assess", "simulate", "schedule", "repair", "check", "synthesize", "infer", "propose"} | TRAINING_OPERATIONS
+    TRAINING_OPERATIONS: ClassVar = {name for name, kind in _standard_queues().items() if kind == 'trainer'}
+    HEAVY_OPERATIONS: ClassVar = {name for name, kind in _standard_queues().items() if kind in {'worker', 'trainer'}}
 
     def __init__(self, store, *, plugins=None):
         self.store = store
         from mission_planner.app.registry import EngineRegistry
         self.registry = EngineRegistry(plugins=plugins)
+        from mission_planner.app.manipulator import MissionPlanner
+        from mission_planner.app.operation_catalogue import assemble_operations
+        _, self.catalogue = assemble_operations(self.registry.application_plugins(), MissionPlanner.operation_implementations())
+        descriptors = self.catalogue.describe().values()
+        self.HEAVY_OPERATIONS = {item['operation'] for item in descriptors if item['execution_kind'] in {'worker', 'trainer'}}
+        self.TRAINING_OPERATIONS = {item['operation'] for item in descriptors
+                                    if item['task'] is None and item['execution_kind'] == 'trainer'}
         self.path = store.root / "system" / "jobs.sqlite"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as connection:
@@ -41,7 +59,7 @@ class JobManager:
             # при откате image. Запись задания и его очереди атомарна.
             connection.execute("""CREATE TABLE IF NOT EXISTS job_execution (
                 job_id TEXT PRIMARY KEY, execution_kind TEXT NOT NULL CHECK(execution_kind IN ('worker','trainer')))""")
-            names = sorted(self.TRAINING_OPERATIONS)
+            names = sorted(type(self).TRAINING_OPERATIONS)
             # Старые run_task работали в worker. Восстанавливаем прежнее
             # назначение также для записей, добавленных старой версией после отката.
             connection.execute("INSERT INTO job_execution SELECT id, CASE WHEN operation IN (" +
@@ -51,20 +69,17 @@ class JobManager:
 
     def task_kinds(self):
         """Очереди доверенных шагов для GUI; представления читаются отдельным GET API."""
-        return {name: task['execution_kind'] for name, task in self.registry.describe_tasks().items()
-                if not task['read_only']}
+        return {item['task']: item['execution_kind'] for item in self.catalogue.describe().values()
+                if item['task'] is not None and item['side_effect_class'] != 'read'}
 
     def execution_kind(self, operation, attributes):
         """Выбор делает установленный код, не переданный пользователем номер очереди."""
-        if operation == 'run_task':
-            name = attributes.get('task')
-            if not isinstance(name, str) or not name:
-                raise PlannerError('TASK_REQUIRED', 'Выберите зарегистрированный шаг сценария')
-            task = self.registry.task(name)
-            if task.READ_ONLY:
-                raise PlannerError('TASK_READ_ONLY', 'Представление читается через GET API, без очереди вычислений')
-            return task.EXECUTION_KIND
-        return 'trainer' if operation in self.TRAINING_OPERATIONS else 'worker'
+        descriptor = self.catalogue.resolve(operation, attributes)
+        if descriptor.side_effect_class == 'read' and descriptor.task is not None:
+            raise PlannerError('TASK_READ_ONLY', 'Представление читается через GET API, без очереди вычислений')
+        if descriptor.execution_kind not in {'worker', 'trainer'}:
+            raise PlannerError('OPERATION_NOT_HEAVY', 'Эта операция не является worker job')
+        return descriptor.execution_kind
 
     @contextmanager
     def connect(self):
@@ -90,7 +105,19 @@ class JobManager:
             project = self.store.open(project_id)
             if project.fingerprint() != expected_fingerprint:
                 raise PlannerError("REVISION_CONFLICT", "Исходный проект уже изменён")
-            subject = project.get_item(object_name)
+            subject = job_subject(project, object_name)
+            from mission_planner.app.manipulator import MissionPlanner
+            from mission_planner.ports.operation import portable
+            planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store)
+            attributes = portable(planner.validate_request(operation, subject, attributes))
+            # The request must be portable before any run directory or database row is created.
+            json_bytes(attributes)
+            from mission_planner.storage.local_project_store import digest
+            descriptor = planner.operation_catalogue.resolve(operation, attributes)
+            contract = {'id': descriptor.id, 'schema_id': descriptor.schema_id,
+                        'contract_version': descriptor.contract_version,
+                        'provider_id': descriptor.provider_id, 'provider_version': descriptor.provider_version,
+                        'descriptor_sha256': digest(descriptor.describe())}
             requirements = {}
             requested = attributes.get("compute_budget")
             if operation == 'run_task':
@@ -118,6 +145,7 @@ class JobManager:
                                                        "attributes": attributes, "owner": owner,
                                                        "execution_kind": kind,
                                                        "execution_requirements": requirements,
+                                                       "operation_contract": contract,
                                                        "project_fingerprint": expected_fingerprint})
             with self.connect() as connection:
                 connection.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,NULL,NULL,?,NULL,?,?,?,NULL,NULL)",

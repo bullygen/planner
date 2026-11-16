@@ -13,7 +13,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from mission_planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate, TimeWindow, TwinRunResult
-from mission_planner.scenarios.data_products import calibration_catalogue
+from mission_planner.plugins.science.data_products import calibration_catalogue
 from mission_planner.domain.hierarchy import flatten_node
 from mission_planner.domain.plans import insert_block
 from mission_planner.errors import PlannerError
@@ -25,13 +25,13 @@ from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObse
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.scenarios.spacecraft.spacecraft import generate_catalogue
-from mission_planner.scenarios.spacecraft.spacecraft import goals_from_catalogue
-from mission_planner.scenarios.spacecraft.spacecraft_mission import observation_goal
-from mission_planner.scenarios.spacecraft.spacecraft_mission import plan_spectral_survey
-from mission_planner.scenarios.spacecraft.spacecraft_mission import spectral_survey_block
-from mission_planner.scenarios.spacecraft.spacecraft_mission import spectral_survey_intent
+from fixtures.spacecraft import demo_intent
+from mission_planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
+from mission_planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import plan_spectral_survey
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_block
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_intent
 
 
 ORIENTATION = {"telescope_axis_body": [1., 0., 0.], "reference_axis_body": [0., 0., 1.]}
@@ -57,8 +57,11 @@ def survey_sources():
 
 
 def test_catalogue_modes_caps_and_compiled_point_contract():
-    rows = generate_catalogue(count=20)
-    assert rows == generate_catalogue(count=20) and rows != generate_catalogue(count=20, seed=43)
+    configuration = {'count': 20, 'exclusion_radius_deg': 10., 'too_fraction': .2,
+        'modes': ['point'] * 16 + ['scan_bkna'] * 2 + ['scan_spacecraft', 'spectral_survey'],
+        'duration_ranges_s': {'point': [1200., 3600.]}}
+    rows = generate_catalogue(**configuration)
+    assert rows == generate_catalogue(**configuration) and rows != generate_catalogue(**configuration, seed=43)
     assert Counter(s["mode"] for s in rows) == {"point": 16, "scan_bkna": 2, "scan_spacecraft": 1, "spectral_survey": 1}
     assert sum(s["low_priority_too"] for s in rows) == 4
     pole = np.array([0., -math.sin(erfa.obl06(2451545., 0.)), math.cos(erfa.obl06(2451545., 0.))])
@@ -74,12 +77,12 @@ def test_catalogue_modes_caps_and_compiled_point_contract():
                            unit_direction(source["ra_rad"], source["dec_rad"]))
     with pytest.raises(PlannerError, match="OBSERVATION_CONTRACT_MISSING"):
         goals_from_catalogue(selected, 86400., contracts={}, orientation=ORIENTATION)
-    with pytest.raises(PlannerError, match="SURVEY_BLOCK_REQUIRED"):
+    with pytest.raises(PlannerError, match="OBSERVATION_CONTRACT_MISSING"):
         goals_from_catalogue([next(s for s in rows if s["mode"] == "spectral_survey")], 86400., contracts={}, orientation=ORIENTATION)
 
 
 def test_bkna_is_an_instrument_contract_and_real_body_hold():
-    source = next(s for s in generate_catalogue(count=20) if s["mode"] == "scan_bkna")
+    source = generate_catalogue(count=1, modes=["scan_bkna"])[0]
     value = contract()
     value["instrument"]["exclusive_resources"].append("bkna")
     value["instrument_contract"] = {"model": "duration_resource_contract", "provenance": {"synthetic": True},
@@ -96,7 +99,7 @@ def test_bkna_is_an_instrument_contract_and_real_body_hold():
 
 
 def test_spacecraft_scan_uses_time_varying_reference_and_strict_coverage():
-    source = next(s for s in generate_catalogue(count=20) if s["mode"] == "scan_spacecraft")
+    source = generate_catalogue(count=1, modes=["scan_spacecraft"])[0]
     value = contract()
     start = Rotation.from_quat(attitude_for_target(unit_direction(source["ra_rad"], source["dec_rad"]),
                                [1, 0, 0], [0, 0, 1], 0.), scalar_first=True)

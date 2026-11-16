@@ -7,8 +7,8 @@ from mission_planner.domain import TimeWindow
 from mission_planner.errors import PlannerError
 from mission_planner.physics.spacecraft.orientation import attitude_for_target
 from mission_planner.plugins.outer.spacecraft.mission import validate_calendar
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
-from mission_planner.scenarios.spacecraft.spacecraft_mission import observation_goal
+from fixtures.spacecraft import demo_intent
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 from spacecraft.test_spacecraft_mission import ORIENTATION
 from spacecraft.test_spacecraft_mission import contract
 
@@ -25,14 +25,14 @@ def goal(mode, duration, settings=None):
         orientation=ORIENTATION, time_quantum_s=1.)
 
 
-@pytest.mark.parametrize('duration,accepted', [(1199., False), (1200., True), (3600., True), (3601., False)])
+@pytest.mark.parametrize('duration,accepted', [(0., False), (-1., False), (.5, False), (1., True), (1199., True), (1200., True), (3600., True), (3601., True), (8001., False)])
 def test_point_duration_boundaries_apply_before_any_planning(duration, accepted):
     if accepted:
         result = goal('point', duration)
         assert result.duration_s == duration and result.parameters['soap']['kind'] == 'stop'
         assert result.parameters['produces_observations']
     else:
-        with pytest.raises(PlannerError, match='POINT_DURATION_INVALID'):
+        with pytest.raises(PlannerError, match='OBSERVATION_INTERVAL_INVALID'):
             goal('point', duration)
 
 
@@ -66,27 +66,22 @@ def test_calibration_does_not_count_as_independent_science_and_svlbi_requires_bl
     calibration = goal('calibration', 30.)
     assert not calibration.parameters['produces_observations']
     assert calibration.parameters['soap']['kind'] == 'stop'
-    with pytest.raises(PlannerError, match='SURVEY_BLOCK_REQUIRED'):
-        goal('spectral_survey', 600.)
+    assert goal('spectral_survey', 600.).parameters['produces_observations']
     with pytest.raises(PlannerError, match='OBSERVATION_MODE_UNKNOWN'):
         goal('svlbi', 30.)
 
 
-@pytest.mark.parametrize('count,accepted', [(0, False), (1, False), (2, True), (5, True), (6, False)])
-def test_production_calendar_requires_two_to_five_locked_external_sessions(count, accepted):
+@pytest.mark.parametrize('count', [0, 1, 2, 5, 6])
+def test_calendar_accepts_the_user_selected_number_of_external_sessions(count):
     intent = demo_intent(exposure_s=3., scan_count=1)
     intent.scenario.sandbox = False
     intent.scenario.horizon_s = 120.
-    sessions = [{'session_id':str(index), 'mission_year':1, 'start_s':20.+10.*index,
+    sessions = [{'window_id':str(index), 'mission_year':1, 'start_s':20.+10.*index,
                  'end_s':25.+10.*index, 'locked':True} for index in range(count)]
-    intent.scenario.config['fixed_svlbi_sessions'] = sessions
+    intent.scenario.config['reserved_windows'] = sessions
     windows = [dict(window_id='science', campaign_id='cold', mission_year=1,
                     start_s=0., end_s=10., quantum_s=1., allowed_modes=['point'])]
     before = intent.to_dict()
-    if accepted:
-        assert validate_calendar(intent, windows)[0]['start_s'] == 0.
-        assert intent.scenario.config['fixed_svlbi_sessions'] == sessions
-    else:
-        with pytest.raises(PlannerError, match='FIXED_SESSION_INVALID'):
-            validate_calendar(intent, windows)
+    assert validate_calendar(intent, windows)[0]['start_s'] == 0.
+    assert intent.scenario.config['reserved_windows'] == sessions
     assert intent.to_dict() == before

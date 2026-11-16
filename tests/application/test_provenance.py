@@ -13,7 +13,7 @@ from mission_planner.app.registry import EngineRegistry, engine_spec, implementa
 from mission_planner.domain import MissionProject, PlanEvaluation, ScheduleCandidate
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
 
 
@@ -28,7 +28,7 @@ def isolated_soap(tmp_path, monkeypatch):
     atomic_json(root / "status.json", {"active": {"commit": "fixture", "installed_at": "old"}})
     monkeypatch.setenv("MISSION_PLANNER_SOAP_ROOT", str(root))
     monkeypatch.setenv("MISSION_PLANNER_DATA", str(tmp_path / "app-data"))
-    monkeypatch.setattr("mission_planner.scenarios.runtime_provenance.soap_data_root", lambda *_: root / "data")
+    monkeypatch.setattr("mission_planner.plugins.runtime_provenance.soap_data_root", lambda *_: root / "data")
     return root
 
 

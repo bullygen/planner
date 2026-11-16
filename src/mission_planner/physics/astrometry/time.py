@@ -36,3 +36,26 @@ explicit=False для строки без суффикса. Иное смеще�
         return result
     except (ValueError, ErfaWarning) as error:
         raise PlannerError("TIME_INVALID", "Неверная календарная эпоха UTC") from error
+
+
+def datetime_compatible_offset(target, source):
+    """Offset in SI seconds for a model whose calendar uses Python datetime.
+
+    Reject intervals crossing a leap second: datetime cannot represent those
+    calendars, even though Astropy correctly computes the physical duration.
+    """
+    from astropy.time import TimeDelta
+    from mission_planner.errors import PlannerError
+    target_epoch, source_epoch = utc_time(target.epoch_utc), utc_time(source.epoch_utc)
+    offset = float((source_epoch - target_epoch).to_value('sec'))
+    intervals = [(target_epoch, source_epoch, offset)]
+    for epoch, context in ((target_epoch, target), (source_epoch, source)):
+        intervals.append((epoch, epoch + TimeDelta(context.horizon_s, format='sec'), context.horizon_s))
+    try:
+        compatible = all(abs((right.to_datetime() - left.to_datetime()).total_seconds() - duration) <= 2e-6
+                         for left, right, duration in intervals)
+    except ValueError:
+        compatible = False
+    if not compatible:
+        raise PlannerError('DATETIME_TIME_SCALE_UNSUPPORTED', 'Календарь datetime не поддерживает переход через leap second')
+    return offset

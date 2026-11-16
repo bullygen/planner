@@ -12,7 +12,7 @@ from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistr
 from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
-from mission_planner.scenarios.parameter_passports import attach_passport
+from mission_planner.plugins.parameter_passports import attach_passport
 
 
 def thermal(**changes):

@@ -8,7 +8,7 @@ from mission_planner.app.registry import default_registry, engine_spec
 from mission_planner.domain import MissionProject, OptimizationResult
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 
 
 class ParameterOptimizer:
@@ -66,16 +66,16 @@ def test_external_optimizer_receives_own_parameters_and_real_evaluator(tmp_path)
 
 @pytest.mark.parametrize('attributes,code', [
     ({'parameters': {'exposure_s': 19}}, 'OPTIMIZER_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': float('nan')}}, 'OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': float('nan')}}, 'OPERATION_DATA_INVALID'),
     ({'parameters': {'exposure_s': 20, 'unknown': 1}}, 'OPTIMIZER_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20, 'evaluator': 'replacement'}}, 'OPTIMIZER_PARAMETERS_INVALID'),
-    ({'parameters': None}, 'OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': None}, 'OPERATION_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20}, 'generations': 2}, 'OPTIMIZER_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20}, 'mode': 'sensitivity'}, 'OPTIMIZER_MODE_UNAVAILABLE'),
-    ({'parameters': {'exposure_s': 20}, 'mode': ['pareto']}, 'OPTIMIZER_MODE_UNAVAILABLE'),
+    ({'parameters': {'exposure_s': 20}, 'mode': ['pareto']}, 'OPERATION_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20}, 'variables': []}, 'OPTIMIZER_INPUT_INVALID'),
     ({'parameters': {'exposure_s': 20}, 'configurations': []}, 'OPTIMIZER_INPUT_INVALID'),
-    ({'exposure_s': 20}, 'OPTIMIZER_PARAMETERS_INVALID'),
+    ({'exposure_s': 20}, 'OPERATION_PARAMETERS_INVALID'),
 ])
 def test_invalid_request_is_rejected_before_algorithm_or_evaluation(tmp_path, attributes, code):
     planner, intent, variables, engine = context(tmp_path)

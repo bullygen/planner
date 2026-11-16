@@ -1,13 +1,13 @@
 """L1 antennaarray: дискретный выбор источника и состава сети."""
 
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.antenna.antenna_candidates import apply_candidate_choice
+from mission_planner.plugins.scheduler.antenna.antenna_candidates import apply_candidate_choice
 
 
 class AntennaChoice:
     """Обработчик переменной для общего DecisionCodec; физику проверяют L2/L3."""
 
-    IMPLEMENTATION_FILES = {'candidates': '../../../scenarios/antenna/antenna_candidates.py'}
+    IMPLEMENTATION_FILES = {'candidates': '../../scheduler/antenna/antenna_candidates.py'}
 
     def apply(self, intent, spec, value):
         """Изменить отдельную копию задачи."""

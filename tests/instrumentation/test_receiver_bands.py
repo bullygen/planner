@@ -6,18 +6,18 @@ import numpy as np
 import pytest
 
 from mission_planner.errors import PlannerError
-from mission_planner.physics.instrumentation.instrument_bands import default_receiver_bands
+from fixtures.receiver_inputs import receiver_bands
 from mission_planner.physics.instrumentation.instrument_bands import validate_frequency
 from mission_planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
 from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from mission_planner.scenarios.astrometry.calibration_updates import apply_flux_snapshot
-from mission_planner.scenarios.astrometry.calibration_updates import with_calibration_catalogue
-from mission_planner.scenarios.astrometry.calibration_updates import validate_catalogue_frequencies
+from mission_planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
+from mission_planner.plugins.science.astrometry.calibration_updates import with_calibration_catalogue
+from mission_planner.plugins.science.astrometry.calibration_updates import validate_catalogue_frequencies
 from astrometry.test_calibration_updates import inputs
 from astrometry.test_calibration_updates import ASSIGNMENT
-from scenarios.test_svlbi_sequence import execution
-from scenarios.svlbi_cases import scientific_plan
+from interferometry.test_svlbi_sequence import execution
+from interferometry.svlbi_cases import scientific_plan
 
 
 def test_non_spectral_calibration_does_not_require_radio_receiver_model(inputs):
@@ -25,23 +25,23 @@ def test_non_spectral_calibration_does_not_require_radio_receiver_model(inputs):
     before = catalogue.to_dict()
     validate_catalogue_frequencies(catalogue, None)
     assert catalogue.to_dict() == before
-    updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=default_receiver_bands())
+    updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     with pytest.raises(PlannerError, match='RECEIVER_CONFIGURATION_INVALID'):
         validate_catalogue_frequencies(updated, None)
 
 
-def test_project_defaults_are_copied_to_each_scenario_and_remain_editable():
-    from mission_planner.scenarios.svlbi import demo_intent
+def test_explicit_receiver_inputs_are_independent_and_remain_editable():
+    from fixtures.interferometry import demo_intent
     intent = demo_intent(scan_count=3)
     config = intent.scenario.config['receiver_bands']
-    assert config == default_receiver_bands()
+    assert config == receiver_bands()
     config['GP5']['rf_range_ghz'][0] = 275.
-    assert default_receiver_bands()['GP5']['rf_range_ghz'] == [300., 373.]
+    assert receiver_bands()['GP5']['rf_range_ghz'] == [300., 373.]
     assert type(intent).from_dict(intent.to_dict()).scenario.config['receiver_bands'] == config
 
 
 @pytest.mark.parametrize('value', [
-    None, {}, {'GP6': {'rf_range_ghz': [1., 2.], 'max_bandwidth_hz': 1e6}},
+    None, {}, {'': {'rf_range_ghz': [1., 2.], 'max_bandwidth_hz': 1e6}},
     {'GP3': {'rf_range_ghz': [84., 116.]}},
     *[{'GP3': {'rf_range_ghz': pair, 'max_bandwidth_hz': 4e9}} for pair in
       ([116., 84.], [84., 84.], [False, 116.], ['84', 116.], [84., float('inf')], [84.], [0., 116.])],
@@ -61,10 +61,10 @@ def test_invalid_receiver_configuration_has_no_constant_fallback(value):
 ])
 def test_entire_passband_and_if_limit_are_checked(frequency, width, accepted):
     if accepted:
-        validate_frequency(default_receiver_bands(), 'GP5', frequency, width)
+        validate_frequency(receiver_bands(), 'GP5', frequency, width)
     else:
         with pytest.raises(PlannerError, match='BAND_INVALID'):
-            validate_frequency(default_receiver_bands(), 'GP5', frequency, width)
+            validate_frequency(receiver_bands(), 'GP5', frequency, width)
 
 
 def gp5_schedule():
@@ -132,7 +132,7 @@ def test_project_quantization_is_explicit_integer_two_bits(bits):
 
 def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
     catalogue, snapshot = inputs
-    receivers = default_receiver_bands()
+    receivers = receiver_bands()
     receivers['GP4']['rf_range_ghz'][0] = 234.
     with pytest.raises(PlannerError, match='CALIBRATION_UPDATE_INVALID') as error:
         apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receivers)
@@ -146,12 +146,12 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
 
 @pytest.mark.parametrize('scenario_name', ['spacecraft', 'svlbi'])
 def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, scenario_name):
-    from mission_planner.scenarios.spacecraft.spacecraft import demo_intent as sd
-    from mission_planner.scenarios.svlbi import demo_intent as vlbi
-    from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_sources
-    from mission_planner.scenarios.svlbi_calibration import catalogue as vlbi_catalogue
+    from fixtures.spacecraft import demo_intent as sd
+    from fixtures.interferometry import demo_intent as vlbi
+    from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
+    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue as vlbi_catalogue
     catalogue, snapshot = inputs
-    updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=default_receiver_bands())
+    updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     intent = (sd if scenario_name == 'spacecraft' else vlbi)()
     before = deepcopy(intent.to_dict())
     intent.scenario.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
@@ -162,3 +162,10 @@ def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, s
     accepted.scenario.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
     with pytest.raises(PlannerError, match='BAND_INVALID'):
         (calibration_sources if scenario_name == 'spacecraft' else vlbi_catalogue)(accepted.scenario)
+
+
+def test_new_receiver_names_use_explicit_frequency_limits():
+    receivers = {'my-radio': {'rf_range_ghz': [2., 4.], 'max_bandwidth_hz': 1e7}}
+    validate_frequency(receivers, 'my-radio', 3e9, 1e7)
+    with pytest.raises(PlannerError, match='BAND_INVALID'):
+        validate_frequency(receivers, 'my-radio', 4e9, 1e7)

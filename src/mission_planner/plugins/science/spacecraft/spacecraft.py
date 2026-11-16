@@ -13,7 +13,7 @@ from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.science.spacecraft import spacecraft_masks as masks
 from mission_planner.plugins.science.spacecraft import spacecraft_programs as programs
-from mission_planner.scenarios.spacecraft.spacecraft_programs import labels
+from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import labels
 
 
 class SingleDishObservationEngine:
@@ -21,7 +21,7 @@ class SingleDishObservationEngine:
 
     SCENARIOS = ("spacecraft",)
     IMPLEMENTATION_FILES = {'observation_masks': 'spacecraft_masks.py', 'program_completion': 'spacecraft_programs.py',
-                            'program_labels': '../../../scenarios/spacecraft/spacecraft_programs.py'}
+                            'program_labels': '../../scheduler/spacecraft/spacecraft_programs.py'}
     observation_assessment = staticmethod(masks.data_assessment)
 
     def __init__(self):
@@ -35,11 +35,9 @@ class SingleDishObservationEngine:
 
     def generate(self, twin, seed=42):
         """Экспозиция не эквивалентна научной точности; predicted_snr остаётся null."""
-        from mission_planner.scenarios.spacecraft.spacecraft_programs import validate
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
         validate(twin.schedule.scenario, twin.schedule.goals.get_items())
-        if any(g.parameters.get('fixed_session_id') is not None for g in twin.schedule.goals.get_items()):
-            raise PlannerError('SCIENCE_PROFILE_MISMATCH', 'Для смешанной программы нужен mission_observation')
-        from mission_planner.scenarios.spacecraft.spacecraft_calibration import calibration_violations
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_violations
         calibration_errors = calibration_violations(twin.schedule)
         invalid_calibration = {name for error in calibration_errors for name in error.activity_ids}
         executed = {a.goal_id: a for a in twin.executed_actions}
@@ -108,7 +106,7 @@ class SingleDishScienceEngine:
         self.spec = engine_spec(type(self), "science", "single_dish_completion", physical_information=False)
 
     IMPLEMENTATION_FILES = {'label_sources': '../label_sources.py', 'program_completion': 'spacecraft_programs.py',
-                            'program_labels': '../../../scenarios/spacecraft/spacecraft_programs.py'}
+                            'program_labels': '../../scheduler/spacecraft/spacecraft_programs.py'}
 
     def infer(self, dataset):
         """Training §20: completion proxy остаётся fast_estimate даже после L3."""

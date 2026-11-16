@@ -9,11 +9,11 @@ import math
 
 from mission_planner.domain import ScheduleCandidate, Violation
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.svlbi_calibration import calibration_options
+from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
 
 
 def calibration_targets(intent, window=None):
-    """Переназначать только свободные calibration/service пары целиком."""
+    """Переназначать свободные калибровки и явно связанное с ними обслуживание."""
     if intent.scenario.scenario != "svlbi":
         return []
     fixed = {a["goal_id"] for a in intent.scenario.config.get("locked_actions", [])}
@@ -22,7 +22,9 @@ def calibration_targets(intent, window=None):
         if goal.kind != "calibration_scan" or not (goal.parameters.get("calibration_request")
                 or intent.scenario.config.get("svlbi_calibration") or not intent.scenario.sandbox):
             continue
-        pair = {goal.name, goal.parameters.get("service_goal_id")}
+        pair = {goal.name}
+        if goal.parameters.get("service_goal_id") is not None:
+            pair.add(goal.parameters["service_goal_id"])
         if pair & fixed or window and not pair <= window.selected:
             continue
         targets.append(goal)
@@ -50,9 +52,11 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
         bound = intent.clone()
         selected, evidence = {}, {}
         for original, option in zip(targets, combination):
-            # Коллекция сохраняет стабильные ID и связи с тройкой при замене.
+            # Коллекция сохраняет ID и пользовательские связи при замене.
             for key in ("goal", "service"):
                 replacement = option[key]
+                if replacement is None:
+                    continue
                 current = bound.goals.get(replacement.name)
                 current.target_id, current.duration_s = replacement.target_id, replacement.duration_s
                 current.parameters, current.windows = replacement.parameters, replacement.windows

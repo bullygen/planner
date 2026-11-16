@@ -46,7 +46,7 @@
 
 **Выполни до любой модификации кода.** В самом репозитории сначала прочитай:
 
-- `docs/temporary/goal/CURRENT.md`, `docs/temporary/AUDIT.md`, `docs/temporary/AUDIT.md`;
+- `docs/temporary/goal/CURRENT.md`, `docs/temporary/goal/CURRENT.md`, `docs/temporary/goal/CURRENT.md`;
 - `docs/architecture/README.md`, `PLUGINS.md`, `DATA_CONTRACTS.md`, `WEB_EXTENSIONS.md`;
 - `docs/external_modules/SOAP.md` и Python API адаптера;
 - `docs/physics/` и `docs/architecture/DATA.md`;
@@ -54,7 +54,7 @@
 - `docs/deployment/{SERVER,COMPUTE_BUDGETS,DEPENDENCIES}.md`, текущие скрипты `deploy/`;
 - все доступные `docs/sources/requirements/vision_*.md` и документы `docs/sources/`, если их байты действительно присутствуют в checkout.
 
-Создай `docs/temporary/AUDIT.md`: для каждого требуемого вычисления укажи реальные module/import path, entrypoint, вход/выход, тип фактической проверки, источник чисел, тест и статус `existing_verified / existing_unverified / partial / missing`. **Не переписывай уже реализованные части из-за несовпадения их имён с этим ТЗ.** Проверяй код и assertions — наличие документа/теста не является подтверждением научной работоспособности.
+Создай `docs/temporary/goal/CURRENT.md`: для каждого требуемого вычисления укажи реальные module/import path, entrypoint, вход/выход, тип фактической проверки, источник чисел, тест и статус `existing_verified / existing_unverified / partial / missing`. **Не переписывай уже реализованные части из-за несовпадения их имён с этим ТЗ.** Проверяй код и assertions — наличие документа/теста не является подтверждением научной работоспособности.
 
 Снимок `docs/temporary/goal/CURRENT.md`: 146 сверенных разделов (107 проверенных в своей области, 39 частично); программные пробелы как минимум в КА §§32–33, КРСДБ §§1–2, 16, 19, 24–26, обучении §§2, 7, 13, 16, 19, 26, 29, 32, 37, 46–47, 49. Это исходный audit backlog, а не механическое требование заново переписать 21 раздел. Подтверди актуальность по текущему checkout.
 
@@ -215,7 +215,7 @@ L3 должен возвращать состояние (позиция/скор
 
 **До:** часть путей есть по документации, но полной научной/серверной валидации нет.
 **Сделать:** реестр действующих сценариев, `capabilities`, версии, валидирующие входы; собрать малую полноцепочечную задачу по каждому семейству без скрытых симуляторов. Исправить только обнаруженные контрактные ошибки.
-**Приёмка:** `docs/temporary/AUDIT.md`, список подтверждённых команд и доказательств; каждый demo output marked `synthetic`.
+**Приёмка:** `docs/temporary/goal/CURRENT.md`, список подтверждённых команд и доказательств; каждый demo output marked `synthetic`.
 
 ### W01 — Паспорт конфигурации КА/измерений/ресурсов
 
@@ -374,7 +374,7 @@ W00 + W02 + W03 → W12 server certification → all expensive production runs
 
 ## 8. Общие критерии приёмки каждого work package
 
-Для каждого W## агент публикует запись в `docs/temporary/PLAN.md`:
+Для каждого W## агент публикует запись в `docs/temporary/goal/CURRENT.md`:
 
 1. Контракт и научный смысл действия, решение «reused vs changed vs new».
 2. Точные изменённые файлы и соблюдение границ MSB/плагинов.
@@ -1211,7 +1211,7 @@ UX проектируется вокруг крупных backend-модулей
 1. Часть 1 этого ТЗ — главный контракт, 8 статей, 13 work packages W00–W12, роли L1–L4, архитектура и инфраструктура.
 2. `02_PHYSICS_AND_SCIENCE_SPEC.md` — выводимые и проверяемые уравнения физических и научных моделей, критерии непротиворечивости, источники и неопределённые параметры.
 3. `03_UX_UI_SPEC.md` — отдельное UX/UI ТЗ, адаптация принципов из `SKILL.md` и `CODEX_DESIGNER_SYSTEM_PROMPT.md` для учёных.
-4. Документы **из реального текущего checkout**: `docs/temporary/goal/CURRENT.md`, `docs/temporary/AUDIT.md`, `docs/temporary/AUDIT.md`, `docs/architecture/README.md`, `docs/external_modules/*`, `docs/physics/*`, `docs/L1_optimizer/*–docs/L4_science/*`, `docs/deployment/*` и существующие README/тесты/сценарии.
+4. Документы **из реального текущего checkout**: `docs/temporary/goal/CURRENT.md`, `docs/temporary/goal/CURRENT.md`, `docs/temporary/goal/CURRENT.md`, `docs/architecture/README.md`, `docs/external_modules/*`, `docs/physics/*`, `docs/L1_optimizer/*–docs/L4_science/*`, `docs/deployment/*` и существующие README/тесты/сценарии.
 
 Если четыре файла ТЗ доступны отдельно от корня репозитория, получи их из явно указанного пользователем места, сохрани в `docs/research/requests/2026_10_revision/` в качестве исходного immutable задания. Не подразумевай их наличие по несуществующему пути.
 
@@ -1243,7 +1243,7 @@ UX проектируется вокруг крупных backend-модулей
 
 1. Осмотри настоящий git checkout (текущие состояние/коммит, реальные каталоги); проверь версии локальной документации, поищи соответствующие определения классов/плагинов/сценариев/тестов.
 2. Построй matrix `P1..P8 → необходимые W## и компоненты → реальные файлы → тесты → прогон → степень готовности`.
-3. Создай `docs/temporary/AUDIT.md` с разделением `existing_verified/existing_unverified/partial/missing`.
+3. Создай `docs/temporary/goal/CURRENT.md` с разделением `existing_verified/existing_unverified/partial/missing`.
 4. Запиши текущие предпосылки MSB, публичные имена API, семантику run states, SPA actions, schema migrations, даты эпhemeris, native SOAP lock. Исправляй только доказанные ошибки.
 5. Сохрани старую пользовательскую функциональность и артефакты/обратную совместимость; не делай широких рефакторингов без конкретного blocking bug.
 
@@ -1300,9 +1300,9 @@ UX проектируется вокруг крупных backend-модулей
 
 ### Итерация G. Регрессия, экспериментальная и научная приёмка
 
-1. Составь `docs/temporary/PLAN.md` с таблицей W00–W12 и P1–P8, source evidence, fixtures, tests, actual receipts, missing scope.
+1. Составь `docs/temporary/goal/CURRENT.md` с таблицей W00–W12 и P1–P8, source evidence, fixtures, tests, actual receipts, missing scope.
 2. Для каждого P запусти fixed seeds, appropriate baseline, independent scientific checks, sensitivity and repeated runs in stated compute budget.
-3. Создай `docs/temporary/AUDIT.md` с проверенными (!) exact CLI/API командой/порядком и путями данных, sha256 и `resource_receipt`.
+3. Создай `docs/temporary/goal/CURRENT.md` с проверенными (!) exact CLI/API командой/порядком и путями данных, sha256 и `resource_receipt`.
 4. Отдельно маркируй `experiment_executable`, `research_conclusion_supported`, `manuscript_ready`, `hardware_certified` (последний не утверждать самостоятельно).
 5. Ошибки, невозможность native SOAP подтверждения, недоступные параметры или отрицательные исследовательские результаты **сохраняй как ограничения**, не подменяй успешными тестовыми фикстурами.
 

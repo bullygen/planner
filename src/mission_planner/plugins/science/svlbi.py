@@ -112,10 +112,10 @@ def observation_geometry(execution, model=None, *, geometry=None):
     """
     geometry_only = geometry is not None
     from mission_planner.physics.antenna.antenna import visibility
-    from mission_planner.scenarios.svlbi_ground import station_available, supports_band, validate_ground_array
+    from mission_planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
     validate_ground_array(execution.schedule.scenario, require_sensitivity=not geometry_only)
     validate_spectral_configuration(execution.schedule.scenario.config, geometry_only=geometry_only)
-    from mission_planner.scenarios.svlbi_sequence import execution_dependencies, sequence_violations
+    from mission_planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
     violations = sequence_violations(execution.schedule, geometry_only=geometry_only)
     if violations:
         raise PlannerError("SVLBI_SEQUENCE_INVALID", "Сначала исправьте обслуживание и калибровки расписания",
@@ -125,7 +125,7 @@ def observation_geometry(execution, model=None, *, geometry=None):
     by_goal = {a.goal_id: a for a in executed}
     scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
     science, eop = config["science"], eop_values(config)
-    from mission_planner.scenarios.svlbi_calibration import resolved_sources
+    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import resolved_sources
     sources = resolved_sources(scenario)
     for source in sources.values():
         source_coordinates(source)
@@ -243,16 +243,15 @@ class VisibilityObservationEngine:
 
     SCENARIOS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', "observation_masks": 'spacecraft/spacecraft_masks.py',
-                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../../scenarios/spacecraft/spacecraft_programs.py',
+                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/spacecraft_programs.py',
                             'delay_input': 'astrometry/ariadna_cfx.py', 'delay_api': 'astrometry/ariadna.py',
                             'orbit_input': 'spacecraft/ariadna_orbit.py',
                             'records': 'svlbi_records.py', 'record_schema': 'schemas/svlbi-observation-1.0.json',
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
-                            "ground_array_contract": '../../scenarios/svlbi_ground.py',
-                            'scan_sequence': '../../scenarios/svlbi_sequence.py',
-                            'batch_order': '../../scenarios/svlbi_order.py',
-                            'receiver_modes': '../../scenarios/svlbi_receivers.py',
-                            'calibration_contract': '../../scenarios/svlbi_calibration.py',
+                            "ground_array_contract": 'astrometry/ground_array.py',
+                            'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
+                            'receiver_modes': '../twin/spacecraft/receiver_modes.py',
+                            'calibration_contract': '../scheduler/spacecraft/interferometry_calibration.py',
                             "station_availability": '../twin/spacecraft/spacecraft_links.py',
                             "ground_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py'}
 
@@ -275,10 +274,10 @@ class VisibilityObservationEngine:
 
     def generate(self, execution, seed=42):
         """Создать thermal/covariance noise; duty gaps и неуспешные scans не дают uv samples."""
-        from mission_planner.scenarios.spacecraft.spacecraft_programs import validate
+        from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
         validate(execution.schedule.scenario, execution.schedule.goals.get_items())
         scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
-        from mission_planner.scenarios.svlbi_ground import validate_ground_array
+        from mission_planner.plugins.science.astrometry.ground_array import validate_ground_array
         validate_ground_array(scenario)
         validate_spectral_configuration(config)
         science = config["science"]
@@ -337,10 +336,10 @@ class VisibilityScienceEngine:
 
     SCENARIOS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', 'label_sources': 'label_sources.py',
-                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../../scenarios/spacecraft/spacecraft_programs.py',
+                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/spacecraft_programs.py',
                             'image_fidelity': 'svlbi_image_metrics.py',
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
-                            "ground_array_contract": '../../scenarios/svlbi_ground.py'}
+                            "ground_array_contract": 'astrometry/ground_array.py'}
 
     def configuration_unit(self, path, scenario):
         """Явные единицы входной sky model и precision восстановления."""
@@ -359,7 +358,7 @@ class VisibilityScienceEngine:
         if data.fidelity == 'geometry_only':
             raise PlannerError('SCIENCE_PROFILE_MISMATCH', 'Для geometry_only выберите science=uv_beam')
         if not data.scenario.sandbox:
-            from mission_planner.scenarios.svlbi_ground import validate_ground_array
+            from mission_planner.plugins.science.astrometry.ground_array import validate_ground_array
             validate_ground_array(data.scenario)
             validate_spectral_configuration(data.scenario.config)
         from mission_planner.plugins.science.label_sources import declare

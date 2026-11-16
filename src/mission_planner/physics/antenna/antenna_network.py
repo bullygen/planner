@@ -11,6 +11,17 @@ import math
 from mission_planner.errors import PlannerError
 
 
+def minimum_stations(config):
+    """Минимум участников задаёт пользователь; физический канал проверяет свой вход."""
+    if 'legacy_two_station_mode' in config:
+        raise PlannerError('NETWORK_AVAILABILITY_INVALID',
+                           'Укажите minimum_stations_per_science_scan явно вместо legacy_two_station_mode')
+    minimum = config.get('minimum_stations_per_science_scan')
+    if type(minimum) is not int or minimum < 1:
+        raise PlannerError('STATION_COUNT', 'Нужен положительный целый минимум участников')
+    return minimum
+
+
 def network_availability(scenario, *, begin_s=0., include_intervals=True):
     """Посчитать интервалы постоянного N по границам outages, без временной сетки.
 
@@ -24,12 +35,7 @@ def network_availability(scenario, *, begin_s=0., include_intervals=True):
     config, end_s = scenario.config, scenario.horizon_s
     if any(type(x) not in (int, float) or not math.isfinite(x) for x in (begin_s, end_s)) or not 0 <= begin_s < end_s:
         raise PlannerError('NETWORK_AVAILABILITY_INVALID', 'Нужен непустой интервал внутри горизонта')
-    legacy = config.get('legacy_two_station_mode', False)
-    if type(legacy) is not bool:
-        raise PlannerError('NETWORK_AVAILABILITY_INVALID', 'legacy_two_station_mode должен быть boolean')
-    minimum = 2 if legacy else config.get('minimum_stations_per_science_scan')
-    if type(minimum) is not int or minimum < (2 if legacy else 3):
-        raise PlannerError('STATION_COUNT', 'Нужен целый минимум >= 3; двухстанционный режим включается явно')
+    minimum = minimum_stations(config)
     stations = config.get('stations')
     if not isinstance(stations, list) or any(not isinstance(s, dict) for s in stations):
         raise PlannerError('NETWORK_AVAILABILITY_INVALID', 'Нужен список подключённых станций')
@@ -81,7 +87,7 @@ def network_availability(scenario, *, begin_s=0., include_intervals=True):
                 intervals.append({'start_s': a, 'end_s': b, 'n_available': available_count,
                                   'structural_redundancy': reserve})
     result = {'schema': 'antenna-network-availability-1.0', 'interval_s': [begin_s, end_s],
-              'minimum_stations_per_science_scan': minimum, 'legacy_two_station_mode': legacy,
+              'minimum_stations_per_science_scan': minimum,
               'station_pool_count': len(stations), 'minimum_available_stations': low, 'maximum_available_stations': high,
               'structural_redundancy': low-minimum, 'maximum_structural_redundancy': high-minimum,
               'structural_zero_redundancy': zero, 'structural_bottleneck': low <= minimum,

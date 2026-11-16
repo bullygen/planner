@@ -8,7 +8,7 @@ from mission_planner.app import extensions
 from mission_planner.app.job_manager import JobManager
 from mission_planner.app.run_controller import execute_job
 from mission_planner.integration import Module, plugin
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 from training.core.test_external_modules import PARAMETERS, predict, train
 

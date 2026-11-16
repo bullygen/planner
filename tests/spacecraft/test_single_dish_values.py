@@ -6,7 +6,7 @@ from mission_planner.domain import (Action, DynamicConstraintFeedback, EnginePro
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.scenarios.spacecraft.spacecraft_observations import observations_report
+from mission_planner.plugins.science.spacecraft.spacecraft_observations import observations_report
 
 
 def execution():

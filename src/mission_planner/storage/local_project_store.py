@@ -71,6 +71,12 @@ def file_digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def artifact_reference(sha256, size_bytes, *, role='data', media_type='application/json'):
+    """Describe a content-addressed blob before publication, without creating a file."""
+    return ArtifactRef(name=f'{role}-{sha256[:16]}', relative_path=f'objects/sha256/{sha256[:2]}/{sha256}',
+                       sha256=sha256, size_bytes=size_bytes, media_type=media_type, role=role)
+
+
 def fsync_directory(path):
     """Закрепить directory entry после атомарной публикации файла."""
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
@@ -217,12 +223,18 @@ class ProjectStore:
 
     def _save_unlocked(self, root: Path, project: MissionProject):
         """Использовать MSB save в staging, затем атомарно опубликовать JSON."""
+        from mission_planner.domain.publications import validate_publications
+        previous = (MissionProject.from_dict(json.loads((root / 'project.json').read_text()))
+                    if (root / 'project.json').is_file() else None)
+        validate_publications(project, previous=previous)
         temporary = root / "tmp" / f"project-{uuid.uuid4().hex}.json"
         temporary.parent.mkdir(exist_ok=True)
         try:
             Manipulator(base_classes=[MissionProject]).save(project, path=str(temporary))
             # Результат MSB проверяем как strict JSON до публикации.
-            atomic_json(root / "project.json", json.loads(temporary.read_text()))
+            serialized = json.loads(temporary.read_text())
+            validate_publications(serialized, previous=previous)
+            atomic_json(root / "project.json", serialized)
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -269,8 +281,7 @@ class ProjectStore:
                 atomic_write(destination, data)
             elif file_digest(destination) != sha:
                 raise PlannerError("ARTIFACT_CORRUPTED", "Существующий blob повреждён")
-        return ArtifactRef(name=f"{role}-{sha[:16]}", relative_path=relative, sha256=sha,
-                           size_bytes=len(data), media_type=media_type, role=role)
+        return artifact_reference(sha, len(data), media_type=media_type, role=role)
 
     def read_artifact(self, project_id: str, reference: ArtifactRef) -> bytes:
         """Проверить hash при lazy load; MSB объект хранит только ссылку."""
@@ -279,7 +290,14 @@ class ProjectStore:
             raise PlannerError("ARTIFACT_CORRUPTED", "Размер артефакта изменился")
         return self.cache.read(path, reference.sha256)
 
-    def put_artifact_file(self, project_id, source, *, role="data", media_type="application/x-ndjson"):
+    def artifact_path(self, project_id: str, reference: ArtifactRef) -> Path:
+        """Resolve a portable reference for a file-based library, checking integrity without a RAM copy."""
+        path = safe_path(self.project_path(project_id), reference.relative_path)
+        if path.stat().st_size != reference.size_bytes or file_digest(path) != reference.sha256:
+            raise PlannerError('ARTIFACT_CORRUPTED', 'Содержимое артефакта изменилось')
+        return path
+
+    def put_artifact_file(self, project_id, source, *, role="data", media_type="application/x-ndjson", expected_reference=None):
         """Потоковая публикация большого файла без загрузки целого dataset в RAM.
 
 source создаёт доверенный worker. Перед активацией повторно проверяется digest
@@ -287,6 +305,9 @@ source создаёт доверенный worker. Перед активацие
 """
         source = Path(source)
         sha, size = file_digest(source), source.stat().st_size
+        reference = artifact_reference(sha, size, role=role, media_type=media_type)
+        if expected_reference is not None and reference.to_dict() != expected_reference.to_dict():
+            raise PlannerError('ARTIFACT_CHANGED', 'Подготовленные байты артефакта изменились до публикации')
         relative = f"objects/sha256/{sha[:2]}/{sha}"
         with self.lock(project_id) as root:
             destination = safe_path(root, relative)
@@ -307,8 +328,7 @@ source создаёт доверенный worker. Перед активацие
                     Path(temporary).unlink(missing_ok=True)
             elif file_digest(destination) != sha:
                 raise PlannerError("ARTIFACT_CORRUPTED", "Существующий blob повреждён")
-        return ArtifactRef(name=f"{role}-{sha[:16]}", relative_path=relative, sha256=sha,
-                           size_bytes=size, media_type=media_type, role=role)
+        return reference
 
     def check_quota(self, root: Path, additional_bytes: int):
         """Учитывать все обычные файлы проекта и новую запись."""
@@ -368,7 +388,7 @@ source создаёт доверенный worker. Перед активацие
                 archive.addfile(info, io.BytesIO(payload))
         return destination
 
-    def import_bundle(self, project_id: str, source: Path) -> MissionProject:
+    def import_bundle(self, project_id: str, source: Path, *, initial_project: MissionProject | None = None) -> MissionProject:
         """Только обычные файлы/каталоги; links и выход из корня запрещены."""
         destination = self.project_path(project_id)
         if destination.exists():
@@ -402,6 +422,13 @@ source создаёт доверенный worker. Перед активацие
                 if file_digest(safe_path(staging, relative)) != sha:
                     raise PlannerError("ARTIFACT_CORRUPTED", "Контрольная сумма bundle не совпадает")
             project = MissionProject.from_dict(json.loads((staging / "project.json").read_text()))
+            if initial_project is not None:
+                # A new namespace may start from a pinned input snapshot. The
+                # replacement happens in private staging, before any project is published.
+                project = MissionProject.from_dict(initial_project.to_dict())
+                from mission_planner.domain.publications import validate_publications
+                validate_publications(project)
+                (staging / 'project.json').unlink()
             project.name = project_id
             (staging / "bundle-checksums.json").unlink()
             # Обязательные рабочие каталоги нужны также в file-only bundle;
@@ -415,13 +442,13 @@ source создаёт доверенный worker. Перед активацие
             if staging.exists():
                 shutil.rmtree(staging)
 
-    def clone(self, source_id: str, target_id: str) -> MissionProject:
+    def clone(self, source_id: str, target_id: str, *, initial_project: MissionProject | None = None) -> MissionProject:
         """Клонировать тот же переносимый bundle; происхождение runs сохраняется."""
         descriptor, path = tempfile.mkstemp(suffix=".tar.gz", dir=self.root)
         os.close(descriptor)
         try:
             self.export_bundle(source_id, Path(path))
-            return self.import_bundle(target_id, Path(path))
+            return self.import_bundle(target_id, Path(path), initial_project=initial_project)
         finally:
             Path(path).unlink(missing_ok=True)
 

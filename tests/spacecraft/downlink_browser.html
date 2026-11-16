@@ -22,8 +22,8 @@ try{
   updatePlotControls:()=>extensions.emit('plotControls',$('plot-kind').value),loadPlot:async(...args)=>loads.push(args),
   api:async url=>{if(!url.includes('/tasks/'))return fetch(url);requests.push(url);const offset=Number(new URL(url,location.origin).searchParams.get('offset'));return {status:'recorded',method:'stratified_monte_carlo',offset,limit:20,total:21,metrics:[metric],selected_metric:metric,rows:[row]};}};
  extensions=UIExtensions.create();
- await extensions.load([{name:'downlink',module:'/scenarios/spacecraft/ui/downlink.js',fragments:{'telemetry-details':'/scenarios/spacecraft/ui/downlink-details.html','plot-controls':'/scenarios/spacecraft/ui/downlink-plot-help.html','science-details':'/scenarios/spacecraft/ui/downlink-summary.html'}},
-  {name:'failure_comparison',module:'/scenarios/ui/failure-comparison.js',fragments:{'science-details':'/scenarios/ui/failure-comparison.html'}}],host);
+ await extensions.load([{name:'downlink',module:'/plugins/experiment/spacecraft/ui/downlink.js',fragments:{'telemetry-details':'/plugins/experiment/spacecraft/ui/downlink-details.html','plot-controls':'/plugins/experiment/spacecraft/ui/downlink-plot-help.html','science-details':'/plugins/experiment/spacecraft/ui/downlink-summary.html'}},
+  {name:'failure_comparison',module:'/plugins/twin/ui/failure-comparison.js',fragments:{'science-details':'/plugins/twin/ui/failure-comparison.html'}}],host);
  extensions.emit('telemetryLoaded');
  let buttons=$('downlink-telemetry-actions').querySelectorAll('button');
  check(buttons.length===5&&!buttons[0].disabled&&buttons[1].disabled&&buttons[2].disabled&&!buttons[3].disabled,'real DOM disables absent geometry fields');

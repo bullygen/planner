@@ -22,7 +22,7 @@ from mission_planner.plugins.twin.spacecraft.spacecraft_geometry import geometry
 from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from soap_adapter.outputs import parse_timestamp
 from mission_planner.ports.simulator import SimulationResult, SimulationStatus
-from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+from fixtures.spacecraft import demo_intent
 
 
 def angular_configuration():

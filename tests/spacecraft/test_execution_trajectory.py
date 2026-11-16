@@ -12,7 +12,7 @@ from mission_planner.domain import (
 )
 from mission_planner.domain.plans import schedule_hash
 from mission_planner.errors import PlannerError
-from mission_planner.scenarios.spacecraft.ephemerides import trajectory_from_execution
+from mission_planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
 
 
 def result():

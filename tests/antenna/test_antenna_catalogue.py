@@ -10,12 +10,12 @@ import pytest
 
 from mission_planner.physics.astrometry.icrf3 import parse_icrf3_sx
 from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.scenarios.data_products import antenna_catalogue
+from mission_planner.plugins.science.data_products import antenna_catalogue
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.scenarios.antenna.antenna_candidates import candidate_intent
-from mission_planner.scenarios.antenna.antenna_candidates import propose_scan_intents
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
+from mission_planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent
+from mission_planner.plugins.scheduler.antenna.antenna_candidates import propose_scan_intents
+from fixtures.antenna import demo_intent
 from mission_planner.storage.local_project_store import ProjectStore
 
 DATA = Path(__file__).parent.joinpath("fixtures/icrf3/sx-three-sources.txt").read_bytes()

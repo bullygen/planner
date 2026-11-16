@@ -13,7 +13,7 @@ from mission_planner.domain import Goals, MissionProject, ScheduleCandidate
 from mission_planner.domain.plans import require_checked
 from mission_planner.errors import PlannerError
 from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.scenarios.builtin import application_plugin
+from mission_planner.plugins.builtin import application_plugin
 
 
 @pytest.fixture
@@ -104,7 +104,7 @@ def test_forecast_is_not_a_checked_execution_and_preserves_input(module):
 def test_local_repair_preserves_locked_command_and_replays_original_initial_state(module):
     intent = module.example_intent()
     planner = planner_for(module, intent)
-    original = planner.schedule(intent)
+    original = planner.schedule(intent).clone()
     assert original.status == 'FEASIBLE'
     first, second = sorted(original.actions, key=lambda action: action.start_s)
     first.locked = True
@@ -122,7 +122,7 @@ def test_local_repair_preserves_locked_command_and_replays_original_initial_stat
 
 def test_new_kinematics_cannot_silently_use_antenna_callbacks(module):
     from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from mission_planner.scenarios.antenna.antennaarray import demo_intent
+    from fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
     with pytest.raises(PlannerError, match='SCHEDULER_TWIN_INCOMPATIBLE'):
         GdsScheduler().with_twin(module.MujocoTwin()).plan(intent)
