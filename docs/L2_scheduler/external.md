@@ -14,91 +14,14 @@ context.inputs['feedback'] и intent.initial_schedule. Защищённые де
 физическая программа, context.simulate(...), перевод ответа модели.
 Подробный способ связи с GDS разобран ниже.
 
-Во всех уровнях вычислительная функция принимает **вход и context**.
-Вход этой главы — `ExperimentIntent`. Класс MSB или новую команду приложения
-создавать не требуется. Существующие проверки типов, единиц, принадлежности
-результата и неизменности исходных данных остаются на общей границе.
+Объявите `Module(level='L2', run=solve, ...)` и выберите его имя
+в `intent.scenario.profile.scheduler`. Функция получает `ExperimentIntent`.
+Выбранный `profile.twin` независимо проверяет физическое исполнение плана;
+ручная правка проверяется через `check`, перестроение — через `repair`.
 
-Остальное объявляется одним `Module`. Ниже `solve` — ваша функция,
-уже определённая в файле или предыдущей ячейке. Для собственного прибора
-укажите его сценарий вместо `antennaarray`.
-
-```python
-from mission_planner.integration import Module, plugin
-
-module = Module(
-    name='my_computation',
-    level='L2',
-    run=solve,
-    scenarios=('antennaarray',),
-)
-application_plugin = plugin(module)
-```
-
-`name` — имя выбора в профиле, `scenarios` — область применения.
-`parameters` описывает типы, допустимые значения и значения по умолчанию
-для настроек алгоритма. Это нужно одновременно для Python и форм HTTPS.
-Зависимости можно объявить в `packages=(...)`: их установленные версии
-попадают в происхождение результата. Вычисление запускается внутри функции,
-а не при импорте Python-файла.
-
-## Блокнот и Python-скрипт
-
-Для функции предыдущей ячейки не нужны wheel, TOML или поиск файла её исходников.
-К подготовленному проекту подключается объявление:
-
-```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.integration import notebook_plugins
-
-planner = MissionPlanner(project, plugins=notebook_plugins(module))
-intent.scenario.profile.scheduler = module.name
-```
-
-Далее вызывается обычная операция `schedule`. Выбранный в `profile.twin`
-симулятор используется для независимой проверки плана. Ручную правку
-проверяет `check`, перестроение после изменения условий запускает `repair`.
-Полные самостоятельные блоки с созданием входов приведены в примере ниже.
-
-Настройки сохраняются в
-`intent.scenario.config['module_parameters'][module.name]`.
-У L1 параметры отдельного вызова `optimize` перекрывают одноимённые
-настройки задачи. История, результаты и ошибки проходят через MSB.
-
-Функция ячейки живёт в процессе блокнота. Новый worker не импортирует чужую
-память: для очереди нужен установленный Python-файл.
-
-## Новая папка в src и подключение через HTTPS
-
-1. Создайте `src/my_computation/__init__.py`. Поместите туда функцию,
-   объявление `Module` и `application_plugin = plugin(module)`.
-   Для двух функций L4 используется `plugin(observer_module, science_module)`.
-2. В существующий `include` раздела `[tool.setuptools.packages.find]`
-   добавьте `"my_computation*"`, сохранив остальные пакеты. Добавьте точку подключения:
-
-```toml
-[project.entry-points."mission_planner.plugins"]
-my_computation = "my_computation:application_plugin"
-```
-
-3. Выполните обычную пересборку/установку пакета и перезапустите сервер и worker.
-   Библиотеки нового модуля тоже должны быть установлены в их среду.
-   Добавление файла без обновления установленного пакета не меняет работающий сервер.
-
-Отдельный регистратор, HTTP-маршрут, JavaScript или кнопка для модуля не нужны.
-В разделе **«Конфигурация» → «Вычислительные модули»** он появляется
-в списке своего уровня только для поддерживаемого типа задачи.
-Поля настроек строятся из `parameters`; `title`, `description` и `x-unit`
-дают им понятные подписи. Выбор и параметры сохраняются общей кнопкой
-**«Сохранить новую версию»**.
-
-Доступные действия над объектом определяет каталог операций MSB.
-Выбор алгоритма не добавляет новую команду: используются общие операции
-уровней. TOML регистрирует доверенный код при сборке; JSON проекта выбирает
-его имя и не импортирует Python по произвольному пути.
-
-[Сборка и установка в контейнере](../deployment/CONTAINER.md).
-Ниже также показан вариант отдельного устанавливаемого пакета.
+Настройки лежат в `scenario.config['module_parameters'][module.name]`.
+[Объявление Module, блокнот, установка и проверки пакета](../architecture/EXTENSIONS.md)
+одинаковы для всех уровней; ниже — физическая задача и полный пример.
 
 ## Связь L2 с цифровым двойником: одна функция
 
@@ -361,7 +284,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-scipy-scheduler"
 version = "0.1.0"
-dependencies = ["asc-mission-planner", "scipy>=1.16,<2"]
+dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy>=1.16,<2"]
 
 [project.entry-points."mission_planner.plugins"]
 scipy_scheduler = "scipy_scheduler_example:application_plugin"

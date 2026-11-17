@@ -93,11 +93,18 @@ def software_manifest(*, data_root=None, registry=None, planner=None):
         registry = default_registry()
     inputs = {plugin.name: plugin.provenance_inputs(data_root=data_root)
               for plugin in registry.application_plugins() if plugin.provenance_inputs is not None}
+    from mission_planner.app.registry import implementation_manifest
+    providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
+        'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
+        'operations': {descriptor.id: implementation_manifest(implementation)
+                       for implementation, descriptor in plugin.operations}}
+        for plugin in registry.application_plugins()}
     from mission_planner.app.source_version import source_version
     return {"schema": "software-manifest-3.0", "python": platform.python_version(),
             "application_source": source_version(),
             "packages": versions, "source_sha256": digest(sources),
             "source_lock": source_lock, "source_lock_sha256": digest(source_lock),
             "plugin_inputs": inputs,
+            "providers": providers,
             "engines": registry.provenance() if registry is not None else None,
             "routine_compilers": planner.routines.provenance() if planner is not None else None}

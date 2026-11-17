@@ -69,9 +69,75 @@ def engine_spec(engine_class, kind: str, plugin_id: str, *, scenarios=None, **ca
 class EngineRegistry:
     """Выбор по kind/id с проверкой версии, а не динамический импорт кода проекта."""
 
-    def __init__(self, *, plugins=None):
+    def __init__(self, *, plugins=None, context=None):
+        from mission_planner.ports.execution_context import EngineContext
         self.engines = {}
         self.plugins = plugins
+        self.context = context or EngineContext()
+        if self.context.registry is not None:
+            raise PlannerError('ENGINE_CONTEXT_BOUND', 'Контекст уже принадлежит реестру')
+        self.context.registry = self
+        self.factories = {}
+        self._factory_instances = {}
+
+    def register_factory(self, factory, *, _instance=None):
+        """Construct one instance with this registry's project/run context."""
+        from mission_planner.ports.execution_context import EngineFactory
+        if not isinstance(factory, EngineFactory):
+            raise PlannerError('ENGINE_FACTORY_INVALID', 'Нужна декларация EngineFactory')
+        key = (factory.kind, factory.plugin_id)
+        if key in self.engines:
+            raise PlannerError('ENGINE_DUPLICATE', 'Движок уже зарегистрирован')
+        instance = factory.construct(self.context) if _instance is None else _instance
+        if _instance is not None:
+            from mission_planner.ports.execution_context import claim_engine
+            if (instance.spec.kind, instance.spec.plugin_id) != key:
+                raise PlannerError('ENGINE_FACTORY_RESULT_INVALID', 'Фабрика и экземпляр имеют разные ID')
+            claim_engine(instance, self.context)
+        try:
+            self.register(instance)
+        except BaseException:
+            closer = getattr(instance, 'close', None)
+            if callable(closer):
+                closer()
+            raise
+        self.factories[key] = factory
+        self._factory_instances[key] = instance
+
+    def for_context(self, context):
+        """Factory declarations may be reused; mutable engine instances may not."""
+        from mission_planner.ports.execution_context import copy_engine
+        bound = EngineRegistry(plugins=self.application_plugins(), context=context)
+        memo = {id(self): bound, id(self.context): context}
+        try:
+            for key, engine in self.engines.items():
+                factory = self.factories.get(key)
+                if factory is not None and self._factory_instances.get(key) is engine:
+                    bound.register_factory(factory)
+                else:
+                    bound.register(copy_engine(engine, memo))
+        except BaseException:
+            context.close()
+            raise
+        return bound
+
+    def close(self):
+        """Release only the instances owned by this scoped registry."""
+        closed, errors = set(), []
+        instances = tuple(self.engines.values())
+        self.engines.clear()
+        self._factory_instances.clear()
+        for engine in instances:
+            if id(engine) not in closed:
+                closer = getattr(engine, 'close', None)
+                if callable(closer):
+                    try:
+                        closer()
+                    except Exception as error:  # noqa: BLE001 - release every installed provider before reporting cleanup failures
+                        errors.append(error)
+                closed.add(id(engine))
+        if errors:
+            raise ExceptionGroup('Не удалось закрыть движки запуска', errors)
 
     def application_plugins(self):
         """None выбирает установленные плагины; () оставляет только общее ядро."""
@@ -185,10 +251,16 @@ class EngineRegistry:
         if engine.spec.kind in {'observation', 'science'}:
             from mission_planner.app.science import science_contract
             science_contract(engine)
+        binder = getattr(engine, 'bind_run_control', None)
+        if callable(binder):
+            from mission_planner.ports.run_control import RunControl
+            binder(RunControl(check=self.context.check, cancelled=self.context.cancelled,
+                              progress=self.context.report_progress))
         self.engines[key] = engine
 
     def get(self, kind: str, plugin_id: str):
         """Отсутствующая capability не подменяется незаявленным fallback."""
+        self.context.ensure_open()
         try:
             return self.engines[kind, plugin_id]
         except KeyError as error:
@@ -203,6 +275,9 @@ class EngineRegistry:
         result = []
         for key, engine in sorted(self.engines.items()):
             item = {"spec": engine.spec.to_dict(), "implementation": implementation_manifest(type(engine))}
+            factory = self.factories.get(key)
+            if factory is not None and self._factory_instances.get(key) is engine:
+                item['factory'] = factory.provenance()
             if hasattr(engine, "provenance_inputs"):
                 item["inputs"] = engine.provenance_inputs()
             result.append(item)
@@ -218,10 +293,18 @@ class EngineRegistry:
         return engine
 
 
-def default_registry(*, artifact_store=None, project_id=None, plugins=None):
+def default_registry(*, artifact_store=None, project_id=None, plugins=None, context=None):
     """Собрать явно выбранные установленные расширения без знания их сценариев."""
-    registry = EngineRegistry(plugins=plugins)
-    for plugin in registry.application_plugins():
-        if plugin.register_engines is not None:
-            plugin.register_engines(registry, artifact_store=artifact_store, project_id=project_id)
+    from mission_planner.ports.execution_context import EngineContext
+    context = context or EngineContext(artifact_store=artifact_store, project_id=project_id)
+    registry = EngineRegistry(plugins=plugins, context=context)
+    try:
+        for plugin in registry.application_plugins():
+            for factory in plugin.engine_factories:
+                registry.register_factory(factory)
+            if plugin.register_engines is not None:
+                plugin.register_engines(registry, artifact_store=context.artifact_store, project_id=context.project_id)
+    except BaseException:
+        context.close()
+        raise
     return registry

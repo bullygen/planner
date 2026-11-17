@@ -53,8 +53,12 @@ class ApplicationPlugin:
     system_inputs: tuple = ()
     """Описатели объектов подготовленных входов для общего состава эксперимента."""
     version: str = '0.1.0'
+    requires_core: str = '>=0.1,<0.2'
+    """Supported asc-mission-planner versions, checked before engine construction."""
     operations: tuple = ()
     """Pairs (Super class, OperationDescriptor); new verbs belong to the provider namespace."""
+    engine_factories: tuple = ()
+    """Trusted constructors receiving the current project/run EngineContext."""
 
     def __call__(self):
         """Объявление можно передать напрямую или использовать как обычную фабрику."""
@@ -209,6 +213,21 @@ def validate_plugins(plugins):
         if not isinstance(plugin, ApplicationPlugin) or not plugin.name or plugin.name in names:
             raise PlannerError('PLUGIN_INVALID', 'Нужно расширение с уникальным непустым именем')
         names.add(plugin.name)
+        from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+        from mission_planner import __version__
+        try:
+            if not isinstance(plugin.requires_core, str) or not plugin.requires_core.strip():
+                raise InvalidSpecifier('Empty core requirement')
+            compatible = SpecifierSet(plugin.requires_core).contains(__version__)
+        except InvalidSpecifier as error:
+            raise PlannerError('PLUGIN_MANIFEST_INVALID', 'Нужен диапазон совместимых версий ядра') from error
+        if not compatible:
+            raise PlannerError('PLUGIN_CORE_VERSION_UNSUPPORTED', 'Провайдер не поддерживает эту версию ядра',
+                               provider=plugin.name, requires_core=plugin.requires_core, current=__version__)
+        from mission_planner.ports.execution_context import EngineFactory
+        if not isinstance(plugin.engine_factories, tuple) or any(not isinstance(factory, EngineFactory) for factory in plugin.engine_factories):
+            raise PlannerError('PLUGIN_INVALID', 'Нужен кортеж EngineFactory')
         from msb_arch import Super
 
         from mission_planner.ports.operation import OperationDescriptor

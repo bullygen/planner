@@ -54,7 +54,9 @@ def context():
     registry.register(science)
     project = MissionProject(name='science-contract')
     project.add_item(execution)
-    return MissionPlanner(project, registry=registry), execution, observer, science
+    planner = MissionPlanner(project, registry=registry)
+    return (planner, execution, planner.registry.get('observation', observer.spec.plugin_id),
+            planner.registry.get('science', science.spec.plugin_id))
 
 
 @pytest.mark.parametrize('kind,method', [('observation', 'generate'), ('science', 'infer')])

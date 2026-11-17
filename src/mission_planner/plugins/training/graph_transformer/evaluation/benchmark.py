@@ -51,7 +51,7 @@ class CountingTwin:
         return self.twin
 
     def __getattr__(self, name):
-        return getattr(self.twin, name)
+        return getattr(object.__getattribute__(self, 'twin'), name)
 
     def simulate_nominal(self, *args, **kwargs):
         self.calls += 1

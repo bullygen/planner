@@ -53,83 +53,31 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from mission_planner.plugins.twin.system import SystemTwin
-    spacecraft_twin = SoapTwin(artifact_store=artifact_store, project_id=project_id)
-    registry.register(SystemTwin(registry))
-    registry.register(SystemScheduler())
-    for engine in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
-        registry.register(engine(scenarios=('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)))
-    for engine in (GdsScheduler(spacecraft_twin=spacecraft_twin), WindowScheduler(spacecraft_twin), AntennaWindowScheduler(), AntennaTwin(), spacecraft_twin, EopObservationEngine(), FisherScienceEngine(),
-                   VisibilityObservationEngine(), VisibilityScienceEngine(), GeometryObservationEngine(), GeometryScienceEngine(), SingleDishObservationEngine(),
-                   SingleDishScienceEngine(), RadiometerObservationEngine(), RadiometerScienceEngine(), PacketDeliveryObservationEngine(), DataFreshnessScienceEngine(), SolarObservationEngine(), SolarEventScienceEngine(), OuterOptimizer()):
-        registry.register(engine)
-
-
-def bind_project_artifacts(registry, store, project_id):
-    """Привязать копии встроенных SOAP/L2 к текущему проекту, сохранив чужой registry.
-
-    Пользовательские реализации не меняются; их доступ к артефактам задаёт
-    автор плагина. Shared native simulator допустим, store/project context — нет.
-    """
-    from copy import copy
-
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from mission_planner.plugins.scheduler.windows import WindowScheduler
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-
-    twins = {}
-    def bind_twin(twin):
-        if type(twin) is not SoapTwin:
-            return twin
-        if id(twin) not in twins:
-            bound = copy(twin)
-            bound.artifact_store, bound.project_id = store, project_id
-            if bound._owns_simulator:
-                bound._simulator = None
-            twins[id(twin)] = bound
-        return twins[id(twin)]
-    for key, engine in list(registry.engines.items()):
-        if type(engine) is SoapTwin:
-            registry.engines[key] = bind_twin(engine)
-        elif type(engine) is GdsScheduler:
-            bound = copy(engine)
-            bound.spacecraft_twin = bind_twin(engine.spacecraft_twin)
-            registry.engines[key] = bound
-        elif type(engine) is WindowScheduler:
-            bound = copy(engine)
-            bound.twin = bind_twin(engine.twin)
-            bound.local = copy(engine.local)
-            bound.local.spacecraft_twin = bound.twin
-            registry.engines[key] = bound
-
-
-def configure_planner(planner):
-    """Контекст проекта для штатных композитных и обученных движков."""
-    bind_project_artifacts(planner.registry, planner.artifact_store, planner.project.name)
-    from mission_planner.plugins.twin.system import SystemTwin
-    key = ('twin', 'system')
-    if type(planner.registry.engines.get(key)) is SystemTwin:
-        planner.registry.engines[key] = SystemTwin(planner.registry, planner)
+    from mission_planner.ports.execution_context import EngineFactory
     from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
-    for engine in (LearnedScheduler(planner), LearnedOuterOptimizer(planner)):
-        key = (engine.spec.kind, engine.spec.plugin_id)
-        existing = planner.registry.engines.get(key)
-        if existing is None:
-            planner.registry.register(engine)
-        elif type(existing) is type(engine):
-            # Встроенный learned engine содержит ссылку на конкретный project.
-            # Переданный registry не мутируется и не привязывает второй project к первому.
-            planner.registry.engines[key] = engine
-    from copy import copy
 
-    from mission_planner.app.provenance import software_manifest
-    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-    for key, engine in list(planner.registry.engines.items()):
-        if type(engine) is OuterOptimizer:
-            # Closure читает окончательный registry, включая замены перед запуском.
-            bound = copy(engine)
-            bound.version_provider = lambda: software_manifest(planner=planner)
-            planner.registry.engines[key] = bound
+    context = registry.context
+    def add(instance, create):
+        registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id, create), _instance=instance)
+
+    spacecraft_twin = SoapTwin(artifact_store=context.artifact_store, project_id=context.project_id)
+    add(spacecraft_twin, lambda ctx: SoapTwin(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
+    add(SystemTwin(registry, context), lambda ctx: SystemTwin(ctx.registry, ctx))
+    add(GdsScheduler(spacecraft_twin=spacecraft_twin), lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.get('twin', 'soap')))
+    add(WindowScheduler(spacecraft_twin), lambda ctx: WindowScheduler(ctx.registry.get('twin', 'soap')))
+    for cls in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
+        domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)
+        add(cls(scenarios=domains), lambda ctx, cls=cls, domains=domains: cls(scenarios=domains))
+    for cls in (SystemScheduler, AntennaWindowScheduler, AntennaTwin, EopObservationEngine, FisherScienceEngine,
+                VisibilityObservationEngine, VisibilityScienceEngine, GeometryObservationEngine, GeometryScienceEngine,
+                SingleDishObservationEngine, SingleDishScienceEngine, RadiometerObservationEngine, RadiometerScienceEngine,
+                PacketDeliveryObservationEngine, DataFreshnessScienceEngine, SolarObservationEngine, SolarEventScienceEngine):
+        add(cls(), lambda ctx, cls=cls: cls())
+    add(OuterOptimizer(version_provider=context.software_manifest),
+        lambda ctx: OuterOptimizer(version_provider=ctx.software_manifest))
+    for cls in (LearnedScheduler, LearnedOuterOptimizer):
+        add(cls(context), lambda ctx, cls=cls: cls(ctx))
 
 
 def application_plugin():
@@ -216,7 +164,7 @@ def application_plugin():
         web_extensions=extensions(),
         assessment_annotations=(attach_network_availability,),
         routine_compilers=(AntennaScanRoutine, SoapActionRoutine), configuration_entries=configuration_entries,
-        configure_planner=configure_planner, provenance_inputs=provenance_inputs, evaluation_inputs=evaluation_inputs,
+         provenance_inputs=provenance_inputs, evaluation_inputs=evaluation_inputs,
         data_views={"orbit-windows-1.0": CANDIDATE_VIEW},
         tasks=(*ANTENNA, AntennaQuality, EvaluationMeasurements, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
         experiment_families={'intent_evaluation': IntentEvaluationFamily()},

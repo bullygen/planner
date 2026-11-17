@@ -115,6 +115,7 @@ def test_refinement_keeps_fine_prefix_when_next_grid_is_sixty_seconds(tmp_path):
     registry.engines[("twin", "soap")] = twin
     project = MissionProject(name="campaigns"); project.add_item(intent)
     planner = MissionPlanner(project, registry=registry, run_directory=tmp_path)
+    twin = planner.registry.get('twin', 'soap')
     allocation = planner.run_task(intent, windows=calendar, task='allocate_mission')
     first = planner.run_task(allocation, task='refine_mission')
     assert first.status == "PARTIAL" and first.schedule.scenario.horizon_s == 1260.

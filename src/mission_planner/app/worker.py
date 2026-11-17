@@ -1,16 +1,17 @@
 """Worker supervisor: процесс на job, отдельные CPU/trainer очереди и crash recovery."""
 
-import os
 import json
+import os
 import signal
 import subprocess
 import sys
 import time
 import uuid
+from datetime import UTC
 from pathlib import Path
 
-from mission_planner.app.job_manager import JobManager
 from mission_planner.app.compute_budget import ProcessMonitor, resolve_limits
+from mission_planner.app.job_manager import JobManager
 from mission_planner.errors import PlannerError
 from mission_planner.storage.local_project_store import ProjectStore, atomic_json
 
@@ -29,8 +30,8 @@ def recover_orphans(jobs):
             except OSError:
                 pass
         # Между claim и Popen есть короткое окно. Свежий claim не считаем orphan.
-        from datetime import datetime, timezone
-        age = (datetime.now(timezone.utc) - datetime.fromisoformat(job["updated_at"])).total_seconds()
+        from datetime import datetime
+        age = (datetime.now(UTC) - datetime.fromisoformat(job["updated_at"])).total_seconds()
         if not alive and age > 60:
             directory = jobs.store.project_path(job["project_id"]) / "runs" / job["id"]
             claim = directory / "process-claim.json"
@@ -38,6 +39,17 @@ def recover_orphans(jobs):
                 marker = json.loads(claim.read_text())["marker"]
                 # Остановка по сохранённому marker не зависит от новой политики.
                 ProcessMonitor(None, marker, directory, {}).terminate()
+            from mission_planner.app.job_publication import reconcile_completion
+            try:
+                completed = reconcile_completion(jobs.store, jobs, job)
+            except PlannerError as error:
+                jobs.update(job['id'], job['token'], status='FAILED', error=str(error))
+                atomic_json(directory / 'error.json', {'code': error.code, 'error': str(error)})
+                recovered.append(job['id'])
+                continue
+            if completed:
+                recovered.append(job['id'])
+                continue
             jobs.update(job["id"], job["token"], status="PAUSED", error="Worker завершился; доступен resume исходного snapshot")
             recovered.append(job["id"])
     return recovered
@@ -46,6 +58,11 @@ def recover_orphans(jobs):
 def supervise_job(store, jobs, current):
     """Принудительный предел снаружи native/GDS/PyTorch и сохранение usage при resume."""
     directory = store.project_path(current["project_id"]) / "runs" / current["id"]
+    request = jobs.read_request(current)
+    from mission_planner.app.job_publication import reconcile_completion, require_retry_safe
+    if reconcile_completion(store, jobs, current, request=request):
+        return
+    require_retry_safe(directory)
     kind = current['execution_kind']
     limits = resolve_limits(current["attributes"].get("compute_budget"), data_root=store.root, kind=kind, snapshot=True)
     from mission_planner.app.execution_receipt import process_requirements, publish_receipt
@@ -99,7 +116,8 @@ def supervise_job(store, jobs, current):
             usage = usage | {"exit_code": process.returncode, "forced_stop": forced[1] if forced else None}
             atomic_json(directory / "usage.json", usage)
         final = jobs.get(current["id"])
-        if forced or final["status"] == "RUNNING":
+        completed = reconcile_completion(store, jobs, final, request=request) if final['status'] != 'COMPLETE' else True
+        if not completed and (forced or final["status"] == "RUNNING"):
             status, error = forced or ("PAUSED", f"Процесс прерван (exit={process.returncode}); доступен resume")
             jobs.update(current["id"], current["token"], status=status, error=error)
             manifest_path = directory / "manifest.json"
@@ -143,13 +161,15 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None):
                 continue
             try:
                 supervise_job(store, jobs, current)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - keep the supervisor alive after arbitrary child/provider failures
                 # Сервер мог измениться после enqueue/resume. Недоступная
                 # ёмкость до Popen не должна лишать snapshot возможности resume.
                 waiting_for_resources = isinstance(error, PlannerError) and error.code in {
                     "RESOURCE_CAPACITY_EXCEEDED", "RESOURCE_CAPS_INVALID"}
                 jobs.update(current["id"], current["token"],
                             status="PAUSED" if waiting_for_resources else "FAILED", error=str(error))
+                directory = store.project_path(current['project_id']) / 'runs' / current['id']
+                atomic_json(directory / 'error.json', {'code': getattr(error, 'code', None), 'error': str(error)})
             current = None
             if once or job_id is not None:
                 return

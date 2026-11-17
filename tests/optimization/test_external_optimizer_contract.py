@@ -48,7 +48,7 @@ def context(tmp_path, *, engine=None, control=None, progress=None):
     project.add_item(intent)
     planner = MissionPlanner(project, registry=registry, run_directory=tmp_path,
                              control=control, progress=progress)
-    return planner, intent, [variable], engine
+    return planner, intent, [variable], planner.registry.get('outer', engine.spec.plugin_id)
 
 
 def test_external_optimizer_receives_own_parameters_and_real_evaluator(tmp_path):

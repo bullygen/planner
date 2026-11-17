@@ -216,6 +216,7 @@ def test_http_report_request_runs_existing_task_without_model_state_change(resul
     store.save(planner.project.name, planner.project)
     versions = read_json(planner, by_role(run, 'model-contract'))['versions']
     monkeypatch.setattr(run_controller, 'software_manifest', lambda **kwargs: versions)
+    monkeypatch.setattr('mission_planner.app.provenance.software_manifest', run_controller.software_manifest)
     app = create_app(store.root, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('fixture', 'test-password-with-length', 'admin', bootstrap=True)
     with TestClient(app) as client:

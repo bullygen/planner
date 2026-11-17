@@ -102,6 +102,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
     registry = EngineRegistry()
     registry.register(engine)
     planner = MissionPlanner(project, registry=registry)
+    engine = planner.registry.get('scheduler', 'gds')
     planner.repair(schedule)
     assert isinstance(engine.received, DynamicConstraintFeedback)
     assert engine.received.realized_durations == ({} if representation == "stale" else {"recovery:stabilize": 79.})

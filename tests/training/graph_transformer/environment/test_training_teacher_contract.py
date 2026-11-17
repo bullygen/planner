@@ -45,6 +45,12 @@ class ReadyTeacher:
         return ScheduleCandidate(name='ready', scenario=intent.scenario.clone(), goals=intent.goals.clone(),
                                  actions=actions, status='FEASIBLE')
 
+    def check(self, schedule, *, twin, revalidate_block_configuration=False):
+        raise AssertionError('The prepared teacher fixture must not recheck a saved L3 result')
+
+    def repair(self, schedule, feedback, **options):
+        raise AssertionError('The prepared teacher fixture must not repair a saved L3 result')
+
 
 @pytest.fixture
 def teacher_fixture(input_factory, monkeypatch):

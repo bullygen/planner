@@ -59,11 +59,12 @@ class LearnedOuterOptimizer:
                             'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
                             'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
 
-    def __init__(self, planner):
-        self.planner = planner
+    def __init__(self, context):
+        from mission_planner.ports.execution_context import engine_context
+        self.context = engine_context(context)
         from mission_planner.plugins.outer.optimization.nsga import search_parameters_schema
         self.spec = engine_spec(type(self), "outer", "learned", value_ranking=True, true_pareto_external=True,
-                                scenarios=supported_scenarios(planner), production_benchmark_role="l1", continuous_refinement="baseline",
+                                scenarios=supported_scenarios(self.context), production_benchmark_role="l1", continuous_refinement="baseline",
                                 optimizer_modes={'pareto': search_parameters_schema(), 'extrema': search_parameters_schema()})
 
     def optimize(self, intent, variables, evaluator, directory, *, benchmark=False, bundle=None, **arguments):
@@ -71,7 +72,7 @@ class LearnedOuterOptimizer:
         from mission_planner.domain import ModelRegistryEntry
         validate_budgets(arguments.get('generations', 10), arguments.get('population', 24))
         configuration = intent.scenario.config.get("learned_outer", {})
-        baseline = OuterOptimizer(version_provider=lambda: software_manifest(planner=self.planner))
+        baseline = OuterOptimizer(version_provider=lambda: software_manifest(planner=self.context))
 
         def fallback(reason):
             nonlocal bundle
@@ -87,9 +88,8 @@ class LearnedOuterOptimizer:
         if not isinstance(configuration, dict):
             validate_learned_configuration(configuration)
         # Неподдерживаемая block_start/config ветвь не загружает Torch/веса.
-        from mission_planner.plugins.training.graph_transformer.data.production import control_progress
         from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
-        entry = self.planner.project.get_item(configuration["model_entry"])
+        entry = self.context.project.get_item(configuration["model_entry"])
         if not isinstance(entry, ModelRegistryEntry) or entry.state in ("RETIRED", "REJECTED"):
             raise PlannerError("MODEL_ENTRY_REQUIRED", "Нужна активная model registry entry")
         if not benchmark and (not intent.scenario.sandbox or entry.state == "PRODUCTION"):
@@ -97,7 +97,7 @@ class LearnedOuterOptimizer:
                 objective_definitions,
                 production_approval,
             )
-            reason = production_approval(self.planner, entry, "l1", outer_search_contract(configuration, variables, arguments),
+            reason = production_approval(self.context, entry, "l1", outer_search_contract(configuration, variables, arguments),
                                          definitions=objective_definitions(intent.scenario))
             if reason:
                 return fallback(reason)
@@ -111,7 +111,7 @@ class LearnedOuterOptimizer:
                     ModelBundle,
                     model_call,
                 )
-                bundle = model_call(ModelBundle, self.planner, entry)
+                bundle = model_call(ModelBundle, self.context, entry)
         except PlannerError as error:
             if not error.code.startswith("MODEL_"):
                 raise
@@ -122,7 +122,7 @@ class LearnedOuterOptimizer:
         if "simulator_value_training" not in bundle.contract["trained_stages"]:
             return fallback("L1_VALUE_HEAD_NOT_TRAINED")
         tolerance = configuration.get("ood_range_tolerance", 0.)
-        if bundle.ood(build_graph(intent, plugins=self.planner.registry.application_plugins()), range_tolerance=tolerance)["detected"]:
+        if bundle.ood(build_graph(intent, plugins=self.context.registry.application_plugins()), range_tolerance=tolerance)["detected"]:
             return fallback("L1_INPUT_OOD")
         specs = intent.scenario.config.get("objectives", [])
         if any("objective:" + item["name"] not in bundle.contract["regression_heads"] for item in specs):
@@ -136,7 +136,7 @@ class LearnedOuterOptimizer:
         def select(candidates, count, generation, archive=()):
             nonlocal bundle
             from mission_planner.plugins.outer.optimization.learned_selection import screen_candidates
-            selected, details = screen_candidates(self.planner, bundle, candidates, count,
+            selected, details = screen_candidates(self.context, bundle, candidates, count,
                 total=len(candidates), seed=intent.seed, generation=generation, configuration=configuration,
                 objective_specs=specs, archive=archive, preferences=preferences)
             if selected is None:
@@ -152,4 +152,4 @@ class LearnedOuterOptimizer:
 
     def sensitivity(self, intent, configurations, evaluator, directory):
         """Sensitivity требует настоящих физических оценок всех заданных точек."""
-        return OuterOptimizer(version_provider=lambda: software_manifest(planner=self.planner)).sensitivity(intent, configurations, evaluator, directory)
+        return OuterOptimizer(version_provider=lambda: software_manifest(planner=self.context)).sensitivity(intent, configurations, evaluator, directory)

@@ -51,7 +51,10 @@ def context():
     registry.register(scheduler)
     project = MissionProject(name='binding-project')
     project.add_item(intent)
-    return MissionPlanner(project, registry=registry), intent, twin, scheduler
+    planner = MissionPlanner(project, registry=registry)
+    # The template registry is not the mutable state owned by this project/run.
+    return (planner, intent, planner.registry.get('twin', twin.spec.plugin_id),
+            planner.registry.get('scheduler', scheduler.spec.plugin_id))
 
 
 def test_plan_check_and_repair_bind_the_same_selected_twin_without_mutating_registry():

@@ -178,7 +178,7 @@ application_plugin = plugin(module)
 
 ## Блокнот и HTTPS используют одни операции
 
-В блокноте передайте `plugins=notebook_plugins(module)` в `MissionPlanner`.
+Для модуля, объявленного в ячейке, передайте `plugins=notebook_plugins(module)` в `MissionPlanner`.
 Для сохраняемых весов нужны `ProjectStore` и `run_directory`; полный пример ниже
 показывает их создание. Функции предыдущих ячеек работают в этом процессе.
 
@@ -206,16 +206,7 @@ result = planner.propose(intent, model_entry=model, sandbox=True)
 архитектуры; они не принимают произвольные внешние веса. Сравнение внешней
 модели проводится её явным экспериментом, с сохранением отрицательных результатов.
 
-Для HTTPS достаточно того же Python-файла:
-
-1. Разместите функции и `application_plugin` в `src/my_policy/__init__.py`.
-2. Добавьте `"my_policy*"` к `include` в `[tool.setuptools.packages.find]`.
-3. Добавьте точку подключения и зависимости внешней библиотеки:
-
-```toml
-[project.entry-points."mission_planner.plugins"]
-my_policy = "my_policy:application_plugin"
-```
+Для очереди установите пакет с [entry point и проверками совместимости](../architecture/EXTENSIONS.md).
 
 После установки перезапустите сервер и trainer. В общем редакторе конфигурации
 выберите **«L5 · Обучение»**, задайте параметры и сохраните новую версию задачи.
@@ -375,7 +366,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-external-ppo"
 version = "0.1.0"
-dependencies = ["asc-mission-planner", "stable-baselines3==2.7.1", "gymnasium==1.2.2"]
+dependencies = ["asc-mission-planner>=0.1,<0.2", "stable-baselines3==2.7.1", "gymnasium==1.2.2"]
 
 [project.entry-points."mission_planner.plugins"]
 external_ppo_example = "external_ppo_example:application_plugin"
@@ -384,8 +375,8 @@ external_ppo_example = "external_ppo_example:application_plugin"
 where = ["src"]
 ```
 
-Пакет устанавливается в среду приложения и trainer. При работе только в блокноте
-достаточно установить зависимости и передать `training_module` в `notebook_plugins`.
+Пакет устанавливается в среду приложения и trainer и обнаруживается через entry point.
+Повторно передавать установленный модуль в `notebook_plugins` не нужно.
 
 ## Самостоятельный расчёт из блокнота
 

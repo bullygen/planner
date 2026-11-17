@@ -556,15 +556,22 @@ class FunctionOptimizer(FunctionEngine):
 def plugin(*modules, name=None, factories=(), **options):
     """Готовый ApplicationPlugin для экспорта в entry point; функция-фабрика не нужна."""
     from mission_planner.app.extensions import ApplicationPlugin
+    from mission_planner.ports.execution_context import EngineFactory
     if any(not isinstance(module, Module) for module in modules):
         raise PlannerError('MODULE_INVALID', 'Нужны объявления Module')
-    if any(not callable(factory) for factory in factories) or 'register_engines' in options:
-        raise PlannerError('MODULE_INVALID', 'Дополнительные движки задаются фабриками без аргументов')
+    if any(not isinstance(factory, EngineFactory) and not callable(factory) for factory in factories) or 'register_engines' in options:
+        raise PlannerError('MODULE_INVALID', 'Дополнительные движки задаются EngineFactory либо совместимой фабрикой без аргументов')
     def register(registry, **kwargs):
         for module in modules:
-            registry.register(module.engine())
+            registry.register_factory(EngineFactory(LEVELS[module.level][0], module.name,
+                lambda context, module=module: module.engine()))
         for factory in factories:
-            registry.register(factory())
+            if isinstance(factory, EngineFactory):
+                registry.register_factory(factory)
+            else:
+                instance = factory()
+                registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id,
+                    lambda context, factory=factory: factory()), _instance=instance)
     name = name or 'modules:' + ','.join(sorted(module.level + '/' + module.name for module in modules))
     return ApplicationPlugin(name=name, register_engines=register, **options)
 

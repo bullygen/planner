@@ -260,12 +260,16 @@ def test_worker_pause_resume_uses_same_checkpoint_directory_and_saved_request(sc
     data = scripted_trainer
     store, project = data.planner.artifact_store, data.planner.project
     store.save(project.name, project)
+    original_planner = run_controller.MissionPlanner
+    class FixturePlanner(original_planner):
+        def __init__(self, *args, registry=None, **kwargs):
+            super().__init__(*args, registry=data.planner.registry if registry is None else registry, **kwargs)
+    # Pin the same provider set during admission and in the resumed worker.
+    monkeypatch.setattr('mission_planner.app.manipulator.MissionPlanner', FixturePlanner)
+    monkeypatch.setattr(run_controller, 'MissionPlanner', FixturePlanner)
     jobs = JobManager(store, plugins=data.planner.registry.application_plugins())
     job = jobs.enqueue(project.name, 'train', data.dataset.name, {'configuration': data.config},
                        'fixture', project.fingerprint())
-    original_planner = run_controller.MissionPlanner
-    monkeypatch.setattr(run_controller, 'MissionPlanner', lambda *args, **kwargs:
-        original_planner(*args, registry=data.planner.registry, **kwargs))
     original_epoch = learning.run_epoch
     paused = []
     def epoch(context, *args, **kwargs):

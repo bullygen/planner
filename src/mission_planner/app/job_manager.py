@@ -3,7 +3,7 @@
 import json
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from typing import ClassVar
 
@@ -59,6 +59,8 @@ class JobManager:
             # при откате image. Запись задания и его очереди атомарна.
             connection.execute("""CREATE TABLE IF NOT EXISTS job_execution (
                 job_id TEXT PRIMARY KEY, execution_kind TEXT NOT NULL CHECK(execution_kind IN ('worker','trainer')))""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS job_envelopes (
+                job_id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, idempotency_key TEXT NOT NULL)""")
             names = sorted(type(self).TRAINING_OPERATIONS)
             # Старые run_task работали в worker. Восстанавливаем прежнее
             # назначение также для записей, добавленных старой версией после отката.
@@ -101,7 +103,7 @@ class JobManager:
         kind = self.execution_kind(operation, attributes)
         attributes = dict(attributes)
         job_id, now = uuid.uuid4().hex, utc_now()
-        with self.store.lock(project_id) as root:
+        with self.store.lock(project_id) as root, ExitStack() as cleanup:
             project = self.store.open(project_id)
             if project.fingerprint() != expected_fingerprint:
                 raise PlannerError("REVISION_CONFLICT", "Исходный проект уже изменён")
@@ -109,6 +111,7 @@ class JobManager:
             from mission_planner.app.manipulator import MissionPlanner
             from mission_planner.ports.operation import portable
             planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store)
+            cleanup.callback(planner.close)
             attributes = portable(planner.validate_request(operation, subject, attributes))
             # The request must be portable before any run directory or database row is created.
             json_bytes(attributes)
@@ -138,21 +141,75 @@ class JobManager:
             attributes['compute_budget'] = resolve_limits(requested, data_root=self.store.root, kind=kind)
             from mission_planner.app.execution_receipt import admit_requirements
             admit_requirements(requirements, attributes['compute_budget'])
+            from mission_planner.app.provenance import software_manifest
+            from mission_planner.domain.jobs import JobEnvelope, artifact_references
+            inputs = artifact_references(project.to_dict())
+            for reference in inputs:
+                self.store.artifact_path(project_id, reference)
+            versions = digest(software_manifest(planner=planner))
             directory = root / "runs" / job_id
             directory.mkdir()
             atomic_json(directory / "input-project.json", project.to_dict())
-            atomic_json(directory / "request.json", {"operation": operation, "object_name": object_name,
-                                                       "attributes": attributes, "owner": owner,
-                                                       "execution_kind": kind,
-                                                       "execution_requirements": requirements,
-                                                       "operation_contract": contract,
-                                                       "project_fingerprint": expected_fingerprint})
+            snapshot = self.store.put_artifact_file(project_id, directory / 'input-project.json',
+                role='job-input-project', media_type='application/json')
+            envelope = JobEnvelope.create(name=job_id, job_id=job_id, project_id=project_id,
+                operation=operation, object_name=object_name, attributes=attributes, owner=owner,
+                execution_kind=kind, execution_requirements=requirements, operation_contract=contract,
+                project_fingerprint=expected_fingerprint, input_project=snapshot, input_artifacts=inputs,
+                engine_digest=versions,
+                retry_policy='manual' if descriptor.side_effect_class == 'external' else 'recompute')
+            atomic_json(directory / "request.json", envelope.to_dict())
             with self.connect() as connection:
                 connection.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,NULL,NULL,?,NULL,?,?,?,NULL,NULL)",
                                    (job_id, project_id, operation, object_name, json_bytes(attributes).decode(), owner,
                                     "QUEUED", "{}", now, now, expected_fingerprint))
                 connection.execute('INSERT INTO job_execution VALUES (?,?)', (job_id, kind))
+                connection.execute('INSERT INTO job_envelopes VALUES (?,?,?)',
+                                   (job_id, digest(envelope.to_dict()), envelope.idempotency_key))
         return self.get(job_id)
+
+    def read_request(self, job):
+        """Restore canonical requests and legacy snapshots without executing providers."""
+        from mission_planner.domain.jobs import JobEnvelope
+        from mission_planner.storage.local_project_store import digest
+        directory = self.store.project_path(job['project_id']) / 'runs' / job['id']
+        try:
+            value = json.loads((directory / 'request.json').read_text())
+        except (OSError, ValueError) as error:
+            raise PlannerError('JOB_ENVELOPE_INVALID', 'Не удалось прочитать сохранённый запрос') from error
+        if not isinstance(value, dict):
+            raise PlannerError('JOB_ENVELOPE_INVALID', 'Нужен JSON-объект запроса')
+        with self.connect() as connection:
+            fixed = connection.execute('SELECT * FROM job_envelopes WHERE job_id=?', (job['id'],)).fetchone()
+        if fixed is not None:
+            if digest(value) != fixed['sha256']:
+                raise PlannerError('JOB_INPUT_CHANGED', 'Закреплённый конверт задания изменился')
+            try:
+                envelope = JobEnvelope.from_dict(value)
+            except Exception as error:
+                raise PlannerError('JOB_ENVELOPE_INVALID', 'Некорректный переносимый запрос') from error
+            if (envelope.to_dict() != value or envelope.idempotency_key != fixed['idempotency_key']
+                    or envelope.job_id != job['id'] or envelope.project_id != job['project_id']):
+                raise PlannerError('JOB_ENVELOPE_INVALID', 'Конверт не соответствует записи задания')
+            from mission_planner.storage.local_project_store import file_digest
+            try:
+                if file_digest(directory / 'input-project.json') != envelope.input_project.sha256:
+                    raise PlannerError('JOB_INPUT_CHANGED', 'Исходная версия проекта изменилась')
+                for reference in [envelope.input_project, *envelope.input_artifacts]:
+                    self.store.artifact_path(job['project_id'], reference)
+            except OSError as error:
+                raise PlannerError('JOB_INPUT_MISSING', 'Исходный файл задания недоступен') from error
+        elif value.get('format_id') is not None or value.get('type') is not None:
+            raise PlannerError('JOB_ENVELOPE_INVALID', 'Нет закреплённой идентичности конверта')
+        else:
+            # Before explicit queue metadata, the migrated DB preserves the original pool.
+            value.setdefault('execution_kind', job['execution_kind'])
+        expected = {'operation': job['operation'], 'object_name': job['object_name'],
+                    'attributes': job['attributes'], 'owner': job['owner'],
+                    'project_fingerprint': job['fingerprint'], 'execution_kind': job['execution_kind']}
+        if any(value.get(key) != item for key, item in expected.items()):
+            raise PlannerError('JOB_INPUT_CHANGED', 'Запрос не соответствует записи задания')
+        return value
 
     def get(self, job_id):
         """Снимок статуса без чтения больших numerical outputs."""

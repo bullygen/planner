@@ -279,15 +279,18 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     from mission_planner.storage import ProjectStore
     store = ProjectStore(tmp_path); project = store.create('measured')
     _, intent = setup(); project.add_item(intent); store.save('measured', project)
-    jobs = JobManager(store)
-    job = jobs.enqueue('measured', 'evaluate', intent.name, {}, 'fixture', project.fingerprint())
-    claim = jobs.claim(job_id=job['id'])
     custom = registry()
     from mission_planner.domain import EngineSpec
     custom.engines['twin', 'soap'] = NS(spec=EngineSpec(name='soap', kind='twin', plugin_id='soap',
         plugin_version='fixture', implementation_digest='b'*64, scenarios=['spacecraft']), cancelled=None)
     monkeypatch.setattr(run_controller, 'MissionPlanner', lambda project, **options: MissionPlanner(project, registry=custom, **options))
-    monkeypatch.setattr(run_controller, 'software_manifest', lambda **kw: {'source_sha256': 'a'*64})
+    versions = lambda **kw: {'source_sha256': 'a'*64}
+    # Admission and execution describe the same deliberately synthetic providers.
+    monkeypatch.setattr(run_controller, 'software_manifest', versions)
+    monkeypatch.setattr('mission_planner.app.provenance.software_manifest', versions)
+    jobs = JobManager(store)
+    job = jobs.enqueue('measured', 'evaluate', intent.name, {}, 'fixture', project.fingerprint())
+    claim = jobs.claim(job_id=job['id'])
     run_controller.execute_job(tmp_path, job['id'], claim['token'])
     final = jobs.get(job['id'])
     assert final['status'] == 'COMPLETE', final

@@ -257,11 +257,10 @@ def test_preparation_operation_is_queued_and_preserves_source_without_physics(tm
 
 def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,tmp_path):
     import builtins
-    from types import SimpleNamespace
 
     from mission_planner.app.registry import EngineRegistry
     from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
-    engine=LearnedOuterOptimizer(SimpleNamespace(registry=EngineRegistry()))
+    engine=LearnedOuterOptimizer(EngineRegistry().context)
     real_import=builtins.__import__
     def guarded(name,*args,**kwargs):
         if name.startswith(('torch','mission_planner.plugins.training')):
@@ -276,14 +275,15 @@ def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,t
 
 def test_learned_scheduler_receives_materialized_locks_before_feature_extraction(monkeypatch):
     import sys
-    from types import ModuleType, SimpleNamespace
+    from types import ModuleType
 
     from mission_planner.app.registry import EngineRegistry
-    from mission_planner.domain import ModelRegistryEntry
+    from mission_planner.domain import MissionProject, ModelRegistryEntry
+    from mission_planner.integration import EngineContext
     from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
-    registry=EngineRegistry(); registry.register(GdsScheduler())
     entry=ModelRegistryEntry(name='fixture-model')
-    planner=SimpleNamespace(registry=registry,project=SimpleNamespace(get_item=lambda _:entry))
+    project=MissionProject(name='learned-blocks'); project.add_item(entry)
+    registry=EngineRegistry(context=EngineContext(project=project)); registry.register(GdsScheduler())
     fake=ModuleType('mission_planner.plugins.training.graph_transformer.inference.engine')
     def inspect_input(planner,entry,value,configuration,**kwargs):
         assert value.blocks[0].start_s==8.
@@ -292,7 +292,7 @@ def test_learned_scheduler_receives_materialized_locks_before_feature_extraction
     fake.infer_schedule=inspect_input
     monkeypatch.setitem(sys.modules,fake.__name__,fake)
     value=DecisionCodec(fixture(),[variable()]).decode([8.])
-    assert LearnedScheduler(planner).propose(value,entry.name,{})=='prepared-before-features'
+    assert LearnedScheduler(registry.context).propose(value,entry.name,{})=='prepared-before-features'
 
 
 def test_changed_physical_configuration_does_not_reuse_old_block_contract():

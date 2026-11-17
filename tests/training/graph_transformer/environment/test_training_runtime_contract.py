@@ -190,7 +190,11 @@ def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fix
         assert child.registry.resolve('twin', candidate.scenario) is engine.twin
         engine.twin.simulate_nominal(None, 42)
         return {'front': [], 'evaluation_count': 0, 'screened_candidates': 0}
-    data.planner.registry.engines['outer', 'nsga'] = NS(optimize=optimize)
+    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+    optimizer = OuterOptimizer()
+    optimizer.spec.scenarios = ['laboratory']
+    optimizer.optimize = optimize
+    data.planner.registry.engines['outer', 'nsga'] = optimizer
     result = run_method(data.planner, data.entry, data.bundle, data.intent, [], configuration(), tmp_path / 'method', 'classical')
     assert result['full_native_calls'] == result['twin_calls'] == 1
     assert result['baseline_engine']['plugin_id'] == 'laboratory-baseline'

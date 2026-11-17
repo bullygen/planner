@@ -237,6 +237,7 @@ def test_http_composition_uses_existing_queue_and_reopens_with_exact_sources(pro
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)
     monkeypatch.setattr(run_controller, 'software_manifest', lambda **kwargs: {'fixture': 'literal-json-only'})
+    monkeypatch.setattr('mission_planner.app.provenance.software_manifest', run_controller.software_manifest)
     app = create_app(store.root, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('fixture', 'test-password-with-length', 'admin', bootstrap=True)
     with TestClient(app) as client:

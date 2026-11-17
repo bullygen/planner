@@ -203,7 +203,7 @@ def run_example(directory, *, steps=4):
     """Обучить внешнюю модель, применить её и проверить чтение сохранения."""
     from pathlib import Path
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.integration import notebook_plugins
+    from mission_planner.plugins.builtin import application_plugin as builtins
     from mission_planner.plugins.training.core.storage import by_role, read_json
     from mission_planner.storage.local_project_store import ProjectStore
     root = Path(directory)
@@ -212,7 +212,8 @@ def run_example(directory, *, steps=4):
     intent = example_intent()
     intent.scenario.config['module_parameters'] = {training_module.name: {'steps': steps}}
     project.add_item(intent)
-    planner = MissionPlanner(project, plugins=notebook_plugins(training_module),
+    # Select one copy of this provider even if the example package is already installed.
+    planner = MissionPlanner(project, plugins=(builtins(), application_plugin()),
                              artifact_store=store, run_directory=root / 'run')
     model = planner.train(intent)
     assert model.state == 'COMPLETE' and model.metrics['steps'] == steps

@@ -264,7 +264,11 @@ def test_l2_production_approval_cannot_enable_l1_or_load_weights(monkeypatch, tm
     from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     entry = ModelRegistryEntry(name='fixture', state='PRODUCTION', benchmark={'roles': {'l2': {'fixture': True}}})
     from mission_planner.app.registry import EngineRegistry
-    planner = NS(project=NS(get_item=lambda name: entry), registry=EngineRegistry())
+    from mission_planner.domain import MissionProject
+    from mission_planner.integration import EngineContext
+    project = MissionProject(name='role-gate'); project.add_item(entry)
+    registry = EngineRegistry(context=EngineContext(project=project))
+    planner = registry.context
     intent = NS(scenario=NS(sandbox=False, config={'learned_outer': {'model_entry': entry.name}}))
     def forbidden(*args, **kwargs):
         pytest.fail('unapproved model weights loaded')

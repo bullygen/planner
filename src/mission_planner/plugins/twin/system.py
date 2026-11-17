@@ -42,8 +42,10 @@ class SystemTwin:
         'content_identity': '../../domain/content.py',
         'fragment_coverage': '../../physics/data_transport/coverage.py'}
 
-    def __init__(self, registry, planner=None):
-        self.registry, self.planner = registry, planner
+    def __init__(self, registry, context=None):
+        from mission_planner.ports.execution_context import engine_context
+        self.context = engine_context(context) if context is not None else None
+        self.registry = self.context.registry if self.context is not None else registry
         self.spec = engine_spec(
             type(self),
             "twin",
@@ -65,21 +67,21 @@ class SystemTwin:
     def _simulate_component(self, local, *, seed, keep, inputs=None):
         """Считать каждый реальный вызов, в том числе внешней модели без измерителя."""
         check_budget()
-        if keep and self.planner is not None:
+        if keep and self.context is not None and self.context.has_dispatch:
             from mission_planner.storage.local_project_store import digest
             references = {}
-            saved = {item.name: item for item in self.planner.project.get_items()}
+            saved = {item.name: item for item in self.context.project.get_items()}
             for port, value in (inputs or {}).items():
                 if value.name in saved:
-                    existing = self.planner.materialize(saved[value.name])
+                    existing = self.context.materialize(saved[value.name])
                     if digest(existing.data) != digest(value.data) or digest(existing.provenance) != digest(value.provenance):
                         from mission_planner.errors import PlannerError
                         raise PlannerError('SYSTEM_RUNTIME_INPUT_CONFLICT', 'Имя расчётного входа занято другими данными')
                 else:
-                    self.planner.project.add_item(value.clone())
+                    self.context.project.add_item(value.clone())
                 references[port] = value.name
-            result = self.planner.simulate(local, seed=seed, **({'inputs': references} if references else {}))
-            return self.planner.materialize(result)
+            result = self.context.simulate(local, seed=seed, **({'inputs': references} if references else {}))
+            return self.context.materialize(result)
         twin = self.registry.resolve("twin", local.scenario)
         from mission_planner.app.runtime_inputs import bind_inputs, check_inputs
         twin, identities = bind_inputs(twin, inputs or {})
@@ -117,7 +119,7 @@ class SystemTwin:
             else:
                 model_seeds[name] = native.seed
                 result = coupled[name] if name in coupled else self._simulate_component(local, seed=native.seed, keep=keep)
-                if keep and self.planner is not None:
+                if keep and self.context is not None and self.context.has_dispatch:
                     from mission_planner.domain.science import science_identity
                     receipts[name] = {"name": result.name, "schedule_hash": schedule_hash(local),
                                       "result_hash": science_identity(result)}

@@ -27,14 +27,15 @@ class LearnedScheduler:
                             'model_contract': '../../training/graph_transformer/model/contracts.py',
                             'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
 
-    def __init__(self, planner):
-        self.planner = planner
+    def __init__(self, context):
+        from mission_planner.ports.execution_context import engine_context
+        self.context = engine_context(context)
         self.spec = engine_spec(type(self), "scheduler", "learned", repair=True, external_masks=True,
-                                scenarios=supported_scenarios(planner), baseline_fallback=True, final_physics_external=True)
+                                scenarios=supported_scenarios(self.context), baseline_fallback=True, final_physics_external=True)
 
     def check(self, schedule, *, twin, revalidate_block_configuration=False, dynamics=True):
         """Модель предложений не удостоверяет себя; проверяет классический L2."""
-        return runtime_scheduler(self.planner, schedule.scenario, twin=twin).check(schedule, twin=twin,
+        return runtime_scheduler(self.context, schedule.scenario, twin=twin).check(schedule, twin=twin,
             revalidate_block_configuration=revalidate_block_configuration, dynamics=dynamics)
 
     def plan(self, intent):
@@ -52,11 +53,11 @@ class LearnedScheduler:
             return rejected
         from mission_planner.domain import ModelRegistryEntry
         from mission_planner.plugins.training.graph_transformer.inference.engine import infer_schedule
-        entry = self.planner.project.get_item(entry_name)
+        entry = self.context.project.get_item(entry_name)
         if not isinstance(entry, ModelRegistryEntry):
             raise PlannerError("MODEL_ENTRY_REQUIRED", "Выбранный объект не является записью model registry")
-        return infer_schedule(self.planner, entry, intent, configuration)
+        return infer_schedule(self.context, entry, intent, configuration)
 
     def repair(self, schedule, feedback):
         """Feedback исправляет классический solver выбранного учебного адаптера."""
-        return runtime_scheduler(self.planner, schedule.scenario).repair(schedule, feedback)
+        return runtime_scheduler(self.context, schedule.scenario).repair(schedule, feedback)

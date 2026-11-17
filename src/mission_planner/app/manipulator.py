@@ -7,7 +7,7 @@ from typing import get_type_hints
 
 from msb_arch import Manipulator, RequestJournal, RequestMetrics, Super
 
-from mission_planner.app.registry import EngineRegistry, default_registry
+from mission_planner.app.registry import default_registry
 from mission_planner.domain import DOMAIN_TYPES, MissionProject, ScenarioSnapshot
 from mission_planner.storage.local_project_store import atomic_json, digest
 
@@ -65,31 +65,51 @@ class MissionPlanner(Manipulator):
         from mission_planner.app.routines import default_routine_registry
         self.run_directory, self.control, self.progress = run_directory, control, progress
         self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
-        self.registry = default_registry(artifact_store=artifact_store, project_id=project.name, plugins=plugins) if registry is None else EngineRegistry(plugins=registry.application_plugins())
-        if registry is not None:
-            self.registry.engines.update(registry.engines)
-        self.routines = default_routine_registry(self.registry.application_plugins()) if routine_registry is None else routine_registry
-        for plugin in self.registry.application_plugins():
-            if plugin.configure_planner is not None:
-                plugin.configure_planner(self)
-        self.metrics = RequestMetrics()
-        self.add_interceptor(self.metrics)
-        self.journal = DurableJournal(journal_path) if journal_path else RequestJournal(limit=None, fingerprints=True)
-        self.add_interceptor(self.journal)
-        from mission_planner.app.evaluation_measurements import EvaluationMeasurements
-        self.measurements = EvaluationMeasurements(self)
-        self.add_interceptor(self.measurements)
-        from mission_planner.app.operation_catalogue import OperationBoundary, assemble_operations
-        implementations, catalogue = assemble_operations(self.registry.application_plugins(),
-                                                         self.operation_implementations())
-        for operation in implementations:
-            self.register_operation(operation(self))
-        published = {item['operation'] for item in catalogue.describe().values()}
-        if set(self.get_supported_operations()) != published:
-            from mission_planner.errors import PlannerError
-            raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Каждая MSB-операция должна иметь описание в общем каталоге')
-        self.operation_catalogue = catalogue
-        self.add_interceptor(OperationBoundary(self, catalogue))
+        from mission_planner.ports.execution_context import EngineContext
+        self.engine_context = EngineContext(project=project, run_directory=run_directory,
+            artifact_store=artifact_store, control=control, progress=progress)
+        try:
+            self.registry = (default_registry(plugins=plugins, context=self.engine_context) if registry is None
+                             else registry.for_context(self.engine_context))
+            self.routines = default_routine_registry(self.registry.application_plugins()) if routine_registry is None else routine_registry
+            self.engine_context.routines = self.routines
+            for plugin in self.registry.application_plugins():
+                if plugin.configure_planner is not None:
+                    plugin.configure_planner(self)
+            self.metrics = RequestMetrics()
+            self.add_interceptor(self.metrics)
+            self.journal = DurableJournal(journal_path) if journal_path else RequestJournal(limit=None, fingerprints=True)
+            self.add_interceptor(self.journal)
+            from mission_planner.app.evaluation_measurements import EvaluationMeasurements
+            self.measurements = EvaluationMeasurements(self)
+            self.add_interceptor(self.measurements)
+            from mission_planner.app.operation_catalogue import OperationBoundary, assemble_operations
+            implementations, catalogue = assemble_operations(self.registry.application_plugins(),
+                                                             self.operation_implementations())
+            for operation in implementations:
+                self.register_operation(operation(self))
+            published = {item['operation'] for item in catalogue.describe().values()}
+            if set(self.get_supported_operations()) != published:
+                from mission_planner.errors import PlannerError
+                raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Каждая MSB-операция должна иметь описание в общем каталоге')
+            self.operation_catalogue = catalogue
+            self.add_interceptor(OperationBoundary(self, catalogue))
+            from weakref import ref
+            owner = ref(self)
+            def invoke(operation, obj, attributes):
+                target = owner()
+                if target is None:
+                    from mission_planner.errors import PlannerError
+                    raise PlannerError('ENGINE_CONTEXT_CLOSED', 'Исполнитель этого контекста больше не существует')
+                return getattr(target, operation)(obj, **attributes)
+            self.engine_context.bind_operations(invoke, self.get_supported_operations())
+        except BaseException:
+            self.engine_context.close()
+            raise
+
+    def close(self):
+        """Release project/run-local engine resources without altering saved data."""
+        self.engine_context.close()
 
     @staticmethod
     def operation_implementations():
@@ -118,6 +138,7 @@ class MissionPlanner(Manipulator):
         super().register_operation(super_instance, operation=operation)
         if catalogue is not None:
             catalogue.register(descriptor)
+            self.engine_context._operations = self.engine_context._operations | {name}
 
     def validate_request(self, operation, obj=None, attributes=None, *, contract_version=None):
         """Dry-run the same contract used by dispatch and worker admission; run no algorithms."""

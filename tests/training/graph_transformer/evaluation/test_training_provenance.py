@@ -131,8 +131,10 @@ def completed_job(recorded_training, monkeypatch):
     monkeypatch.setattr(run_controller, 'software_manifest', lambda **kwargs: versions)
     store.save(planner.project.name, planner.project)
     jobs = JobManager(store)
-    job = jobs.enqueue(planner.project.name, 'train', dataset.name, {'configuration': template.config},
-                       'fixture', planner.project.fingerprint())
+    with monkeypatch.context() as admission:
+        admission.setattr('mission_planner.app.provenance.software_manifest', run_controller.software_manifest)
+        job = jobs.enqueue(planner.project.name, 'train', dataset.name, {'configuration': template.config},
+                           'fixture', planner.project.fingerprint())
     claim = jobs.claim(kind='trainer', job_id=job['id'])
     run_controller.execute_job(store.root, job['id'], claim['token'])
     finished = jobs.get(job['id'])

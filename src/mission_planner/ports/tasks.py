@@ -11,6 +11,8 @@ class ScenarioTask:
 
     TASK = ''
     READ_ONLY = False
+    SIDE_EFFECT_CLASS = 'publish'
+    """Use 'external' for commands with effects outside the immutable project store."""
     EXECUTION_KIND = 'worker'
     """Очередь и бюджет вычислительного шага: worker или trainer; задаёт плагин."""
     INPUT_FORMATS: ClassVar = {}
@@ -42,7 +44,7 @@ class ScenarioTask:
             parameter_variants=cls.PARAMETER_VARIANTS,
             input_format_variants=formats, result_formats=cls.RESULT_FORMATS,
             publication_types=cls.PUBLICATION_TYPES, contract_version=cls.CONTRACT_VERSION,
-            task=cls.TASK, side_effect_class='read' if cls.READ_ONLY else 'publish',
+            task=cls.TASK, side_effect_class='read' if cls.READ_ONLY else cls.SIDE_EFFECT_CLASS,
             execution_kind='interactive' if cls.READ_ONLY else cls.EXECUTION_KIND,
             permissions=('read',) if cls.READ_ONLY else ('write',),
             description=cls.__doc__ or '', request_validator=cls.validate_parameters)

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import traceback
+from contextlib import ExitStack
 
 from mission_planner.app.job_manager import JobManager, job_subject, utc_now
 from mission_planner.app.manipulator import MissionPlanner
@@ -39,6 +40,32 @@ def execute_job(data_root, job_id, token):
     if job["token"] != token or job["status"] != "RUNNING":
         raise PlannerError("JOB_CLAIM_LOST", "Некорректный worker claim")
     directory = store.project_path(job["project_id"]) / "runs" / job_id
+    try:
+        with ExitStack() as cleanup:
+            return _execute_job(store, jobs, job, directory, cleanup)
+    except JobInterrupted as error:
+        jobs.update(job_id, token, status=error.state)
+    except Exception as error:  # noqa: BLE001 - persist admission/startup failures before a numerical manifest exists
+        current = jobs.get(job_id)
+        if current['token'] != token or current['status'] != 'RUNNING':
+            raise
+        atomic_json(directory / 'error.json', {'code': getattr(error, 'code', None),
+            'error': str(error), 'traceback': traceback.format_exc()})
+        jobs.update(job_id, token, status='FAILED', error=str(error))
+
+
+def _execute_job(store, jobs, job, directory, cleanup):
+    job_id, token = job['id'], job['token']
+    request = jobs.read_request(job)
+    from mission_planner.app.job_publication import (
+        ExternalEffectBoundary,
+        reconcile_completion,
+        request_identity,
+        require_retry_safe,
+    )
+    if reconcile_completion(store, jobs, job, request=request):
+        return
+    require_retry_safe(directory)
     from mission_planner.app.execution_receipt import write_environment
     write_environment(directory)
     from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
@@ -47,6 +74,7 @@ def execute_job(data_root, job_id, token):
     budget = RuntimeBudget(directory, resolve_limits(job["attributes"].get("compute_budget"),
                             data_root=store.root, kind=kind, snapshot=True))
     install_budget(budget)
+    cleanup.callback(install_budget, None)
     project = MissionProject.from_dict(json.loads((directory / "input-project.json").read_text()))
     subject = job_subject(project, job['object_name'])
     initial_names = {item.name for item in project.get_items()}
@@ -66,25 +94,28 @@ def execute_job(data_root, job_id, token):
 
     planner = MissionPlanner(project, artifact_store=store, run_directory=directory,
                              journal_path=directory / "journal.json", control=control, progress=progress)
+    cleanup.callback(planner.close)
     planner.add_interceptor(ControlInterceptor(control))
+    planner.add_interceptor(ExternalEffectBoundary(planner.operation_catalogue, directory))
     from mission_planner.ports.run_control import RunControl
     planner.registry.bind_run_control(RunControl(check=control, progress=progress,
         cancelled=lambda: bool(jobs.get(job_id)["requested"])))
     versions = software_manifest(planner=planner)
     manifest_path = directory / "manifest.json"
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
-    if previous and previous["versions"] != versions:
+    if (previous and previous["versions"] != versions or
+            request.get('engine_digest') is not None and request['engine_digest'] != digest(versions)):
         message = "Версии изменились; нужен новый run вместо resume"
-        previous.update(state="FAILED", finished_at=utc_now())
-        atomic_json(manifest_path, previous)
+        if previous:
+            previous.update(state="FAILED", finished_at=utc_now())
+            atomic_json(manifest_path, previous)
         atomic_json(directory / "error.json", {"code": "VERSION_MISMATCH", "error": message,
                                                 "current_versions": versions})
         jobs.update(job_id, token, status="FAILED", error=message)
-        install_budget(None)
         return
     manifest = RunManifest(name=job_id, project_fingerprint=job["fingerprint"],
                            scenario_hash=digest(subject.to_dict()),
-                           provenance={'execution_kind': kind},
+                           provenance={'execution_kind': kind, 'job_request': request_identity(request)},
                            started_at=previous["started_at"] if previous else utc_now(), versions=versions,
                            pipeline={"operation": job["operation"], "obj": job["object_name"], **job["attributes"]})
     atomic_json(directory / "pipeline.json", manifest.pipeline)
@@ -94,7 +125,6 @@ def execute_job(data_root, job_id, token):
     manifest.state = "EVALUATING"
     atomic_json(manifest_path, manifest.to_dict())
     try:
-        request = json.loads((directory / 'request.json').read_text())
         if project.fingerprint() != job['fingerprint'] or any(request.get(key) != expected for key, expected in {
                 'operation': job['operation'], 'object_name': job['object_name'], 'attributes': job['attributes'],
                 'project_fingerprint': job['fingerprint'], 'execution_kind': kind}.items()):
@@ -110,6 +140,7 @@ def execute_job(data_root, job_id, token):
         attributes = {key: value for key, value in normalized.items() if key != "compute_budget"}
         result = getattr(planner, job["operation"])(subject, **attributes)
         control()
+        manifest.provenance = {**manifest.provenance, 'result_name': getattr(result, 'name', None)}
         atomic_json(directory / "output-project.json", project.to_dict())
         from mission_planner.app.evaluation_measurements import publish_measurements
         publish_measurements(store, job['project_id'], directory, manifest, result)
@@ -142,16 +173,20 @@ def execute_job(data_root, job_id, token):
         manifest.state = error.state
         jobs.update(job_id, token, status=error.state)
     except Exception as error:  # noqa: BLE001 - persist arbitrary installed-provider failures at the worker boundary
+        if reconcile_completion(store, jobs, job, request=request):
+            # Publication committed before the queue/filesystem acknowledgement failed.
+            manifest = store.open(job['project_id']).get_item(job_id)
+            return
         manifest.state, manifest.finished_at = "FAILED", utc_now()
-        atomic_json(directory / "error.json", {"error": str(error), "traceback": traceback.format_exc()})
+        atomic_json(directory / "error.json", {"code": getattr(error, 'code', None),
+                                                "error": str(error), "traceback": traceback.format_exc()})
         jobs.update(job_id, token, status="FAILED", error=str(error))
     finally:
         journal = directory / "journal.json"
-        if journal.exists():
+        if manifest.state != 'COMPLETE' and journal.exists():
             manifest.journal_sha256 = file_digest(journal)
         atomic_json(manifest_path, manifest.to_dict())
         atomic_json(directory / "metrics.json", planner.metrics.snapshot())
-        install_budget(None)
 
 
 def main():

@@ -22,7 +22,7 @@ from mission_planner.plugins.outer.optimization.learned import (
     outer_search_contract,
     validate_learned_configuration,
 )
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer as OuterOptimizer
 from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
 from mission_planner.plugins.training.core.storage import (
     by_role,
@@ -168,7 +168,6 @@ def validate_configuration(configuration, definitions=None):
 def run_method(planner, entry, bundle, intent, variables, configuration, directory, method):
     """Полный public L2–L4; отдельный cache для каждого метода, без обмена оценками."""
     from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.registry import EngineRegistry
     directory.mkdir(parents=True, exist_ok=True)
     saved_result = directory / "method-result.json"
     if saved_result.exists():
@@ -178,68 +177,69 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
     timing = directory / "timing-started.json"
     cost_complete = not timing.exists()
     atomic_json(timing, {"started": True, "cost_complete": cost_complete})
-    counted = CountingTwin(planner.registry.resolve("twin", intent.scenario))
-    registry = EngineRegistry(plugins=planner.registry.application_plugins())
-    registry.engines = dict(planner.registry.engines)
-    registry.engines[("twin", counted.spec.plugin_id)] = counted
-    child = MissionPlanner(planner.project, registry=registry, artifact_store=planner.artifact_store,
+    child = MissionPlanner(planner.project, registry=planner.registry, artifact_store=planner.artifact_store,
                            run_directory=directory, control=planner.control, progress=planner.progress,
                            payload_threshold_bytes=planner.payload_threshold_bytes)
-    # Baseline использует тот же измеряемый twin; фабрику выбирает адаптер прибора.
-    scheduler = runtime_scheduler(child, intent.scenario, twin=counted)
-    native_calls(child, intent.scenario, counted)
-    child.registry.engines[("scheduler", scheduler.spec.plugin_id)] = scheduler
-    candidate = intent.clone()
-    candidate.scenario.profile.scheduler = scheduler.spec.plugin_id
-    candidate.scenario.profile.outer = "learned" if method == "learned" else "nsga"
-    candidate.scenario.config["learned_outer"] = dict(configuration["learned_outer"], model_entry=entry.name)
-    arguments = {key: configuration[key] for key in ("generations", "population")}
-    arguments.update(mode="pareto", control=planner.control, progress=planner.progress)
-    started = time.monotonic()
-    with measure_gds("current_L1_benchmark_method_segment") as counters:
-        if method == "learned":
-            result = LearnedOuterOptimizer(child).optimize(candidate, variables, child.evaluate, directory,
-                                                          bundle=bundle, benchmark=True, **arguments)
-        else:
-            result = child.registry.get("outer", "nsga").optimize(candidate, variables, child.evaluate, directory, **arguments)
-    elapsed = time.monotonic() - started
-    # Полные PlanEvaluation читаются по одной из файлов cache; не собираем их
-    # в большой список или второй объект проекта ради отчёта benchmark.
-    outcomes, measured = defaultdict(int), ExecutionAccumulator()
+    try:
+        counted = CountingTwin(child.registry.resolve("twin", intent.scenario))
+        child.registry.engines[("twin", counted.spec.plugin_id)] = counted
+        # Baseline использует тот же измеряемый twin; фабрику выбирает адаптер прибора.
+        scheduler = runtime_scheduler(child, intent.scenario, twin=counted)
+        native_calls(child, intent.scenario, counted)
+        child.registry.engines[("scheduler", scheduler.spec.plugin_id)] = scheduler
+        candidate = intent.clone()
+        candidate.scenario.profile.scheduler = scheduler.spec.plugin_id
+        candidate.scenario.profile.outer = "learned" if method == "learned" else "nsga"
+        candidate.scenario.config["learned_outer"] = dict(configuration["learned_outer"], model_entry=entry.name)
+        arguments = {key: configuration[key] for key in ("generations", "population")}
+        arguments.update(mode="pareto", control=planner.control, progress=planner.progress)
+        started = time.monotonic()
+        with measure_gds("current_L1_benchmark_method_segment") as counters:
+            if method == "learned":
+                result = LearnedOuterOptimizer(child).optimize(candidate, variables, child.evaluate, directory,
+                                                              bundle=bundle, benchmark=True, **arguments)
+            else:
+                result = child.registry.get("outer", "nsga").optimize(candidate, variables, child.evaluate, directory, **arguments)
+        elapsed = time.monotonic() - started
+        # Полные PlanEvaluation читаются по одной из файлов cache; не собираем их
+        # в большой список или второй объект проекта ради отчёта benchmark.
+        outcomes, measured = defaultdict(int), ExecutionAccumulator()
 
-    def summaries():
-        for path in sorted((directory / "evaluations").glob("*.json")):
-            payload = json.loads(path.read_text())
-            if digest(payload["evaluation"]) != payload["sha256"]:
-                raise PlannerError("CACHE_CORRUPTED", "Повреждена оценка benchmark L1")
-            value = payload["evaluation"]
-            physical = value.get("twin", {}).get("success") if value.get("twin") else None
-            structural = value["schedule"]["status"] == "FEASIBLE"
-            outcomes["evaluated"] += 1
-            outcomes["structurally_feasible"] += int(structural)
-            outcomes["physical_success"] += int(physical is True)
-            outcomes["false_feasible"] += int(value["feasible"] and (not structural or physical is not True))
-            # Только один L3 payload; большие L4 arrays/covariance не загружаются.
-            plan = ScheduleCandidate.from_dict(value["schedule"])
-            twin = planner.materialize(TwinRunResult.from_dict(value["twin"])) if value.get("twin") else None
-            summary = execution_summary(plan, twin, requested_goal_ids=[goal.name for goal in intent.goals.get_items()
-                                                                       if not goal.parameters.get("generated_transition")])
-            measured.add(summary)
-            yield {"evaluation_file": path.name, "feasible": value["feasible"], "objectives": value["objectives"],
-                   "science_metrics": (value.get("science") or {}).get("metrics"),
-                   "execution_summary": summary, "gds": plan.diagnostics.get("gds_counters")}
+        def summaries():
+            for path in sorted((directory / "evaluations").glob("*.json")):
+                payload = json.loads(path.read_text())
+                if digest(payload["evaluation"]) != payload["sha256"]:
+                    raise PlannerError("CACHE_CORRUPTED", "Повреждена оценка benchmark L1")
+                value = payload["evaluation"]
+                physical = value.get("twin", {}).get("success") if value.get("twin") else None
+                structural = value["schedule"]["status"] == "FEASIBLE"
+                outcomes["evaluated"] += 1
+                outcomes["structurally_feasible"] += int(structural)
+                outcomes["physical_success"] += int(physical is True)
+                outcomes["false_feasible"] += int(value["feasible"] and (not structural or physical is not True))
+                # Только один L3 payload; большие L4 arrays/covariance не загружаются.
+                plan = ScheduleCandidate.from_dict(value["schedule"])
+                twin = planner.materialize(TwinRunResult.from_dict(value["twin"])) if value.get("twin") else None
+                summary = execution_summary(plan, twin, requested_goal_ids=[goal.name for goal in intent.goals.get_items()
+                                                                           if not goal.parameters.get("generated_transition")])
+                measured.add(summary)
+                yield {"evaluation_file": path.name, "feasible": value["feasible"], "objectives": value["objectives"],
+                       "science_metrics": (value.get("science") or {}).get("metrics"),
+                       "execution_summary": summary, "gds": plan.diagnostics.get("gds_counters")}
 
-    summaries_ref, _ = publish_records(planner, "outer-benchmark-executions", summaries())
-    output = {"front": result["front"], "wall_s": elapsed, "cost_complete": cost_complete, "gds": counters.result(),
-              "full_native_calls": native_calls(child, intent.scenario, counted), 'twin_calls': counted.calls,
-              'baseline_engine': scheduler.spec.to_dict(),
-              "fallback": result.get("learned_fallback"), **outcomes,
-              "evaluation_count": result["evaluation_count"], "screened_candidates": result["screened_candidates"],
-              "screening_rounds": result.get("screening_rounds", 0),
-              "measured_execution": measured.result(), "execution_summaries_ref": summaries_ref.to_dict(),
-              "optimizer_result_ref": publish_json(planner, "outer-benchmark-search", result).to_dict()}
-    atomic_json(saved_result, output)
-    return output
+        summaries_ref, _ = publish_records(planner, "outer-benchmark-executions", summaries())
+        output = {"front": result["front"], "wall_s": elapsed, "cost_complete": cost_complete, "gds": counters.result(),
+                  "full_native_calls": native_calls(child, intent.scenario, counted), 'twin_calls': counted.calls,
+                  'baseline_engine': scheduler.spec.to_dict(),
+                  "fallback": result.get("learned_fallback"), **outcomes,
+                  "evaluation_count": result["evaluation_count"], "screened_candidates": result["screened_candidates"],
+                  "screening_rounds": result.get("screening_rounds", 0),
+                  "measured_execution": measured.result(), "execution_summaries_ref": summaries_ref.to_dict(),
+                  "optimizer_result_ref": publish_json(planner, "outer-benchmark-search", result).to_dict()}
+        atomic_json(saved_result, output)
+        return output
+    finally:
+        child.close()
 
 
 def benchmark_outer(planner, entry, dataset, configuration):

@@ -18,10 +18,10 @@ def test_shared_registry_keeps_learned_engines_bound_to_each_project():
     registry = default_registry()
     first = MissionPlanner(MissionProject(name="first"), registry=registry)
     second = MissionPlanner(MissionProject(name="second"), registry=first.registry)
-    assert ("scheduler", "learned") not in registry.engines
+    assert registry.context.project is None
     for kind in ("scheduler", "outer"):
-        assert first.registry.get(kind, "learned").planner is first
-        assert second.registry.get(kind, "learned").planner is second
+        assert first.registry.get(kind, "learned").context is first.engine_context
+        assert second.registry.get(kind, "learned").context is second.engine_context
 
 
 def test_registry_rejects_cross_scenario_science_and_twin():
