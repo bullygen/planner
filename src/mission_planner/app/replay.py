@@ -61,7 +61,7 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     store.clone(source_id, target_id, initial_project=project)
     run_directory.mkdir()
     failures = []
-    # MSB 3.1.2 разрешает все object paths до начала одного replay DAG. В нашем
+    # MSB разрешает все object paths до начала одного replay DAG. В нашем
     # журнале следующие inputs создаются предыдущими операциями, поэтому public
     # replay вызывается последовательно для каждой записи уже существующего графа.
     # Это также сохраняет исходный порядок завершения nested MSB requests.

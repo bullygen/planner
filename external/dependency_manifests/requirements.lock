@@ -36,7 +36,7 @@ jsonschema-specifications==2025.9.1
 kiwisolver==1.5.1
 lazy-loader==0.6
 matplotlib==3.10.6
-msb_arch==3.1.2
+msb_arch==3.3.0
 networkx==3.7
 numpy==2.3.3
 packaging==26.3

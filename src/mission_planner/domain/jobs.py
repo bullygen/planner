@@ -3,9 +3,9 @@
 # ruff: noqa: RUF012
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from msb_arch import invariant
+from msb_arch import NonEmpty, NotNone, invariant
 
 from mission_planner.domain.models import ArtifactRef, Entity
 from mission_planner.domain.simulation import _finite_json
@@ -34,39 +34,36 @@ class JobEnvelope(Entity):
 
     format_id: Literal['job-request-1.0'] = 'job-request-1.0'
     """Версия сохраняемого формата worker-запроса."""
-    job_id: str
+    job_id: Annotated[str, NotNone(), NonEmpty()]
     """ID одной подачи задания; повтор исполнения сохраняет этот ID."""
-    project_id: str
+    project_id: Annotated[str, NotNone(), NonEmpty()]
     """Проект, которому принадлежат входы и результаты."""
-    operation: str
+    operation: Annotated[str, NotNone(), NonEmpty()]
     """Зарегистрированная MSB-операция, а не путь импорта Python."""
     object_name: str = ''
     """Адрес исходного объекта; пустая строка выбирает корень проекта."""
     attributes: dict = {}
     """Нормализованные переносимые параметры, включая ресурсный бюджет."""
-    owner: str
+    owner: Annotated[str, NotNone(), NonEmpty()]
     """Автор подачи задания; не входит в содержательную идентичность расчёта."""
-    execution_kind: Literal['worker', 'trainer']
+    execution_kind: Annotated[Literal['worker', 'trainer'], NotNone()]
     """Очередь, выбранная контрактом установленного провайдера."""
     execution_requirements: dict = {}
     """Явные требования к процессу, проверяемые до его запуска."""
-    operation_contract: dict
+    operation_contract: Annotated[dict, NotNone()]
     """ID, версия и SHA-256 дескриптора публичной операции."""
-    project_fingerprint: str
+    project_fingerprint: Annotated[str, NotNone(), NonEmpty()]
     """MSB fingerprint исходной версии проекта."""
-    input_project: ArtifactRef
+    input_project: Annotated[ArtifactRef, NotNone()]
     """Проверяемая CAS-копия исходной версии; без живых объектов процесса."""
     input_artifacts: list[ArtifactRef] = []
     """Файлы исходного проекта, проверяемые повторно перед исполнением."""
-    engine_digest: str
+    engine_digest: Annotated[str, NotNone()]
     """SHA-256 состава кода, зависимостей и фабрик на момент подачи."""
-    idempotency_key: str
+    idempotency_key: Annotated[str, NotNone()]
     """Hash версии контракта, входов, движков и параметров; не номер попытки."""
     retry_policy: Literal['recompute', 'manual'] = 'recompute'
     """Внешнее воздействие нельзя повторять без выяснения его фактического исхода."""
-    required_fields = ('job_id', 'project_id', 'operation', 'owner', 'execution_kind',
-                       'operation_contract', 'project_fingerprint', 'input_project',
-                       'engine_digest', 'idempotency_key')
 
     def content_key(self):
         """Stable across process restarts and independent of job ID or submission time."""
@@ -83,9 +80,7 @@ class JobEnvelope(Entity):
     @invariant('Нужны идентичности контракта, входов и кода, а также конечные JSON-параметры')
     def _contract(self):
         contract_keys = {'id', 'schema_id', 'contract_version', 'provider_id', 'provider_version', 'descriptor_sha256'}
-        return (all(isinstance(value, str) and value.strip() for value in
-                    (self.job_id, self.project_id, self.operation, self.owner, self.project_fingerprint))
-                and isinstance(self.operation_contract, dict) and set(self.operation_contract) == contract_keys
+        return (isinstance(self.operation_contract, dict) and set(self.operation_contract) == contract_keys
                 and all(isinstance(value, str) and value for value in self.operation_contract.values())
                 and all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) for value in
                         (self.engine_digest, self.idempotency_key, self.operation_contract['descriptor_sha256']))

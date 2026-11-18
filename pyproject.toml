@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Модульное планирование научных космических экспериментов"
 requires-python = ">=3.12"
 dependencies = [
-  "msb_arch==3.1.2", "numpy==2.3.3", "scipy==1.16.2",
+  "msb_arch==3.3.0", "numpy==2.3.3", "scipy==1.16.2",
   "matplotlib==3.10.6", "fastapi==0.118.0", "uvicorn==0.37.0",
   "pymoo==0.6.1.5", "argon2-cffi==25.1.0", "astropy==7.1.1", "scikit-image==0.25.2",
   "psutil==7.1.0",

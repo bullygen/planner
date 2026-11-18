@@ -1,4 +1,4 @@
-"""Единая точка входа UI/CLI/HTTP на public API MSB 3.1.2."""
+"""Единая точка входа UI/CLI/HTTP на public API MSB 3.3.0."""
 
 import json
 from copy import deepcopy

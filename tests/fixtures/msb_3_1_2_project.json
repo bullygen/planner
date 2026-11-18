@@ -1,0 +1,286 @@
+{
+  "msb_version": "3.1.2",
+  "fingerprint": "b7722c36a560dbb3",
+  "project": {
+    "name": "legacy",
+    "items": {
+      "intent": {
+        "name": "intent",
+        "isactive": true,
+        "type": "ExperimentIntent",
+        "provenance": {},
+        "payload_refs": {},
+        "scenario": {
+          "name": "scene",
+          "isactive": true,
+          "type": "ScenarioSnapshot",
+          "provenance": {},
+          "payload_refs": {},
+          "scenario": "laboratory",
+          "epoch_utc": "2026-01-01T00:00:00Z",
+          "horizon_s": 10.0,
+          "time_quantum_s": 1.0,
+          "frame": "",
+          "time_scale": "UTC",
+          "goal_reference_fields": {},
+          "config": {},
+          "profile": {
+            "name": "profile",
+            "isactive": true,
+            "type": "EngineProfile",
+            "provenance": {},
+            "payload_refs": {},
+            "outer": "nsga",
+            "scheduler": "gds",
+            "twin": "",
+            "observation": "",
+            "science": "",
+            "config": {}
+          },
+          "seed": 42,
+          "sandbox": true
+        },
+        "goals": {
+          "name": "goals",
+          "isactive": true,
+          "type": "Goals",
+          "items": {
+            "goal": {
+              "name": "goal",
+              "isactive": true,
+              "type": "ObservationGoal",
+              "provenance": {},
+              "payload_refs": {},
+              "target_id": "sample",
+              "kind": "measurement",
+              "duration_s": 1.0,
+              "windows": [
+                {
+                  "name": "window",
+                  "isactive": true,
+                  "type": "TimeWindow",
+                  "provenance": {},
+                  "payload_refs": {},
+                  "start_s": 0.0,
+                  "end_s": 10.0
+                }
+              ],
+              "resources": [],
+              "priority": 1.0,
+              "optional": false,
+              "parameters": {}
+            }
+          }
+        },
+        "decisions": {},
+        "seed": 42,
+        "initial_schedule": null,
+        "blocks": []
+      },
+      "schedule": {
+        "name": "schedule",
+        "isactive": true,
+        "type": "ScheduleCandidate",
+        "provenance": {},
+        "payload_refs": {},
+        "scenario": {
+          "name": "scene",
+          "isactive": true,
+          "type": "ScenarioSnapshot",
+          "provenance": {},
+          "payload_refs": {},
+          "scenario": "laboratory",
+          "epoch_utc": "2026-01-01T00:00:00Z",
+          "horizon_s": 10.0,
+          "time_quantum_s": 1.0,
+          "frame": "",
+          "time_scale": "UTC",
+          "goal_reference_fields": {},
+          "config": {},
+          "profile": {
+            "name": "profile",
+            "isactive": true,
+            "type": "EngineProfile",
+            "provenance": {},
+            "payload_refs": {},
+            "outer": "nsga",
+            "scheduler": "gds",
+            "twin": "",
+            "observation": "",
+            "science": "",
+            "config": {}
+          },
+          "seed": 42,
+          "sandbox": true
+        },
+        "actions": [
+          {
+            "name": "action",
+            "isactive": true,
+            "type": "Action",
+            "provenance": {},
+            "payload_refs": {},
+            "goal_id": "goal",
+            "kind": "measurement",
+            "target_id": "sample",
+            "start_s": 0.0,
+            "duration_s": 1.0,
+            "resources": [],
+            "parameters": {},
+            "locked": false,
+            "block_id": null
+          }
+        ],
+        "goals": {
+          "name": "goals",
+          "isactive": true,
+          "type": "Goals",
+          "items": {
+            "goal": {
+              "name": "goal",
+              "isactive": true,
+              "type": "ObservationGoal",
+              "provenance": {},
+              "payload_refs": {},
+              "target_id": "sample",
+              "kind": "measurement",
+              "duration_s": 1.0,
+              "windows": [
+                {
+                  "name": "window",
+                  "isactive": true,
+                  "type": "TimeWindow",
+                  "provenance": {},
+                  "payload_refs": {},
+                  "start_s": 0.0,
+                  "end_s": 10.0
+                }
+              ],
+              "resources": [],
+              "priority": 1.0,
+              "optional": false,
+              "parameters": {}
+            }
+          }
+        },
+        "status": "DRAFT",
+        "violations": [],
+        "checked_hash": null,
+        "parent_ref": null,
+        "repaired_decisions": {},
+        "diagnostics": {},
+        "state_trace": [],
+        "blocks": []
+      },
+      "data": {
+        "name": "data",
+        "isactive": true,
+        "type": "DataProduct",
+        "provenance": {
+          "source_kind": "synthetic"
+        },
+        "payload_refs": {},
+        "format_id": "readings-1.0",
+        "data": {
+          "value": null
+        },
+        "data_schema": {},
+        "artifacts": {
+          "input": {
+            "name": "input",
+            "isactive": true,
+            "type": "ArtifactRef",
+            "provenance": {},
+            "payload_refs": {},
+            "relative_path": "artifacts/input.json",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "size_bytes": 0,
+            "media_type": "application/json",
+            "role": "data"
+          }
+        }
+      },
+      "request": {
+        "name": "request",
+        "isactive": true,
+        "type": "SimulatorRequestEnvelope",
+        "provenance": {},
+        "payload_refs": {},
+        "format_id": "simulator-request-1.0",
+        "contract_version": "1.0",
+        "request_id": "request-1",
+        "simulator": "laboratory",
+        "operation": "measure",
+        "payload": {},
+        "options": {},
+        "artifacts": {}
+      },
+      "result": {
+        "name": "result",
+        "isactive": true,
+        "type": "SimulatorResultEnvelope",
+        "provenance": {},
+        "payload_refs": {},
+        "format_id": "simulator-result-1.0",
+        "simulator": "laboratory",
+        "ok": false,
+        "status": "UNKNOWN",
+        "run_id": "run-1",
+        "release": null,
+        "commit": null,
+        "final_state": {
+          "measurement": null
+        },
+        "state_units": {},
+        "native_artifacts": {},
+        "artifact_refs": {},
+        "issues": [],
+        "duration_seconds": null,
+        "exit_code": null,
+        "parent_run_id": null,
+        "request_id": null
+      },
+      "job": {
+        "name": "job",
+        "isactive": true,
+        "type": "JobEnvelope",
+        "provenance": {},
+        "payload_refs": {},
+        "format_id": "job-request-1.0",
+        "job_id": "job-1",
+        "project_id": "legacy",
+        "operation": "inspect",
+        "object_name": "",
+        "attributes": {},
+        "owner": "tester",
+        "execution_kind": "worker",
+        "execution_requirements": {},
+        "operation_contract": {
+          "id": "inspect",
+          "schema_id": "inspect-1.0",
+          "contract_version": "1.0",
+          "provider_id": "test",
+          "provider_version": "1.0",
+          "descriptor_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "project_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "input_project": {
+          "name": "input",
+          "isactive": true,
+          "type": "ArtifactRef",
+          "provenance": {},
+          "payload_refs": {},
+          "relative_path": "artifacts/input.json",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "size_bytes": 0,
+          "media_type": "application/json",
+          "role": "data"
+        },
+        "input_artifacts": [],
+        "engine_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "idempotency_key": "7f27e4620f09d079821fd8077a5eac6e794b0798a4ab529ea62f455bcc2deef1",
+        "retry_policy": "recompute"
+      }
+    }
+  }
+}

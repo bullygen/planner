@@ -35,7 +35,7 @@ def test_current_inventory_records_actual_scientific_stack():
     result = provenance.dependency_versions()
     assert result['numpy'] and result['scipy'] and result['astropy'] and result['pyerfa']
     assert result['asc-gds'] == '0.3.0'
-    assert result['msb_arch'] == '3.1.2'
+    assert result['msb_arch'] == '3.3.0'
 
 
 def test_worker_cannot_silently_import_a_different_checkout(tmp_path, monkeypatch):

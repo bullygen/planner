@@ -1,17 +1,18 @@
 """Общие оконные контракты L1/L2, без модели ресурсов космического аппарата."""
 
-from typing import Any, Literal
-from mission_planner.domain.models import Entity
-from mission_planner.domain.models import ExperimentIntent
-from mission_planner.domain.models import ScheduleCandidate
+from typing import Annotated, Any, Literal
+
+from msb_arch import NotNone
+
+from mission_planner.domain.models import Entity, ExperimentIntent, ScheduleCandidate
 
 
 class MissionAllocation(Entity):
     """Общий контракт: программа и назначение окон; не сертификат исполнения L3."""
 
-    intent: ExperimentIntent
+    intent: Annotated[ExperimentIntent, NotNone()]
     """Полная программа, включая ещё не уточнённые будущие цели и физический контекст."""
-    windows: list[dict[str, Any]]
+    windows: Annotated[list[dict[str, Any]], NotNone()]
     """Непересекающиеся окна: window_id/start_s/end_s/quantum_s; дополнительные поля определяет модуль назначения."""
     groups: list[dict[str, Any]] = []
     """Неделимые группы goal_ids с group_id, minimum_span_s и необязательным maximum_span_s; все цели группы получают одно окно."""
@@ -25,13 +26,12 @@ class MissionAllocation(Entity):
     """Метод назначения и явно заданные цель и ограничения."""
     summary: dict[str, Any] = {}
     """Размер задачи, границы MILP, хэш назначения и отдельные компоненты программы."""
-    required_fields = ("intent", "windows")
 
 
 class MissionProgress(Entity):
     """Общий причинный prefix и оставшаяся программа."""
 
-    allocation: MissionAllocation
+    allocation: Annotated[MissionAllocation, NotNone()]
     """Полная исходная программа и её распределение на кампании."""
     schedule: ScheduleCandidate | None = None
     """Последний успешно проверенный prefix; horizon_s указывает границу подтверждённого времени."""
@@ -43,7 +43,6 @@ class MissionProgress(Entity):
     """Последняя попытка, включая неудачную; подтверждённый prefix при отказе сохраняется."""
     history: list[dict[str, Any]] = []
     """Окна, ограничения сетки GDS, статусы целей и причины неудачных попыток."""
-    required_fields = ("allocation",)
 
 
 def allocation_hash(allocation):

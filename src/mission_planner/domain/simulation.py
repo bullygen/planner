@@ -4,12 +4,12 @@ The native library's request/result format is an explicit adapter representation
 Projects and process boundaries use these MSB entities with versioned format IDs.
 """
 
-from copy import deepcopy
 import json
 import math
-from typing import Literal
+from copy import deepcopy
+from typing import Annotated, Literal
 
-from msb_arch import invariant
+from msb_arch import NonEmpty, NonNegative, NotNone, invariant
 
 from mission_planner.domain.models import ArtifactRef, Entity
 from mission_planner.errors import PlannerError
@@ -40,11 +40,11 @@ class SimulatorRequestEnvelope(Entity):
     """Версия канонического MSB-формата запроса."""
     contract_version: Literal['1.0'] = '1.0'
     """Версия протокола самостоятельного симулятора."""
-    request_id: str
+    request_id: Annotated[str, NotNone(), NonEmpty()]
     """Идентификатор конкретного запроса, сохраняемый в ответе."""
-    simulator: str
+    simulator: Annotated[str, NotNone(), NonEmpty()]
     """ID выбранного установленного адаптера; не Python-путь."""
-    operation: str
+    operation: Annotated[str, NotNone(), NonEmpty()]
     """Действие из объявленного API симулятора."""
     payload: dict = {}
     """Физический JSON выбранной библиотеки, без интерпретации её типов самим MSB."""
@@ -52,14 +52,11 @@ class SimulatorRequestEnvelope(Entity):
     """Параметры вызова, проверяемые выбранным провайдером."""
     artifacts: dict[str, ArtifactRef] = {}
     """Переносимые исходные файлы с размером и SHA-256."""
-    required_fields = ('request_id', 'simulator', 'operation')
     NATIVE_FIELDS = ('contract_version', 'request_id', 'simulator', 'operation', 'payload', 'options')
 
-    @invariant('Нужны непустые идентификаторы и конечные JSON-данные симулятора')
+    @invariant('Нужны конечные JSON-данные симулятора')
     def _request_contract(self):
-        return (all(isinstance(value, str) and value.strip() for value in
-                    (self.request_id, self.simulator, self.operation))
-                and _finite_json([self.payload, self.options]))
+        return _finite_json([self.payload, self.options])
 
     @classmethod
     def from_native(cls, value, *, provenance=None, artifacts=None):
@@ -91,13 +88,13 @@ class SimulatorResultEnvelope(Entity):
 
     format_id: Literal['simulator-result-1.0'] = 'simulator-result-1.0'
     """Версия канонического MSB-формата ответа."""
-    simulator: str
+    simulator: Annotated[str, NotNone()]
     """ID фактического производителя ответа."""
-    ok: bool
+    ok: Annotated[bool, NotNone()]
     """Успех вычислительного вызова; не физическая или научная приёмка."""
-    status: Literal['SUCCESS', 'INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN']
+    status: Annotated[Literal['SUCCESS', 'INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'], NotNone()]
     """Причина завершения; UNKNOWN и отказ не заменяются физической невыполнимостью."""
-    run_id: str
+    run_id: Annotated[str, NotNone()]
     """Идентификатор фактического запуска библиотеки."""
     release: str | None = None
     """Заявленный выпуск библиотеки, если он известен."""
@@ -113,7 +110,7 @@ class SimulatorResultEnvelope(Entity):
     """Проверенные переносимые копии файлов; разрешаются через ProjectStore."""
     issues: list[dict] = []
     """Сообщения с severity, code, message и description из API производителя."""
-    duration_seconds: float | None = None
+    duration_seconds: Annotated[float | None, NonNegative()] = None
     """Измеренное время вызова в секундах; None, если измерения нет."""
     exit_code: int | None = None
     """Код завершения процесса, если процесс запускался и код известен."""
@@ -121,7 +118,6 @@ class SimulatorResultEnvelope(Entity):
     """Ссылка на исходный запуск для продолжения или повторения."""
     request_id: str | None = None
     """Идентификатор исходного запроса; старые записи могут его не содержать."""
-    required_fields = ('simulator', 'ok', 'status', 'run_id')
     NATIVE_FIELDS = ('ok', 'status', 'run_id', 'release', 'commit', 'final_state', 'artifacts',
                      'issues', 'duration_seconds', 'exit_code', 'parent_run_id', 'request_id')
 
@@ -130,7 +126,7 @@ class SimulatorResultEnvelope(Entity):
         if (not self.simulator or not self.run_id or self.ok != (self.status == 'SUCCESS')
                 or not _finite_json([self.final_state, self.native_artifacts, self.issues])):
             return False
-        if self.duration_seconds is not None and (not math.isfinite(self.duration_seconds) or self.duration_seconds < 0):
+        if self.duration_seconds is not None and not math.isfinite(self.duration_seconds):
             return False
         return all(set(issue) == {'severity', 'code', 'message', 'description'}
                    and all(isinstance(value, str) for value in issue.values()) for issue in self.issues)

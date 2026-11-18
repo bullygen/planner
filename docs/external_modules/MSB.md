@@ -23,12 +23,46 @@ MSB связывает данные опыта и операции над ним
 | `Manipulator` | Основа `MissionPlanner`, выполняющего зарегистрированные операции |
 | `RequestJournal`, `RequestMetrics` | История запросов и затраты времени на операции |
 
-Планировщик импортирует эти определения из публичного `msb_arch`.
+Планировщик импортирует эти определения из публичного `msb_arch==3.3.0`.
 Установка библиотеки сама по себе не подключает SOAP, ARIADNA или
 конкретную антенную сеть. Набор вычислителей задаётся реестром приложения
 и профилем соответствующего сценария.
 
 ## Поля объекта и согласованные изменения
+
+Обязательные поля объявляются через `Annotated[T, NotNone()]` из MSB.
+Проверка действует при создании, присваивании и восстановлении из JSON.
+Значение по умолчанию удовлетворяет требованию; явный `None` отклоняется.
+`NotNone()` допускает `0`, `False` и пустые коллекции. Для непустой строки
+используется `NonEmpty()`, для чисел — `NonNegative()` или `Positive()`.
+Неизвестные измерения и необязательные результаты сохраняют допустимый `None`.
+
+<!-- example: runnable msb_annotated_fields -->
+```python
+from typing import Annotated
+from msb_arch import BaseEntity, NonEmpty, NonNegative, NotNone, ValidationError
+
+class MeasurementBatch(BaseEntity):
+    channel: Annotated[str, NotNone(), NonEmpty()]
+    count: Annotated[int, NotNone(), NonNegative()] = 0
+
+batch = MeasurementBatch(name='batch', channel='receiver')
+assert batch.count == 0
+try:
+    batch.count = None
+except ValidationError:
+    pass
+else:
+    raise AssertionError('Обязательное поле не допускает None')
+assert MeasurementBatch.from_dict(batch.to_dict()).count == 0
+```
+
+В моделях APS нет отдельного валидатора обязательных полей.
+Общий `Entity` добавляет к `BaseEntity` только поля `provenance` (происхождение
+данных) и `payload_refs` (ссылки на вынесенные массивы). Они нужны общему
+хранилищу и публикации результатов, а не механизму `Annotated`.
+Связи между полями, конечность физических величин и предметные схемы
+по-прежнему проверяются через `@invariant`.
 
 Объект создаётся обычным конструктором Python. Он проверяет типы полей
 и объявленные условия. Например, `TimeWindow` описывает полуоткрытое

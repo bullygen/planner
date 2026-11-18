@@ -31,7 +31,7 @@ MAX_UPLOAD_BYTES = 32 * 1024**2
 def operation_value(response):
     """Перевести публичный MSB Response в HTTP отказ, не теряя доменный код.
 
-MSB 3.1.2 сохраняет error/error_type, но не structured details произвольного
+MSB 3.3.0 сохраняет error/error_type, но не structured details произвольного
 PlannerError. Facade с raise_on_error=True превращает его в HandlerError.
 Читаем Response непосредственно; неизвестная внутренняя ошибка не раскрывает
 traceback/пути и не маскируется под ошибку пользовательской конфигурации.

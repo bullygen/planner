@@ -8,72 +8,72 @@ fingerprint и rollback инвариантов; вычислительные м�
 import math
 import re
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from msb_arch import BaseContainer, BaseEntity, Project, invariant
+from msb_arch import (
+    BaseContainer,
+    BaseEntity,
+    NonNegative,
+    NotNone,
+    Positive,
+    Project,
+    invariant,
+)
 
 
 class Entity(BaseEntity):
-    """Общая provenance и проверка обязательных полей поверх MSB."""
+    """Общие метаданные APS; типы и ограничения полей проверяет BaseEntity MSB."""
 
     provenance: dict[str, Any] = {}
     """Происхождение входов/результата: версии, источники, seed и статус подтверждения моделей."""
     payload_refs: dict[str, "ArtifactRef"] = {}
     """Ссылки на вынесенные большие поля. Для чтения данных используйте planner.materialize()."""
-    required_fields = ()
-
-    @invariant("Обязательные поля не могут быть пустыми")
-    def _required(self):
-        """MSB допускает None; доменный контракт сужает это для нужных полей."""
-        return all(getattr(self, key) is not None for key in self.required_fields)
 
 
 class TimeWindow(Entity):
     """Полуоткрытый интервал [start_s, end_s) внутри горизонта."""
 
-    start_s: float
+    start_s: Annotated[float, NotNone(), NonNegative()]
     """Начало, SI-секунды от эпохи сценария; внутри шаблона блока — от начала узла."""
-    end_s: float
+    end_s: Annotated[float, NotNone()]
     """Исключённая правая граница окна, SI-секунды от эпохи сценария."""
-    required_fields = ("start_s", "end_s")
 
     @invariant("Границы должны быть конечны и упорядочены")
     def _ordered(self):
         """Пустые и отрицательные временные окна запрещены."""
-        return all(math.isfinite(v) for v in (self.start_s, self.end_s)) and 0 <= self.start_s < self.end_s
+        return all(math.isfinite(v) for v in (self.start_s, self.end_s)) and self.start_s < self.end_s
 
 
 class ArtifactRef(Entity):
     """Ссылка на большой immutable файл, проверяемый по SHA-256."""
 
-    relative_path: str
+    relative_path: Annotated[str, NotNone()]
     """Путь immutable артефакта внутри проекта; абсолютные пути и выход за корень запрещены."""
-    sha256: str
+    sha256: Annotated[str, NotNone()]
     """SHA-256 содержимого файла, 64 шестнадцатеричных символа; проверяется при чтении."""
-    size_bytes: int
+    size_bytes: Annotated[int, NotNone(), NonNegative()]
     """Размер содержимого файла в байтах."""
     media_type: str = "application/json"
     """MIME тип файла, например application/json или application/octet-stream."""
     role: str = "data"
     """Роль артефакта в данном расчёте: вход, веса, метрики, телеметрия и другие явные категории."""
-    required_fields = ("relative_path", "sha256", "size_bytes")
 
-    @invariant("Некорректный hash или размер артефакта")
+    @invariant("Некорректный hash артефакта")
     def _identity(self):
         """Проверить форму hash; containment проверяет хранилище."""
-        return bool(re.fullmatch(r"[a-f0-9]{64}", self.sha256)) and self.size_bytes >= 0
+        return bool(re.fullmatch(r"[a-f0-9]{64}", self.sha256))
 
 
 class EngineSpec(Entity):
     """Установленный вычислительный plug-in и его версия контракта."""
 
-    kind: Literal["outer", "scheduler", "twin", "observation", "science", "training"]
+    kind: Annotated[Literal["outer", "scheduler", "twin", "observation", "science", "training"], NotNone()]
     """Уровень/роль движка: outer, scheduler, twin, observation, science или training."""
-    plugin_id: str
+    plugin_id: Annotated[str, NotNone()]
     """ID установленного разрешённого плагина; это не Python путь из пользовательского проекта."""
-    plugin_version: str
+    plugin_version: Annotated[str, NotNone()]
     """Версия реализации выбранного плагина."""
-    implementation_digest: str
+    implementation_digest: Annotated[str, NotNone()]
     """SHA-256 модуля, объявленных helper/native файлов и версий зависимостей плагина."""
     contract_version: str = "1.0"
     """Версия программного контракта взаимодействия уровней; registry проверяет совместимость."""
@@ -83,7 +83,6 @@ class EngineSpec(Entity):
     """Сценарии, для которых разрешён этот движок. Registry отвергает несовместимый профиль."""
     config: dict[str, Any] = {}
     """Параметры конкретного движка или этапа; содержимое сохраняется в версии объекта."""
-    required_fields = ("kind", "plugin_id", "plugin_version", "implementation_digest")
 
 
 class EngineProfile(Entity):
@@ -106,13 +105,13 @@ class EngineProfile(Entity):
 class ScenarioSnapshot(Entity):
     """Вход расчёта; новая рабочая конфигурация создаёт новый snapshot."""
 
-    scenario: str
+    scenario: Annotated[str, NotNone()]
     """Идентификатор предметной области установленного плагина; список приборов не зашит в ядро."""
-    epoch_utc: str
+    epoch_utc: Annotated[str, NotNone()]
     """Исходная эпоха в ISO 8601 с явным UTC смещением, например 2026-10-09T00:00:00Z."""
-    horizon_s: float
+    horizon_s: Annotated[float, NotNone(), Positive()]
     """Полная длительность горизонта в SI-секундах от epoch_utc."""
-    time_quantum_s: float
+    time_quantum_s: Annotated[float, NotNone(), Positive()]
     """Квант временной сетки GDS в секундах; начала действий должны совпадать с сеткой."""
     frame: str = ""
     """Идентификатор системы координат; допустимость определяет физическая модель."""
@@ -120,15 +119,14 @@ class ScenarioSnapshot(Entity):
     """Шкала исходной эпохи; данный контракт принимает UTC."""
     goal_reference_fields: dict[str, Literal["one", "many"]] = {}
     """Поля parameters со ссылками на одну цель или список целей; прочие строки не перепривязываются."""
-    config: dict[str, Any] = {}
+    config: Annotated[dict[str, Any], NotNone()] = {}
     """Физические входы, каталог, ограничения, objective definitions и параметры сценарных L1–L4 модулей."""
-    profile: EngineProfile
+    profile: Annotated[EngineProfile, NotNone()]
     """Набор ID движков L1, L2, L3 и двух стадий L4."""
     seed: int = 42
     """Целочисленный seed воспроизводимого генератора случайных чисел."""
     sandbox: bool = True
     """Разрешает исследовательские входы. false включает production guards; само по себе не сертифицирует данные."""
-    required_fields = ("scenario", "epoch_utc", "horizon_s", "time_quantum_s", "profile", "config")
 
     @invariant("Нужен идентификатор сценария")
     def _scenario_identifier(self):
@@ -143,7 +141,7 @@ class ScenarioSnapshot(Entity):
                 return False
             epoch = datetime.fromisoformat(self.epoch_utc.replace("Z", "+00:00"))
             valid_epoch = epoch.utcoffset() is not None and epoch.utcoffset().total_seconds() == 0
-            return valid_epoch and 0 < self.time_quantum_s <= self.horizon_s < math.inf
+            return valid_epoch and self.time_quantum_s <= self.horizon_s < math.inf
         except (ValueError, TypeError, AttributeError):
             return False
 
@@ -151,28 +149,27 @@ class ScenarioSnapshot(Entity):
 class ObservationGoal(Entity):
     """Цель, окна и допустимые режимы; target хранится отдельно в каталоге."""
 
-    target_id: str
+    target_id: Annotated[str, NotNone()]
     """ID научной цели/источника в каталоге данного сценария."""
-    kind: str
+    kind: Annotated[str, NotNone()]
     """Декларативный вид действия/правила, который должен поддерживать выбранный сценарный модуль."""
-    duration_s: float
+    duration_s: Annotated[float, NotNone(), Positive()]
     """Положительная длительность в SI-секундах. У цели — минимально требуемая экспозиция."""
     windows: list[TimeWindow] = []
     """Разрешённые временные окна. Действие должно целиком помещаться в одно из них."""
     resources: list[str] = []
     """ID эксклюзивных ресурсов: станции или аппарат; пересечения проверяются L2."""
-    priority: float = 1.0
+    priority: Annotated[float, NotNone(), NonNegative()] = 1.0
     """Неотрицательный приоритет цели для solver; не заменяет научную метрику L4."""
     optional: bool = False
     """Разрешает solver пропустить цель. false требует её исполнения для формальной допустимости."""
     parameters: dict[str, Any] = {}
     """Сценарные физические параметры действия с явными единицами и mapping к L3/L4."""
-    required_fields = ("target_id", "kind", "duration_s")
 
-    @invariant("Длительность положительна, приоритет неотрицателен")
+    @invariant("Длительность и приоритет должны быть конечны")
     def _bounds(self):
         """Не допускать NaN и неопределённую длительность в сетку GDS."""
-        return 0 < self.duration_s < math.inf and 0 <= self.priority < math.inf
+        return all(math.isfinite(v) for v in (self.duration_s, self.priority))
 
 
 class Goals(BaseContainer[ObservationGoal]):
@@ -182,9 +179,9 @@ class Goals(BaseContainer[ObservationGoal]):
 class ConstraintSpec(Entity):
     """Формальное правило с owner, evidence и состоянием утверждения."""
 
-    kind: Literal["hard", "soft", "simulator_dependent"]
+    kind: Annotated[Literal["hard", "soft", "simulator_dependent"], NotNone()]
     """hard — обязательное правило, soft — предпочтение, simulator_dependent — проверка физическим двойником."""
-    expression: dict[str, Any]
+    expression: Annotated[dict[str, Any], NotNone()]
     """Hard: декларативные временные правила и формулы. Soft: formula/suitability с goal_ids либо precedence, с явными безразмерными предпочтениями; произвольный Python не исполняется."""
     owner: str = ""
     """Ответственный за инженерное правило или процедуру."""
@@ -198,13 +195,12 @@ class ConstraintSpec(Entity):
     """Коды нарушений L3, для которых это правило служит формализацией. Связь не заменяет checker или проверку физической модели."""
     version: int = 1
     """Номер сохраняемой версии определения."""
-    required_fields = ("kind", "expression")
 
 
 class RoutineDefinition(Entity):
     """Декларативная операция с предикатами, эффектами и mapping адаптера."""
 
-    kind: str
+    kind: Annotated[str, NotNone()]
     """Декларативный вид действия/правила, который должен поддерживать выбранный сценарный модуль."""
     version: str = "1.0"
     """Версия определения процедуры; применённая версия сохраняется в новом снимке задачи."""
@@ -234,7 +230,6 @@ class RoutineDefinition(Entity):
     """Ответственный за инженерное правило или процедуру."""
     evidence_refs: list[str] = []
     """Ссылки на спецификацию, измерение или источник, подтверждающий правило/процедуру."""
-    required_fields = ("kind",)
 
 
 class ConstraintCoverageReport(Entity):
@@ -259,9 +254,9 @@ class ConstraintCoverageReport(Entity):
 class ExperimentIntent(Entity):
     """Решение L1 до исполнения ограничений L2."""
 
-    scenario: ScenarioSnapshot
+    scenario: Annotated[ScenarioSnapshot, NotNone()]
     """Immutable снимок физических входов, временной системы и профиля движков."""
-    goals: Goals
+    goals: Annotated[Goals, NotNone()]
     """Именованная MSB коллекция научных/служебных целей с окнами и ресурсами."""
     decisions: dict[str, Any] = {}
     """Решения L1, например предпочтительные начала; ограничения всё равно исполняются L2."""
@@ -271,21 +266,20 @@ class ExperimentIntent(Entity):
     """Исходное приближение расписания для GDS repair; не считается проверенным решением."""
     blocks: list["BlockPlacement"] = []
     """Размещённые версии иерархических блоков и их соответствие глобальным действиям/целям."""
-    required_fields = ("scenario", "goals")
 
 
 class Action(Entity):
     """Размещённое действие и физические параметры его исполнения."""
 
-    goal_id: str
+    goal_id: Annotated[str, NotNone()]
     """ID цели, которую исполняет действие; неизвестные и повторные исполнения проверяет L2."""
-    kind: str
+    kind: Annotated[str, NotNone()]
     """Декларативный вид действия/правила, который должен поддерживать выбранный сценарный модуль."""
-    target_id: str
+    target_id: Annotated[str, NotNone()]
     """ID научной цели/источника в каталоге данного сценария."""
-    start_s: float
+    start_s: Annotated[float, NotNone(), NonNegative()]
     """Начало, SI-секунды от эпохи сценария; внутри шаблона блока — от начала узла."""
-    duration_s: float
+    duration_s: Annotated[float, NotNone(), Positive()]
     """Положительная длительность в SI-секундах. У цели — минимально требуемая экспозиция."""
     resources: list[str] = []
     """ID эксклюзивных ресурсов: станции или аппарат; пересечения проверяются L2."""
@@ -295,12 +289,11 @@ class Action(Entity):
     """Защита полной записи действия от ручной правки и GDS repair."""
     block_id: str | None = None
     """ID размещения блока, которому принадлежит действие; None для самостоятельного действия."""
-    required_fields = ("goal_id", "kind", "target_id", "start_s", "duration_s")
 
-    @invariant("Действие имеет конечное время и положительную длительность")
+    @invariant("Действие имеет конечное время и длительность")
     def _time(self):
         """Полуоткрытые интервалы позволяют касание концов без overlap."""
-        return 0 <= self.start_s < math.inf and 0 < self.duration_s < math.inf
+        return all(math.isfinite(v) for v in (self.start_s, self.duration_s))
 
     def get_end_s(self) -> float:
         """Конец в SI-секундах относительно эпохи snapshot."""
@@ -310,9 +303,9 @@ class Action(Entity):
 class Violation(Entity):
     """Нарушение, пригодное для объяснения и обратной связи L3 → L2."""
 
-    code: str
+    code: Annotated[str, NotNone()]
     """Стабильный машинный код причины нарушения/неподтверждённого состояния."""
-    message: str
+    message: Annotated[str, NotNone()]
     """Краткое объяснение причины для пользователя."""
     activity_ids: list[str] = []
     """Имена действий, затронутых нарушением."""
@@ -326,17 +319,16 @@ class Violation(Entity):
     """hard — обязательное ограничение; soft — предпочтение; unknown — недостаточно подтверждения."""
     causal_tags: list[str] = []
     """Ссылки на причинный ресурс/подсистему для диагностики и repair."""
-    required_fields = ("code", "message")
 
 
 class ScheduleCandidate(Entity):
     """Версия расписания; подтверждение связано с hash его содержания."""
 
-    scenario: ScenarioSnapshot
+    scenario: Annotated[ScenarioSnapshot, NotNone()]
     """Снимок сценария, для которого построено это расписание."""
     actions: list[Action] = []
     """Полные записи размещённых действий; относительные времена используются только внутри PlanNode."""
-    goals: Goals
+    goals: Annotated[Goals, NotNone()]
     """Именованная MSB коллекция научных/служебных целей с окнами и ресурсами."""
     status: Literal["DRAFT", "FEASIBLE", "INFEASIBLE", "PARTIAL", "TIMEOUT"] = "DRAFT"
     """Статус версии расписания. После правки DRAFT, после проверки FEASIBLE/INFEASIBLE; TIMEOUT не доказывает неразрешимость."""
@@ -354,7 +346,6 @@ class ScheduleCandidate(Entity):
     """Причинная последовательность состояний, рассчитанная при проверке текущей версии."""
     blocks: list["BlockPlacement"] = []
     """Размещённые версии иерархических блоков и их соответствие глобальным действиям/целям."""
-    required_fields = ("scenario", "goals")
 
 
 class BlockContract(Entity):
@@ -400,7 +391,7 @@ class BlockContract(Entity):
 class PlanNode(Entity):
     """Mission → Campaign → Session → Block → Routine → Action."""
 
-    level: Literal["mission", "campaign", "session", "block", "routine", "action"]
+    level: Annotated[Literal["mission", "campaign", "session", "block", "routine", "action"], NotNone()]
     """Уровень mission/campaign/session/block/routine/action; уровни потомков должны быть ниже родителя."""
     mode: Literal["FREE", "FROZEN", "PARAMETERIZED", "REFERENCE", "EXPANDABLE"] = "FREE"
     """Режим изменения: FREE, FROZEN, PARAMETERIZED, REFERENCE или EXPANDABLE."""
@@ -416,7 +407,7 @@ class PlanNode(Entity):
     """Разрешённые пути PARAMETERIZED узла, например actions/scan-0/duration_s."""
     expansion_allowed: bool = False
     """Явное разрешение раскрыть EXPANDABLE узел через отдельную операцию expand_block."""
-    offset_s: float = 0.0
+    offset_s: Annotated[float, NotNone(), NonNegative()] = 0.0
     """Смещение дочернего узла от начала родителя в секундах; размещение корня задаёт BlockPlacement.start_s."""
     bounds: list[TimeWindow] = []
     """Окна размещения целого узла в системе времени родителя; для корня — на временной оси сценария."""
@@ -430,24 +421,23 @@ class PlanNode(Entity):
     """Именованная MSB коллекция научных/служебных целей с окнами и ресурсами."""
     routine_definitions: dict[str, Any] = {}
     """Снимки определений процедур целей этого дерева. Переносятся вместе с блоком; конфликт версий по одному имени запрещён."""
-    required_fields = ("level",)
 
-    @invariant("Смещение узла должно быть конечным и неотрицательным")
+    @invariant("Смещение узла должно быть конечным")
     def _offset(self):
         """Дочерние времена задаются относительно начала родительского узла."""
-        return 0 <= self.offset_s < math.inf
+        return math.isfinite(self.offset_s)
 
 
 class BlockPlacement(Entity):
     """Версия узла и явное соответствие его действий/целей глобальному плану."""
 
-    node: PlanNode
+    node: Annotated[PlanNode, NotNone()]
     """Полный снимок версии размещённого узла иерархии."""
-    start_s: float
+    start_s: Annotated[float, NotNone(), NonNegative()]
     """Начало, SI-секунды от эпохи сценария; внутри шаблона блока — от начала узла."""
-    action_map: dict[str, str]
+    action_map: Annotated[dict[str, str], NotNone()]
     """Относительное имя действия в шаблоне → глобальное имя действия расписания."""
-    goal_map: dict[str, str]
+    goal_map: Annotated[dict[str, str], NotNone()]
     """ID цели шаблона → ID цели глобального расписания."""
     created_goal_ids: list[str] = []
     """Глобальные ID целей, созданных insert_block. Только их окна перемещаются вместе с блоком; имена не определяют владение."""
@@ -455,12 +445,11 @@ class BlockPlacement(Entity):
     """Заявленное состояние для раннего precondition guard; оно не заменяет измеренную телеметрию L3."""
     configuration_revalidation: dict[str, Any] = {}
     """Результат полного L3 при смене конфигурации: hash контекста, дерева, размещения и телеметрии; исходный контракт не изменяется."""
-    required_fields = ("node", "start_s", "action_map", "goal_map")
 
-    @invariant("Старт блока должен быть конечным и неотрицательным")
+    @invariant("Старт блока должен быть конечным")
     def _start(self):
         """Старт отсчитывается от UTC эпохи сценария в SI-секундах."""
-        return 0 <= self.start_s < math.inf
+        return math.isfinite(self.start_s)
 
 
 class DynamicConstraintFeedback(Entity):
@@ -479,15 +468,15 @@ class DynamicConstraintFeedback(Entity):
 class TwinRunResult(Entity):
     """Исполненные действия, masks и модельная область достоверности L3."""
 
-    schedule: ScheduleCandidate
+    schedule: Annotated[ScheduleCandidate, NotNone()]
     """Конкретная версия расписания и его исходный сценарий."""
-    success: bool
+    success: Annotated[bool, NotNone()]
     """Подтверждение L3 в пределах объявленной модели; false сохраняет причины и доступные измерения."""
     executed_actions: list[Action] = []
     """Только действия, исполнение которых подтвердил L3; по ним L4 получает measurement masks."""
     final_state: dict[str, Any] = {}
     """Последнее подтверждённое состояние модели; не является внутренним checkpoint вычислителя."""
-    feedback: DynamicConstraintFeedback
+    feedback: Annotated[DynamicConstraintFeedback, NotNone()]
     """Нарушения, длительности и ресурсные профили для причинного repair L2."""
     telemetry: list[dict[str, Any]] = []
     """Измеренные выходы L3 с временными отметками и физическими единицами полей."""
@@ -503,15 +492,14 @@ class TwinRunResult(Entity):
     """Метка уровня модели/оценки; её изменение само по себе не заменяет алгоритм расчёта."""
     applicability: list[str] = []
     """Область применимости, допущения и явно немоделируемые эффекты."""
-    required_fields = ("schedule", "success", "feedback")
 
 
 class SyntheticDataset(Entity):
     """Данные только успешно исполненных L3 действий, covariance и design matrix."""
 
-    scenario: ScenarioSnapshot
+    scenario: Annotated[ScenarioSnapshot, NotNone()]
     """Контекст и научная конфигурация генерации синтетических измерений."""
-    schedule_hash: str
+    schedule_hash: Annotated[str, NotNone()]
     """SHA-256 содержания расписания, к которому относится результат."""
     records: list[dict[str, Any]] = []
     """Записи измерений или парных оценок данного этапа; большие списки могут быть вынесены в artifact."""
@@ -521,7 +509,6 @@ class SyntheticDataset(Entity):
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
     fidelity: str = "synthetic"
     """Метка уровня модели/оценки; её изменение само по себе не заменяет алгоритм расчёта."""
-    required_fields = ("scenario", "schedule_hash")
 
 
 class ScienceEvaluation(Entity):
@@ -542,9 +529,9 @@ class ScienceEvaluation(Entity):
 class PlanEvaluation(Entity):
     """Единый ответ L1: допустимость, истинные objectives и provenance."""
 
-    schedule: ScheduleCandidate
+    schedule: Annotated[ScheduleCandidate, NotNone()]
     """Конкретная версия расписания и его исходный сценарий."""
-    feasible: bool
+    feasible: Annotated[bool, NotNone()]
     """Допустимость результата в выполненной цепочке; конкретный check_level и возможности twin записаны отдельно."""
     objectives: dict[str, float] = {}
     """Вектор объявленных L1 целей в запрошенных совместимых единицах, без скрытой скаляризации."""
@@ -558,13 +545,12 @@ class PlanEvaluation(Entity):
     """Результаты проверки устойчивости/отказов; пустой словарь не означает подтверждённую надёжность."""
     twin: TwinRunResult | None = None
     """Результат физического исполнения L3, если стадия выполнена."""
-    required_fields = ("schedule", "feasible")
 
 
 class PipelineDefinition(Entity):
     """Сохранённая последовательность операций над данными опыта."""
 
-    profile: EngineProfile
+    profile: Annotated[EngineProfile, NotNone()]
     """Описание профиля; фактические вызовы задаются steps и входами операций."""
     repair_limit: int = 3
     """Сохраняемая настройка; шаги получают свой бюджет исправлений явно."""
@@ -572,25 +558,23 @@ class PipelineDefinition(Entity):
     """Метка уровня модели/оценки; её изменение само по себе не заменяет алгоритм расчёта."""
     steps: dict[str, Any] = {}
     """Именованные MSB шаги: operation, obj и параметры; ссылки @step разрешает MSB."""
-    required_fields = ("profile",)
 
 
 class OptimizationResult(Entity):
     """Сохраняемый Pareto/extrema/sensitivity результат с внешними checkpoint refs."""
 
-    mode: Literal["pareto", "extrema", "sensitivity"]
+    mode: Annotated[Literal["pareto", "extrema", "sensitivity"], NotNone()]
     """pareto — компромиссный фронт, extrema — отдельные максимумы/минимумы, sensitivity — изменения метрик по конфигурациям."""
     results: dict[str, Any] = {}
     """Результаты выбранного режима outer search вместе с историями и checkpoint ссылками."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
-    required_fields = ("mode",)
 
 
 class EnsembleResult(Entity):
     """Оценка MC или заданных recovery cases; метод явно указан в summary."""
 
-    schedule_hash: str
+    schedule_hash: Annotated[str, NotNone()]
     """SHA-256 содержания расписания, к которому относится результат."""
     configuration: dict[str, Any] = {}
     """Полная сохраняемая конфигурация данного этапа и его бюджета."""
@@ -600,7 +584,6 @@ class EnsembleResult(Entity):
     """Реализации MC либо альтернативные события с весами, repair и научной оценкой."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
-    required_fields = ("schedule_hash",)
 
 
 class RunManifest(Entity):
@@ -608,9 +591,9 @@ class RunManifest(Entity):
 
     state: Literal["CREATED", "VALIDATING", "SEARCHING", "EVALUATING", "REPAIRING", "FINALIZING", "COMPLETE", "FAILED", "CANCELLED", "PAUSED"] = "CREATED"
     """Сохраняемое состояние вычислительного этапа; смысл конкретных значений задан классом."""
-    project_fingerprint: str
+    project_fingerprint: Annotated[str, NotNone()]
     """Fingerprint immutable снимка MSB проекта на момент постановки задачи."""
-    scenario_hash: str
+    scenario_hash: Annotated[str, NotNone()]
     """Hash конкретного исходного объекта/сценария этого запуска."""
     versions: dict[str, Any] = {}
     """Точные версии пакетов, исходных модулей, Git locks и native binaries для воспроизведения."""
@@ -622,13 +605,12 @@ class RunManifest(Entity):
     """Объявленная операция или последовательность операций вместе с параметрами."""
     journal_sha256: str | None = None
     """SHA-256 сохранённого журнала MSB после завершения/остановки."""
-    started_at: str
+    started_at: Annotated[str, NotNone()]
     """Время начала запуска в UTC ISO 8601."""
     finished_at: str | None = None
     """Время завершения или остановки в UTC; None для незавершённого запуска."""
     parent_run_id: str | None = None
     """ID предшествующего запуска, если эта версия продолжает или уточняет его."""
-    required_fields = ("project_fingerprint", "scenario_hash", "started_at")
 
 
 class TrainingRun(Entity):
@@ -649,9 +631,8 @@ class TrainingRun(Entity):
 class ScenarioGeneratorConfig(Entity):
     """Вход MSB training pipeline: семейства задач, sampling, teacher и budgets."""
 
-    config: dict[str, Any]
+    config: Annotated[dict[str, Any], NotNone()]
     """Семейства train/validation/test/OOD, генерация, teacher restarts, perturbations, sampling, L3/L4 budgets и manifest settings; см. TRAINING.md."""
-    required_fields = ("config",)
 
 
 class TrainingInstances(Entity):
@@ -668,13 +649,12 @@ class TrainingInstances(Entity):
 class TeacherPlans(Entity):
     """Несколько teacher restarts и perturbations без копий общего instance."""
 
-    instances_ref: ArtifactRef
+    instances_ref: Annotated[ArtifactRef, NotNone()]
     """Immutable ссылка на общий индекс instances; планы не копируют всю задачу."""
     configuration: dict[str, Any] = {}
     """Полная сохраняемая конфигурация данного этапа и его бюджета."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
-    required_fields = ("instances_ref",)
 
 
 class DatasetManifest(Entity):
@@ -689,9 +669,9 @@ class DatasetManifest(Entity):
 class BenchmarkRun(Entity):
     """Парные test/OOD instances для сравнения классических и learned L1/L2."""
 
-    model_hash: str
+    model_hash: Annotated[str, NotNone()]
     """Hash контракта конкретной обученной модели, участвующей в benchmark."""
-    dataset_hash: str
+    dataset_hash: Annotated[str, NotNone()]
     """Hash manifest конкретного набора данных для paired benchmark."""
     configuration: dict[str, Any] = {}
     """Полная сохраняемая конфигурация данного этапа и его бюджета."""
@@ -701,7 +681,6 @@ class BenchmarkRun(Entity):
     """Записи измерений или парных оценок данного этапа; большие списки могут быть вынесены в artifact."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
-    required_fields = ("model_hash", "dataset_hash")
 
 
 class ModelRegistryEntry(Entity):
