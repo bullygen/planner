@@ -3,15 +3,15 @@
 from copy import deepcopy
 import pytest
 
-from mission_planner.domain import Action, MissionProject, ScienceEvaluation, SyntheticDataset
-from mission_planner.errors import PlannerError
-from mission_planner.operations.workflow import objective_values
-from mission_planner.plugins.outer.spacecraft.spacecraft_programs import summarize as commands
-from mission_planner.plugins.science.spacecraft import spacecraft_programs as programs
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
+from planner.domain import Action, MissionProject, ScienceEvaluation, SyntheticDataset
+from planner.errors import PlannerError
+from planner.operations.workflow import objective_values
+from planner.plugins.outer.spacecraft.spacecraft_programs import summarize as commands
+from planner.plugins.science.spacecraft import spacecraft_programs as programs
+from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+from planner.plugins.science.svlbi import VisibilityObservationEngine
+from planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
 from spacecraft.test_single_dish_values import execution
 
 
@@ -130,8 +130,8 @@ def test_visibility_program_uses_existing_all_band_intervals_and_keeps_missing_g
 
 @pytest.mark.parametrize('outside_model', [False, True])
 def test_visibility_generate_saves_missing_requested_program_without_allocating_image_covariance(monkeypatch, outside_model):
-    from mission_planner.plugins.science import svlbi
-    from mission_planner.plugins.science.astrometry import ground_array as svlbi_ground
+    from planner.plugins.science import svlbi
+    from planner.plugins.science.astrometry import ground_array as svlbi_ground
     import numpy as np
     twin = marked()
     for goal in twin.schedule.goals.get_items(): goal.kind = 'science_scan'
@@ -147,7 +147,7 @@ def test_visibility_generate_saves_missing_requested_program_without_allocating_
     data = VisibilityObservationEngine().generate(twin)
     if outside_model:
         assert data.arrays['program_completion'] is None
-        from mission_planner.plugins.science.svlbi import VisibilityScienceEngine
+        from planner.plugins.science.svlbi import VisibilityScienceEngine
         result = VisibilityScienceEngine().infer(data)
         assert 'high_priority_completion_fraction' not in result.metrics
     else:
@@ -157,8 +157,8 @@ def test_visibility_generate_saves_missing_requested_program_without_allocating_
 
 def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(monkeypatch):
     """Пять заданных visibility-интервалов; геометрия не рассчитывается."""
-    from mission_planner.plugins.science import svlbi
-    from mission_planner.plugins.science.astrometry import ground_array as svlbi_ground
+    from planner.plugins.science import svlbi
+    from planner.plugins.science.astrometry import ground_array as svlbi_ground
     import numpy as np
     twin = marked()
     for goal in twin.schedule.goals.get_items(): goal.kind = 'science_scan'
@@ -179,7 +179,7 @@ def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(
 
 
 def test_gui_categories_document_scope():
-    from mission_planner.plugins.experiment.spacecraft.configuration_help import entries
+    from planner.plugins.experiment.spacecraft.configuration_help import entries
     selected = [row for row in entries() if row['path'] in (['parameters','high_priority'], ['parameters','critical'])]
     assert len(selected) == 2
     assert all(set(row['scenarios']) == {'spacecraft','svlbi'} for row in selected)
@@ -188,8 +188,8 @@ def test_gui_categories_document_scope():
 def test_invalid_category_stops_soap_before_native():
     from spacecraft.test_spacecraft_thermal_contract import plan
     from spacecraft.test_spacecraft_thermal_contract import NoNative
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     candidate = plan(); candidate.goals.get_items()[0].parameters['critical'] = 'false'
     with pytest.raises(PlannerError, match='PROGRAM_CATEGORY_INVALID'):
         SoapTwin(simulator=NoNative()).simulate_nominal(check_schedule(candidate))
@@ -197,11 +197,11 @@ def test_invalid_category_stops_soap_before_native():
 
 def test_spacecraft_robust_science_loss_keeps_completed_critical_command():
     """Одна маска данных и две заданные страты; L3 только копирует команды."""
-    from mission_planner.app.registry import EngineRegistry, engine_spec
-    from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.spacecraft import spacecraft_failures
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.runtime.registry import EngineRegistry, engine_spec
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult
+    from planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.twin.spacecraft import spacecraft_failures
+    from planner.plugins.twin.uncertainty import assess_ensemble
 
     class LiteralTwin:
         SCENARIOS = ('spacecraft',)

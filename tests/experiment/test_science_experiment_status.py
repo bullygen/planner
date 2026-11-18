@@ -10,12 +10,12 @@ from spacecraft.test_packet_observation import packet_plan
 from spacecraft.test_solar_observation import generate
 from spacecraft.test_solar_observation import solar_plan
 
-from mission_planner.domain import ScienceEvaluation
-from mission_planner.plugins.experiment.experiment_results import compare_runs
-from mission_planner.plugins.experiment.experiments import ExperimentProtocol
-from mission_planner.plugins.experiment.intent_experiment import science_check
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+from planner.domain import ScienceEvaluation
+from planner.plugins.experiment.experiment_results import compare_runs
+from planner.plugins.experiment.experiments import ExperimentProtocol
+from planner.plugins.experiment.intent_experiment import science_check
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
 
 
 def test_known_solar_count_does_not_hide_an_unknown_detector_in_comparison():

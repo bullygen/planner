@@ -92,7 +92,7 @@ TITLES = {
 
 def source_file(module, root=ROOT):
     """Найти собственный Python-модуль без его импорта."""
-    roots = {'mission_planner': root / 'src',
+    roots = {'planner': root / 'src',
              'soap_adapter': root / 'external/spacecraft/soap_adapter/src'}
     base = roots.get(module.split('.')[0])
     if base is None:
@@ -215,7 +215,7 @@ def tutorial_index(root=ROOT):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'add_argument':
                     arguments += [arg.value for arg in node.args if isinstance(arg, ast.Constant) and
                                   isinstance(arg.value, str) and arg.value.startswith('--')]
-            references.sort(key=lambda row: (row[0] == 'mission_planner.plugins.parameters',
+            references.sort(key=lambda row: (row[0] == 'planner.plugins.parameters',
                 not ('.scenarios.' in row[0] or '.physics.' in row[0] or '.plugins.' in row[0]), row[0], row[1]))
             refs = []
             for module, name, target in references:
@@ -300,7 +300,8 @@ def math_format_errors(text):
     """Формулы руководства — только отдельные блоки $$ с пустыми строками."""
     prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+', '', text, flags=re.S)
     errors = []
-    if re.search(r'\\[()\[\]]', prose):
+    outside_display = re.sub(r'^\$\$\s*\n.*?\n\$\$$', '', prose, flags=re.M | re.S)
+    if re.search(r'\\[()\[\]]', outside_display):
         errors.append('Используйте отдельный блок $$ вместо разделителей LaTeX в тексте')
     opened = False
     lines = prose.splitlines()

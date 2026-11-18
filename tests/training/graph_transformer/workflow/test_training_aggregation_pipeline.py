@@ -4,15 +4,15 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import ModelRegistryEntry, ScenarioGeneratorConfig
-from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-from mission_planner.plugins.training.graph_transformer.data import episodes
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import (
+from planner.domain import ModelRegistryEntry, ScenarioGeneratorConfig
+from planner.plugins.training.core.storage import by_role, iter_records, read_json
+from planner.plugins.training.graph_transformer.data import episodes
+from planner.plugins.training.graph_transformer.data.episodes import episode_record
+from planner.plugins.training.graph_transformer.data.instance_contract import (
     read_instance,
     restore_intent,
 )
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 from training.graph_transformer.data.test_training_instance_contract import input_factory

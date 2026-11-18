@@ -1,7 +1,7 @@
 /* Общие изменения решений: null != отсутствие, постраничный DOM и любой прибор. */
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
-const source=B.toString(G.file_get_contents('src/mission_planner/ui/app.js')[1]);new Function(source);
+const source=B.toString(G.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);new Function(source);
 function check(x,message){if(!x)throw new Error(message);}
 const node=(tag,text)=>({tag,text,children:[],handlers:{},append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},addEventListener(name,fn){this.handlers[name]=fn;}});
 const panel=node('div');

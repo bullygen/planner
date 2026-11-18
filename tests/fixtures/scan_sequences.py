@@ -2,8 +2,8 @@
 
 import math
 from copy import deepcopy
-from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-from mission_planner.errors import PlannerError
+from planner.domain import Goals, ObservationGoal, TimeWindow
+from planner.errors import PlannerError
 def scan_batch(science_source_id, calibrator_id, *, scan_count, scan_duration_s, service_s,
                calibration_duration_s, window_start_s, window_end_s, bands, routine_parameters,
                calibration_parameters, service_parameters, batch_id="svlbi-batch"):

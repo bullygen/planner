@@ -4,17 +4,17 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import PENDING
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import failure_catalogue
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.twin.fault_dispatch import selected_model
+from planner.runtime.registry import EngineRegistry
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
+from planner.plugins.twin.spacecraft.spacecraft_failures import PENDING
+from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
+from planner.plugins.twin.spacecraft.spacecraft_failures import failure_catalogue
+from planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.fault_dispatch import selected_model
 from fixtures.power_inputs import reference_solar_array
 from spacecraft.test_spacecraft_resource_contracts import schedule
 

@@ -23,7 +23,7 @@ class Element {
 }
 const document={createElement:tag=>new Element(tag),activeElement:null};
 const context={document};vm.createContext(context);
-vm.runInContext(fs.readFileSync(process.argv[2]||'src/mission_planner/ui/program_calendar.js','utf8'),context);
+vm.runInContext(fs.readFileSync(process.argv[2]||'src/app/backend/aps_app/ui/program_calendar.js','utf8'),context);
 const C=context.ProgramCalendar;
 const source={type:'DataProduct',name:'program',format_id:'experiment-system-1.0',data:{
   epoch_utc:'2026-01-01T00:00:00Z',horizon_s:200,components:[{id:'source',title:'Источник'}],
@@ -81,7 +81,7 @@ async function main(){
   ctx.projectId='other';pending.load({...source,name:'other-program'});finish({name:'saved'});await promise;
   assert(!called);assert(!pending.dirty());
   // Оболочка выбирает именно сохранённую версию, без второго сетевого чтения.
-  const app=fs.readFileSync(path.join(path.dirname(process.argv[2]||'src/mission_planner/ui/program_calendar.js'),'app.js'),'utf8');
+  const app=fs.readFileSync(path.join(path.dirname(process.argv[2]||'src/app/backend/aps_app/ui/program_calendar.js'),'app.js'),'utf8');
   let apiCalls=0;
   const shell={state:{projectId:'p',fingerprint:'old',project:{items:{}},selected:{name:'source'}},
     ProgramCalendar:{attach:options=>options},$:()=>({}),configurationEditor:{dirty:()=>false},canWrite:()=>true,

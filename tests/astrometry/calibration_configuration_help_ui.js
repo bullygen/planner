@@ -3,7 +3,7 @@
 const GLib = imports.gi.GLib, ByteArray = imports.byteArray;
 const read = path => ByteArray.toString(GLib.file_get_contents(path)[1]);
 function check(value, message) { if (!value) throw new Error(message); }
-new Function(read('src/mission_planner/ui/configuration_help.js'))();
+new Function(read('src/app/backend/aps_app/ui/configuration_help.js'))();
 const help = ConfigurationHelp, catalogue = JSON.parse(read(ARGV[0]));
 const root = {type: 'ExperimentIntent', scenario: {type: 'ScenarioSnapshot', scenario: 'spacecraft', config: {
   calibration: {selection_order: ['omitted_priority', 'slew_s'], contracts: {cal: {required_exposure_s: 20}}},

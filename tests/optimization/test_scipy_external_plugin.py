@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.builtin import application_plugin
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.errors import PlannerError
+from planner.plugins.builtin import application_plugin
 
 
 @pytest.fixture

@@ -5,12 +5,12 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.evaluation import benchmark
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.evaluation import benchmark
+from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
     validate_gate_evidence,
 )
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.evaluation.benchmark_fixtures import admission_evidence, ranking
 
 

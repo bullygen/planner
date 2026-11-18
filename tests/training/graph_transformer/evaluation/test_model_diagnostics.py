@@ -7,10 +7,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import publish_json, publish_records, read_json
-from mission_planner.plugins.training.graph_transformer.evaluation import model_diagnostics as diagnostics
-from mission_planner.storage.local_project_store import ProjectStore, digest
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import publish_json, publish_records, read_json
+from planner.plugins.training.graph_transformer.evaluation import model_diagnostics as diagnostics
+from planner.storage.local_project_store import ProjectStore, digest
 
 
 def test_brier_and_reliability_bins_preserve_zero_one_and_empty_bins():
@@ -46,7 +46,7 @@ def test_diagnostic_configuration_rejects_ambiguous_bins_or_budgets(options):
 
 
 def test_streaming_diagnostics_only_use_holdouts_and_resume_without_prediction(monkeypatch, tmp_path):
-    from mission_planner.domain import DatasetManifest
+    from planner.domain import DatasetManifest
     store = ProjectStore(tmp_path / 'data')
     project = store.create('diagnostics')
     planner = NS(project=project, artifact_store=store, run_directory=tmp_path / 'run', control=None, progress=None,
@@ -74,7 +74,7 @@ def test_streaming_diagnostics_only_use_holdouts_and_resume_without_prediction(m
         probability = .9 if graph['index'] % 2 == 0 else .1
         return {'p_structural_feasible': probability, 'p_simulation_success': probability,
                 'metrics': {'objective:score': float(graph['index'])}}
-    monkeypatch.setitem(sys.modules, 'mission_planner.plugins.training.graph_transformer.inference.engine', NS(value_prediction=predict))
+    monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(value_prediction=predict))
     config = {'role': 'l1', 'max_ranking_pairs': 10, 'minimum_test_families': 2, 'confidence': .95, 'learned_outer': {}}
     result = diagnostics.evaluate_model_diagnostics(planner, bundle, dataset, config, directory=tmp_path / 'check')
     assert calls == [1, 2, 3, 4]
@@ -86,7 +86,7 @@ def test_streaming_diagnostics_only_use_holdouts_and_resume_without_prediction(m
     repeated = diagnostics.evaluate_model_diagnostics(planner, bundle, dataset, config, directory=tmp_path / 'check')
     assert repeated == result and calls == [1, 2, 3, 4]
     # Вычисленные данные опубликованы с проверяемыми hash и читаются отдельным потоком.
-    from mission_planner.plugins.training.core.storage import iter_records
+    from planner.plugins.training.core.storage import iter_records
     assert len(list(iter_records(planner, result['predictions_ref']))) == 5
     db = sqlite3.connect(next((tmp_path / 'check').glob('*.sqlite')))
     db.execute("UPDATE samples SET sha256='changed' WHERE episode='1'")

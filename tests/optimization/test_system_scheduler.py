@@ -5,10 +5,10 @@ from copy import deepcopy
 import pytest
 from experiment.coordinated_cases import coordinated_system
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system
+from planner.runtime.system_programs import compile_system_program
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system
 
 
 def scheduler_for(planner, system):
@@ -90,7 +90,7 @@ def test_physical_budget_stops_search_with_last_reason():
 
 
 def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(monkeypatch):
-    from mission_planner.domain import Violation
+    from planner.domain import Violation
     planner, system = coordinated_system()
     planner.project.get_item('network-b').scenario.config['stations'][0]['observation_unavailable'] = [[0., 120.]]
     value = deepcopy(system.data)

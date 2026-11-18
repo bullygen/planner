@@ -5,11 +5,11 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAction
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-from mission_planner.plugins.twin.spacecraft.soap_adapter.adapter import propagation_request
+from planner.errors import PlannerError
+from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
+from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
+from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
+from planner.plugins.twin.spacecraft.soap_adapter.adapter import propagation_request
 from soap_adapter.cache import CachedSoapSimulator
 
 
@@ -178,7 +178,7 @@ def test_cached_backend_still_forwards_readiness_preflight_and_raw_payload(adapt
 
 
 def test_transition_oracle_uses_bounded_envelope_without_unverified_memory_cache(adapter_fixture):
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture
     oracle = SoapTransitionOracle(data.backend)
     arguments = dict(start_s=1., duration_grid_s=[3., 1., 2.], tolerance_rad=1e-6, timeout_s=5.)
@@ -209,7 +209,7 @@ def test_transition_oracle_uses_bounded_envelope_without_unverified_memory_cache
     {'prefix': [SoapAction.stop(0., 2.)]}, {'payload': {}}, {'quaternion_wxyz': [2., 0., 0., 0.]},
 ])
 def test_invalid_transition_request_never_reaches_backend(adapter_fixture, change):
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     args = dict(payload={'simulation': {'interval': 1000.}}, prefix=[SoapAction.stop(0., 1.)],
         quaternion_wxyz=[1., 0., 0., 0.], start_s=1., duration_grid_s=[1., 2.], tolerance_rad=1e-6, timeout_s=5.)
     args.update(change)
@@ -220,7 +220,7 @@ def test_invalid_transition_request_never_reaches_backend(adapter_fixture, chang
 
 def test_probe_grid_is_sorted_and_each_deadline_preserves_original_initial_conditions(adapter_fixture):
     from dataclasses import replace
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture; calls = []
     def run(payload, actions, **kwargs):
         calls.append((deepcopy(payload), actions))
@@ -244,7 +244,7 @@ def test_probe_grid_is_sorted_and_each_deadline_preserves_original_initial_condi
 
 @pytest.mark.parametrize('target', [[1., 0., 0., 0.], [-1., 0., 0., 0.]])
 def test_initially_aligned_probe_executes_real_hold_instead_of_zero_axis_slew(adapter_fixture, target):
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture
     payload = {'simulation': {'interval': 1000.}, 'spacecraft': {'quaternion': [1., 0., 0., 0.]}}
     original = deepcopy(payload)
@@ -259,7 +259,7 @@ def test_initially_aligned_probe_executes_real_hold_instead_of_zero_axis_slew(ad
 
 def test_initial_alignment_does_not_replace_native_endpoint_evidence(adapter_fixture):
     from dataclasses import replace
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture
     calls = []
     def drifted(payload, actions, **kwargs):
@@ -281,7 +281,7 @@ def test_initial_alignment_does_not_replace_native_endpoint_evidence(adapter_fix
 ])
 def test_unconfirmed_prefix_stops_before_a_new_maneuver(adapter_fixture, status, quaternion, expected):
     from dataclasses import replace
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture
     calls = []
     def unconfirmed(payload, actions, **kwargs):
@@ -299,7 +299,7 @@ def test_unconfirmed_prefix_stops_before_a_new_maneuver(adapter_fixture, status,
                                   SimulationStatus.FAILED, SimulationStatus.INPUT_INVALID])
 def test_computation_failure_is_not_cached_or_treated_as_completed_search(adapter_fixture, status):
     from dataclasses import replace
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture; calls = []
     def run(*args, **kwargs):
         calls.append(kwargs)
@@ -316,7 +316,7 @@ def test_computation_failure_is_not_cached_or_treated_as_completed_search(adapte
 
 
 def test_pre_cancelled_probe_never_calls_adapter(adapter_fixture):
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     report = SoapTransitionOracle(adapter_fixture.backend).probe({'simulation': {}}, [], [1., 0., 0., 0.],
         start_s=0., duration_grid_s=[1.], tolerance_rad=1e-6, timeout_s=5., cancelled=lambda: True)
     assert report['status'] == 'CANCELLED' and report['tried'] == []
@@ -326,7 +326,7 @@ def test_pre_cancelled_probe_never_calls_adapter(adapter_fixture):
 @pytest.mark.parametrize('quaternion', [None, [2., 0., 0., 0.], [float('nan'), 0., 0., 0.]])
 def test_invalid_final_attitude_cannot_be_normalized_into_success(adapter_fixture, quaternion):
     from dataclasses import replace
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     data = adapter_fixture
     data.backend.run_sequence = lambda *a, **k: replace(data.result, final_state={'quaternion_wxyz': quaternion})
     report = SoapTransitionOracle(data.backend).probe({'simulation': {}}, [], [1., 0., 0., 0.],
@@ -342,7 +342,7 @@ def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
     from spacecraft.soap.test_soap_execution_contract import payload
     from soap_adapter import SoapSimulator
     from soap_adapter.payload import prepare_payload
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
     (tmp_path / 'data/Files').mkdir(parents=True)
     backend = SoapSimulator(root=tmp_path, lifecycle=FakeLifecycle(tmp_path), auto_update=False, data_root=(tmp_path) / 'data')
     base = payload(); base['simulation']['interval'] = 259200.

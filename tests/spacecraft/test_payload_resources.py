@@ -5,13 +5,13 @@ from copy import deepcopy
 import pytest
 from spacecraft.test_delivery_clock import plan_with_clock
 
-from mission_planner.domain import ExperimentIntent, ObservationGoal
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRegistry, registry_product
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.parameter_passports import attach_passport
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+from planner.domain import ExperimentIntent, ObservationGoal
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRegistry, registry_product
+from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.parameter_passports import attach_passport
+from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
 
 
 def payload_plan():

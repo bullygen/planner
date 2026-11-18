@@ -3,13 +3,13 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import Action
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+from planner.domain import Action
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
+from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
 from spacecraft.test_spacecraft_resource_contracts import schedule
 from spacecraft.test_spacecraft_data_failures import recording
 from spacecraft.test_spacecraft_data_failures import fault
@@ -118,7 +118,7 @@ def test_station_binding_must_be_known_and_unique_even_for_a_single_rate():
 def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_calibration():
     from interferometry.svlbi_cases import scientific_plan
     from interferometry.test_svlbi_sequence import execution
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); observer = VisibilityObservationEngine()
     station = schedule.scenario.config['stations'][0]['station_id']
     calibration = schedule.actions[-1]
@@ -133,7 +133,7 @@ def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_cali
 def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_data():
     from interferometry.svlbi_cases import scientific_plan
     from interferometry.test_svlbi_sequence import execution
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); scan = schedule.actions[1]
     stations = [row['station_id'] for row in schedule.scenario.config['stations']]
     apply_failures(schedule, [outage(stations, scan.start_s+2., scan.get_end_s()-2.)])
@@ -172,9 +172,9 @@ def test_invalid_station_events_are_rejected_without_changing_plan(event):
 
 
 def test_selected_twin_and_observer_declare_new_models_before_any_soap_start():
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+    from planner.runtime.registry import EngineRegistry
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
     plan = links()
     plan.scenario.profile.twin, plan.scenario.profile.observation = 'soap', 'single_dish'
     registry = EngineRegistry(plugins=())

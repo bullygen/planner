@@ -2,12 +2,12 @@
 
 import pytest
 
-from mission_planner.domain import BlockPlacement, ConstraintSpec, PlanNode, TimeWindow
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.window import PlanningWindow
+from planner.domain import BlockPlacement, ConstraintSpec, PlanNode, TimeWindow
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.window import PlanningWindow
 from optimization.test_soft_preferences import intent
 from optimization.test_soft_preferences import plan
 from optimization.test_soft_preferences import rule as soft_rule
@@ -151,8 +151,8 @@ def test_materialized_transition_is_filtered_before_twin_protocol_call():
 def test_prefix_projection_in_both_soap_scenarios_without_running_soap(scenario):
     from spacecraft.test_spacecraft_scheduler import intent as spacecraft_intent
     from fixtures.interferometry import catalogue_demo_intent
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
-    from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult
     value = spacecraft_intent() if scenario == 'spacecraft' else catalogue_demo_intent()
     goals=value.goals.get_items(); last=goals[-1].name
     value.scenario.config['constraints']=[hard('True', goals=[last]), soft_rule(goal_ids=[last], source='1')]

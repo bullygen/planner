@@ -7,8 +7,8 @@ GDS/SOAP, каталогов, наблюдений и обучения. Ново
 
 import json
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import ConstraintSpec, EngineProfile, MissionProject, ScenarioSnapshot
+from planner import MissionPlanner
+from planner.domain import ConstraintSpec, EngineProfile, MissionProject, ScenarioSnapshot
 
 
 def main():

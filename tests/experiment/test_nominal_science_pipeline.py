@@ -2,20 +2,20 @@
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject, SyntheticDataset
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.workflow import WorkflowScienceEngine
-from mission_planner.plugins.science_channels import read_channel_result
+from planner import MissionPlanner
+from planner.domain import MissionProject, SyntheticDataset
+from planner.errors import PlannerError
+from planner.plugins.science.workflow import WorkflowScienceEngine
+from planner.plugins.science_channels import read_channel_result
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 
 
 CHANNELS = [{'channel_id': 'nominal-delay', 'observation': 'ariadna_nominal', 'science': 'workflow_science'}]
 
 
 def test_evaluate_passes_through_nominal_ariadna_without_delay_calculation(monkeypatch):
-    from mission_planner.plugins.science.astrometry import ariadna
+    from planner.plugins.science.astrometry import ariadna
     monkeypatch.setattr(ariadna, 'compute_polynomials', lambda **kw: pytest.fail('Nominal API must not calculate delays'))
     intent = demo_intent(scan_count=1)
     intent.scenario.profile.observation, intent.scenario.profile.science = 'ariadna_nominal', 'workflow_science'
@@ -78,9 +78,9 @@ def test_placeholder_processor_does_not_accept_unmarked_scientific_data():
 
 def test_nominal_channel_is_available_in_http_queue_and_saves_unknown_science(tmp_path):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.app.job_manager import JobManager
-    from mission_planner.app.run_controller import execute_job
+    from aps_app.adapters.web.api import create_app
+    from aps_app.jobs.job_manager import JobManager
+    from aps_app.jobs.run_controller import execute_job
     store = ProjectStore(tmp_path)
     project = store.create('nominal-http')
     intent = demo_intent(scan_count=1)

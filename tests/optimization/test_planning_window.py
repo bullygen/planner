@@ -2,10 +2,10 @@
 
 import pytest
 
-from mission_planner.domain import DynamicConstraintFeedback
-from mission_planner.domain.plans import advance_horizon, edit_schedule
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.domain import DynamicConstraintFeedback
+from planner.domain.plans import advance_horizon, edit_schedule
+from planner.errors import PlannerError
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from fixtures.antenna import demo_intent
 
 
@@ -78,10 +78,10 @@ def test_empty_optional_window_omits_goal_without_opening_the_whole_horizon():
 
 
 def test_local_repair_preserves_frozen_prefix_and_full_block_contract():
-    from mission_planner.domain import BlockContract
-    from mission_planner.domain.hierarchy import configuration_hash
-    from mission_planner.domain.plans import freeze_selection, insert_block
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.domain import BlockContract
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection, insert_block
+    from planner.plugins.scheduler.checker import check_schedule
     solver = GdsScheduler()
     source = solver.plan(demo_intent(scan_count=4))
     first = source.actions[0]

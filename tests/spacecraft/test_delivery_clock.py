@@ -5,15 +5,15 @@ from copy import deepcopy
 import pytest
 from spacecraft.test_spacecraft_resource_contracts import schedule
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, ExperimentIntent, TwinRunResult
-from mission_planner.errors import PlannerError
-from mission_planner.physics.data_transport.fluid_fifo import fifo_departure_segments
-from mission_planner.plugins.parameters import ParameterRegistry, registry_product
-from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
-from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
-from mission_planner.plugins.parameter_passports import attach_passport
+from planner.domain import Action, DynamicConstraintFeedback, ExperimentIntent, TwinRunResult
+from planner.errors import PlannerError
+from planner.physics.data_transport.fluid_fifo import fifo_departure_segments
+from planner.plugins.parameters import ParameterRegistry, registry_product
+from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
+from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
+from planner.plugins.parameter_passports import attach_passport
 
 
 def clock(latency=2.):

@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def test_summary_preserves_unknown_execution_and_counts_only_confirmed_program_goals():
-    source=Path('src/mission_planner/ui/execution_summary.js').resolve()
+    source=Path('src/app/backend/aps_app/ui/execution_summary.js').resolve()
     code=r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const context={};vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),context);
@@ -30,7 +30,7 @@ delete omitted.schedule.goals;assert.strictEqual(describe(omitted).omitted,null)
 
 
 def test_delivery_summary_requires_complete_product_execution_and_explicit_time():
-    source = Path('src/mission_planner/ui/execution_summary.js').resolve()
+    source = Path('src/app/backend/aps_app/ui/execution_summary.js').resolve()
     code = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const context={};vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),context);

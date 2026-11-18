@@ -18,7 +18,7 @@ from soap_adapter.payload import (
     validate_payload,
     with_actions,
 )
-from mission_planner.ports.simulator import SimulationStatus
+from planner.ports.simulator import SimulationStatus
 import pytest
 
 EXAMPLE = files("soap_adapter").joinpath("examples/spectrr_short.json")

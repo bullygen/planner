@@ -2,7 +2,7 @@
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
 const read=p=>B.toString(G.file_get_contents(p)[1]);
-const install=new Function(read(ARGV[0]||'src/mission_planner/plugins/twin/ui/failure-comparison.js').replace('export function install','function install')+';return install;')();
+const install=new Function(read(ARGV[0]||'src/planner/plugins/twin/ui/failure-comparison.js').replace('export function install','function install')+';return install;')();
 function check(value,message){if(!value)throw new Error(message);}
 function node(tag,text){return {tag,text,children:[],handlers:{},value:'',hidden:false,disabled:false,
  append(...items){this.children.push(...items);},replaceChildren(...items){this.children=[...items];}};}

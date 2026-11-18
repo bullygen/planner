@@ -5,16 +5,16 @@ from copy import deepcopy
 import numpy as np
 from spacecraft.test_parameter_failures import craft
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import ScheduleCandidate
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import iter_records, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.data.rollouts import BatchControl
-from mission_planner.plugins.training.graph_transformer.metrics.rollout_records import RolloutRecorder
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from mission_planner.plugins.twin.uncertainty import assess_ensemble
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import ScheduleCandidate
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import iter_records, publish_json, read_json
+from planner.plugins.training.graph_transformer.data.rollouts import BatchControl
+from planner.plugins.training.graph_transformer.metrics.rollout_records import RolloutRecorder
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.plugins.twin.uncertainty import assess_ensemble
+from planner.storage.local_project_store import ProjectStore
 
 
 def boundary(tmp_path):
@@ -88,7 +88,7 @@ def test_saved_random_stream_reproduces_original_draw_and_common_numbers_across_
         old_parameter_seed, old_observation_seed = np.random.SeedSequence([config['seed'], 1, row['sample']]).spawn(2)
         numbers = rng.standard_normal(2)
         np.testing.assert_array_equal(numbers, np.random.default_rng(old_parameter_seed).standard_normal(2))
-        from mission_planner.physics.statistics.statistics import gaussian_factor
+        from planner.physics.statistics.statistics import gaussian_factor
         model = config['fault_strata'][1]['failures'][0]['parameters']
         means = np.array([model[0]['mean']/1000., model[1]['mean']])
         expected = means + numbers @ gaussian_factor(np.array([[1., 2.], [2., 4.]])).T
@@ -96,7 +96,7 @@ def test_saved_random_stream_reproduces_original_draw_and_common_numbers_across_
         assert row['seed'] == int(old_observation_seed.generate_state(1)[0])
     # Изменение только научного приоритета не меняет протокол случайных чисел.
     alternative = plan.clone(); alternative.goals.get_items()[0].priority += 1.
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     alternative = check_schedule(alternative)
     changed = assess_ensemble(alternative, registry, config)
     assert [r['changes'] for r in changed['samples']] == [r['changes'] for r in first['samples']]
@@ -105,8 +105,8 @@ def test_saved_random_stream_reproduces_original_draw_and_common_numbers_across_
 
 
 def test_seed_for_structural_rejection_does_not_claim_a_native_call(tmp_path, monkeypatch):
-    from mission_planner.domain import Violation
-    from mission_planner.plugins.twin import uncertainty
+    from planner.domain import Violation
+    from planner.plugins.twin import uncertainty
     plan, registry, config, captured = boundary(tmp_path)
     rejected = plan.clone()
     rejected.status = 'INFEASIBLE'

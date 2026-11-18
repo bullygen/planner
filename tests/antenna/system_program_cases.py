@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from experiment.binding_cases import prepared
 
-from mission_planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.experiment_system import system_product
 
 
 def observing_system():

@@ -2,14 +2,14 @@
 'use strict';
 const GLib = imports.gi.GLib, ByteArray = imports.byteArray;
 const read = path => ByteArray.toString(GLib.file_get_contents(path)[1]);
-new Function(read('src/mission_planner/ui/app.js'));
+new Function(read('src/app/backend/aps_app/ui/app.js'));
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.textContent = ''; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
 }
 const document = {createElement: tag => new Element(tag)};
-const view = new Function('document', read('src/mission_planner/ui/preferences.js') + '\nreturn SoftPreferences;')(document);
+const view = new Function('document', read('src/app/backend/aps_app/ui/preferences.js') + '\nreturn SoftPreferences;')(document);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const host = new Element('div');
 view.render(host, {diagnostics: {}});

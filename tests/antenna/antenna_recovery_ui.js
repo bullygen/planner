@@ -1,7 +1,7 @@
 /* Сводка и отдельные события: DOM double, без сети и научных вычислений. */
 'use strict';
 const GLib=imports.gi.GLib, ByteArray=imports.byteArray;
-const source=ByteArray.toString(GLib.file_get_contents('src/mission_planner/ui/app.js')[1]);
+const source=ByteArray.toString(GLib.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);
 new Function(source);
 function check(value,message){if(!value)throw new Error(message);}
 const node=(tag,text)=>({tag,text,hidden:false,children:[],append(...items){this.children.push(...items);},replaceChildren(){this.children=[];}});

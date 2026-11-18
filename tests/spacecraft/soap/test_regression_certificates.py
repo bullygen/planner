@@ -20,7 +20,7 @@ UPSTREAM = Path(__file__).parent / 'fixtures/upstream-test.json'
 
 
 def reference():
-    lock = json.loads(files('mission_planner').joinpath('data/sources.lock.json').read_text())
+    lock = json.loads(files('planner').joinpath('data/sources.lock.json').read_text())
     soap = lock['repositories']['soap']
     return {'commit': soap['commit'], 'release': soap['tag'], 'path': 'test.json',
             **soap['reference_inputs']['test.json']}

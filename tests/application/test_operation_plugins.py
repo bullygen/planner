@@ -4,17 +4,17 @@ import json
 
 import pytest
 
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.integration import (
+from aps_app.jobs.job_manager import JobManager
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
+from planner.errors import PlannerError
+from planner.integration import (
     ApplicationPlugin,
     OperationDescriptor,
     PlannerOperation,
     object_schema,
 )
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 
 
 class Double(PlannerOperation):
@@ -33,7 +33,7 @@ PLUGIN = ApplicationPlugin(name='laboratory', operations=((Double, CONTRACT),))
 
 
 def setup(tmp_path, monkeypatch):
-    from mission_planner.app import extensions
+    from planner.runtime import extensions
     monkeypatch.setattr(extensions, 'installed_plugins', lambda: (PLUGIN,))
     store = ProjectStore(tmp_path)
     project = store.create('lab')
@@ -43,7 +43,7 @@ def setup(tmp_path, monkeypatch):
 
 
 def test_new_namespaced_super_is_discovered_validated_and_executed_in_worker(tmp_path, monkeypatch):
-    from mission_planner.app.run_controller import execute_job
+    from aps_app.jobs.run_controller import execute_job
     store, project, jobs = setup(tmp_path, monkeypatch)
     planner = MissionPlanner(project, plugins=(PLUGIN,))
     before = project.to_dict()
@@ -63,7 +63,7 @@ def test_new_namespaced_super_is_discovered_validated_and_executed_in_worker(tmp
 
 
 def test_worker_refuses_modified_request_before_publishing_any_result(tmp_path, monkeypatch):
-    from mission_planner.app.run_controller import execute_job
+    from aps_app.jobs.run_controller import execute_job
     store, project, jobs = setup(tmp_path, monkeypatch)
     job = jobs.enqueue(project.name, Double.OPERATION, 'input', {}, 'operator', project.fingerprint())
     directory = store.project_path(project.name) / 'runs' / job['id']
@@ -98,8 +98,8 @@ def test_installed_namespace_and_required_descriptors_cannot_be_bypassed():
 def test_http_and_cli_use_the_same_dry_run_without_creating_jobs(tmp_path, monkeypatch, capsys):
     from fastapi.testclient import TestClient
 
-    from mission_planner.adapters.cli import main
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.cli import main
+    from aps_app.adapters.web.api import create_app
     store, project, jobs = setup(tmp_path, monkeypatch)
     main(['--data-root', str(store.root), 'run', project.name, Double.OPERATION, 'input', '--dry-run'])
     cli = json.loads(capsys.readouterr().out)

@@ -4,8 +4,8 @@ from copy import deepcopy
 from experiment.composition_cases import combined_system
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.plugins.experiment.experiment_system import system_product
+from aps_app.adapters.web.api import create_app
+from planner.plugins.experiment.experiment_system import system_product
 
 
 def test_system_form_semantics_versions_and_readonly_api(tmp_path):

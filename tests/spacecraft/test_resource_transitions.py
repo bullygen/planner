@@ -5,12 +5,12 @@ import json
 
 import pytest
 
-from mission_planner.app.compute_budget import default_limits, resolve_limits, validate_limits
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.resource_policy import policy_status, resource_ceilings, update_policy
-from mission_planner.domain import EngineProfile, PipelineDefinition
-from mission_planner.errors import PlannerError
-from mission_planner.storage.local_project_store import ProjectStore
+from aps_app.jobs.compute_budget import default_limits, resolve_limits, validate_limits
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.resource_policy import policy_status, resource_ceilings, update_policy
+from planner.domain import EngineProfile, PipelineDefinition
+from planner.errors import PlannerError
+from planner.storage.local_project_store import ProjectStore
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ def test_incomplete_snapshot_and_unrepresentable_budget_have_controlled_errors(t
 
 
 def test_orphan_cleanup_does_not_depend_on_new_default_policy(tmp_path, capacities, monkeypatch):
-    from mission_planner.app import worker
+    from aps_app.jobs import worker
     store = ProjectStore(tmp_path)
     jobs, job = queued(store)
     claimed = jobs.claim(job_id=job['id'])
@@ -141,7 +141,7 @@ def test_orphan_cleanup_does_not_depend_on_new_default_policy(tmp_path, capaciti
 
 @pytest.mark.parametrize('metadata', ['reduced', 'invalid'])
 def test_worker_keeps_queued_snapshot_resumable_when_capacity_changes(tmp_path, capacities, monkeypatch, metadata):
-    from mission_planner.app import worker
+    from aps_app.jobs import worker
     store = ProjectStore(tmp_path)
     jobs, job = queued(store)
     original_caps = json.dumps(capacities)
@@ -159,7 +159,7 @@ def test_worker_keeps_queued_snapshot_resumable_when_capacity_changes(tmp_path, 
 
 def test_http_resume_error_keeps_job_paused_and_returns_capacity(tmp_path, capacities, monkeypatch):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
     app = create_app(tmp_path, plugins=(), allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-long-enough', 'admin', bootstrap=True)
     jobs, job = queued(app.state.store)

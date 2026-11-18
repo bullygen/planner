@@ -9,23 +9,23 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import Goals
-from mission_planner.plugins.science_channels import read_channel_result
-from mission_planner.plugins.experiment.composition import analysis_workflow, compose_experiment
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import Goals
+from planner.plugins.science_channels import read_channel_result
+from planner.plugins.experiment.composition import analysis_workflow, compose_experiment
+from planner.storage.local_project_store import ProjectStore
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     ObservationGoal,
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 
 def build_antenna_input(*, seed=42, scan_count=8):

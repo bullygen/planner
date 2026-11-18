@@ -4,15 +4,15 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import DynamicConstraintFeedback, MissionProgress, PlanNode, TimeWindow, TwinRunResult
-from mission_planner.domain.goal_references import rebind_goal_parameters
-from mission_planner.domain.hierarchy import flatten_node, validate_node
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.windows import allocate_windows
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.mission import refine_next_window
-from mission_planner.plugins.scheduler.windows import WindowScheduler
+from planner.domain import DynamicConstraintFeedback, MissionProgress, PlanNode, TimeWindow, TwinRunResult
+from planner.domain.goal_references import rebind_goal_parameters
+from planner.domain.hierarchy import flatten_node, validate_node
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.outer.windows import allocate_windows
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.mission import refine_next_window
+from planner.plugins.scheduler.windows import WindowScheduler
 from fixtures.interferometry import catalogue_demo_intent, demo_resources
 
 

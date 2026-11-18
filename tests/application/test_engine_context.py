@@ -4,11 +4,11 @@ from weakref import ref
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.domain import EngineSpec, MissionProject, TimeWindow
-from mission_planner.errors import PlannerError
-from mission_planner.integration import ApplicationPlugin, EngineContext, EngineFactory
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry
+from planner.domain import EngineSpec, MissionProject, TimeWindow
+from planner.errors import PlannerError
+from planner.integration import ApplicationPlugin, EngineContext, EngineFactory
 
 
 class CounterTwin:
@@ -103,8 +103,8 @@ def test_factory_identity_mismatch_is_rejected_before_registration():
 
     from dataclasses import replace
 
-    from mission_planner.operations.contracts import planning_contracts
-    from mission_planner.operations.workflow import Configure
+    from planner.operations.contracts import planning_contracts
+    from planner.operations.workflow import Configure
     created = []
     def recording_factory(context):
         engine = CounterTwin(context)
@@ -133,7 +133,7 @@ def test_notebook_factory_has_code_identity_without_pretending_to_be_installed()
 
 
 def test_function_engine_checks_current_project_control_and_close():
-    from mission_planner.integration import Module, plugin
+    from planner.integration import Module, plugin
     stopped = False
 
     class StopRequested(BaseException):

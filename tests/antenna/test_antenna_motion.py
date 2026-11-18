@@ -4,13 +4,13 @@ import math
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna.antenna import axis_duration
-from mission_planner.physics.antenna.antenna import transition
-from mission_planner.physics.antenna.antenna import transition_state
-from mission_planner.physics.antenna.antenna_motion import axis_motion
-from mission_planner.physics.antenna.antenna_motion import braking_motion
-from mission_planner.physics.antenna.antenna_motion import require_axis_limits
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna import axis_duration
+from planner.physics.antenna.antenna import transition
+from planner.physics.antenna.antenna import transition_state
+from planner.physics.antenna.antenna_motion import axis_motion
+from planner.physics.antenna.antenna_motion import braking_motion
+from planner.physics.antenna.antenna_motion import require_axis_limits
 
 
 @pytest.mark.parametrize('distance', [0., 1., -1., 4., -4., 20., -20.])
@@ -78,7 +78,7 @@ def test_changed_speed_cap_does_not_clip_initial_velocity_and_braking_checks_ful
 
 
 def test_two_axes_and_settle_use_common_clock(monkeypatch):
-    import mission_planner.physics.antenna.antenna as antenna
+    import planner.physics.antenna.antenna as antenna
     monkeypatch.setattr(antenna, 'az_el', lambda *args: (20., 1.))
     station = {'az_limits_deg': [-180., 540.], 'el_limits_deg': [-5., 90.],
                'max_az_speed_deg_s': 2., 'max_el_speed_deg_s': 2.,
@@ -105,9 +105,9 @@ def test_l2_callback_preserves_velocity_from_gds_state(monkeypatch):
     """Вызов public DurationResult/provider; solve GDS и геометрия не запускаются."""
     from types import SimpleNamespace
     import gds
-    import mission_planner.physics.antenna.antenna as antenna
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    import planner.physics.antenna.antenna as antenna
+    from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
+    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
     class Providers:
         def set_duration_provider(self, callback, *args): self.operation = callback
         def set_transition_provider(self, callback, *args): self.transition = callback
@@ -130,7 +130,7 @@ def test_l2_callback_preserves_velocity_from_gds_state(monkeypatch):
 
 
 def test_intercept_time_matches_analytic_uniformly_moving_target(monkeypatch):
-    import mission_planner.physics.antenna.antenna as antenna
+    import planner.physics.antenna.antenna as antenna
     monkeypatch.setattr(antenna, 'az_el', lambda source, station, epoch, t, eop: (4. + .1 * t, 0.))
     station = {'az_limits_deg': [-180., 540.], 'el_limits_deg': [-5., 90.],
                'max_az_speed_deg_s': 10., 'max_el_speed_deg_s': 10.,
@@ -146,8 +146,8 @@ def test_intercept_time_matches_analytic_uniformly_moving_target(monkeypatch):
 def test_l3_rejects_start_that_requires_ignoring_initial_velocity(monkeypatch):
     """Один искусственный scan с постоянной координатой; никаких ephemeris/EOP solve."""
     from types import SimpleNamespace
-    import mission_planner.physics.antenna.antenna as antenna
-    from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
+    import planner.physics.antenna.antenna as antenna
+    from planner.plugins.twin.antenna.antennaarray import antenna_trace
     monkeypatch.setattr(antenna, 'az_el', lambda *args: (.5, 0.))
     stations = [{'station_id': name, 'initial_state': {'az_deg': 0., 'el_deg': 0., 'az_velocity_deg_s': 2.},
                  'az_limits_deg': [-180., 540.], 'el_limits_deg': [-5., 90.],

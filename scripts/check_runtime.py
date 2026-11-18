@@ -26,7 +26,7 @@ def installed_files(name):
     # Читаем сам RECORD, иначе потеря отдельного asset могла бы остаться незамеченной.
     for relative, checksum, _size in csv.reader(StringIO(distribution.read_text("RECORD") or "")):
         item = PurePosixPath(relative)
-        if item.parts[0] not in {"mission_planner", "gds", "soap_adapter"}:
+        if item.parts[0] not in {"planner", "aps_app", "gds", "soap_adapter"}:
             continue
         path = Path(distribution.locate_file(item)).resolve()
         if not checksum:
@@ -50,20 +50,21 @@ def check(docs_root=None, *, expected_revision=None):
     if not sys.flags.isolated:
         raise RuntimeError("Проверка требует python -I без исходников в sys.path")
     version, files = installed_files("asc-mission-planner")
+    app_version, app_files = installed_files("aps-app")
     gds_version, gds_files = installed_files("asc-gds")
     soap_version, soap_files = installed_files("asc-soap-adapter")
     import soap_adapter
     if Path(soap_adapter.__file__).resolve() not in soap_files:
         raise RuntimeError("SoapAdapter импортирован вне проверенного wheel")
-    modules = ("mission_planner", "mission_planner.adapters.web.api",
-               "mission_planner.adapters.cli", "mission_planner.app.worker",
-               "mission_planner.plugins.twin.spacecraft._resource_core",
-               "mission_planner.domain.configuration_help", "mission_planner.app.pipelines",
-               "mission_planner.plugins.outer.windows", "mission_planner.plugins.scheduler.windows",
-               "mission_planner.app.scenario_runner")
+    modules = ("planner", "aps_app.adapters.web.api",
+               "aps_app.adapters.cli", "aps_app.jobs.worker",
+               "planner.plugins.twin.spacecraft._resource_core",
+               "planner.domain.configuration_help", "planner.runtime.pipelines",
+               "planner.plugins.outer.windows", "planner.plugins.scheduler.windows",
+               "aps_app.jobs.scenario_runner")
     for name in modules:
         module = importlib.import_module(name)
-        if Path(module.__file__).resolve() not in files:
+        if Path(module.__file__).resolve() not in (app_files if name.startswith('aps_app') else files):
             raise RuntimeError(f"Импорт вне проверенного wheel: {name}")
     import gds
     import gds._core
@@ -78,7 +79,9 @@ def check(docs_root=None, *, expected_revision=None):
         raise RuntimeError('GDS не предоставляет компактный Python API версии 0.3.0')
     if gds.API_VERSION != 2 or any(capabilities.get(key, 0) < value for key, value in required.items()):
         raise RuntimeError("GDS не предоставляет требуемые публичные контракты API 2")
-    package = Path(sys.modules["mission_planner"].__file__).resolve().parent
+    package = Path(sys.modules["planner"].__file__).resolve().parent
+    import aps_app
+    app_package = Path(aps_app.__file__).resolve().parent
     if (package / 'scenarios').exists():
         raise RuntimeError('Wheel содержит удалённую сценарную обвязку')
     if (package / 'plugins/twin/spacecraft/navigator_profiles.py').exists():
@@ -90,11 +93,11 @@ def check(docs_root=None, *, expected_revision=None):
                     'plugins/twin/spacecraft/spacecraft_post_cryo.py'):
         if (package / retired).exists():
             raise RuntimeError('Wheel содержит удалённый сценарный исполнитель: ' + retired)
-    from mission_planner.plugins.builtin import application_plugin
+    from planner.plugins.builtin import application_plugin
     builtin = application_plugin()
     if builtin.examples or builtin.operation_defaults:
         raise RuntimeError('Встроенный конструктор не должен подставлять учебные конфигурации')
-    from mission_planner.app.source_version import source_version
+    from planner.runtime.source_version import source_version
     application_source = source_version()
     if package / 'data/build-source.json' not in files:
         raise RuntimeError('Wheel не содержит паспорт происхождения сборки')
@@ -107,7 +110,7 @@ def check(docs_root=None, *, expected_revision=None):
         os.environ["MISSION_PLANNER_DOCS_ROOT"] = str(docs_root.resolve())
 
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
 
     with tempfile.TemporaryDirectory(prefix="aps-runtime-check-") as temporary:
         os.environ["MISSION_PLANNER_DATA"] = temporary
@@ -123,8 +126,8 @@ def check(docs_root=None, *, expected_revision=None):
                                     ("/static/configuration_help.js", "ui/configuration_help.js"),
                                     ("/static/configuration_editor.js", "ui/configuration_editor.js")):
                 response = client.get(route)
-                target = package / relative
-                if target not in files or response.status_code != 200 or response.content != target.read_bytes():
+                target = app_package / relative
+                if target not in app_files or response.status_code != 200 or response.content != target.read_bytes():
                     raise RuntimeError(f"UI не соответствует wheel: {route}")
             response = client.post("/api/session/login", json={"username": "runtime-check", "password": "temporary-local-check-password"})
             if response.status_code != 200:
@@ -148,6 +151,7 @@ def check(docs_root=None, *, expected_revision=None):
             if client.get("/api/projects").json() != []:
                 raise RuntimeError("Проверка должна использовать пустое временное хранилище")
     return {"schema": "installed-runtime-check-1.0", "status": "passed", "package_version": version,
+            "app_version": app_version, "app_files_verified": len(app_files),
             "application_source": application_source,
             "gds_version": gds_version, "package_root": str(package), "wheel_files_verified": len(files),
             "gds_files_verified": len(gds_files), "soap_adapter_version": soap_version, "soap_files_verified": len(soap_files), "configuration_entries": len(entries), "engines": len(engines),

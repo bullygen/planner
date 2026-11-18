@@ -6,17 +6,17 @@
 для видностей нужны явные visibility/image и полная внешняя ARIADNA.
 """
 
-from mission_planner.domain.simulation import native_result_view
+from planner.domain.simulation import native_result_view
 import argparse
 import json
 from pathlib import Path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import ExperimentIntent, MissionProject
-from mission_planner.domain.plans import require_checked
-from mission_planner.operations.workflow import configured_science
-from mission_planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies
-from mission_planner.storage.local_project_store import ProjectStore, digest
-from mission_planner.storage.payloads import externalize
+from planner import MissionPlanner
+from planner.domain import ExperimentIntent, MissionProject
+from planner.domain.plans import require_checked
+from planner.operations.workflow import configured_science
+from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies
+from planner.storage.local_project_store import ProjectStore, digest
+from planner.storage.payloads import externalize
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -150,8 +150,8 @@ def build_calibration_input(*, seed=42):
     """
     import math
     from copy import deepcopy
-    from mission_planner.domain import TimeWindow
-    from mission_planner.plugins.science.data_products import calibration_catalogue
+    from planner.domain import TimeWindow
+    from planner.plugins.science.data_products import calibration_catalogue
 
     intent = build_interferometry_input(seed=seed, scan_count=3)
     scenario, horizon = (intent.scenario, 180.0)
@@ -221,7 +221,7 @@ def build_calibration_input(*, seed=42):
     # Собственная программа: калибруем только первые два наблюдения.
     # Третье независимо от этой калибровки; подготовку калибратора здесь
     # не запрашиваем. Нужный разворот всё равно рассчитывается SOAP.
-    from mission_planner.domain import Goals
+    from planner.domain import Goals
 
     observations = [g for g in intent.goals.get_items() if g.kind == "science_scan"]
     calibration.parameters["calibrates_goal_ids"] = [g.name for g in observations[:2]]
@@ -265,8 +265,8 @@ def observation_sequence(
     """
     import math
     from copy import deepcopy
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
 
     if (
         type(scan_count) is not int
@@ -447,15 +447,15 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
     """
     import math
     from copy import deepcopy
-    from mission_planner.domain import TimeWindow
+    from planner.domain import TimeWindow
     import erfa
-    from mission_planner.domain import EngineProfile, ExperimentIntent
-    from mission_planner.physics.astrometry.geometry import apparent_direction
-    from mission_planner.physics.astrometry.geometry import earth_matrix
+    from planner.domain import EngineProfile, ExperimentIntent
+    from planner.physics.astrometry.geometry import apparent_direction
+    from planner.physics.astrometry.geometry import earth_matrix
 
     base = build_spacecraft_input(seed=seed, exposure_s=10.0, scan_count=1)
     scenario = base.scenario
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
 
     scenario.scenario, scenario.name = ("svlbi", "svlbi-demo")
     scenario.goal_reference_fields = goal_reference_fields("svlbi")
@@ -548,15 +548,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """
     import math
     import numpy as np
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")

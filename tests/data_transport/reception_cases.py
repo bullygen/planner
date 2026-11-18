@@ -3,14 +3,14 @@
 from antenna.receiver_cases import receiver_plan
 from spacecraft.test_delivery_clock import plan_with_clock
 
-from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.physics.astrometry.geometry import earth_matrix, eop_values
-from mission_planner.physics.astrometry.moving_target import TrajectoryDirection
-from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
+from planner.domain import Goals, ObservationGoal, TimeWindow
+from planner.domain.plans import schedule_hash
+from planner.physics.astrometry.geometry import earth_matrix, eop_values
+from planner.physics.astrometry.moving_target import TrajectoryDirection
+from planner.physics.spacecraft.trajectory import SampledTrajectory
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.plugins.experiment.data_transport.reception import receiver_admission
 
 
 def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiver_id="a"):

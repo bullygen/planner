@@ -15,12 +15,12 @@ MSB над этими входами; предметные модели выби
 ```python
 import math
 import erfa
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner import MissionPlanner
+from planner.domain import (
     EngineProfile, ExperimentIntent, Goals, MissionProject,
     ObservationGoal, ScenarioSnapshot, TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 epoch = '2026-10-09T00:00:00Z'
 instant = times(epoch, 0., 0.)

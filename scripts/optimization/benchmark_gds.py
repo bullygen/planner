@@ -78,18 +78,18 @@ class Measurement:
 
 
 def prepare(case):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
     if case in ('downlink','fleet-downlink'):
         example = run_path(str(ROOT/'tutorials/scenarios/09_system_downlink.py'))
         planner, system = example['make_pair_experiment' if case=='fleet-downlink' else 'make_experiment']()
         bound = planner.run_task(system,task='bind_experiment_system')
         return planner, planner.run_task(bound,task='compile_experiment_system')
     if case.startswith('antenna-'):
-        from mission_planner.scenarios.antenna.antennaarray import demo_intent
+        from planner.scenarios.antenna.antennaarray import demo_intent
         intent = demo_intent(scan_count=int(case.split('-')[1]))
     else:
-        from mission_planner.scenarios.spacecraft.spacecraft import demo_intent
+        from planner.scenarios.spacecraft.spacecraft import demo_intent
         intent = demo_intent(scan_count=2,exposure_s=3.)
     project = MissionProject(name='gds-measurement');project.add_item(intent)
     return MissionPlanner(project),intent
@@ -110,7 +110,7 @@ def main():
             import gds
             import gds._core
             planner,intent = prepare(args.case)
-            from mission_planner.storage.local_project_store import digest
+            from planner.storage.local_project_store import digest
             report.update(gds_version=gds.__version__,native_sha256=hashlib.sha256(Path(gds._core.__file__).read_bytes()).hexdigest(),
                 input_identity=digest(intent.to_dict()),goals=len(intent.goals.get_items()),
                 horizon_s=intent.scenario.horizon_s,quantum_s=intent.scenario.time_quantum_s,

@@ -5,12 +5,12 @@ from types import SimpleNamespace as NS
 import gds
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.optimization.statistics import ProblemAudit
-from mission_planner.plugins.scheduler.optimization.statistics import count_gds
-from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
-from mission_planner.plugins.scheduler.optimization.statistics import measured_search
-from mission_planner.plugins.scheduler.optimization.statistics import sum_gds
+from planner.errors import PlannerError
+from planner.plugins.scheduler.optimization.statistics import ProblemAudit
+from planner.plugins.scheduler.optimization.statistics import count_gds
+from planner.plugins.scheduler.optimization.statistics import measure_gds
+from planner.plugins.scheduler.optimization.statistics import measured_search
+from planner.plugins.scheduler.optimization.statistics import sum_gds
 
 
 def options():

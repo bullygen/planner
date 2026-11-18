@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, TwinRunResult, Violation
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.domain import Action, DynamicConstraintFeedback, TwinRunResult, Violation
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.soap_twin import action_sequence
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
 
 def test_high_level_actions_map_to_explicit_commands_without_new_msb_types():
@@ -28,7 +28,7 @@ def test_high_level_actions_map_to_explicit_commands_without_new_msb_types():
 
 
 def test_action_help_is_scoped_to_spacecraft_plugins_and_describes_missing_model():
-    from mission_planner.domain.configuration_help import configuration_help
+    from planner.domain.configuration_help import configuration_help
     expected = {
         (owner, path) for owner in ('ObservationGoal', 'Action')
         for path in (('kind',), ('parameters', 'soap', 'kind'))}
@@ -55,7 +55,7 @@ def test_cooling_recovery_is_rejected_at_routine_compilation(scenario):
 
 
 def test_cooling_recovery_is_rejected_before_native_even_for_manually_checked_plan():
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     from spacecraft.test_parameter_failures import craft
     candidate, _, _ = craft()
     goal = candidate.goals.get_items()[0]
@@ -78,7 +78,7 @@ def test_cooling_recovery_is_rejected_before_native_even_for_manually_checked_pl
 @pytest.mark.parametrize('success', [False, True])
 def test_explicit_native_slew_needs_no_extra_transition_but_still_requires_physical_evaluation(kind, success):
     import gds
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
     from spacecraft.test_spacecraft_scheduler import intent
     source = intent()
     goal = source.goals.get_items()[0]
@@ -112,7 +112,7 @@ def test_explicit_native_slew_needs_no_extra_transition_but_still_requires_physi
 @pytest.mark.parametrize('command', ['slew', 'stop'])
 def test_execution_metrics_follow_physical_command_instead_of_user_action_name(kind, command):
     from application.test_execution_objectives import execution
-    from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
+    from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
     twin = execution()
     turn = twin.schedule.actions[0]
     turn.kind, turn.parameters['soap'] = kind, {'kind': command}

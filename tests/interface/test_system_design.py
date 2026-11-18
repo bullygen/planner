@@ -3,11 +3,11 @@
 from antenna.system_program_cases import observing_system
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.worker import run_worker
-from mission_planner.plugins.experiment.system_search_tasks import design_candidate
+from aps_app.adapters.web.api import create_app
+from aps_app.jobs.job_manager import JobManager
+from planner import MissionPlanner
+from aps_app.jobs.worker import run_worker
+from planner.plugins.experiment.system_search_tasks import design_candidate
 
 
 def test_http_search_and_selection_survive_new_worker_and_run_directory(tmp_path):

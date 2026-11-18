@@ -2,12 +2,12 @@
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProgress, MissionProject, TimeWindow
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.antenna.antenna import allocate_antenna
-from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
+from planner import MissionPlanner
+from planner.domain import MissionProgress, MissionProject, TimeWindow
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.outer.antenna.antenna import allocate_antenna
+from planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
 from fixtures.antenna import demo_intent
 
 

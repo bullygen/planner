@@ -5,10 +5,10 @@ from copy import deepcopy
 import pytest
 
 from data_transport.reception_cases import reception_case
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.experiment.data_transport.reception import receiver_admission
 
 
 def test_contact_edges_preserve_storage_and_fifo_at_any_integration_step():
@@ -39,9 +39,9 @@ def test_missing_delivery_clock_remains_unknown_after_admission():
     del plan.scenario.config["resources"]["storage"]["delivery_clock"]
     plan.scenario.config["resources"]["storage"]["fifo_tracking"] = True
     # Изменение физических входов требует нового свидетельства, даже если орбита та же.
-    from mission_planner.domain.plans import schedule_hash
-    from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.domain.plans import schedule_hash
+    from planner.physics.spacecraft.trajectory import SampledTrajectory
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
     orbit = SampledTrajectory(**(orbit.to_dict() | {"provenance": {"schedule_hash": schedule_hash(plan)}}))
     ground = AntennaTwin().with_inputs({"spacecraft": orbit}).simulate_nominal(ground.schedule)
@@ -100,8 +100,8 @@ def test_known_absence_of_contact_is_different_from_missing_admission():
 
 
 def test_binding_soap_preserves_registry_instance_and_rejects_stale_plan_before_native():
-    from mission_planner.domain.plans import schedule_hash
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.domain.plans import schedule_hash
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
     plan, admission, _, _ = reception_case()
 
@@ -155,7 +155,7 @@ def test_only_exact_confirmed_ground_execution_can_authorize_flow(change):
     elif change == "wrong_target":
         target = "unrelated"
     else:
-        from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
+        from planner.physics.spacecraft.trajectory import SampledTrajectory
 
         raw = orbit.to_dict()
         raw["positions_m"][0][0] += 1.0

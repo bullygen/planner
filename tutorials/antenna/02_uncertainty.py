@@ -7,13 +7,13 @@
 
 import json
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -21,7 +21,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Явные физические входы этого опыта и окна сканов."""

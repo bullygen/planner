@@ -4,11 +4,11 @@ const GLib = imports.gi.GLib;
 const ByteArray = imports.byteArray;
 function source(path) {
   const installed = GLib.getenv('APS_TEST_PACKAGE_ROOT');
-  if (installed && path.startsWith('src/mission_planner/')) path = installed + path.slice('src/mission_planner'.length);
+  if (installed && path.startsWith('src/planner/')) path = installed + path.slice('src/planner'.length);
   return ByteArray.toString(GLib.file_get_contents(path)[1]);
 }
 function check(value, message) { if (!value) throw new Error(message); }
-new Function(source('src/mission_planner/ui/app.js')); // Проверка синтаксиса общего клиента.
+new Function(source('src/app/backend/aps_app/ui/app.js')); // Проверка синтаксиса общего клиента.
 const elements = new Map(), listeners = new Map(), persisted = new Map();
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.max = ''; this.min = ''; this.value = ''; }
@@ -40,7 +40,7 @@ const api = async (url, options) => {
   return JSON.parse(JSON.stringify(settings));
 };
 const client = new Function('state', '$', 'api', 'node', 'canWrite', 'tab', 'notify', 'guard', 'document', 'localStorage',
-  source('src/mission_planner/ui/resources.js') + '\nreturn {refreshResourceSettings, resourceAttributes, resourceSummary};')(
+  source('src/app/backend/aps_app/ui/resources.js') + '\nreturn {refreshResourceSettings, resourceAttributes, resourceSummary};')(
   state, $, api, node, () => state.user.role !== 'viewer', () => {}, () => {}, fn => fn,
   {addEventListener: (event, fn) => { startup = fn; }},
   {getItem: key => persisted.get(key) || null, setItem: (key, value) => persisted.set(key, value)});

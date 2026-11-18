@@ -163,7 +163,7 @@ name = "example-scipy-plan-optimizer"
 version = "0.1.0"
 dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy==1.16.2"]
 
-[project.entry-points."mission_planner.plugins"]
+[project.entry-points."planner.plugins"]
 scipy_plan_optimizer = "scipy_plan_optimizer:application_plugin"
 
 [tool.setuptools.packages.find]
@@ -171,7 +171,7 @@ where = ["src"]
 ```
 
 После установки пакета новый процесс приложения обнаруживает его через
-обычный `mission_planner.plugins`. В реестр добавляется отдельный
+обычный `planner.plugins`. В реестр добавляется отдельный
 `outer` с именем `example-scipy-de`; штатный `nsga` сохраняется.
 Адаптер использует публичный `OuterEngine`; нужна поставка планировщика,
 содержащая этот контракт. Версия SciPy в учебном пакете закреплена явно.
@@ -207,8 +207,8 @@ print(engine.spec.plugin_id)
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from scipy_plan_optimizer import example_intent
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 intent, variables = example_intent()
 project = MissionProject(name='installed-scipy-example')
@@ -236,8 +236,8 @@ with TemporaryDirectory() as directory:
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from scipy_plan_optimizer import example_intent
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 intent, variables = example_intent()
 project = MissionProject(name='rejected-scipy-parameter')

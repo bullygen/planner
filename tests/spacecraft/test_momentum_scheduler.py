@@ -6,9 +6,9 @@ Oracle не является физической моделью маховик�
 
 import pytest
 
-from mission_planner.domain import DynamicConstraintFeedback, Goals, TwinRunResult, Violation
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.domain import DynamicConstraintFeedback, Goals, TwinRunResult, Violation
+from planner.errors import PlannerError
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from fixtures.propulsion import demo_intent
 
 
@@ -108,9 +108,9 @@ def test_no_saturation_does_not_insert_unrequested_dump():
 
 def test_session_defers_future_requests_and_preserves_previous_dump_constraints():
     """Два окна: будущий индекс не исполняется раньше, первый dump не теряется."""
-    from mission_planner.domain import TimeWindow
-    from mission_planner.plugins.outer.windows import allocate_windows
-    from mission_planner.plugins.scheduler.mission import refine_next_window
+    from planner.domain import TimeWindow
+    from planner.plugins.outer.windows import allocate_windows
+    from planner.plugins.scheduler.mission import refine_next_window
 
     source, twin = intent(scenario='svlbi'), DumpFixture(())
     source.scenario.horizon_s = 285.
@@ -143,7 +143,7 @@ def test_session_defers_future_requests_and_preserves_previous_dump_constraints(
 
 
 def test_initial_limit_uses_input_before_first_native_output():
-    from mission_planner.plugins.twin.spacecraft.spacecraft_wheels import initial_wheel_violations
+    from planner.plugins.twin.spacecraft.spacecraft_wheels import initial_wheel_violations
     from fixtures.propulsion import automatic_demo_intent
     source = automatic_demo_intent()
     payload = source.scenario.config["soap_payload"]
@@ -179,8 +179,8 @@ def test_budget_exhaustion_is_not_infeasibility_proof():
 
 
 def test_l1_decision_variable_requests_early_dump_and_roundtrips_repaired_genome():
-    from mission_planner.domain import PlanEvaluation
-    from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+    from planner.domain import PlanEvaluation
+    from planner.plugins.outer.optimization.nsga import DecisionCodec
     source = intent()
     source.decisions["dump_start_indices"] = [-1]
     codec = DecisionCodec(source, [{"kind": "decision", "path": ["dump_start_indices", 0],

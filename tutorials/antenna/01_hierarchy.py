@@ -7,21 +7,21 @@
 
 import json
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import BlockContract, Goals, MissionProject, PlanNode, ScheduleCandidate, TimeWindow
-from mission_planner.domain.hierarchy import configuration_hash
-from mission_planner.domain.plans import require_checked
+from planner import MissionPlanner
+from planner.domain import BlockContract, Goals, MissionProject, PlanNode, ScheduleCandidate, TimeWindow
+from planner.domain.hierarchy import configuration_hash
+from planner.domain.plans import require_checked
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     ObservationGoal,
     ScenarioSnapshot,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Явные физические входы этого опыта и окна сканов."""

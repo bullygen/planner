@@ -56,7 +56,7 @@ def service_environment(data_root, docs_root, public_host, marker):
 
 
 def role_commands(python, data_root, host, port):
-    base = [str(python), '-I', '-m', 'mission_planner.adapters.cli', '--data-root', str(data_root)]
+    base = [str(python), '-I', '-m', 'aps_app.adapters.cli', '--data-root', str(data_root)]
     return {'web': [*base, 'serve', '--host', host, '--port', str(port), '--proxy-trusted-ips', ''],
             'worker': [*base, 'worker', '--kind', 'worker'],
             'trainer': [*base, 'worker', '--kind', 'trainer']}

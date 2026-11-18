@@ -6,8 +6,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from dataclasses import replace
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner import MissionPlanner
+from planner.domain import (
     DynamicConstraintFeedback,
     ScienceEvaluation,
     SyntheticDataset,
@@ -15,19 +15,19 @@ from mission_planner.domain import (
     TrainingInstances,
     TwinRunResult,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import (
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
     publish_records,
     read_json,
 )
-from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-from mission_planner.plugins.training.graph_transformer.data.production import (
+from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.plugins.training.graph_transformer.data.episodes import episode_record
+from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+from planner.plugins.training.graph_transformer.data.production import (
     select_simulation_batch,
     solve_teacher,
 )
@@ -115,7 +115,7 @@ def ready_evaluation(input_factory, monkeypatch, request):
             data.calls.append(('science',))
             if data.change_during == 'science': data.engine_inputs['science'] = 'changed'
             if data.fail == 'science': raise ValueError('fixture science error')
-            from mission_planner.plugins.science.label_sources import declare
+            from planner.plugins.science.label_sources import declare
             return declare(ScienceEvaluation(name='science', fidelity='fixture', metrics={'count': dataset.records[0]['count']},
                                      metric_units={'count': '1'}), dataset,
                            producer='laboratory.ready_science', kind='validated_science_outcome')
@@ -127,7 +127,7 @@ def ready_evaluation(input_factory, monkeypatch, request):
         training_domains={'laboratory': LaboratoryDomain()}),)
     planner.registry.engines['scheduler', 'fixture-scheduler'] = ReadyTeacher(planner.registry.get('scheduler', 'fixture-scheduler').spec)
     monkeypatch.setattr(evaluation, 'software_manifest', lambda **kwargs: {'fixture_version': data.version})
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data import production as dataset
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': 'ready'})
     ref = publish_json(planner, 'training-instance', record)
     index, _ = publish_records(planner, 'instances-index', [{'instance_id': 'input', 'family_id': 'family',
@@ -209,7 +209,7 @@ def test_invalid_saved_execution_is_rejected_before_l4(ready_evaluation, damage)
     row = source[0]
     if damage == 'execution_ref': row['execution_ref'] = source[1]['execution_ref']
     elif damage == 'telemetry':
-        from mission_planner.storage.local_project_store import safe_path
+        from planner.storage.local_project_store import safe_path
         saved = read_json(data.planner, row['execution_ref'])
         path = safe_path(data.planner.artifact_store.project_path(data.planner.project.name), saved['payload_refs']['telemetry']['relative_path'])
         path.write_text('broken')
@@ -316,11 +316,11 @@ def test_invalid_limits_rejected_before_any_calls(ready_evaluation, operation, o
 
 @pytest.mark.parametrize('valid', [True, False])
 def test_spacecraft_preflight_is_owned_by_adapter_and_cached_without_running_native(valid):
-    from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+    from planner.plugins.training.graph_transformer.environment.adapters import (
         SpacecraftTrainingDomain,
     )
-    from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-    from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+    from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
+    from planner.ports.simulator import SimulationResult, SimulationStatus
     adapter, validations, calls = SpacecraftTrainingDomain(), evaluation.ValidationCache(), []
     def validate(payload, *, native, cancelled=None):
         assert cancelled is callback
@@ -348,10 +348,10 @@ def test_spacecraft_preflight_is_owned_by_adapter_and_cached_without_running_nat
 def test_spacecraft_raw_outputs_keep_hash_and_optional_cas_reference(ready_evaluation, tmp_path, retain):
     import json
 
-    from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+    from planner.plugins.training.graph_transformer.environment.adapters import (
         SpacecraftTrainingDomain,
     )
-    from mission_planner.storage.local_project_store import file_digest
+    from planner.storage.local_project_store import file_digest
     data = ready_evaluation
     path = tmp_path/'literal-telemetry.txt'
     path.write_text('small prepared record')
@@ -375,7 +375,7 @@ def test_spacecraft_raw_outputs_keep_hash_and_optional_cas_reference(ready_evalu
         assert label['provenance']['output_artifacts'][kind]['reference']['sha256']
     assert label['provenance']['soap_execution'] == saved_manifest
     # Даже без raw телеметрии фактический native input доступен после переноса.
-    from mission_planner.domain import ArtifactRef
+    from planner.domain import ArtifactRef
     ref = ArtifactRef.from_dict(label['provenance']['output_artifacts']['input']['reference'])
     assert data.planner.artifact_store.read_artifact(data.planner.project.name, ref) == actual_input.read_bytes()
     assert not data.calls
@@ -440,11 +440,11 @@ def test_changing_external_input_during_call_aborts_without_cache(ready_evaluati
 
 
 def test_soap_preflight_cache_distinguishes_twin_passports():
-    from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+    from planner.plugins.training.graph_transformer.environment.adapters import (
         SpacecraftTrainingDomain,
     )
-    from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-    from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+    from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
+    from planner.ports.simulator import SimulationResult, SimulationStatus
     adapter, validations, calls = SpacecraftTrainingDomain(), evaluation.ValidationCache(), []
     def validate(payload, *, native, cancelled=None):
         calls.append(1)
@@ -482,10 +482,10 @@ def test_failed_nominal_l3_invokes_native_retention_hook(ready_evaluation, monke
 def test_soap_changed_input_receipt_cannot_be_used_as_label(ready_evaluation, tmp_path, damage):
     import json
 
-    from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+    from planner.plugins.training.graph_transformer.environment.adapters import (
         SpacecraftTrainingDomain,
     )
-    from mission_planner.storage.local_project_store import file_digest
+    from planner.storage.local_project_store import file_digest
     path = tmp_path / 'input.json'
     path.write_text('{}')
     receipt = tmp_path / 'run-provenance.json'

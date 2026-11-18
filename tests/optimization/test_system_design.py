@@ -5,12 +5,12 @@ from copy import deepcopy
 import pytest
 from antenna.system_program_cases import observing_system
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.plugins.experiment.system_design import normalize_variables, variant_definition
-from mission_planner.plugins.experiment.system_search import SystemDesignEvaluator
-from mission_planner.plugins.experiment.system_search_tasks import design_candidate
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec, EvaluationCache
+from planner.errors import PlannerError
+from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.system_design import normalize_variables, variant_definition
+from planner.plugins.experiment.system_search import SystemDesignEvaluator
+from planner.plugins.experiment.system_search_tasks import design_candidate
+from planner.plugins.outer.optimization.nsga import DecisionCodec, EvaluationCache
 
 
 def duration_variable(low=10.0, high=25.0):
@@ -131,7 +131,7 @@ def test_selected_station_subset_is_used_by_the_native_program(tmp_path):
 
 def test_simulator_failure_propagates_and_is_not_saved_as_an_infeasible_candidate(tmp_path, monkeypatch):
     _, _, _, search = evaluator(tmp_path)
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
 
     original = MissionPlanner.__init__
 
@@ -247,9 +247,9 @@ def choose_lower_bound(intent, context):
 def test_external_functional_l1_preserves_two_identical_but_distinct_model_inputs(tmp_path):
     from experiment.coordinated_cases import coordinated_system
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
-    from mission_planner.integration import Module, notebook_plugins
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.integration import Module, notebook_plugins
 
     original, system = coordinated_system()
     original.project.get_item("network-b").scenario.config = deepcopy(
@@ -299,8 +299,8 @@ def test_changing_one_field_does_not_follow_python_container_aliases():
 
 
 def test_candidate_dependent_external_manifest_is_not_confused_with_changed_original_inputs(tmp_path):
-    from mission_planner.app.extensions import ApplicationPlugin
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner.runtime.extensions import ApplicationPlugin
+    from planner import MissionPlanner
 
     original, source, system = observing_system()
     revision = {"file": "stable"}

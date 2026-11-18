@@ -326,7 +326,7 @@ problem.set_duration_context_provider(context, version='model-context')
 ```python
 import math
 import gds
-from mission_planner.physics.antenna.antenna_motion import axis_motion
+from planner.physics.antenna.antenna_motion import axis_motion
 
 problem = gds.Problem(12, 1.0)
 resource = gds.Resource()
@@ -478,4 +478,4 @@ options)` пытается исправить назначение, меняя �
 Его [математическая постановка](../../external/optimization/gds/docs/algorithms.md)
 и [внешние длительности](../../external/optimization/gds/docs/external_durations.md)
 уточняют семантику структур. Подключение в приложении находится в
-[GdsScheduler](../../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py).
+[GdsScheduler](../../src/planner/plugins/scheduler/optimization/gds_adapter.py).

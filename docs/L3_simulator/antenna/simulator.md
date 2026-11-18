@@ -216,7 +216,7 @@ $$
 
 <!-- example: runnable antenna_azimuth_branch -->
 ```python
-from mission_planner.physics.antenna.antenna import wrap_target
+from planner.physics.antenna.antenna import wrap_target
 
 assert wrap_target(350, 10, [-180, 540]) == 370
 assert wrap_target(350, 10, [0, 360]) == 10
@@ -241,7 +241,7 @@ visibility(source, station, epoch, start, end, eop, *, step_s=5, retain_samples=
 
 <!-- example: runnable antenna_observation_outage_keeps_drive -->
 ```python
-from mission_planner.physics.antenna.antenna import available, observing_available
+from planner.physics.antenna.antenna import available, observing_available
 
 station = {'available': True, 'observation_unavailable': [[20.0, 30.0]]}
 assert available(station, 0, 35)
@@ -398,8 +398,8 @@ $$
 Они сохраняют время и ID затронутого скана. Физическая пригодность и
 статистическая точность измерений остаются разными результатами.
 
-Исходники: [исполнение сети](../../../src/mission_planner/plugins/twin/antenna/antennaarray.py),
-[двухосевое движение и слежение](../../../src/mission_planner/physics/antenna/antenna.py),
-[состояние на отсечке](../../../src/mission_planner/plugins/twin/antenna/antenna_state.py),
-[резерв сети](../../../src/mission_planner/physics/antenna/antenna_network.py),
-[счётчик перенаведений](../../../src/mission_planner/physics/antenna/antenna_counters.py).
+Исходники: [исполнение сети](../../../src/planner/plugins/twin/antenna/antennaarray.py),
+[двухосевое движение и слежение](../../../src/planner/physics/antenna/antenna.py),
+[состояние на отсечке](../../../src/planner/plugins/twin/antenna/antenna_state.py),
+[резерв сети](../../../src/planner/physics/antenna/antenna_network.py),
+[счётчик перенаведений](../../../src/planner/physics/antenna/antenna_counters.py).

@@ -2,14 +2,14 @@
 
 import pytest
 
-from mission_planner.domain import ScienceEvaluation
-from mission_planner.storage.local_project_store import ProjectStore
-from mission_planner.storage.payloads import externalize, hydrate
+from planner.domain import ScienceEvaluation
+from planner.storage.local_project_store import ProjectStore
+from planner.storage.payloads import externalize, hydrate
 
 
 def small_result(kind):
     """Только данные общего контракта; неизвестный прибор не запускает движки."""
-    from mission_planner.domain import (BenchmarkRun, DynamicConstraintFeedback,
+    from planner.domain import (BenchmarkRun, DynamicConstraintFeedback,
         EngineProfile, EnsembleResult, Goals, ScenarioSnapshot, ScheduleCandidate,
         SyntheticDataset, TwinRunResult)
     scenario = ScenarioSnapshot(name='laboratory', scenario='laboratory',
@@ -38,8 +38,8 @@ def small_result(kind):
     'TwinRunResult', 'SyntheticDataset', 'ScienceEvaluation', 'EnsembleResult', 'BenchmarkRun'])
 def test_reopen_loads_only_requested_result_and_its_nested_payloads(tmp_path, monkeypatch, kind):
     """Root открывается без blobs; materialize не читает соседний результат."""
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.storage.payloads import PAYLOAD_FIELDS
+    from planner import MissionPlanner
+    from planner.storage.payloads import PAYLOAD_FIELDS
     store = ProjectStore(tmp_path)
     project = store.create('payload')
     item = small_result(kind)

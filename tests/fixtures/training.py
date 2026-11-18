@@ -1,6 +1,6 @@
 """Historical synthetic inputs used only for numerical regression."""
 
-from mission_planner.domain import ScenarioGeneratorConfig
+from planner.domain import ScenarioGeneratorConfig
 
 def demo_intent(*, seed=42):
     """Каждый split имеет отдельное семейство; стандартный путь использует критерии расписания."""

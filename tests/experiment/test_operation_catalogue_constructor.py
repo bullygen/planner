@@ -3,11 +3,11 @@
 import runpy
 from pathlib import Path
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.operation_catalogue import OperationBoundary, OperationCatalogue
-from mission_planner.operations.contracts import planning_contracts
-from mission_planner.plugins.experiment.system_tasks import TASKS as SYSTEM_TASKS
-from mission_planner.plugins.science_channels import TASKS as SCIENCE_TASKS
+from planner import MissionPlanner
+from planner.runtime.operation_catalogue import OperationBoundary, OperationCatalogue
+from planner.operations.contracts import planning_contracts
+from planner.plugins.experiment.system_tasks import TASKS as SYSTEM_TASKS
+from planner.plugins.science_channels import TASKS as SCIENCE_TASKS
 
 
 def test_composed_workflow_uses_one_boundary_for_all_three_runs(tmp_path):

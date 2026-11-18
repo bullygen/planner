@@ -1,9 +1,9 @@
 """Регистрация автономных форм произвольных предметных областей."""
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin, validate_plugins
-from mission_planner.app.input_forms import InputForm, describe_forms, prepare_input, validate_input
-from mission_planner.errors import PlannerError
+from planner.runtime.extensions import ApplicationPlugin, validate_plugins
+from planner.runtime.input_forms import InputForm, describe_forms, prepare_input, validate_input
+from planner.errors import PlannerError
 
 
 def test_another_domain_can_supply_a_form_without_core_domain_branches():

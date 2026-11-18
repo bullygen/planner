@@ -8,53 +8,44 @@ version = "0.1.0"
 description = "Модульное планирование научных космических экспериментов"
 requires-python = ">=3.12"
 dependencies = [
-  "msb_arch==3.3.0", "numpy==2.3.3", "scipy==1.16.2",
-  "matplotlib==3.10.6", "fastapi==0.118.0", "uvicorn==0.37.0",
-  "pymoo==0.6.1.5", "argon2-cffi==25.1.0", "astropy==7.1.1", "scikit-image==0.25.2",
-  "psutil==7.1.0",
-  "astropy-healpix==2.0.1",
+  "msb_arch==3.3.0", "numpy==2.3.3",
   "jsonschema==4.25.1",
   "referencing==0.37.0",
   "packaging==26.3",
-  "asc-gds==0.3.0",
-  "asc-soap-adapter==0.2.0",
 ]
 
 [project.optional-dependencies]
+models = [
+  "scipy==1.16.2", "matplotlib==3.10.6", "pymoo==0.6.1.5",
+  "astropy==7.1.1", "scikit-image==0.25.2", "psutil==7.1.0",
+  "astropy-healpix==2.0.1", "asc-gds==0.3.0", "asc-soap-adapter==0.2.0",
+]
 test = ["pytest==8.4.2", "httpx==0.28.1", "hypothesis>=6.100", "ruff>=0.12"]
 training = ["torch==2.8.0"]
 publication = ["pyarrow==21.0.0"]
 
-[project.scripts]
-mission-planner = "mission_planner.adapters.cli:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["mission_planner*"]
+include = ["planner*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-mission_planner = ["ui/*", "data/*.json"]
-"mission_planner.plugins" = ["*.schema.json"]
-"mission_planner.plugins.experiment" = ["*.schema.json", "ui/*.js", "ui/*.html"]
-"mission_planner.plugins.scheduler" = ["*.schema.json"]
-"mission_planner.plugins.scheduler.spacecraft" = ["*.schema.json"]
-"mission_planner.plugins.experiment.antenna" = ["ui/*.js", "ui/*.html"]
-"mission_planner.plugins.outer.optimization" = ["ui/*.js", "ui/*.html"]
-"mission_planner.plugins.experiment.spacecraft" = ["ui/*.js", "ui/*.html"]
-"mission_planner.plugins.twin" = ["ui/*.js", "ui/*.html"]
-"mission_planner.plugins.training.core" = ["ui/*.js", "ui/*.html"]
-"mission_planner.plugins.training.graph_transformer.model" = ["schemas/*.json"]
-"mission_planner.plugins.training.graph_transformer.data" = ["schemas/*.json"]
-"mission_planner.plugins.training.graph_transformer.inference" = ["schemas/*.json"]
-"mission_planner.plugins.training.graph_transformer.workflow" = ["schemas/*.json"]
-"mission_planner.plugins.science" = ["schemas/*.json", "ui/*.js", "ui/*.html"]
-"mission_planner.plugins.science.spacecraft" = ["schemas/*.json"]
-"mission_planner.plugins.science.data_transport" = ["schemas/*.json"]
+planner = ["data/*.json"]
+"planner.plugins" = ["*.schema.json"]
+"planner.plugins.experiment" = ["*.schema.json"]
+"planner.plugins.scheduler" = ["*.schema.json"]
+"planner.plugins.scheduler.spacecraft" = ["*.schema.json"]
+"planner.plugins.training.graph_transformer.model" = ["schemas/*.json"]
+"planner.plugins.training.graph_transformer.data" = ["schemas/*.json"]
+"planner.plugins.training.graph_transformer.inference" = ["schemas/*.json"]
+"planner.plugins.training.graph_transformer.workflow" = ["schemas/*.json"]
+"planner.plugins.science" = ["schemas/*.json"]
+"planner.plugins.science.spacecraft" = ["schemas/*.json"]
+"planner.plugins.science.data_transport" = ["schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "tests", "."]
+pythonpath = ["src", "src/app/backend", "tests", "."]
 addopts = "-ra"
 
 [tool.ruff]

@@ -13,10 +13,10 @@ from types import SimpleNamespace as NS
 import pytest
 import torch
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, read_json
-from mission_planner.plugins.training.graph_transformer.learning import checkpoints, optimization
-from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, read_json
+from planner.plugins.training.graph_transformer.learning import checkpoints, optimization
+from planner.plugins.training.graph_transformer.learning import trainer as learning
 from fixtures.training import smoke_training_configuration
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
@@ -110,7 +110,7 @@ def test_corrupt_checkpoint_is_rejected_before_tensor_deserialization(tmp_path, 
 
 @pytest.mark.parametrize('damage', ['selected_epoch', 'future_epoch', 'stage', 'nonfinite_loss', 'missing_optimizer'])
 def test_inconsistent_metadata_is_rejected_even_if_file_hash_matches(tmp_path, damage):
-    from mission_planner.storage.local_project_store import file_digest
+    from planner.storage.local_project_store import file_digest
     store = checkpoints.EpochCheckpoints(tmp_path, 'a'*64, [learning.STAGES[0]])
     store.commit(literal_state(1, store.epoch_plan, [1.]))
     state = torch.load(store.resume_path, weights_only=True)
@@ -141,8 +141,8 @@ def test_invalid_stage_schedule_or_budget_is_not_coerced(change, code):
 
 @pytest.mark.parametrize('stages', [[], list(learning.STAGES[:1]), list(learning.STAGES[:2]), list(reversed(learning.STAGES))])
 def test_aggregation_cannot_skip_supervised_ranking_before_model_load(tmp_path, monkeypatch, stages):
-    from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-    from mission_planner.plugins.training.graph_transformer.workflow import aggregation
+    from planner.plugins.training.graph_transformer.inference import engine as inference
+    from planner.plugins.training.graph_transformer.workflow import aggregation
     def forbidden(*args): pytest.fail('Unfinished supervised stages reached model loading')
     monkeypatch.setattr(inference, 'ModelBundle', forbidden)
     planner = NS(artifact_store=object(), run_directory=tmp_path)
@@ -154,8 +154,8 @@ def test_aggregation_cannot_skip_supervised_ranking_before_model_load(tmp_path, 
 @pytest.fixture
 def scripted_trainer(manifest_factory, monkeypatch):
     """Штатный orchestrator получает готовые epochs; нет forward/backward/step."""
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.data.episode_contract import canonical_fields
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data.episode_contract import canonical_fields
     planner, make = manifest_factory
     original = episodes.episode_record
     def measured(context, row):
@@ -255,8 +255,8 @@ def test_invalid_epoch_type_fails_before_network_allocation(scripted_trainer, mo
 
 
 def test_worker_pause_resume_uses_same_checkpoint_directory_and_saved_request(scripted_trainer, monkeypatch):
-    from mission_planner.app import run_controller
-    from mission_planner.app.job_manager import JobManager
+    from aps_app.jobs import run_controller
+    from aps_app.jobs.job_manager import JobManager
     data = scripted_trainer
     store, project = data.planner.artifact_store, data.planner.project
     store.save(project.name, project)
@@ -265,7 +265,8 @@ def test_worker_pause_resume_uses_same_checkpoint_directory_and_saved_request(sc
         def __init__(self, *args, registry=None, **kwargs):
             super().__init__(*args, registry=data.planner.registry if registry is None else registry, **kwargs)
     # Pin the same provider set during admission and in the resumed worker.
-    monkeypatch.setattr('mission_planner.app.manipulator.MissionPlanner', FixturePlanner)
+    monkeypatch.setattr('planner.MissionPlanner', FixturePlanner)
+    monkeypatch.setattr('planner.runtime.manipulator.MissionPlanner', FixturePlanner)
     monkeypatch.setattr(run_controller, 'MissionPlanner', FixturePlanner)
     jobs = JobManager(store, plugins=data.planner.registry.application_plugins())
     job = jobs.enqueue(project.name, 'train', data.dataset.name, {'configuration': data.config},

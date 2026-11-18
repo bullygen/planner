@@ -28,8 +28,8 @@ if __name__ == '__main__':
     import argparse
     import json
     from pathlib import Path
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject, TwinRunResult
+    from planner import MissionPlanner
+    from planner.domain import MissionProject, TwinRunResult
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--execution', type=Path, required=True, help='Полный сохранённый TwinRunResult в JSON')

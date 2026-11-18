@@ -3,8 +3,8 @@
 import importlib.util
 import sys
 
-from mission_planner.app.registry import implementation_manifest
-from mission_planner.storage.local_project_store import digest, file_digest
+from planner.runtime.registry import implementation_manifest
+from planner.storage.local_project_store import digest, file_digest
 
 
 def classes(tmp_path, monkeypatch, *, extra=False):

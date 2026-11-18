@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna.antenna_network import network_availability
-from mission_planner.physics.antenna.antenna_network import summarize_network_samples
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna_network import network_availability
+from planner.physics.antenna.antenna_network import summarize_network_samples
 
 
 def scene(count=3, **config):
@@ -80,8 +80,8 @@ def test_unknown_sample_is_not_zero_reserve_or_a_known_verdict():
 def assessment_fixture():
     """Ошибка выбранного состава при четырёх доступных станциях; L3 задан double."""
     from optimization.test_block_search import fixture
-    from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, SyntheticDataset, ScienceEvaluation
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, SyntheticDataset, ScienceEvaluation
+    from planner.plugins.scheduler.checker import check_schedule
     value=fixture(); value.scenario.config['stations'].append(dict(value.scenario.config['stations'][0],station_id='spare'))
     # В тесте проверяется только structural certificate и канал assessment.
     plan=value.initial_schedule; plan.blocks=[]; plan.scenario=value.scenario
@@ -98,8 +98,8 @@ def assessment_fixture():
     observation=SimpleNamespace(spec=spec,exposure_actions=lambda schedule:[a.name for a in schedule.actions],
         generate=lambda execution,seed:SyntheticDataset(name='empty',scenario=execution.schedule.scenario,schedule_hash='fixture'))
     science=SimpleNamespace(spec=spec,infer=lambda data:ScienceEvaluation(name='empty'))
-    from mission_planner.app.extensions import ApplicationPlugin
-    from mission_planner.physics.antenna.antenna_network import attach_network_availability
+    from planner.runtime.extensions import ApplicationPlugin
+    from planner.physics.antenna.antenna_network import attach_network_availability
     scheduler=SimpleNamespace(check=lambda schedule, **kwargs: check_schedule(schedule, dynamics=kwargs.get('dynamics',True)))
     plugin=ApplicationPlugin(name='count-fixture', assessment_annotations=(attach_network_availability,))
     registry=SimpleNamespace(application_plugins=lambda:(plugin,), resolve=lambda kind,scenario:dict(scheduler=scheduler,twin=twin,observation=observation,science=science)[kind])
@@ -107,7 +107,7 @@ def assessment_fixture():
 
 
 def test_station_count_error_does_not_prove_network_bottleneck():
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan,registry=assessment_fixture()
     report=assess_ensemble(plan,registry,{'seed':7,'samples_per_stratum':1})
     assert report['failure_mode_counts']=={'STATION_COUNT':1}
@@ -118,11 +118,11 @@ def test_station_count_error_does_not_prove_network_bottleneck():
 
 
 def test_fault_realization_uses_changed_network_and_preserves_nominal_and_cache():
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan,registry=assessment_fixture()
     first=plan.scenario.config['stations'][0]
     first['observation_unavailable']=[]
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     plan=check_schedule(plan)
     config={'seed':7,'samples_per_stratum':1,'fault_strata':[{'name':'overlap','probability':1.,
         'changes':[{'path':['stations',0,'observation_unavailable'],'value':[[3.,10.]]}]}]}
@@ -138,7 +138,7 @@ def test_fault_realization_uses_changed_network_and_preserves_nominal_and_cache(
 
 
 def test_failed_f1_still_returns_count_boundary_without_monte_carlo():
-    from mission_planner.app.fidelity import assess_fidelity
+    from planner.runtime.fidelity import assess_fidelity
     plan,registry=assessment_fixture()
     result=assess_fidelity(plan,registry,{'seed':7},{'stages':[{'tier':'F2','samples_per_stratum':1}]})
     assert result['fidelity']=='F1' and result['n_runs']==0

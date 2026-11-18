@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 from interferometry.svlbi_cases import scientific_execution
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.astrometry.ariadna import PolynomialResult
-from mission_planner.plugins.science.astrometry.ariadna_cfx import instant
-from mission_planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-from mission_planner.plugins.science.svlbi_geometry import GeometryObservationEngine
+from planner.errors import PlannerError
+from planner.plugins.science.astrometry.ariadna import PolynomialResult
+from planner.plugins.science.astrometry.ariadna_cfx import instant
+from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
+from planner.plugins.science.svlbi import VisibilityObservationEngine
+from planner.plugins.science.svlbi_geometry import GeometryObservationEngine
 
 
 
@@ -46,7 +46,7 @@ def test_visibility_centers_and_quadrature_use_native_polynomials(native_data):
 
 def test_geometry_and_visibility_share_native_uvw_without_loading_noise(native_data, monkeypatch):
     execution, vis = native_data
-    from mission_planner.plugins.science import svlbi
+    from planner.plugins.science import svlbi
     def forbidden(*args, **kwargs):
         pytest.fail('Geometry-only invoked a noise/image model')
     for name in ('image_grid', 'averaged_operator', 'baseline_noise_jy', 'gaussian_sample'):
@@ -58,7 +58,7 @@ def test_geometry_and_visibility_share_native_uvw_without_loading_noise(native_d
 
 
 def test_sparse_native_measurements_do_not_claim_identifiable_image(native_data):
-    from mission_planner.plugins.science.svlbi import VisibilityScienceEngine
+    from planner.plugins.science.svlbi import VisibilityScienceEngine
     result = VisibilityScienceEngine().infer(native_data[1])
     assert result.metrics['identifiable'] is False
     assert result.metrics['observations'] == 2
@@ -77,7 +77,7 @@ def test_incomplete_or_ambiguous_l3_is_rejected_before_native(case, code, monkey
         execution.telemetry_units['coord_x'] = 'm'
     else:
         execution.schedule.scenario.config['science']['delay_model']['orbit_frame'] = 'ITRF'
-    from mission_planner.plugins.science.spacecraft import ariadna_orbit
+    from planner.plugins.science.spacecraft import ariadna_orbit
     monkeypatch.setattr(ariadna_orbit, 'compute_polynomials', lambda **kw: pytest.fail('Invalid orbit reached native'))
     with pytest.raises(PlannerError, match=code):
         AriadnaSpaceProgram(execution, [a for a in execution.executed_actions if a.kind == 'science_scan']).calculate()

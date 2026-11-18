@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from mission_planner.domain import Goals, TimeWindow
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.sky_field import field_axis_body
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
+from planner.domain import Goals, TimeWindow
+from planner.errors import PlannerError
+from planner.physics.spacecraft.sky_field import field_axis_body
+from planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 from spacecraft.test_spacecraft_mission import contract
 from spacecraft.test_spacecraft_mission import action_for
 from spacecraft.test_spacecraft_mission import ORIENTATION
@@ -88,7 +88,7 @@ def test_raw_bkna_requires_explicit_sky_frame():
 
 
 def test_observation_report_carries_celestial_frame_and_units():
-    from mission_planner.plugins.science.spacecraft.spacecraft_observations import observations_report
+    from planner.plugins.science.spacecraft.spacecraft_observations import observations_report
     intent, name = bkna_intent()
     report = observations_report(intent)['observations'][0]
     scan = report['coords']['scan']['kwargs']

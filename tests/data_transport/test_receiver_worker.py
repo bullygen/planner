@@ -5,10 +5,10 @@ import json
 from data_transport.test_receiver_collection import delivery
 from data_transport.test_receiver_collection import merge
 
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.worker import supervise_job
-from mission_planner.storage.local_project_store import ProjectStore
+from aps_app.jobs.job_manager import JobManager
+from planner import MissionPlanner
+from aps_app.jobs.worker import supervise_job
+from planner.storage.local_project_store import ProjectStore
 
 
 def test_receiver_inference_worker_needs_no_spacecraft_engine_or_native_calls(tmp_path, monkeypatch):

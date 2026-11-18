@@ -5,19 +5,19 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry, engine_spec
-from mission_planner.domain import (Action, BlockContract, DynamicConstraintFeedback, Goals, MissionProject,
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry, engine_spec
+from planner.domain import (Action, BlockContract, DynamicConstraintFeedback, Goals, MissionProject,
                                    ScheduleCandidate, TimeWindow, TwinRunResult)
-from mission_planner.domain.hierarchy import configuration_hash, node_hash
-from mission_planner.domain.plans import freeze_selection, insert_block, require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.domain.hierarchy import configuration_hash, node_hash
+from planner.domain.plans import freeze_selection, insert_block, require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_target_event
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_events import repair_target_event
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_target_event
+from planner.plugins.scheduler.spacecraft.spacecraft_events import repair_target_event
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 
 
 class ReplayFixture:

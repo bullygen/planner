@@ -6,15 +6,15 @@ import pytest
 from antenna.system_program_cases import observing_system
 
 from experiment.coordinated_cases import coordinated_system
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.domain import ScheduleCandidate
-from mission_planner.domain.dynamics import checked_twin_result
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.plugins.experiment.system_runtime import model_programs
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner.runtime.system_programs import compile_system_program
+from planner.domain import ScheduleCandidate
+from planner.domain.dynamics import checked_twin_result
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.system_runtime import model_programs
+from planner.plugins.scheduler.checker import check_schedule
 
 
 def condition(component, goals, *, phase="precondition", value=0.0, operator=">=", unit="deg"):
@@ -169,9 +169,9 @@ def test_state_proof_cannot_be_reused_for_other_conditions_or_incomplete_checks(
 
 def external_twin(schedule, context):
     """Настоящая модель с другим именем L3; общий конструктор не выбирает её по ID."""
-    from mission_planner.plugins.twin.antenna.antenna_routines import condition_samples
-    from mission_planner.plugins.twin.antenna.antenna_state import forecast_state_reader
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.twin.antenna.antenna_routines import condition_samples
+    from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
     result = AntennaTwin().simulate_nominal(schedule, seed=context.seed)
     if result.success:
@@ -187,7 +187,7 @@ def external_twin(schedule, context):
 
 
 def external_scheduler(intent, context):
-    from mission_planner.domain import Action
+    from planner.domain import Action
 
     return [
         Action(
@@ -205,8 +205,8 @@ def external_scheduler(intent, context):
 
 
 def test_functional_external_l3_declares_the_same_state_contract_without_a_new_operation():
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.integration import Module, notebook_plugins
+    from planner import MissionPlanner
+    from planner.integration import Module, notebook_plugins
 
     original, physical, system = observing_system()
     module = Module(

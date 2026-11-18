@@ -2,8 +2,8 @@
 
 from astrometry.ariadna_cases import scientific_intent
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.storage.local_project_store import ProjectStore
 
 
 def test_large_results_are_refs_and_rehydrate_after_reopen(tmp_path):

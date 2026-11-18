@@ -4,11 +4,11 @@ import math
 
 from copy import deepcopy
 
-from mission_planner.domain import Goals, ScheduleCandidate
+from planner.domain import Goals, ScheduleCandidate
 
 from fixtures.spacecraft import demo_intent
 
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_intent
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_intent
 
 from fixtures.interferometry import demo_resources
 

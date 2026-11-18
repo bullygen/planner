@@ -5,23 +5,23 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import BenchmarkRun, ModelRegistryEntry
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import publish_json
-from mission_planner.plugins.training.graph_transformer.evaluation import approval
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
+from planner.domain import BenchmarkRun, ModelRegistryEntry
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import publish_json
+from planner.plugins.training.graph_transformer.evaluation import approval
+from planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
+from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
+from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
     BASE,
     DIAGNOSTICS,
     OUTER,
     validate_gate_evidence,
 )
-from mission_planner.plugins.training.graph_transformer.evaluation.outer_benchmark import outer_metrics
-from mission_planner.plugins.training.graph_transformer.evaluation.production_comparison import (
+from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import outer_metrics
+from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
     regression_metrics,
 )
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 from training.graph_transformer.evaluation.benchmark_fixtures import (
     admission_evidence,
     ranking,
@@ -190,7 +190,7 @@ def test_failed_complete_benchmark_is_retained_but_cannot_promote(tmp_path, monk
 
 
 def test_l2_falls_back_before_loading_weights_or_building_graph_when_not_admitted(monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+    from planner.plugins.training.graph_transformer.inference import engine as inference
     entry = ModelRegistryEntry(name='candidate', state='PRODUCTION', contract={'model_id': 'model'}, benchmark={'roles': {}})
     intent = NS(scenario=NS(scenario='laboratory', sandbox=False, config={}))
     def forbidden(*args, **kwargs):

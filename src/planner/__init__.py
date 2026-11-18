@@ -1,0 +1,14 @@
+"""APS для научных экспериментов; Python API поверх MSB и численных движков."""
+
+__version__ = "0.1.0"
+
+__all__ = ["MissionPlanner", "__version__"]
+
+
+def __getattr__(name):
+    """Keep the stable facade import independent of optional scientific providers."""
+    if name == "MissionPlanner":
+        from planner.runtime.manipulator import MissionPlanner
+        globals()[name] = MissionPlanner
+        return MissionPlanner
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

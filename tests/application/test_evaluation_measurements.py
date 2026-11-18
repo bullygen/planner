@@ -8,14 +8,14 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry, engine_spec
-from mission_planner.app.evaluation_measurements import FILENAME, publish_measurements, read_measurement
-from mission_planner.domain import (DynamicConstraintFeedback, ExperimentIntent, MissionProject,
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry, engine_spec
+from planner.runtime.evaluation_measurements import FILENAME, publish_measurements, read_measurement
+from planner.domain import (DynamicConstraintFeedback, ExperimentIntent, MissionProject,
                                     RunManifest, SyntheticDataset, TwinRunResult)
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.ports.execution_measurements import measure_engine_calls, measured_engine_method
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.ports.execution_measurements import measure_engine_calls, measured_engine_method
 from fixtures.saved_evaluations import antenna_evaluation as fixture
 
 
@@ -26,7 +26,7 @@ class Scheduler:
         self.spec = engine_spec(type(self), 'scheduler', 'gds')
 
     def plan(self, intent):
-        from mission_planner.plugins.scheduler.optimization.statistics import count_gds
+        from planner.plugins.scheduler.optimization.statistics import count_gds
         count_gds(transition_provider_calls=5)
         plan = fixture().schedule
         plan.scenario = intent.scenario.clone()
@@ -34,7 +34,7 @@ class Scheduler:
         return plan
 
     def repair(self, plan, feedback):
-        from mission_planner.plugins.scheduler.optimization.statistics import count_gds
+        from planner.plugins.scheduler.optimization.statistics import count_gds
         count_gds(transition_provider_calls=2)
         return plan.clone()
 
@@ -195,11 +195,11 @@ def test_nested_assessment_and_its_cache_count_actual_entries(monkeypatch):
     planner, intent = setup()
     # Используется настоящий cache протокол ансамбля; физика/данные — маленькие
     # doubles. Варианты тождественны исходному плану, scientific arrays отсутствуют.
-    from mission_planner.plugins.twin import uncertainty
+    from planner.plugins.twin import uncertainty
     monkeypatch.setattr(uncertainty, 'fault_variant', lambda schedule, *args, **kw: schedule.clone())
-    monkeypatch.setattr('mission_planner.physics.antenna.antenna_network.attach_network_availability', lambda result, scenario: result)
-    monkeypatch.setattr('mission_planner.physics.antenna.antenna_network.network_availability', lambda *a, **k: {})
-    monkeypatch.setattr('mission_planner.physics.antenna.antenna_network.summarize_network_samples', lambda rows: {})
+    monkeypatch.setattr('planner.physics.antenna.antenna_network.attach_network_availability', lambda result, scenario: result)
+    monkeypatch.setattr('planner.physics.antenna.antenna_network.network_availability', lambda *a, **k: {})
+    monkeypatch.setattr('planner.physics.antenna.antenna_network.summarize_network_samples', lambda rows: {})
     # Без MC-системы параметров: здесь проверяется лишь реально выполненный путь.
     planner.registry.get('science', 'fisher').infer = lambda data: fixture().science
     plan = planner.schedule(intent)
@@ -231,7 +231,7 @@ def test_proven_zero_calls_on_structurally_rejected_plan():
 
 
 def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path, monkeypatch):
-    from mission_planner.storage import ProjectStore
+    from planner.storage import ProjectStore
     store = ProjectStore(tmp_path/'data'); project = store.create('measured')
     planner, intent = setup(directory=tmp_path/'run')
     evaluation = planner.evaluate(intent); first = planner.measurements.latest
@@ -259,7 +259,7 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
 
 
 def test_wrong_measurement_and_negative_counts_are_rejected():
-    from mission_planner.plugins.experiment.measurement_task import validate_measurement
+    from planner.plugins.experiment.measurement_task import validate_measurement
     planner, intent = setup(); evaluation = planner.evaluate(intent)
     measured = deepcopy(planner.measurements.latest)
     measured['l3_simulator_calls'] = -1
@@ -273,21 +273,21 @@ def test_wrong_measurement_and_negative_counts_are_rejected():
 def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeypatch):
     """Реальный controller/очередь/store/HTTP, вычислительные плагины — doubles."""
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.app import run_controller
-    from mission_planner.app.job_manager import JobManager
-    from mission_planner.storage import ProjectStore
+    from aps_app.adapters.web.api import create_app
+    from aps_app.jobs import run_controller
+    from aps_app.jobs.job_manager import JobManager
+    from planner.storage import ProjectStore
     store = ProjectStore(tmp_path); project = store.create('measured')
     _, intent = setup(); project.add_item(intent); store.save('measured', project)
     custom = registry()
-    from mission_planner.domain import EngineSpec
+    from planner.domain import EngineSpec
     custom.engines['twin', 'soap'] = NS(spec=EngineSpec(name='soap', kind='twin', plugin_id='soap',
         plugin_version='fixture', implementation_digest='b'*64, scenarios=['spacecraft']), cancelled=None)
     monkeypatch.setattr(run_controller, 'MissionPlanner', lambda project, **options: MissionPlanner(project, registry=custom, **options))
     versions = lambda **kw: {'source_sha256': 'a'*64}
     # Admission and execution describe the same deliberately synthetic providers.
     monkeypatch.setattr(run_controller, 'software_manifest', versions)
-    monkeypatch.setattr('mission_planner.app.provenance.software_manifest', versions)
+    monkeypatch.setattr('planner.runtime.provenance.software_manifest', versions)
     jobs = JobManager(store)
     job = jobs.enqueue('measured', 'evaluate', intent.name, {}, 'fixture', project.fingerprint())
     claim = jobs.claim(job_id=job['id'])

@@ -5,16 +5,16 @@ from copy import deepcopy
 import pytest
 from spacecraft.test_delivery_clock import plan_with_clock
 
-from mission_planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult
-from mission_planner.plugins.parameters import ParameterRegistry, registry_product
-from mission_planner.plugins.science.spacecraft.spacecraft_delivery import (
+from planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult
+from planner.plugins.parameters import ParameterRegistry, registry_product
+from planner.plugins.science.spacecraft.spacecraft_delivery import (
     delivered_intervals,
     delivery_receipt,
     receiver_history_complete,
 )
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.experiment.data_transport.routes import configure_delivery_routes
-from mission_planner.plugins.parameter_passports import attach_passport
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.experiment.data_transport.routes import configure_delivery_routes
+from planner.plugins.parameter_passports import attach_passport
 
 
 def routed_case(
@@ -216,7 +216,7 @@ def test_missing_station_keeps_allocated_volume_without_claiming_a_destination()
 def test_packet_metrics_receive_one_complete_product_from_routed_fragments(mode, arrival):
     from spacecraft.test_packet_observation import infer, packet_plan
 
-    from mission_planner.domain import ObservationGoal
+    from planner.domain import ObservationGoal
 
     plan = routed_case(mode=mode)
     plan.scenario.config["science"] = deepcopy(packet_plan().scenario.config["science"])
@@ -245,9 +245,9 @@ def test_monitoring_does_not_report_an_arrival_bound_as_exact_detection_delay():
     from spacecraft.test_packet_observation import resource_execution
     from spacecraft.test_solar_observation import solar_plan
 
-    from mission_planner.domain import ObservationGoal
-    from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
-    from mission_planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
+    from planner.domain import ObservationGoal
+    from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+    from planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
 
     plan = routed_case(mode="duplicate", unknown_b=True)
     plan.scenario.config["science"] = deepcopy(solar_plan().scenario.config["science"])
@@ -275,7 +275,7 @@ def test_monitoring_does_not_report_an_arrival_bound_as_exact_detection_delay():
 
 @pytest.mark.parametrize("policy", ["guess", False, 1])
 def test_unknown_allocation_policy_is_not_ignored(policy):
-    from mission_planner.errors import PlannerError
+    from planner.errors import PlannerError
 
     with pytest.raises(PlannerError, match="STORAGE_READOUT_POLICY_INVALID"):
         routed_case(policy=policy)

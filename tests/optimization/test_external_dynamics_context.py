@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 from application.test_external_twin_check import ContractTwin, schedule
 
-from mission_planner.domain import ExperimentIntent
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.domain import ExperimentIntent
+from planner.errors import PlannerError
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 
 @pytest.mark.parametrize('fields', [

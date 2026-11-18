@@ -10,18 +10,18 @@ from astropy.coordinates import CartesianRepresentation
 from astropy import units as u
 from scipy.spatial.transform import Rotation
 
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.orientation import attitude_for_target
-from mission_planner.physics.spacecraft.orientation import normalized
-from mission_planner.physics.spacecraft.orientation import orientation_margins
-from mission_planner.physics.spacecraft.orientation import orientation_margins_batch
-from mission_planner.physics.spacecraft.orientation import validate_orientation_configuration
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.domain import Action, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.physics.spacecraft.orientation import attitude_for_target
+from planner.physics.spacecraft.orientation import normalized
+from planner.physics.spacecraft.orientation import orientation_margins
+from planner.physics.spacecraft.orientation import orientation_margins_batch
+from planner.physics.spacecraft.orientation import validate_orientation_configuration
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from soap_adapter.outputs import parse_timestamp
-from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+from planner.ports.simulator import SimulationResult, SimulationStatus
 from fixtures.spacecraft import demo_intent
 
 
@@ -35,7 +35,7 @@ def angular_configuration():
 def test_roll_changes_asymmetric_shield_clearance_without_changing_target(monkeypatch):
     def body(name, *args, **kwargs):
         return CartesianRepresentation(([1e8, 1e8, 0.] if name == "sun" else [0., 0., 0.]) * u.m)
-    monkeypatch.setattr("mission_planner.physics.spacecraft.orientation.get_body_barycentric", body)
+    monkeypatch.setattr("planner.physics.spacecraft.orientation.get_body_barycentric", body)
     quaternions = [[1., 0., 0., 0.], [0., 1., 0., 0.]]
     config = angular_configuration()
     result = orientation_margins_batch(quaternions, [[1e8, 0., 0.]] * 2,

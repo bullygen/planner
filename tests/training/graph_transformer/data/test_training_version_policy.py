@@ -4,23 +4,23 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import ScenarioGeneratorConfig
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import (
+from planner.domain import ScenarioGeneratorConfig
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records, read_json
+from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.plugins.training.graph_transformer.data.episodes import episode_record
+from planner.plugins.training.graph_transformer.data.instance_contract import (
     read_instance,
     restore_intent,
 )
-from mission_planner.plugins.training.graph_transformer.data.version_policy import (
+from planner.plugins.training.graph_transformer.data.version_policy import (
     VersionGate,
     capture_policy,
     validate_policy,
 )
-from mission_planner.plugins.training.graph_transformer.environment.registry import training_domain
-from mission_planner.plugins.training.graph_transformer.metrics.rollout_provenance import passport
-from mission_planner.storage.local_project_store import digest
+from planner.plugins.training.graph_transformer.environment.registry import training_domain
+from planner.plugins.training.graph_transformer.metrics.rollout_provenance import passport
+from planner.storage.local_project_store import digest
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 from training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
@@ -86,8 +86,8 @@ def test_saved_l3_from_other_version_is_rejected_before_l4(ready_evaluation):
 
 
 def test_policy_and_mix_reach_actual_episode_builder_and_keep_negative_label(ready_evaluation, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.data.production import select_simulation_batch
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data.production import select_simulation_batch
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', episode_record)
     policy = fixture_policy(data)
@@ -110,8 +110,8 @@ def test_policy_and_mix_reach_actual_episode_builder_and_keep_negative_label(rea
 
 
 def test_nested_rollout_gate_stops_unpinned_engine_before_invocation(ready_evaluation):
-    from mission_planner.plugins.training.graph_transformer.data.production import restore_plan
-    from mission_planner.plugins.training.graph_transformer.metrics.rollout_records import RolloutRecorder
+    from planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.graph_transformer.metrics.rollout_records import RolloutRecorder
     data = ready_evaluation
     policy = fixture_policy(data)
     row = next(iter_records(data.planner, by_role(data.selected, 'plans-index')))

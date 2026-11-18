@@ -239,7 +239,7 @@ name = "example-mujoco-planner"
 version = "0.1.0"
 dependencies = ["asc-mission-planner>=0.1,<0.2", "mujoco-core==4.0.0"]
 
-[project.entry-points."mission_planner.plugins"]
+[project.entry-points."planner.plugins"]
 mujoco_mechanism = "mujoco_planner_example:application_plugin"
 
 [tool.setuptools.packages.find]
@@ -257,8 +257,8 @@ where = ["src"]
 <!-- example: runnable mujoco_external_complete_run -->
 ```python
 from mujoco_planner_example import example_intent
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 intent = example_intent()
 project = MissionProject(name='mechanical-experiment')
@@ -279,8 +279,8 @@ print(evaluation.twin.final_state)
 <!-- example: runnable mujoco_external_invalid_program -->
 ```python
 from mujoco_planner_example import example_intent
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 intent = example_intent()
 first = intent.goals.get_items()[0]
@@ -302,7 +302,7 @@ print(plan.status, plan.diagnostics['external_dynamics']['violation_codes'])
 <!-- example: runnable mujoco_external_prefix_scope -->
 ```python
 from mujoco_planner_example import MujocoTwin, example_intent
-from mission_planner.domain import ScheduleCandidate
+from planner.domain import ScheduleCandidate
 
 intent = example_intent()
 draft = ScheduleCandidate(name='free-prefix', scenario=intent.scenario,
@@ -334,8 +334,8 @@ assert forecast.telemetry[-1]['angle_rad'] != 0.1
 физики вместо разобранного выше MuJoCo:
 
 ```python
-from mission_planner.integration import Module
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.integration import Module
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
 def run_with_trajectories(schedule, context):
     twin = AntennaTwin().with_inputs(context.inputs['runtime_inputs'])
@@ -365,7 +365,7 @@ module = Module('receiving-array', 'L3', run_with_trajectories,
 поддерживаемые форматы и не изменяет предоставленные входы. Это расширяет
 обычные `check` и `simulate`, не создавая отдельную командную систему.
 
-Исходники общего API: [связь выбранных L2/L3](../../src/mission_planner/app/scheduling.py),
-[интерфейсы динамического адаптера](../../src/mission_planner/ports/dynamics.py),
-[проверка ответа L3](../../src/mission_planner/domain/dynamics.py).
+Исходники общего API: [связь выбранных L2/L3](../../src/planner/runtime/scheduling.py),
+[интерфейсы динамического адаптера](../../src/planner/ports/dynamics.py),
+[проверка ответа L3](../../src/planner/domain/dynamics.py).
 [Подключение модулей](../architecture/EXTENSIONS.md) · [Python-примеры](../TUTORIALS.md).

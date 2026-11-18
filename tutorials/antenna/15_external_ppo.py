@@ -11,13 +11,13 @@ import random
 import gymnasium as gym
 import numpy as np
 
-from mission_planner.errors import PlannerError
-from mission_planner.integration import Module, plugin
+from planner.errors import PlannerError
+from planner.integration import Module, plugin
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -25,7 +25,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Явные физические входы этого опыта и окна сканов."""
@@ -202,10 +202,10 @@ def example_intent():
 def run_example(directory, *, steps=4):
     """Обучить внешнюю модель, применить её и проверить чтение сохранения."""
     from pathlib import Path
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.plugins.builtin import application_plugin as builtins
-    from mission_planner.plugins.training.core.storage import by_role, read_json
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.plugins.builtin import application_plugin as builtins
+    from planner.plugins.training.core.storage import by_role, read_json
+    from planner.storage.local_project_store import ProjectStore
     root = Path(directory)
     store = ProjectStore(root / 'data')
     project = store.create('ppo-example')

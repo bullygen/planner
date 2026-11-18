@@ -3,13 +3,13 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.app import extensions
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.run_controller import execute_job
-from mission_planner.integration import Module, plugin
+from aps_app.adapters.web.api import create_app
+from planner.runtime import extensions
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.run_controller import execute_job
+from planner.integration import Module, plugin
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 from training.core.test_external_modules import PARAMETERS, predict, train
 
 

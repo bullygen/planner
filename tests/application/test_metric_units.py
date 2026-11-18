@@ -7,16 +7,16 @@ from astropy import units as u
 import numpy as np
 import pytest
 
-from mission_planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, ExperimentIntent, Goals,
+from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, ExperimentIntent, Goals,
     MissionProject, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
-from mission_planner.domain.objectives import checked_evaluation, objective_units
-from mission_planner.errors import PlannerError
-from mission_planner.operations.workflow import Evaluate, objective_values
-from mission_planner.physics.units import convert_value, converted_values, physical_unit
-from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-from mission_planner.plugins.twin.uncertainty import _margins
-from mission_planner.storage.local_project_store import atomic_json, digest
+from planner.domain.objectives import checked_evaluation, objective_units
+from planner.errors import PlannerError
+from planner.operations.workflow import Evaluate, objective_values
+from planner.physics.units import convert_value, converted_values, physical_unit
+from planner.plugins.outer.optimization.nsga import EvaluationCache
+from planner.plugins.outer.optimization.nsga import OuterOptimizer
+from planner.plugins.twin.uncertainty import _margins
+from planner.storage.local_project_store import atomic_json, digest
 
 
 def objects(*, source="science", metric="duration", unit="min", **extra):
@@ -174,8 +174,8 @@ def test_cache_checks_custom_evaluator_and_saved_unit_metadata(tmp_path):
 
 
 def test_builtin_l3_units_are_scenario_specific(monkeypatch):
-    from mission_planner.plugins.twin.antenna import antennaarray
-    from mission_planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+    from planner.plugins.twin.antenna import antennaarray
+    from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
     plan, _, _ = objects()
     plan.scenario.scenario = 'antennaarray'
     monkeypatch.setattr(antennaarray, "require_checked", lambda _: None)
@@ -191,7 +191,7 @@ def test_builtin_l3_units_are_scenario_specific(monkeypatch):
 
 
 def test_eop_output_converts_true_parameter_units_and_empty_output_has_contract():
-    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     plan, _, twin = objects(metric="sigma_ut1_s", unit="ms")
     plan.scenario.config["science"] = {}
     data = SyntheticDataset(name="eop", scenario=plan.scenario, schedule_hash="fixture", records=[{}] * 3,
@@ -209,7 +209,7 @@ def test_eop_output_converts_true_parameter_units_and_empty_output_has_contract(
 
 
 def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
-    import mission_planner.plugins.twin.uncertainty as uncertainty
+    import planner.plugins.twin.uncertainty as uncertainty
     plan, science, twin = objects(source="robustness", metric="success_probability", unit="%")
     # Здесь проверяется общий контракт единиц. У fixture нет антенной сети;
     # её обязательный отчёт доступности не должен подменять проверяемый путь.
@@ -218,7 +218,7 @@ def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
     monkeypatch.setattr(uncertainty, "require_checked", lambda _: None)
     monkeypatch.setattr(uncertainty, "fault_variant", lambda *args, **kwargs: plan)
     spec = NS(to_dict=lambda: {"fixture": True})
-    from mission_planner.domain.plans import schedule_hash
+    from planner.domain.plans import schedule_hash
     observation = NS(spec=EngineSpec(name='fixture', kind='observation', plugin_id='eop',
         plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
         generate=lambda execution, seed: SyntheticDataset(name='units', scenario=execution.schedule.scenario.clone(),
@@ -259,7 +259,7 @@ def test_outer_front_and_resume_use_converted_evaluator_values(tmp_path):
 
 
 def test_pareto_axes_include_units(monkeypatch):
-    from mission_planner.adapters.web.plots import Figure, render_plot
+    from aps_app.adapters.web.plots import Figure, render_plot
     seen = []
     monkeypatch.setattr(Figure, "savefig", lambda self, *args, **kwargs:
                         seen.append((self.axes[0].get_xlabel(), self.axes[0].get_ylabel())))

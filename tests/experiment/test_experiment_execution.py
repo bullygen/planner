@@ -6,15 +6,15 @@ from copy import deepcopy
 import pytest
 from experiment.test_experiment_protocol import definition
 
-from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.worker import supervise_job
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_results import read_run
-from mission_planner.plugins.experiment.experiments import read_protocol
+from aps_app.jobs.compute_budget import RuntimeBudget, resolve_limits
+from aps_app.jobs.job_manager import JobManager
+from planner import MissionPlanner
+from aps_app.jobs.worker import supervise_job
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_results import read_run
+from planner.plugins.experiment.experiments import read_protocol
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 
 
 def protocol_definition():
@@ -90,7 +90,7 @@ def test_zero_native_budget_is_an_enforced_limit(tmp_path):
 
 
 def test_scoped_reproduction_budget_preserves_outer_counters_and_restores_context(tmp_path):
-    from mission_planner.ports.runtime_budget import (
+    from planner.ports.runtime_budget import (
         budget_scope,
         consume_simulator_call,
         install_budget,
@@ -170,8 +170,8 @@ def test_actual_worker_receipt_collects_schedule_and_rejects_changed_evidence(se
 
 
 def test_method_cannot_override_declared_pairing_seed():
-    from mission_planner.plugins.experiment.experiments import ExperimentProtocol
-    from mission_planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
+    from planner.plugins.experiment.experiments import ExperimentProtocol
+    from planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
     value = deepcopy(protocol_definition()); value['methods'][0]['configuration']['gds']['seed'] = 99
     with pytest.raises(PlannerError, match='EXPERIMENT_METHOD_INVALID'):
         IntentEvaluationFamily().validate(ExperimentProtocol.from_dict(value))

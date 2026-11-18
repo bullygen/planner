@@ -6,12 +6,12 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import Action
-from mission_planner.errors import PlannerError
+from planner.domain import Action
+from planner.errors import PlannerError
 from soap_adapter import SoapSimulator
 from soap_adapter.payload import load_payload, with_actions
-from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.plugins.twin.spacecraft.soap_twin import action_sequence
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
 
 def actions():
@@ -97,8 +97,8 @@ def test_twin_changes_only_execution_epoch_horizon_and_commands_before_adapter()
 
 def test_native_result_available_when_postprocessing_raises(monkeypatch):
     from spacecraft.test_spacecraft_thermal_contract import plan
-    from mission_planner.plugins.twin.spacecraft import soap_twin
-    from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+    from planner.plugins.twin.spacecraft import soap_twin
+    from planner.ports.simulator import SimulationResult, SimulationStatus
     result = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='literal-result')
     class Capture:
         def run_sequence(self, *args, **kwargs): return result
@@ -117,7 +117,7 @@ def test_native_result_available_when_postprocessing_raises(monkeypatch):
 def test_invalid_wheel_limits_do_not_launch_native_or_mutate_plan(limits):
     """Неверная настройка APS отбрасывается до дорогостоящего propagate."""
     from spacecraft.test_spacecraft_thermal_contract import plan
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     candidate = plan()
     candidate.scenario.config['wheel_momentum_limits_nms'] = limits
     candidate = check_schedule(candidate)
@@ -134,7 +134,7 @@ def test_invalid_wheel_limits_do_not_launch_native_or_mutate_plan(limits):
 @pytest.mark.parametrize('missing', ['wheel_momentum_limits_nms', 'reaction_wheels'])
 def test_missing_wheel_input_is_a_configuration_error_before_native(missing):
     from spacecraft.test_spacecraft_thermal_contract import plan
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     candidate = plan()
     parent = candidate.scenario.config
     if missing == 'reaction_wheels':

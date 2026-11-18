@@ -5,16 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, EngineProfile, MissionProject, ScenarioSnapshot
-from mission_planner.domain.content import content_identity
-from mission_planner.domain.goal_references import rebind_goal_parameters
-from mission_planner.errors import PlannerError
-from mission_planner.ports.tasks import ScenarioTask
-from mission_planner.ports.operation import object_schema
-from mission_planner.storage.local_project_store import ProjectStore
-from mission_planner.storage.payloads import externalize, hydrate
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import DataProduct, EngineProfile, MissionProject, ScenarioSnapshot
+from planner.domain.content import content_identity
+from planner.domain.goal_references import rebind_goal_parameters
+from planner.errors import PlannerError
+from planner.ports.tasks import ScenarioTask
+from planner.ports.operation import object_schema
+from planner.storage.local_project_store import ProjectStore
+from planner.storage.payloads import externalize, hydrate
 
 
 def test_new_data_format_uses_same_msb_type_and_task_dispatch():
@@ -92,12 +92,12 @@ def serialized_condition_group(path, tree, node):
 
 
 def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
-    root = Path(__file__).parents[2] / 'src/mission_planner/domain'
+    root = Path(__file__).parents[2] / 'src/planner/domain'
     for path in root.glob('*.py'):
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
-                assert not (node.module or '').startswith(('mission_planner.plugins.', 'mission_planner.scenarios.')), path
+                assert not (node.module or '').startswith(('planner.plugins.', 'planner.scenarios.')), path
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if serialized_condition_group(path, tree, node):
                     continue
@@ -105,8 +105,8 @@ def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
 
 
 def test_condition_selector_is_opaque_to_common_domain():
-    from mission_planner.domain import Action, ConstraintSpec
-    from mission_planner.domain.routine_conditions import condition_value
+    from planner.domain import Action, ConstraintSpec
+    from planner.domain.routine_conditions import condition_value
 
     rule = ConstraintSpec(name='temperature', kind='hard', expression={
         'kind': 'formula', 'source': 'temperature > 300', 'state_source': 'laboratory_sensor',
@@ -119,7 +119,7 @@ def test_condition_selector_is_opaque_to_common_domain():
 
 def test_scenario_vocabulary_stays_outside_common_application():
     """Новый прибор не требует новой ветки Python/HTTP/JS в общей части."""
-    root = Path(__file__).parents[2] / 'src/mission_planner'
+    root = Path(__file__).parents[2] / 'src/planner'
     vocabulary = {'antennaarray', 'spacecraft', 'svlbi', 'station_id', 'antenna_execution', 'spectral_survey'}
     for folder in ('domain', 'operations', 'app', 'adapters', 'storage', 'security', 'ports'):
         for path in (root / folder).rglob('*.py'):
@@ -138,8 +138,8 @@ def test_scenario_vocabulary_stays_outside_common_application():
 
 
 def test_schema_properties_are_not_treated_as_payload_instructions(tmp_path):
-    from mission_planner.domain import RoutineDefinition
-    from mission_planner.storage.payloads import externalize, hydrate
+    from planner.domain import RoutineDefinition
+    from planner.storage.payloads import externalize, hydrate
     schema = {'type': 'object', 'properties': {'content_fields': {'const': ['readings']},
               'readings': {'type': 'array', 'items': {'type': 'number'}}}}
     product = DataProduct(name='input', format_id='laboratory-1.0', data_schema=schema,

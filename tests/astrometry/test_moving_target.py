@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry import moving_target
-from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
+from planner.errors import PlannerError
+from planner.physics.astrometry import moving_target
+from planner.physics.spacecraft.trajectory import SampledTrajectory
 
 
 def test_topocentric_direction_subtracts_station_and_preserves_coverage(monkeypatch):

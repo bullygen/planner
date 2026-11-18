@@ -4,13 +4,13 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from application.test_functional_modules import PARAMETERS, solve
-from mission_planner.app import extensions
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.run_controller import execute_job
-from mission_planner.adapters.web.api import create_app
-from mission_planner.integration import Module, plugin
+from planner.runtime import extensions
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.run_controller import execute_job
+from aps_app.adapters.web.api import create_app
+from planner.integration import Module, plugin
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 
 
 def test_installed_function_is_discovered_and_runs_through_https(tmp_path, monkeypatch):

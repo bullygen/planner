@@ -9,10 +9,10 @@ import pytest
 from astropy import units as u
 from astropy_healpix import HEALPix
 
-from mission_planner.domain import Action, ScienceEvaluation, SyntheticDataset
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.antenna.antenna_quality import antenna_quality
-from mission_planner.plugins.science.antenna.antenna_quality import coverage_configuration
+from planner.domain import Action, ScienceEvaluation, SyntheticDataset
+from planner.errors import PlannerError
+from planner.plugins.science.antenna.antenna_quality import antenna_quality
+from planner.plugins.science.antenna.antenna_quality import coverage_configuration
 
 
 def fixture(monkeypatch, *, nside=1):
@@ -33,7 +33,7 @@ def fixture(monkeypatch, *, nside=1):
     def geometry(source, station, epoch, t, eop):
         calls.append((station['station_id'], t))
         return math.degrees(source['ra_rad']), math.degrees(source['dec_rad'])
-    monkeypatch.setattr('mission_planner.plugins.science.antenna.antenna_quality.az_el', geometry)
+    monkeypatch.setattr('planner.plugins.science.antenna.antenna_quality.az_el', geometry)
     return execution, records, calls
 
 
@@ -111,7 +111,7 @@ def test_empty_or_failed_scans_are_not_successful_coverage(monkeypatch):
     {'nside': 2**30, 'window_s': 10.}, {'nside': 1, 'window_s': 0.}, {'nside': 1, 'window_s': float('nan')},
     {'nside': 1, 'window_s': 10., 'unknown': True}])
 def test_invalid_coverage_rejected_before_data_generation(settings):
-    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     config = {'science': {'sky_coverage': settings, 'delay_model': {'engine': 'ariadna'}}}
     with pytest.raises(PlannerError, match='SKY_COVERAGE_INVALID'):
         coverage_configuration(config)
@@ -129,10 +129,10 @@ def test_invalid_policy_weight_is_not_a_physical_measurement(monkeypatch, weight
 
 def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypatch):
     from fixtures.antenna import demo_intent
-    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-    from mission_planner.operations.workflow import objective_values
-    from mission_planner.plugins.science.astrometry.antenna_quality_view import quality_metadata
-    from mission_planner.adapters.web.plots import render_plot
+    from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    from planner.operations.workflow import objective_values
+    from planner.plugins.science.astrometry.antenna_quality_view import quality_metadata
+    from aps_app.adapters.web.plots import render_plot
     execution, records, calls = fixture(monkeypatch)
     quality = antenna_quality(execution, records)
     # Независимая малая линейная задача подтверждает перенос результатов через infer.
@@ -160,7 +160,7 @@ def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypat
 
 def test_http_catalogue_requires_login_and_has_no_histogram_payload(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
     execution, records, _ = fixture(monkeypatch)
     quality = antenna_quality(execution, records)
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
@@ -181,11 +181,11 @@ def test_http_catalogue_requires_login_and_has_no_histogram_payload(tmp_path, mo
 
 def test_one_synthetic_scan_flows_from_l3_through_real_delay_generator():
     """Один scan/3 delays: полная ARIADNA с явными каталогами, без поиска GDS."""
-    from mission_planner.domain import ScheduleCandidate
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    from planner.domain import ScheduleCandidate
+    from planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     from astrometry.ariadna_cases import scientific_intent
     intent = scientific_intent()
     intent.scenario.config['science']['sky_coverage'] = {'nside': 2, 'window_s': 60.}

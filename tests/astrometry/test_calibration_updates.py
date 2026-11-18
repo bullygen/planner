@@ -1,6 +1,6 @@
 """Короткие offline проверки версий калибровок; без SOAP и загрузки каталогов."""
 
-from mission_planner.domain.data import DataProduct
+from planner.domain.data import DataProduct
 
 from copy import deepcopy
 from io import BytesIO
@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.plugins.science.astrometry.alma_flux import refresh_flux
-from mission_planner.domain import MissionProject, ScheduleCandidate
-from mission_planner.plugins.science.data_products import calibration_catalogue
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry.calibration import CalibrationSourceSelector
-from mission_planner.physics.astrometry.calibration import calibration_time
-from mission_planner.physics.astrometry.calibration import measurement_evidence
-from mission_planner.physics.astrometry.calibration import measurement_interval
-from mission_planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
+from planner.plugins.science.astrometry.alma_flux import refresh_flux
+from planner.domain import MissionProject, ScheduleCandidate
+from planner.plugins.science.data_products import calibration_catalogue
+from planner.errors import PlannerError
+from planner.physics.astrometry.calibration import CalibrationSourceSelector
+from planner.physics.astrometry.calibration import calibration_time
+from planner.physics.astrometry.calibration import measurement_evidence
+from planner.physics.astrometry.calibration import measurement_interval
+from planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
 from fixtures.receiver_inputs import receiver_bands
 
 REQUEST = {"source_name": "J0854+2006", "date_utc": "2015-06-01", "frequency_hz": 233e9}
@@ -111,7 +111,7 @@ def test_partial_component_evidence_is_not_silently_filled(inputs):
 
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, scenario_name):
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     from fixtures.spacecraft import demo_intent as spacecraft_intent
     from fixtures.interferometry import demo_intent as svlbi_intent
 
@@ -135,9 +135,9 @@ def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, s
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_both_window_builders_honor_independent_stale_compactness(scenario_name):
     from fixtures.interferometry import catalogue_demo_intent
-    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options as vlbi_options
+    from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options as vlbi_options
     from spacecraft.test_calibration_planning import program
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options as sd_options
+    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options as sd_options
 
     intent = program() if scenario_name == "spacecraft" else catalogue_demo_intent()
     key = "calibration" if scenario_name == "spacecraft" else "svlbi_calibration"

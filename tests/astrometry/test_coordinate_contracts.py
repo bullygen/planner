@@ -5,14 +5,14 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry.geometry import az_el
-from mission_planner.physics.astrometry.geometry import source_coordinates
-from mission_planner.physics.astrometry.geometry import unit_direction
-from mission_planner.physics.spacecraft.orbits import OrbitTable
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
+from planner.errors import PlannerError
+from planner.physics.astrometry.geometry import az_el
+from planner.physics.astrometry.geometry import source_coordinates
+from planner.physics.astrometry.geometry import unit_direction
+from planner.physics.spacecraft.orbits import OrbitTable
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.twin.antenna.antennaarray import antenna_trace
 
 
 def source(**changes):
@@ -57,7 +57,7 @@ def test_known_icrf_geometry_preserves_analytic_direction_and_angles():
 
 @pytest.mark.parametrize("scenario_name", ["antennaarray", "spacecraft", "svlbi"])
 def test_gds_rejects_unknown_source_frame_before_allocating_problem(scenario_name, monkeypatch):
-    import mission_planner.plugins.scheduler.optimization.gds_adapter as adapter
+    import planner.plugins.scheduler.optimization.gds_adapter as adapter
     monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
     from fixtures.factory import demo
     intent = demo(scenario_name, scan_count=1)
@@ -76,16 +76,16 @@ def test_l3_and_l4_reject_source_before_states_or_science_arrays():
 
 
 def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
-    from mission_planner.plugins.science.svlbi import observation_geometry
-    import mission_planner.plugins.scheduler.spacecraft.observation_sequence as sequence
-    import mission_planner.plugins.scheduler.spacecraft.interferometry_calibration as calibration
+    from planner.plugins.science.svlbi import observation_geometry
+    import planner.plugins.scheduler.spacecraft.observation_sequence as sequence
+    import planner.plugins.scheduler.spacecraft.interferometry_calibration as calibration
     monkeypatch.setattr(sequence, "sequence_violations", lambda *_, **__: [])
     monkeypatch.setattr(sequence, "execution_dependencies", lambda *_: ([], {}))
     monkeypatch.setattr(calibration, "resolved_sources", lambda _: {"fixture": source(frame="ITRS")})
     from fixtures.interferometry import demo_intent
     scenario = demo_intent(scan_count=1).scenario
     scenario.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
-    from mission_planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult
+    from planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult
     execution = TwinRunResult(name="frame-check", schedule=ScheduleCandidate(name="empty", scenario=scenario,
         goals=Goals(name="none"), actions=[]), success=True, feedback=DynamicConstraintFeedback(name="none"))
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
@@ -94,7 +94,7 @@ def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
 
 @pytest.mark.parametrize("bad_science", [False, True])
 def test_calibration_selection_checks_both_catalogue_frames(bad_science):
-    from mission_planner.physics.astrometry.calibration import CalibrationSourceSelector
+    from planner.physics.astrometry.calibration import CalibrationSourceSelector
     bad = source(frame="GCRS")
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         CalibrationSourceSelector().select(bad if bad_science else source(), [source() if bad_science else bad],

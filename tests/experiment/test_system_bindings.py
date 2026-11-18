@@ -4,14 +4,14 @@ from copy import deepcopy
 import pytest
 
 from experiment.binding_cases import prepared
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import (
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import (
     bind_system,
     read_bound_system,
     restore_bound_input,
 )
-from mission_planner.storage.local_project_store import digest
+from planner.storage.local_project_store import digest
 
 
 def test_one_model_input_is_stored_once_for_all_stations_and_target():
@@ -92,8 +92,8 @@ def test_missing_roles_and_unclaimed_model_states_remain_explicit():
 
 
 def test_msb_task_uses_same_binding_and_lazy_payload_is_materialized(tmp_path):
-    from mission_planner.storage.local_project_store import ProjectStore
-    from mission_planner.storage.payloads import externalize
+    from planner.storage.local_project_store import ProjectStore
+    from planner.storage.payloads import externalize
     planner, source, product = prepared()
     store = ProjectStore(tmp_path)
     store.create(planner.project.name)
@@ -107,10 +107,10 @@ def test_msb_task_uses_same_binding_and_lazy_payload_is_materialized(tmp_path):
 
 
 def test_adapter_choice_applies_to_whole_input_independently_of_row_order():
-    from mission_planner.app.extensions import ApplicationPlugin, SystemInputAdapter
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import ExperimentIntent
-    from mission_planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
+    from planner.runtime.extensions import ApplicationPlugin, SystemInputAdapter
+    from planner import MissionPlanner
+    from planner.domain import ExperimentIntent
+    from planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
     planner,source,product=prepared()
     extra=ApplicationPlugin(name='alternative-description',system_inputs=(SystemInputAdapter(
         'alternative',ExperimentIntent,describe_antenna_input,scenarios=('antennaarray',)),))

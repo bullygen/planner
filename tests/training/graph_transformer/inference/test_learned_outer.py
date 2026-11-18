@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.outer.optimization.nsga import OuterOptimizer
 from fixtures.antenna import demo_intent
 
 

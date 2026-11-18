@@ -2,9 +2,9 @@
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.inference.engine import ModelBundle
-from mission_planner.plugins.training.graph_transformer.inference.graph_size_ood import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.inference.engine import ModelBundle
+from planner.plugins.training.graph_transformer.inference.graph_size_ood import (
     add_graph,
     assess_graph_size,
     empty_ranges,
@@ -47,7 +47,7 @@ def bundle(reference):
     ({'nodes': 5, 'goals': 5}, 'GOALS_COUNT_OUTSIDE_VALIDATION')])
 def test_graph_size_ood_does_not_depend_on_in_range_features_or_tolerance(sizes, reason, monkeypatch):
     model = bundle(ranges())
-    from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+    from planner.plugins.training.graph_transformer.inference import engine as inference
     monkeypatch.setattr(inference.np, 'asarray', lambda *args, **kwargs: pytest.fail('Размер проверяется до массива'))
     result = model.ood(graph(**sizes), range_tolerance=1000.)
     assert result['detected'] and result['reasons'] == [reason]
@@ -87,7 +87,7 @@ def test_invalid_contract_range_is_rejected(damage):
 
 
 def test_dataset_counts_unique_retained_validation_instances_and_preserves_holdout_on_merge(manifest_factory):
-    from mission_planner.plugins.training.graph_transformer.workflow.aggregation import merge_datasets
+    from planner.plugins.training.graph_transformer.workflow.aggregation import merge_datasets
     planner, make = manifest_factory
     base, _ = make(splits=('train', 'validation', 'test', 'ood_test'), unused=False, validation_attempts=2)
     observed = base.manifest['validation_graph_size']
@@ -103,7 +103,7 @@ def test_dataset_counts_unique_retained_validation_instances_and_preserves_holdo
 
 
 def test_model_contract_copies_validation_reference_without_aliasing():
-    from mission_planner.plugins.training.graph_transformer.model.contracts import (
+    from planner.plugins.training.graph_transformer.model.contracts import (
         build_model_contract,
         validate_model_contract,
     )
@@ -120,7 +120,7 @@ def test_model_contract_copies_validation_reference_without_aliasing():
 
 
 def test_registration_rejects_ranges_not_from_original_dataset(registry_fixture):
-    from mission_planner.plugins.training.graph_transformer.model.model_artifacts import (
+    from planner.plugins.training.graph_transformer.model.model_artifacts import (
         candidate_from_training,
     )
     planner, make_run = registry_fixture
@@ -133,9 +133,9 @@ def test_registration_rejects_ranges_not_from_original_dataset(registry_fixture)
 def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(runtime_fixture, monkeypatch, tmp_path, reference):
     from types import SimpleNamespace as NS
 
-    from mission_planner.plugins.outer.optimization import learned
-    from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-    from mission_planner.plugins.training.graph_transformer.model import graph as graph_module
+    from planner.plugins.outer.optimization import learned
+    from planner.plugins.training.graph_transformer.inference import engine as inference
+    from planner.plugins.training.graph_transformer.model import graph as graph_module
     data = runtime_fixture
     model = bundle(reference); model.contract.update(data.bundle.contract)
     observed = graph(nodes=6)

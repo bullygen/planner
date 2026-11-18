@@ -4,13 +4,13 @@ import numpy as np
 import pytest
 
 from antenna.receiver_cases import receiver_plan
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna import antenna
-from mission_planner.physics.astrometry import moving_target
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.plugins.science.astrometry.trajectories import trajectory_product
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.errors import PlannerError
+from planner.physics.antenna import antenna
+from planner.physics.astrometry import moving_target
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.plugins.science.astrometry.trajectories import trajectory_product
 
 
 def geometry(monkeypatch):
@@ -29,7 +29,7 @@ def test_observe_receive_observe_preserves_one_station_history(monkeypatch):
     assert rows[2]["entry_state"]["ready_s"] == rows[1]["end_s"] == 17.0
     assert len(result.final_state) == 3
     assert result.final_state["a"]["az_deg"] == pytest.approx(4.0)
-    from mission_planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+    from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
 
     read = forecast_state_reader(plan, result.telemetry, trajectories={"spacecraft": trajectory})
     assert read(16.0)["states"]["a"]["active_scan_id"] == "contact"

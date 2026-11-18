@@ -1,12 +1,12 @@
 """Четыре синтетические маски экспозиции; без вызовов физического симулятора."""
 import pytest
 
-from mission_planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal,
+from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal,
     PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, TwinRunResult)
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.plugins.science.spacecraft.spacecraft_observations import observations_report
+from planner.errors import PlannerError
+from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+from planner.plugins.science.spacecraft.spacecraft_observations import observations_report
 
 
 def execution():
@@ -57,7 +57,7 @@ def test_unknown_science_components_are_not_replaced_by_arbitrary_weights():
 
 
 def test_survey_completion_counts_whole_points_separately_from_partial_exposure():
-    from mission_planner.operations.workflow import objective_values
+    from planner.operations.workflow import objective_values
     twin=execution()
     data=SingleDishObservationEngine().generate(twin)
     for goal in data.arrays['goals'][:3]:

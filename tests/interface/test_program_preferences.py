@@ -6,8 +6,8 @@ from copy import deepcopy
 
 from antenna.system_program_cases import observing_system
 
-from mission_planner.plugins.experiment.conditions import condition_schema
-from mission_planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.conditions import condition_schema
+from planner.plugins.experiment.experiment_system import system_product
 
 
 def test_switching_requirement_and_expression_keeps_only_applicable_fields(tmp_path):

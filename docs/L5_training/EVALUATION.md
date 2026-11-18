@@ -95,7 +95,7 @@ $$
 
 <!-- example: runnable training_family_intervals -->
 ```python
-from mission_planner.physics.statistics.statistics import family_interval, binomial_interval
+from planner.physics.statistics.statistics import family_interval, binomial_interval
 
 # Условные семейные средние для проверки арифметики API.
 single = family_interval([2.], .95)
@@ -162,7 +162,7 @@ $$
 <!-- example: runnable training_prediction_diagnostics -->
 ```python
 import math
-from mission_planner.plugins.training.graph_transformer.evaluation.model_diagnostics import Calibration, rank_summary
+from planner.plugins.training.graph_transformer.evaluation.model_diagnostics import Calibration, rank_summary
 
 calibration = Calibration([0., .5, 1.])
 calibration.add(.2, False)
@@ -202,7 +202,7 @@ assert rank_summary([1., 1.], [10., 20.])['spearman_rho'] is None
 
 <!-- example: runnable training_front_coverage -->
 ```python
-from mission_planner.plugins.training.graph_transformer.evaluation.outer_benchmark import front_covered
+from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import front_covered
 
 # Условные точки, уже выраженные в секундах по обеим координатам.
 definitions = {'exposure_s': {'direction': 'max'}, 'processing_s': {'direction': 'min'}}
@@ -280,10 +280,10 @@ production = planner.promote_model(validated, state='PRODUCTION', benchmark=comp
 | `PREVIOUS_HOLDOUT_MISMATCH` | Задачи не являются общими закреплёнными контрольными входами |
 | `MODEL_PROMOTION_INVALID` | Запрошен недопустимый переход состояния |
 
-Исходные определения: [сравнение L2](../../src/mission_planner/plugins/training/graph_transformer/evaluation/benchmark.py),
-[сравнение L1](../../src/mission_planner/plugins/training/graph_transformer/evaluation/outer_benchmark.py),
-[диагностика прогнозов](../../src/mission_planner/plugins/training/graph_transformer/evaluation/model_diagnostics.py),
-[критерии](../../src/mission_planner/plugins/training/graph_transformer/evaluation/benchmark_gates.py)
-и [проверка допуска](../../src/mission_planner/plugins/training/graph_transformer/evaluation/approval.py).
+Исходные определения: [сравнение L2](../../src/planner/plugins/training/graph_transformer/evaluation/benchmark.py),
+[сравнение L1](../../src/planner/plugins/training/graph_transformer/evaluation/outer_benchmark.py),
+[диагностика прогнозов](../../src/planner/plugins/training/graph_transformer/evaluation/model_diagnostics.py),
+[критерии](../../src/planner/plugins/training/graph_transformer/evaluation/benchmark_gates.py)
+и [проверка допуска](../../src/planner/plugins/training/graph_transformer/evaluation/approval.py).
 
 [Обучение](MODELS.md) · [Применение](INFERENCE.md) · [Навигация по примерам](../TUTORIALS.md).

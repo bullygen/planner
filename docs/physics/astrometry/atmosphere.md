@@ -34,7 +34,7 @@ $$
 <!-- example: runnable wet_mapping -->
 ```python
 import math
-from mission_planner.physics.astrometry.atmosphere import niell_wet
+from planner.physics.astrometry.atmosphere import niell_wet
 
 latitude = math.radians(45.0)
 zenith = niell_wet(latitude, math.pi / 2)
@@ -87,7 +87,7 @@ $$
 ```python
 import math
 import numpy as np
-from mission_planner.physics.astrometry.atmosphere import clock_covariance
+from planner.physics.astrometry.atmosphere import clock_covariance
 
 q_rw, q_irw = 1e-26, 1e-33
 covariance = clock_covariance([0.0, 1.0, 2.0], q_rw, q_irw)
@@ -154,7 +154,7 @@ $$
 <!-- example: runnable wet_delay_covariance -->
 ```python
 import numpy as np
-from mission_planner.physics.astrometry.atmosphere import wet_covariance
+from planner.physics.astrometry.atmosphere import wet_covariance
 
 covariance = wet_covariance(
     [10.0, 60.0], [(0.0, 60.0), (90.0, 45.0)],
@@ -195,6 +195,6 @@ $$
 между базами с общей станцией. Если заменить эту матрицу одной диагональю,
 обратная задача будет описывать другой эксперимент.
 
-[Исходник функций](../../../src/mission_planner/physics/astrometry/atmosphere.py)
+[Исходник функций](../../../src/planner/physics/astrometry/atmosphere.py)
 · [Оценка ПВЗ](../../L4_science/astrometry/eop.md)
 · [Линейное оценивание с ковариацией](../statistics/estimation.md).

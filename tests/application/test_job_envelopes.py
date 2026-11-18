@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.run_controller import execute_job
-from mission_planner.domain import DataProduct, JobEnvelope
-from mission_planner.ports.tasks import ScenarioTask
-from mission_planner.storage.local_project_store import ProjectStore, atomic_json
+from planner.runtime.extensions import ApplicationPlugin
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.run_controller import execute_job
+from planner.domain import DataProduct, JobEnvelope
+from planner.ports.tasks import ScenarioTask
+from planner.storage.local_project_store import ProjectStore, atomic_json
 
 
 class CopyValue(ScenarioTask):
@@ -42,7 +42,7 @@ class NestedExternal(CopyValue):
 @pytest.fixture
 def context(tmp_path, monkeypatch):
     plugin = ApplicationPlugin(name='job-laboratory', tasks=(CopyValue, ExternalValue, NestedExternal))
-    monkeypatch.setattr('mission_planner.app.extensions.installed_plugins', lambda: (plugin,))
+    monkeypatch.setattr('planner.runtime.extensions.installed_plugins', lambda: (plugin,))
     monkeypatch.setattr(CopyValue, 'calls', 0)
     monkeypatch.setattr(ExternalValue, 'calls', 0)
     store = ProjectStore(tmp_path)

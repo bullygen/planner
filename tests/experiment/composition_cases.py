@@ -1,5 +1,5 @@
 """Синтетическое описание связей; не физический прогон совместного РСДБ."""
-from mission_planner.plugins.experiment.experiment_system import SYSTEM_FORMAT
+from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT
 
 
 def combined_system():

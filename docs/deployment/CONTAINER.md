@@ -168,6 +168,6 @@ checkout из контекста Podman. Зафиксированные зави
 
 Исходные программы: [установка](../../deploy/container_install.py),
 [служба](../../deploy/container_service.py), [образ](../../Containerfile)
-и [CLI](../../src/mission_planner/adapters/cli/__init__.py).
+и [CLI](../../src/app/backend/aps_app/adapters/cli/__init__.py).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

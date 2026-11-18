@@ -6,10 +6,10 @@
 from types import SimpleNamespace
 import numpy as np
 
-from mission_planner.domain import Action, EngineProfile, EnsembleResult, ScenarioSnapshot, SyntheticDataset
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.science.antenna.antenna_progress import observation_progress
-from mission_planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
+from planner.domain import Action, EngineProfile, EnsembleResult, ScenarioSnapshot, SyntheticDataset
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.science.antenna.antenna_progress import observation_progress
+from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
 
 
 def example():

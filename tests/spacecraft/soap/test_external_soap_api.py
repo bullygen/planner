@@ -12,7 +12,7 @@ def test_installed_soap_api_does_not_import_planner(tmp_path):
 import importlib.abc, sys
 class NoPlanner(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == 'mission_planner' or fullname.startswith('mission_planner.'):
+        if fullname == 'planner' or fullname.startswith('planner.'):
             raise AssertionError('Standalone API imported the planner: ' + fullname)
 sys.meta_path.insert(0, NoPlanner())
 from soap_adapter import SoapAdapter, SimulationStatus, SoapAdapterError
@@ -27,7 +27,7 @@ except SoapAdapterError as error:
     assert error.code == 'SIMULATOR_OPTIONS_INVALID'
 else:
     raise AssertionError('Invalid actions accepted')
-assert not any(n == 'mission_planner' or n.startswith('mission_planner.') for n in sys.modules)
+assert not any(n == 'planner' or n.startswith('planner.') for n in sys.modules)
 '''
     subprocess.run([sys.executable, '-I', '-c', script, str(tmp_path / 'runtime')],
                    check=True, cwd=tmp_path, timeout=10)
@@ -37,7 +37,7 @@ def test_planner_counts_and_can_refuse_each_native_launch(tmp_path, monkeypatch)
     from spacecraft.soap.test_simulator_history import FakeLifecycle
     from spacecraft.soap.test_soap_execution_contract import payload
     from soap_adapter import SoapSimulator
-    from mission_planner.plugins.twin.spacecraft.soap_adapter import adapter as boundary
+    from planner.plugins.twin.spacecraft.soap_adapter import adapter as boundary
     (tmp_path / 'data/Files').mkdir(parents=True)
     api = boundary.SoapAdapter(SoapSimulator(root=tmp_path, lifecycle=FakeLifecycle(tmp_path), data_root=(tmp_path) / 'data'))
     calls = []
@@ -63,4 +63,4 @@ def test_standalone_source_has_no_application_imports():
         for node in ast.walk(ast.parse(path.read_text())):
             modules = [node.module] if isinstance(node, ast.ImportFrom) else (
                 [entry.name for entry in node.names] if isinstance(node, ast.Import) else [])
-            assert all(not name or not name.startswith('mission_planner') for name in modules), path
+            assert all(not name or not name.startswith('planner') for name in modules), path

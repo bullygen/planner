@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools==84.0.0", "wheel==0.48.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aps-app"
+version = "0.1.0"
+description = "APS project services, queue and user interfaces"
+requires-python = ">=3.12"
+dependencies = [
+  "asc-mission-planner==0.1.0", "fastapi==0.118.0", "uvicorn==0.37.0",
+  "argon2-cffi==25.1.0", "psutil==7.1.0", "matplotlib==3.10.6",
+  "SQLAlchemy==2.0.58", "alembic==1.20.1", "psycopg[binary]==3.3.2",
+]
+
+[project.scripts]
+mission-planner = "aps_app.adapters.cli:main"
+aps = "aps_app.adapters.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+include = ["aps_app*"]
+
+[tool.setuptools.package-data]
+aps_app = ["ui/*", "legacy_views/**/*.js", "legacy_views/**/*.html"]

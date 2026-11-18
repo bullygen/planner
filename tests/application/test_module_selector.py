@@ -4,7 +4,7 @@ import subprocess
 
 
 def test_selector_preserves_source_filters_domains_and_decodes_parameters():
-    script = Path('src/mission_planner/ui/module_selector.js').resolve()
+    script = Path('src/app/backend/aps_app/ui/module_selector.js').resolve()
     program = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const context = {}; vm.createContext(context); vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
@@ -43,7 +43,7 @@ assert.strictEqual(api.scene({type:'ScienceEvaluation'}),null);
 
 
 def test_selector_dom_change_updates_editor_without_saving_or_losing_original():
-    script = Path('src/mission_planner/ui/module_selector.js').resolve()
+    script = Path('src/app/backend/aps_app/ui/module_selector.js').resolve()
     program = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 class Element {

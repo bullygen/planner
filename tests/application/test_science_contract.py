@@ -4,15 +4,15 @@ from copy import deepcopy
 import pytest
 
 from application.test_external_twin_check import ContractTwin, schedule
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry, engine_spec
-from mission_planner.app.science import run_science
-from mission_planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.domain.science import science_identity
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.rollouts import DirectRollout
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry, engine_spec
+from planner.runtime.science import run_science
+from planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
+from planner.domain.plans import schedule_hash
+from planner.domain.science import science_identity
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.rollouts import DirectRollout
 
 SCHEMA = {'type': 'object', 'properties': {'arrays': {'type': 'object', 'required': ['format'],
     'properties': {'format': {'const': 'literal-1'}}}}, 'required': ['arrays']}

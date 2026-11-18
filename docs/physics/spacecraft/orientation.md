@@ -40,7 +40,7 @@ $$
 <!-- example: runnable normalized_body_vector -->
 ```python
 import numpy as np
-from mission_planner.physics.spacecraft.orientation import normalized
+from planner.physics.spacecraft.orientation import normalized
 
 np.testing.assert_allclose(normalized([3.0, 4.0, 0.0]), [0.6, 0.8, 0.0])
 np.testing.assert_allclose(normalized([1e300, 1e300, 0.0]), [2**-0.5, 2**-0.5, 0.0])
@@ -72,7 +72,7 @@ $$
 ```python
 import numpy as np
 from scipy.spatial.transform import Rotation
-from mission_planner.physics.spacecraft.orientation import attitude_for_target
+from planner.physics.spacecraft.orientation import attitude_for_target
 
 q = attitude_for_target(
     direction=[0.0, 1.0, 0.0],
@@ -121,7 +121,7 @@ $$
 import math
 import numpy as np
 from scipy.spatial.transform import Rotation
-from mission_planner.physics.spacecraft.orientation import roll_attitudes
+from planner.physics.spacecraft.orientation import roll_attitudes
 
 old_q = [1.0, 0.0, 0.0, 0.0]
 old_rate = [0.0, 0.01, 0.0]  # рад/с
@@ -198,7 +198,7 @@ $$
 ```python
 import math
 from astropy.time import Time
-from mission_planner.physics.spacecraft.orientation import orientation_margins
+from planner.physics.spacecraft.orientation import orientation_margins
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 configuration = {
@@ -227,7 +227,7 @@ print(margins)
 ```python
 import numpy as np
 from astropy.time import Time
-from mission_planner.physics.spacecraft.orientation import orientation_margins_batch
+from planner.physics.spacecraft.orientation import orientation_margins_batch
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 configuration = {
@@ -283,8 +283,8 @@ $$
 import numpy as np
 import erfa
 from astropy.time import Time
-from mission_planner.physics.astrometry.geometry import earth_matrix
-from mission_planner.physics.spacecraft.orientation import attitude_for_target, virk_geometry
+from planner.physics.astrometry.geometry import earth_matrix
+from planner.physics.spacecraft.orientation import attitude_for_target, virk_geometry
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 station = erfa.gd2gc(1, 0.0, 0.0, 0.0)
@@ -325,12 +325,12 @@ $$
 <!-- example: runnable direction_rate_bound -->
 ```python
 import math
-from mission_planner.physics.spacecraft.orientation import direction_rate_lower_bound
+from planner.physics.spacecraft.orientation import direction_rate_lower_bound
 
 bound = direction_rate_lower_bound([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 10.0)
 assert math.isclose(bound, 9.0)
 ```
 
-[Определения геометрических функций](../../../src/mission_planner/physics/spacecraft/orientation.py)
+[Определения геометрических функций](../../../src/planner/physics/spacecraft/orientation.py)
 · [Время и координаты](../astrometry/coordinates.md)
 · [Ресурсы аппарата](resources.md).

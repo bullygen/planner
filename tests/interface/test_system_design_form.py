@@ -6,7 +6,7 @@ from pathlib import Path
 
 from antenna.system_program_cases import observing_system
 
-from mission_planner.plugins.experiment.design_form import design_schema
+from planner.plugins.experiment.design_form import design_schema
 
 
 def test_parameter_choices_units_variants_and_external_algorithm_schema(tmp_path):
@@ -34,7 +34,7 @@ def test_optimization_view_selects_exact_saved_point_and_ignores_stale_actions()
         [
             "node",
             "tests/interface/system_design_results_ui.js",
-            str(Path("src/mission_planner/plugins/outer/optimization/ui/results.js")),
+            str(Path("src/app/backend/aps_app/legacy_views/outer/optimization/ui/results.js")),
         ],
         check=True,
     )
@@ -44,7 +44,7 @@ def test_http_context_validation_reports_an_invalid_parameter_without_creating_a
     from fastapi.testclient import TestClient
     from optimization.test_system_design_form import saved_definition
 
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
 
     planner, _, system = observing_system()
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=["testserver"])

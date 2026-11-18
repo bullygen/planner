@@ -16,7 +16,7 @@ SOAP; батарея, накопители, тепловой баланс и п�
 
 Планировщик хранит границу вызова в общих MSB-объектах
 `SimulatorRequestEnvelope` и `SimulatorResultEnvelope` из
-`mission_planner.domain`. Их `format_id` содержит версию формата.
+`planner.domain`. Их `format_id` содержит версию формата.
 Они восстанавливаются без запуска симулятора; физический `payload` остаётся
 JSON выбранной библиотеки. Его собственные поля `type` и `content_fields`
 не превращаются во вложенные объекты или ссылки MSB.
@@ -27,8 +27,8 @@ JSON выбранной библиотеки. Его собственные по
 
 ```python
 import json
-from mission_planner.domain import SimulatorRequestEnvelope
-from mission_planner.ports.simulator import SimulatorRequest
+from planner.domain import SimulatorRequestEnvelope
+from planner.ports.simulator import SimulatorRequest
 
 request = SimulatorRequest(simulator='soap', operation='propagate', payload=payload)
 envelope = request.to_envelope()
@@ -44,7 +44,7 @@ assert restored.native_dict() == request.to_dict()
 и проверка конкретных команд по-прежнему выполняются библиотекой SOAP.
 
 Для чтения служебной информации старого или нового сохранённого ответа
-используйте `native_result_view(value)` из `mission_planner.domain.simulation`.
+используйте `native_result_view(value)` из `planner.domain.simulation`.
 Например, `native_result_view(execution.provenance['soap_result'])` возвращает
 данные о native-вызове без зависимости от того, когда сохранён проект.
 Полные данные вынесенного состояния сначала загружаются через

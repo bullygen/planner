@@ -5,13 +5,13 @@ import pytest
 from antenna.system_program_cases import observing_system
 from spacecraft.system_program_cases import spacecraft_observing_system, spacecraft_pair_system
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.app.system_requirements import apply_requirements
-from mission_planner.domain.program_origin import validate_program_origin
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.plugins.experiment.system_runtime import model_programs
+from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system_requirements import apply_requirements
+from planner.domain.program_origin import validate_program_origin
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.system_runtime import model_programs
 
 
 @pytest.mark.parametrize('factory', [spacecraft_observing_system, spacecraft_pair_system])
@@ -91,8 +91,8 @@ def test_one_requested_value_is_not_duplicated_over_multiple_native_goals():
 @pytest.mark.parametrize('partial,fraction', [(False, 0.), (True, .5)])
 def test_compiled_requirement_changes_accounting_of_an_explicit_partial_execution(partial, fraction):
     """Синтетический вход исполнения проверяет L4; это не приёмка динамики SOAP."""
-    from mission_planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
-    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine, SingleDishScienceEngine
+    from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
+    from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine, SingleDishScienceEngine
 
     planner, _, original = spacecraft_observing_system()
     definition = deepcopy(original.data)

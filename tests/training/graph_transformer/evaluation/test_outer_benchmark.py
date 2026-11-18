@@ -5,8 +5,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.evaluation import outer_benchmark as outer
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.evaluation import outer_benchmark as outer
 from training.graph_transformer.evaluation.benchmark_fixtures import (
     DEFINITIONS,
     FRONT,
@@ -86,10 +86,10 @@ def test_configuration_rejects_invalid_predeclared_gates(mutate):
 
 
 def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tmp_path):
-    from mission_planner.domain import BenchmarkRun, ModelRegistryEntry
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.evaluation import approval
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.domain import BenchmarkRun, ModelRegistryEntry
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.evaluation import approval
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('approval')
     planner = NS(project=project, artifact_store=store, run_directory=tmp_path / 'runs')
@@ -112,11 +112,11 @@ def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tm
 
 
 def test_public_promotion_keeps_independent_roles(monkeypatch, tmp_path):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import BenchmarkRun, ModelRegistryEntry
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.evaluation import approval
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.domain import BenchmarkRun, ModelRegistryEntry
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.evaluation import approval
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('promotion')
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run')
@@ -138,16 +138,16 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
 
     from antenna.test_antenna_state import checked_plan
 
-    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.registry import engine_spec
-    from mission_planner.domain import (
+    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    from planner import MissionPlanner
+    from planner.runtime.registry import engine_spec
+    from planner.domain import (
         ExperimentIntent,
         ModelRegistryEntry,
         ScienceEvaluation,
         SyntheticDataset,
     )
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch)
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
@@ -163,7 +163,7 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
         def __init__(self):
             self.spec = engine_spec(type(self), 'observation', 'eop')
         def generate(self, execution, seed):
-            from mission_planner.domain.plans import schedule_hash
+            from planner.domain.plans import schedule_hash
             return SyntheticDataset(name='fixture', scenario=execution.schedule.scenario,
                                     schedule_hash=schedule_hash(execution.schedule),
                                     records=[{'start': execution.executed_actions[0].start_s}], fidelity='test-double')
@@ -188,14 +188,14 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
         assert kwargs['role'] == 'l1_values'
         predictions.append(plan.name)
         return {'metrics': {'objective:cost': plan.actions[0].start_s, 'objective:science': 3.}}
-    monkeypatch.setitem(sys.modules, 'mission_planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=lambda *args: bundle, value_prediction=predict))
+    monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=lambda *args: bundle, value_prediction=predict))
     config = configuration()
     variables = [{'kind': 'preferred_start', 'goal_id': 'scan', 'bounds': [12., 16.]}]
     first = outer.run_method(planner, entry, bundle, intent, variables, config, tmp_path / 'classical', 'classical')
     learned = outer.run_method(planner, entry, bundle, intent, variables, config, tmp_path / 'learned', 'learned')
     assert first['front'] and learned['front'] and not learned['false_feasible']
     assert learned['screening_rounds'] == 1 and learned['cost_complete']
-    from mission_planner.plugins.training.core.storage import iter_records
+    from planner.plugins.training.core.storage import iter_records
     summaries = list(iter_records(planner, learned['execution_summaries_ref']))
     assert len(summaries) == learned['measured_execution']['plans'] == learned['evaluated']
     assert learned['measured_execution']['fully_feasible_plan_rate'] == 1.
@@ -217,17 +217,17 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
 
     from antenna.test_antenna_state import checked_plan
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import DatasetManifest, ExperimentIntent, ModelRegistryEntry
-    from mission_planner.plugins.training.core.storage import publish_json, publish_records, read_json
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.domain import DatasetManifest, ExperimentIntent, ModelRegistryEntry
+    from planner.plugins.training.core.storage import publish_json, publish_records, read_json
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path / 'data')
     project = store.create('benchmark')
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run')
     parent = checked_plan(monkeypatch)
     parent.scenario.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
     intent = ExperimentIntent(name='fixture', scenario=parent.scenario, goals=parent.goals)
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     indexed = []
     for family, split in [('train-only', 'train'), ('a', 'test'), ('b', 'test'), ('ood', 'ood_test')]:
         reference = publish_json(planner, 'fixture-instance', build_instance(planner, intent, instance_id=family, family_id=family, split=split))
@@ -238,7 +238,7 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
                                                             'trained_stages': ['simulator_value_training']})
     project.add_item(dataset)
     project.add_item(entry)
-    monkeypatch.setitem(sys.modules, 'mission_planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=lambda *args: NS()))
+    monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=lambda *args: NS()))
     monkeypatch.setattr(outer, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
     monkeypatch.setattr(outer, 'ranking_benchmark', lambda *args: ranking())
     monkeypatch.setattr(outer, 'evaluate_model_diagnostics', lambda *args, **kwargs: {'measured_test_family_coverage': True, 'fixture': True})
@@ -260,19 +260,19 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
 def test_l2_production_approval_cannot_enable_l1_or_load_weights(monkeypatch, tmp_path):
     import sys
 
-    from mission_planner.domain import ModelRegistryEntry
-    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
+    from planner.domain import ModelRegistryEntry
+    from planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     entry = ModelRegistryEntry(name='fixture', state='PRODUCTION', benchmark={'roles': {'l2': {'fixture': True}}})
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.domain import MissionProject
-    from mission_planner.integration import EngineContext
+    from planner.runtime.registry import EngineRegistry
+    from planner.domain import MissionProject
+    from planner.integration import EngineContext
     project = MissionProject(name='role-gate'); project.add_item(entry)
     registry = EngineRegistry(context=EngineContext(project=project))
     planner = registry.context
     intent = NS(scenario=NS(sandbox=False, config={'learned_outer': {'model_entry': entry.name}}))
     def forbidden(*args, **kwargs):
         pytest.fail('unapproved model weights loaded')
-    monkeypatch.setitem(sys.modules, 'mission_planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=forbidden, value_prediction=forbidden))
+    monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=forbidden, value_prediction=forbidden))
     monkeypatch.setattr(outer.OuterOptimizer, 'optimize', lambda *args, **kwargs: {'baseline': True})
     result = LearnedOuterOptimizer(planner).optimize(intent, [{'kind': 'duration'}], forbidden, tmp_path)
     assert result == {'baseline': True, 'learned_fallback': 'ROLE_BENCHMARK_REQUIRED'}

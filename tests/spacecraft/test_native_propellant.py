@@ -2,9 +2,9 @@
 
 import pytest
 
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.domain import Action, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from fixtures.spacecraft import demo_intent
 
 

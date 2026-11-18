@@ -5,16 +5,16 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from mission_planner.app.fidelity import assess_fidelity, validate_assessment
-from mission_planner.app.registry import default_registry
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.parameter_sampling import prepare_sampling
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND
-from mission_planner.plugins.twin.uncertainty import assess_ensemble
+from planner.runtime.fidelity import assess_fidelity, validate_assessment
+from planner.runtime.registry import default_registry
+from planner.domain import Action, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.parameter_sampling import prepare_sampling
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND
+from planner.plugins.twin.uncertainty import assess_ensemble
 from fixtures.spacecraft import demo_intent
 from application.test_science_degradation import fixture as laboratory
 from application.test_science_degradation import LaboratoryFaults

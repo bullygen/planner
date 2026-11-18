@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const context={structuredClone};vm.createContext(context);
-vm.runInContext(fs.readFileSync('src/mission_planner/ui/input_form.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/input_form.js','utf8'),context);
 const schema=JSON.parse(fs.readFileSync(process.argv[2],'utf8')), editor=context.InputFormEditor;
 const clean=value=>JSON.parse(JSON.stringify(value));
 const initial={name:'condition',kind:'hard',expression:{kind:'formula',source:'start >= 120',goal_ids:['common-first']}};

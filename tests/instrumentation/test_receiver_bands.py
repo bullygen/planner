@@ -5,15 +5,15 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
+from planner.errors import PlannerError
 from fixtures.receiver_inputs import receiver_bands
-from mission_planner.physics.instrumentation.instrument_bands import validate_frequency
-from mission_planner.physics.instrumentation.instrument_bands import validate_receiver_bands
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from mission_planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
-from mission_planner.plugins.science.astrometry.calibration_updates import with_calibration_catalogue
-from mission_planner.plugins.science.astrometry.calibration_updates import validate_catalogue_frequencies
+from planner.physics.instrumentation.instrument_bands import validate_frequency
+from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
+from planner.plugins.science.svlbi import VisibilityObservationEngine
+from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
+from planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
+from planner.plugins.science.astrometry.calibration_updates import with_calibration_catalogue
+from planner.plugins.science.astrometry.calibration_updates import validate_catalogue_frequencies
 from astrometry.test_calibration_updates import inputs
 from astrometry.test_calibration_updates import ASSIGNMENT
 from interferometry.test_svlbi_sequence import execution
@@ -103,7 +103,7 @@ def test_l4_uses_configured_gp5_range_and_max_if_bandwidth():
 
 
 def test_invalid_spectrum_fails_before_image_array(monkeypatch):
-    from mission_planner.plugins.science import svlbi
+    from planner.plugins.science import svlbi
     schedule = gp5_schedule()
     monkeypatch.setattr(svlbi, 'image_grid', lambda *_: pytest.fail('Spectrum preflight must run first'))
     with pytest.raises(PlannerError, match='BAND_INVALID'):
@@ -148,8 +148,8 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
 def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, scenario_name):
     from fixtures.spacecraft import demo_intent as sd
     from fixtures.interferometry import demo_intent as vlbi
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
-    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue as vlbi_catalogue
+    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
+    from planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue as vlbi_catalogue
     catalogue, snapshot = inputs
     updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     intent = (sd if scenario_name == 'spacecraft' else vlbi)()

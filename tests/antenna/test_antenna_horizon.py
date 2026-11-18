@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna import antenna
-from mission_planner.physics.antenna.antenna_horizon import cap_margin
-from mission_planner.physics.antenna.antenna_horizon import horizon_mask
-from mission_planner.ports.runtime_budget import install_budget
+from planner.errors import PlannerError
+from planner.physics.antenna import antenna
+from planner.physics.antenna.antenna_horizon import cap_margin
+from planner.physics.antenna.antenna_horizon import horizon_mask
+from planner.ports.runtime_budget import install_budget
 
 
 def view(monkeypatch, position, *, mask=(), start=0., end=4., step_s=5., options=None, retain=True):
@@ -134,7 +134,7 @@ def test_job_budget_cannot_be_overridden_and_cancellation_is_checked(monkeypatch
 
 
 def test_horizon_help_exposes_shared_ground_geometry_and_units():
-    from mission_planner.domain.configuration_help import configuration_help
+    from planner.domain.configuration_help import configuration_help
     paths={('config','stations','*','horizon_mask_deg'),
            ('config','stations','*','visibility_numerics'),
            ('config','stations','*','visibility_numerics','angular_speed_bound_rad_s'),
@@ -154,9 +154,9 @@ def test_two_astrometric_samples_use_the_same_contract():
 
 
 def test_consuming_engine_versions_include_the_horizon_implementation():
-    from mission_planner.app.registry import implementation_manifest
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.runtime.registry import implementation_manifest
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
     manifests = [implementation_manifest(cls) for cls in (GdsScheduler, AntennaTwin, VisibilityObservationEngine)]
     assert len({m['files']['horizon_mask'] for m in manifests}) == 1

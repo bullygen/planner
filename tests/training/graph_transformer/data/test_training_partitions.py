@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -12,21 +12,21 @@ from mission_planner.domain import (
     TeacherPlans,
     TrainingInstances,
 )
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import (
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
     publish_records,
     read_json,
 )
-from mission_planner.plugins.training.graph_transformer.data.partitions import (
+from planner.plugins.training.graph_transformer.data.partitions import (
     partition_index,
     require_episode_split,
     require_training_splits,
     training_rows,
 )
-from mission_planner.plugins.training.graph_transformer.data.production import physical_identity
+from planner.plugins.training.graph_transformer.data.production import physical_identity
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
@@ -103,7 +103,7 @@ def test_solver_seeds_names_and_decisions_do_not_hide_same_physical_input(manife
 
 @pytest.mark.parametrize('change', ['row_split', 'row_family', 'episode_split', 'episode_family', 'instance', 'reference', 'episode_id'])
 def test_builder_rejects_episode_rerouted_from_its_source(manifest_factory, monkeypatch, change):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data import episodes
     planner, make = manifest_factory
     _, teachers = make(splits=('train', 'validation', 'test', 'ood_test'), unused=False)
     rows = list(iter_records(planner, by_role(teachers, 'plans-index')))
@@ -127,7 +127,7 @@ def test_builder_rejects_episode_rerouted_from_its_source(manifest_factory, monk
 
 
 def test_prefixes_and_ranking_inherit_episode_split_and_holdouts_do_not_change_normalization(manifest_factory, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data import episodes
     planner, make = manifest_factory
     def ready_episode(context, row):
         item = read_json(context, row['reference'])
@@ -141,7 +141,7 @@ def test_prefixes_and_ranking_inherit_episode_split_and_holdouts_do_not_change_n
         item['metrics']['objective:fixture'] = float(item['episode_id'].endswith('-1'))
         item['objective_definitions'] = {'objective:fixture': {'unit': '1', 'direction': 'max', 'source': 'planning', 'metric': 'fixture'}}
         item['objective_directions'] = {'objective:fixture': 'max'}
-        from mission_planner.plugins.training.graph_transformer.metrics.label_sources import (
+        from planner.plugins.training.graph_transformer.metrics.label_sources import (
             episode_sources,
             label_groups,
         )
@@ -171,7 +171,7 @@ def test_prefixes_and_ranking_inherit_episode_split_and_holdouts_do_not_change_n
 
 
 def test_aggregation_checks_holdouts_before_any_model_collection(manifest_factory):
-    from mission_planner.plugins.training.graph_transformer.workflow.aggregation import (
+    from planner.plugins.training.graph_transformer.workflow.aggregation import (
         validate_aggregation_inputs,
     )
     planner, make = manifest_factory
@@ -204,8 +204,8 @@ def test_training_row_selection_keeps_only_refs_and_never_opens_holdout_bodies(m
 @pytest.mark.parametrize('missing', ['train', 'validation', 'test', 'ood_test'])
 def test_every_holdout_is_required_before_training(manifest_factory, missing):
     planner, make = manifest_factory
-    from mission_planner.plugins.training.graph_transformer.data.manifests import finalize_manifest
-    from mission_planner.plugins.training.graph_transformer.learning.trainer import train_model
+    from planner.plugins.training.graph_transformer.data.manifests import finalize_manifest
+    from planner.plugins.training.graph_transformer.learning.trainer import train_model
     dataset, _ = make(splits=('train', 'validation', 'test', 'ood_test'), unused=False)
     manifest = deepcopy(dataset.manifest)
     # Перенос счётчика сохраняет формальный manifest; trainer обязан потребовать
@@ -220,7 +220,7 @@ def test_every_holdout_is_required_before_training(manifest_factory, missing):
     if missing == 'train':
         manifest['target_normalization'] = {}
     if missing == 'validation':
-        from mission_planner.plugins.training.graph_transformer.inference.graph_size_ood import empty_ranges
+        from planner.plugins.training.graph_transformer.inference.graph_size_ood import empty_ranges
         manifest['validation_graph_size'] = empty_ranges()
     dataset.manifest = finalize_manifest(planner, manifest)
     reference = publish_json(planner, 'dataset-manifest', dataset.manifest)
@@ -230,7 +230,7 @@ def test_every_holdout_is_required_before_training(manifest_factory, missing):
 
 
 def test_wrong_ranking_episode_is_rejected_before_network_execution(manifest_factory, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     planner, make = manifest_factory
     dataset, _ = make(splits=('train', 'test'), unused=False)
     rows = list(iter_records(planner, by_role(dataset, 'episodes-index')))

@@ -18,11 +18,11 @@ def test_installed_record_rejects_changed_or_missing_file(tmp_path, monkeypatch)
     info = tmp_path / "fixture-1.0.dist-info"
     info.mkdir()
     (info / "METADATA").write_text("Name: fixture\nVersion: 1.0\n")
-    asset = tmp_path / "mission_planner/ui/app.js"
+    asset = tmp_path / "planner/ui/app.js"
     asset.parent.mkdir(parents=True)
     asset.write_bytes(b"original")
     digest = base64.urlsafe_b64encode(hashlib.sha256(asset.read_bytes()).digest()).rstrip(b"=").decode()
-    (info / "RECORD").write_text(f"mission_planner/ui/app.js,sha256={digest},8\n")
+    (info / "RECORD").write_text(f"planner/ui/app.js,sha256={digest},8\n")
     monkeypatch.setattr(runtime.metadata, "distribution", lambda _: PathDistribution(info))
     assert runtime.installed_files("fixture") == ("1.0", {asset})
     asset.write_bytes(b"modified")

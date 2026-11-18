@@ -5,9 +5,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.operations.workflow import objective_values
-from mission_planner.plugins.outer.antenna.minimum_slew import MinimumSlew
+from planner.errors import PlannerError
+from planner.operations.workflow import objective_values
+from planner.plugins.outer.antenna.minimum_slew import MinimumSlew
 
 
 def execution():
@@ -77,7 +77,7 @@ def test_empty_plan_has_zero_motion_cost_without_claiming_science():
 
 def test_antenna_twin_exports_metrics_from_short_analytic_motion(monkeypatch):
     from antenna.test_antenna_state import checked_plan
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     twin = AntennaTwin().simulate_nominal(checked_plan(monkeypatch))
     assert twin.success
     assert twin.metrics == MinimumSlew().summarize(twin)['metrics']

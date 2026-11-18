@@ -6,12 +6,12 @@ from copy import deepcopy
 import pytest
 import torch
 
-from mission_planner.domain import Action
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.inference import inference_request
-from mission_planner.plugins.training.graph_transformer.inference.inference_context import make_context
-from mission_planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES
+from planner.domain import Action
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.inference import inference_request
+from planner.plugins.training.graph_transformer.inference.inference_context import make_context
+from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory
 from training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture

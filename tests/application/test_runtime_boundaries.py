@@ -3,10 +3,10 @@
 import json
 from typing import ClassVar
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import engine_spec
-from mission_planner.domain import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.runtime.registry import engine_spec
+from planner.domain import (
     DataProduct,
     EngineProfile,
     Goals,
@@ -14,8 +14,8 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     ScheduleCandidate,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.ports.tasks import ScenarioTask
+from planner.domain.plans import schedule_hash
+from planner.ports.tasks import ScenarioTask
 
 
 class LaboratoryTwin:
@@ -87,10 +87,10 @@ def test_check_is_owned_by_selected_l2_and_uses_selected_twin():
 def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_path, monkeypatch):
     from soap_adapter import provenance as soap_provenance
 
-    from mission_planner.app import run_controller
-    from mission_planner.app.job_manager import JobManager
-    from mission_planner.plugins import runtime_provenance
-    from mission_planner.storage.local_project_store import ProjectStore
+    from aps_app.jobs import run_controller
+    from aps_app.jobs.job_manager import JobManager
+    from planner.plugins import runtime_provenance
+    from planner.storage.local_project_store import ProjectStore
 
     def forbidden(*args, **kwargs):
         raise AssertionError('Unrelated simulator installation must not be inspected')
@@ -121,8 +121,8 @@ def test_failed_f1_uses_selected_checker_and_plugin_annotations():
     """F0/F1 нового прибора не требует встроенных правил сети или ресурсов КА."""
     from dataclasses import replace
 
-    from mission_planner.app.fidelity import assess_fidelity
-    from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult
+    from planner.runtime.fidelity import assess_fidelity
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult
     plugin = replace(PLUGIN, assessment_annotations=(lambda result, scene: result | {"laboratory_limit": 7},))
     planner = MissionPlanner(MissionProject(name="new-instrument"), plugins=(plugin,))
     scene = ScenarioSnapshot(name="laboratory", scenario="laboratory", epoch_utc="2026-01-01T00:00:00Z",
@@ -140,8 +140,8 @@ def test_failed_f1_uses_selected_checker_and_plugin_annotations():
 def test_window_schedulers_delegate_independent_check_without_running_a_mission():
     from types import SimpleNamespace
 
-    from mission_planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
-    from mission_planner.plugins.scheduler.windows import WindowScheduler
+    from planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
+    from planner.plugins.scheduler.windows import WindowScheduler
     for cls in (AntennaWindowScheduler, WindowScheduler):
         calls = []
         scheduler = object.__new__(cls)

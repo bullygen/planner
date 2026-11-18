@@ -48,7 +48,7 @@
 
 <!-- example: runnable saved_nominal_workflow -->
 ```python
-from mission_planner.plugins.experiment.composition import analysis_workflow
+from planner.plugins.experiment.composition import analysis_workflow
 
 workflow = analysis_workflow('nominal-processing', [
     {'channel_id': 'Основной', 'observation': 'ariadna_nominal', 'science': 'workflow_science'},
@@ -122,7 +122,7 @@ run = planner.pipeline({
 обработка одного сохранённого исполнения с тем же seed воспроизводит его
 служебный результат; другой seed сохраняется как отдельный вариант.
 
-Реализация: [workflow.py](../../src/mission_planner/plugins/science/workflow.py).
+Реализация: [workflow.py](../../src/planner/plugins/science/workflow.py).
 Физический интерфейс библиотеки описан отдельно в [ARIADNA](../external_modules/ARIADNA.md).
 
 ## Явные области анализа одного исполнения

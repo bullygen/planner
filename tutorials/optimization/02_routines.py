@@ -6,8 +6,8 @@
 
 import json
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (EngineProfile, ExperimentIntent, Goals, MissionProject,
+from planner import MissionPlanner
+from planner.domain import (EngineProfile, ExperimentIntent, Goals, MissionProject,
                                    RoutineDefinition, ScenarioSnapshot)
 
 

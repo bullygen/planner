@@ -3,12 +3,12 @@
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.orbits import OrbitTable
-from mission_planner.plugins.twin.spacecraft import _resource_core as core
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import unique_downlink_rate
+from planner.errors import PlannerError
+from planner.physics.spacecraft.orbits import OrbitTable
+from planner.plugins.twin.spacecraft import _resource_core as core
+from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
+from planner.plugins.twin.spacecraft.spacecraft_resources import unique_downlink_rate
 
 
 def test_battery_charge_energy_balance_and_curtailment():

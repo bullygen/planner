@@ -4,9 +4,9 @@ import os
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.app.provenance import evaluation_input_manifest
-from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
+from planner.errors import PlannerError
+from planner.runtime.provenance import evaluation_input_manifest
+from planner.plugins.outer.optimization.nsga import EvaluationCache
 from fixtures.antenna import demo_intent
 from application.test_provenance import fake_evaluation
 

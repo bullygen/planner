@@ -5,13 +5,13 @@ from itertools import islice
 
 import pytest
 
-from mission_planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.solar import solar_array_power
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.physics.spacecraft.solar import solar_array_power
+from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
+from planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from fixtures.power_inputs import reference_solar_array
 from fixtures.interferometry import demo_resources
 
@@ -53,8 +53,8 @@ def test_cryo_state_controls_only_the_declared_receiver_groups(available, band):
 def test_ambiguous_cryo_state_is_rejected_by_resources_and_before_native(value):
     """JSON-строки/числа не становятся true; не запускаются ни SOAP, ни интегратор."""
     from spacecraft.test_spacecraft_thermal_contract import plan as checked_fixture
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     candidate = checked_fixture()
     if value == 'missing':
         candidate.scenario.config['resources'].pop('cryocooler_available')
@@ -79,7 +79,7 @@ def test_ambiguous_cryo_state_is_rejected_by_resources_and_before_native(value):
     ('duplicate', ('transmission-a', 'transmission-b'), 0.),
 ])
 def test_two_brtk_actions_count_unique_data_and_sum_both_power_loads(mode, failed, expected_rate):
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
     plan = schedule()
     goals = paired_downlinks('transmission', start_s=0., end_s=6., ground_links=[{}, {}],
         group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[2., 3.], bus_resource='bus', data_mode=mode)
@@ -96,7 +96,7 @@ def test_two_brtk_actions_count_unique_data_and_sum_both_power_loads(mode, faile
 
 
 def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
-    from mission_planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
+    from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
     actions = [Action(name=str(i), goal_id=str(i), target_id='', kind='downlink', start_s=0., duration_s=2.,
         parameters={'data_mode': 'duplicate', 'data_stream_id': 'packet-set', 'channel_rates_bps': [600e6],
                     'group_fractions': [1., 0.]}) for i in range(2)]
@@ -111,7 +111,7 @@ def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
 
 
 def test_resource_prefix_does_not_change_auxiliary_duration_or_integrate_future():
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
     plan = schedule()
     goal = paired_downlinks('long-link', start_s=0., end_s=6., ground_links=[{}, {}],
         group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[0., 0.], bus_resource='bus').get_items()[0]
@@ -287,8 +287,8 @@ def test_recording_rejects_fractional_devices_and_nonfinite_inputs(change):
 
 def test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance(tmp_path):
     """Четыре шестисекундных баланса; научная пропускная способность не имитируется."""
-    from mission_planner.domain import ExperimentIntent, PlanEvaluation
-    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+    from planner.domain import ExperimentIntent, PlanEvaluation
+    from planner.plugins.outer.optimization.nsga import OuterOptimizer
     plan = schedule()
     config = plan.scenario.config
     del config["resources"]["solar_generation_w"]

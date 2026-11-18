@@ -1,10 +1,10 @@
 """Installed provider compatibility is checked before resource allocation or physics."""
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.integration import ApplicationPlugin, EngineFactory
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.errors import PlannerError
+from planner.integration import ApplicationPlugin, EngineFactory
 
 
 def forbidden(context):
@@ -30,3 +30,35 @@ def test_compatible_provider_needs_no_ui_or_http_registration():
     assert planner.registry.application_plugins()[0].name == 'compatible'
     assert planner.validate_request('inspect', planner.project, {'get': 'name'}) == {'get': 'name'}
     planner.close()
+
+
+def test_entry_point_generations_deduplicate_same_provider(monkeypatch):
+    from types import SimpleNamespace
+    from planner.runtime import extensions
+    plugin = ApplicationPlugin(name='test.provider')
+    entry = SimpleNamespace(name='provider', value='test_provider:plugin', load=lambda: plugin)
+    requested = []
+
+    def discover(*, group):
+        requested.append(group)
+        return [entry]
+
+    monkeypatch.setattr(extensions, 'entry_points', discover)
+    found = extensions.installed_plugins()
+    assert [item.name for item in found].count('test.provider') == 1
+    assert requested == ['planner.plugins', 'mission_planner.plugins']
+
+
+def test_conflicting_legacy_provider_is_rejected(monkeypatch):
+    from types import SimpleNamespace
+    from planner.runtime import extensions
+    current = ApplicationPlugin(name='test.provider', version='2.0')
+    legacy = ApplicationPlugin(name='test.provider', version='1.0')
+
+    def discover(*, group):
+        return [SimpleNamespace(name='provider', value='test_provider:plugin',
+                                load=lambda: current if group == 'planner.plugins' else legacy)]
+
+    monkeypatch.setattr(extensions, 'entry_points', discover)
+    with pytest.raises(PlannerError, match='PLUGIN_PROVIDER_CONFLICT'):
+        extensions.installed_plugins()

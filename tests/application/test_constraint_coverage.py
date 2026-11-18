@@ -2,12 +2,12 @@
 
 import pytest
 
-from mission_planner.domain import (ConstraintSpec, DynamicConstraintFeedback, EngineProfile,
+from planner.domain import (ConstraintSpec, DynamicConstraintFeedback, EngineProfile,
     ExperimentIntent, Goals, MissionProject, PlanEvaluation, RoutineDefinition, ScenarioSnapshot,
     ScheduleCandidate, TwinRunResult, Violation)
-from mission_planner.domain.constraint_coverage import coverage_report
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
+from planner.domain.constraint_coverage import coverage_report
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
 
 
 def fixture():
@@ -60,7 +60,7 @@ def test_structural_check_is_not_dynamic_evidence():
 
 def routine_fixture():
     """Метаданные двух необязательных целей; модель или solver не вызываются."""
-    from mission_planner.domain import Action, ObservationGoal
+    from planner.domain import Action, ObservationGoal
     project, scenario, _, plan = fixture()
     rule = ConstraintSpec(name="routine-start", kind="hard", units={"start": "s"},
         expression={"kind": "formula", "source": "start < 5"})
@@ -94,7 +94,7 @@ def test_same_rule_for_another_goal_does_not_confirm_selected_intent():
 
 
 def test_unloaded_routine_parameters_make_evidence_incomplete_without_hydration():
-    from mission_planner.domain import ArtifactRef
+    from planner.domain import ArtifactRef
     project, _, _, plan = routine_fixture()
     stored = project.get_item(plan.name)
     stored.goals.get("first").payload_refs = {"parameters": ArtifactRef(name="not-loaded",
@@ -143,7 +143,7 @@ def test_success_of_another_schedule_cannot_confirm_selected_constraints():
 
 
 def test_pages_count_all_rows_and_never_load_artifacts():
-    from mission_planner.domain import ArtifactRef
+    from planner.domain import ArtifactRef
     project, scenario, _, plan = fixture()
     for i in range(5):
         project.add_item(ConstraintSpec(name=f"rule-{i}", kind="soft", expression={}))
@@ -158,7 +158,7 @@ def test_pages_count_all_rows_and_never_load_artifacts():
 
 
 def test_other_plan_does_not_validate_selected_plan_and_nested_rules_are_visible():
-    from mission_planner.domain import Action, BlockPlacement, PlanNode
+    from planner.domain import Action, BlockPlacement, PlanNode
     project, scenario, rule, plan = fixture()
     project.add_item(plan)
     edited = plan.clone(); edited.name = "edited"; edited.status = "DRAFT"; edited.checked_hash = None
@@ -174,7 +174,7 @@ def test_other_plan_does_not_validate_selected_plan_and_nested_rules_are_visible
 
 
 def test_unloaded_violations_cannot_be_used_as_an_empty_success_list():
-    from mission_planner.domain import ArtifactRef
+    from planner.domain import ArtifactRef
     project, scenario, _, plan = fixture()
     plan.payload_refs = {"violations": ArtifactRef(name="absent", relative_path="objects/not-read",
         sha256="0" * 64, size_bytes=10)}
@@ -200,7 +200,7 @@ def test_invalid_page_is_rejected(options):
 
 
 def test_public_msb_operation_is_read_only_and_catalogued():
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     project, scenario, _, _ = fixture()
     planner = MissionPlanner(project)
     before = project.fingerprint()
@@ -212,11 +212,11 @@ def test_public_msb_operation_is_read_only_and_catalogued():
 
 def test_http_report_requires_login_and_is_available_to_viewer(tmp_path):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=["testserver"])
     app.state.auth.create_user("admin", "password-for-test-only", "admin", bootstrap=True)
     app.state.auth.create_user("reader", "password-for-viewer-only", "viewer")
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     saved = store.create("coverage")
     _, scenario, _, _ = fixture()

@@ -5,12 +5,12 @@ import pytest
 from antenna.system_program_cases import observing_system
 from spacecraft.system_program_cases import spacecraft_pair_system
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.domain.program_origin import validate_program_origin
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.plugins.experiment.system_runtime import model_programs
-from mission_planner.plugins.experiment.composition import revise_program_time
+from planner.runtime.system_programs import compile_system_program
+from planner.domain.program_origin import validate_program_origin
+from planner.errors import PlannerError
+from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.system_runtime import model_programs
+from planner.plugins.experiment.composition import revise_program_time
 
 
 def test_calendar_revision_preserves_original_window_and_rebuilds_checked_goals():
@@ -80,8 +80,8 @@ def test_selected_time_is_used_by_the_existing_scheduler():
 
 
 def test_selected_time_never_widens_a_native_models_window():
-    from mission_planner.app.system_timing import apply_program_timing
-    from mission_planner.domain import TimeWindow
+    from planner.runtime.system_timing import apply_program_timing
+    from planner.domain import TimeWindow
     planner, _, original = observing_system()
     program = compile_system_program(planner,bind_system(planner,original))
     program.goals.get('common-first').windows=[TimeWindow(name='model-limit',start_s=70.,end_s=90.)]

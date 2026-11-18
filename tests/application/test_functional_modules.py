@@ -3,11 +3,11 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import Action, MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.integration import Module, notebook_plugins, plugin
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner import MissionPlanner
+from planner.domain import Action, MissionProject
+from planner.errors import PlannerError
+from planner.integration import Module, notebook_plugins, plugin
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from fixtures.antenna import demo_intent
 
 
@@ -88,7 +88,7 @@ def test_functional_l3_is_selected_during_oracle_and_final_check():
 
 
 def test_function_adapter_does_not_double_count_an_instrumented_library():
-    from mission_planner.ports.execution_measurements import measure_engine_calls
+    from planner.ports.execution_measurements import measure_engine_calls
     twin = Module('functional-antenna', 'L3', run_twin, ('antennaarray',))
     solver = Module('one-function', 'L2', solve, ('antennaarray',), parameters=PARAMETERS)
     planner, intent = planner_for([solver, twin])
@@ -101,9 +101,9 @@ def test_function_adapter_does_not_double_count_an_instrumented_library():
 
 def test_forecast_requires_explicit_support():
     twin = Module('full-only', 'L3', run_twin, ('antennaarray',)).engine()
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     intent = demo_intent(scan_count=1)
-    from mission_planner.domain import ScheduleCandidate
+    from planner.domain import ScheduleCandidate
     trial = check_schedule(ScheduleCandidate(name='trial', scenario=intent.scenario, goals=intent.goals,
         actions=[action(intent, 60.)]))
     with pytest.raises(PlannerError, match='TWIN_FORECAST_UNSUPPORTED'):
@@ -173,7 +173,7 @@ def test_initial_locked_actions_are_exposed_and_preserved():
 def test_l2_function_may_not_drop_the_input_goal():
     def wrong(source, context):
         result = context.schedule([])
-        from mission_planner.domain import Goals
+        from planner.domain import Goals
         result.goals = Goals(name='none')
         return result
     planner, intent = planner_for([Module('bad', 'L2', wrong, ('antennaarray',))])
@@ -192,7 +192,7 @@ def test_notebook_function_without_a_source_file_is_supported():
 
 def test_entry_point_can_export_plugin_object_without_a_factory(monkeypatch):
     from types import SimpleNamespace
-    from mission_planner.app import extensions
+    from planner.runtime import extensions
     definition = Module('installed-function', 'L2', solve, ('antennaarray',), parameters=PARAMETERS)
     value = plugin(definition, name='installed-functions')
     monkeypatch.setattr(extensions, 'entry_points', lambda **kwargs:

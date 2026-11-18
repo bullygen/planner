@@ -4,8 +4,8 @@ from datetime import date
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRecord, ParameterRegistry
 
 
 def laboratory_record(**changes):

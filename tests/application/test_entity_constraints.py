@@ -14,8 +14,8 @@ from msb_arch import (
     ValidationError,
 )
 
-from mission_planner import domain as d
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import domain as d
+from planner.storage.local_project_store import ProjectStore
 
 
 @pytest.fixture(scope='module')

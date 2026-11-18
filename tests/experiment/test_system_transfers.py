@@ -6,18 +6,18 @@ from runpy import run_path
 
 import pytest
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.data_transport.system_transfers import assess_delivery
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.plugins.experiment.system_runtime import (
+from planner.runtime.system_programs import compile_system_program
+from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
+from planner.errors import PlannerError
+from planner.plugins.experiment.data_transport.system_transfers import assess_delivery
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.system_runtime import (
     model_programs,
     project_schedule,
     transfer_program,
 )
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 
 
 def example():

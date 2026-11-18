@@ -62,7 +62,7 @@ $$
 ошибки калибровки и длительность смены приёмника в этом примере не моделируются.
 
 RMS шума берётся из публичной функции
-[`radiometer_sigma`](../../src/mission_planner/physics/instrumentation/radiometry.py):
+[`radiometer_sigma`](../../src/planner/physics/instrumentation/radiometry.py):
 
 $$
 \sigma_i=\frac{\mathrm{SEFD}}
@@ -262,7 +262,7 @@ name = "example-scipy-spectrum"
 version = "0.1.0"
 dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy>=1.16,<2", "numpy"]
 
-[project.entry-points."mission_planner.plugins"]
+[project.entry-points."planner.plugins"]
 scipy_spectrum = "scipy_spectrum_example:application_plugin"
 
 [tool.setuptools.packages.find]
@@ -349,8 +349,8 @@ assert unresolved['estimate'] is None and unresolved['covariance'] is None
 ```python
 from tempfile import TemporaryDirectory
 from scipy_spectrum_example import WORKFLOW, example_intent
-from mission_planner.app.scenario_runner import run
-from mission_planner.storage.local_project_store import ProjectStore
+from aps_app.jobs.scenario_runner import run
+from planner.storage.local_project_store import ProjectStore
 
 with TemporaryDirectory() as directory:
     receipt = run(WORKFLOW, data_root=directory, project_id='spectrum-example',
@@ -378,9 +378,9 @@ with TemporaryDirectory() as directory:
 | `NOT_CONVERGED`, `BOUNDARY` | Нет допустимого внутреннего решения в области численного примера |
 
 Общие определения:
-[методы и проверка вызова](../../src/mission_planner/app/science.py),
-[контроль результатов](../../src/mission_planner/domain/science.py),
-[типы L4](../../src/mission_planner/ports/engines.py).
+[методы и проверка вызова](../../src/planner/runtime/science.py),
+[контроль результатов](../../src/planner/domain/science.py),
+[типы L4](../../src/planner/ports/engines.py).
 Предметные функции `generate`, `infer`, `fit_spectrum`, `example_intent`
 и `example_planner` находятся во внешнем учебном пакете.
 

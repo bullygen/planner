@@ -5,11 +5,11 @@ import math
 
 import numpy as np
 
-from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
 
-from mission_planner.domain import Goals, ObservationGoal, TimeWindow
+from planner.domain import Goals, ObservationGoal, TimeWindow
 
-from mission_planner.errors import PlannerError
+from planner.errors import PlannerError
 
 
 def demo_intent(*, seed=42, exposure_s=1200., scan_count=2):
@@ -24,10 +24,10 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
 
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
     from fixtures.interferometry import demo_resources
 
     if scan_count < 1 or exposure_s < 2:

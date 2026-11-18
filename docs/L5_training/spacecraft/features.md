@@ -48,7 +48,7 @@ $$
 
 <!-- example: runnable spacecraft_training_initial_features -->
 ```python
-from mission_planner.plugins.training.graph_transformer.environment.spacecraft.features import state_features
+from planner.plugins.training.graph_transformer.environment.spacecraft.features import state_features
 
 # Небольшой пример чтения чисел, не полный вход для физического запуска.
 configuration = {
@@ -97,7 +97,7 @@ $$
 
 <!-- example: runnable spacecraft_training_explicit_rates -->
 ```python
-from mission_planner.plugins.training.graph_transformer.environment.spacecraft.features import telemetry_features
+from planner.plugins.training.graph_transformer.environment.spacecraft.features import telemetry_features
 
 features = telemetry_features({}, {'omega_x': .01, 'omega_y': -.02, 'omega_z': 0.})
 assert [features[f'angular_velocity_{i}'] for i in range(3)] == [.01, -.02, 0.]
@@ -138,7 +138,7 @@ $$
 
 <!-- example: runnable spacecraft_training_momenta_and_units -->
 ```python
-from mission_planner.plugins.training.graph_transformer.environment.spacecraft.features import telemetry_features
+from planner.plugins.training.graph_transformer.environment.spacecraft.features import telemetry_features
 
 configuration = {'soap_payload': {'spacecraft': {'inertia_tensor': [2., 3., 4.]}}}
 row = {'ang_x': 2., 'ang_y': 6., 'ang_z': 12.,
@@ -165,6 +165,6 @@ assert telemetry_features({}, {'ang_x': 2., 'ang_y': 6., 'ang_z': 12.}) == {}
 [Исполнение аппарата](../../L3_simulator/spacecraft/simulator.md) описывает реальный
 расчёт и проверку ресурсов, [подготовка данных](../DATA.md) — включение
 полученных состояний в эпизоды. Исходник преобразований —
-[features.py](../../../src/mission_planner/plugins/training/graph_transformer/environment/spacecraft/features.py).
+[features.py](../../../src/planner/plugins/training/graph_transformer/environment/spacecraft/features.py).
 
 [Навигация по руководству](../../README.md) · [Примеры для блокнота](../../TUTORIALS.md).

@@ -6,11 +6,11 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import EnsembleResult, MissionProject
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.failure_comparison import group, report
-from mission_planner.plugins.twin.failure_comparison_task import comparison_view, FailureComparison
+from planner.domain import EnsembleResult, MissionProject
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.twin.failure_comparison import group, report
+from planner.plugins.twin.failure_comparison_task import comparison_view, FailureComparison
 
 SPECS = [{'name':'delay','metric':'duration','direction':'min','unit':'s'},
          {'name':'completion','metric':'completion','direction':'max','unit':'1'}]
@@ -88,9 +88,9 @@ def test_legacy_result_is_unavailable_without_reinterpreting_global_statistics()
 def test_real_mc_aggregation_and_recovery_publish_compact_comparison_without_physics():
     from application.test_science_degradation import fixture
     from application.test_science_degradation import configuration
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     from application.test_recovery import laboratory
-    from mission_planner.plugins.twin.recovery import assess_recovery
+    from planner.plugins.twin.recovery import assess_recovery
     plan, registry = fixture(); config = configuration()
     result = assess_ensemble(plan,registry,config)
     view = comparison_view(result,schedule_hash(plan),source='mc')
@@ -109,7 +109,7 @@ def test_real_mc_aggregation_and_recovery_publish_compact_comparison_without_phy
 
 
 def test_public_task_matches_exact_plan_and_rejects_wrong_ensemble_without_new_operation():
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     from fixtures.saved_evaluations import spacecraft_evaluation as fixture
     evaluation=fixture(); identity=schedule_hash(evaluation.schedule)
     mc=EnsembleResult(name='mc',schedule_hash=identity,summary={'failure_comparison':snapshot(identity)})
@@ -132,9 +132,9 @@ def test_public_task_matches_exact_plan_and_rejects_wrong_ensemble_without_new_o
 
 def test_http_reader_and_externalized_samples_never_load_blobs_or_start_engines(tmp_path,monkeypatch):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.storage.payloads import externalize
+    from aps_app.adapters.web.api import create_app
+    from planner.runtime.registry import EngineRegistry
+    from planner.storage.payloads import externalize
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.auth.create_user('operator','fixture-password','admin',bootstrap=True)
     store=app.state.store;project=store.create('comparison')

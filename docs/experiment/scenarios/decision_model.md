@@ -16,8 +16,8 @@
 <!-- example: runnable scaffold_decision_model_connection -->
 ```python
 from pathlib import Path
-from mission_planner.integration import notebook_plugins
-from mission_planner.app.manipulator import MissionPlanner
+from planner.integration import notebook_plugins
+from planner import MissionPlanner
 
 def prepare_decision_model(module, intent, store, run_directory, project_id):
     if module.level != 'L5':

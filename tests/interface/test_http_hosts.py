@@ -6,8 +6,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pytest
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.adapters.web.hosts import allowed_host_names, host_name
+from aps_app.adapters.web.api import create_app
+from aps_app.adapters.web.hosts import allowed_host_names, host_name
 
 SPEC = importlib.util.spec_from_file_location('aps_deploy_hosts', Path(__file__).parents[2] / 'deploy/deploy.py')
 deploy = importlib.util.module_from_spec(SPEC)

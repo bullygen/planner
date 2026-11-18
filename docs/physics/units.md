@@ -19,7 +19,7 @@
 
 <!-- example: runnable physical_units -->
 ```python
-from mission_planner.physics.units import physical_unit
+from planner.physics.units import physical_unit
 
 charge = physical_unit('Ah')
 assert charge.is_equivalent(physical_unit('C'))
@@ -46,7 +46,7 @@ NaN и бесконечности отклоняются с `METRIC_VALUE_INVALI
 
 <!-- example: runnable scalar_unit_conversion -->
 ```python
-from mission_planner.physics.units import convert_value
+from planner.physics.units import convert_value
 
 delay_s = convert_value(250.0, 'us', 's', field='delay')
 charge_c = convert_value(2.0, 'Ah', 'C', field='battery_charge')
@@ -61,8 +61,8 @@ assert charge_c == 7200.0
 
 <!-- example: runnable incompatible_units -->
 ```python
-from mission_planner.errors import PlannerError
-from mission_planner.physics.units import convert_value
+from planner.errors import PlannerError
+from planner.physics.units import convert_value
 
 for source, target in [('Ah', 'J'), ('rad', '1'), ('Hz', 'm')]:
     try:
@@ -82,7 +82,7 @@ for source, target in [('Ah', 'J'), ('rad', '1'), ('Hz', 'm')]:
 
 <!-- example: runnable reusable_unit_conversion -->
 ```python
-from mission_planner.physics.units import metric_converter
+from planner.physics.units import metric_converter
 
 to_seconds = metric_converter('ms', 's', field='exposure')
 assert to_seconds(250.0) == 0.25
@@ -97,7 +97,7 @@ assert to_seconds(500.0) == 0.5
 
 <!-- example: runnable streamed_unit_conversion -->
 ```python
-from mission_planner.physics.units import converted_values
+from planner.physics.units import converted_values
 
 values = converted_values([100.0, 250.0, 150.0], 'ms', 's', field='delay')
 assert max(values) == 0.25
@@ -110,6 +110,6 @@ assert max(empty, default=None) is None
 не подтверждает правильность единиц и не означает измерение с нулевым
 значением. Единицы конфигурации должны быть проверены отдельно до расчёта.
 
-[Определения функций](../../src/mission_planner/physics/units.py)
+[Определения функций](../../src/planner/physics/units.py)
 · [Форматы входов и результатов](../architecture/DATA.md)
 · [Статистическое оценивание](statistics/estimation.md).

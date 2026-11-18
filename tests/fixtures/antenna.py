@@ -4,7 +4,7 @@ import math
 
 import erfa
 
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -13,7 +13,7 @@ from mission_planner.domain import (
     TimeWindow,
 )
 
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def demo_intent(*, seed=42, scan_count=8):
     """Создать компактное расписание с геометрией и механикой, без генерации данных."""

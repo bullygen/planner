@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna import antenna
-from mission_planner.physics.antenna.antenna_motion import axis_motion
-from mission_planner.physics.antenna.antenna_motion import axis_motion_at_duration
+from planner.errors import PlannerError
+from planner.physics.antenna import antenna
+from planner.physics.antenna.antenna_motion import axis_motion
+from planner.physics.antenna.antenna_motion import axis_motion_at_duration
 
 
 def station(name='A'):
@@ -49,7 +49,7 @@ def test_synchronization_refuses_too_short_duration():
 def test_acquisition_converges_from_both_sides_for_rotating_earth_source():
     """Регрессия цикла около допуска: реальная ERFA-геометрия, не заглушка движения."""
     from fixtures.antenna import demo_intent
-    from mission_planner.physics.antenna.antenna_motion import AxisMotion
+    from planner.physics.antenna.antenna_motion import AxisMotion
     scene = demo_intent(scan_count=1).scenario
     dish = scene.config['stations'][0]
     dish['initial_state']['az_deg'] = -120.
@@ -152,8 +152,8 @@ def test_acquisition_and_settle_keep_nonzero_velocity_continuous(monkeypatch):
 
 def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     import gds
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
+    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
     class Providers:
         def set_duration_provider(self, callback, *args): self.operation = callback
         def set_transition_provider(self, callback, *args): self.transition = callback
@@ -173,7 +173,7 @@ def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     movement = problem.transition(SimpleNamespace(after=0, state=state, start_seconds=0.))
     assert movement.status == gds.DurationStatus.FEASIBLE
     # Подменяется только видимость; обработка недоступности использует код callback.
-    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     refused = problem.operation(SimpleNamespace(after=0, state=movement.end_state, start_seconds=9.))
     accepted = problem.operation(SimpleNamespace(after=0, state=movement.end_state, start_seconds=10.))
@@ -183,9 +183,9 @@ def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
 
 @pytest.mark.parametrize('owner', ['station', 'source'])
 def test_l3_observation_outage_blocks_scan_only(monkeypatch, owner):
-    from mission_planner.domain import Action
-    from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
-    import mission_planner.plugins.twin.antenna.antennaarray as twin
+    from planner.domain import Action
+    from planner.plugins.twin.antenna.antennaarray import antenna_trace
+    import planner.plugins.twin.antenna.antennaarray as twin
     monkeypatch.setattr(antenna, 'az_el', lambda s, p, e, t, x: (1. + .01*t, 1.))
     monkeypatch.setattr(twin, 'visibility', lambda *args, **kwargs: {'visible': True, 'elevation_margin_deg': 1.})
     stations = [station(name) for name in ('A', 'B', 'C')]

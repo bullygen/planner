@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from msb_arch.errors import HandlerError
 
-from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import artifact_orbit_payload
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry
-from mission_planner.domain import ExperimentIntent, PlanEvaluation, ScheduleCandidate, ScienceEvaluation
+from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import artifact_orbit_payload
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry
+from planner.domain import ExperimentIntent, PlanEvaluation, ScheduleCandidate, ScienceEvaluation
 from fixtures.interferometry import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 from spacecraft.test_orbit_files import orbit_fixture
 
 
@@ -91,7 +91,7 @@ def test_hash_and_relative_path_are_checked(workflow):
 
 
 def test_short_comparison_uses_objectives_excludes_failure_and_resumes_cache(workflow, monkeypatch):
-    from mission_planner.operations.workflow import Evaluate
+    from planner.operations.workflow import Evaluate
 
     planner, _, _, search = workflow
     calls = []

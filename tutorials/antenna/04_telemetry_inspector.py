@@ -1,4 +1,4 @@
-"""Общий web inspector на antennaarray: поля станций без ресурсов КА.
+"""Локальный инспектор сохранённой телеметрии antennaarray: поля станций без ресурсов КА.
 
 Выполняет учебный GDS → L3 через MSB и сохраняет JSON-сводку и PNG.
 Станции/источники синтетические; flight/science acceptance не подменяется.
@@ -8,15 +8,15 @@ import argparse
 import json
 from pathlib import Path
 
-from mission_planner.adapters.web.plots import render_plot
-from mission_planner.adapters.web.telemetry import telemetry_summary
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.runtime.plots import render_plot
+from planner.runtime.telemetry import telemetry_summary
+from planner import MissionPlanner
+from planner.storage.local_project_store import ProjectStore
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -24,7 +24,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Явные физические входы этого опыта и окна сканов."""

@@ -5,11 +5,11 @@ import math
 import numpy as np
 import pytest
 
-from mission_planner.domain import SyntheticDataset
-from mission_planner.plugins.science.svlbi import (VisibilityScienceEngine, averaged_operator,
+from planner.domain import SyntheticDataset
+from planner.plugins.science.svlbi import (VisibilityScienceEngine, averaged_operator,
                                                   baseline_noise_jy, image_grid, spectral_factors)
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.science.svlbi_image_metrics import image_fidelity
+from planner.plugins.science.svlbi_image_metrics import image_fidelity
 
 
 def sky():
@@ -97,6 +97,6 @@ def test_exact_fidelity_has_explicit_infinite_status_and_json_safe_inverse():
     ([[-1., 2.]], [[0., 1.]]), ([[1.]], [[float('nan')]]), ([[float('inf')]], [[1.]]),
     ([[1.]], [[1., 2.]])])
 def test_invalid_fidelity_inputs_do_not_create_a_scientific_score(reference, image):
-    from mission_planner.errors import PlannerError
+    from planner.errors import PlannerError
     with pytest.raises(PlannerError, match='IMAGE_METRIC_INVALID'):
         image_fidelity(reference, image)

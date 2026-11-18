@@ -4,7 +4,7 @@ import math
 
 from copy import deepcopy
 
-from mission_planner.domain import TimeWindow
+from planner.domain import TimeWindow
 
 
 from fixtures.power_inputs import reference_solar_array
@@ -37,7 +37,7 @@ def catalogue_demo_intent(*, seed=42):
     Короткая интеграционная задача; не каталог ALMA и не параметры реальных AGN.
     Окна науки фиксированы, обслуживание/калибровку размещает GDS с native slew.
     """
-    from mission_planner.plugins.science.data_products import calibration_catalogue
+    from planner.plugins.science.data_products import calibration_catalogue
 
     intent = demo_intent(seed=seed, scan_count=3)
     scenario, horizon = intent.scenario, 180.
@@ -84,14 +84,14 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
 
     import erfa
 
-    from mission_planner.domain import EngineProfile, ExperimentIntent
-    from mission_planner.physics.astrometry.geometry import apparent_direction
-    from mission_planner.physics.astrometry.geometry import earth_matrix
+    from planner.domain import EngineProfile, ExperimentIntent
+    from planner.physics.astrometry.geometry import apparent_direction
+    from planner.physics.astrometry.geometry import earth_matrix
     from fixtures.spacecraft import demo_intent as spacecraft_demo
 
     base = spacecraft_demo(seed=seed, exposure_s=10., scan_count=1)
     scenario = base.scenario
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     scenario.scenario, scenario.name = "svlbi", "svlbi-demo"
     scenario.goal_reference_fields = goal_reference_fields("svlbi")
     scenario.profile = EngineProfile(name="svlbi", twin="soap")

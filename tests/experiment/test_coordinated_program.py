@@ -6,8 +6,8 @@ import pytest
 from msb_arch.errors import HandlerError
 
 from experiment.coordinated_cases import coordinated_system
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
 
 
 def compile_program(planner, system):
@@ -19,8 +19,8 @@ def compile_program(planner, system):
 def test_shared_observations_use_one_gds_and_both_model_histories(monkeypatch, instrumented):
     from functools import wraps
 
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
     planner, system = coordinated_system()
 
@@ -68,7 +68,7 @@ def test_disjoint_observations_can_run_at_the_same_time():
 
 @pytest.mark.parametrize('difference', ['short', 'long', 'target'])
 def test_changed_execution_does_not_confirm_requested_common_observation(monkeypatch, difference):
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     planner,system=coordinated_system()
     original=AntennaTwin.simulate_nominal
     def altered(self,schedule,seed=42):
@@ -130,7 +130,7 @@ def test_no_original_observations_are_run_for_idle_model():
 
 
 def test_modified_native_physics_needs_recompilation():
-    from mission_planner.plugins.experiment.system_runtime import model_programs
+    from planner.plugins.experiment.system_runtime import model_programs
 
     planner, system = coordinated_system()
     program = compile_program(planner, system)

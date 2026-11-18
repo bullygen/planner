@@ -6,9 +6,9 @@
 
 import json
 
-from mission_planner.domain import ConstraintSpec
-from mission_planner.domain.formula_constraints import bind_formula, formula_satisfied
-from mission_planner.domain.precedence import precedence_satisfied, validate_precedence
+from planner.domain import ConstraintSpec
+from planner.domain.formula_constraints import bind_formula, formula_satisfied
+from planner.domain.precedence import precedence_satisfied, validate_precedence
 
 
 def example():

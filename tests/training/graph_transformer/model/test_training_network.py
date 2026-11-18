@@ -5,14 +5,14 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from mission_planner.plugins.training.graph_transformer.environment.masks import hard_mask
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.plugins.training.graph_transformer.environment.masks import hard_mask
+from planner.plugins.training.graph_transformer.model.graph import (
     STATE_FEATURES,
     build_graph,
     fit_normalization,
     prefix_state,
 )
-from mission_planner.plugins.training.graph_transformer.model.network import (
+from planner.plugins.training.graph_transformer.model.network import (
     SMOKE_ARCHITECTURE,
     PlannerNetwork,
     tensor_graph,
@@ -86,7 +86,7 @@ def test_teacher_forcing_learns_and_masks_have_finite_gradients():
 
 def test_spacecraft_prefix_uses_body_momentum_and_only_past_telemetry():
     """Момент корпуса преобразуется H=Iω, сумма RW не подменяет индивидуальный предел."""
-    from mission_planner.domain import Action
+    from planner.domain import Action
     from fixtures.spacecraft import demo_intent as spacecraft_demo
     intent = spacecraft_demo(exposure_s=3, scan_count=1)
     intent.scenario.config["soap_payload"]["spacecraft"]["inertia_tensor"] = [2., 3., 4.]

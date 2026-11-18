@@ -6,21 +6,21 @@
 
 import argparse
 from copy import deepcopy
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.parameters import ParameterRegistry, registry_product
-from mission_planner.plugins.experiment.antenna.system_transfers import attach_ground_receiver
-from mission_planner.plugins.experiment.data_transport.routes import configure_delivery_routes
-from mission_planner.plugins.parameter_passports import attach_passport
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.parameters import ParameterRegistry, registry_product
+from planner.plugins.experiment.antenna.system_transfers import attach_ground_receiver
+from planner.plugins.experiment.data_transport.routes import configure_delivery_routes
+from planner.plugins.parameter_passports import attach_passport
 import math
 import erfa
 import numpy as np
-from mission_planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot
-from mission_planner.physics.astrometry.geometry import earth_matrix, eop_values
-from mission_planner.plugins.experiment.spacecraft.system_transfers import attach_downlink_transmitter
-from mission_planner.plugins.experiment.composition import compose_experiment
-from mission_planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot
+from planner.physics.astrometry.geometry import earth_matrix, eop_values
+from planner.plugins.experiment.spacecraft.system_transfers import attach_downlink_transmitter
+from planner.plugins.experiment.composition import compose_experiment
+from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -154,15 +154,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """
     import math
     import numpy as np
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
@@ -456,7 +456,7 @@ def make_downlink_system(*, latency_s=1.0, deadline_s=6.0, science_start_s=6.0):
         "ra_rad": math.atan2(direction[1], direction[0]) % (2 * math.pi),
         "dec_rad": math.asin(direction[2]),
     }
-    from mission_planner.physics.antenna.antenna import az_el
+    from planner.physics.antenna.antenna import az_el
 
     station = {
         "station_id": "ground-a",

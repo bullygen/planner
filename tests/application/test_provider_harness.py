@@ -2,10 +2,10 @@
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, EngineSpec, MissionProject
-from mission_planner.integration import ApplicationPlugin, EngineFactory, ScenarioTask, object_schema
-from mission_planner.testing import (
+from planner import MissionPlanner
+from planner.domain import DataProduct, EngineSpec, MissionProject
+from planner.integration import ApplicationPlugin, EngineFactory, ScenarioTask, object_schema
+from planner.testing import (
     assert_factory_isolated,
     assert_operation_contract,
     assert_request_rejected,
@@ -81,6 +81,6 @@ def test_factory_harness_and_singleton_rejection():
     declaration = EngineFactory('twin', 'isolated', IsolatedAdapter)
     assert assert_factory_isolated(declaration, project)['plugin_id'] == 'isolated'
     singleton = IsolatedAdapter(None)
-    from mission_planner.errors import PlannerError
+    from planner.errors import PlannerError
     with pytest.raises(PlannerError, match='ENGINE_FACTORY_SHARED_INSTANCE'):
         assert_factory_isolated(EngineFactory('twin', 'isolated', lambda context: singleton), project)

@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.orbits import OrbitTable
-from mission_planner.plugins.twin.spacecraft.soap_adapter import orbit_files
+from planner.errors import PlannerError
+from planner.physics.spacecraft.orbits import OrbitTable
+from planner.plugins.twin.spacecraft.soap_adapter import orbit_files
 from spacecraft.test_orbit_files import orbit_fixture
 
 
@@ -101,9 +101,9 @@ def test_tiny_last_step_across_chunk_boundary_cannot_publish(tmp_path, monkeypat
 
 def test_l4_projection_uses_external_ariadna_and_declared_wavelength():
     from astropy.time import Time
-    from mission_planner.plugins.science.astrometry.ariadna import PolynomialResult
-    from mission_planner.plugins.science.astrometry.ariadna_cfx import instant
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.plugins.science.astrometry.ariadna import PolynomialResult
+    from planner.plugins.science.astrometry.ariadna_cfx import instant
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
     from interferometry.svlbi_cases import scientific_execution
     run = scientific_execution(station_count=3)
     dataset = VisibilityObservationEngine().generate(run)

@@ -6,13 +6,13 @@
 
 import json
 
-from mission_planner.domain import (Action, BlockContract, EngineProfile, Goals, ObservationGoal,
+from planner.domain import (Action, BlockContract, EngineProfile, Goals, ObservationGoal,
     ScenarioSnapshot, ScheduleCandidate)
-from mission_planner.domain.block_decisions import prepare_block_starts
-from mission_planner.domain.hierarchy import configuration_hash
-from mission_planner.domain.plans import freeze_selection, insert_block, intent_from_schedule
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner.domain.block_decisions import prepare_block_starts
+from planner.domain.hierarchy import configuration_hash
+from planner.domain.plans import freeze_selection, insert_block, intent_from_schedule
+from planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner.plugins.scheduler.checker import check_schedule
 
 
 def example():

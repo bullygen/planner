@@ -5,19 +5,19 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import DynamicConstraintFeedback, PlanEvaluation, ScienceEvaluation, TwinRunResult
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.learned_selection import rank_predictions
-from mission_planner.plugins.outer.optimization.nsga import CandidateIntents, DecisionCodec, history_front
-from mission_planner.plugins.training.core.storage import publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.inference.inference_request import infer_request
-from mission_planner.plugins.training.graph_transformer.inference.outer_observations import (
+from planner.domain import DynamicConstraintFeedback, PlanEvaluation, ScienceEvaluation, TwinRunResult
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.learned_selection import rank_predictions
+from planner.plugins.outer.optimization.nsga import CandidateIntents, DecisionCodec, history_front
+from planner.plugins.training.core.storage import publish_json, read_json
+from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.inference.inference_request import infer_request
+from planner.plugins.training.graph_transformer.inference.outer_observations import (
     save_outer_observation,
 )
-from mission_planner.plugins.training.graph_transformer.inference.outer_request import outer_response
+from planner.plugins.training.graph_transformer.inference.outer_request import outer_response
 from training.graph_transformer.environment.test_training_runtime_contract import (
     input_factory,
     manifest_factory,
@@ -194,8 +194,8 @@ def test_fallback_returns_original_pool_order_without_false_predictions(outer_pr
 
 
 def test_msb_sorted_json_save_export_restore_needs_no_new_operation(outer_protocol, tmp_path):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.storage.local_project_store import ProjectStore
     data = outer_protocol
     request = data.request()
     request['pareto_archive'] = [save_outer_observation(data.planner, data.intent, data.variables, [2.], data.observation())]
@@ -240,7 +240,7 @@ def test_history_context_contains_only_feasible_true_nondominated_vectors():
 
 
 def test_optimizer_and_benchmark_share_requested_archive_preferences(outer_fixture, monkeypatch):
-    from mission_planner.plugins.outer.optimization import learned_selection
+    from planner.plugins.outer.optimization import learned_selection
     data = outer_fixture
     data.intent.scenario.config['learned_outer'].update(use_pareto_archive=True, objective_preferences={'score': 1.})
     seen = []
@@ -259,8 +259,8 @@ def test_optimizer_and_benchmark_share_requested_archive_preferences(outer_fixtu
 
 @pytest.mark.parametrize('matching', [False, True])
 def test_public_archive_preferences_require_matching_production_benchmark(outer_protocol, monkeypatch, matching):
-    from mission_planner.plugins.outer.optimization.learned import outer_search_contract
-    from mission_planner.plugins.training.graph_transformer.evaluation import approval
+    from planner.plugins.outer.optimization.learned import outer_search_contract
+    from planner.plugins.training.graph_transformer.evaluation import approval
     from training.graph_transformer.evaluation.benchmark_fixtures import (
         DEFINITIONS,
         admission_evidence,

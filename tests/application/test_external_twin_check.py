@@ -3,8 +3,8 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.registry import engine_spec
-from mission_planner.domain import (
+from planner.runtime.registry import engine_spec
+from planner.domain import (
     Action,
     DynamicConstraintFeedback,
     EngineProfile,
@@ -14,9 +14,9 @@ from mission_planner.domain import (
     ScheduleCandidate,
     TwinRunResult,
 )
-from mission_planner.domain.plans import require_checked, schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner.domain.plans import require_checked, schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
 
 
 def schedule():
@@ -92,7 +92,7 @@ def test_selected_antenna_twin_is_not_replaced_by_builtin_physics(monkeypatch):
                              goals=intent.goals, actions=[action])
     def forbidden(_):
         pytest.fail('Должен вызываться выбранный исполнитель, а не встроенная физика')
-    monkeypatch.setattr('mission_planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
+    monkeypatch.setattr('planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
     twin = ContractTwin()
     result = check_schedule(plan, dynamics=True, twin=twin)
     assert result.status == 'FEASIBLE' and len(twin.calls) == 1
@@ -133,9 +133,9 @@ def test_result_must_refer_to_the_same_schedule():
 @pytest.mark.parametrize('damage,code', [('type', 'TWIN_RESULT_INVALID'),
     ('input', 'TWIN_INPUT_CHANGED'), ('schedule', 'TWIN_RESULT_MISMATCH')])
 def test_public_simulate_rejects_bad_output_without_changing_project(damage, code):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.runtime.registry import EngineRegistry
+    from planner.domain import MissionProject
 
     class InvalidTwin(ContractTwin):
         def simulate_nominal(self, plan, seed=42):

@@ -5,16 +5,16 @@
 План задан явно, чтобы результат LP не зависел от выбора расписания GDS.
 """
 
-from mission_planner.domain.simulation import native_result_view
+from planner.domain.simulation import native_result_view
 import argparse
 import json
 from pathlib import Path
 import numpy as np
-from mission_planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
-from mission_planner.domain.plans import require_checked
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
+from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
+from planner.domain.plans import require_checked
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -148,15 +148,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """
     import math
     import numpy as np
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")

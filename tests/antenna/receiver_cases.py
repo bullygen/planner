@@ -1,6 +1,6 @@
 """Синтетическая геометрия для проверки единого состояния привода, не радиоканала."""
 
-from mission_planner.domain import (
+from planner.domain import (
     Action,
     EngineProfile,
     Goals,
@@ -9,8 +9,8 @@ from mission_planner.domain import (
     ScheduleCandidate,
     TimeWindow,
 )
-from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner.physics.spacecraft.trajectory import SampledTrajectory
+from planner.plugins.scheduler.checker import check_schedule
 
 
 def receiver_plan():

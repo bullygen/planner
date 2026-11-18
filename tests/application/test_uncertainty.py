@@ -2,9 +2,9 @@
 
 import pytest
 
-from mission_planner.app.fidelity import assess_fidelity, validate_policy
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner.runtime.fidelity import assess_fidelity, validate_policy
+from planner import MissionPlanner
+from planner.domain import (
     Action,
     BlockContract,
     Goals,
@@ -12,12 +12,12 @@ from mission_planner.domain import (
     ObservationGoal,
     ScheduleCandidate,
 )
-from mission_planner.domain.hierarchy import configuration_hash
-from mission_planner.domain.plans import freeze_selection, insert_block
-from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics.statistics import binomial_interval
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.uncertainty import assess_ensemble
+from planner.domain.hierarchy import configuration_hash
+from planner.domain.plans import freeze_selection, insert_block
+from planner.errors import PlannerError
+from planner.physics.statistics.statistics import binomial_interval
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.uncertainty import assess_ensemble
 from fixtures.antenna import demo_intent
 
 
@@ -144,11 +144,11 @@ def test_robustness_objective_enters_actual_msb_evaluation():
 
 
 def test_benchmark_counts_ensemble_calls(tmp_path):
-    from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import (
+    from planner.plugins.training.graph_transformer.evaluation.benchmark import (
         CountingTwin,
         evaluate_plan,
     )
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     intent = demo_intent(scan_count=2)
     intent.scenario.config["robustness"] = {"configuration": {"seed": 9, "samples_per_stratum": 3}}
     store = ProjectStore(tmp_path)

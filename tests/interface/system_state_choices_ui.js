@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const context={structuredClone};vm.createContext(context);
-vm.runInContext(fs.readFileSync('src/mission_planner/ui/input_form.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/input_form.js','utf8'),context);
 const {value,project,description,schema}=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const editor=context.InputFormEditor, root=['data','state_conditions',0];
 const read=()=>({result:description});

@@ -3,19 +3,19 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, Goals, ObservationGoal, TwinRunResult, Violation
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from mission_planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
+from planner.domain import Action, DynamicConstraintFeedback, Goals, ObservationGoal, TwinRunResult, Violation
+from planner.errors import PlannerError
+from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
+from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 from spacecraft.test_spacecraft_resource_contracts import schedule
 from spacecraft.test_single_dish_values import execution as sd_execution
 from interferometry.svlbi_cases import scientific_plan as vlbi_plan
 from interferometry.test_svlbi_sequence import execution as vlbi_execution
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+from planner.plugins.science.svlbi import VisibilityObservationEngine
 
 
 def recording(name, begin, end, bands=('GP3',), routes=None):
@@ -176,7 +176,7 @@ def test_partial_vlbi_scan_uses_actual_integration_for_radiometer_noise():
     rows = [r for r in data.records if r['scan_id'] == scan.name]
     assert rows and all(r['coherent_integration_s'] == 1. for r in rows)
     assert all(r['end_s'] <= scan.start_s + 1. or r['start_s'] >= scan.get_end_s() - 1. for r in rows)
-    from mission_planner.plugins.science.svlbi import baseline_noise_jy
+    from planner.plugins.science.svlbi import baseline_noise_jy
     config = plan.scenario.config
     for row in rows:
         station = next(s for s in config['stations'] if s['station_id'] == row['ground_station_id'])
@@ -207,7 +207,7 @@ def test_simultaneous_hardware_faults_require_joint_power_state():
 def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branch():
     from application.test_science_degradation import fixture
     from application.test_science_degradation import configuration
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture()
     observer = registry.resolve('observation', plan.scenario)
     observer.observation_assessment = lambda execution, data: {
@@ -226,7 +226,7 @@ def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branc
 def test_abort_snapshot_does_not_import_future_ssd_loss_or_forget_failed_downlink():
     from application.test_routine_conditions import spacecraft_result
     from application.test_routine_conditions import rule
-    from mission_planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+    from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
     plan, run = spacecraft_result(rule())  # Abort at t=2, exactly on resource grid.
     config = schedule().scenario.config['resources']
     plan.scenario.config['resources'] = config
@@ -267,7 +267,7 @@ def test_known_unplaced_optional_goal_failure_has_no_effect_on_other_observation
 def test_invalid_observer_contract_is_not_counted_as_random_hardware_failure(assessment):
     from application.test_science_degradation import fixture
     from application.test_science_degradation import configuration
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture()
     registry.resolve('observation', plan.scenario).observation_assessment = lambda execution, data: assessment
     with pytest.raises(PlannerError, match='EXPOSURE_CONTRACT_INVALID'):

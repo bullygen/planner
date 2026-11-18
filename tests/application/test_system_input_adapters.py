@@ -3,10 +3,10 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin, SystemInputAdapter, validate_plugins
-from mission_planner.app.system_inputs import describe_system_input
-from mission_planner.domain import DataProduct
-from mission_planner.errors import PlannerError
+from planner.runtime.extensions import ApplicationPlugin, SystemInputAdapter, validate_plugins
+from planner.runtime.system_inputs import describe_system_input
+from planner.domain import DataProduct
+from planner.errors import PlannerError
 
 
 def describe_catalogue(source):
@@ -58,15 +58,15 @@ def test_stateful_object_cannot_omit_its_clock():
 
 
 def test_adapter_uses_the_same_input_envelopes_as_the_http_task():
-    from mission_planner.domain import TimeWindow
+    from planner.domain import TimeWindow
     plugin=ApplicationPlugin(name='unsupported',system_inputs=(SystemInputAdapter('window',TimeWindow,describe_catalogue),))
     with pytest.raises(PlannerError,match='SYSTEM_INPUT_ADAPTER_INVALID'):
         validate_plugins((plugin,))
 
 
 def test_public_notebook_and_package_helpers_accept_the_same_description():
-    from mission_planner.integration import SystemInputAdapter as PublicAdapter
-    from mission_planner.integration import notebook_plugins, plugin
+    from planner.integration import SystemInputAdapter as PublicAdapter
+    from planner.integration import notebook_plugins, plugin
     adapter=PublicAdapter('laboratory-catalogue',DataProduct,describe_catalogue,formats=('laboratory-1.0',))
     source=DataProduct(name='x',format_id='laboratory-1.0',data={'value':1})
     notebook=describe_system_input(notebook_plugins(system_inputs=(adapter,)),source)
@@ -76,7 +76,7 @@ def test_public_notebook_and_package_helpers_accept_the_same_description():
 
 @pytest.mark.parametrize('failure', ['unknown', 'static_owner', 'own_state', 'no_clock'])
 def test_dependent_object_requires_an_existing_state_owner(failure):
-    from mission_planner.app.system_inputs import validated_description
+    from planner.runtime.system_inputs import validated_description
     value={'clock':{'epoch_utc':'2026-01-01T00:00:00Z','horizon_s':10.},'objects':[
         {'id':'body','title':'Носитель','roles':['carrier'],'stateful':True,'identity':{}},
         {'id':'feed','title':'Прибор','roles':['instrument'],'stateful':False,

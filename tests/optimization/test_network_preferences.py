@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import gds
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.optimization.network_preferences import install_network_weights
-from mission_planner.plugins.scheduler.optimization.statistics import ProblemAudit
-from mission_planner.plugins.scheduler.optimization.statistics import measure_gds
+from planner.errors import PlannerError
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.optimization.network_preferences import install_network_weights
+from planner.plugins.scheduler.optimization.statistics import ProblemAudit
+from planner.plugins.scheduler.optimization.statistics import measure_gds
 from optimization.test_gds_network_weights import problem
 from optimization.test_gds_network_weights import weights
 from optimization.test_soft_preferences import intent

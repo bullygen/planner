@@ -9,8 +9,8 @@
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from mission_planner.domain import ObservationGoal, TimeWindow
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.domain import ObservationGoal, TimeWindow
+from planner.storage.local_project_store import ProjectStore
 
 with TemporaryDirectory() as directory:
     root = Path(directory)
@@ -63,6 +63,31 @@ artifact_store=store, run_directory=...)`. После нужных шагов в
 переносит файлы проекта, но не устанавливает библиотеки и не копирует
 произвольные абсолютные пути из конфигурации. Эфемериды, каталоги и окружение
 моделей нужно подготовить явно. [Внешние зависимости](../external_modules/README.md).
+
+## Перейти на пакет planner
+
+Короткие имена MSB-типов и формат `ProjectStore` сохранены. Обычное открытие
+прежнего проекта не выполняет модели и не переписывает данные. Для проверяемой
+копии используйте версионированный мигратор установленной библиотеки:
+
+```bash
+python -m planner.storage.package_migration --data-root data --source baseline --target baseline-planner
+python -m planner.storage.package_migration --data-root data --source baseline --target baseline-planner --apply
+```
+
+Первый вызов проверяет проект и CAS и выдаёт dry-run. Второй создаёт отдельный
+проект только после проверки копии. Оригинальный JSON сохраняется в CAS копии,
+паспорт — в `files/migrations/package-1.0.json`. Числа, единицы, физические
+payload, опубликованные результаты, журналы и прежние конверты не переписываются.
+Существующий целевой проект вызывает отказ. Пользовательский Python-код и
+активные записи серверной очереди этот мигратор не изменяет.
+
+`resolve_type_alias` разрешает прежние полные имена **зарегистрированных типов
+ядра** через allowlist без импорта по строке. Эта карта не интерпретирует поля
+`type` внутри произвольных физических данных. Новые внешние типы требуют
+своего установленного совместимого провайдера. Изменение реализации не даёт
+права продолжить старый численный job с другим кодом: для него нужен прежний
+runtime либо новая явная подача.
 
 ## Продолжить прерванный расчёт
 

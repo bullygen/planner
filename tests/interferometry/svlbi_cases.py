@@ -1,7 +1,7 @@
 """Explicit synthetic L3 inputs with the complete external ARIADNA model."""
 from copy import deepcopy
 from astrometry.ariadna_cases import scientific_intent
-from mission_planner.domain import Action, ScheduleCandidate, TwinRunResult, DynamicConstraintFeedback
+from planner.domain import Action, ScheduleCandidate, TwinRunResult, DynamicConstraintFeedback
 from fixtures.interferometry import demo_intent
 
 
@@ -42,7 +42,7 @@ def scientific_execution(station_count=1, scan_count=1):
 
 
 def scientific_plan(count=3):
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     return check_schedule(scientific_execution(station_count=3, scan_count=count).schedule)
 
 

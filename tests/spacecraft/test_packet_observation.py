@@ -5,12 +5,12 @@ from copy import deepcopy
 import pytest
 from spacecraft.test_delivery_clock import plan_with_clock
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DynamicConstraintFeedback, MissionProject, ObservationGoal, TwinRunResult
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
-from mission_planner.plugins.science.spacecraft.packet_observation import PacketDeliveryObservationEngine
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner import MissionPlanner
+from planner.domain import DynamicConstraintFeedback, MissionProject, ObservationGoal, TwinRunResult
+from planner.errors import PlannerError
+from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
+from planner.plugins.science.spacecraft.packet_observation import PacketDeliveryObservationEngine
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 
 
 def packet_plan(latency=1.):

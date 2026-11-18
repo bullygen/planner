@@ -10,7 +10,7 @@ import argparse
 from datetime import date
 import json
 from pathlib import Path
-from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry
+from planner.plugins.parameters import ParameterRecord, ParameterRegistry
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -144,15 +144,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """
     import math
     import numpy as np
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")

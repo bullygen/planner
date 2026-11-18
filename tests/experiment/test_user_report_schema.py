@@ -3,8 +3,8 @@ import runpy
 from pathlib import Path
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject, DataProduct
+from planner import MissionPlanner
+from planner.domain import MissionProject, DataProduct
 from fixtures.saved_evaluations import antenna_evaluation, svlbi_evaluation
 
 
@@ -24,4 +24,4 @@ def test_user_defined_report_is_a_validated_product_without_experiment_task(file
     assert DataProduct.from_dict(product.to_dict()).data_schema == example.get('SCHEMA', example.get('REPORT_SCHEMA'))
     assert project.get_item(product.name).data == product.data
     assert not {'antenna_report', 'svlbi_report', 'spacecraft_report'} & planner.registry.describe_tasks().keys()
-    assert not list(Path('src/mission_planner/plugins/experiment').rglob('*-plan-result-*.schema.json'))
+    assert not list(Path('src/planner/plugins/experiment').rglob('*-plan-result-*.schema.json'))

@@ -13,12 +13,12 @@ import pytest
 from experiment.test_experiment_protocol import definition
 from experiment.test_experiment_protocol import observation
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_results import read_analysis
-from mission_planner.plugins.experiment.experiment_results import run_product
-from mission_planner.plugins.experiment.experiments import read_protocol
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_results import read_analysis
+from planner.plugins.experiment.experiment_results import run_product
+from planner.plugins.experiment.experiments import read_protocol
+from planner.storage.local_project_store import ProjectStore
 
 
 def saved_analysis(tmp_path, *, formats=None, control=None):
@@ -66,7 +66,7 @@ def test_saved_analysis_reopens_and_view_never_recomputes(tmp_path, monkeypatch)
     reopened = MissionPlanner(store.open("study"), artifact_store=store)
     def forbidden(*args, **kwargs):
         pytest.fail("Opening/exporting must not recompute statistics or run a model")
-    monkeypatch.setattr("mission_planner.plugins.experiment.experiment_tasks.compare_runs", forbidden)
+    monkeypatch.setattr("planner.plugins.experiment.experiment_tasks.compare_runs", forbidden)
     before = reopened.project.fingerprint()
     report = reopened.run_task(reopened.project.get_item(result.name), task="experiment_analysis_view")
     assert reopened.project.fingerprint() == before
@@ -102,7 +102,7 @@ def test_standalone_plotting_has_identical_bytes_without_aps(tmp_path):
     for name in ("protocol.json", "analysis.json", "plotting.py"):
         (directory / name).write_bytes(store.read_artifact("study", exported.artifacts[name]))
     script = "import runpy, sys; sys.argv = ['plotting.py']; runpy.run_path('plotting.py', run_name='__main__'); "
-    script += "assert not any(name == 'mission_planner' or name.startswith('mission_planner.') for name in sys.modules)"
+    script += "assert not any(name == 'planner' or name.startswith('planner.') for name in sys.modules)"
     subprocess.run([sys.executable, "-I", "-c", script], cwd=directory, check=True, timeout=20)
     for path in sorted(directory.glob("comparison-*")):
         assert path.read_bytes() == store.read_artifact("study", exported.artifacts[path.name])

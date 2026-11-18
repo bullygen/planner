@@ -288,7 +288,7 @@ L3. Общий соединительный модуль не создаёт с�
 Счётчики полезны для сравнения стоимости алгоритмов. Они не измеряют
 физическую точность, чувствительность приёмника или качество изображения.
 
-Исходники: [подключение GDS](../../../src/mission_planner/plugins/scheduler/optimization/gds_adapter.py),
-[локальное окно](../../../src/mission_planner/plugins/scheduler/window.py),
-[сводка работы](../../../src/mission_planner/plugins/scheduler/optimization/statistics.py),
-[динамические веса](../../../src/mission_planner/plugins/scheduler/optimization/network_preferences.py).
+Исходники: [подключение GDS](../../../src/planner/plugins/scheduler/optimization/gds_adapter.py),
+[локальное окно](../../../src/planner/plugins/scheduler/window.py),
+[сводка работы](../../../src/planner/plugins/scheduler/optimization/statistics.py),
+[динамические веса](../../../src/planner/plugins/scheduler/optimization/network_preferences.py).

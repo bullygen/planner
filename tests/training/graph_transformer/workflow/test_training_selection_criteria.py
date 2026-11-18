@@ -4,8 +4,8 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.workflow.active_criteria import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.workflow.active_criteria import (
     HypervolumeImprovement,
     boundary_result,
     validate_criteria,

@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.domain import MissionProject, ModelRegistryEntry
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.inference.inference_request import model_entry
+from planner.domain import MissionProject, ModelRegistryEntry
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.inference.inference_request import model_entry
 
 
 def record(name, state, parent=None, *, weights='same-weights'):

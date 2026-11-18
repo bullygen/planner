@@ -2,9 +2,9 @@
 
 import pytest
 
-from mission_planner.domain import ModelRegistryEntry
-from mission_planner.plugins.training.core.storage import by_role
-from mission_planner.plugins.training.graph_transformer.model.model_artifacts import (
+from planner.domain import ModelRegistryEntry
+from planner.plugins.training.core.storage import by_role
+from planner.plugins.training.graph_transformer.model.model_artifacts import (
     candidate_from_training,
     resolve_candidate,
 )
@@ -68,8 +68,8 @@ def test_registration_accepts_two_roles_and_keeps_explicit_promotion(registry_fi
 
 
 def test_collect_can_use_training_run_without_registering_it(registry_fixture, monkeypatch):
-    from mission_planner.domain import TeacherPlans, TrainingInstances
-    from mission_planner.plugins.training.graph_transformer.workflow import aggregation
+    from planner.domain import TeacherPlans, TrainingInstances
+    from planner.plugins.training.graph_transformer.workflow import aggregation
     planner, make_run = registry_fixture
     run = make_run(); planner.project.add_item(run)
     def collect(context, instances, entries, configuration):

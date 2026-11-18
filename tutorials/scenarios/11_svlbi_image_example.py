@@ -10,12 +10,12 @@ from copy import deepcopy
 import argparse
 import json
 from pathlib import Path
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna.antenna import visibility
-from mission_planner.physics.astrometry.geometry import eop_values
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna import visibility
+from planner.physics.astrometry.geometry import eop_values
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -23,7 +23,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -157,15 +157,15 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
     """
     import math
     from copy import deepcopy
-    from mission_planner.domain import TimeWindow
+    from planner.domain import TimeWindow
     import erfa
-    from mission_planner.domain import EngineProfile, ExperimentIntent
-    from mission_planner.physics.astrometry.geometry import apparent_direction
-    from mission_planner.physics.astrometry.geometry import earth_matrix
+    from planner.domain import EngineProfile, ExperimentIntent
+    from planner.physics.astrometry.geometry import apparent_direction
+    from planner.physics.astrometry.geometry import earth_matrix
 
     base = build_spacecraft_input(seed=seed, exposure_s=10.0, scan_count=1)
     scenario = base.scenario
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
 
     scenario.scenario, scenario.name = ("svlbi", "svlbi-demo")
     scenario.goal_reference_fields = goal_reference_fields("svlbi")
@@ -276,8 +276,8 @@ def observation_sequence(
     """
     import math
     from copy import deepcopy
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
 
     if (
         type(scan_count) is not int
@@ -392,15 +392,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """
     import math
     import numpy as np
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
@@ -878,7 +878,7 @@ def make_report(planner, evaluation, *, name="my-interferometry-report"):
     Батарея, накопители, два радиоканала и особый science_score не обязательны.
     Неизвестная наука остаётся None, единицы берутся из ответа L4.
     """
-    from mission_planner.domain import DataProduct
+    from planner.domain import DataProduct
 
     report = DataProduct(
         name=name,
@@ -911,8 +911,8 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + "\n")
     if args.run:
-        from mission_planner.app.manipulator import MissionPlanner
-        from mission_planner.domain import MissionProject
+        from planner import MissionPlanner
+        from planner.domain import MissionProject
 
         project = MissionProject(name="image-example")
         project.add_item(intent)

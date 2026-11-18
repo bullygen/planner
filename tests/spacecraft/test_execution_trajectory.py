@@ -2,7 +2,7 @@
 
 import pytest
 
-from mission_planner.domain import (
+from planner.domain import (
     DynamicConstraintFeedback,
     EngineProfile,
     Goals,
@@ -10,9 +10,9 @@ from mission_planner.domain import (
     ScheduleCandidate,
     TwinRunResult,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
 
 
 def result():

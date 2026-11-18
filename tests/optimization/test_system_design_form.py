@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 from antenna.system_program_cases import observing_system
 
-from mission_planner.plugins.experiment.system_search_tasks import design_candidate
+from planner.plugins.experiment.system_search_tasks import design_candidate
 
 
 def saved_definition(system):

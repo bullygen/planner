@@ -8,7 +8,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from soap_adapter.simulator import SoapSimulator
-from mission_planner.ports.simulator import SimulationStatus
+from planner.ports.simulator import SimulationStatus
 
 FAKE_SOAP = r'''#!/usr/bin/env python3
 from datetime import datetime, timedelta
@@ -241,7 +241,7 @@ class SimulatorHistoryTests(unittest.TestCase):
 
     def test_actual_run_passport_records_override_files_parser_and_upstream(self):
         """Только fake executable с двумя заданными строками, не физический SOAP."""
-        from mission_planner.storage.local_project_store import file_digest
+        from planner.storage.local_project_store import file_digest
         override = self.root / 'override.dat'
         override.write_text('external fixture v1')
         self.payload.setdefault('filenames', {}).setdefault('input', {})['fixture_extra'] = str(override)
@@ -258,7 +258,7 @@ class SimulatorHistoryTests(unittest.TestCase):
         self.assertEqual(before['external_data']['filenames.input.fixture_extra']['sha256'], file_digest(override))
         self.assertTrue({'outputs', 'payload', 'runner', 'issues', 'module'} <= before['adapter']['implementation']['files'].keys())
         self.assertEqual(before['adapter']['version'], SoapSimulator.ADAPTER_VERSION)
-        from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+        from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
         from types import SimpleNamespace
         twin = SoapTwin(simulator=self.simulator)
         scenario = SimpleNamespace(config={'soap_payload': self.payload})

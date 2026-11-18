@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.domain import Action
-from mission_planner.plugins.experiment.data_transport.system_transfers import transmission_volumes
+from planner.domain import Action
+from planner.plugins.experiment.data_transport.system_transfers import transmission_volumes
 
 
 def trace(rows, *, channels=("a",)):

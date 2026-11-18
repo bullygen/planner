@@ -10,11 +10,11 @@ from types import SimpleNamespace as NS
 import pytest
 import torch
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.learning import optimization
-from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.learning import optimization
+from planner.plugins.training.graph_transformer.learning import trainer as learning
 from fixtures.training import smoke_training_configuration
-from mission_planner.storage.local_project_store import digest
+from planner.storage.local_project_store import digest
 
 
 def config(**overrides):
@@ -155,7 +155,7 @@ def test_failed_batch_is_discarded_without_used_labels(failure):
 @pytest.mark.parametrize('split,limit,expected', [('train', 3, [4., 10.]), ('train', 1, [2.]),
                                                ('validation', 3, [])])
 def test_epoch_wires_stream_limits_partial_batch_and_usage_without_autograd(monkeypatch, split, limit, expected):
-    from mission_planner.plugins.training.graph_transformer.data import partitions
+    from planner.plugins.training.graph_transformer.data import partitions
     rows = [None, 2., 6., 10., 100.]
     monkeypatch.setattr(partitions, 'training_rows', lambda *args, **kwargs: iter(rows))
     monkeypatch.setattr(learning, 'shuffled_records', lambda records, *args: records)
@@ -183,7 +183,7 @@ def test_epoch_wires_stream_limits_partial_batch_and_usage_without_autograd(monk
 
 
 def test_disabled_policy_is_rejected_before_loading_graph_or_model():
-    from mission_planner.plugins.training.graph_transformer.inference.engine import decode_proposals
+    from planner.plugins.training.graph_transformer.inference.engine import decode_proposals
     bundle = NS(contract={'head_label_sources': {'policy': {'trained': False}}})
     with pytest.raises(PlannerError, match='MODEL_HEAD_UNTRAINED'):
         decode_proposals(None, bundle, None, None, {})
@@ -191,7 +191,7 @@ def test_disabled_policy_is_rejected_before_loading_graph_or_model():
 
 @pytest.mark.parametrize('failure', ['nonfinite', 'cancel', 'empty'])
 def test_epoch_failure_cleans_pending_gradient_and_does_not_step(monkeypatch, failure):
-    from mission_planner.plugins.training.graph_transformer.data import partitions
+    from planner.plugins.training.graph_transformer.data import partitions
     monkeypatch.setattr(partitions, 'training_rows', lambda *args, **kwargs: iter([0, 1]))
     monkeypatch.setattr(learning, 'shuffled_records', lambda records, *args: records)
     monkeypatch.setattr(learning, 'control_progress', lambda *args, **kwargs: None)
@@ -219,7 +219,7 @@ def test_epoch_failure_cleans_pending_gradient_and_does_not_step(monkeypatch, fa
 
 
 def test_ui_help_covers_editable_settings_for_request_and_saved_configuration():
-    from mission_planner.domain.configuration_help import configuration_help
+    from planner.domain.configuration_help import configuration_help
     rows = configuration_help()['entries']
     for owner, prefix in [('operation:train', ['configuration']), ('TrainingRun', ['config'])]:
         fields = {'.'.join(row['path'][len(prefix):]): row for row in rows

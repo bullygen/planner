@@ -5,21 +5,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.antenna.antenna_failures import SCHEMA
-from mission_planner.plugins.twin.antenna.antenna_failures import TWIN_FAILURES
-from mission_planner.plugins.twin.antenna.antenna_failures import OBSERVATION_FAILURES
-from mission_planner.plugins.twin.antenna.antenna_failures import apply_failures
-from mission_planner.plugins.twin.antenna.antenna_failures import compile_failures
-from mission_planner.plugins.twin.antenna.antenna_failures import failure_catalogue
-from mission_planner.plugins.twin.antenna.antenna_failures import validate_named_failures
-from mission_planner.plugins.science.antenna.antenna_masks import failed_scan_mask
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.uncertainty import assess_ensemble, exposure_seconds, fault_variant, _validate_configuration
+from planner.domain import Action, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.twin.antenna.antenna_failures import SCHEMA
+from planner.plugins.twin.antenna.antenna_failures import TWIN_FAILURES
+from planner.plugins.twin.antenna.antenna_failures import OBSERVATION_FAILURES
+from planner.plugins.twin.antenna.antenna_failures import apply_failures
+from planner.plugins.twin.antenna.antenna_failures import compile_failures
+from planner.plugins.twin.antenna.antenna_failures import failure_catalogue
+from planner.plugins.twin.antenna.antenna_failures import validate_named_failures
+from planner.plugins.science.antenna.antenna_masks import failed_scan_mask
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.uncertainty import assess_ensemble, exposure_seconds, fault_variant, _validate_configuration
 from fixtures.antenna import demo_intent
 
 
@@ -40,14 +40,14 @@ def fixture(monkeypatch=None, *, science=False):
                     resources=goal.resources, start_s=60., duration_s=25.)
     plan = ScheduleCandidate(name='small', scenario=intent.scenario, goals=intent.goals, actions=[action])
     if monkeypatch is not None:
-        from mission_planner.physics.antenna import antenna
-        import mission_planner.plugins.twin.antenna.antennaarray as twin
+        from planner.physics.antenna import antenna
+        import planner.plugins.twin.antenna.antennaarray as twin
         monkeypatch.setattr(antenna, 'az_el', lambda s, p, e, t, x: (4.+.1*t, 45.+.01*t))
         monkeypatch.setattr(twin, 'visibility', lambda *args, **kwargs: {'visible': True, 'elevation_margin_deg': 20.})
         plan = check_schedule(plan, dynamics=True)
         assert plan.status == 'FEASIBLE'
     engines = {'twin': AntennaTwin(), 'observation': EopObservationEngine(), 'science': FisherScienceEngine()}
-    from mission_planner.plugins.builtin import application_plugin
+    from planner.plugins.builtin import application_plugin
     return plan, SimpleNamespace(resolve=lambda kind, scenario: engines[kind],
                                  application_plugins=lambda: (application_plugin(),))
 
@@ -140,7 +140,7 @@ def test_bad_faults_fail_before_expensive_evaluation(failure):
 
 
 def test_preflight_scope_engine_support_duplicates_and_stratum_typos():
-    from mission_planner.app.fidelity import validate_assessment
+    from planner.runtime.fidelity import validate_assessment
     plan, registry = fixture()
     validate_assessment(plan.scenario, registry, {'configuration': assessment([interval()])})
     plan.scenario.scenario = 'svlbi'
@@ -169,7 +169,7 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
     assert execution.success and execution.final_state == nominal.final_state
     assert execution.telemetry == nominal.telemetry
     assert [a.name for a in execution.executed_actions] == ['actual-scan']
-    import mission_planner.plugins.science.astrometry.antennaarray as module
+    import planner.plugins.science.astrometry.antennaarray as module
     monkeypatch.setattr(module, 'gaussian_sample', lambda *a, **k: pytest.fail('Masked scan must not allocate/sample covariance'))
     failed = observation.generate(execution, seed=53)
     assert not failed.records and failed.provenance['model_scope'] == data.provenance['model_scope']
@@ -188,7 +188,7 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
 
 
 def test_exposure_contract_accepts_completed_history_once(monkeypatch):
-    from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
+    from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
     plan, registry = fixture(monkeypatch)
     draft, receipt = prepare_antenna_event(plan, interval(at_utc='2026-10-09T00:01:40Z', end_utc='2026-10-09T00:02:00Z'))
     assert not draft.actions

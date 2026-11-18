@@ -52,9 +52,9 @@ def evaluation_values(result):
 def capture(case, directory):
     """Execute the same standalone public Python examples used by authors of providers."""
     if case == 'catalogue':
-        from mission_planner.app.job_manager import JobManager
-        from mission_planner.app.manipulator import MissionPlanner
-        from mission_planner.domain import MissionProject
+        from aps_app.jobs.job_manager import JobManager
+        from planner import MissionPlanner
+        from planner.domain import MissionProject
         planner = MissionPlanner(MissionProject(name='contract-baseline'))
         catalogue = planner.get_catalogue()
         if 'public_operations' in catalogue:
@@ -82,8 +82,8 @@ def capture(case, directory):
         full = result.to_dict()
         return full, {key: full[key] for key in ('ok', 'status', 'final_state', 'issues')}
     if case == 'ariadna':
-        from mission_planner.app.manipulator import MissionPlanner
-        from mission_planner.domain import MissionProject
+        from planner import MissionPlanner
+        from planner.domain import MissionProject
         intent = module['make_intent'](ROOT / 'data/system/science/ariadna/linux_p1550p2650.440t')
         project = MissionProject(name='ariadna-baseline')
         project.add_item(intent)
@@ -146,10 +146,10 @@ def main():
             packages[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             packages[name] = None
-    import mission_planner
+    import planner
     document = {'case': arguments.case, 'packages': previous_capture['packages'] if previous_capture else packages,
                 'package_location': (previous_capture.get('package_location') if previous_capture
-                                     else str(Path(mission_planner.__file__).resolve())),
+                                     else str(Path(planner.__file__).resolve())),
                 'projection_version': 2,
                 'projection_of': str(arguments.from_receipt) if arguments.from_receipt else None,
                 'semantic_sha256': identity(values),
@@ -159,7 +159,10 @@ def main():
         previous = json.loads(arguments.compare.read_text())
         expected = (evaluation_values(previous['full_result']) if arguments.case in {'l2', 'l3', 'l4', 'ariadna'}
                     else previous['semantic_values'])
-        assert expected == values, 'Observable calculation changed; inspect both receipts'
+        # Catalogue defaults can contain tuples in Python and lists in their
+        # saved JSON. Compare the canonical portable representation, including
+        # the same strict finite-number policy used for the baseline digest.
+        assert identity(expected) == identity(values), 'Observable calculation changed; inspect both receipts'
     print(json.dumps({'case': arguments.case, 'semantic_sha256': document['semantic_sha256'],
                       'compared': str(arguments.compare) if arguments.compare else None}))
 

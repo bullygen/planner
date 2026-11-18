@@ -5,9 +5,9 @@ import math
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
-from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
+from planner.errors import PlannerError
+from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
+from planner.physics.instrumentation.radiometry import radiometer_sigma
 
 
 def test_radiometer_time_bandwidth_polarizations_and_reference():

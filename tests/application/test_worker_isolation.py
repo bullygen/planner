@@ -6,9 +6,9 @@ import sys
 
 from fixtures.antenna import demo_intent
 
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.worker import run_worker
-from mission_planner.storage.local_project_store import ProjectStore
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.worker import run_worker
+from planner.storage.local_project_store import ProjectStore
 
 
 def workspace(tmp_path):
@@ -33,7 +33,7 @@ def test_two_independent_workers_publish_from_one_project_version(tmp_path):
             claim = jobs.claim(job_id=job['id'])
             stream = (tmp_path / (job['id'] + '.log')).open('w')
             streams.append(stream)
-            processes.append(subprocess.Popen([sys.executable, '-m', 'mission_planner.app.run_controller',
+            processes.append(subprocess.Popen([sys.executable, '-m', 'aps_app.jobs.run_controller',
                 '--data-root', str(store.root), '--job', job['id'], '--token', claim['token']],
                 stdout=stream, stderr=subprocess.STDOUT))
         assert [process.wait(timeout=40) for process in processes] == [0, 0]
@@ -68,7 +68,7 @@ def test_native_process_death_keeps_supervisor_and_next_job_alive(tmp_path, monk
         return original([sys.executable, '-c', code], **options)
 
     with monkeypatch.context() as patch:
-        patch.setattr('mission_planner.app.worker.subprocess.Popen', crash_driver)
+        patch.setattr('aps_app.jobs.worker.subprocess.Popen', crash_driver)
         run_worker(store.root, once=True, job_id=first['id'])
     stopped = jobs.get(first['id'])
     assert stopped['status'] == 'PAUSED' and stopped['result_name'] is None

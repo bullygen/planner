@@ -6,10 +6,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.domain import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry
+from planner.domain import (
     EngineProfile,
     EngineSpec,
     ExperimentIntent,
@@ -17,24 +17,24 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TeacherPlans,
 )
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, publish_json, publish_records, read_json
-from mission_planner.plugins.training.graph_transformer.data.episode_contract import canonical_fields
-from mission_planner.plugins.training.graph_transformer.data.episodes import pack_masks
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-from mission_planner.plugins.training.graph_transformer.data.manifests import (
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, publish_json, publish_records, read_json
+from planner.plugins.training.graph_transformer.data.episode_contract import canonical_fields
+from planner.plugins.training.graph_transformer.data.episodes import pack_masks
+from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+from planner.plugins.training.graph_transformer.data.manifests import (
     finalize_manifest,
     selected_engine_profiles,
     source_metadata,
     validate_dataset_manifest,
 )
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     FEATURE_SCHEMA,
     NODE_FEATURES,
     STATE_FEATURES,
 )
-from mission_planner.storage.local_project_store import ProjectStore, digest
+from planner.storage.local_project_store import ProjectStore, digest
 from training.graph_transformer.model.test_model_contract import registry_fixture
 
 
@@ -51,13 +51,13 @@ class FixtureTrainingDomain:
     perturbation_generator_id = 'REFERENCE_SOLVER'
 
     def teacher(self, planner, intent, *, restart, physical_checks):
-        from mission_planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
+        from planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
         return PreparedTeacher(intent, planner.registry.resolve('scheduler', intent.scenario), 'REFERENCE_SOLVER',
                                {'restart': restart, 'physical_checks': physical_checks},
                                'physical' if physical_checks else 'structural_only')
 
     def check_plan(self, planner, schedule):
-        from mission_planner.plugins.scheduler.checker import check_schedule
+        from planner.plugins.scheduler.checker import check_schedule
         return check_schedule(schedule)
 
     def input_bindings(self, intent):
@@ -79,7 +79,7 @@ class FixtureTrainingDomain:
         return {'temperature_k': row['temperature_k']} if 'temperature_k' in row else {}
 
     def hard_mask(self, intent, prefix, **kwargs):
-        from mission_planner.domain import Action
+        from planner.domain import Action
         selected = {action.goal_id for action in prefix}
         start = max((action.get_end_s() for action in prefix), default=0.)
         actions = [None if goal.name in selected else Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id,
@@ -89,8 +89,8 @@ class FixtureTrainingDomain:
 
 
 def fixture_registry(version='1.0'):
-    from mission_planner.plugins.training.graph_transformer.workflow.operations import OPERATIONS
-    from mission_planner.plugins.training.core.contracts import operation_contracts
+    from planner.plugins.training.graph_transformer.workflow.operations import OPERATIONS
+    from planner.plugins.training.core.contracts import operation_contracts
     def metadata_only(*args, **kwargs):
         raise AssertionError('Этот fixture объявляет происхождение; вычислитель должен быть задан тестом явно')
     registry = EngineRegistry(plugins=(ApplicationPlugin(name='fixture', training_domains={'laboratory': FixtureTrainingDomain()},
@@ -104,7 +104,7 @@ def fixture_registry(version='1.0'):
 
 @pytest.fixture
 def manifest_factory(tmp_path, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data import episodes
     store = ProjectStore(tmp_path / 'data')
     planner = MissionPlanner(store.create('manifests'), registry=fixture_registry(), artifact_store=store, run_directory=tmp_path / 'run')
     # Настоящий builder индексов получает уже заданные episodes; физические
@@ -230,7 +230,7 @@ def test_manifest_rejects_corruption_and_inconsistent_statistics(manifest_factor
 def test_missing_source_metadata_is_not_replaced_with_current_installation(manifest_factory, damage):
     planner, make = manifest_factory
     _, teachers = make()
-    from mission_planner.plugins.training.core.storage import iter_records
+    from planner.plugins.training.core.storage import iter_records
     row = next(iter(iter_records(planner, teachers.instances_ref)))
     instance = read_json(planner, row['reference'])
     if damage == 'missing': del instance['engine_profiles']
@@ -271,7 +271,7 @@ def test_manifest_and_source_versions_survive_project_transfer(manifest_factory,
 
 
 def test_bad_manifest_is_rejected_before_training_allocates_model(manifest_factory, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     planner, make = manifest_factory
     dataset, _ = make()
     del dataset.manifest['created_at']
@@ -283,7 +283,7 @@ def test_bad_manifest_is_rejected_before_training_allocates_model(manifest_facto
 
 
 def test_declared_index_hash_must_match_dataset_references(manifest_factory):
-    from mission_planner.plugins.training.graph_transformer.data.manifests import validate_dataset_artifacts
+    from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_artifacts
     planner, make = manifest_factory
     dataset, _ = make()
     validate_dataset_artifacts(dataset)
@@ -295,7 +295,7 @@ def test_declared_index_hash_must_match_dataset_references(manifest_factory):
 
 
 def test_changed_episode_changes_manifest_identity_and_keeps_original(manifest_factory):
-    from mission_planner.plugins.training.core.storage import iter_records
+    from planner.plugins.training.core.storage import iter_records
     planner, make = manifest_factory
     original, teacher = make()
     before = deepcopy(original.to_dict())
@@ -304,7 +304,7 @@ def test_changed_episode_changes_manifest_identity_and_keeps_original(manifest_f
     episode['metrics']['duration_s'] += .25
     episode['plan'][0]['duration_s'] += .25
     episode['objective_vector_fast']['duration_s'] += .25
-    from mission_planner.plugins.training.graph_transformer.metrics.label_sources import label_groups
+    from planner.plugins.training.graph_transformer.metrics.label_sources import label_groups
     episode.update(label_groups(episode))
     rows[0]['reference'] = publish_json(planner, 'fixture-episode', episode).to_dict()
     reference, _ = publish_records(planner, 'plans-index', rows)

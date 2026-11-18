@@ -8,12 +8,12 @@ import pytest
 
 mujoco = pytest.importorskip('mujoco', reason='Требуется отдельный mujoco-core для проверки внешнего L3')
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import Goals, MissionProject, ScheduleCandidate
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.builtin import application_plugin
+from planner import MissionPlanner
+from planner.domain import Goals, MissionProject, ScheduleCandidate
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.builtin import application_plugin
 
 
 @pytest.fixture
@@ -38,8 +38,8 @@ def planner_for(module, intent):
 def test_real_mujoco_is_used_in_planning_check_and_execution(module, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail('Новый симулятор не должен обращаться к прежней физике антенны или SOAP')
-    monkeypatch.setattr('mission_planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
-    monkeypatch.setattr('mission_planner.plugins.twin.spacecraft.soap_twin.SoapTwin.simulate_nominal', forbidden)
+    monkeypatch.setattr('planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
+    monkeypatch.setattr('planner.plugins.twin.spacecraft.soap_twin.SoapTwin.simulate_nominal', forbidden)
     intent = module.example_intent()
     before = intent.to_dict()
     planner = planner_for(module, intent)
@@ -121,7 +121,7 @@ def test_local_repair_preserves_locked_command_and_replays_original_initial_stat
 
 
 def test_new_kinematics_cannot_silently_use_antenna_callbacks(module):
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
     with pytest.raises(PlannerError, match='SCHEDULER_TWIN_INCOMPATIBLE'):
@@ -129,8 +129,8 @@ def test_new_kinematics_cannot_silently_use_antenna_callbacks(module):
 
 
 def test_zero_worker_budget_stops_before_native_model_creation(module, monkeypatch, tmp_path):
-    from mission_planner.app.compute_budget import RuntimeBudget
-    from mission_planner.ports.runtime_budget import budget_scope
+    from aps_app.jobs.compute_budget import RuntimeBudget
+    from planner.ports.runtime_budget import budget_scope
     intent = module.example_intent()
     plan = check_schedule(ScheduleCandidate(name='budget-check', scenario=intent.scenario,
                                            goals=Goals(name='none'), actions=[]))
@@ -147,8 +147,8 @@ def test_zero_worker_budget_stops_before_native_model_creation(module, monkeypat
 
 
 def test_shared_budget_counts_prefixes_and_final_execution(module, tmp_path):
-    from mission_planner.app.compute_budget import RuntimeBudget
-    from mission_planner.ports.runtime_budget import budget_scope
+    from aps_app.jobs.compute_budget import RuntimeBudget
+    from planner.ports.runtime_budget import budget_scope
     intent = module.example_intent()
     planner = planner_for(module, intent)
     budget = RuntimeBudget(tmp_path, {'simulator_calls': 10, 'wall_time_s': 20})
@@ -160,9 +160,9 @@ def test_shared_budget_counts_prefixes_and_final_execution(module, tmp_path):
 
 
 def test_single_bridge_keeps_nonzero_control_transitions_in_the_final_plan(module):
-    from mission_planner.domain import Action
-    from mission_planner.integration import GdsOracleAdapter
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.domain import Action
+    from planner.integration import GdsOracleAdapter
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     def bridge(query, context):
         if query.phase == 'transition':
             command = Action(name='coast-' + query.goal.name, goal_id='coast-' + query.goal.name,
@@ -185,7 +185,7 @@ def test_single_bridge_keeps_nonzero_control_transitions_in_the_final_plan(modul
 
 def test_oracle_cannot_confirm_an_operation_without_a_real_model_result(module):
     from types import SimpleNamespace
-    from mission_planner.integration import GdsOracleAdapter
+    from planner.integration import GdsOracleAdapter
     intent = module.example_intent()
     adapter = GdsOracleAdapter(lambda query, context: context.decision(query.duration_s))
     context = adapter.prepare(intent.scenario, intent.goals.get_items(), twin=module.MujocoTwin(),

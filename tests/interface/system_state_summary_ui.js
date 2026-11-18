@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const context={};vm.createContext(context);
-vm.runInContext(fs.readFileSync('src/mission_planner/ui/execution_summary.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/execution_summary.js','utf8'),context);
 const input=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),describe=context.ExecutionSummary.stateConditions;
 let rows=describe(input);assert.strictEqual(rows.length,1);
 assert.strictEqual(rows[0].status,'Предусловие выполнено');assert.strictEqual(rows[0].units.value,'rad');

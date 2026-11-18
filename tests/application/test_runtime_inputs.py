@@ -4,9 +4,9 @@ import pytest
 from msb_arch.errors import HandlerError
 
 from application.test_functional_modules import action, planner_for
-from mission_planner.domain import DataProduct, ScheduleCandidate
-from mission_planner.integration import Module
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner.domain import DataProduct, ScheduleCandidate
+from planner.integration import Module
+from planner.plugins.scheduler.checker import check_schedule
 
 
 def read_input(schedule, context):

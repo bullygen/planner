@@ -6,15 +6,15 @@ model. Neither fixture claims native dynamics or substitutes for mission tests.
 from copy import deepcopy
 import pytest
 from spacecraft.test_solar_observation import solar_plan
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry, engine_spec
-from mission_planner.domain import Action, DynamicConstraintFeedback, ExperimentIntent, ObservationGoal, ScheduleCandidate, TimeWindow, TwinRunResult
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.asset_studies import read_study, shared_resource_check, study_product
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.experiment.asset_studies import study_product
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry, engine_spec
+from planner.domain import Action, DynamicConstraintFeedback, ExperimentIntent, ObservationGoal, ScheduleCandidate, TimeWindow, TwinRunResult
+from planner.errors import PlannerError
+from planner.plugins.experiment.asset_studies import read_study, shared_resource_check, study_product
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.experiment.asset_studies import study_product
+from planner.storage.local_project_store import ProjectStore
 
 class FixedScheduler:
     SCENARIOS = ('spacecraft',)

@@ -5,8 +5,8 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.reaction_wheels import seize_balanced_wheel
+from planner.errors import PlannerError
+from planner.physics.spacecraft.reaction_wheels import seize_balanced_wheel
 
 
 def energy(inertia, axes, axial, omega, momenta):

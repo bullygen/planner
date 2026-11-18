@@ -5,16 +5,16 @@ import pytest
 from msb_arch.errors import HandlerError
 
 from experiment.composition_cases import combined_system
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import (
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import (
     read_system,
     system_product,
     system_view,
     validate_system,
 )
-from mission_planner.plugins.experiment.composition import compose_experiment
+from planner.plugins.experiment.composition import compose_experiment
 
 
 def test_joint_composition_preserves_one_ground_identity_and_distinct_receiver():

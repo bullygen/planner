@@ -8,8 +8,8 @@ import json
 
 import pytest
 
-from mission_planner.domain import DatasetManifest
-from mission_planner.plugins.training.core.storage import by_role, read_json
+from planner.domain import DatasetManifest
+from planner.plugins.training.core.storage import by_role, read_json
 from training.graph_transformer.evaluation.benchmark_fixtures import register_with_literal_benchmark
 from training.graph_transformer.model.test_model_contract import registry_fixture
 
@@ -17,7 +17,7 @@ from training.graph_transformer.model.test_model_contract import registry_fixtur
 @pytest.fixture
 def recorded_training(registry_fixture, monkeypatch):
     """MSB вызывает тот же Train handler, но не optimizer или научные модели."""
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     planner, make_run = registry_fixture
     run = make_run()
     dataset = DatasetManifest(name='fixture-dataset', manifest=run.dataset_manifest,
@@ -51,8 +51,8 @@ def test_python_session_journal_is_linked_without_invented_worker_manifest(recor
 def test_resolved_optimizer_defaults_preserve_original_python_request(recorded_training):
     from copy import deepcopy
 
-    from mission_planner.plugins.training.graph_transformer.evaluation.provenance import registration_evidence
-    from mission_planner.plugins.training.graph_transformer.learning.optimization import (
+    from planner.plugins.training.graph_transformer.evaluation.provenance import registration_evidence
+    from planner.plugins.training.graph_transformer.learning.optimization import (
         optimization_configuration,
     )
     from fixtures.training import smoke_training_configuration
@@ -76,13 +76,13 @@ def test_resolved_optimizer_defaults_preserve_original_python_request(recorded_t
 @pytest.mark.parametrize('optimizer', [{'name': 'adamw', 'betas': [.8, .95]},
                                      {'name': 'sgd', 'momentum': .9, 'nesterov': True}])
 def test_editable_optimizer_configuration_survives_msb_save_and_bundle(recorded_training, monkeypatch, tmp_path, optimizer):
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
-    from mission_planner.plugins.training.graph_transformer.learning.optimization import (
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning.optimization import (
         optimization_configuration,
     )
     from fixtures.training import smoke_training_configuration
-    from mission_planner.storage.local_project_store import digest
+    from planner.storage.local_project_store import digest
     planner, dataset, template = recorded_training
     requested = {**smoke_training_configuration(), 'batch_size': 3, 'optimizer': optimizer,
                  'loss_weights': {'policy': .5, 'outcome': {'fixture_metric': 0.}, 'ranking': {'fixture_metric': 2.}}}
@@ -109,7 +109,7 @@ def test_editable_optimizer_configuration_survives_msb_save_and_bundle(recorded_
 
 @pytest.mark.parametrize('change', ['unrecorded', 'configuration', 'dataset'])
 def test_unmatched_imported_training_run_has_explicit_unavailable_evidence(recorded_training, change):
-    from mission_planner.plugins.training.graph_transformer.evaluation.provenance import registration_evidence
+    from planner.plugins.training.graph_transformer.evaluation.provenance import registration_evidence
     planner, dataset, template = recorded_training
     if change != 'unrecorded':
         planner.train(dataset, configuration=template.config)
@@ -123,8 +123,8 @@ def test_unmatched_imported_training_run_has_explicit_unavailable_evidence(recor
 @pytest.fixture
 def completed_job(recorded_training, monkeypatch):
     """Два инфраструктурных этапа: durable job и отдельная регистрация результата."""
-    from mission_planner.app import run_controller
-    from mission_planner.app.job_manager import JobManager
+    from aps_app.jobs import run_controller
+    from aps_app.jobs.job_manager import JobManager
     planner, dataset, template = recorded_training
     store = planner.artifact_store
     versions = read_json(planner, by_role(template, 'model-contract'))['versions']
@@ -132,7 +132,7 @@ def completed_job(recorded_training, monkeypatch):
     store.save(planner.project.name, planner.project)
     jobs = JobManager(store)
     with monkeypatch.context() as admission:
-        admission.setattr('mission_planner.app.provenance.software_manifest', run_controller.software_manifest)
+        admission.setattr('planner.runtime.provenance.software_manifest', run_controller.software_manifest)
         job = jobs.enqueue(planner.project.name, 'train', dataset.name, {'configuration': template.config},
                            'fixture', planner.project.fingerprint())
     claim = jobs.claim(kind='trainer', job_id=job['id'])
@@ -143,7 +143,7 @@ def completed_job(recorded_training, monkeypatch):
 
 
 def test_worker_result_manifest_and_journal_survive_project_transfer(completed_job, tmp_path):
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     store, project_id, job_id, result_name = completed_job
     project = store.open(project_id)
     run = project.get_item(job_id)
@@ -173,7 +173,7 @@ def test_worker_result_manifest_and_journal_survive_project_transfer(completed_j
                                        ('reference', 'TRAINING_JOURNAL_MISMATCH'),
                                        ('versions', 'TRAINING_VERSION_MISMATCH')])
 def test_registration_rejects_corrupted_training_evidence(completed_job, tmp_path, damage, code):
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     store, project_id, job_id, result_name = completed_job
     project = store.open(project_id)
     source = project.get_item(job_id)
@@ -194,9 +194,9 @@ def test_registration_rejects_corrupted_training_evidence(completed_job, tmp_pat
 
 
 def test_generic_run_evidence_keeps_existing_result_and_deduplicates_names(tmp_path):
-    from mission_planner.app.run_artifacts import publish_run_evidence
-    from mission_planner.domain import DataProduct, RunManifest
-    from mission_planner.storage.local_project_store import ProjectStore, atomic_json
+    from aps_app.jobs.run_artifacts import publish_run_evidence
+    from planner.domain import DataProduct, RunManifest
+    from planner.storage.local_project_store import ProjectStore, atomic_json
     store = ProjectStore(tmp_path/'data'); project = store.create('generic')
     result = DataProduct(name='existing', format_id='laboratory-1.0', data={'sample': 1.})
     manifest = RunManifest(name='run', project_fingerprint=project.fingerprint(), scenario_hash='0'*64,
@@ -211,7 +211,7 @@ def test_generic_run_evidence_keeps_existing_result_and_deduplicates_names(tmp_p
 
 
 def test_registration_verifies_worker_journal_without_loading_it(completed_job, tmp_path, monkeypatch):
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     store, project_id, _job_id, result_name = completed_job
     original = store.read_artifact
     def read(project_id, reference):

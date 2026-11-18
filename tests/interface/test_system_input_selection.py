@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def test_async_model_object_choices_preserve_current_selection():
-    script = Path('src/mission_planner/ui/input_form.js').resolve()
+    script = Path('src/app/backend/aps_app/ui/input_form.js').resolve()
     program = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 class Element {

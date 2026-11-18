@@ -7,8 +7,8 @@ from types import SimpleNamespace as NS
 import pytest
 import torch
 
-from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+from planner.plugins.training.core.storage import by_role, iter_records, read_json
+from planner.plugins.training.graph_transformer.learning import trainer as learning
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
@@ -127,8 +127,8 @@ def test_weighted_outcomes_disable_nan_outputs_without_counting_their_labels(mon
     (((1., 2.), (2., 1.)), '1'), (((2., 2.), (1., 1.)), None),
     (((1., 1.), (1., 1.)), None), (((2., None), (1., 2.)), None)])
 def test_ranking_builder_keeps_only_dominating_pairs_of_same_instance(manifest_factory, monkeypatch, values, better):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.metrics.label_sources import (
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.metrics.label_sources import (
         episode_sources,
         label_groups,
     )

@@ -15,7 +15,7 @@ let selected=null;
 const host={$,state,node,button:(text,handler)=>Object.assign(node('button',text),{click:handler}),
  items:()=>Object.values(state.project.items),selectObject:name=>{selected=name;},projectURL:path=>'/api/projects/fixture'+path,
  formatMetric:value=>value,statuses:{RUNNING:'Выполняется',QUEUED:'В очереди',COMPLETE:'Завершён'}};
-const source=read('src/mission_planner/plugins/training/core/ui/training.js');
+const source=read('src/planner/plugins/training/core/ui/training.js');
 const install=new Function(source.replace('export function install','function install')+';return install;')();
 const extension=install(host);
 const model={type:'ModelRegistryEntry',name:'model <img onerror=fail()>',state:'EXPERIMENTAL',contract:{weights_sha256:'a'.repeat(64),training_dataset_id:'dataset'}};
@@ -71,7 +71,7 @@ check(rows('Вызовы симулятора и fallback')[0][1]==='Нет да
 check(!section('Test: Spearman по семействам'),'Old diagnostics cleared on next object');
 
 // Ядро вызывает объявленные расширения при выборе и обновлении очереди.
-const app=read('src/mission_planner/ui/app.js');new Function(app);
+const app=read('src/app/backend/aps_app/ui/app.js');new Function(app);
 const extensions={emit:(hook,...args)=>extension[hook]?.(...args)};
 const renderSource=app.slice(app.indexOf('function renderTraining('),app.indexOf('async function refreshUsers('));
 const render=new Function('$','state','refreshConfigurationHelp','items','trainingTypes','button','labels','selectObject','json','operations','operationInputAllowed','canWrite','extensions',

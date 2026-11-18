@@ -4,18 +4,18 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import TeacherPlans
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import (
+from planner.domain import TeacherPlans
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
     publish_records,
     read_json,
 )
-from mission_planner.plugins.training.graph_transformer.data import episodes
-from mission_planner.plugins.training.graph_transformer.data.production import select_simulation_batch
-from mission_planner.plugins.training.graph_transformer.data.sampling import validate_mix
+from planner.plugins.training.graph_transformer.data import episodes
+from planner.plugins.training.graph_transformer.data.production import select_simulation_batch
+from planner.plugins.training.graph_transformer.data.sampling import validate_mix
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.workflow.test_training_workflow_contract import workflow
 

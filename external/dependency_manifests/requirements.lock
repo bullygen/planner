@@ -3,6 +3,7 @@
 asc-gds==0.3.0
 about-time==4.2.1
 alive-progress==3.3.0
+alembic==1.20.1
 annotated-types==0.8.0
 anyio==4.15.1
 argon2-cffi==25.1.0
@@ -24,6 +25,7 @@ dill==0.4.1
 fastapi==0.118.0
 fonttools==4.66.1
 graphemeu==0.7.2
+greenlet==3.5.6
 h11==0.16.0
 httpcore==1.0.9
 httpx==0.28.1
@@ -35,6 +37,7 @@ jsonschema==4.25.1
 jsonschema-specifications==2025.9.1
 kiwisolver==1.5.1
 lazy-loader==0.6
+Mako==1.4.3
 matplotlib==3.10.6
 msb_arch==3.3.0
 networkx==3.7
@@ -44,6 +47,8 @@ pathspec==1.1.1
 pillow==12.3.0
 pluggy==1.6.0
 psutil==7.1.0
+psycopg==3.3.2
+psycopg-binary==3.3.2
 pyarrow==21.0.0
 pybind11==3.0.1
 pycparser==3.1
@@ -66,6 +71,7 @@ scipy==1.16.2
 setuptools==84.0.0
 six==1.17.0
 sortedcontainers==2.4.0
+SQLAlchemy==2.0.58
 starlette==0.48.0
 tifffile==2026.9.20
 typing-inspection==0.4.4

@@ -6,21 +6,21 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import Action, ScheduleCandidate, TeacherPlans, TrainingInstances
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import (
+from planner.domain import Action, ScheduleCandidate, TeacherPlans, TrainingInstances
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
     publish_records,
     read_json,
 )
-from mission_planner.plugins.training.graph_transformer.data.production import (
+from planner.plugins.training.graph_transformer.data.production import (
     perturb_plans,
     restore_plan,
     solve_teacher,
 )
-from mission_planner.plugins.training.graph_transformer.environment.teachers import (
+from planner.plugins.training.graph_transformer.environment.teachers import (
     PreparedTeacher,
     prepare_teacher,
 )
@@ -54,7 +54,7 @@ class ReadyTeacher:
 
 @pytest.fixture
 def teacher_fixture(input_factory, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data import production as dataset
     planner, make = input_factory
     intent, record = make()
     engine = ReadyTeacher(planner.registry.get('scheduler', 'fixture-scheduler').spec)
@@ -164,9 +164,9 @@ def test_invalid_restart_and_physical_flag_rejected_before_teacher(teacher_fixtu
 
 
 def test_builtin_teacher_owns_gds_seed_handling_and_passes_requested_mode(teacher_fixture, monkeypatch):
-    from mission_planner.app.extensions import ApplicationPlugin
-    from mission_planner.plugins.scheduler.optimization import gds_adapter
-    from mission_planner.plugins.training.graph_transformer.environment.adapters import AntennaTrainingDomain
+    from planner.runtime.extensions import ApplicationPlugin
+    from planner.plugins.scheduler.optimization import gds_adapter
+    from planner.plugins.training.graph_transformer.environment.adapters import AntennaTrainingDomain
     data = teacher_fixture
     data.planner.registry.plugins = (ApplicationPlugin(name='builtin-fixture', training_domains={'laboratory': AntennaTrainingDomain()}),)
     modes = []
@@ -220,8 +220,8 @@ def test_custom_checker_handles_restore_and_perturbation_and_old_labels_are_drop
 
 @pytest.mark.parametrize('ood', [True, False])
 def test_aggregation_uses_same_registered_teacher_and_preserves_metadata(teacher_fixture, monkeypatch, ood):
-    from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-    from mission_planner.plugins.training.graph_transformer.workflow import aggregation
+    from planner.plugins.training.graph_transformer.inference import engine as inference
+    from planner.plugins.training.graph_transformer.workflow import aggregation
     data = teacher_fixture
     entry = NS(contract={'weights_sha256': 'a'*64, 'trained_stages': ['gds_imitation_pretrain', 'simulator_value_training', 'pairwise_ranking'],
                          'parameter_count': 1, 'regression_heads': []}, state='EXPERIMENTAL')

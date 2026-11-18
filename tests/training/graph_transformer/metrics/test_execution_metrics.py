@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.plugins.training.graph_transformer.metrics.execution_metrics import (
+from planner.plugins.training.graph_transformer.metrics.execution_metrics import (
     ExecutionAccumulator,
     execution_summary,
     measured_outcomes,
@@ -96,11 +96,11 @@ def test_size_strata_report_observed_quality_and_do_not_zero_missing_metrics():
 def test_l2_failed_execution_retains_measurements_and_externalizes_plan(monkeypatch, tmp_path):
     from antenna.test_antenna_state import checked_plan
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult
-    from mission_planner.plugins.training.core.storage import read_json
-    from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult
+    from planner.plugins.training.core.storage import read_json
+    from planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
+    from planner.storage.local_project_store import ProjectStore
     plan = checked_plan(monkeypatch)
     store = ProjectStore(tmp_path / "data")
     project = store.create("metrics")

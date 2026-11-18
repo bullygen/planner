@@ -3,9 +3,9 @@ import numpy as np
 import pytest
 from astrometry.ariadna_cases import execution
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from mission_planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
+from planner.errors import PlannerError
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
 
 
 @pytest.fixture(scope='module')
@@ -32,7 +32,7 @@ def test_full_native_mean_and_derivatives_are_used_for_each_baseline(observed):
         reverse = program.delay(true, record['source_id'], record['station_b'], record['station_a'], record['time_s'])
         assert reverse == -expected
     assert np.isfinite(data.arrays['design']).all()
-    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     inference = FisherScienceEngine().infer(data)
     assert any('ARIADNA' in text for text in inference.applicability)
     assert not any('без полной релятивистской' in text for text in inference.applicability)

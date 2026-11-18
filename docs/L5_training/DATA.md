@@ -89,7 +89,7 @@ $$
 <!-- example: runnable training_generation_ranges -->
 ```python
 import numpy as np
-from mission_planner.plugins.training.graph_transformer.data.generation import (
+from planner.plugins.training.graph_transformer.data.generation import (
     draw_parameters, apply_parameters,
 )
 
@@ -219,7 +219,7 @@ sampling_mix=None)` выбирает, какие программы включа
 
 <!-- example: runnable training_action_masks -->
 ```python
-from mission_planner.plugins.training.graph_transformer.data.episodes import pack_masks, unpack_masks
+from planner.plugins.training.graph_transformer.data.episodes import pack_masks, unpack_masks
 
 # Две цели и EOS: сначала разрешены цели, после их выполнения — завершение.
 rows = [[True, True, False], [False, True, False], [False, False, True]]
@@ -264,7 +264,7 @@ train-признаков экспорт завершается отказом.
 
 <!-- example: runnable training_feature_scaling -->
 ```python
-from mission_planner.plugins.training.graph_transformer.model.graph import RunningStatistics
+from planner.plugins.training.graph_transformer.model.graph import RunningStatistics
 
 statistics = RunningStatistics()
 statistics.add([[20., 3.], [30., 3.]])
@@ -320,10 +320,10 @@ assert scaling['scale'] == [5., 1.]
 | `TRAINING_EPISODE_SOURCE_MISMATCH` | Соответствие входа, плана, seed и физических меток |
 | `DATASET_MANIFEST_MISMATCH` | Неизменность сохранённого паспорта |
 
-Исходные определения: [производство задач и планов](../../src/mission_planner/plugins/training/graph_transformer/data/production.py),
-[эпизоды и сравнения](../../src/mission_planner/plugins/training/graph_transformer/data/episodes.py),
-[расчёты L3/L4](../../src/mission_planner/plugins/training/graph_transformer/data/rollouts.py),
-[паспорт набора](../../src/mission_planner/plugins/training/graph_transformer/data/manifests.py)
-и [последовательности операций](../../src/mission_planner/plugins/training/graph_transformer/workflow/pipelines.py).
+Исходные определения: [производство задач и планов](../../src/planner/plugins/training/graph_transformer/data/production.py),
+[эпизоды и сравнения](../../src/planner/plugins/training/graph_transformer/data/episodes.py),
+[расчёты L3/L4](../../src/planner/plugins/training/graph_transformer/data/rollouts.py),
+[паспорт набора](../../src/planner/plugins/training/graph_transformer/data/manifests.py)
+и [последовательности операций](../../src/planner/plugins/training/graph_transformer/workflow/pipelines.py).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

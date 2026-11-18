@@ -10,9 +10,9 @@ ObservationGoal задаёт длительность, окно, ресурсы 
 
 import json
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -22,8 +22,8 @@ from mission_planner.domain import (
     SyntheticDataset,
     TimeWindow,
 )
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
+from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+from planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
 
 
 def main():

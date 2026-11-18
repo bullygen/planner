@@ -48,7 +48,7 @@
 
 <!-- example: runnable measurement_product -->
 ```python
-from mission_planner.domain import DataProduct
+from planner.domain import DataProduct
 
 product = DataProduct(name='flux-readings', format_id='laboratory-flux-1.0',
     data={'time_s': [0., 1., 2.], 'flux_jy': [1.2, 1.5, 1.4],

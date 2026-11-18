@@ -5,8 +5,8 @@ from copy import deepcopy
 import pytest
 from msb_arch.errors import HandlerError
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 from spacecraft.input_form_cases import physical_inputs
 
 
@@ -30,8 +30,8 @@ def test_physical_form_draft_contains_no_orbit_or_power_values():
 def test_save_derives_sdk_counts_and_clock_but_preserves_user_values(monkeypatch):
     body, ground, _, _ = physical_inputs()
     before = deepcopy(body)
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.runtime.registry import EngineRegistry
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
     def forbidden(*args, **kwargs):
         pytest.fail("Сохранение формы не должно исполнять SOAP или вызывать пример")

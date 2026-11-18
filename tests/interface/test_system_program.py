@@ -4,10 +4,10 @@ from antenna.system_program_cases import observing_system
 from experiment.coordinated_cases import coordinated_system
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.worker import run_worker
-from mission_planner.domain import ExperimentIntent
+from aps_app.adapters.web.api import create_app
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.worker import run_worker
+from planner.domain import ExperimentIntent
 
 
 @pytest.mark.parametrize('multiple', [False, True])
@@ -43,7 +43,7 @@ def test_system_program_runs_through_queue_and_preserves_global_goal_identity(tm
         if multiple:
             receipts=result.twin.provenance['model_results']
             assert set(receipts)=={'network-a','network-b'}
-            from mission_planner.domain.plans import schedule_hash
+            from planner.domain.plans import schedule_hash
             for receipt in receipts.values():
                 native=project.get_item(receipt['name'])
                 assert native.success

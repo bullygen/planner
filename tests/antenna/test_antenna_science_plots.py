@@ -4,13 +4,13 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from mission_planner.domain import Action, EnsembleResult, ScienceEvaluation, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.science.antenna.antenna_metrics import eop_information_curve
-from mission_planner.plugins.science.antenna.antenna_progress import observation_progress
-from mission_planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
-from mission_planner.adapters.web.plots import render_plot
+from planner.domain import Action, EnsembleResult, ScienceEvaluation, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.science.antenna.antenna_metrics import eop_information_curve
+from planner.plugins.science.antenna.antenna_progress import observation_progress
+from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
+from aps_app.adapters.web.plots import render_plot
 from antenna.test_antenna_metrics import correlated_data
 from antenna.test_antenna_statistics import error_row
 
@@ -87,7 +87,7 @@ def test_network_progress_distinguishes_execution_observation_and_baselines():
     assert [r['baseline_delays'] for r in rows]==[3,0,0]
     assert len(rows)==3 and report['schema_version']=='antenna-progress-1.0'
     from matplotlib.figure import Figure
-    from mission_planner.plugins.science.astrometry.antenna_science_view import draw_progress
+    from planner.plugins.science.astrometry.antenna_science_view import draw_progress
     figure=Figure();axis=figure.subplots()
     draw_progress(figure,axis,ScienceEvaluation(name='progress',inference={'observation_progress':report}),'antenna_progress')
     assert [line.get_ydata()[-1] for line in axis.lines]==[3,1,3,2]
@@ -118,10 +118,10 @@ def test_new_plots_render_only_saved_data(kind):
 
 def test_targeted_http_hydration_never_loads_ensemble_samples_or_twin_telemetry(tmp_path,monkeypatch):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.domain import PlanEvaluation, TwinRunResult, DynamicConstraintFeedback, Goals
-    from mission_planner.storage import ProjectStore
-    from mission_planner.storage.payloads import externalize,hydrate
+    from aps_app.adapters.web.api import create_app
+    from planner.domain import PlanEvaluation, TwinRunResult, DynamicConstraintFeedback, Goals
+    from planner.storage import ProjectStore
+    from planner.storage.payloads import externalize,hydrate
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.auth.create_user('operator','small-plot-password','admin',bootstrap=True)
     store=ProjectStore(tmp_path);project=store.create('plots')
@@ -164,7 +164,7 @@ def test_time_union_avoids_station_multiplicity_and_preserves_idle_identity():
 
 def test_retention_unknown_is_annotation_without_zero_bar():
     from matplotlib.figure import Figure
-    from mission_planner.plugins.science.astrometry.antenna_science_view import draw_retention
+    from planner.plugins.science.astrometry.antenna_science_view import draw_retention
     data=EnsembleResult(name='recovery',schedule_hash='fixture',summary={'schema':'antenna-recovery-1.0'},
         samples=[{'case':'known','science_retention':.5},{'case':'unknown','science_retention':None}])
     figure=Figure();axis=figure.subplots();draw_retention(figure,axis,data)
@@ -181,7 +181,7 @@ def test_reject_corrupted_cdf_and_do_not_guess_units():
 
 
 def test_progress_includes_completed_history_once_and_rejects_unknown_measurement(monkeypatch):
-    import mission_planner.plugins.science.antenna.antenna_progress as module
+    import planner.plugins.science.antenna.antenna_progress as module
     scenario=linear_data().scenario
     past=Action(name='past',goal_id='past',target_id='s',kind='science_scan',start_s=0.,duration_s=5.,resources=['A','B','C'])
     future=Action(name='future',goal_id='future',target_id='s',kind='science_scan',start_s=10.,duration_s=5.,resources=['A','B','C'])

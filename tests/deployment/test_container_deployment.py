@@ -61,6 +61,9 @@ def fake_build(tmp_path, monkeypatch):
         if 'setup.py' in args:
             directory = Path(args[args.index('--dist-dir') + 1])
             (directory / 'asc_mission_planner-fixture.whl').write_bytes(b'literal aps wheel')
+        if 'wheel' in args and str(root / 'src/app') in args:
+            directory = Path(args[args.index('--wheel-dir') + 1])
+            (directory / 'aps_app-fixture.whl').write_bytes(b'literal application wheel')
         if 'scripts/check_runtime.py' in args:
             return json.dumps({'status': 'passed', 'scientific_jobs_started': 0})
         if 'scripts/dependencies.py' in args and 'soap' in args:

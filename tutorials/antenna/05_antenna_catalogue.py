@@ -9,9 +9,9 @@ import json
 import math
 from pathlib import Path
 import erfa
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot
+from planner.storage.local_project_store import ProjectStore
 
 
 def build_input():

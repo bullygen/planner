@@ -46,7 +46,7 @@ def test_public_library_imports_and_own_launch_command_are_allowed(tmp_path):
     example(tmp_path, 'spacecraft/01_example.py',
             '"""python tutorials/spacecraft/01_example.py"""\n'
             'from importlib.resources import files\n'
-            'from mission_planner.domain import MissionProject\n')
+            'from planner.domain import MissionProject\n')
     assert rules.tutorial_issues(tmp_path) == []
 
 
@@ -67,3 +67,9 @@ def test_index_distinguishes_equal_basenames_and_preserves_owner_navigation(tmp_
 
 def test_repository_tutorials_are_independent_and_numbered():
     assert rules.tutorial_issues(ROOT) == []
+
+
+def test_display_cases_row_break_is_not_an_inline_math_delimiter():
+    equation = '\n$$\n' + r'\dot E=\begin{cases}x,&x\ge0,\\(x-y)/\eta,&x<0.\end{cases}' + '\n$$\n'
+    assert rules.math_format_errors(equation) == []
+    assert rules.math_format_errors(r'Используйте \(x+y\) внутри строки.')

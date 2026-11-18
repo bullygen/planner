@@ -22,8 +22,8 @@ def use_classical_engines(planner, intent, *, name, scheduler='gds', outer='nsga
 
 
 if __name__ == '__main__':
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
+    from planner import MissionPlanner
+    from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
 
     # Смена алгоритма не требует готовой программы наблюдений. Пустую задачу
     # можно заполнить после выбора движка; обучение и расчёт здесь не запускаются.

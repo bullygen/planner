@@ -7,14 +7,14 @@ import msb_arch
 import pytest
 from msb_arch import Response, ValidationError
 
-import mission_planner
-from mission_planner.adapters.web.api import create_app, operation_value
-from mission_planner.errors import PlannerError
+import planner
+from aps_app.adapters.web.api import create_app, operation_value
+from planner.errors import PlannerError
 
 
 def test_entire_installed_package_imports_only_root_public_msb_exports():
     """Защитить все уровни от прямых импортов внутренних pipeline/storage классов."""
-    root = Path(mission_planner.__file__).parent
+    root = Path(planner.__file__).parent
     found = []
     for path in root.rglob('*.py'):
         for node in ast.walk(ast.parse(path.read_text())):
@@ -61,7 +61,7 @@ def test_response_value_and_domain_error_code_keep_the_public_contract():
 
 def test_grouped_msb_edit_is_atomic_and_preserves_identity_after_rejection():
     """Связанные start/end меняются вместе; ошибка не оставляет частичную запись."""
-    from mission_planner.domain import TimeWindow
+    from planner.domain import TimeWindow
     window = TimeWindow(name='window', start_s=1., end_s=3.)
     window.set({'start_s': 10., 'end_s': 12.})
     assert (window.start_s, window.end_s) == (10., 12.)
@@ -78,8 +78,8 @@ def test_planner_history_reads_success_failure_and_changed_objects(tmp_path, dur
     """Одинаковое чтение журнала для блокнота и сохранённой сессии."""
     import json
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import DataProduct, MissionProject, TimeWindow
+    from planner import MissionPlanner
+    from planner.domain import DataProduct, MissionProject, TimeWindow
 
     project = MissionProject(name='journal-project')
     window = TimeWindow(name='window', start_s=0, end_s=10)
@@ -106,8 +106,8 @@ def test_planner_history_reads_success_failure_and_changed_objects(tmp_path, dur
 @pytest.mark.parametrize('durable', [False, True])
 def test_planner_default_replay_and_replay_in_an_independent_project(tmp_path, durable):
     """Реплика получает свои объекты; исходный проект и его журнал не меняются."""
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import DataProduct, MissionProject, TimeWindow
+    from planner import MissionPlanner
+    from planner.domain import DataProduct, MissionProject, TimeWindow
 
     project = MissionProject(name='replayed-project')
     window = TimeWindow(name='window', start_s=2, end_s=10)
@@ -135,8 +135,8 @@ def test_super_dispatches_existing_base_handler_for_new_subclass():
     """Расширению не нужен второй dispatcher или новый метод для каждого подтипа."""
     from msb_arch import Super
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject, TimeWindow
+    from planner import MissionPlanner
+    from planner.domain import MissionProject, TimeWindow
 
     class TaggedWindow(TimeWindow):
         tag: str = 'literal'
@@ -148,7 +148,7 @@ def test_super_dispatches_existing_base_handler_for_new_subclass():
             return obj.end_s - obj.start_s
 
     planner = MissionPlanner(MissionProject(name='dispatch'), plugins=())
-    from mission_planner.integration import OperationDescriptor
+    from planner.integration import OperationDescriptor
     descriptor = OperationDescriptor(id=Duration.OPERATION, provider_id='test', provider_version='1.0',
         role='inspection', input_types=(TimeWindow,), result_types=(float, int),
         execution_kind='interactive', side_effect_class='read', permissions=('read',))

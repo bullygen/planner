@@ -8,18 +8,18 @@ import erfa
 import numpy as np
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry.geometry import unit_direction
-from mission_planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import FORMAT
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import catalogue_rows
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import generate_science_catalogue
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import require_catalogue
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import DataProduct, EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
+from planner.errors import PlannerError
+from planner.physics.astrometry.geometry import unit_direction
+from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
+from planner.plugins.science.spacecraft.spacecraft_catalogue import FORMAT
+from planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
+from planner.plugins.science.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
+from planner.plugins.science.spacecraft.spacecraft_catalogue import catalogue_rows
+from planner.plugins.science.spacecraft.spacecraft_catalogue import generate_science_catalogue
+from planner.plugins.science.spacecraft.spacecraft_catalogue import require_catalogue
 
 
 def test_small_catalogue_preserves_format_coordinates_modes_and_saved_exposures():
@@ -81,7 +81,7 @@ def test_generation_and_export_use_existing_msb_run_task_only():
     exported = planner.run_task(product, task='export_science_catalogue')
     assert exported == {key:value for key,value in product.data.items() if key != 'content_fields'}
     from jsonschema import Draft202012Validator
-    from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import schema
+    from planner.plugins.science.spacecraft.spacecraft_catalogue import schema
     Draft202012Validator(schema()).validate(exported)
     exported['sources'].clear()
     assert len(product.data['sources']) == 20
@@ -97,13 +97,13 @@ def test_invalid_generation_configuration_is_rejected(kwargs):
 
 
 def test_catalogue_sources_are_externalized_and_exported_without_losing_content(tmp_path):
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('catalogue')
     product = generate_science_catalogue(count=20)
     plugin = ApplicationPlugin(name='catalogue-only', tasks=(ExportScienceCatalogue,))
     planner = MissionPlanner(project,plugins=(plugin,),artifact_store=store,payload_threshold_bytes=0)
-    from mission_planner.app.results import keep_result
+    from planner.runtime.results import keep_result
     stored = keep_result(planner,product,namespace='catalogue')
     assert stored.data['sources'] == [] and stored.data['payload_refs']['sources']['sha256']
     result = planner.run_task(stored,task='export_science_catalogue')

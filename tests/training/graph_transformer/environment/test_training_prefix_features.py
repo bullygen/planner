@@ -5,13 +5,13 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.environment.adapters import (
     AntennaTrainingDomain,
     SpacecraftTrainingDomain,
 )
-from mission_planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES, prefix_state
+from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES, prefix_state
 from training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain
 
 

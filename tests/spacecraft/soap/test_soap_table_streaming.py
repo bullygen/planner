@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from soap_adapter import outputs
-from mission_planner.plugins.twin.spacecraft.soap_twin import telemetry_rows
+from planner.plugins.twin.spacecraft.soap_twin import telemetry_rows
 from spacecraft.soap.test_outputs_and_runner import EPHEMERIS_COLUMNS
 from spacecraft.soap.test_outputs_and_runner import write_table
 

@@ -11,8 +11,8 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 
-from mission_planner.app.extensions import ExampleTemplate
-from mission_planner.domain import (
+from planner.runtime.extensions import ExampleTemplate
+from planner.domain import (
     DynamicConstraintFeedback,
     EngineProfile,
     ExperimentIntent,
@@ -22,9 +22,9 @@ from mission_planner.domain import (
     TimeWindow,
     Violation,
 )
-from mission_planner.errors import PlannerError
-from mission_planner.integration import GdsOracleAdapter, Module, plugin
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.errors import PlannerError
+from planner.integration import GdsOracleAdapter, Module, plugin
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 SCENARIO = 'example-mujoco-mechanism'
 
@@ -175,9 +175,9 @@ application_plugin = plugin(mujoco_module, name='example-mujoco-mechanism',
 
 
 def run_example():
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
-    from mission_planner.plugins.builtin import application_plugin as builtins
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.plugins.builtin import application_plugin as builtins
     intent = example_intent()
     project = MissionProject(name='external-mechanism')
     project.add_item(intent)

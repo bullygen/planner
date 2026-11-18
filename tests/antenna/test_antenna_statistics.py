@@ -5,13 +5,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mission_planner.domain import Action, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.antenna.antenna_scope import observation_model_scope
-from mission_planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
+from planner.domain import Action, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.science.antenna.antenna_scope import observation_model_scope
+from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
 from fixtures.antenna import demo_intent
 
 
@@ -53,7 +53,7 @@ def test_missing_mass_and_incompatible_parameter_basis_are_not_mixed():
 def test_common_assessment_exports_eop_statistics_without_stochastic_science_run(monkeypatch):
     """Один контрактный случай с заданным линейным observation engine 3×3."""
     from antenna.test_antenna_recovery import fixture
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture(monkeypatch)
     registry.engines['observation'].exposure_actions = lambda schedule: [a.name for a in schedule.actions if a.kind == 'science_scan']
     report = assess_ensemble(plan, registry, {'seed': 53, 'samples_per_stratum': 1})

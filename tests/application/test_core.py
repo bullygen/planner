@@ -7,12 +7,12 @@ import tarfile
 import pytest
 from msb_arch import RequestJournal, Super
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, TimeWindow
-from mission_planner.domain.expressions import evaluate_expression
-from mission_planner.errors import PlannerError
-from mission_planner.ports.operation import OperationDescriptor, object_schema
-from mission_planner.storage.local_project_store import ArtifactCache, ProjectStore, safe_path
+from planner import MissionPlanner
+from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, TimeWindow
+from planner.domain.expressions import evaluate_expression
+from planner.errors import PlannerError
+from planner.ports.operation import OperationDescriptor, object_schema
+from planner.storage.local_project_store import ArtifactCache, ProjectStore, safe_path
 
 
 def scenario():
@@ -143,7 +143,7 @@ def test_artifact_bundle_trash_and_reopen(tmp_path):
 
 def test_bounded_cache(tmp_path):
     """LRU не удерживает многогигабайтные результаты."""
-    from mission_planner.storage.local_project_store import digest
+    from planner.storage.local_project_store import digest
     cache = ArtifactCache(max_bytes=5)
     for index in range(3):
         path = tmp_path / str(index)

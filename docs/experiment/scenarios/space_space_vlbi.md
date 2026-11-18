@@ -91,7 +91,7 @@ print(baseline)  # delay_s, u_s, v_s, w_s — все четыре величин
 — сохранённые входы моделей из `model_bindings`, а не названия исходных файлов.
 
 ```python
-from mission_planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
+from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 
 configuration = {
     'engine': 'ariadna', 'stations': {},

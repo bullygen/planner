@@ -5,12 +5,12 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, MissionProject, ScheduleCandidate, TwinRunResult
-from mission_planner.errors import PlannerError
-from mission_planner.operations.workflow import objective_values
-from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
-from mission_planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-from mission_planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+from planner.domain import Action, DynamicConstraintFeedback, MissionProject, ScheduleCandidate, TwinRunResult
+from planner.errors import PlannerError
+from planner.operations.workflow import objective_values
+from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
+from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
+from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
 from fixtures.spacecraft import demo_intent
 
 
@@ -130,8 +130,8 @@ def test_resource_counters_distinguish_generation_from_recording_after_ssd_failu
     from spacecraft.test_spacecraft_data_failures import recording
     from spacecraft.test_spacecraft_data_failures import fault
     from spacecraft.test_spacecraft_resource_contracts import schedule
-    from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule()
     plan.actions = [recording('data', 0., 6.)]
     apply_failures(plan, [fault(at=3., group_indices=[0])])
@@ -143,8 +143,8 @@ def test_resource_counters_distinguish_generation_from_recording_after_ssd_failu
 def test_invalid_normalization_is_rejected_before_native_start():
     from spacecraft.test_spacecraft_thermal_contract import plan
     from spacecraft.test_spacecraft_thermal_contract import NoNative
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     candidate = plan()
     candidate.scenario.config['resource_margin_normalization'] = {
         'minimum_memory_free_bytes': {'value': -1., 'unit': 'byte'}}

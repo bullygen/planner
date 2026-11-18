@@ -4,12 +4,12 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin, planning_metric_values
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import Action, MissionProject, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.operations.workflow import configured_science, objective_values
-from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
+from planner.runtime.extensions import ApplicationPlugin, planning_metric_values
+from planner import MissionPlanner
+from planner.domain import Action, MissionProject, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.operations.workflow import configured_science, objective_values
+from planner.plugins.scheduler.planning_metrics import schedule_metrics
 from fixtures.antenna import demo_intent
 
 
@@ -73,7 +73,7 @@ def test_default_profiles_do_not_resolve_scientific_engines(scenario):
 
 
 def test_tiny_network_evaluation_has_schedule_objectives_without_l4(monkeypatch, tmp_path):
-    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     def forbidden(*args, **kwargs):
         pytest.fail('No delay model or scientific generator may be called')
     monkeypatch.setattr(EopObservationEngine, 'generate', forbidden)

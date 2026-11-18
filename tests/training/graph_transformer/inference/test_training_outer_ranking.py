@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization import learned, nsga
-from mission_planner.plugins.training.graph_transformer.evaluation import outer_benchmark
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization import learned, nsga
+from planner.plugins.training.graph_transformer.evaluation import outer_benchmark
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.environment.test_training_runtime_contract import (
     input_factory,
     manifest_factory,

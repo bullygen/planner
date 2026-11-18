@@ -14,7 +14,7 @@
 
 ## Входная таблица
 
-Функции модуля `mission_planner.physics.data_transport.coverage` получают
+Функции модуля `planner.physics.data_transport.coverage` получают
 строки уже подтверждённой доставки. Они не вычисляют времена поступления
 из расстояния или орбиты и не заменяют модель задержек ARIADNA.
 
@@ -84,7 +84,7 @@ $$
 
 <!-- example: runnable addressed_fragment_coverage -->
 ```python
-from mission_planner.physics.data_transport.coverage import (
+from planner.physics.data_transport.coverage import (
     complete_receipt_time, received_intervals,
 )
 

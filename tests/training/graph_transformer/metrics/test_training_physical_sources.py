@@ -5,20 +5,20 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
-from mission_planner.plugins.training.graph_transformer.metrics.label_sources import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
+from planner.plugins.training.graph_transformer.metrics.label_sources import (
     add_sources,
     merge_sources,
 )
-from mission_planner.plugins.training.graph_transformer.metrics.physical_labels import (
+from planner.plugins.training.graph_transformer.metrics.physical_labels import (
     capture,
     selected_values,
     validate_sources,
 )
-from mission_planner.plugins.twin.antenna.antenna_label_sources import sources as antenna_sources
-from mission_planner.plugins.twin.label_sources import empty_sources, origin, state_field
-from mission_planner.plugins.twin.spacecraft.spacecraft_label_sources import sources as spacecraft_sources
+from planner.plugins.twin.antenna.antenna_label_sources import sources as antenna_sources
+from planner.plugins.twin.label_sources import empty_sources, origin, state_field
+from planner.plugins.twin.spacecraft.spacecraft_label_sources import sources as spacecraft_sources
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_episode_contract import ready_episode
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
@@ -120,7 +120,7 @@ def test_unknown_instrument_exports_only_explicit_vector_and_does_not_alias_inpu
 
 
 def test_episode_keeps_component_origin_and_rejects_undeclared_or_changed_metric(ready_episode):
-    from mission_planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
+    from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
     value, _ = ready_episode.make(ready_episode.labels)
     descriptor = value['label_sources']['resource:memory_bytes']
     assert descriptor['unit'] == 'byte' and descriptor['origin']['producer'] == 'laboratory.storage'
@@ -135,7 +135,7 @@ def test_episode_keeps_component_origin_and_rejects_undeclared_or_changed_metric
 
 @pytest.mark.parametrize('kind', ['telemetry', 'execution'])
 def test_objective_keeps_producer_while_declared_units_are_converted(ready_episode, kind):
-    from mission_planner.domain.plans import schedule_hash
+    from planner.domain.plans import schedule_hash
     data = ready_episode
     data.plan.scenario.config['objectives'] = [dict(name='cold', source=kind, metric='heat', unit='kJ',
                                                   reduction='max', direction='min')]
@@ -153,7 +153,7 @@ def test_objective_keeps_producer_while_declared_units_are_converted(ready_episo
 
 
 def test_sources_survive_manifest_model_and_cannot_merge_different_producers(ready_episode):
-    from mission_planner.plugins.training.graph_transformer.model.contracts import (
+    from planner.plugins.training.graph_transformer.model.contracts import (
         build_model_contract,
         validate_model_contract,
     )
@@ -183,7 +183,7 @@ def test_sources_survive_manifest_model_and_cannot_merge_different_producers(rea
 
 
 def test_public_stage_rejects_missing_producer_without_negative_training_checkpoint(ready_evaluation, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
     original = evaluation.invoke
     def invoke(*args, **kwargs):
         result = original(*args, **kwargs)
@@ -196,10 +196,10 @@ def test_public_stage_rejects_missing_producer_without_negative_training_checkpo
 
 
 def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(ready_evaluation, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
-    from mission_planner.plugins.training.graph_transformer.model.contracts import build_model_contract
-    from mission_planner.storage.local_project_store import digest
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
+    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
+    from planner.storage.local_project_store import digest
     from training.graph_transformer.model.test_model_contract import contract_inputs
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)

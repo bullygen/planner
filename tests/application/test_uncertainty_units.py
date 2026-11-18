@@ -7,14 +7,14 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from mission_planner.domain.parameter_units import configuration_unit, matched_unit, prepare_parameters
-from mission_planner.domain import EngineSpec, SyntheticDataset
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics.statistics import covariance_matrix
-from mission_planner.physics.statistics.statistics import gaussian_factor
-from mission_planner.physics.statistics.statistics import gaussian_sample
-from mission_planner.physics.units import physical_unit
+from planner.domain.parameter_units import configuration_unit, matched_unit, prepare_parameters
+from planner.domain import EngineSpec, SyntheticDataset
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.physics.statistics.statistics import covariance_matrix
+from planner.physics.statistics.statistics import gaussian_factor
+from planner.physics.statistics.statistics import gaussian_sample
+from planner.physics.units import physical_unit
 from application.test_metric_units import objects
 
 
@@ -105,14 +105,14 @@ def test_duplicate_paths_and_undeclared_or_disagreeing_plugins_are_rejected():
 
 
 def test_builtin_units_keep_scenarios_separate_and_cover_hardware_and_science():
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    from mission_planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS as antenna
-    from mission_planner.plugins.twin.spacecraft.spacecraft_units import CONFIGURATION_UNITS as craft
-    from mission_planner.plugins.science.astrometry.eop_units import CONFIGURATION_UNITS as eop
-    from mission_planner.plugins.science.svlbi_units import CONFIGURATION_UNITS as svlbi
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS as antenna
+    from planner.plugins.twin.spacecraft.spacecraft_units import CONFIGURATION_UNITS as craft
+    from planner.plugins.science.astrometry.eop_units import CONFIGURATION_UNITS as eop
+    from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS as svlbi
     for mapping in (antenna, craft, eop, svlbi):
         for unit in mapping.values():
             physical_unit(unit)
@@ -132,8 +132,8 @@ def test_builtin_units_keep_scenarios_separate_and_cover_hardware_and_science():
 
 
 def test_formatter_parameter_targets_the_actual_power_model():
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
     plan, _, _ = objects()
     plan.scenario.config["resources"] = {"formatter": {"authoritative_mode_power_w": {"GP2": 600.}}}
     twin = object.__new__(SoapTwin)
@@ -147,7 +147,7 @@ def test_formatter_parameter_targets_the_actual_power_model():
 
 def ensemble_fixture(monkeypatch):
     """Полный статистический цикл с двумя заменителями физических моделей."""
-    import mission_planner.plugins.twin.uncertainty as module
+    import planner.plugins.twin.uncertainty as module
     plan, science, twin = objects()
     plan.scenario.scenario = 'laboratory'
     plan.status = "FEASIBLE"
@@ -179,7 +179,7 @@ def ensemble_fixture(monkeypatch):
 
 
 def test_ensemble_converts_draws_once_and_records_units(monkeypatch):
-    import mission_planner.plugins.twin.uncertainty as module
+    import planner.plugins.twin.uncertainty as module
     plan, registry, _, executed, variants = ensemble_fixture(monkeypatch)
     _, _, config = parameter_fixture()
     original_factor, factors = module.gaussian_factor, []
@@ -197,7 +197,7 @@ def test_ensemble_converts_draws_once_and_records_units(monkeypatch):
 
 
 def test_science_threshold_uses_declared_metric_units_and_missing_metric_is_failure(monkeypatch):
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry, science, executed, _ = ensemble_fixture(monkeypatch)
     config = {"seed": 42, "samples_per_stratum": 1,
         "science_requirements": [{"metric": "duration", "relation": "min", "threshold": 1., "unit": "ms"}]}
@@ -211,7 +211,7 @@ def test_science_threshold_uses_declared_metric_units_and_missing_metric_is_fail
 
 
 def test_bad_science_unit_is_not_a_sampled_hardware_failure(monkeypatch):
-    from mission_planner.plugins.twin.uncertainty import assess_ensemble
+    from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry, _, executed, _ = ensemble_fixture(monkeypatch)
     config = {"seed": 42, "samples_per_stratum": 1,
         "science_requirements": [{"metric": "duration", "relation": "min", "threshold": 1., "unit": "kg"}]}
@@ -224,7 +224,7 @@ def test_bad_science_unit_is_not_a_sampled_hardware_failure(monkeypatch):
 
 
 def test_adaptive_parameter_rejection_precedes_nominal_f1(monkeypatch):
-    import mission_planner.app.fidelity as module
+    import planner.runtime.fidelity as module
     plan, registry, config = parameter_fixture()
     config.pop("samples_per_stratum")
     config["parameters"][0]["unit"] = "kg"
@@ -236,8 +236,8 @@ def test_adaptive_parameter_rejection_precedes_nominal_f1(monkeypatch):
 
 
 def test_workflow_rejects_bad_assessment_before_scheduling():
-    from mission_planner.domain import ExperimentIntent
-    from mission_planner.operations.workflow import Evaluate, Optimize
+    from planner.domain import ExperimentIntent
+    from planner.operations.workflow import Evaluate, Optimize
     plan, registry, config = parameter_fixture()
     config["parameters"][0]["unit"] = "kg"
     plan.scenario.config["robustness"] = {"configuration": config}

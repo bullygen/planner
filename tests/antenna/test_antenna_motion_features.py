@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.model.graph import (
     FEATURE_SCHEMA,
     NODE_FEATURES,
     build_graph,

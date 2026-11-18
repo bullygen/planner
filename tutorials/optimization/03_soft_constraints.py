@@ -7,8 +7,8 @@
 
 import json
 
-from mission_planner.domain import Action, ConstraintSpec
-from mission_planner.domain.preferences import bind_preference, preference_report
+from planner.domain import Action, ConstraintSpec
+from planner.domain.preferences import bind_preference, preference_report
 
 
 def example():

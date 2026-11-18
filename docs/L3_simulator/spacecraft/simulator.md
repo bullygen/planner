@@ -35,7 +35,7 @@
 копию аппарата.
 
 ```python
-from mission_planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
+from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
 instrument_input = attach_observing_instrument(
     intent, instrument_id='receiver', title='Приёмник',
@@ -180,8 +180,8 @@ SOAP и ресурсы описаны в [паспортах](../../physics/para
 ```python
 from runpy import run_path
 from soap_adapter import SoapAction
-from mission_planner.plugins.twin.spacecraft.soap_twin import telemetry_rows
-from mission_planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_trace_coverage
+from planner.plugins.twin.spacecraft.soap_twin import telemetry_rows
+from planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_trace_coverage
 
 helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter'](with_inputs=True) as adapter:
@@ -259,7 +259,7 @@ InstrumentAdapter.validate(action)
 <!-- example: runnable pointing_reference_interpolation -->
 ```python
 import math
-from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
+from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 
 angle = 0.1
 parameters = {'target_quaternion_wxyz': [1, 0, 0, 0],
@@ -408,7 +408,7 @@ SoapTransitionOracle(simulator=None).probe(
 <!-- example: runnable native_endpoint_probe -->
 ```python
 from runpy import run_path
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
 
 helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
 with helper['temporary_adapter'](with_inputs=True) as adapter:
@@ -480,8 +480,8 @@ SOAP до обнаружения условия сохраняется в про
 читайте код, время, затронутые действия и наблюдаемую величину, а не
 только общий флаг `success`.
 
-Исходники: [исполнитель и проба перехода](../../../src/mission_planner/plugins/twin/spacecraft/soap_twin.py),
-[контракт прибора](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_instrument.py),
-[покрытие телеметрии](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_trace_contract.py),
-[ресурсная сводка](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_ledger.py),
-[обратная связь по переходам](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_transition.py).
+Исходники: [исполнитель и проба перехода](../../../src/planner/plugins/twin/spacecraft/soap_twin.py),
+[контракт прибора](../../../src/planner/plugins/twin/spacecraft/spacecraft_instrument.py),
+[покрытие телеметрии](../../../src/planner/plugins/twin/spacecraft/spacecraft_trace_contract.py),
+[ресурсная сводка](../../../src/planner/plugins/twin/spacecraft/spacecraft_ledger.py),
+[обратная связь по переходам](../../../src/planner/plugins/twin/spacecraft/spacecraft_transition.py).

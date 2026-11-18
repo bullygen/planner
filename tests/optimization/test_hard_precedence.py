@@ -2,13 +2,13 @@
 
 import pytest
 
-from mission_planner.domain import BlockPlacement, ConstraintSpec, PlanNode, TimeWindow
-from mission_planner.domain.precedence import block_precedences
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.window import PlanningWindow
+from planner.domain import BlockPlacement, ConstraintSpec, PlanNode, TimeWindow
+from planner.domain.precedence import block_precedences
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.window import PlanningWindow
 from optimization.test_soft_preferences import at
 from optimization.test_soft_preferences import intent
 from optimization.test_soft_preferences import plan

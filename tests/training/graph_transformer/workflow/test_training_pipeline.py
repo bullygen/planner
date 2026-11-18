@@ -2,13 +2,13 @@
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import ScenarioGeneratorConfig
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-from mission_planner.plugins.training.graph_transformer.data.episodes import unpack_masks
-from mission_planner.plugins.training.graph_transformer.data.production import generate_instances
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import ScenarioGeneratorConfig
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records, read_json
+from planner.plugins.training.graph_transformer.data.episodes import unpack_masks
+from planner.plugins.training.graph_transformer.data.production import generate_instances
+from planner.storage.local_project_store import ProjectStore
 
 
 def generator_config():
@@ -104,9 +104,9 @@ def test_seed_changes_cannot_hide_family_split_leakage(tmp_path):
 
 
 def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
-    from mission_planner.domain import DatasetManifest
-    from mission_planner.plugins.training.graph_transformer.data.production import physical_identity
-    from mission_planner.plugins.training.graph_transformer.workflow.aggregation import (
+    from planner.domain import DatasetManifest
+    from planner.plugins.training.graph_transformer.data.production import physical_identity
+    from planner.plugins.training.graph_transformer.workflow.aggregation import (
         validate_aggregation_inputs,
     )
     from fixtures.antenna import demo_intent
@@ -150,7 +150,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     repeat = planner.train(dataset, configuration=configuration)
     assert repeat.metrics["history"] == result.metrics["history"]
     assert by_role(repeat, "model-weights").sha256 == by_role(result, "model-weights").sha256
-    from mission_planner.plugins.training.graph_transformer.model.model_artifacts import (
+    from planner.plugins.training.graph_transformer.model.model_artifacts import (
         candidate_from_training,
     )
     entry = candidate_from_training(planner, result)
@@ -158,12 +158,12 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     assert entry.contract["hard_constraints_external"]
     assert entry.contract["supported_scenarios"] == ["antennaarray"]
     # Все три режима используют реальный GDS repair, а не network feasibility.
-    from mission_planner.plugins.training.graph_transformer.inference.engine import (
+    from planner.plugins.training.graph_transformer.inference.engine import (
         ModelBundle,
         infer_schedule,
     )
-    from mission_planner.plugins.training.graph_transformer.model.graph import build_graph
-    from mission_planner.plugins.training.graph_transformer.model.network import tensor_graph
+    from planner.plugins.training.graph_transformer.model.graph import build_graph
+    from planner.plugins.training.graph_transformer.model.network import tensor_graph
     intent = planning_intent()
     intent.scenario.config["objectives"] = intent.scenario.config["objectives"][:1]
     bundle = ModelBundle(planner, entry)

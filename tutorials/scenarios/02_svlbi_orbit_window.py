@@ -17,13 +17,13 @@ from astropy.time import TimeDelta
 import erfa
 import numpy as np
 
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
-from mission_planner.ports.simulator import SimulatorRequest
-from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
-from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
+from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
+from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
+from planner.ports.simulator import SimulatorRequest
+from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
+from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
 from soap_adapter.outputs import parse_table, parse_timestamp
-from mission_planner.physics.spacecraft.orbits import OrbitTable
+from planner.physics.spacecraft.orbits import OrbitTable
 
 TARGETS = {
     "M87": (

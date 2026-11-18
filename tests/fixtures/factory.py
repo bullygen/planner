@@ -9,7 +9,7 @@ def demo(scenario="antennaarray", *, seed=42, **options):
 
 
 def plugin():
-    from mission_planner.app.extensions import ApplicationPlugin, ExampleTemplate
+    from planner.runtime.extensions import ApplicationPlugin, ExampleTemplate
     return ApplicationPlugin(name="regression-inputs", examples={
         name: ExampleTemplate(title=name, factory=partial(demo, name), instruction="Regression input")
         for name in ("antennaarray", "spacecraft", "svlbi", "training")})

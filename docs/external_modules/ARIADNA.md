@@ -60,7 +60,7 @@ EOP-файла не означает автоматического обновл
 ```python
 from pathlib import Path
 import ariadna_data
-from mission_planner.plugins.science.astrometry.ariadna import file_identity
+from planner.plugins.science.astrometry.ariadna import file_identity
 
 catalogue = Path(ariadna_data.catalogue_directory())
 eop = catalogue / 'EOPC04_14_IAU2000_62-now.cat'
@@ -215,10 +215,10 @@ $$
 <!-- example: runnable ariadna_earth_baseline -->
 ```python
 from runpy import run_path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from mission_planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
 
 intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
     'data/system/science/ariadna/linux_p1550p2650.440t')
@@ -254,13 +254,13 @@ from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
 import json
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.science.astrometry.ariadna import (
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.science.astrometry.ariadna import (
     PolynomialResult, compute_polynomials,
 )
-from mission_planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 
 intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
     'data/system/science/ariadna/linux_p1550p2650.440t')
@@ -372,8 +372,8 @@ $$
 в соединительном классе нет.
 
 ```python
-from mission_planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
-from mission_planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
+from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
+from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
 
 # execution_a/b и actions_a/b — подготовленные входы L3 и выбранные сканы.
 array = AriadnaArrayProgram({
@@ -454,8 +454,8 @@ array = AriadnaArrayProgram.from_system(
 | `DELAY_MODEL_ARRAY_INPUT_CHANGED`, `DELAY_MODEL_ARRAY_REFERENCE` | Не изменились ли общие данные между вызовами, совпадают ли станционные соглашения и наземные результаты |
 | `SYSTEM_SCIENCE_EXECUTION_MISSING`, `SYSTEM_SCIENCE_EXECUTION_CHANGED` | Сохранены ли нужные L3 и совпадает ли их содержимое с подтверждением общего исполнения |
 
-Описания функций соответствуют [общему коннектору](../../src/mission_planner/plugins/science/astrometry/ariadna.py),
-[наземной программе](../../src/mission_planner/plugins/science/astrometry/ariadna_eop.py),
-[формату CFX](../../src/mission_planner/plugins/science/astrometry/ariadna_cfx.py)
-и [космической программе](../../src/mission_planner/plugins/science/spacecraft/ariadna_orbit.py).
-Несколько орбит связывает [AriadnaArrayProgram](../../src/mission_planner/plugins/science/astrometry/ariadna_array.py).
+Описания функций соответствуют [общему коннектору](../../src/planner/plugins/science/astrometry/ariadna.py),
+[наземной программе](../../src/planner/plugins/science/astrometry/ariadna_eop.py),
+[формату CFX](../../src/planner/plugins/science/astrometry/ariadna_cfx.py)
+и [космической программе](../../src/planner/plugins/science/spacecraft/ariadna_orbit.py).
+Несколько орбит связывает [AriadnaArrayProgram](../../src/planner/plugins/science/astrometry/ariadna_array.py).

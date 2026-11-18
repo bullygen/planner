@@ -12,12 +12,12 @@ from scipy.linalg import svd
 from scipy.optimize import least_squares
 from scipy.stats import norm
 
-from mission_planner.app.extensions import ExampleTemplate
-from mission_planner.domain import ExperimentIntent
-from mission_planner.errors import PlannerError
-from mission_planner.integration import Module, plugin
-from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
-from mission_planner.ports.runtime_budget import check_budget
+from planner.runtime.extensions import ExampleTemplate
+from planner.domain import ExperimentIntent
+from planner.errors import PlannerError
+from planner.integration import Module, plugin
+from planner.physics.instrumentation.radiometry import radiometer_sigma
+from planner.ports.runtime_budget import check_budget
 
 WORKFLOW = 'example-external-spectrum'
 FORMAT = 'external-power-law-spectrum-1.0'
@@ -37,14 +37,14 @@ DATA_SCHEMA = {'type': 'object', 'required': ['records', 'arrays'], 'properties'
 
 
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     Goals,
     ObservationGoal,
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_experiment(*, seed=42, scan_count=8):
     """Явные входы этого опыта: три антенны, четыре источника и окна сканов."""
@@ -294,9 +294,9 @@ application_plugin = plugin(observer_module, science_module, name=WORKFLOW,
 
 
 def example_planner(*, science=False):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
-    from mission_planner.plugins.builtin import application_plugin as builtins
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.plugins.builtin import application_plugin as builtins
     intent = example_intent(science=science)
     project = MissionProject(name='external-spectrum')
     project.add_item(intent)

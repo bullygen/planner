@@ -1,7 +1,7 @@
 /* Карточки L1/L3/L4 показывают единицы результата; DOM и расчёты не запускаются. */
 'use strict';
 const GLib = imports.gi.GLib, ByteArray = imports.byteArray;
-const text = ByteArray.toString(GLib.file_get_contents('src/mission_planner/ui/app.js')[1]);
+const text = ByteArray.toString(GLib.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);
 new Function(text);
 const start = text.indexOf('function renderScience()');
 const render = text.slice(start, text.indexOf('\n', start));

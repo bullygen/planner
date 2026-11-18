@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
-from mission_planner.app.resource_policy import policy_status, update_policy
-from mission_planner.errors import PlannerError
+from aps_app.jobs.compute_budget import RuntimeBudget, resolve_limits
+from aps_app.jobs.resource_policy import policy_status, update_policy
+from planner.errors import PlannerError
 
 
 @pytest.fixture
@@ -43,9 +43,9 @@ def test_invalid_or_over_policy_requests_rejected(tmp_path, capacity, budget_req
 
 
 def test_enqueue_captures_policy_and_resume_ignores_later_policy(tmp_path, capacity):
-    from mission_planner.app.job_manager import JobManager
-    from mission_planner.domain import EngineProfile, PipelineDefinition
-    from mission_planner.storage.local_project_store import ProjectStore
+    from aps_app.jobs.job_manager import JobManager
+    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('budget')
     project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
@@ -70,7 +70,7 @@ def test_enqueue_captures_policy_and_resume_ignores_later_policy(tmp_path, capac
 
 
 def test_cpu_selection_respects_inherited_affinity_without_changing_test_process(monkeypatch):
-    from mission_planner.app import job_entrypoint
+    from aps_app.jobs import job_entrypoint
     calls = []
     monkeypatch.setattr(job_entrypoint.os, 'sched_getaffinity', lambda pid: {7, 3, 5})
     monkeypatch.setattr(job_entrypoint.os, 'sched_setaffinity', lambda pid, cpus: calls.append((pid, cpus)))
@@ -83,7 +83,7 @@ def test_cpu_selection_respects_inherited_affinity_without_changing_test_process
 
 def test_cgroup_fallback_obeys_parent_limits_with_missing_child_controller(monkeypatch):
     from types import SimpleNamespace
-    from mission_planner.app import resource_policy
+    from aps_app.jobs import resource_policy
     monkeypatch.delenv('MISSION_PLANNER_RESOURCE_CAPS', raising=False)
     monkeypatch.setattr(resource_policy.psutil, 'virtual_memory', lambda: SimpleNamespace(total=32 * 1024**3))
     monkeypatch.setattr(resource_policy.os, 'sched_getaffinity', lambda pid: set(range(8)))
@@ -98,8 +98,8 @@ def test_cgroup_fallback_obeys_parent_limits_with_missing_child_controller(monke
 
 
 def test_science_memory_preflight_uses_job_selection_without_allocating(tmp_path, capacity):
-    from mission_planner.plugins.science.antenna.antenna_memory import require_eop_memory
-    from mission_planner.ports.runtime_budget import install_budget
+    from planner.plugins.science.antenna.antenna_memory import require_eop_memory
+    from planner.ports.runtime_budget import install_budget
     budget = RuntimeBudget(tmp_path, resolve_limits({'rss_bytes': 1024**3}, data_root=tmp_path))
     install_budget(budget)
     try:
@@ -113,7 +113,7 @@ def test_science_memory_preflight_uses_job_selection_without_allocating(tmp_path
 
 def test_resource_http_auth_roles_csrf_revision_and_static_ui(tmp_path, capacity):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)
     app.state.auth.create_user('planner', 'test-planner-password-long', 'planner')
@@ -130,7 +130,7 @@ def test_resource_http_auth_roles_csrf_revision_and_static_ui(tmp_path, capacity
         assert client.put('/api/admin/resources', json=body).status_code == 200
         assert client.put('/api/admin/resources', json=body).status_code == 409
         assert client.get('/api/resources').json()['policies']['worker']['rss_bytes'] == 1024**3
-        from mission_planner.domain import EngineProfile, PipelineDefinition
+        from planner.domain import EngineProfile, PipelineDefinition
         project = app.state.store.create('queued')
         project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
         app.state.store.save('queued', project)

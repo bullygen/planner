@@ -2,11 +2,11 @@
 
 import pytest
 
-from mission_planner.domain import (DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
+from planner.domain import (DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
                                    Goals, ObservationGoal, ScenarioSnapshot, TimeWindow, TwinRunResult, Violation)
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 
 def intent():
@@ -98,7 +98,7 @@ def test_native_budget_exhaustion_is_explicit():
 def test_duration_skips_native_when_measured_transition_cannot_fit():
     """GDS спрашивает duration и после failed placement; известный срок достаточен для отказа."""
     import gds
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
     source, model = intent(), ReplayFixture()
     callback = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model)
     request = gds.DurationRequest()
@@ -116,9 +116,9 @@ def test_duration_skips_native_when_measured_transition_cannot_fit():
 
 def test_frozen_spacecraft_prefix_preserves_distinct_action_and_goal_ids():
     """Block action names отличаются от goal IDs; prefix replay обязан сохранить запись."""
-    from mission_planner.domain import BlockContract
-    from mission_planner.domain.hierarchy import configuration_hash
-    from mission_planner.domain.plans import freeze_selection, insert_block
+    from planner.domain import BlockContract
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection, insert_block
     model = ReplayFixture()
     scheduler = GdsScheduler(spacecraft_twin=model)
     source = scheduler.plan(intent())
@@ -181,8 +181,8 @@ def test_explicit_idle_holds_are_replayed_saved_and_rebuilt_by_repair():
 
 def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
     """Незаданный режим сохраняет прежнее поведение; scan не получает stop на стыке."""
-    from mission_planner.domain import Action
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
+    from planner.domain import Action
+    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
     source = intent()
     goal = source.goals.get_items()[0]
     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
@@ -202,7 +202,7 @@ def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
 
 def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     """Одинаковый prefix из Python и GDS double-state не рассчитывается повторно."""
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
     source, model = intent(), ReplayFixture()
     callback = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model)
     first = callback.replay([(-1, 0, 2)], 2)

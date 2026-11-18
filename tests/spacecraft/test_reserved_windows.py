@@ -1,7 +1,7 @@
 """User reservations have no prescribed experiment, count or year."""
 import pytest
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.spacecraft.session_calendar import validate_reserved_windows
+from planner.errors import PlannerError
+from planner.plugins.scheduler.spacecraft.session_calendar import validate_reserved_windows
 
 
 def test_arbitrary_reservations_on_one_shared_timeline():

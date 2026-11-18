@@ -9,15 +9,15 @@ main сохраняет две альтернативы для одной уче
 import json
 from astropy.time import Time, TimeDelta
 
-from mission_planner.app.fidelity import validate_assessment
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.twin.antenna.antenna_failures import failure_catalogue
+from planner.runtime.fidelity import validate_assessment
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.twin.antenna.antenna_failures import failure_catalogue
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -25,7 +25,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Явные физические входы этого опыта и окна сканов."""

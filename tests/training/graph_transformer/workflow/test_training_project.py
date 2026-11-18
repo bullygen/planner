@@ -5,8 +5,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner import MissionPlanner
+from planner.domain import (
     BenchmarkRun,
     DataProduct,
     DatasetManifest,
@@ -14,8 +14,8 @@ from mission_planner.domain import (
     ScenarioGeneratorConfig,
     TrainingRun,
 )
-from mission_planner.plugins.training.core.storage import publish_json
-from mission_planner.plugins.training.graph_transformer.workflow.project import (
+from planner.plugins.training.core.storage import publish_json
+from planner.plugins.training.graph_transformer.workflow.project import (
     FORMAT,
     REQUIRED_ROLES,
     ROLES,
@@ -23,7 +23,7 @@ from mission_planner.plugins.training.graph_transformer.workflow.project import 
     read_project,
     validate_project,
 )
-from mission_planner.storage.local_project_store import ProjectStore, digest
+from planner.storage.local_project_store import ProjectStore, digest
 
 
 @pytest.fixture
@@ -83,7 +83,7 @@ def test_all_roles_share_exact_source_versions_and_do_not_load_weights(project_f
     for name, item in before['items'].items():
         if name != 'metadata':
             assert planner.project.get_item(name).to_dict() == item
-    from mission_planner.domain.publications import KEY, validate_publications
+    from planner.domain.publications import KEY, validate_publications
     validate_publications(planner.project, previous=before)
     old_metadata = dict(before['items']['metadata'])
     new_metadata = planner.project.get_item('metadata').to_dict()
@@ -174,7 +174,7 @@ def test_corrupt_model_file_fails_before_publication(project_fixture):
 
 
 def test_manifest_failure_does_not_publish_half_composition(project_fixture, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.workflow import project
+    from planner.plugins.training.graph_transformer.workflow import project
     planner, bindings = project_fixture
     before = planner.project.to_dict()
     original = project.publish_json
@@ -230,14 +230,14 @@ def test_saved_roles_and_indices_cannot_silently_select_another_result(project_f
 def test_http_composition_uses_existing_queue_and_reopens_with_exact_sources(project_fixture, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.app import run_controller
-    from mission_planner.app.job_manager import JobManager
+    from aps_app.adapters.web.api import create_app
+    from aps_app.jobs import run_controller
+    from aps_app.jobs.job_manager import JobManager
     planner, bindings = project_fixture
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)
     monkeypatch.setattr(run_controller, 'software_manifest', lambda **kwargs: {'fixture': 'literal-json-only'})
-    monkeypatch.setattr('mission_planner.app.provenance.software_manifest', run_controller.software_manifest)
+    monkeypatch.setattr('planner.runtime.provenance.software_manifest', run_controller.software_manifest)
     app = create_app(store.root, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('fixture', 'test-password-with-length', 'admin', bootstrap=True)
     with TestClient(app) as client:

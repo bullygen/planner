@@ -10,18 +10,18 @@ import math
 
 import pytest
 
-from mission_planner.domain import EngineSpec, MissionProject, SyntheticDataset
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.antenna.antenna_recovery import assess_antenna_recovery
-from mission_planner.plugins.twin.antenna.antenna_recovery import summarize_cases
-from mission_planner.plugins.twin.antenna.antenna_recovery import validate_configuration
-from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import science_comparison
-from mission_planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.domain import EngineSpec, MissionProject, SyntheticDataset
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.twin.antenna.antenna_recovery import assess_antenna_recovery
+from planner.plugins.twin.antenna.antenna_recovery import summarize_cases
+from planner.plugins.twin.antenna.antenna_recovery import validate_configuration
+from planner.plugins.twin.antenna.antenna_recovery_metrics import science_comparison
+from planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
 from antenna.test_antenna_state import checked_plan
 from antenna.test_antenna_events import outage
@@ -54,12 +54,12 @@ class Registry:
         return self.engines[kind]
 
     def application_plugins(self):
-        from mission_planner.plugins.builtin import application_plugin
+        from planner.plugins.builtin import application_plugin
         return (application_plugin(),)
 
 
 def fixture(monkeypatch):
-    import mission_planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     plan = checked_plan(monkeypatch)
     plan.scenario.config.update(science={}, gds={'iterations': 30, 'restarts': 1, 'repair_steps': 20})
@@ -136,7 +136,7 @@ def test_invalid_case_is_not_silently_reweighted_or_ignored(monkeypatch, field, 
 
 
 def test_actual_engine_requirements_and_adaptive_mode_are_explicit(monkeypatch):
-    from mission_planner.app.fidelity import validate_assessment
+    from planner.runtime.fidelity import validate_assessment
     plan, registry = fixture(monkeypatch)
     config = configuration()
     validate_assessment(plan.scenario, registry, {'configuration': config})
@@ -149,14 +149,14 @@ def test_actual_engine_requirements_and_adaptive_mode_are_explicit(monkeypatch):
 
 
 def test_msb_assess_and_l1_objective_share_real_summary_and_units(monkeypatch, tmp_path):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.operations.workflow import objective_values
+    from planner import MissionPlanner
+    from planner.operations.workflow import objective_values
     plan, registry = fixture(monkeypatch)
     project = MissionProject(name='recovery-contract'); project.add_item(plan)
     planner = MissionPlanner(project, run_directory=tmp_path)
     monkeypatch.setattr(planner.registry, 'resolve', registry.resolve)
     report = planner.assess(plan, configuration=configuration())
-    from mission_planner.domain import EnsembleResult
+    from planner.domain import EnsembleResult
     assert isinstance(report, EnsembleResult)
     assert report.summary['confirmed_repair_probability'] == 1.
     plan.scenario.config['objectives'] = [{'name': 'recovery', 'source': 'robustness', 'metric': 'confirmed_repair_probability', 'direction': 'max', 'unit': '%'}]
@@ -165,7 +165,7 @@ def test_msb_assess_and_l1_objective_share_real_summary_and_units(monkeypatch, t
 
 def test_shared_assessment_used_by_teacher_and_benchmark_dispatches_recovery(monkeypatch):
     """Проверяется общий dispatcher; обучение и генерация датасетов не запускаются."""
-    from mission_planner.app.fidelity import assess_configuration
+    from planner.runtime.fidelity import assess_configuration
     plan, registry = fixture(monkeypatch)
     report = assess_configuration(plan, registry, {'configuration': configuration()})
     assert report['confirmed_repair_probability'] == 1.
@@ -186,7 +186,7 @@ def test_logdet_large_offset_and_missing_basis_are_handled_without_fake_values()
 
 
 def test_cancellation_reaches_caller_and_does_not_become_fault_probability(monkeypatch):
-    from mission_planner.app.run_controller import JobInterrupted
+    from aps_app.jobs.run_controller import JobInterrupted
     plan, registry = fixture(monkeypatch)
     calls = []
     def stop():

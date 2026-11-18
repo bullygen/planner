@@ -6,8 +6,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin, ExampleTemplate, validate_plugins
-from mission_planner.domain import (
+from planner.runtime.extensions import ApplicationPlugin, ExampleTemplate, validate_plugins
+from planner.domain import (
     Action,
     EngineProfile,
     ExperimentIntent,
@@ -15,23 +15,23 @@ from mission_planner.domain import (
     ObservationGoal,
     ScenarioSnapshot,
 )
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import (
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records, publish_json, read_json
+from planner.plugins.training.graph_transformer.data.episodes import episode_record
+from planner.plugins.training.graph_transformer.data.instance_contract import (
     build_instance,
     project_inputs,
     read_instance,
     restore_intent,
     validate_instance,
 )
-from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+from planner.plugins.training.graph_transformer.environment.adapters import (
     AntennaTrainingDomain,
     SpacecraftTrainingDomain,
     binding,
 )
-from mission_planner.plugins.training.graph_transformer.environment.registry import training_domain
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.plugins.training.graph_transformer.environment.registry import training_domain
+from planner.plugins.training.graph_transformer.model.graph import (
     STATE_FEATURES,
     build_graph,
     prefix_state,
@@ -193,9 +193,9 @@ def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(input_factory,
 
 
 def test_custom_domain_uses_common_graph_mask_and_decoder_entrypoints(input_factory):
-    from mission_planner.plugins.training.graph_transformer.environment.masks import hard_mask
-    from mission_planner.plugins.training.graph_transformer.model.graph import EDGE_FEATURES, NODE_FEATURES
-    from mission_planner.plugins.training.graph_transformer.model.network import tensor_graph
+    from planner.plugins.training.graph_transformer.environment.masks import hard_mask
+    from planner.plugins.training.graph_transformer.model.graph import EDGE_FEATURES, NODE_FEATURES
+    from planner.plugins.training.graph_transformer.model.network import tensor_graph
     planner, make = input_factory
     intent, record = make()
     plugins = planner.registry.application_plugins()
@@ -227,8 +227,8 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(input_factory):
     """Training §1: полные действия неизвестного прибора, без управления физикой."""
     import torch
 
-    from mission_planner.plugins.training.graph_transformer.inference.engine import MODES, decode_proposals
-    from mission_planner.plugins.training.graph_transformer.model.graph import EDGE_FEATURES, NODE_FEATURES
+    from planner.plugins.training.graph_transformer.inference.engine import MODES, decode_proposals
+    from planner.plugins.training.graph_transformer.model.graph import EDGE_FEATURES, NODE_FEATURES
     class CompleteActionDomain(LaboratoryDomain):
         def hard_mask(self, intent, prefix, **kwargs):
             result = super().hard_mask(intent, prefix, **kwargs)
@@ -314,7 +314,7 @@ def test_duplicate_or_missing_training_provider_is_explicit():
 
 
 def test_generator_uses_explicit_prototype_without_example_factory(input_factory, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data import production as dataset
     planner, make = input_factory
     intent, _ = make()
     original = intent.to_dict()
@@ -333,7 +333,7 @@ def test_generator_uses_explicit_prototype_without_example_factory(input_factory
 def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(input_factory, monkeypatch):
     from copy import deepcopy
 
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data import production as dataset
     planner, make = input_factory
     intent, _ = make()
     intent.scenario.config['fixture_parameter'] = 0.

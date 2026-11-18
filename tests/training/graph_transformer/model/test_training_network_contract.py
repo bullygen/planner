@@ -6,13 +6,13 @@ import pytest
 import torch
 from torch import nn
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     NODE_FEATURES,
     STATE_FEATURES,
 )
-from mission_planner.plugins.training.graph_transformer.model.network import (
+from planner.plugins.training.graph_transformer.model.network import (
     PRODUCTION_ARCHITECTURE,
     PlannerNetwork,
     SparseAttentionLayer,
@@ -48,7 +48,7 @@ def test_production_architecture_is_in_requested_range_without_allocating_weight
 
 
 def test_unknown_action_type_fails_before_tensor_allocation(monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.model.network import tensor_graph
+    from planner.plugins.training.graph_transformer.model.network import tensor_graph
     def forbidden(*args, **kwargs):
         pytest.fail('Unknown action must not be encoded as another token')
     monkeypatch.setattr(torch, 'tensor', forbidden)
@@ -153,7 +153,7 @@ def test_variable_pointer_size_and_reused_static_encoding(goals, monkeypatch):
 def test_beam_search_uses_model_and_external_masks_with_strict_small_budget(input_factory, monkeypatch, limit):
     from types import SimpleNamespace as NS
 
-    from mission_planner.plugins.training.graph_transformer.inference.engine import MODES, decode_proposals
+    from planner.plugins.training.graph_transformer.inference.engine import MODES, decode_proposals
     planner, make = input_factory
     intent, record = make()
     model, _ = tiny_model(goals=2)

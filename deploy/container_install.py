@@ -88,6 +88,12 @@ def install(state, data, *, soap=True, build_jobs=2):
     if len(packages) != 1:
         raise RuntimeError('Сборка должна создать ровно один APS wheel')
     run(python, '-m', 'pip', 'install', '--no-deps', packages[0])
+    run(python, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels,
+        REPOSITORY / 'src/app')
+    app_packages = list(wheels.glob('aps_app-*.whl'))
+    if len(app_packages) != 1:
+        raise RuntimeError('Сборка должна создать ровно один wheel приложения APS')
+    run(python, '-m', 'pip', 'install', '--no-deps', app_packages[0])
     run(python, '-m', 'pip', 'check')
     # Сохраняем написанное руководство; автогенерация HTML API не входит в поставку.
     shutil.copytree(REPOSITORY / 'docs', release / 'docs')

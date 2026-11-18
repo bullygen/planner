@@ -33,15 +33,19 @@ CPU-время не равно wall-времени при нескольких �
 службы. Квоты RAM, CPU и числа вызовов задаются целыми значениями;
 логические значения, отрицательные и неконечные числа отклоняются.
 
-`validate_limits(config)` проверяет поля и значения. `resolve_limits(request,
-data_root=..., kind='worker')` дополняет бюджет и сверяет его с политикой
-сервера и доступными ресурсами. Для обучения используется `kind='trainer'`.
+`planner.runtime.compute_budget.validate_limits(config)` проверяет поля и значения.
+`aps_app.jobs.compute_budget.resolve_limits(request, data_root=..., kind='worker')`
+дополняет бюджет и сверяет его с политикой сервера и доступными ресурсами.
+Для обучения используется `kind='trainer'`. Локальный `resolve_limits` из
+`planner.runtime.compute_budget` не читает серверную политику и не принимает
+аргументы `data_root`/`kind`.
 
 <!-- example: runnable computation_budget_validation -->
 ```python
 from tempfile import TemporaryDirectory
-from mission_planner.app.compute_budget import resolve_limits, validate_limits
-from mission_planner.errors import PlannerError
+from aps_app.jobs.compute_budget import resolve_limits
+from planner.runtime.compute_budget import validate_limits
+from planner.errors import PlannerError
 
 with TemporaryDirectory() as data_root:
     limits = resolve_limits({'cpu_count': 1, 'wall_time_s': 20., 'cpu_time_s': 20.,
@@ -85,8 +89,8 @@ trainer. Они сохраняются в `system/resource-policy.json` ката
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from mission_planner.app.compute_budget import RuntimeBudget
-from mission_planner.errors import PlannerError
+from planner.runtime.compute_budget import RuntimeBudget
+from planner.errors import PlannerError
 
 limits = {'wall_time_s': 20., 'cpu_time_s': 20., 'rss_bytes': 512 * 1024**2,
           'cpu_count': 1, 'simulator_calls': 1, 'cancel_grace_s': 1.}
@@ -153,8 +157,8 @@ checkpoint, отдельный экспериментальный случай �
 Правила локальной работы разработчика находятся отдельно в
 [рабочих требованиях](../temporary/WORKING_RULES.md).
 
-Исходные определения: [бюджет и наблюдение процессов](../../src/mission_planner/app/compute_budget.py),
-[серверные политики](../../src/mission_planner/app/resource_policy.py)
-и [worker](../../src/mission_planner/app/worker.py).
+Исходные определения: [бюджет и наблюдение процессов](../../src/planner/runtime/compute_budget.py),
+[серверные политики](../../src/app/backend/aps_app/jobs/resource_policy.py)
+и [worker](../../src/app/backend/aps_app/jobs/worker.py).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

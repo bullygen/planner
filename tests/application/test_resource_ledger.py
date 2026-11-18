@@ -6,13 +6,13 @@ from copy import deepcopy
 import pytest
 from spacecraft.test_spacecraft_resource_contracts import schedule
 
-from mission_planner.domain import Action, ExperimentIntent
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
-from mission_planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
-from mission_planner.plugins.parameter_passports import attach_passport
+from planner.domain import Action, ExperimentIntent
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
+from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
+from planner.plugins.parameter_passports import attach_passport
 
 
 def thermal(**changes):
@@ -49,7 +49,7 @@ def test_radiative_event_uses_original_nonlinear_model():
     crossing = result["crossings"][0]
     low, high = crossing["time_bracket_s"]
     assert high - low <= 1e-6 and crossing["method"] == "existing_rk4_bisection"
-    from mission_planner.plugins.twin.spacecraft import _resource_core
+    from planner.plugins.twin.spacecraft import _resource_core
     middle = _resource_core.thermal_step(330., 0., 1000., .8, 2., 3., crossing["time_offset_s"], 1e-9, .5)
     assert middle == pytest.approx(329., abs=1e-6)
     assert result["violations"][0]["start_offset_s"] == 0.
@@ -95,7 +95,7 @@ def test_full_energy_ledger_includes_efficiencies_and_curtailment(surplus, initi
 
 
 def test_independent_conservation_check_rejects_inconsistent_step_output(monkeypatch):
-    from mission_planner.plugins.twin.spacecraft import spacecraft_ledger
+    from planner.plugins.twin.spacecraft import spacecraft_ledger
     actual = spacecraft_ledger.spacecraft_resource_trace
     def corrupted(*args, **kwargs):
         violations, trace, final = actual(*args, **kwargs)
@@ -234,9 +234,9 @@ def test_long_horizon_does_not_allocate_regular_grid_before_cancellation():
 
 
 def test_registered_task_publishes_streams_and_keeps_input_without_soap(tmp_path, monkeypatch):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.storage.local_project_store import ProjectStore
     def forbidden(*args, **kwargs):
         pytest.fail("Resource-only task must not invoke native SOAP")
     monkeypatch.setattr(SoapTwin, "simulate_nominal", forbidden)
@@ -258,13 +258,13 @@ def test_registered_task_publishes_streams_and_keeps_input_without_soap(tmp_path
 
 
 def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_resources(tmp_path):
-    from mission_planner.app.extensions import ApplicationPlugin
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.registry import engine_spec
-    from mission_planner.domain import EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
-    from mission_planner.plugins.twin.ledger_task import EvaluateResourceLedger
-    from mission_planner.plugins.twin.resource_ledger import ResourceLedgerReport
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.runtime.extensions import ApplicationPlugin
+    from planner import MissionPlanner
+    from planner.runtime.registry import engine_spec
+    from planner.domain import EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
+    from planner.plugins.twin.ledger_task import EvaluateResourceLedger
+    from planner.plugins.twin.resource_ledger import ResourceLedgerReport
+    from planner.storage.local_project_store import ProjectStore
 
     class Laboratory:
         SCENARIOS = ("laboratory",)

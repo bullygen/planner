@@ -7,10 +7,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-from mission_planner.plugins.training.graph_transformer.data import episodes
-from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records, read_json
+from planner.plugins.training.graph_transformer.data import episodes
+from planner.plugins.training.graph_transformer.data import rollouts as evaluation
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
 from training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
@@ -116,7 +116,7 @@ def test_physical_failures_survive_parallel_batch_and_manifest_counts(ready_eval
 
 
 def test_manifest_aggregation_failure_does_not_publish_partial_dataset(manifest_factory, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.workflow import aggregation
+    from planner.plugins.training.graph_transformer.workflow import aggregation
     planner, make = manifest_factory
     base, _ = make(unused=False)
     delta, _ = make(prefix='delta', splits=('train',), unused=False)

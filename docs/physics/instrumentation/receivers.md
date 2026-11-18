@@ -36,7 +36,7 @@
 <!-- example: runnable receiver_configuration -->
 ```python
 from copy import deepcopy
-from mission_planner.physics.instrumentation.instrument_bands import validate_receiver_bands
+from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 
 receivers = {
     'my-radio': {'rf_range_ghz': [84., 116.], 'max_bandwidth_hz': 4e9},
@@ -68,7 +68,7 @@ $$
 
 <!-- example: runnable validate_receiver_configuration -->
 ```python
-from mission_planner.physics.instrumentation.instrument_bands import validate_receiver_bands
+from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 
 receivers = {
     'GP3': {'rf_range_ghz': [84.0, 116.0], 'max_bandwidth_hz': 4e9}
@@ -95,8 +95,8 @@ $$
 
 <!-- example: runnable validate_receiver_frequency -->
 ```python
-from mission_planner.errors import PlannerError
-from mission_planner.physics.instrumentation.instrument_bands import (
+from planner.errors import PlannerError
+from planner.physics.instrumentation.instrument_bands import (
     validate_frequency,
 )
 
@@ -156,7 +156,7 @@ $$
 <!-- example: runnable radiometer_noise -->
 ```python
 import math
-from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
+from planner.physics.instrumentation.radiometry import radiometer_sigma
 
 parameters = dict(
     sefd_jy=1000.0, bandwidth_hz=1e6, integration_s=4.0,
@@ -200,7 +200,7 @@ SEFD задаются в Ян, полоса — в Гц, время — в с. �
 <!-- example: runnable baseline_noise -->
 ```python
 import math
-from mission_planner.plugins.science.svlbi import baseline_noise_jy
+from planner.plugins.science.svlbi import baseline_noise_jy
 
 first = baseline_noise_jy(1000.0, 4000.0, 2e9, 10.0, 0.8)
 longer = baseline_noise_jy(1000.0, 4000.0, 2e9, 20.0, 0.8)
@@ -235,7 +235,7 @@ $$
 <!-- example: runnable recording_volume -->
 ```python
 import numpy as np
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
+from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 
 streams = [{
     'sample_rate_hz': 4e9, 'bits_per_sample': 2, 'streams': 2,
@@ -273,7 +273,7 @@ $$
 
 <!-- example: runnable formatter_power -->
 ```python
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
 
 # Условная группа нагрузки, не паспорт радиоприёмника.
 model = FormatterComponentPowerModel({
@@ -299,7 +299,7 @@ assert model.power([])['power_w'] == 8.0
 
 <!-- example: runnable cryogenic_configuration -->
 ```python
-from mission_planner.physics.instrumentation.instrument_bands import (
+from planner.physics.instrumentation.instrument_bands import (
     declared_receiver_groups, cryogenic_groups,
 )
 
@@ -316,7 +316,7 @@ assert cryogenic_groups(resources) == ()
 Выбор между режимами выполняется [на уровне оптимизации](../../L1_optimizer/spacecraft/interferometry.md).
 
 Определения функций:
-[радиодиапазоны](../../../src/mission_planner/physics/instrumentation/instrument_bands.py),
-[радиометрия](../../../src/mission_planner/physics/instrumentation/radiometry.py),
-[шум видности](../../../src/mission_planner/plugins/science/svlbi.py),
-[запись и мощность](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_resources.py).
+[радиодиапазоны](../../../src/planner/physics/instrumentation/instrument_bands.py),
+[радиометрия](../../../src/planner/physics/instrumentation/radiometry.py),
+[шум видности](../../../src/planner/plugins/science/svlbi.py),
+[запись и мощность](../../../src/planner/plugins/twin/spacecraft/spacecraft_resources.py).

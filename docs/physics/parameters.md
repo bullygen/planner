@@ -101,7 +101,7 @@ $$
 ```python
 from datetime import date
 import json
-from mission_planner.plugins.parameters import ParameterRecord
+from planner.plugins.parameters import ParameterRecord
 
 record = ParameterRecord(
     parameter_id='receiver.power', label='Мощность учебного приёмника',
@@ -145,8 +145,8 @@ assert restored.unit == 'W'
 
 <!-- example: runnable parameter_unknown_interval -->
 ```python
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRecord
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRecord
 
 record = ParameterRecord(
     parameter_id='receiver.sefd', label='SEFD выбранного приёмника',
@@ -214,8 +214,8 @@ ParameterRegistry.from_dict(data)
 <!-- example: runnable merge_parameter_registries -->
 ```python
 from datetime import date
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRecord, ParameterRegistry
 
 def power_record(identifier, value):
     return ParameterRecord(
@@ -266,10 +266,10 @@ read_registry(product)
 
 <!-- example: runnable parameter_product_and_project -->
 ```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
 from datetime import date
-from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry, read_registry, registry_product
+from planner.plugins.parameters import ParameterRecord, ParameterRegistry, read_registry, registry_product
 
 area = ParameterRecord(parameter_id='collector.area', label='Площадь коллектора',
     quantity='area', unit='m2', value=None, parameter_bounds=(10., 12.),
@@ -322,7 +322,7 @@ print([(row['parameter_id'], row['value_status']) for row in report['rows'][:3]]
 из другого лишь потому, что у них общее семейство платформы. Различие
 конфигураций сохраняют `coverage` и проверка привязки.
 
-Исходники: [общий паспорт](../../src/mission_planner/plugins/parameters.py),
-[JSON-схема](../../src/mission_planner/plugins/parameter-registry-1.0.schema.json),
-[привязка к задаче](../../src/mission_planner/plugins/parameter_passports.py),
-[связи с физическими полями аппарата](../../src/mission_planner/plugins/twin/spacecraft/spacecraft_passport.py).
+Исходники: [общий паспорт](../../src/planner/plugins/parameters.py),
+[JSON-схема](../../src/planner/plugins/parameter-registry-1.0.schema.json),
+[привязка к задаче](../../src/planner/plugins/parameter_passports.py),
+[связи с физическими полями аппарата](../../src/planner/plugins/twin/spacecraft/spacecraft_passport.py).

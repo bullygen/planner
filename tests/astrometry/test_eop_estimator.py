@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from antenna.test_antenna_science_plots import linear_data
 
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 
 
 def confounded_data():

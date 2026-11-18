@@ -2,11 +2,11 @@
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, ScienceEvaluation
-from mission_planner.errors import PlannerError
-from mission_planner.integration import ApplicationPlugin, ScenarioTask
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import DataProduct, ScienceEvaluation
+from planner.errors import PlannerError
+from planner.integration import ApplicationPlugin, ScenarioTask
+from planner.storage.local_project_store import ProjectStore
 
 
 class LiteralArray(ScenarioTask):
@@ -51,8 +51,8 @@ def test_published_version_cannot_be_changed_by_nested_mutation(tmp_path):
 
 
 def test_legacy_content_named_result_is_readable_but_not_silently_rewritten(tmp_path):
-    from mission_planner.domain.publications import KEY
-    from mission_planner.storage.local_project_store import atomic_json, digest
+    from planner.domain.publications import KEY
+    from planner.storage.local_project_store import atomic_json, digest
     store = ProjectStore(tmp_path)
     project = store.create('legacy')
     result = ScienceEvaluation(name='before-name', inference={'literal_values': [1., 2.]}, fidelity='literal')
@@ -76,7 +76,7 @@ def test_legacy_content_named_result_is_readable_but_not_silently_rewritten(tmp_
 
 
 def test_publication_index_cannot_be_removed_to_allow_overwrite(tmp_path):
-    from mission_planner.domain.publications import KEY
+    from planner.domain.publications import KEY
     store, planner = setup(tmp_path, threshold=10_000)
     result = planner.run_task(planner.project.get_item('input'), task=LiteralArray.TASK)
     store.save(planner.project.name, planner.project)
@@ -125,7 +125,7 @@ def test_failed_schema_does_not_publish_staged_blobs(tmp_path):
 
 
 def test_named_publication_never_writes_to_another_project_implicitly(tmp_path):
-    from mission_planner.domain import MissionProject
+    from planner.domain import MissionProject
     _store, planner = setup(tmp_path)
     other = MissionProject(name='other')
     before = planner.project.to_dict(), other.to_dict()

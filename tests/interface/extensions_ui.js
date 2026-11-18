@@ -1,11 +1,11 @@
 /* Установленные клиенты и новый лабораторный прибор: без запуска моделей. */
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
-const packageRoot=G.getenv('APS_TEST_PACKAGE_ROOT')||'src/mission_planner';
-const read=path=>B.toString(G.file_get_contents(path.replace(/^src\/mission_planner(?=\/)/,packageRoot))[1]);
+const packageRoot=G.getenv('APS_TEST_PACKAGE_ROOT')||'src/planner';
+const read=path=>B.toString(G.file_get_contents(path.replace(/^src\/planner(?=\/)/,packageRoot))[1]);
 function check(x,message){if(!x)throw new Error(message);}
-for(const name of ['app','extensions','configuration_help','resources'])new Function(read('src/mission_planner/ui/'+name+'.js'));
-const create=new Function(read('src/mission_planner/ui/extensions.js')+';return UIExtensions.create;')();
+for(const name of ['app','extensions','configuration_help','resources'])new Function(read('src/app/backend/aps_app/ui/'+name+'.js'));
+const create=new Function(read('src/app/backend/aps_app/ui/extensions.js')+';return UIExtensions.create;')();
 function node(tag,text){return {tag,text,children:[],handlers:{},dataset:{},hidden:false,value:'',append(...items){this.children.push(...items);},replaceChildren(...items){this.children=[...items];},addEventListener(name,fn){this.handlers[name]=fn;},querySelector(){return node('div');},closest(){return node('div');},remove(){this.removed=true;}};}
 const nodes={},$=id=>nodes[id]??=node('div'),state={selected:null,project:{items:{}},projectId:'fixture',catalogue:{tasks:{}}};
 let apiReply=null;
@@ -16,7 +16,7 @@ const modules={};
 const moduleFiles={antenna:'experiment/antenna/ui/antenna.js',spacecraft:'experiment/spacecraft/ui/spacecraft.js',
  svlbi:'experiment/ui/svlbi.js',training:'training/core/ui/training.js',
  failure_comparison:'twin/ui/failure-comparison.js',downlink:'experiment/spacecraft/ui/downlink.js'};
-for(const [name,path] of Object.entries(moduleFiles)){const code=read('src/mission_planner/plugins/'+path);modules[name]={install:new Function(code.replace('export function install','function install')+';return install;')()};}
+for(const [name,path] of Object.entries(moduleFiles)){const code=read('src/planner/plugins/'+path);modules[name]={install:new Function(code.replace('export function install','function install')+';return install;')()};}
 async function run(){
  const extensions=create({importModule:async name=>modules[name]});
  await extensions.load(Object.keys(modules).map(name=>({name,module:name,fragments:{}})),host);
@@ -71,7 +71,7 @@ async function run(){
  apiReply=null;
 
  // Общий рендерер использует те же расширения; JSON неизвестного прибора не получает физические подписи.
- const source=read('src/mission_planner/ui/app.js');
+ const source=read('src/app/backend/aps_app/ui/app.js');
  const choices=source.slice(source.indexOf('function renderPlotChoices('),source.indexOf('async function preparePlot('));
  const renderChoices=new Function('$','node','extensions',choices+';return renderPlotChoices;')($,node,extensions);
  const section=source.slice(source.indexOf('function formatMetric('),source.indexOf('async function refreshJobs('));

@@ -6,15 +6,15 @@
 import pytest
 from copy import deepcopy
 
-from mission_planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult, Violation
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.svlbi_calibration import calibration_targets
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+from planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult, Violation
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.svlbi_calibration import calibration_targets
+from planner.plugins.science.svlbi import VisibilityObservationEngine
 from fixtures.interferometry import catalogue_demo_intent
-from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
+from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
 
 
 class TwinFixture:
@@ -44,8 +44,8 @@ def planned(*, scientific=False):
 
 
 def test_selected_calibration_recomputes_recording_bus_demand():
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
-    from mission_planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
+    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+    from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
     intent = catalogue_demo_intent()
     goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     apply_recording_bus(goal, 'shared_bus')
@@ -214,7 +214,7 @@ def test_calibrator_must_satisfy_angular_limit_for_every_selected_source():
 
 
 def test_catalogue_planning_does_not_insert_unrequested_service():
-    from mission_planner.domain import Goals
+    from planner.domain import Goals
     intent = catalogue_demo_intent()
     calibration = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     service_id = calibration.parameters.pop('service_goal_id')
@@ -233,8 +233,8 @@ def test_catalogue_planning_does_not_insert_unrequested_service():
 
 
 def test_calibration_prefix_defers_only_unplaced_observation_links():
-    from mission_planner.domain import Goals
-    from mission_planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations
+    from planner.domain import Goals
+    from planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations
     complete = planned()
     calibration = next(a for a in complete.actions if a.kind == 'calibration_scan')
     selected = {calibration.goal_id, calibration.parameters['service_goal_id']}

@@ -4,12 +4,12 @@ from copy import copy
 import pytest
 
 from application.test_external_twin_check import ContractTwin, schedule
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry, engine_spec
-from mission_planner.app.scheduling import planning_engine
-from mission_planner.domain import ExperimentIntent, MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry, engine_spec
+from planner.runtime.scheduling import planning_engine
+from planner.domain import ExperimentIntent, MissionProject
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
 
 
 class BoundScheduler:

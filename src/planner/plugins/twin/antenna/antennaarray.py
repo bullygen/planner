@@ -1,0 +1,221 @@
+"""L3, только сценарий antennaarray: приводы станций и выполнение сетевых scans.
+
+Не использует SOAP, АКБ КА, бортовые SSD и тепловую модель spacecraft/resources.
+Состояние этого twin — az/el, готовность и суммарный поворот каждой антенны.
+Clock/атмосферные ошибки измерений относятся к L4 science/antennaarray.py.
+"""
+
+from copy import copy, deepcopy
+
+from planner.runtime.registry import engine_spec
+from planner.ports.execution_measurements import measured_engine_method
+from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
+from planner.domain.plans import require_checked
+from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
+from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna import available
+from planner.physics.antenna.antenna import initial_drive_state
+from planner.physics.antenna.antenna import observing_available
+from planner.physics.antenna.antenna import track_until
+from planner.physics.antenna.antenna import transition
+from planner.physics.antenna.antenna import visibility
+from planner.physics.astrometry.geometry import eop_values
+from planner.physics.astrometry.geometry import source_coordinates
+from planner.physics.antenna.antenna_counters import completed_long_slew_count
+
+
+def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> tuple[list, list, dict, list]:
+    """Пересчитать причинную последовательность по всем станциям с исходного состояния.
+
+Каждое scan проверяется на всём интервале. Отказ не выдаёт успешное измерение;
+станция остаётся в последнем подтверждённом состоянии. Финальный L4 получает
+только выполненные scans, включая явно разрешённый двухстанционный legacy.
+"""
+    scenario, config = schedule.scenario, schedule.scenario.config
+    trajectories = trajectories or {}
+    for source in config["sources"]:
+        source_coordinates(source)
+    sources = {s["source_id"]: s for s in config["sources"]}
+    if set(sources) & set(trajectories):
+        raise PlannerError('TARGET_INPUT_CONFLICT', 'Динамическая цель не должна заменять каталожную запись')
+    for name in trajectories:
+        sources[name] = {'source_id':name,'enabled':True}
+    requested = {a.target_id for a in schedule.actions if a.kind=='receive'}
+    if set(trajectories) != requested:
+        raise PlannerError('TARGET_INPUT_REQUIRED', 'Нужна одна траектория для каждой цели приёма и только для неё')
+    from planner.physics.astrometry.moving_target import TrajectoryDirection
+    directions = {}
+    stations = {s["station_id"]: s for s in config["stations"]}
+    checkpoint = execution_checkpoint(scenario)
+    states = (deepcopy(checkpoint["resume_states"]) if checkpoint else
+              {key: initial_drive_state(value) for key, value in stations.items()})
+    from planner.physics.antenna.antenna_network import minimum_stations
+    minimum = minimum_stations(config)
+    eop = eop_values(config)
+    violations, trace, executed = [], [], []
+    for action in sorted(schedule.actions, key=lambda a: (a.start_s, a.name)):
+        if action.kind in ("slew", "idle", "settle"):
+            continue  # Служебные бары материализуются из последовательности observations.
+        source = sources.get(action.target_id)
+        if source is None or not observing_available(source, action.start_s, action.get_end_s()):
+            violations.append(Violation(name=f"missing-{action.name}", code="SOURCE_UNAVAILABLE", message="Источник отсутствует или отключён", activity_ids=[action.name]))
+            continue
+        participants = action.resources
+        required_count = 1 if action.kind=='receive' else minimum
+        if (len(set(participants)) < required_count or any(key not in stations for key in participants)
+                or action.kind=='receive' and len(participants)!=1):
+            violations.append(Violation(name=f"count-{action.name}", code="STATION_COUNT", message="Недостаточно станций для science scan", activity_ids=[action.name]))
+            continue
+        action_errors, pending, pending_trace = [], {}, []
+        for key in participants:
+            station, state = stations[key], states[key]
+            try:
+                options = {}
+                if action.kind=='receive':
+                    pair=(action.target_id,key)
+                    if pair not in directions:
+                        directions[pair]=TrajectoryDirection(trajectories[action.target_id],station,scenario.epoch_utc,eop)
+                    options={'direction_at':directions[pair]}
+                movement = transition(station, state, source, scenario.epoch_utc, state["ready_s"], eop,**options)
+                ready = state["ready_s"] + movement["duration_s"]
+                if ready > action.start_s + 1e-6:
+                    raise PlannerError("SLEW_TOO_LONG", "Перенаведение не завершается до скана", required_start_s=ready)
+                if not available(station, state["ready_s"], action.get_end_s()):
+                    raise PlannerError("STATION_UNAVAILABLE", "Станция недоступна на интервале")
+                if not observing_available(station, action.start_s, action.get_end_s()):
+                    raise PlannerError("STATION_OBSERVATION_UNAVAILABLE", "Наблюдения станции недоступны на интервале скана")
+                view = visibility(source, station, scenario.epoch_utc, action.start_s, action.get_end_s(), eop,
+                                  step_s=config.get("geometry_step_s", scenario.time_quantum_s), retain_samples=False,**options)
+                if not view["visible"]:
+                    raise PlannerError("VISIBILITY", "Источник ниже допустимого горизонта", margin=view["elevation_margin_deg"])
+                # После наведения tracking сохраняется до конца скана, включая gap.
+                tracked = track_until(station, source, scenario.epoch_utc, ready, action.get_end_s(), eop,
+                                      reference_az_deg=movement["az_deg"],**options)
+                pending[key] = {field: tracked[field] for field in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")}
+                pending[key].update({"tracking_source_id": action.target_id,
+                                "ready_s": action.get_end_s(),
+                                "long_slew_count": completed_long_slew_count(station, state, movement),
+                                "cumulative_slew_deg": state["cumulative_slew_deg"] + movement["angular_path_deg"]})
+                pending_trace.append({"action_id": action.name, "station_id": key, "time_s": action.start_s,
+                              **({'direction_identity':directions[(action.target_id,key)].identity} if options else {}),
+                              "end_s": action.get_end_s(), "slew_start_s": state["ready_s"],
+                              "slew_duration_s": movement["duration_s"],
+                              "slew_path_deg": movement["angular_path_deg"],
+                              "drive_model": "continuous-tracking-v3", "source_id": action.target_id,
+                              "entry_state": deepcopy(state),
+                              "movement": {field: deepcopy(movement[field]) for field in
+                                           ("duration_s", "acquisition_s", "axis_motion", "angular_path_deg", "settle_s")},
+                              **{field: tracked[field] for field in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")},
+                              "elevation_margin_deg": view["elevation_margin_deg"],
+                              "long_slew_count": pending[key]["long_slew_count"],
+                              "cumulative_slew_deg": pending[key]["cumulative_slew_deg"]})
+            except PlannerError as error:
+                action_errors.append(Violation(name=f"{action.name}-{key}", code=error.code, message=error.message,
+                                               activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()],
+                                               observed=error.details, causal_tags=[f"station:{key}"]))
+        violations.extend(action_errors)
+        if not action_errors:
+            states.update(pending)
+            trace.extend(pending_trace)
+            executed.append(action.clone())
+    from planner.plugins.twin.antenna.antenna_routines import monitor_antenna
+    return monitor_antenna(schedule, violations, trace, states, executed, trajectories=trajectories,
+                           assessment=condition_assessment)
+
+
+class AntennaTwin:
+    """Детерминированная кинематическая модель; научный шум генерируется L4."""
+
+    SCENARIOS = ('antennaarray',)
+    IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
+    IMPLEMENTATION_FILES = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
+                            'moving_target': '../../../physics/astrometry/moving_target.py',
+                            'source_trajectory': '../../../physics/spacecraft/trajectory.py',
+                            'trajectory_format': '../../science/astrometry/trajectories.py',
+                            "label_sources": 'antenna_label_sources.py', "label_contract": '../label_sources.py',
+                            "routine_conditions": '../../../domain/routine_conditions.py', "state_reader": 'antenna_state.py',
+                            "condition_feedback": '../routine_monitor.py', "drive_counters": '../../../physics/antenna/antenna_counters.py',
+                            "antenna_geometry": '../../../physics/antenna/antenna.py', "horizon_mask": '../../../physics/antenna/antenna_horizon.py',
+                            "execution_measurements": '../../../ports/execution_measurements.py',
+                            "named_failures": 'antenna_failures.py', "execution_metrics": '../../outer/antenna/minimum_slew.py'}
+
+    def failure_model(self):
+        """Сценарные воздействия L3/L4 не определяются общим Monte Carlo циклом."""
+        from planner.plugins.twin.antenna import antenna_failures
+        return antenna_failures
+
+    def configuration_unit(self, path, scenario):
+        """Единицы входа объявляет механическая модель, независимо от настроек ансамбля."""
+        from planner.domain.parameter_units import matched_unit
+        from planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS
+        return matched_unit(path, CONFIGURATION_UNITS)
+
+    def exposure_actions(self, schedule):
+        """Интервалы наблюдений для надёжности L3 без расчёта научных данных."""
+        return [a.name for a in [*completed_history_actions(schedule.scenario), *schedule.actions]
+                if a.kind == 'science_scan']
+
+    def __init__(self):
+        self.spec = engine_spec(type(self), "twin", "antenna", configuration_units=True, transition=True, stateful=False,
+                                runtime_inputs=True,
+                                state_trace_format='antenna-drive-1.0',
+                                fault_models=['station_outage', 'station_degraded_slew', 'source_unavailable', 'weather_station_outage', 'maintenance_window'],
+                                full_mechanical_flexibility=False, drive_model="continuous-tracking-v3",
+                                routine_conditions=True, routine_abort="forecast_cut", routine_state_sources=["clock", "antenna_station"])
+        self.trajectories = {}
+
+    def with_inputs(self, inputs):
+        """Связать именованные цели приёма с готовыми траекториями, без нового расчёта КА."""
+        from planner.plugins.science.astrometry.trajectories import input_trajectory
+        if (not isinstance(inputs,dict) or any(not isinstance(name,str) or not name for name in inputs)):
+            raise PlannerError('TARGET_INPUT_INVALID', 'Нужен словарь ID целей и проверенных траекторий')
+        result=copy(self)
+        result.trajectories={name:input_trajectory(value) for name,value in inputs.items()}
+        return result
+
+    @measured_engine_method('l3_simulator_calls')
+    def simulate_nominal(self, schedule, seed=42):
+        """Исполнить проверенное расписание и передать конкретные причины отказов L2."""
+        require_checked(schedule)
+        assessment = {}
+        errors, trace, states, executed = antenna_trace(schedule,trajectories=self.trajectories,
+                                                        condition_assessment=assessment)
+        if schedule.blocks:
+            from planner.domain.hierarchy import block_trace_violations
+            from planner.physics.telemetry.telemetry_samples import antenna_state_samples
+            errors.extend(block_trace_violations(schedule, antenna_state_samples(schedule.scenario, trace)))
+            rejected = {action for error in errors for action in error.activity_ids}
+            executed = [a for a in executed if a.name not in rejected]
+        checkpoint = execution_checkpoint(schedule.scenario)
+        if checkpoint:
+            executed = [*completed_history_actions(schedule.scenario), *executed]
+            trace = [*deepcopy(checkpoint["history"]["telemetry"]), *trace]
+        result = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
+                             executed_actions=executed, final_state=deepcopy(states), telemetry=trace,
+                             telemetry_units={"time_s": "s", "end_s": "s", "slew_start_s": "s", "slew_duration_s": "s",
+                                              "az_deg": "deg", "el_deg": "deg", "elevation_margin_deg": "deg",
+                                              "cumulative_slew_deg": "deg", "long_slew_count": "1", "slew_path_deg": "deg", "az_velocity_deg_s": "deg/s",
+                                              "el_velocity_deg_s": "deg/s"},
+                             feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=trace),
+                             provenance={"engine": self.spec.clone(), "seed": seed,
+                                **({'target_trajectories':{key:{'identity':trajectory.identity,
+                                    'provenance':deepcopy(trajectory.provenance),'interval_s':list(trajectory.interval_s)}
+                                    for key,trajectory in self.trajectories.items()}}
+                                   if self.trajectories else {})},
+                             applicability=["Кинематика твёрдых осей; settle задан входными измерениями",
+                                            "Упругие деформации и servo tracking error не моделируются"])
+        from planner.plugins.outer.antenna.minimum_slew import MinimumSlew
+        if assessment:
+            result.provenance['condition_assessment'] = assessment
+        if self.trajectories:
+            result.applicability = [*result.applicability,
+                'Для receive подтверждаются геометрическое наведение и кинематическое сопровождение',
+                'Направления рассчитаны по одновременным положениям; световое время и рефракция не включены',
+                'Принятый объём, RF-бюджет и научные задержки этим результатом не оцениваются']
+        result.metric_units = dict(MinimumSlew.METRIC_UNITS)
+        result.metrics = (MinimumSlew().summarize(result)['metrics'] if result.success else
+                          {key: None for key in result.metric_units})
+        from planner.plugins.twin.antenna.antenna_label_sources import sources
+        result.provenance['label_sources'] = sources(result)
+        return result

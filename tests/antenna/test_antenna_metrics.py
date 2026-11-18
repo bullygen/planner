@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from scipy.linalg import cho_factor
 
-from mission_planner.domain import SyntheticDataset
-from mission_planner.plugins.science.antenna.antenna_metrics import eop_information_curve
-from mission_planner.plugins.science.antenna.antenna_metrics import observation_speed
+from planner.domain import SyntheticDataset
+from planner.plugins.science.antenna.antenna_metrics import eop_information_curve
+from planner.plugins.science.antenna.antenna_metrics import observation_speed
 from fixtures.antenna import demo_intent
 
 
@@ -51,7 +51,7 @@ def test_record_order_and_prior_only_threshold():
 
 
 def test_execution_metrics_exclude_failed_scans_and_do_not_double_count_stations():
-    from mission_planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
+    from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
     intent = demo_intent(scan_count=2)
     intent.scenario.horizon_s = 200.
     actions = [Action(name=f"scan-{i}", goal_id=f"scan-{i}", target_id=f"source-{i}", kind="science_scan",
@@ -80,7 +80,7 @@ def test_execution_metrics_exclude_failed_scans_and_do_not_double_count_stations
 
 def test_observation_target_is_optional_and_never_a_hard_quota():
     from types import SimpleNamespace as NS
-    from mission_planner.plugins.science.antenna.antenna_metrics import observation_target
+    from planner.plugins.science.antenna.antenna_metrics import observation_target
     assert observation_target({}) == (None, None)
     scene = NS(horizon_s=86400., config={'target_observations_per_day': 1., 'observation_unit': 'baseline_delay'})
     twin = NS(schedule=NS(scenario=scene, actions=[]), executed_actions=[], telemetry=[])
@@ -99,9 +99,9 @@ def test_observation_target_is_optional_and_never_a_hard_quota():
 ])
 def test_invalid_or_old_target_cannot_silently_select_a_different_observation(config):
     from types import SimpleNamespace as NS
-    from mission_planner.errors import PlannerError
-    from mission_planner.plugins.science.antenna.antenna_metrics import observation_target
-    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from planner.errors import PlannerError
+    from planner.plugins.science.antenna.antenna_metrics import observation_target
+    from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     with pytest.raises(PlannerError, match='OBSERVATION_TARGET_INVALID'):
         observation_target(config)
     with pytest.raises(PlannerError, match='OBSERVATION_TARGET_INVALID'):
@@ -111,15 +111,15 @@ def test_invalid_or_old_target_cannot_silently_select_a_different_observation(co
 
 @pytest.mark.parametrize("externalized", [False, True])
 def test_unreached_selected_time_objective_excludes_candidate_without_fake_penalty(tmp_path, externalized):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
     from astrometry.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=3)
     intent.scenario.config["science"]["eop_sigma_thresholds"] = {
         "sigma_xp_rad": 1e-30, "sigma_yp_rad": 1e-30, "sigma_ut1_s": 1e-30}
     intent.scenario.config["objectives"] = [{"name":"arrival", "source":"science",
         "metric":"time_to_eop_information_threshold_s", "direction":"min", "unit":"s"}]
-    from mission_planner.storage import ProjectStore
+    from planner.storage import ProjectStore
     store = ProjectStore(tmp_path) if externalized else None
     project = store.create("threshold-test") if store else MissionProject(name="threshold-test")
     planner = MissionPlanner(project,

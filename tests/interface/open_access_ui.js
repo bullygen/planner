@@ -1,6 +1,6 @@
 /* Прямое открытие рабочего пространства и переключение password controls. */
 const G = imports.gi.GLib, B = imports.byteArray;
-const packageRoot = G.getenv('APS_TEST_PACKAGE_ROOT') || 'src/mission_planner';
+const packageRoot = G.getenv('APS_TEST_PACKAGE_ROOT') || 'src/planner';
 const read = path => B.toString(G.file_get_contents(packageRoot + '/' + path)[1]);
 const source = read('ui/app.js');
 new Function(source);

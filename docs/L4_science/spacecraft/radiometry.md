@@ -71,8 +71,8 @@ SOAP и задаёт синтетические приборные характ�
 <!-- example: runnable native_single_dish_radiometry -->
 ```python
 from runpy import run_path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 intent = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_intent']()
 project = MissionProject(name='single-dish-radiometry')
@@ -145,10 +145,10 @@ unpolarized_unresolved_constant_flux; known_subtracted_baseline; fixed_system_no
 <!-- example: runnable radiometer_configuration_api -->
 ```python
 from runpy import run_path
-from mission_planner.plugins.science.spacecraft.radiometer_model import (
+from planner.plugins.science.spacecraft.radiometer_model import (
     configuration, receiver_values, require_memory,
 )
-from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
+from planner.physics.instrumentation.radiometry import radiometer_sigma
 
 intent = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_intent']()
 config, registry = configuration(intent.scenario)
@@ -244,12 +244,12 @@ $$
 ```python
 from runpy import run_path
 import numpy as np
-from mission_planner.plugins.parameters import ParameterRegistry
-from mission_planner.plugins.science.spacecraft.radiometer_model import (
+from planner.plugins.parameters import ParameterRegistry
+from planner.plugins.science.spacecraft.radiometer_model import (
     additive_covariance, receiver_values,
 )
-from mission_planner.physics.instrumentation.radiometry import radiometer_sigma
-from mission_planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
+from planner.physics.instrumentation.radiometry import radiometer_sigma
+from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 
 config = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_configuration']('source')
 registry = ParameterRegistry.from_dict(config['parameter_registry'])
@@ -338,7 +338,7 @@ $$
 нужен описанный в этой главе радиометрический профиль и полный набор его
 приборных входов.
 
-Исходники: [генератор и оцениватель](../../../src/mission_planner/plugins/science/spacecraft/radiometer.py),
-[конфигурация и ковариация](../../../src/mission_planner/plugins/science/spacecraft/radiometer_model.py),
-[формат настроек](../../../src/mission_planner/plugins/science/spacecraft/schemas/single-dish-radiometry-1.0.json),
-[маски и полнота наблюдений](../../../src/mission_planner/plugins/science/spacecraft/spacecraft.py).
+Исходники: [генератор и оцениватель](../../../src/planner/plugins/science/spacecraft/radiometer.py),
+[конфигурация и ковариация](../../../src/planner/plugins/science/spacecraft/radiometer_model.py),
+[формат настроек](../../../src/planner/plugins/science/spacecraft/schemas/single-dish-radiometry-1.0.json),
+[маски и полнота наблюдений](../../../src/planner/plugins/science/spacecraft/spacecraft.py).

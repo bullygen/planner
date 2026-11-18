@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.domain import TimeWindow
-from mission_planner.domain.plans import require_checked, schedule_hash
-from mission_planner.errors import PlannerError
+from planner.domain import TimeWindow
+from planner.domain.plans import require_checked, schedule_hash
+from planner.errors import PlannerError
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def module():
 def test_external_algorithm_evaluates_real_antenna_schedule_without_gds(module, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail('Этот адаптер должен вызывать SciPy, а не GDS')
-    monkeypatch.setattr('mission_planner.plugins.scheduler.optimization.gds_adapter.GdsScheduler.plan', forbidden)
+    monkeypatch.setattr('planner.plugins.scheduler.optimization.gds_adapter.GdsScheduler.plan', forbidden)
     original = module.linear_sum_assignment
     matrices = []
     def observed(matrix):

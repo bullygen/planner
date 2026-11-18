@@ -25,7 +25,9 @@ RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
     && python -m pip wheel --wheel-dir /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
     && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels . \
+    && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels ./src/app \
     && python -m pip install --no-deps /opt/wheels/asc_mission_planner-*.whl \
+    && python -m pip install --no-deps /opt/wheels/aps_app-*.whl \
     && python -m pip check \
     && python -m pip freeze > /opt/aps/build/installed-python.lock \
     && dpkg-query -W > /opt/aps/build/installed-os.lock

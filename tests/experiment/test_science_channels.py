@@ -6,14 +6,14 @@ from experiment.test_asset_studies import inputs
 from experiment.test_asset_studies import planner
 from spacecraft.test_packet_observation import resource_execution
 from spacecraft.test_solar_observation import solar_plan
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.asset_studies import read_study
-from mission_planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
-from mission_planner.plugins.science_channels import read_channel_result, validate_channels
-from mission_planner.plugins.experiment.asset_studies import study_product
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.errors import PlannerError
+from planner.plugins.experiment.asset_studies import read_study
+from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
+from planner.plugins.science_channels import read_channel_result, validate_channels
+from planner.plugins.experiment.asset_studies import study_product
+from planner.storage.local_project_store import ProjectStore
 CHANNELS = [{'channel_id': 'events', 'observation': 'solar_observation', 'science': 'solar_events'}, {'channel_id': 'delivery', 'observation': 'packet_delivery', 'science': 'data_freshness'}]
 
 def add_delivery(scenario, goals, actions=(), *, asset='literal-asset', initial=0.0):
@@ -146,7 +146,7 @@ def test_estimator_objective_status_is_not_lost_in_multichannel_execution(monkey
 
 
 def test_explicit_channel_scopes_keep_actual_times_and_do_not_choose_an_experiment(monkeypatch):
-    from mission_planner.domain import Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TwinRunResult
+    from planner.domain import Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TwinRunResult
     scene = ScenarioSnapshot(name='physical-world', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=20., time_quantum_s=1., profile=EngineProfile(name='physical'))
     goals = Goals(name='user-goals')

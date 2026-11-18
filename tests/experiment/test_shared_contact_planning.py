@@ -7,14 +7,14 @@ from experiment.test_asset_studies import FixedScheduler
 from experiment.test_asset_studies import make_study
 from experiment.test_asset_studies import planner
 
-from mission_planner.domain import DataProduct, TimeWindow
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.asset_studies import read_study
-from mission_planner.plugins.experiment.asset_studies import shared_bookings
-from mission_planner.plugins.experiment.asset_studies import study_product
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.shared_contacts import coordinate_contacts
-from mission_planner.storage.local_project_store import digest
+from planner.domain import DataProduct, TimeWindow
+from planner.errors import PlannerError
+from planner.plugins.experiment.asset_studies import read_study
+from planner.plugins.experiment.asset_studies import shared_bookings
+from planner.plugins.experiment.asset_studies import study_product
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.shared_contacts import coordinate_contacts
+from planner.storage.local_project_store import digest
 
 
 def flexible_study(*, order=('main', 'oaim'), max_checks=20, window=(2., 6.), duration=2.):

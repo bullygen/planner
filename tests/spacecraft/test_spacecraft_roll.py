@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate
-from mission_planner.domain.plans import intent_from_schedule, require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
+from planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate
+from planner.domain.plans import intent_from_schedule, require_checked
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from fixtures.spacecraft import demo_intent
 
 
@@ -117,10 +117,10 @@ def test_roll_rejects_ambiguous_and_unmodeled_inputs():
 def test_single_dish_calibration_roll_survives_reselection_and_frozen_id_mapping():
     from spacecraft.test_calibration_planning import program
     from spacecraft.test_calibration_planning import TwinFixture
-    from mission_planner.domain import BlockContract
-    from mission_planner.domain.hierarchy import configuration_hash
-    from mission_planner.domain.plans import freeze_selection, insert_block
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_violations
+    from planner.domain import BlockContract
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection, insert_block
+    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_violations
     scheduler = GdsScheduler(TwinFixture())
     source = program()
     # Тестовый oracle подтверждает двухсекундный переход. Исходные 10 s
@@ -160,7 +160,7 @@ def test_new_roll_cannot_reuse_zero_slew_when_transition_no_longer_fits():
 def test_svlbi_roll_rebuilds_calibration_and_service_together():
     from interferometry.test_svlbi_calibration import planned
     from interferometry.test_svlbi_calibration import TwinFixture
-    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
+    from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
     intent = intent_from_schedule(planned(), name='roll')
     cal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     candidate = DecisionCodec(intent, [variable(cal.name)]).decode([.6])
@@ -200,9 +200,9 @@ def test_outer_roll_search_and_resume_use_rebuilt_l2_plans(tmp_path):
     """
     from spacecraft.test_calibration_planning import program
     from spacecraft.test_calibration_planning import TwinFixture
-    from mission_planner.domain import PlanEvaluation
-    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-    from mission_planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
+    from planner.domain import PlanEvaluation
+    from planner.plugins.outer.optimization.nsga import OuterOptimizer
+    from planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
     source = program()
     source.scenario.config['transition']['duration_grid_s'] = [2.]
     source.scenario.config['objectives'] = [{'name': 'slew', 'source': 'planning',

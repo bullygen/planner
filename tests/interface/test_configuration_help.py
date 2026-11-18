@@ -2,12 +2,12 @@
 
 from pathlib import Path
 
-from mission_planner.domain.configuration_help import configuration_help
+from planner.domain.configuration_help import configuration_help
 
 
 def test_receiver_configuration_help_and_runtime_units_agree():
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     rows = configuration_help()['entries']
     fields = {'.'.join(row['path']): row for row in rows
               if row['guide'] == 'physics/instrumentation/receivers.md'}
@@ -83,7 +83,7 @@ def test_spacecraft_fault_help_and_common_science_comparison_stay_separate():
 
 
 def test_help_has_valid_owners_guides_and_explicit_scenario_boundaries():
-    from mission_planner.domain import DOMAIN_TYPES
+    from planner.domain import DOMAIN_TYPES
     types = {cls.__name__: cls for cls in DOMAIN_TYPES}
     root = Path(__file__).resolve().parents[2]
     rows = configuration_help()["entries"]
@@ -115,10 +115,10 @@ def test_help_has_valid_owners_guides_and_explicit_scenario_boundaries():
 
 
 def test_catalogue_contains_metadata_without_mutable_cross_request_state():
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
     catalogue = MissionPlanner(MissionProject(name="metadata")).get_catalogue()
-    from mission_planner.operations.workflow import Configure
+    from planner.operations.workflow import Configure
     assert catalogue["configuration_types"] == list(Configure.configurable_types())
     rows = catalogue["configuration_help"]["entries"]
     assert all(row["owner"].removeprefix("operation:") in catalogue["operations"]
@@ -133,9 +133,9 @@ def test_catalogue_contains_metadata_without_mutable_cross_request_state():
 def test_calibration_and_dump_help_covers_real_contracts_without_antenna_scope():
     """Сопоставить описания с принятыми ключами API, не запуская L2/L3 или сеть."""
     import inspect
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import QUALITY_FIELDS as SD_FIELDS
-    from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import QUALITY_FIELDS as SVLBI_FIELDS
-    from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
+    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import QUALITY_FIELDS as SD_FIELDS
+    from planner.plugins.scheduler.spacecraft.interferometry_calibration import QUALITY_FIELDS as SVLBI_FIELDS
+    from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 
     rows = configuration_help()["entries"]
     def fields(owner, prefix, scenario):
@@ -161,13 +161,13 @@ def test_calibration_and_dump_help_covers_real_contracts_without_antenna_scope()
 def test_application_operation_arguments_have_help_including_forwarded_signatures():
     """MSB accepts и именованные kwargs сверяются с документацией, без запуска операций."""
     import inspect
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
-    from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
-    from mission_planner.plugins.outer.antenna.antenna import allocate_antenna
-    from mission_planner.plugins.scheduler.antenna.antenna_candidates import propose_scan_intents
-    from mission_planner.plugins.outer.spacecraft.orbit_windows import search_windows
-    from mission_planner.plugins.outer.spacecraft.orbit_windows import materialize_window
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.plugins.outer.spacecraft.mission import allocate_mission
+    from planner.plugins.outer.antenna.antenna import allocate_antenna
+    from planner.plugins.scheduler.antenna.antenna_candidates import propose_scan_intents
+    from planner.plugins.outer.spacecraft.orbit_windows import search_windows
+    from planner.plugins.outer.spacecraft.orbit_windows import materialize_window
 
     catalogue = MissionPlanner(MissionProject(name="operation-help-audit")).get_catalogue()
     rows = catalogue["configuration_help"]["entries"]

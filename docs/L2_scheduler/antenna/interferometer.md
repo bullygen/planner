@@ -50,8 +50,8 @@
 ```python
 import erfa
 from astropy.time import Time
-from mission_planner.domain import EngineProfile, ScenarioSnapshot
-from mission_planner.plugins.science.astrometry.ground_array import validate_ground_array
+from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.plugins.science.astrometry.ground_array import validate_ground_array
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 station = {
@@ -92,7 +92,7 @@ $$
 
 <!-- example: runnable station_availability -->
 ```python
-from mission_planner.plugins.science.astrometry.ground_array import station_available
+from planner.plugins.science.astrometry.ground_array import station_available
 
 station = {
     'availability': [[0.0, 10.0], [10.0, 20.0]],
@@ -119,7 +119,7 @@ assert station_available(station, 0.0, 10.0)
 
 <!-- example: runnable station_band_selection -->
 ```python
-from mission_planner.plugins.science.astrometry.ground_array import supports_band
+from planner.plugins.science.astrometry.ground_array import supports_band
 
 station = {'bands': ['GP3'], 'sefd_jy': {'GP3': 2000.0, 'GP4': 3000.0}}
 assert supports_band(station, 'GP3')
@@ -141,5 +141,5 @@ assert supports_band({'bands': ['GP3']}, 'GP3', require_sensitivity=False)
 этот научный вход. Для шума базы используются SEFD двух приёмников и
 [радиометрическая формула](../../physics/instrumentation/receivers.md).
 
-[Определения функций](../../../src/mission_planner/plugins/science/astrometry/ground_array.py)
+[Определения функций](../../../src/planner/plugins/science/astrometry/ground_array.py)
 · [Космическая РСДБ: измерения](../../L4_science/spacecraft/interferometry.md).

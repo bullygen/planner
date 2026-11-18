@@ -5,15 +5,15 @@ import pytest
 from msb_arch import Super
 
 from application.test_evaluation_measurements import setup
-from mission_planner.app.extensions import ApplicationPlugin, validate_plugins
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.domain import MissionProject
-from mission_planner.domain.decision_changes import decision_changes
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.ports.operation import object_schema
-from mission_planner.ports.tasks import ScenarioTask
+from planner.runtime.extensions import ApplicationPlugin, validate_plugins
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry
+from planner.domain import MissionProject
+from planner.domain.decision_changes import decision_changes
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.ports.operation import object_schema
+from planner.ports.tasks import ScenarioTask
 
 
 class ReadFixture(ScenarioTask):
@@ -75,7 +75,7 @@ def test_decision_report_compares_opaque_instrument_parameters():
     """Новый прибор не добавляет свои ключи в общий domain для отчёта L1/L2."""
     planner, intent = setup()
     plan = planner.registry.get('scheduler', 'gds').plan(intent)
-    from mission_planner.domain import ObservationGoal
+    from planner.domain import ObservationGoal
     action = plan.actions[0]
     intent.goals.add(ObservationGoal(name=action.goal_id, kind=action.kind,
         target_id=action.target_id, duration_s=action.duration_s, resources=action.resources))
@@ -100,7 +100,7 @@ def test_evaluate_saves_deterministic_decision_comparison():
 
 
 def test_plugin_tree_has_computation_levels_training_and_experiments():
-    root = Path('src/mission_planner/plugins')
+    root = Path('src/planner/plugins')
     assert {p.name for p in root.iterdir() if p.is_dir() and p.name != '__pycache__'} == {
         'outer', 'scheduler', 'twin', 'science', 'training', 'experiment'}
     for layer in ('outer', 'scheduler', 'twin', 'science', 'experiment'):

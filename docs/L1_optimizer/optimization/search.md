@@ -228,7 +228,7 @@ Python-объекты из файла `pickle` для восстановлени
 
 <!-- example: runnable feasible_history_front -->
 ```python
-from mission_planner.plugins.outer.optimization.nsga import history_front
+from planner.plugins.outer.optimization.nsga import history_front
 
 history = [{'F': [[1, 3], [2, 2], [3, 1], [0, 0]],
             'G': [[0], [0], [0], [1]]}]
@@ -323,7 +323,7 @@ $$
 
 <!-- example: runnable prediction_ranking_with_explicit_weights -->
 ```python
-from mission_planner.plugins.outer.optimization.learned_selection import preference_vector, rank_predictions
+from planner.plugins.outer.optimization.learned_selection import preference_vector, rank_predictions
 
 specs = [{'name': 'time'}, {'name': 'error'}]
 weights = preference_vector({'time': 1.0, 'error': 2.0}, specs)
@@ -411,7 +411,7 @@ assert ranked == [2, 1, 0, 3]
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
-from mission_planner.plugins.experiment.system_search_tasks import design_candidate
+from planner.plugins.experiment.system_search_tasks import design_candidate
 
 example = run_path('tutorials/optimization/06_system_design.py')
 with TemporaryDirectory() as directory:
@@ -540,7 +540,7 @@ HTTP использует `POST /api/projects/{project_id}/operations/run_task`:
 from copy import deepcopy
 from runpy import run_path
 from tempfile import TemporaryDirectory
-from mission_planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.experiment_system import system_product
 
 example = run_path('tutorials/optimization/06_system_design.py')
 with TemporaryDirectory() as directory:
@@ -569,11 +569,11 @@ with TemporaryDirectory() as directory:
 версии и в его результате.
 
 Исходники этого маршрута:
-[объявления переменных](../../../src/mission_planner/plugins/experiment/system_design.py),
-[подготовка и оценивание варианта](../../../src/mission_planner/plugins/experiment/system_search.py),
-[операции поиска и выбора](../../../src/mission_planner/plugins/experiment/system_search_tasks.py).
+[объявления переменных](../../../src/planner/plugins/experiment/system_design.py),
+[подготовка и оценивание варианта](../../../src/planner/plugins/experiment/system_search.py),
+[операции поиска и выбора](../../../src/planner/plugins/experiment/system_search_tasks.py).
 
-Исходники: [общий поиск](../../../src/mission_planner/plugins/outer/optimization/nsga.py),
-[контракт критериев](../../../src/mission_planner/domain/objectives.py),
-[обученный отбор](../../../src/mission_planner/plugins/outer/optimization/learned.py),
-[ранжирование кандидатов](../../../src/mission_planner/plugins/outer/optimization/learned_selection.py).
+Исходники: [общий поиск](../../../src/planner/plugins/outer/optimization/nsga.py),
+[контракт критериев](../../../src/planner/domain/objectives.py),
+[обученный отбор](../../../src/planner/plugins/outer/optimization/learned.py),
+[ранжирование кандидатов](../../../src/planner/plugins/outer/optimization/learned_selection.py).

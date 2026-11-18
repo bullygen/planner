@@ -4,16 +4,16 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.registry import engine_spec
-from mission_planner.domain import Action, DynamicConstraintFeedback, ObservationGoal, TwinRunResult
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from mission_planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
-from mission_planner.plugins.twin.recovery import repair_case
+from planner.runtime.registry import engine_spec
+from planner.domain import Action, DynamicConstraintFeedback, ObservationGoal, TwinRunResult
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
+from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
+from planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
+from planner.plugins.twin.recovery import repair_case
 from spacecraft.test_dump_stabilization import plan
 from spacecraft.test_dump_stabilization import telemetry
 from application.test_recovery import craft_registry
@@ -40,9 +40,9 @@ def test_named_pessimistic_rule_preserves_commands_and_measured_impulse():
 
 
 def test_named_ensemble_dispatch_changes_configuration_without_changing_commands():
-    from mission_planner.app.registry import default_registry
-    from mission_planner.domain.plans import schedule_hash
-    from mission_planner.plugins.twin.uncertainty import fault_variant
+    from planner.runtime.registry import default_registry
+    from planner.domain.plans import schedule_hash
+    from planner.plugins.twin.uncertainty import fault_variant
     parent = check_schedule(plan(duration=84.)); before = parent.to_dict()
     variant = fault_variant(parent, [], failures=[fault()], registry=default_registry())
     assert schedule_hash(variant) != schedule_hash(parent)

@@ -4,9 +4,9 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import ScenarioGeneratorConfig
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.data.generation import generation_size
+from planner.domain import ScenarioGeneratorConfig
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.data.generation import generation_size
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory
 
@@ -35,7 +35,7 @@ def test_volume_is_exact_configuration_arithmetic_without_enumerating_instances(
 @pytest.mark.parametrize('field', ['max_instances', 'instances', 'seed'])
 @pytest.mark.parametrize('value', [True, 1.5, '2', None, -1])
 def test_noninteger_or_negative_counts_are_rejected_before_generator(input_factory, monkeypatch, field, value):
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data import production as dataset
     planner, _ = input_factory
     config = configuration()
     if field == 'max_instances': config[field] = value

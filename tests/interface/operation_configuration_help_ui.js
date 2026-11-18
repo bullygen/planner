@@ -3,7 +3,7 @@
 const GLib = imports.gi.GLib, ByteArray = imports.byteArray;
 const read = path => ByteArray.toString(GLib.file_get_contents(path)[1]);
 function check(value, message) { if (!value) throw new Error(message); }
-new Function(read('src/mission_planner/ui/configuration_help.js'))();
+new Function(read('src/app/backend/aps_app/ui/configuration_help.js'))();
 const help = ConfigurationHelp, catalogue = JSON.parse(read(ARGV[0]));
 function describe(root, path, operation, scenario = '') {
   const context = help.contextAt(root, path, (catalogue.tasks?.[operation]?'task:':'operation:') + operation, scenario, catalogue.fields);
@@ -15,7 +15,7 @@ for (const operation of ['schedule', 'infer', 'dataset', 'generate_training_inst
 }
 check(describe({}, [], 'register_model').description.includes('успешного benchmark'), 'registration requires comparison');
 check(describe({benchmark:'saved'}, ['benchmark'], 'register_model').coverage === 'documented', 'registration evidence has field help');
-const operationFunction=read('src/mission_planner/ui/app.js').split('\n').find(line=>line.startsWith('function operationInputAllowed('));
+const operationFunction=read('src/app/backend/aps_app/ui/app.js').split('\n').find(line=>line.startsWith('function operationInputAllowed('));
 const allowed=new Function('state',operationFunction+';return operationInputAllowed;')({catalogue});
 check(allowed('benchmark',{type:'TrainingRun'}), 'GUI compares TrainingRun before registry');
 check(allowed('register_model',{type:'TrainingRun'}), 'GUI registers checked TrainingRun');

@@ -6,10 +6,10 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
-from mission_planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine, dirty_beam
-from mission_planner.plugins.science.svlbi_records import geometry_record, validate_observation_record
+from planner.errors import PlannerError
+from planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
+from planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine, dirty_beam
+from planner.plugins.science.svlbi_records import geometry_record, validate_observation_record
 from interferometry.test_svlbi_sequence import execution
 from interferometry.svlbi_cases import scientific_plan as plan
 
@@ -32,7 +32,7 @@ def geometry_execution():
 
 
 def test_geometry_only_never_constructs_noise_image_covariance_or_solver(monkeypatch):
-    from mission_planner.plugins.science import svlbi
+    from planner.plugins.science import svlbi
     data = geometry_execution()
     before = data.to_dict()
     def forbidden(*args, **kwargs): pytest.fail('Geometry-only reached visibility/image computation')
@@ -89,7 +89,7 @@ def test_geometry_uses_execution_and_calibration_masks(damage):
     ('beam_weighting', 'uniform'), ('beam_grid', {'shape': [10001, 10001], 'pixel_direction_cosine': 1e-9, 'max_pixels': 9}),
     ('beam_grid', {'shape': [2, 3], 'pixel_direction_cosine': 1e-8, 'max_pixels': 9})])
 def test_invalid_geometry_rejected_before_any_geometry_or_arrays(monkeypatch, field, value):
-    from mission_planner.plugins.science import svlbi_geometry
+    from planner.plugins.science import svlbi_geometry
     data = geometry_execution()
     data.schedule.scenario.config['science']['geometry'][field] = value
     def forbidden(*args, **kwargs): pytest.fail('Invalid geometry reached allocation')
@@ -127,8 +127,8 @@ def test_full_visibility_uses_public_record_fields_and_required_noise():
 
 
 def test_geometry_station_evidence_does_not_imply_sensitivity_or_calibration_quality():
-    from mission_planner.plugins.science.astrometry.ground_array import validate_ground_array
-    from mission_planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations
+    from planner.plugins.science.astrometry.ground_array import validate_ground_array
+    from planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations
     data = geometry_execution()
     scenario = data.schedule.scenario
     scenario.sandbox = False
@@ -160,10 +160,10 @@ def test_public_record_preserves_si_offset_through_utc_leap_second(parameters):
 
 def test_public_msb_roundtrip_and_plots_need_no_scenario_specific_operation(tmp_path):
     import runpy
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.storage.local_project_store import ProjectStore
-    from mission_planner.adapters.web.plots import render_plot
-    from mission_planner.plugins.science.visibility_views import provide_visibility_plot
+    from planner import MissionPlanner
+    from planner.storage.local_project_store import ProjectStore
+    from aps_app.adapters.web.plots import render_plot
+    from planner.plugins.science.visibility_views import provide_visibility_plot
     store = ProjectStore(tmp_path / 'data')
     planner = MissionPlanner(store.create('geometry'), artifact_store=store, run_directory=tmp_path/'run')
     source = geometry_execution()

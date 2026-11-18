@@ -3,10 +3,10 @@
 import json
 import pytest
 
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.worker import run_worker
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.worker import run_worker
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 
 
 @pytest.mark.parametrize("transfer", ["import", "clone"])
@@ -84,7 +84,7 @@ def test_specific_claim_preserves_earlier_unrelated_job(tmp_path):
 
 def test_finished_run_replay_preserves_source_project(tmp_path):
     """MSB journal повторяется с immutable input; replay не меняет исходный проект."""
-    from mission_planner.app.replay import replay_run
+    from planner.runtime.replay import replay_run
     store = ProjectStore(tmp_path)
     project = store.create("original")
     project.add_item(demo_intent(scan_count=4))
@@ -118,8 +118,8 @@ def test_supervisor_enforces_budget_and_persists_usage(tmp_path):
 
 
 def test_native_call_budget_survives_resume(tmp_path):
-    from mission_planner.app.compute_budget import RuntimeBudget, resolve_limits
-    from mission_planner.errors import PlannerError
+    from aps_app.jobs.compute_budget import RuntimeBudget, resolve_limits
+    from planner.errors import PlannerError
     budget = RuntimeBudget(tmp_path, resolve_limits({"simulator_calls": 1}))
     budget.consume_simulator_call()
     resumed = RuntimeBudget(tmp_path, resolve_limits({"simulator_calls": 1}))
@@ -163,7 +163,7 @@ def test_monitor_stops_native_session_but_preserves_unrelated_process(tmp_path):
     import time
     import uuid
     import psutil
-    from mission_planner.app.compute_budget import ProcessMonitor, resolve_limits
+    from aps_app.jobs.compute_budget import ProcessMonitor, resolve_limits
     marker = uuid.uuid4().hex
     script = "import subprocess,sys,time; p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'],start_new_session=True); print(p.pid,flush=True); time.sleep(30)"
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])

@@ -4,10 +4,10 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system, read_bound_system
+from planner.runtime.system_programs import compile_system_program
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system, read_bound_system
 from spacecraft.system_program_cases import spacecraft_observing_system, spacecraft_pair_system
 
 

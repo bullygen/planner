@@ -6,13 +6,13 @@ Native исполнение отдельно проверяется tutorial 14.
 
 import pytest
 
-from mission_planner.domain import Action, Goals, ScheduleCandidate, TwinRunResult, DynamicConstraintFeedback, PlanNode
-from mission_planner.domain.plans import insert_block
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.domain import Action, Goals, ScheduleCandidate, TwinRunResult, DynamicConstraintFeedback, PlanNode
+from planner.domain.plans import insert_block
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.science.svlbi import VisibilityObservationEngine
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from fixtures.interferometry import demo_intent
-from mission_planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
+from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
 
 
 def plan(count=3):

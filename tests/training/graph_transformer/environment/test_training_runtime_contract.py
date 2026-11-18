@@ -5,20 +5,20 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.domain import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner.domain import (
     Action,
     DynamicConstraintFeedback,
     EngineSpec,
     ModelRegistryEntry,
     ScheduleCandidate,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.environment import runtime
-from mission_planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import CountingTwin
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.environment import runtime
+from planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
+from planner.plugins.training.graph_transformer.evaluation.benchmark import CountingTwin
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
 
@@ -74,7 +74,7 @@ def runtime_fixture(input_factory, monkeypatch):
     planner.registry.plugins = (ApplicationPlugin(name='laboratory', training_domains={'laboratory': data.adapter}),)
     def forbidden(*args, **kwargs):
         pytest.fail('Unknown instrument must not construct built-in GDS')
-    from mission_planner.plugins.scheduler.optimization import gds_adapter
+    from planner.plugins.scheduler.optimization import gds_adapter
     monkeypatch.setattr(gds_adapter, 'GdsScheduler', forbidden)
     data.bundle = NS(contract={'model_id': 'literal', 'weights_sha256': 'literal', 'trained_stages': ['simulator_value_training'],
         'head_label_sources': {'objective:score': {'trained': True}}, 'regression_heads': ['objective:score']},
@@ -109,7 +109,7 @@ def test_unknown_instrument_ood_uses_baseline_without_proposal_or_teacher(runtim
 
 
 def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_fixture, monkeypatch, tmp_path):
-    from mission_planner.plugins.outer.optimization import learned
+    from planner.plugins.outer.optimization import learned
     data = runtime_fixture
     data.intent.scenario.config['learned_outer'] = {'model_entry': data.entry.name,
         'offspring_multiplier': 2, 'exploration_fraction': 0., 'ood_range_tolerance': 0.}
@@ -130,8 +130,8 @@ def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_
 
 
 def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_operation(runtime_fixture, monkeypatch):
-    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
-    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
+    from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = runtime_fixture
     engine = LearnedScheduler(data.planner)
     data.planner.registry.register(engine)
@@ -148,7 +148,7 @@ def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_oper
 
 @pytest.mark.parametrize('damage', ['missing_factory', 'wrong_kind', 'wrong_scenario', 'missing_repair', 'learned_recursion'])
 def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
-    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = runtime_fixture
     if damage == 'missing_factory':
         data.adapter.runtime_scheduler = None
@@ -176,7 +176,7 @@ def test_native_counter_is_explicit_and_integral(runtime_fixture, value):
 
 
 def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fixture, tmp_path):
-    from mission_planner.plugins.training.graph_transformer.evaluation.outer_benchmark import run_method
+    from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import run_method
     from training.graph_transformer.evaluation.benchmark_fixtures import configuration
     data = runtime_fixture
     data.planner.registry.engines['twin', 'fixture-twin'].simulate_nominal = lambda *args: None
@@ -190,7 +190,7 @@ def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fix
         assert child.registry.resolve('twin', candidate.scenario) is engine.twin
         engine.twin.simulate_nominal(None, 42)
         return {'front': [], 'evaluation_count': 0, 'screened_candidates': 0}
-    from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
+    from planner.plugins.outer.optimization.nsga import OuterOptimizer
     optimizer = OuterOptimizer()
     optimizer.spec.scenarios = ['laboratory']
     optimizer.optimize = optimize
@@ -204,11 +204,11 @@ def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fix
 
 def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(runtime_fixture, monkeypatch):
     """Три готовых входа, literal evaluation и model bundle; настоящие методы не считаются."""
-    from mission_planner.domain import DatasetManifest
-    from mission_planner.plugins.training.core.storage import publish_json, publish_records
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from mission_planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
-    from mission_planner.plugins.training.graph_transformer.evaluation.production_comparison import (
+    from planner.domain import DatasetManifest
+    from planner.plugins.training.core.storage import publish_json, publish_records
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
+    from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
         run_previous,
     )
     from training.graph_transformer.evaluation.benchmark_fixtures import configuration, ranking

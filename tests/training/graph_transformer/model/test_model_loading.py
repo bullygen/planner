@@ -6,17 +6,17 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import publish_json
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import publish_json
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     FEATURE_SCHEMA,
     NODE_FEATURES,
     STATE_FEATURES,
 )
-from mission_planner.plugins.training.graph_transformer.model.network import PlannerNetwork
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.plugins.training.graph_transformer.model.network import PlannerNetwork
+from planner.storage.local_project_store import ProjectStore
 
 
 @pytest.fixture

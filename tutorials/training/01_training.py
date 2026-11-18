@@ -6,13 +6,13 @@
 """
 import argparse
 import json
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline, training_pipeline
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline, training_pipeline
+from planner.storage.local_project_store import ProjectStore
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -20,7 +20,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Создать компактное расписание с геометрией и механикой, без генерации данных."""
@@ -71,7 +71,7 @@ def build_antenna_input(*, seed=42, scan_count=8):
 
 def build_training_input(*, seed=42):
     """Каждый split имеет отдельное семейство; стандартный путь использует критерии расписания."""
-    from mission_planner.domain import ScenarioGeneratorConfig
+    from planner.domain import ScenarioGeneratorConfig
     families = [{'family_id': split + '-antenna', 'split': split, 'instances': 1, 'seed': seed + index, 'intent': build_antenna_input(seed=seed + index, scan_count=2 + index).to_dict(), 'objective_names': ['scheduled_time']} for index, split in enumerate(('train', 'validation', 'test', 'ood_test'))]
     configuration = {'generation': {'max_instances': 4, 'families': families}, 'teacher': {'restarts': 3}, 'perturbations': {'per_plan': 2, 'seed': seed, 'move_slots': 2}, 'selection': {'max_rollouts': 12, 'per_instance': 1}, 'simulation': {'workers': 2, 'diagnostic_every': 0}, 'science': {'enabled': False, 'workers': 2}, 'dataset': {'max_pairs_per_instance': 16}}
     return ScenarioGeneratorConfig(name='training-demo', config=configuration, provenance={'purpose': 'software_pipeline_smoke', 'production_training': False})
@@ -101,7 +101,7 @@ def main():
     if arguments.benchmark_config:
         from pathlib import Path
         pipeline = training_pipeline(source.config, source=source.name, training=training_configuration(), benchmark=json.loads(Path(arguments.benchmark_config).read_text()))
-    from mission_planner.storage.local_project_store import atomic_json
+    from planner.storage.local_project_store import atomic_json
     atomic_json(run / 'pipeline.json', pipeline)
     result = planner.pipeline(json.loads((run / 'pipeline.json').read_text()), raise_on_error=False)
     store.save(project.name, project)

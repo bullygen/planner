@@ -283,9 +283,9 @@ planner.run_task(plan, task='apply_antenna_event', event=event,
 Сохранённую вынесенную историю перед прямым чтением загружайте через
 `planner.materialize`; общие операции планировщика делают это на своей границе.
 
-Исходники: [оконный планировщик](../../../src/mission_planner/plugins/scheduler/antenna/antenna_windows.py),
-[распределение по окнам](../../../src/mission_planner/plugins/outer/antenna/antenna.py),
-[физические функции GDS](../../../src/mission_planner/plugins/scheduler/antenna/antenna_callbacks.py),
-[посещения](../../../src/mission_planner/plugins/scheduler/antenna/antenna_visit_rules.py),
-[отказы](../../../src/mission_planner/plugins/twin/antenna/antenna_failures.py),
-[событие и продолжение](../../../src/mission_planner/plugins/scheduler/antenna/antenna_events.py).
+Исходники: [оконный планировщик](../../../src/planner/plugins/scheduler/antenna/antenna_windows.py),
+[распределение по окнам](../../../src/planner/plugins/outer/antenna/antenna.py),
+[физические функции GDS](../../../src/planner/plugins/scheduler/antenna/antenna_callbacks.py),
+[посещения](../../../src/planner/plugins/scheduler/antenna/antenna_visit_rules.py),
+[отказы](../../../src/planner/plugins/twin/antenna/antenna_failures.py),
+[событие и продолжение](../../../src/planner/plugins/scheduler/antenna/antenna_events.py).

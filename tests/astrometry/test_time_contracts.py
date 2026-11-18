@@ -8,16 +8,16 @@ import pytest
 
 from soap_adapter import SoapSimulator
 from soap_adapter.payload import load_payload, validate_payload
-from mission_planner.domain import EngineProfile, ScenarioSnapshot
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry.calibration import calibration_time
-from mission_planner.physics.astrometry.geometry import times
-from mission_planner.physics.astrometry.geometry import times_array
-from mission_planner.physics.spacecraft.orbits import OrbitTable
-from mission_planner.physics.astrometry.time import utc_time
-from mission_planner.ports.simulator import SimulationStatus
-from mission_planner.plugins.scheduler.antenna.antenna_events import antenna_event_offset
-from mission_planner.physics.astrometry.time import datetime_compatible_offset
+from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.errors import PlannerError
+from planner.physics.astrometry.calibration import calibration_time
+from planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times_array
+from planner.physics.spacecraft.orbits import OrbitTable
+from planner.physics.astrometry.time import utc_time
+from planner.ports.simulator import SimulationStatus
+from planner.plugins.scheduler.antenna.antenna_events import antenna_event_offset
+from planner.physics.astrometry.time import datetime_compatible_offset
 
 
 @pytest.mark.parametrize("suffix", ["Z", "+00:00"])
@@ -66,7 +66,7 @@ def test_orbit_and_fixed_sessions_accept_the_same_utc_spellings(tmp_path):
 
 
 def test_mission_calendar_formats_utc_without_running_allocation():
-    from mission_planner.plugins.outer.spacecraft.mission import validate_calendar
+    from planner.plugins.outer.spacecraft.mission import validate_calendar
     scenario = SimpleNamespace(scenario="spacecraft", epoch_utc="2020-01-01T00:00:00+00:00",
                                horizon_s=20., time_quantum_s=1., sandbox=True, config={})
     windows = [{"window_id": "short", "mission_year": 1, "campaign_id": "c", "start_s": 0.,

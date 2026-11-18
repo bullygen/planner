@@ -4,12 +4,12 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
+from planner.domain import ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
 from fixtures.spacecraft import demo_intent
 
 

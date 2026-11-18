@@ -2,7 +2,7 @@
 
 import pytest
 
-from mission_planner.domain import (
+from planner.domain import (
     BlockContract,
     ExperimentIntent,
     Goals,
@@ -11,19 +11,19 @@ from mission_planner.domain import (
     ScheduleCandidate,
     TimeWindow,
 )
-from mission_planner.domain.block_decisions import prepare_block_starts
-from mission_planner.domain.hierarchy import configuration_hash, node_hash
-from mission_planner.domain.plans import (
+from planner.domain.block_decisions import prepare_block_starts
+from planner.domain.hierarchy import configuration_hash, node_hash
+from planner.domain.plans import (
     freeze_selection,
     insert_block,
     intent_from_schedule,
     move_block,
     require_checked,
 )
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec, OuterOptimizer
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.nsga import DecisionCodec, OuterOptimizer
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from optimization.test_soft_preferences import intent, plan
 
 
@@ -225,14 +225,17 @@ def test_warm_start_never_serializes_old_trace_and_candidate_roundtrip_has_no_al
 def test_preparation_operation_is_queued_and_preserves_source_without_physics(tmp_path, monkeypatch):
     from pathlib import Path
 
-    import mission_planner
-    # The child must import the same selected package as the parent, including a wheel target.
-    monkeypatch.setenv('PYTHONPATH', str(Path(mission_planner.__file__).resolve().parents[1]))
+    import os
+    import aps_app
+    import planner
+    # Both independently installed distributions must match the parent context.
+    roots = dict.fromkeys(str(Path(package.__file__).resolve().parents[1]) for package in (planner, aps_app))
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join(roots))
     from fastapi.testclient import TestClient
 
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.app.worker import run_worker
-    from mission_planner.storage.local_project_store import ProjectStore
+    from aps_app.adapters.web.api import create_app
+    from aps_app.jobs.worker import run_worker
+    from planner.storage.local_project_store import ProjectStore
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.auth.create_user('operator','block-test-password','admin',bootstrap=True)
     store=ProjectStore(tmp_path); project=store.create('blocks')
@@ -258,12 +261,12 @@ def test_preparation_operation_is_queued_and_preserves_source_without_physics(tm
 def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,tmp_path):
     import builtins
 
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
+    from planner.runtime.registry import EngineRegistry
+    from planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     engine=LearnedOuterOptimizer(EngineRegistry().context)
     real_import=builtins.__import__
     def guarded(name,*args,**kwargs):
-        if name.startswith(('torch','mission_planner.plugins.training')):
+        if name.startswith(('torch','planner.plugins.training')):
             pytest.fail('Неподдерживаемая block_start не должна загружать ML стек')
         return real_import(name,*args,**kwargs)
     monkeypatch.setattr(builtins,'__import__',guarded)
@@ -277,14 +280,14 @@ def test_learned_scheduler_receives_materialized_locks_before_feature_extraction
     import sys
     from types import ModuleType
 
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.domain import MissionProject, ModelRegistryEntry
-    from mission_planner.integration import EngineContext
-    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from planner.runtime.registry import EngineRegistry
+    from planner.domain import MissionProject, ModelRegistryEntry
+    from planner.integration import EngineContext
+    from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     entry=ModelRegistryEntry(name='fixture-model')
     project=MissionProject(name='learned-blocks'); project.add_item(entry)
     registry=EngineRegistry(context=EngineContext(project=project)); registry.register(GdsScheduler())
-    fake=ModuleType('mission_planner.plugins.training.graph_transformer.inference.engine')
+    fake=ModuleType('planner.plugins.training.graph_transformer.inference.engine')
     def inspect_input(planner,entry,value,configuration,**kwargs):
         assert value.blocks[0].start_s==8.
         assert [a['start_s'] for a in value.scenario.config['locked_actions']]==[8.,11.]
@@ -304,8 +307,8 @@ def test_changed_physical_configuration_does_not_reuse_old_block_contract():
 
 
 def test_block_move_cannot_change_immutable_prefix_of_local_repair():
-    from mission_planner.domain import Action
-    from mission_planner.plugins.scheduler.window import PlanningWindow
+    from planner.domain import Action
+    from planner.plugins.scheduler.window import PlanningWindow
     value=fixture(); source=value.initial_schedule
     goal=source.goals.get('B:scan-0').clone(); goal.name='free'; goal.windows=[]
     source.goals.add(goal); value.goals.add(goal.clone())

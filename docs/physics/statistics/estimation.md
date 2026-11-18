@@ -81,7 +81,7 @@ $$
 <!-- example: runnable linear_fit -->
 ```python
 import numpy as np
-from mission_planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
+from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 
 time_s = np.array([0.0, 1.0, 2.0])
 design = np.column_stack([np.ones(3), time_s])
@@ -190,7 +190,7 @@ $$
 <!-- example: runnable explicit_prior -->
 ```python
 import numpy as np
-from mission_planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
+from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 
 arguments = dict(parameter_scales=[1.0, 1.0], rank_rtol=1e-12)
 unknown = linear_gaussian_estimate([[1.0, 1.0]], [1.0], [[1.0]], **arguments)
@@ -243,7 +243,7 @@ $$
 <!-- example: runnable whitened_fit -->
 ```python
 import numpy as np
-from mission_planner.physics.statistics.linear_gaussian import whitened_gaussian_estimate
+from planner.physics.statistics.linear_gaussian import whitened_gaussian_estimate
 
 # Исходная ошибка каждого измерения была sigma=2: делим A и y на 2.
 design = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]]) / 2.0
@@ -278,7 +278,7 @@ $$
 <!-- example: runnable information_factors -->
 ```python
 import numpy as np
-from mission_planner.physics.statistics.linear_gaussian import gaussian_prior_root, root_information
+from planner.physics.statistics.linear_gaussian import gaussian_prior_root, root_information
 
 precision = np.diag([4.0, 0.0])
 root, centre = gaussian_prior_root(2, precision=precision, mean=[1.0, 0.0])
@@ -343,7 +343,7 @@ $$
 <!-- example: runnable correlated_noise -->
 ```python
 import numpy as np
-from mission_planner.physics.statistics.statistics import (
+from planner.physics.statistics.statistics import (
     covariance_matrix, gaussian_factor, gaussian_sample,
 )
 
@@ -376,7 +376,7 @@ c — `confidence`, `s_q` — выборочное стандартное отк
 
 <!-- example: runnable independent_family_mean -->
 ```python
-from mission_planner.physics.statistics.statistics import family_interval
+from planner.physics.statistics.statistics import family_interval
 
 summary = family_interval([10.0, 12.0, 11.0, 9.0], confidence=0.95)
 assert summary['mean'] == 10.5
@@ -411,7 +411,7 @@ $$
 
 <!-- example: runnable binomial_success -->
 ```python
-from mission_planner.physics.statistics.statistics import binomial_interval
+from planner.physics.statistics.statistics import binomial_interval
 
 lower, upper = binomial_interval(successes=10, total=10, confidence=0.95)
 assert 0.0 < lower < 1.0
@@ -424,6 +424,6 @@ print(lower, upper)
 набор различных физических отказов без обоснованных вероятностей нельзя
 автоматически трактовать как такую выборку.
 
-[Исходник линейного оценивания](../../../src/mission_planner/physics/statistics/linear_gaussian.py)
-· [Исходник статистических функций](../../../src/mission_planner/physics/statistics/statistics.py)
+[Исходник линейного оценивания](../../../src/planner/physics/statistics/linear_gaussian.py)
+· [Исходник статистических функций](../../../src/planner/physics/statistics/statistics.py)
 · [Радиометрический шум](../instrumentation/receivers.md).

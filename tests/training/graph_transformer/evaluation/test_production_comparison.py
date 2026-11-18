@@ -6,16 +6,16 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import DatasetManifest, ModelRegistryEntry
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import publish_json, publish_records
-from mission_planner.plugins.training.graph_transformer.evaluation.production_comparison import (
+from planner.domain import DatasetManifest, ModelRegistryEntry
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import publish_json, publish_records
+from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
     prepare_previous,
     regression_metrics,
     run_previous,
     verify_holdouts,
 )
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 from training.graph_transformer.evaluation.test_outer_benchmark import (
     DEFINITIONS,
     FRONT,
@@ -109,8 +109,8 @@ def test_dataset_revision_requires_same_holdout_instances(tmp_path, change):
 def test_previous_l1_uses_own_settings_and_same_intent_without_torch(monkeypatch, tmp_path):
     from antenna.test_antenna_state import checked_plan
 
-    from mission_planner.domain import ExperimentIntent
-    from mission_planner.plugins.training.graph_transformer.evaluation import outer_benchmark
+    from planner.domain import ExperimentIntent
+    from planner.plugins.training.graph_transformer.evaluation import outer_benchmark
     planner = planner_fixture(tmp_path)
     planner.control = None
     planner.progress = None
@@ -120,12 +120,12 @@ def test_previous_l1_uses_own_settings_and_same_intent_without_torch(monkeypatch
     prepare_previous(planner, ModelRegistryEntry(name="candidate"), dataset, config)
     parent = checked_plan(monkeypatch)
     intent = ExperimentIntent(name="fixture", scenario=parent.scenario, goals=parent.goals)
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner import MissionPlanner
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     planner.registry = MissionPlanner(planner.project, artifact_store=planner.artifact_store, run_directory=planner.run_directory).registry
     reference = publish_json(planner, "instance", build_instance(planner, intent, instance_id="a", family_id="a", split="test"))
     rows = [{"instance_id": "a", "family_id": "a", "split": "test", "instance_ref": reference.to_dict()}]
-    monkeypatch.setitem(sys.modules, "mission_planner.plugins.training.graph_transformer.inference.engine", NS(ModelBundle=lambda *args: NS(), infer_schedule=None))
+    monkeypatch.setitem(sys.modules, "planner.plugins.training.graph_transformer.inference.engine", NS(ModelBundle=lambda *args: NS(), infer_schedule=None))
     calls = []
     def method(planner, entry, bundle, received, variables, settings, directory, name):
         calls.append((entry.name, received.to_dict(), settings["population"], directory.name, name))
@@ -140,10 +140,10 @@ def test_previous_l1_uses_own_settings_and_same_intent_without_torch(monkeypatch
 def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypatch, tmp_path):
     from antenna.test_antenna_state import checked_plan
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import ExperimentIntent
-    from mission_planner.plugins.scheduler.optimization import gds_adapter
-    from mission_planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
+    from planner import MissionPlanner
+    from planner.domain import ExperimentIntent
+    from planner.plugins.scheduler.optimization import gds_adapter
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
     base = planner_fixture(tmp_path)
     planner = MissionPlanner(base.project, artifact_store=base.artifact_store, run_directory=base.run_directory)
     register_previous(planner, role="l2")
@@ -152,7 +152,7 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
     indexed = []
     for name, split in (("a", "test"), ("b", "test"), ("ood", "ood_test")):
         intent = ExperimentIntent(name=name, scenario=plan.scenario, goals=plan.goals)
-        from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+        from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
         ref = publish_json(planner, "instance", build_instance(planner, intent, instance_id=name, family_id=name, split=split))
         indexed.append(dict(instance_id=name, family_id=name, split=split, reference=ref.to_dict()))
     ref, _ = publish_records(planner, "instances-index", indexed)
@@ -168,7 +168,7 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
         is_ood = intent.name == "ood"
         result.diagnostics["learned"] = {"fallback": {"used": is_ood}, "ood": {"detected": is_ood}}
         return result
-    monkeypatch.setitem(sys.modules, "mission_planner.plugins.training.graph_transformer.inference.engine", NS(ModelBundle=lambda *args: NS(), infer_schedule=infer))
+    monkeypatch.setitem(sys.modules, "planner.plugins.training.graph_transformer.inference.engine", NS(ModelBundle=lambda *args: NS(), infer_schedule=infer))
     monkeypatch.setattr(benchmark, "software_manifest", lambda **kwargs: {"fixture": True})
     monkeypatch.setattr(benchmark, "ranking_benchmark", lambda *args: ranking())
     monkeypatch.setattr(model_diagnostics, "evaluate_model_diagnostics", lambda *args, **kwargs: {"measured_test_family_coverage": True})

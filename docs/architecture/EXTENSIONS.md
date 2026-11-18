@@ -10,8 +10,8 @@
 Определите `calculate(input, context)` в блокноте и объявите `Module`:
 
 ```python
-from mission_planner.integration import Module, notebook_plugins
-from mission_planner.app.manipulator import MissionPlanner
+from planner.integration import Module, notebook_plugins
+from planner import MissionPlanner
 
 module = Module(name='my_simulator', level='L3', run=calculate,
                 scenarios=('my_instrument',), packages=('my-library',))
@@ -48,14 +48,14 @@ L2-предложение проверяется независимо выбра
 поместите её в устанавливаемый пакет и экспортируйте `application_plugin`:
 
 ```python
-from mission_planner.integration import plugin
+from planner.integration import plugin
 application_plugin = plugin(module)
 ```
 
 В `pyproject.toml` пакета:
 
 ```toml
-[project.entry-points."mission_planner.plugins"]
+[project.entry-points."planner.plugins"]
 my_simulator = "my_simulator:application_plugin"
 ```
 
@@ -107,7 +107,7 @@ my_simulator = "my_simulator:application_plugin"
 
 ## Проверить свой пакет
 
-В тестах используйте `mission_planner.testing`:
+В тестах используйте `planner.testing`:
 
 - `assert_operation_contract(..., verify=...)` проверяет нормализацию,
   переносимый результат и вызывает вашу проверку физических величин,
@@ -129,8 +129,8 @@ my_simulator = "my_simulator:application_plugin"
 
 <!-- example: runnable explicit_plugin_pipeline -->
 ```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner import MissionPlanner
+from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
 
 project = MissionProject(name='laboratory')
 project.add_item(DataProduct(name='input', format_id='measurements-1.0', data={'flux_jy': 7.}))

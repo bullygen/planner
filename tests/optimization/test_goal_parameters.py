@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.domain import Action, EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner.domain import Action, EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.nsga import DecisionCodec
 
 
 def intent():

@@ -1,0 +1,146 @@
+"""L3: neutral planner envelopes and job budgets at the external SOAP API boundary."""
+
+import json
+import mimetypes
+from pathlib import Path
+
+from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator
+from soap_adapter.contracts import SimulationResult as NativeResult, SimulationStatus as NativeStatus
+from soap_adapter.contracts import SimulationIssue as NativeIssue
+from soap_adapter.errors import SoapAdapterError
+
+from planner.errors import PlannerError
+from planner.domain.simulation import simulator_request
+from planner.ports.runtime_budget import consume_simulator_call
+from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
+from planner.storage.local_project_store import digest
+
+
+def _native_result(value):
+    if isinstance(value, SimulationResult):
+        fields = value.to_dict()
+        try:
+            fields['status'] = NativeStatus(fields['status'])
+        except ValueError as error:
+            raise PlannerError('SIMULATOR_STATUS_UNSUPPORTED', 'SOAP backend вернул статус вне контракта своей библиотеки') from error
+        fields['issues'] = tuple(NativeIssue(**item) for item in fields['issues'])
+        return NativeResult(**fields)
+    return value
+
+
+class _BackendBoundary:
+    """Allow injected planner test backends to use the neutral result contract."""
+
+    def __init__(self, backend):
+        self.backend = backend
+
+    def __getattr__(self, name):
+        method = getattr(self.backend, name)
+        if name in {'validate', 'run', 'run_sequence', 'rerun'}:
+            return lambda *args, **kwargs: _native_result(method(*args, **kwargs))
+        return method
+
+
+class SoapAdapter:
+    """Planner connector; installation, payload and native execution belong to soap_adapter."""
+
+    simulator_id = 'soap'
+    IMPLEMENTATION_FILES = {'request': '../../../../ports/simulator.py'}
+    IMPLEMENTATION_PACKAGES = ('asc-soap-adapter',)
+    install = staticmethod(NativeSoapAdapter.install)
+
+    def __init__(self, simulator=None, *, root=None, data_root=None):
+        if simulator is not None and (root is not None or data_root is not None):
+            raise PlannerError('SIMULATOR_OPTIONS_INVALID', 'Выберите backend либо корень установки')
+        self._simulator, self._root = simulator, root
+        self._data_root = data_root
+
+    @property
+    def simulator(self):
+        if self._simulator is None:
+            self._simulator = SoapSimulator(root=self._root, data_root=self._data_root, before_native_call=consume_simulator_call)
+        backend = self._simulator
+        # Cache delegates calls to its original backend; count actual launches only.
+        from soap_adapter.cache import CachedSoapSimulator
+        while isinstance(backend, CachedSoapSimulator):
+            backend = backend.simulator
+        if isinstance(backend, SoapSimulator):
+            backend.before_native_call = consume_simulator_call
+        return self._simulator
+
+    def _call(self, method, *args, **kwargs):
+        try:
+            result = getattr(NativeSoapAdapter(_BackendBoundary(self.simulator)), method)(*args, **kwargs)
+        except SoapAdapterError as error:
+            raise PlannerError(error.code, error.message, **error.details) from error
+        if isinstance(result, NativeResult):
+            fields = result.to_dict()
+            fields['status'] = SimulationStatus(fields['status'])
+            fields['issues'] = tuple(SimulationIssue(**item) for item in fields['issues'])
+            return SimulationResult(**fields)
+        return result
+
+    def run(self, request, *, cancelled=None):
+        if isinstance(request, SimulatorRequest):
+            request = request.to_dict()
+        envelope = simulator_request(request)
+        return self._call('run', envelope.native_dict(), cancelled=cancelled)
+
+    def capture_result(self, result, *, store=None, project_id=None):
+        """Capture the completed native call as MSB data and optional portable output files.
+
+        Only files inside the run's own directory are eligible for copying.
+        Original native locators remain diagnostic provenance, never verified
+        ArtifactRefs invented for missing files.
+        """
+        references, evidence = {}, {}
+        root = result.run_directory
+        if root is not None:
+            root = root.resolve()
+            for role, filename in result.artifacts.items():
+                path = Path(filename).resolve()
+                if not path.is_relative_to(root) or not path.is_file():
+                    continue
+                if store is not None:
+                    references[role] = store.put_artifact_file(project_id, path, role='simulator-' + role,
+                        media_type=mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+                if role == 'provenance' and path.stat().st_size <= 1024 * 1024:
+                    try:
+                        raw = store.read_artifact(project_id, references[role]) if store is not None else path.read_bytes()
+                        receipt = json.loads(raw)
+                        if isinstance(receipt, dict):
+                            evidence = {'native_receipt': receipt, 'native_receipt_hash': digest(receipt)}
+                    except (OSError, ValueError):
+                        # Missing evidence stays unavailable. It does not change
+                        # the native execution outcome or certify its physics.
+                        pass
+        return result.to_envelope(simulator=self.simulator_id, artifact_refs=references, provenance=evidence)
+
+    def status(self):
+        return self._call('status')
+
+    def capabilities(self):
+        return self._call('capabilities')
+
+    def ensure_ready(self, *, force_check=False):
+        return self._call('ensure_ready', force_check=force_check)
+
+    def validate(self, payload, **options):
+        return self._call('validate', payload, **options)
+
+    def propagate(self, payload, **options):
+        return self._call('propagate', payload, **options)
+
+    def history(self):
+        return self._call('history')
+
+    def replay(self, run_id, *, cancelled=None):
+        return self._call('replay', run_id, cancelled=cancelled)
+
+    def rollback(self):
+        return self._call('rollback')
+
+
+def propagation_request(payload, actions, *, timeout_seconds):
+    from soap_adapter.adapter import propagation_request as native_request
+    return simulator_request(native_request(payload, actions, timeout_seconds=timeout_seconds).to_dict())

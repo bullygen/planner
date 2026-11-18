@@ -21,7 +21,7 @@ L2 не заменяет длительность разворота отнош�
 ## Связать несколько действий
 
 ```python
-from mission_planner.plugins.scheduler.actions import sequence
+from planner.plugins.scheduler.actions import sequence
 
 goals, rules = sequence([prepare, observe, calibrate], name='my-sequence',
                         gaps=[{'min_gap_s': 0.}, {'min_gap_s': 2.}])

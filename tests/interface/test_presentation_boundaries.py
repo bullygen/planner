@@ -5,13 +5,13 @@ from types import SimpleNamespace as NS
 import pytest
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.adapters.web.plots import render_plot
-from mission_planner.adapters.web.telemetry import telemetry_series, telemetry_summary
-from mission_planner.app.extensions import ApplicationPlugin, ExampleTemplate, TelemetryView
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.domain import DataProduct, ScienceEvaluation
-from mission_planner.errors import PlannerError
+from aps_app.adapters.web.api import create_app
+from aps_app.adapters.web.plots import render_plot
+from aps_app.adapters.web.telemetry import telemetry_series, telemetry_summary
+from planner.runtime.extensions import ApplicationPlugin, ExampleTemplate, TelemetryView
+from planner.runtime.registry import EngineRegistry
+from planner.domain import DataProduct, ScienceEvaluation
+from planner.errors import PlannerError
 
 
 def example(*, seed=42, gain=1.):
@@ -86,7 +86,7 @@ def test_custom_example_appears_in_authenticated_api_and_uses_its_factory(tmp_pa
 
 
 def test_web_extension_serves_only_declared_installed_assets_after_login(tmp_path):
-    from mission_planner.app.extensions import WebExtension, validate_plugins
+    from planner.runtime.extensions import WebExtension, validate_plugins
     script = tmp_path / 'instrument.js'
     script.write_text('export function install(host) {return {plots: {voltage: "Напряжение"}};}')
     page = tmp_path / 'panel.html'
@@ -112,12 +112,12 @@ def test_web_extension_serves_only_declared_installed_assets_after_login(tmp_pat
 
 
 def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
-    from mission_planner.ports.tasks import ScenarioTask
+    from planner.ports.tasks import ScenarioTask
     class Read(ScenarioTask):
         TASK = 'read_laboratory'
         READ_ONLY = True
         RESULT_TYPES = (dict,)
-        from mission_planner.ports.operation import object_schema
+        from planner.ports.operation import object_schema
         PARAMETERS_SCHEMA = object_schema({'value': {'type': 'string'}})
         def run_missionproject(self, obj, attributes):
             return {'name': obj.name, 'value': attributes.get('value')}
@@ -143,7 +143,7 @@ def test_shell_and_plugin_fragments_have_complete_unique_dom_targets():
     from html.parser import HTMLParser
     from pathlib import Path
     import re
-    root = Path(__file__).parents[2] / 'src/mission_planner'
+    root = Path(__file__).parents[2] / 'src/app/backend/aps_app'
     ids = []
     class Structure(HTMLParser):
         def __init__(self, text):
@@ -159,17 +159,19 @@ def test_shell_and_plugin_fragments_have_complete_unique_dom_targets():
                 self.stack.append(tag)
         def handle_endtag(self, tag):
             assert self.stack.pop() == tag
-    for path in [root / 'ui/index.html', *(root / 'scenarios/ui').glob('*.html')]:
+    from aps_app.views import extensions
+    assets = {path for extension in extensions() for path in extension.assets.values()}
+    for path in [root / 'ui/index.html', *sorted(path for path in assets if path.suffix == '.html')]:
         Structure(path.read_text())
     assert len(ids) == len(set(ids))
     assert {'resource-policy-form', 'new-user-form', 'user-list', 'audit', 'plot-kind'} <= set(ids)
-    for path in [root / 'ui/app.js', *(root / 'scenarios/ui').glob('*.js')]:
+    for path in [root / 'ui/app.js', *sorted(path for path in assets if path.suffix == '.js')]:
         targets = set(re.findall(r"\$\('([^']+)'\)", path.read_text()))
         assert targets <= set(ids), (path, targets - set(ids))
 
 
 def test_catalogue_plot_accepts_its_saved_frame_and_rejects_other_instruments():
-    from mission_planner.app.extensions import plot_view
+    from planner.runtime.extensions import plot_view
     scene = NS(scenario="spacecraft", config={"sources": [{"frame": "ICRF", "ra_rad": 0., "dec_rad": 0.}]})
     intent = NS(scenario=scene)
     assert plot_view(intent, "sky").subject(intent, "sky") is scene

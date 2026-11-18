@@ -295,7 +295,7 @@ validation каждой эпохи атомарно подтверждаются
 
 <!-- example: runnable training_checkpoint_selection -->
 ```python
-from mission_planner.plugins.training.graph_transformer.learning.checkpoints import history_selection
+from planner.plugins.training.graph_transformer.learning.checkpoints import history_selection
 
 imitation, value = 'gds_imitation_pretrain', 'simulator_value_training'
 plan = [imitation, imitation, value, value]
@@ -321,10 +321,10 @@ assert selected['stage'] == value and selected['epoch'] == 3
 к базовому алгоритму описаны в [главе применения](INFERENCE.md), а критерии
 и операции допуска — в [главе независимого сравнения](EVALUATION.md).
 
-Исходные определения: [сеть и преобразование входов](../../src/mission_planner/plugins/training/graph_transformer/model/network.py),
-[процесс обучения](../../src/mission_planner/plugins/training/graph_transformer/learning/trainer.py),
-[настройки и накопление градиентов](../../src/mission_planner/plugins/training/graph_transformer/learning/optimization.py),
-[сохраняемые эпохи](../../src/mission_planner/plugins/training/graph_transformer/learning/checkpoints.py)
-и [паспорт модели](../../src/mission_planner/plugins/training/graph_transformer/model/contracts.py).
+Исходные определения: [сеть и преобразование входов](../../src/planner/plugins/training/graph_transformer/model/network.py),
+[процесс обучения](../../src/planner/plugins/training/graph_transformer/learning/trainer.py),
+[настройки и накопление градиентов](../../src/planner/plugins/training/graph_transformer/learning/optimization.py),
+[сохраняемые эпохи](../../src/planner/plugins/training/graph_transformer/learning/checkpoints.py)
+и [паспорт модели](../../src/planner/plugins/training/graph_transformer/model/contracts.py).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

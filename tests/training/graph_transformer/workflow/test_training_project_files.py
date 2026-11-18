@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import (
     BenchmarkRun,
     DataProduct,
     EngineProfile,
@@ -20,17 +20,17 @@ from mission_planner.domain import (
     ScenarioGeneratorConfig,
     TrainingRun,
 )
-from mission_planner.plugins.training.core.storage import by_role, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.workflow.project import (
+from planner.plugins.training.core.storage import by_role, publish_json, read_json
+from planner.plugins.training.graph_transformer.workflow.project import (
     SaveTrainingProject,
     read_project,
 )
-from mission_planner.plugins.training.graph_transformer.workflow.project_files import (
+from planner.plugins.training.graph_transformer.workflow.project_files import (
     DIRECTORIES,
     SaveTrainingFiles,
     materialize_project,
 )
-from mission_planner.storage.local_project_store import ProjectStore, digest, file_digest
+from planner.storage.local_project_store import ProjectStore, digest, file_digest
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
@@ -118,7 +118,7 @@ def test_complete_layout_keeps_msb_root_and_uses_streamed_refs(files_fixture, mo
     assert list((root / 'reports').glob('*/report.ref.json'))
     assert not list((root / 'tmp').glob('training-files-*'))
     assert all(planner.project.get_item(name).to_dict() == value for name, value in source_before['items'].items() if name != 'metadata')
-    from mission_planner.domain.publications import KEY, validate_publications
+    from planner.domain.publications import KEY, validate_publications
     validate_publications(planner.project, previous=source_before)
     before_metadata = dict(source_before['items']['metadata'])
     after_metadata = planner.project.get_item('metadata').to_dict()
@@ -193,7 +193,7 @@ def test_corrupted_index_fails_without_reading_or_publishing_tree(files_fixture)
 
 
 def test_failed_commit_has_no_marker_and_can_resume_without_rewriting(files_fixture, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.workflow import project_files
+    from planner.plugins.training.graph_transformer.workflow import project_files
     planner, composition, _, _ = files_fixture
     root = planner.artifact_store.project_path(planner.project.name)
     before = planner.project.to_dict()

@@ -1,6 +1,6 @@
 """Короткие проверки ICRF3/ScanIntent/L1; полный каталог и суточный сеанс не запускаются."""
 
-from mission_planner.domain.data import DataProduct
+from planner.domain.data import DataProduct
 
 import math
 from pathlib import Path
@@ -8,15 +8,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from mission_planner.physics.astrometry.icrf3 import parse_icrf3_sx
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.plugins.science.data_products import antenna_catalogue
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
-from mission_planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent
-from mission_planner.plugins.scheduler.antenna.antenna_candidates import propose_scan_intents
+from planner.physics.astrometry.icrf3 import parse_icrf3_sx
+from planner import MissionPlanner
+from planner.plugins.science.data_products import antenna_catalogue
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent
+from planner.plugins.scheduler.antenna.antenna_candidates import propose_scan_intents
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.storage.local_project_store import ProjectStore
 
 DATA = Path(__file__).parent.joinpath("fixtures/icrf3/sx-three-sources.txt").read_bytes()
 
@@ -95,7 +95,7 @@ def test_l1_source_choice_is_discrete_and_scenario_specific():
 
 
 def test_station_choice_checks_minimum_and_returns_actual_repaired_choice():
-    from mission_planner.domain import Action, PlanEvaluation, ScheduleCandidate
+    from planner.domain import Action, PlanEvaluation, ScheduleCandidate
     template = demo_intent(scan_count=1)
     original = [s["station_id"] for s in template.scenario.config["stations"]]
     fourth = dict(template.scenario.config["stations"][0], station_id="fourth")

@@ -6,14 +6,14 @@ from types import SimpleNamespace as NS
 import pytest
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.adapters.web.plots import render_plot
-from mission_planner.adapters.web.telemetry import telemetry_series, telemetry_summary
-from mission_planner.app.extensions import ApplicationPlugin, TelemetryView
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.twin.spacecraft.spacecraft_link_views import project_rows
-from mission_planner.plugins.twin.spacecraft.spacecraft_link_views import window_records
+from aps_app.adapters.web.api import create_app
+from aps_app.adapters.web.plots import render_plot
+from aps_app.adapters.web.telemetry import telemetry_series, telemetry_summary
+from planner.runtime.extensions import ApplicationPlugin, TelemetryView
+from planner.runtime.registry import EngineRegistry
+from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.spacecraft_link_views import project_rows
+from planner.plugins.twin.spacecraft.spacecraft_link_views import window_records
 
 
 def geometry(action='send-a', index=0, **changes):
@@ -121,7 +121,7 @@ def test_another_instrument_projects_its_nested_signals_without_core_edits():
 
 def test_authenticated_archived_plot_reads_twin_without_science_or_engines(tmp_path,monkeypatch):
     from fixtures.saved_evaluations import svlbi_evaluation as evaluation_fixture
-    from mission_planner.storage.payloads import externalize
+    from planner.storage.payloads import externalize
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.auth.create_user('operator','fixture-password','admin',bootstrap=True)
     store=app.state.store;project=store.create('links')

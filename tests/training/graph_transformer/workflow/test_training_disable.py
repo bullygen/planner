@@ -12,8 +12,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner import MissionPlanner
+from planner.domain import (
     Action,
     EngineProfile,
     ExperimentIntent,
@@ -24,14 +24,14 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     ScheduleCandidate,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.domain.plans import schedule_hash
+from planner.storage.local_project_store import ProjectStore
 
 
 @pytest.fixture
 def selection(tmp_path, monkeypatch):
-    forbidden_modules = ('torch', 'mission_planner.plugins.training.graph_transformer.inference.engine', 'mission_planner.plugins.training.graph_transformer.model.network')
-    loaded = sys.modules.get('mission_planner.plugins.training.graph_transformer.inference.engine')
+    forbidden_modules = ('torch', 'planner.plugins.training.graph_transformer.inference.engine', 'planner.plugins.training.graph_transformer.model.network')
+    loaded = sys.modules.get('planner.plugins.training.graph_transformer.inference.engine')
     if loaded is not None:
         def no_weights(*args, **kwargs): pytest.fail('Disabled model loaded weights')
         monkeypatch.setattr(loaded, 'ModelBundle', no_weights)
@@ -127,7 +127,7 @@ def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(
 
 
 def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(selection):
-    from mission_planner.domain import EngineSpec
+    from planner.domain import EngineSpec
     data = selection; data.intent.scenario.scenario = 'laboratory'
     class LaboratoryScheduler:
         spec = EngineSpec(name='bench', kind='scheduler', plugin_id='bench', plugin_version='1.0',

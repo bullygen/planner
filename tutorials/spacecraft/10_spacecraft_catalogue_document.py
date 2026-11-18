@@ -5,11 +5,11 @@
 
 from collections import Counter
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
-from mission_planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
+from planner.plugins.science.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
+from planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
 
 
 def main():

@@ -5,18 +5,18 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.model.contracts import (
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.model.contracts import (
     build_model_contract,
     validate_model_contract,
 )
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     FEATURE_SCHEMA,
     NODE_FEATURES,
     STATE_FEATURES,
 )
-from mission_planner.storage.local_project_store import digest
+from planner.storage.local_project_store import digest
 from training.graph_transformer.evaluation.benchmark_fixtures import register_with_literal_benchmark
 
 
@@ -29,7 +29,7 @@ def contract_inputs():
         'normalization': {key: statistics(width) for key, width in
                           [('node', len(NODE_FEATURES)), ('edge', len(EDGE_FEATURES)), ('state', 2*len(STATE_FEATURES))]},
         'target_normalization': {'fixture_metric': statistics(1)}}
-    from mission_planner.plugins.training.graph_transformer.metrics.label_sources import source
+    from planner.plugins.training.graph_transformer.metrics.label_sources import source
     manifest['head_label_sources'] = {head: {'source': origin, 'counts': {'train': 1}} for head, origin in {
         'policy': source('teacher', 'L2', 'teacher_actions', 'structural_only'),
         'p_structural_feasible': source('fast', 'L2', 'checked_plan.status', 'structural', '1'),
@@ -115,10 +115,10 @@ def test_inconsistent_contract_is_rejected(kind):
 @pytest.fixture
 def registry_fixture(tmp_path):
     """Полный TrainingRun fixture; байты весов здесь никогда не десериализуются."""
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import TrainingRun
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner import MissionPlanner
+    from planner.domain import TrainingRun
+    from planner.plugins.training.core.storage import publish_json
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path / 'data')
     planner = MissionPlanner(store.create('registry'), artifact_store=store, run_directory=tmp_path / 'run')
     manifest, configuration, arguments = contract_inputs()
@@ -134,8 +134,8 @@ def registry_fixture(tmp_path):
 
 
 def test_registration_preserves_training_record_dataset_and_experimental_state(registry_fixture):
-    from mission_planner.domain import ModelRegistryEntry
-    from mission_planner.plugins.training.core.storage import by_role, read_json
+    from planner.domain import ModelRegistryEntry
+    from planner.plugins.training.core.storage import by_role, read_json
     planner, make_run = registry_fixture
     run = make_run(); original = run.to_dict()
     entry = register_with_literal_benchmark(planner, run)
@@ -153,7 +153,7 @@ def test_registration_preserves_training_record_dataset_and_experimental_state(r
 @pytest.mark.parametrize('case,code', [('incomplete', 'MODEL_TRAINING_INCOMPLETE'), ('contract', 'MODEL_CONTRACT_INVALID'),
     ('dataset', 'DATASET_MANIFEST_MISMATCH'), ('config', 'MODEL_TRAINING_MISMATCH'), ('weights', 'MODEL_WEIGHTS_MISMATCH')])
 def test_invalid_registration_does_not_publish_entry(registry_fixture, case, code):
-    from mission_planner.plugins.training.core.storage import by_role
+    from planner.plugins.training.core.storage import by_role
     planner, make_run = registry_fixture
     run = make_run(lambda value: value.pop('normalization')) if case == 'contract' else make_run()
     if case == 'incomplete': run.state = 'FAILED'
@@ -169,12 +169,12 @@ def test_invalid_registration_does_not_publish_entry(registry_fixture, case, cod
 
 
 def test_simulator_requirements_come_only_from_selected_train_profiles(tmp_path):
-    from mission_planner.domain import DatasetManifest
-    from mission_planner.plugins.training.core.storage import publish_json, publish_records
-    from mission_planner.plugins.training.graph_transformer.model.contracts import (
+    from planner.domain import DatasetManifest
+    from planner.plugins.training.core.storage import publish_json, publish_records
+    from planner.plugins.training.graph_transformer.model.contracts import (
         dataset_simulator_requirements,
     )
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     calls = []
     def engine(kind, name):
@@ -193,9 +193,9 @@ def test_simulator_requirements_come_only_from_selected_train_profiles(tmp_path)
 
 def test_promotion_is_explicit_immutable_and_requires_saved_evidence(registry_fixture, monkeypatch):
     """Проверяется механизм допуска; fixture gates не подтверждают качество модели."""
-    from mission_planner.domain import BenchmarkRun
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.evaluation import approval
+    from planner.domain import BenchmarkRun
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.evaluation import approval
     planner, make_run = registry_fixture
     entry = register_with_literal_benchmark(planner, make_run())
     original = entry.to_dict()

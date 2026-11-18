@@ -11,19 +11,19 @@ from jsonschema import Draft202012Validator
 from spacecraft.test_spacecraft_scheduler import ReplayFixture
 from spacecraft.test_spacecraft_scheduler import intent
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry, engine_spec
-from mission_planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_transition_api import RESULT_FORMAT
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_transition_api import check_transition
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_request
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_schema
-from mission_planner.plugins.twin.spacecraft.spacecraft_transition import action_duration_feedback
-from mission_planner.storage.local_project_store import ProjectStore, file_digest
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry, engine_spec
+from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import RESULT_FORMAT
+from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import check_transition
+from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_request
+from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_schema
+from planner.plugins.twin.spacecraft.spacecraft_transition import action_duration_feedback
+from planner.storage.local_project_store import ProjectStore, file_digest
 
 
 def source():
@@ -190,7 +190,7 @@ def test_measured_duration_and_each_rotor_margin_are_constraints(tmp_path):
 
 
 def test_measured_duration_reaches_existing_gds_repair(tmp_path):
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     model, value = MeasuredFixture(tmp_path, required=3.1), source()
     parameters = {"soap": {"kind": "slew", "quaternion_wxyz": [0., 1., 0., 0.]},
                   "target_quaternion_wxyz": [0., 1., 0., 0.], "pointing_tolerance_rad": .01,
@@ -211,8 +211,8 @@ def test_measured_duration_reaches_existing_gds_repair(tmp_path):
 
 def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, monkeypatch):
     from soap_adapter.cache import CachedSoapSimulator
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.ports.simulator import SimulationResult, SimulationStatus
 
     calls = []
     def run_sequence(*args, **kwargs):
@@ -240,7 +240,7 @@ def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, 
             self.full_calls = getattr(self, "full_calls", 0) + 1
             return self.simulate_nominal(schedule, seed)
     model = FreshFixture()
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     plan = GdsScheduler(spacecraft_twin=model).plan(intent())
     assert plan.status == "FEASIBLE" and model.full_calls >= 1
 

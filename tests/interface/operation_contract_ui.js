@@ -3,7 +3,7 @@
 const GLib=imports.gi.GLib, ByteArray=imports.byteArray;
 const read=path=>ByteArray.toString(GLib.file_get_contents(path)[1]);
 function check(value,message){if(!value)throw new Error(message);}
-new Function(read('src/mission_planner/ui/input_form.js'))();
+new Function(read('src/app/backend/aps_app/ui/input_form.js'))();
 const descriptor={id:'laboratory__analysis',operation:'laboratory__analysis',task:null,
   description:'Анализ измерения',input_types:['DataProduct'],input_formats:['sensor-1.0'],
   interfaces:['python','cli','http'],side_effect_class:'publish',permissions:['write'],
@@ -19,7 +19,7 @@ check(form.schema.properties.settings['x-json']===true,'opaque payload stays exp
 check(form.schema.required[0]==='duration_s','required parameter retained');
 check(InputFormEditor.operationForm(catalogue,descriptor.id,{type:'MissionProject'}).schema.properties.selection.type==='string','input overload');
 check(JSON.stringify(catalogue)===before,'form construction never mutates installed metadata');
-const source=read('src/mission_planner/ui/app.js');
+const source=read('src/app/backend/aps_app/ui/app.js');
 new Function(source);
 const line=source.split('\n').find(value=>value.startsWith('function operationInputAllowed('));
 const allowed=new Function('state',line+';return operationInputAllowed;')({catalogue});

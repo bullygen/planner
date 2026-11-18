@@ -5,16 +5,16 @@ from copy import deepcopy
 import pytest
 from msb_arch.errors import HandlerError
 
-from mission_planner.domain import (
+from planner.domain import (
     DynamicConstraintFeedback,
     ScienceEvaluation,
     SyntheticDataset,
     TwinRunResult,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.domain.plans import schedule_hash
+from planner.plugins.scheduler.optimization.learned import LearnedScheduler
+from planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.environment.test_training_runtime_contract import (
     input_factory,
     manifest_factory,
@@ -143,8 +143,8 @@ def test_science_rejection_has_same_meaning_in_runtime_and_benchmark(runtime_fix
 def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runtime_fixture, monkeypatch):
     from dataclasses import replace
 
-    from mission_planner.app.extensions import AssessmentMode
-    from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import CountingTwin
+    from planner.runtime.extensions import AssessmentMode
+    from planner.plugins.training.graph_transformer.evaluation.benchmark import CountingTwin
     data = runtime_fixture
     install_loop(data, monkeypatch, science=False)
     calls = []
@@ -178,7 +178,7 @@ def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runti
 
 @pytest.mark.parametrize('science', [True, False])
 def test_public_learned_l1_l2_loop_archives_actual_evaluation_not_prediction(outer_fixture, monkeypatch, science):
-    from mission_planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
+    from planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     data = outer_fixture
     install_loop(data, monkeypatch, science=science)
     data.planner.registry.register(LearnedOuterOptimizer(data.planner))

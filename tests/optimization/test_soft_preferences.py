@@ -6,12 +6,12 @@ from types import SimpleNamespace
 import gds
 import pytest
 
-from mission_planner.domain import Action, BlockPlacement, ConstraintSpec, PlanNode, ScheduleCandidate, TimeWindow
-from mission_planner.domain.preferences import bind_preference, preference_report, soft_preferences
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.window import PlanningWindow
+from planner.domain import Action, BlockPlacement, ConstraintSpec, PlanNode, ScheduleCandidate, TimeWindow
+from planner.domain.preferences import bind_preference, preference_report, soft_preferences
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.window import PlanningWindow
 from fixtures.antenna import demo_intent
 
 
@@ -129,7 +129,7 @@ def test_absent_optional_goal_makes_pair_inapplicable():
 
 
 def test_nested_block_rule_uses_local_time_and_global_goal_id():
-    from mission_planner.domain.hierarchy import validate_node
+    from planner.domain.hierarchy import validate_node
     action = Action(name='local-action', goal_id='local-goal', kind='science_scan', target_id='x',
                     start_s=2., duration_s=2., resources=['A'])
     soft = ConstraintSpec(**rule('formula', goal_ids=['local-goal'], source='start == 2', unsatisfied_suitability=.3))
@@ -182,7 +182,7 @@ def test_production_release_and_empty_rule_removal_are_explicit():
 
 
 def test_l1_planning_metric_uses_current_actions_not_cached_diagnostics():
-    from mission_planner.operations.workflow import objective_values
+    from planner.operations.workflow import objective_values
     value = intent()
     value.scenario.config['constraints'] = [rule(goal_ids=['scan-0'], source='1/(1+start)')]
     value.scenario.config['objectives'] = [{'name': 'preferences', 'source': 'planning',
@@ -192,7 +192,7 @@ def test_l1_planning_metric_uses_current_actions_not_cached_diagnostics():
 
 
 def test_formula_cache_does_not_reuse_parameter_values():
-    from mission_planner.domain.expressions import evaluate_expression
+    from planner.domain.expressions import evaluate_expression
     assert evaluate_expression('start + parameters["x"]', {'start': 1., 'parameters': {'x': 2.}}) == 3.
     assert evaluate_expression('start + parameters["x"]', {'start': 8., 'parameters': {'x': 3.}}) == 11.
 
@@ -234,7 +234,7 @@ def test_prefix_keeps_only_applicable_preferences_after_validating_full_source()
 
 
 def test_old_checked_plan_without_preference_report_requires_recheck():
-    from mission_planner.domain.plans import require_checked
+    from planner.domain.plans import require_checked
     value = intent()
     value.scenario.config['constraints'] = [rule(goal_ids=['scan-0'], source='.5')]
     checked = check_schedule(plan(value, [0.]))

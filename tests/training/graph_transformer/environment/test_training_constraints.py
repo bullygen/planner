@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import (
+from planner.domain import (
     Action,
     BlockContract,
     BlockPlacement,
@@ -14,10 +14,10 @@ from mission_planner.domain import (
     ScheduleCandidate,
     TimeWindow,
 )
-from mission_planner.domain.hierarchy import configuration_hash, node_hash, template_actions_at_placement
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.training.graph_transformer.environment.masks import builtin_hard_mask
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.domain.hierarchy import configuration_hash, node_hash, template_actions_at_placement
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.training.graph_transformer.environment.masks import builtin_hard_mask
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_episode_contract import ready_episode
 from training.graph_transformer.data.test_training_instance_contract import input_factory
@@ -190,10 +190,10 @@ def test_neural_repair_receives_complete_block_contract(runtime_fixture, monkeyp
 
 @pytest.mark.parametrize('moved,damage', [(False, False), (False, True), (True, False), (True, True)])
 def test_dataset_restore_rechecks_nested_contract_and_applies_l1_block_start(input_factory, moved, damage):
-    from mission_planner.domain.block_decisions import prepare_block_starts
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from mission_planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.domain.block_decisions import prepare_block_starts
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.plugins.training.graph_transformer.data.production import restore_plan
     planner, make = input_factory
     intent, _ = make()
     if moved: block_move(intent, 4.)
@@ -213,9 +213,9 @@ def test_dataset_restore_rechecks_nested_contract_and_applies_l1_block_start(inp
 
 
 def test_invalid_l1_block_placement_survives_restoration_as_negative_example(input_factory):
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from mission_planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.plugins.training.graph_transformer.data.production import restore_plan
     planner, make = input_factory
     intent, _ = make()
     block_move(intent, 20.)
@@ -245,11 +245,11 @@ def test_inference_materializes_l1_block_start_before_neural_search(runtime_fixt
 
 
 def test_aggregation_keeps_blocks_in_checker_and_saved_record(teacher_fixture, monkeypatch):
-    from mission_planner.domain.block_decisions import prepare_block_starts
-    from mission_planner.plugins.training.core.storage import by_role, iter_records, read_json
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from mission_planner.plugins.training.graph_transformer.data.production import restore_plan
-    from mission_planner.plugins.training.graph_transformer.workflow import aggregation
+    from planner.domain.block_decisions import prepare_block_starts
+    from planner.plugins.training.core.storage import by_role, iter_records, read_json
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.graph_transformer.workflow import aggregation
     data = teacher_fixture
     block_move(data.intent, 4.)
     record = build_instance(data.planner, data.intent, instance_id='block', family_id='block-family', split='train')
@@ -283,8 +283,8 @@ def test_aggregation_keeps_blocks_in_checker_and_saved_record(teacher_fixture, m
 def test_imitation_cannot_reenable_forbidden_teacher_target(ready_episode, monkeypatch, empty):
     import torch
 
-    from mission_planner.plugins.training.graph_transformer.data.episodes import pack_masks
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.data.episodes import pack_masks
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     data = ready_episode
     episode, _ = data.make()
     rows = [[False, not empty, False], [False, True, False], [False, False, True]]
@@ -311,15 +311,15 @@ def test_imitation_cannot_reenable_forbidden_teacher_target(ready_episode, monke
 
 @pytest.mark.parametrize('mode', inference.MODES)
 def test_measured_dynamic_feedback_reaches_external_repair_before_final_validation(policy_fixture, monkeypatch, mode):
-    from mission_planner.domain import (
+    from planner.domain import (
         DynamicConstraintFeedback,
         ScienceEvaluation,
         SyntheticDataset,
         TwinRunResult,
         Violation,
     )
-    from mission_planner.domain.plans import schedule_hash
-    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from planner.domain.plans import schedule_hash
+    from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = policy_fixture
     planner = data.planner
     planner.registry.register(LearnedScheduler(planner))

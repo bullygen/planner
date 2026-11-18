@@ -71,7 +71,7 @@ $$
 <!-- example: runnable minimal_axis_motion -->
 ```python
 import math
-from mission_planner.physics.antenna.antenna_motion import axis_motion
+from planner.physics.antenna.antenna_motion import axis_motion
 
 short = axis_motion(0.0, 0.0, 10.0, 0.0, 5.0, 2.0)
 long = axis_motion(0.0, 0.0, 20.0, 0.0, 5.0, 2.0)
@@ -134,7 +134,7 @@ $$
 <!-- example: runnable intermediate_axis_state -->
 ```python
 import math
-from mission_planner.physics.antenna.antenna_motion import axis_motion
+from planner.physics.antenna.antenna_motion import axis_motion
 
 motion = axis_motion(0.0, 0.0, 10.0, 0.0, 5.0, 2.0)
 middle = motion.state(motion.duration_s / 2)
@@ -166,7 +166,7 @@ $$
 <!-- example: runnable controlled_braking -->
 ```python
 import math
-from mission_planner.physics.antenna.antenna_motion import braking_motion
+from planner.physics.antenna.antenna_motion import braking_motion
 
 motion = braking_motion(0.0, 4.0, 2.0)
 final = motion.state(motion.duration_s)
@@ -210,7 +210,7 @@ $$
 <!-- example: runnable synchronized_axis_motion -->
 ```python
 import math
-from mission_planner.physics.antenna.antenna_motion import axis_motion_at_duration
+from planner.physics.antenna.antenna_motion import axis_motion_at_duration
 
 motion = axis_motion_at_duration(0.0, 0.0, 10.0, 0.0, 5.0, 2.0, 6.0)
 assert math.isclose(motion.duration_s, 6.0)
@@ -232,8 +232,8 @@ assert math.isclose(final['velocity_deg_s'], 0.0, abs_tol=1e-12)
 <!-- example: runnable overshoot_limit -->
 ```python
 import math
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna.antenna_motion import axis_motion, require_axis_limits
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna_motion import axis_motion, require_axis_limits
 
 motion = axis_motion(0.0, 4.0, 1.0, 0.0, 5.0, 2.0)
 assert math.isclose(motion.state(motion.duration_s)['position_deg'], 1.0)
@@ -255,7 +255,7 @@ except PlannerError as error:
 
 <!-- example: runnable drive_state -->
 ```python
-from mission_planner.physics.antenna.antenna_motion import drive_state_vector
+from planner.physics.antenna.antenna_motion import drive_state_vector
 
 state = {'az_deg': 30.0, 'el_deg': 45.0,
          'az_velocity_deg_s': 0.1, 'el_velocity_deg_s': -0.02}
@@ -306,7 +306,7 @@ $$
 <!-- example: runnable horizon_clearance -->
 ```python
 import math
-from mission_planner.physics.antenna.antenna_horizon import horizon_mask, cap_margin
+from planner.physics.antenna.antenna_horizon import horizon_mask, cap_margin
 
 station = {
     'min_elevation_deg': 10.0,
@@ -329,5 +329,5 @@ assert math.isclose(margin, 15.0)
 Переход от небесных координат к азимуту и высоте описан
 [в главе об астрометрии](../astrometry/coordinates.md).
 
-[Исходник кинематики](../../../src/mission_planner/physics/antenna/antenna_motion.py)
-· [Исходник маски горизонта](../../../src/mission_planner/physics/antenna/antenna_horizon.py).
+[Исходник кинематики](../../../src/planner/physics/antenna/antenna_motion.py)
+· [Исходник маски горизонта](../../../src/planner/physics/antenna/antenna_horizon.py).

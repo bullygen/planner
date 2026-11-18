@@ -5,17 +5,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
-from mission_planner.plugins.twin.antenna.antenna_execution import seal_execution
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna.antenna import initial_drive_state
-from mission_planner.physics.antenna.antenna_counters import completed_long_slew_count
-from mission_planner.physics.antenna.antenna_counters import count_to_gds
-from mission_planner.plugins.scheduler.antenna import antenna_callbacks as callbacks
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.antenna.antenna_state import antenna_state_at
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
+from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+from planner.plugins.twin.antenna.antenna_execution import seal_execution
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna import initial_drive_state
+from planner.physics.antenna.antenna_counters import completed_long_slew_count
+from planner.physics.antenna.antenna_counters import count_to_gds
+from planner.plugins.scheduler.antenna import antenna_callbacks as callbacks
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 
 from antenna.test_antenna_state import checked_plan
 from antenna.test_antenna_events import outage
@@ -99,7 +99,7 @@ def test_event_braking_and_resume_do_not_invent_completed_slew(monkeypatch, at, 
     assert checkpoint['resume_states']['A']['long_slew_count'] == expected
     assert checkpoint['long_slew_thresholds_deg']['A'] == 3.
     # Снимок во время управляемого торможения не прибавляет ещё один slew.
-    from mission_planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+    from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
     state = forecast_state_reader(draft, [])((at + checkpoint['resume_s']) / 2.)['states']['A']
     assert state['long_slew_count'] == expected
     draft.scenario.config['stations'][0]['long_slew_threshold_deg'] = 4.
@@ -131,14 +131,14 @@ def test_count_abort_preserves_state_and_stops_observations(monkeypatch):
 
 
 def test_gui_telemetry_exposes_count_and_help_defines_it(monkeypatch):
-    from mission_planner.adapters.web.telemetry import telemetry_summary, telemetry_series
+    from aps_app.adapters.web.telemetry import telemetry_summary, telemetry_series
     execution = AntennaTwin().simulate_nominal(checked_plan(monkeypatch, long_slew_threshold_deg=3.))
     summary = telemetry_summary(execution)
     field = next(f for f in summary['fields'] if f['field'] == 'long_slew_count')
     assert field['unit'] == '1'
     series = telemetry_series(execution, 'long_slew_count')
     assert series
-    from mission_planner.domain.configuration_help import configuration_help
+    from planner.domain.configuration_help import configuration_help
     entries = configuration_help()['entries']
     help_entry = next(e for e in entries if e['path'] == ['config', 'stations', '*', 'long_slew_threshold_deg'])
     assert help_entry['unit'] == 'deg' and help_entry['scenarios'] == ['antennaarray']

@@ -4,17 +4,17 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import DataProduct
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_results import compare_runs
-from mission_planner.plugins.experiment.experiment_results import read_run
-from mission_planner.plugins.experiment.experiment_results import run_product
-from mission_planner.plugins.experiment.experiment_results import run_record
-from mission_planner.plugins.experiment.experiment_results import validate_run
-from mission_planner.plugins.experiment.experiments import ExperimentProtocol
-from mission_planner.plugins.experiment.experiments import protocol_product
-from mission_planner.plugins.experiment.experiments import read_protocol
-from mission_planner.storage.local_project_store import digest
+from planner.domain import DataProduct
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_results import compare_runs
+from planner.plugins.experiment.experiment_results import read_run
+from planner.plugins.experiment.experiment_results import run_product
+from planner.plugins.experiment.experiment_results import run_record
+from planner.plugins.experiment.experiment_results import validate_run
+from planner.plugins.experiment.experiments import ExperimentProtocol
+from planner.plugins.experiment.experiments import protocol_product
+from planner.plugins.experiment.experiments import read_protocol
+from planner.storage.local_project_store import digest
 
 
 def definition():
@@ -182,7 +182,7 @@ def test_readers_reject_weakened_user_schema_and_foreign_protocol():
 
 
 def test_extreme_finite_values_do_not_silently_produce_infinite_statistics():
-    from mission_planner.physics.statistics.statistics import family_interval
+    from planner.physics.statistics.statistics import family_interval
     result = family_interval([1e308, 1e308], .95)
     assert result["mean"] == 1e308 and result["interval"] == [1e308, 1e308]
     result = family_interval([-1e308, 1e308], .95)

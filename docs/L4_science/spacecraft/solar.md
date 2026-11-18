@@ -70,7 +70,7 @@ $$
 <!-- example: runnable solar_exposure_average -->
 ```python
 import math
-from mission_planner.physics.instrumentation.temporal_measurement import (
+from planner.physics.instrumentation.temporal_measurement import (
     piecewise_exposure_mean, white_noise_mean_sigma,
 )
 
@@ -234,7 +234,7 @@ $$
 <!-- example: runnable solar_threshold_only -->
 ```python
 from runpy import run_path
-from mission_planner.plugins.science.spacecraft.solar_events import threshold_detections
+from planner.plugins.science.spacecraft.solar_events import threshold_detections
 
 measurements = run_path('tutorials/spacecraft/16_solar_event_example.py')['make_measurements']()
 detections, unknown = threshold_detections(measurements,
@@ -328,8 +328,8 @@ $$
 <!-- example: runnable solar_event_evaluation -->
 ```python
 from runpy import run_path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 example = run_path('tutorials/spacecraft/16_solar_event_example.py')
 dataset = example['make_dataset']()
@@ -379,7 +379,7 @@ SolarEventScienceEngine().infer(dataset)
 ```python
 from copy import deepcopy
 from runpy import run_path
-from mission_planner.plugins.science.spacecraft.solar_events import solar_summary
+from planner.plugins.science.spacecraft.solar_events import solar_summary
 
 example = run_path('tutorials/spacecraft/16_solar_event_example.py')
 context, measurements = example['make_context'](), example['make_measurements']()
@@ -403,8 +403,8 @@ assert unavailable['status'] == 'UNKNOWN'
 позволяют сравнивать эти данные, но не назначают им автоматически одинаковый
 радиоканал или одинаковый срок доставки.
 
-Исходники: [усреднение сигнала и шум](../../../src/mission_planner/physics/instrumentation/temporal_measurement.py),
-[генератор измерений](../../../src/mission_planner/plugins/science/spacecraft/solar_observation.py),
-[обнаружение и оценка событий](../../../src/mission_planner/plugins/science/spacecraft/solar_events.py),
-[схема генератора](../../../src/mission_planner/plugins/science/spacecraft/schemas/solar-observer-1.0.json),
-[схема журнала](../../../src/mission_planner/plugins/science/spacecraft/schemas/solar-event-observations-1.0.json).
+Исходники: [усреднение сигнала и шум](../../../src/planner/physics/instrumentation/temporal_measurement.py),
+[генератор измерений](../../../src/planner/plugins/science/spacecraft/solar_observation.py),
+[обнаружение и оценка событий](../../../src/planner/plugins/science/spacecraft/solar_events.py),
+[схема генератора](../../../src/planner/plugins/science/spacecraft/schemas/solar-observer-1.0.json),
+[схема журнала](../../../src/planner/plugins/science/spacecraft/schemas/solar-event-observations-1.0.json).

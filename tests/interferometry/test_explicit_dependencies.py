@@ -2,10 +2,10 @@
 
 import pytest
 
-from mission_planner.domain import Action, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.actions import sequence
-from mission_planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
+from planner.domain import Action, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.scheduler.actions import sequence
+from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
 
 
 def schedule(rows):

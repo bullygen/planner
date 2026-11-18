@@ -5,14 +5,14 @@ from experiment.test_asset_studies import inputs
 from experiment.test_asset_studies import planner
 from experiment.test_science_channels import CHANNELS
 from experiment.test_science_channels import add_delivery
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.asset_studies import study_product
-from mission_planner.plugins.experiment.data_transport.receiver_collection import combine_deliveries
-from mission_planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
-from mission_planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
-from mission_planner.plugins.experiment.asset_studies import study_product
+from planner import MissionPlanner
+from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
+from planner.errors import PlannerError
+from planner.plugins.experiment.asset_studies import study_product
+from planner.plugins.experiment.data_transport.receiver_collection import combine_deliveries
+from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
+from planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
+from planner.plugins.experiment.asset_studies import study_product
 
 def delivery(source, *, product='p', generated=2.0, received=4.0, size=20.0, initial=0.0, receiver='earth'):
     scene = ScenarioSnapshot(name=source, scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z', horizon_s=10.0, time_quantum_s=1.0, profile=EngineProfile(name='delivery', science='data_freshness'))

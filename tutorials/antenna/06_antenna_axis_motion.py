@@ -6,9 +6,9 @@
 
 import json
 
-from mission_planner.physics.antenna.antenna_motion import axis_motion
-from mission_planner.physics.antenna.antenna_motion import braking_motion
-from mission_planner.physics.antenna.antenna_motion import require_axis_limits
+from planner.physics.antenna.antenna_motion import axis_motion
+from planner.physics.antenna.antenna_motion import braking_motion
+from planner.physics.antenna.antenna_motion import require_axis_limits
 
 
 def main():

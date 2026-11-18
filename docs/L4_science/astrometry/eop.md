@@ -50,8 +50,8 @@
 <!-- example: runnable eop_separate_stages -->
 ```python
 from runpy import run_path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 make_intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent']
 intent = make_intent('data/system/science/ariadna/linux_p1550p2650.440t')
@@ -325,9 +325,9 @@ $$
 ```python
 from copy import deepcopy
 from runpy import run_path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 
 intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
     'data/system/science/ariadna/linux_p1550p2650.440t')
@@ -353,6 +353,6 @@ print('Ранг без prior:', without_prior.metrics['data_rank'])
 оценивает структуру источника и систематическую ошибку атмосферной модели.
 Эти ограничения сохраняются даже при полном ранге матрицы.
 
-Исходники: [генератор и оцениватель](../../../src/mission_planner/plugins/science/astrometry/antennaarray.py),
-[подготовка входов ARIADNA](../../../src/mission_planner/plugins/science/astrometry/ariadna_eop.py).
+Исходники: [генератор и оцениватель](../../../src/planner/plugins/science/astrometry/antennaarray.py),
+[подготовка входов ARIADNA](../../../src/planner/plugins/science/astrometry/ariadna_eop.py).
 Описание внешней библиотеки, файлов и знаков баз — в [ARIADNA API](../../external_modules/ARIADNA.md).

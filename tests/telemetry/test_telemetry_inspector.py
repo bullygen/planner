@@ -4,10 +4,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.adapters.web.plots import render_plot
-from mission_planner.adapters.web.telemetry import telemetry_series, telemetry_summary
-from mission_planner.domain import Violation
-from mission_planner.errors import PlannerError
+from aps_app.adapters.web.plots import render_plot
+from aps_app.adapters.web.telemetry import telemetry_series, telemetry_summary
+from planner.domain import Violation
+from planner.errors import PlannerError
 
 
 def schedule(rows, scenario="spacecraft"):

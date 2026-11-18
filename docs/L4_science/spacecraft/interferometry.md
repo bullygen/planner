@@ -89,7 +89,7 @@ ARIADNA выдаёт координаты в секундах, которые г
 <!-- example: runnable image_grid_and_fourier_phase -->
 ```python
 import numpy as np
-from mission_planner.plugins.science.svlbi import image_grid, fourier_operator
+from planner.plugins.science.svlbi import image_grid, fourier_operator
 
 model = {'image_jy_per_pixel': [[0., 0., 0.], [0., 1., 0.], [0., 0., 0.]],
          'pixel_direction_cosine': 1e-8, 'max_dense_pixels': 9}
@@ -154,7 +154,7 @@ $$
 <!-- example: runnable spectral_visibility_average -->
 ```python
 import numpy as np
-from mission_planner.plugins.science.svlbi import (
+from planner.plugins.science.svlbi import (
     image_grid, spectral_factors, averaged_operator,
 )
 
@@ -430,7 +430,7 @@ $$
 
 <!-- example: runnable image_error_metrics -->
 ```python
-from mission_planner.plugins.science.svlbi_image_metrics import image_fidelity
+from planner.plugins.science.svlbi_image_metrics import image_fidelity
 
 reference = [[1., 2.], [3., 4.]]
 reconstructed = [[1., 2.], [3., 3.]]
@@ -498,7 +498,7 @@ $$
 <!-- example: runnable equal_sample_dirty_beam -->
 ```python
 import numpy as np
-from mission_planner.plugins.science.svlbi_geometry import geometry_configuration, dirty_beam
+from planner.plugins.science.svlbi_geometry import geometry_configuration, dirty_beam
 
 config = {'science': {'geometry': {
     'source_id': 'point', 'sample_interval_s': 5, 'max_samples': 4,
@@ -545,8 +545,8 @@ SOAP. Скан окружён запасом телеметрии для узл�
 <!-- example: runnable native_visibility_and_geometry -->
 ```python
 from runpy import run_path
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 make_intent = run_path('tutorials/scenarios/11_svlbi_image_example.py')['make_intent']
 intent = make_intent('data/system/science/ariadna/linux_p1550p2650.440t')
@@ -614,7 +614,7 @@ print('Геометрических отсчётов:', beam.metrics['observatio
 научная проверка модели — отдельные результаты. Сохранённые допущения,
 ранг и происхождение входов нужны для содержательного сравнения расписаний.
 
-Исходники: [видности и восстановление](../../../src/mission_planner/plugins/science/svlbi.py),
-[геометрическое покрытие и диаграмма](../../../src/mission_planner/plugins/science/svlbi_geometry.py),
-[сравнение изображений](../../../src/mission_planner/plugins/science/svlbi_image_metrics.py),
-[формат записи](../../../src/mission_planner/plugins/science/svlbi_records.py).
+Исходники: [видности и восстановление](../../../src/planner/plugins/science/svlbi.py),
+[геометрическое покрытие и диаграмма](../../../src/planner/plugins/science/svlbi_geometry.py),
+[сравнение изображений](../../../src/planner/plugins/science/svlbi_image_metrics.py),
+[формат записи](../../../src/planner/plugins/science/svlbi_records.py).

@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.instrumentation.temporal_measurement import piecewise_exposure_mean
-from mission_planner.physics.instrumentation.temporal_measurement import white_noise_mean_sigma
+from planner.errors import PlannerError
+from planner.physics.instrumentation.temporal_measurement import piecewise_exposure_mean
+from planner.physics.instrumentation.temporal_measurement import white_noise_mean_sigma
 
 
 def test_average_uses_actual_exposure_and_does_not_fill_observation_gaps():

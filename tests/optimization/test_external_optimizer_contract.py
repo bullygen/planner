@@ -3,11 +3,11 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry, engine_spec
-from mission_planner.domain import MissionProject, OptimizationResult
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry, engine_spec
+from planner.domain import MissionProject, OptimizationResult
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.nsga import DecisionCodec
 from fixtures.antenna import demo_intent
 
 

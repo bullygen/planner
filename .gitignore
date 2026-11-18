@@ -31,7 +31,7 @@ __pycache__/
 /build/
 /external/*/*/build/
 /dist/
-/src/mission_planner/data/sources.lock.json
-/src/mission_planner/data/build-source.json
+/src/planner/data/sources.lock.json
+/src/planner/data/build-source.json
 .pytest_cache/
 .ruff_cache/

@@ -4,14 +4,14 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import ScienceEvaluation, SyntheticDataset
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.label_sources import declare
-from mission_planner.plugins.training.core.storage import read_json
-from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
-from mission_planner.plugins.training.graph_transformer.metrics.science_labels import metadata, summarize
-from mission_planner.storage.payloads import hydrate
+from planner.domain import ScienceEvaluation, SyntheticDataset
+from planner.errors import PlannerError
+from planner.plugins.science.label_sources import declare
+from planner.plugins.training.core.storage import read_json
+from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
+from planner.plugins.training.graph_transformer.metrics.science_labels import metadata, summarize
+from planner.storage.payloads import hydrate
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_episode_contract import ready_episode
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
@@ -46,7 +46,7 @@ def test_public_stage_keeps_science_summary_and_payloads_after_project_transfer(
     assert rows(data, data.planner.run_science_generator(evaluated)) == rows(data, evaluated)
     assert data.calls == before
     # Все ссылки сводки принадлежат CAS проекта, перенос включает и nested payloads.
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     store = data.planner.artifact_store
     store.save(data.planner.project.name, data.planner.project)
     bundle = store.export_bundle(data.planner.project.name, tmp_path/'science.tar.gz')
@@ -58,7 +58,7 @@ def test_public_stage_keeps_science_summary_and_payloads_after_project_transfer(
 
 @pytest.mark.parametrize('ready_evaluation', [{'profile': {'observation': '', 'science': ''}}], indirect=True)
 def test_absent_l4_preserves_null_science_and_disables_science_heads(ready_evaluation, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data import episodes
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)
     simulated = data.planner.simulate_training(data.selected)
@@ -157,9 +157,9 @@ def test_summary_references_large_fields_and_does_not_alias_input(input_factory)
 
 @pytest.mark.parametrize('engine_name', ['antenna', 'single_dish', 'svlbi'])
 def test_builtin_classifications_are_explicit_without_executing_science(input_factory, monkeypatch, engine_name):
-    from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-    from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-    from mission_planner.plugins.science.svlbi import VisibilityScienceEngine
+    from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+    from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+    from planner.plugins.science.svlbi import VisibilityScienceEngine
     _, make = input_factory
     intent, _ = make()
     data = SyntheticDataset(name='literal', scenario=intent.scenario, schedule_hash='plan')
@@ -185,10 +185,10 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
 @pytest.mark.parametrize('ready_evaluation', [{'config': {'objectives': [
     {'name': 'count', 'source': 'science', 'metric': 'count', 'unit': '1', 'direction': 'max'}]}}], indirect=True)
 def test_science_origin_survives_public_dataset_and_model_contract(ready_evaluation, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
-    from mission_planner.plugins.training.graph_transformer.model.contracts import build_model_contract
-    from mission_planner.storage.local_project_store import digest
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
+    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
+    from planner.storage.local_project_store import digest
     from training.graph_transformer.model.test_model_contract import contract_inputs
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)
@@ -211,9 +211,9 @@ def test_science_origin_survives_public_dataset_and_model_contract(ready_evaluat
 
 
 def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(ready_episode):
-    from mission_planner.domain.plans import schedule_hash
-    from mission_planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
-    from mission_planner.plugins.training.graph_transformer.metrics.label_sources import (
+    from planner.domain.plans import schedule_hash
+    from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
+    from planner.plugins.training.graph_transformer.metrics.label_sources import (
         add_sources,
         merge_sources,
     )

@@ -3,9 +3,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.errors import PlannerError
-from mission_planner.security.auth import AuthStore
+from aps_app.adapters.web.api import create_app
+from planner.errors import PlannerError
+from aps_app.auth.auth import AuthStore
 
 
 @pytest.fixture

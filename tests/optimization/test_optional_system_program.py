@@ -4,9 +4,9 @@ from copy import deepcopy
 
 from experiment.coordinated_cases import coordinated_system
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system
+from planner.runtime.system_programs import compile_system_program
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system
 
 
 def test_conflicting_optional_observation_can_be_omitted():

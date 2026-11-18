@@ -12,26 +12,26 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate, TimeWindow, TwinRunResult
-from mission_planner.plugins.science.data_products import calibration_catalogue
-from mission_planner.domain.hierarchy import flatten_node
-from mission_planner.domain.plans import insert_block
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry.calibration import CalibrationSourceSelector
-from mission_planner.physics.astrometry.geometry import unit_direction
-from mission_planner.physics.spacecraft.orientation import attitude_for_target
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
-from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
+from planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate, TimeWindow, TwinRunResult
+from planner.plugins.science.data_products import calibration_catalogue
+from planner.domain.hierarchy import flatten_node
+from planner.domain.plans import insert_block
+from planner.errors import PlannerError
+from planner.physics.astrometry.calibration import CalibrationSourceSelector
+from planner.physics.astrometry.geometry import unit_direction
+from planner.physics.spacecraft.orientation import attitude_for_target
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
+from planner.plugins.twin.spacecraft.soap_twin import action_sequence
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
-from mission_planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import plan_spectral_survey
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_block
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_intent
+from planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
+from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import plan_spectral_survey
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_block
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_intent
 
 
 ORIENTATION = {"telescope_axis_body": [1., 0., 0.], "reference_axis_body": [0., 0., 1.]}
@@ -204,9 +204,9 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
             plan_spectral_survey(empty, survey, restarts=2, spacecraft_twin=replay, initial_starts_s=invalid)
         assert replay.calls == calls
     # Версия MSB может иметь другое имя, survey_id остаётся ID научной группы.
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.registry import default_registry, engine_spec
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.runtime.registry import default_registry, engine_spec
+    from planner.domain import MissionProject
     replay.spec = engine_spec(StateReplay, 'twin', 'soap')
     registry = default_registry()
     registry.engines[('twin', 'soap')] = replay
@@ -254,9 +254,9 @@ def test_calibrator_uses_quality_role_and_certified_slew_not_angular_distance():
 
 def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatch):
     """Два заданных размещения и настоящий сборщик блока; без поиска/исполнения миссии."""
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import transition_action
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import transition_action
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
     scenario = demo_intent(exposure_s=2., scan_count=1).scenario
     scenario.horizon_s = 18000.
     rows = survey_sources()
@@ -303,9 +303,9 @@ def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatc
 
 def test_survey_rejects_foreign_activity_inside_block_but_keeps_explicit_holds():
     """Паузы обзора не превращаются в разрешение вставить постороннюю задачу."""
-    from mission_planner.domain import ObservationGoal
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
+    from planner.domain import ObservationGoal
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
+    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
     scenario = demo_intent().scenario
     scenario.horizon_s = 18000.
     scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}

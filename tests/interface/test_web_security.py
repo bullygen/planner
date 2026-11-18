@@ -7,10 +7,10 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.app.worker import run_worker
-from mission_planner.errors import PlannerError
-from mission_planner.security.auth import AuthStore
+from aps_app.adapters.web.api import create_app
+from aps_app.jobs.worker import run_worker
+from planner.errors import PlannerError
+from aps_app.auth.auth import AuthStore
 
 
 @pytest.fixture
@@ -207,7 +207,7 @@ def test_paths_upload_trash_optimistic_concurrency(server):
 
 def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server):
     """Web summary видит externalized trace, основной project JSON остаётся компактным."""
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     from fixtures.antenna import demo_intent
 
     app, client = server

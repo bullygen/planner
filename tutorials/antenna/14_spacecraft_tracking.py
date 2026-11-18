@@ -7,7 +7,7 @@
 import argparse
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     Action,
     EngineProfile,
     Goals,
@@ -16,14 +16,14 @@ from mission_planner.domain import (
     ScheduleCandidate,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import earth_matrix, eop_values
-from mission_planner.physics.astrometry.moving_target import TrajectoryDirection
-from mission_planner.plugins.science.astrometry.trajectories import trajectory_product
-from mission_planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.experiment.composition import compose_experiment
-from mission_planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
+from planner.physics.astrometry.geometry import earth_matrix, eop_values
+from planner.physics.astrometry.moving_target import TrajectoryDirection
+from planner.plugins.science.astrometry.trajectories import trajectory_product
+from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.experiment.composition import compose_experiment
+from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -157,15 +157,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     """
     import math
     import numpy as np
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from mission_planner.domain import Goals, ObservationGoal, TimeWindow
-    from mission_planner.errors import PlannerError
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from mission_planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from mission_planner.physics.astrometry.geometry import times
-    from mission_planner.physics.spacecraft.orientation import attitude_for_target
-    from mission_planner.physics.spacecraft.orientation import normalized
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.astrometry.geometry import times
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")

@@ -8,16 +8,16 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from mission_planner.domain import ScenarioGeneratorConfig
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records
-from mission_planner.plugins.training.graph_transformer.data import production as dataset
-from mission_planner.plugins.training.graph_transformer.data.generation import (
+from planner.domain import ScenarioGeneratorConfig
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records
+from planner.plugins.training.graph_transformer.data import production as dataset
+from planner.plugins.training.graph_transformer.data.generation import (
     apply_parameters,
     draw_parameters,
     generation_size,
 )
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import read_instance
+from planner.plugins.training.graph_transformer.data.instance_contract import read_instance
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory as manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory as input_factory
 

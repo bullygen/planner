@@ -4,13 +4,13 @@ import pytest
 from antenna.system_program_cases import observing_system
 from msb_arch.errors import HandlerError
 
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.domain import ExperimentIntent, ObservationGoal, ScheduleCandidate
-from mission_planner.domain.plans import intent_from_schedule
-from mission_planner.domain.program_origin import validate_program_origin
-from mission_planner.domain.scheduling import checked_schedule_result
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.system_bindings import bind_system
+from planner.runtime.system_programs import compile_system_program
+from planner.domain import ExperimentIntent, ObservationGoal, ScheduleCandidate
+from planner.domain.plans import intent_from_schedule
+from planner.domain.program_origin import validate_program_origin
+from planner.domain.scheduling import checked_schedule_result
+from planner.errors import PlannerError
+from planner.plugins.experiment.system_bindings import bind_system
 
 
 def test_changed_native_goal_requires_recompilation_before_scheduling():
@@ -22,7 +22,7 @@ def test_changed_native_goal_requires_recompilation_before_scheduling():
 
 
 def test_compiled_program_does_not_keep_the_physical_input_form():
-    from mission_planner.domain import Goals
+    from planner.domain import Goals
 
     planner, source, system = observing_system()
     source.provenance["input_form"] = "antenna_model"
@@ -52,7 +52,7 @@ def test_saving_an_edited_compiled_program_cannot_keep_old_origin(change):
         other.name = "another-observation"
         program.goals.add(other)
     else:
-        from mission_planner.domain import Goals
+        from planner.domain import Goals
 
         program.goals = Goals(name="empty")
     before = planner.project.to_dict()

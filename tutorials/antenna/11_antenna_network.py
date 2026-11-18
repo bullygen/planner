@@ -6,8 +6,8 @@
 
 import json
 
-from mission_planner.domain import EngineProfile, ScenarioSnapshot
-from mission_planner.physics.antenna.antenna_network import network_availability
+from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.physics.antenna.antenna_network import network_availability
 
 
 def example():

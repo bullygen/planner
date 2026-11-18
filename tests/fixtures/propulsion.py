@@ -2,7 +2,7 @@
 
 
 
-from mission_planner.domain import Goals
+from planner.domain import Goals
 
 
 KINDS = {"momentum_dump", "stabilize_after_dump"}
@@ -20,7 +20,7 @@ def demo_intent(*, stabilization_s=70.):
     это пример обратной связи, а не заранее правильного расписания.
     """
     import numpy as np
-    from mission_planner.domain import TimeWindow
+    from planner.domain import TimeWindow
     from fixtures.spacecraft import demo_intent as spacecraft_demo
     from fixtures.interferometry import demo_resources
     source = spacecraft_demo(exposure_s=3., scan_count=1)
@@ -86,4 +86,4 @@ def automatic_demo_intent():
     source.decisions["dump_start_indices"] = [-1]
     return source
 
-from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
+from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize

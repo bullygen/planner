@@ -1,6 +1,6 @@
 """Описание SOAP-входа не создаёт несуществующий наземный исполнитель."""
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.app.system_inputs import describe_system_input
+from planner.runtime.registry import EngineRegistry
+from planner.runtime.system_inputs import describe_system_input
 from fixtures.spacecraft import demo_intent
 
 

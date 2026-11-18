@@ -3,12 +3,12 @@
 import pytest
 from scipy.spatial.transform import Rotation
 
-from mission_planner.domain import TimeWindow
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.orientation import attitude_for_target
-from mission_planner.plugins.outer.spacecraft.mission import validate_calendar
+from planner.domain import TimeWindow
+from planner.errors import PlannerError
+from planner.physics.spacecraft.orientation import attitude_for_target
+from planner.plugins.outer.spacecraft.mission import validate_calendar
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 from spacecraft.test_spacecraft_mission import ORIENTATION
 from spacecraft.test_spacecraft_mission import contract
 

@@ -6,11 +6,11 @@ from dataclasses import replace
 import pytest
 
 from experiment.binding_cases import prepared
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system, read_bound_system
-from mission_planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
+from planner import MissionPlanner
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system, read_bound_system
+from planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
 
 
 def describe_with_feed(source):

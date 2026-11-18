@@ -40,7 +40,7 @@ $$
 
 <!-- example: runnable antenna_training_initial_features -->
 ```python
-from mission_planner.plugins.training.graph_transformer.environment.antenna.features import state_features
+from planner.plugins.training.graph_transformer.environment.antenna.features import state_features
 
 configuration = {
     'stations': [{'available': True}, {'available': False}, {}],
@@ -68,7 +68,7 @@ assert 'battery_charge_ah' not in features
 
 <!-- example: runnable antenna_training_telemetry_fields -->
 ```python
-from mission_planner.plugins.training.graph_transformer.environment.antenna.features import telemetry_features
+from planner.plugins.training.graph_transformer.environment.antenna.features import telemetry_features
 
 row = {'time_s': 30., 'station_id': 'station-a', 'elevation_margin_deg': 4.,
        'available_resource_fraction': None, 'battery_charge_ah': 90.}
@@ -99,6 +99,6 @@ assert telemetry_features({'time_s': 30.}) == {}
 Физические ограничения движения, временные окна и геометрия остаются
 в [антенном L3](../../L3_simulator/antenna/simulator.md). Создание учебных эпизодов
 и происхождение меток описаны в [подготовке данных](../DATA.md).
-Исходник преобразований — [features.py](../../../src/mission_planner/plugins/training/graph_transformer/environment/antenna/features.py).
+Исходник преобразований — [features.py](../../../src/planner/plugins/training/graph_transformer/environment/antenna/features.py).
 
 [Навигация по руководству](../../README.md) · [Примеры для блокнота](../../TUTORIALS.md).

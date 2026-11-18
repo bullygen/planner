@@ -16,7 +16,7 @@
 Ядро сохраняет файлы, проверяет их целостность и независимо проверяет предложения.
 
 ```python
-from mission_planner.integration import Module, plugin
+from planner.integration import Module, plugin
 
 # train и predict уже определены выше, например в предыдущей ячейке.
 module = Module('my_policy', 'L5', train, ('antennaarray',), predict=predict)
@@ -368,7 +368,7 @@ name = "example-external-ppo"
 version = "0.1.0"
 dependencies = ["asc-mission-planner>=0.1,<0.2", "stable-baselines3==2.7.1", "gymnasium==1.2.2"]
 
-[project.entry-points."mission_planner.plugins"]
+[project.entry-points."planner.plugins"]
 external_ppo_example = "external_ppo_example:application_plugin"
 
 [tool.setuptools.packages.find]
@@ -389,9 +389,9 @@ where = ["src"]
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from external_ppo_example import example_intent
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.plugins.training.core.storage import by_role, read_json
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.plugins.training.core.storage import by_role, read_json
+from planner.storage.local_project_store import ProjectStore
 
 with TemporaryDirectory() as temporary:
     root = Path(temporary)
@@ -443,5 +443,5 @@ checkpoint для точной учебной задачи. Это JSON и сс�
 | `EXTERNAL_TRAINING_BUSY` | Не запущен ли уже тот же расчёт |
 | `EXTERNAL_MODEL_SANDBOX_REQUIRED` | Указано ли экспериментальное применение `sandbox=True` |
 
-Реализация общего API: [external.py](../../src/mission_planner/plugins/training/core/external.py).
+Реализация общего API: [external.py](../../src/planner/plugins/training/core/external.py).
 [Общие расширения](../architecture/EXTENSIONS.md) · [Навигация по примерам](../TUTORIALS.md).

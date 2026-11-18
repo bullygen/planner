@@ -4,14 +4,14 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import DatasetManifest, ScheduleCandidate, Violation
-from mission_planner.plugins.training.core.storage import publish_json, publish_records, read_json
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-from mission_planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
-from mission_planner.plugins.training.graph_transformer.evaluation.production_comparison import (
+from planner.domain import DatasetManifest, ScheduleCandidate, Violation
+from planner.plugins.training.core.storage import publish_json, publish_records, read_json
+from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
+from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
     regression_metrics,
 )
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.environment.test_training_runtime_contract import (
     input_factory,
     manifest_factory,
@@ -70,7 +70,7 @@ def test_public_benchmark_keeps_pre_model_rejection_and_resumes_records(runtime_
         return ScheduleCandidate(name='rejected-' + intent.name, scenario=intent.scenario.clone(), goals=intent.goals.clone(),
             status='INFEASIBLE', violations=[Violation(name='literal', code='BLOCK_DECISION_INVALID', message='Заданный отрицательный исход')])
     monkeypatch.setattr(data.solver, 'plan', lambda self, intent: reject(intent))
-    from mission_planner.domain import block_decisions
+    from planner.domain import block_decisions
     monkeypatch.setattr(block_decisions, 'prepare_block_candidate', lambda intent: (intent, reject(intent)))
     def forbidden(*a, **k): pytest.fail('A rejected plan must not execute a model or L3/L4')
     monkeypatch.setattr(inference, 'decode_proposals', forbidden)

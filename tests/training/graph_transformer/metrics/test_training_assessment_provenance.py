@@ -6,18 +6,18 @@ from application.test_recovery import laboratory as recovery_laboratory
 from application.test_science_degradation import LaboratoryTwin, configuration
 from application.test_science_degradation import fixture as laboratory
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.fidelity import assess_fidelity
-from mission_planner.domain import ScheduleCandidate, TwinRunResult
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.plugins.training.core.storage import iter_records, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.data.rollouts import BatchControl
-from mission_planner.plugins.training.graph_transformer.metrics.rollout_records import (
+from planner.runtime.extensions import ApplicationPlugin
+from planner.runtime.fidelity import assess_fidelity
+from planner.domain import ScheduleCandidate, TwinRunResult
+from planner.domain.plans import schedule_hash
+from planner.plugins.training.core.storage import iter_records, publish_json, read_json
+from planner.plugins.training.graph_transformer.data.rollouts import BatchControl
+from planner.plugins.training.graph_transformer.metrics.rollout_records import (
     RolloutRecorder,
     reusable_rollouts,
 )
-from mission_planner.plugins.twin.uncertainty import assess_ensemble
-from mission_planner.storage.payloads import hydrate
+from planner.plugins.twin.uncertainty import assess_ensemble
+from planner.storage.payloads import hydrate
 from training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain, manifest_factory
 
 
@@ -79,7 +79,7 @@ def test_each_sample_and_reference_has_exact_inputs_seeds_and_output_refs(manife
 def test_invalid_nested_labels_are_not_counted_as_hardware_failure(manifest_factory, monkeypatch, stage):
     from application.test_science_degradation import LaboratoryScience
 
-    from mission_planner.errors import PlannerError
+    from planner.errors import PlannerError
     planner, _ = manifest_factory
     plan, registry = laboratory()
     recorder = recorder_for(planner, registry, plan)
@@ -128,7 +128,7 @@ def test_adaptive_fidelity_records_f1_and_reuses_sample_receipts(manifest_factor
 
 
 def test_recovery_records_original_and_each_repaired_plan(manifest_factory):
-    from mission_planner.plugins.twin.recovery import assess_recovery
+    from planner.plugins.twin.recovery import assess_recovery
     planner, _ = manifest_factory
     plan, registry, config = recovery_laboratory()
     recorder = recorder_for(planner, registry, plan)
@@ -171,7 +171,7 @@ def test_failed_sample_is_preserved_and_reference_remains_independent(manifest_f
 
 
 def test_external_input_of_only_fault_variant_invalidates_saved_index(manifest_factory, monkeypatch, tmp_path):
-    from mission_planner.app.provenance import content_hash
+    from planner.runtime.provenance import content_hash
     planner, _ = manifest_factory
     plan, registry = laboratory()
     asset = tmp_path / 'fault-only.txt'; asset.write_text('version one')
@@ -231,10 +231,10 @@ def test_recording_releases_fault_payloads_before_reference(manifest_factory, mo
 def assessment_pipeline(manifest_factory, monkeypatch):
     from application.test_science_degradation import LaboratoryObserver, LaboratoryScience
 
-    from mission_planner.domain import ExperimentIntent, TeacherPlans
-    from mission_planner.plugins.training.core.storage import publish_records
-    from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.domain import ExperimentIntent, TeacherPlans
+    from planner.plugins.training.core.storage import publish_records
+    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     planner, _ = manifest_factory
     plan, registry = laboratory()
     plan.scenario.config['robustness'] = {'configuration': configuration()}
@@ -266,8 +266,8 @@ def assessment_pipeline(manifest_factory, monkeypatch):
 
 
 def test_msb_pipeline_reuses_nested_cache_and_transfers_all_receipts(assessment_pipeline, tmp_path):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.plugins.training.core.storage import by_role
+    from planner import MissionPlanner
+    from planner.plugins.training.core.storage import by_role
     planner, selected, calls = assessment_pipeline
     simulated = planner.simulate_training(selected)
     evaluated = planner.run_science_generator(simulated)
@@ -294,8 +294,8 @@ def test_msb_pipeline_reuses_nested_cache_and_transfers_all_receipts(assessment_
 
 
 def test_msb_cache_invalidates_external_file_used_only_by_nested_variant(assessment_pipeline, monkeypatch, tmp_path):
-    from mission_planner.app.provenance import content_hash
-    from mission_planner.plugins.training.core.storage import by_role
+    from planner.runtime.provenance import content_hash
+    from planner.plugins.training.core.storage import by_role
     planner, selected, calls = assessment_pipeline
     asset = tmp_path/'fault-input'; asset.write_text('one')
     monkeypatch.setattr(LaboratoryTwin, 'scenario_provenance_inputs',
@@ -312,8 +312,8 @@ def test_msb_cache_invalidates_external_file_used_only_by_nested_variant(assessm
 
 
 def test_antenna_recovery_wires_recorder_with_all_physics_replaced(manifest_factory, monkeypatch):
-    from mission_planner.physics.antenna import antenna_network
-    from mission_planner.plugins.twin.antenna import antenna_recovery as recovery
+    from planner.physics.antenna import antenna_network
+    from planner.plugins.twin.antenna import antenna_recovery as recovery
     planner, _ = manifest_factory
     plan, registry = laboratory()
     registry.register(LabScheduler())
@@ -345,11 +345,11 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    from mission_planner.plugins.training.graph_transformer.environment.adapters import (
+    from planner.plugins.training.graph_transformer.environment.adapters import (
         SpacecraftTrainingDomain,
     )
-    from mission_planner.plugins.twin.rollouts import rollout_scope
-    from mission_planner.storage.local_project_store import file_digest
+    from planner.plugins.twin.rollouts import rollout_scope
+    from planner.storage.local_project_store import file_digest
     class LiteralNativeDomain(FixtureTrainingDomain):
         # Только I/O hook SOAP; физические входы лабораторной fixture не меняются.
         retain_rollout_outputs = SpacecraftTrainingDomain.retain_rollout_outputs
@@ -368,7 +368,7 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
         value.provenance = {'soap_result': {'run_id': 'literal-native', 'release': 'fixture', 'commit': 'b'*40,
             'artifacts': {'input': str(input_file), 'provenance': str(metadata), 'telemetry': str(telemetry)}}}
         if postprocess_error:
-            from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+            from planner.ports.simulator import SimulationResult, SimulationStatus
             native = value.provenance['soap_result']
             self.last_native_result = SimulationResult(ok=True, status=SimulationStatus.SUCCESS,
                 run_id=native['run_id'], release=native['release'], commit=native['commit'], artifacts=native['artifacts'])
@@ -388,8 +388,8 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
 
 
 def test_mismatched_nested_seed_is_rejected_before_call(manifest_factory):
-    from mission_planner.errors import PlannerError
-    from mission_planner.plugins.twin.rollouts import rollout_scope
+    from planner.errors import PlannerError
+    from planner.plugins.twin.rollouts import rollout_scope
     planner, _ = manifest_factory
     plan, registry = laboratory()
     recorder = recorder_for(planner, registry, plan)
@@ -401,7 +401,7 @@ def test_mismatched_nested_seed_is_rejected_before_call(manifest_factory):
 
 
 def test_science_input_records_intermediate_changes_as_separate_blob(manifest_factory):
-    from mission_planner.plugins.twin.rollouts import rollout_scope
+    from planner.plugins.twin.rollouts import rollout_scope
     planner, _ = manifest_factory
     plan, registry = laboratory()
     recorder = recorder_for(planner, registry, plan)

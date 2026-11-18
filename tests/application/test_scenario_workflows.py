@@ -5,12 +5,12 @@ from dataclasses import replace
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.pipelines import validate_pipeline
-from mission_planner.app import scenario_runner
-from mission_planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
-from mission_planner.errors import PlannerError
-from mission_planner.integration import ApplicationPlugin, OperationDescriptor, PlannerOperation, object_schema
+from planner import MissionPlanner
+from planner.runtime.pipelines import validate_pipeline
+from aps_app.jobs import scenario_runner
+from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner.errors import PlannerError
+from planner.integration import ApplicationPlugin, OperationDescriptor, PlannerOperation, object_schema
 
 
 class Scale(PlannerOperation):
@@ -99,7 +99,7 @@ def test_same_graph_selects_trainer_by_declared_operations():
 
 
 def test_cli_uses_same_arguments_for_any_domain_without_factory_registration(tmp_path, monkeypatch, capsys):
-    from mission_planner.adapters.cli import main
+    from aps_app.adapters.cli import main
     path = tmp_path / 'input.json'
     path.write_text(json.dumps(DataProduct(name='source', format_id='new-domain-1.0', data={}).to_dict()))
     calls = []
@@ -128,7 +128,7 @@ def test_invalid_graph_never_creates_project(tmp_path):
 
 
 def test_saved_graph_runs_in_separate_worker_and_survives_reopen(tmp_path):
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     receipt = scenario_runner.run('user-experiment', data_root=tmp_path / 'data', project_id='lab',
         source=DataProduct(name='source', format_id='lab-1.0', data={'value': 7}),
         definition=graph({'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))

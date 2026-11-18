@@ -1,6 +1,6 @@
 """ALMA: реальный сохранённый ответ и контролируемые HTTP/schema ошибки."""
 
-from mission_planner.domain.data import DataProduct
+from planner.domain.data import DataProduct
 
 from pathlib import Path
 from io import BytesIO
@@ -8,11 +8,11 @@ import urllib.error
 
 import pytest
 
-from mission_planner.plugins.science.astrometry.alma_flux import parse_flux_response
-from mission_planner.plugins.science.astrometry.alma_flux import query_parameters
-from mission_planner.plugins.science.astrometry.alma_flux import refresh_flux
-from mission_planner.plugins.science.data_products import flux_snapshot
-from mission_planner.errors import PlannerError
+from planner.plugins.science.astrometry.alma_flux import parse_flux_response
+from planner.plugins.science.astrometry.alma_flux import query_parameters
+from planner.plugins.science.astrometry.alma_flux import refresh_flux
+from planner.plugins.science.data_products import flux_snapshot
+from planner.errors import PlannerError
 
 XML = Path(__file__).parent.joinpath("fixtures/alma/flux-2026.08.01.xml").read_bytes()
 REQUEST = {"source_name": "J0854+2006", "date_utc": "2015-06-01", "frequency_hz": 233e9}
@@ -86,9 +86,9 @@ def test_xml_entities_and_multiple_rows_are_rejected():
 
 
 def test_msb_operation_preserves_catalogue_and_records_parent(monkeypatch):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
-    from mission_planner.plugins.science.data_products import calibration_catalogue
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.plugins.science.data_products import calibration_catalogue
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: BytesIO(XML))
     project = MissionProject(name="catalogue-test")
     catalogue = calibration_catalogue(name="before")

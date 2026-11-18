@@ -12,12 +12,12 @@ from training.graph_transformer.data.test_dataset_manifest import manifest_facto
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 from training.graph_transformer.data.test_training_instance_contract import input_factory
 
-from mission_planner.domain import DynamicConstraintFeedback, Violation
-from mission_planner.plugins.training.core.storage import read_json
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record
-from mission_planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
-from mission_planner.plugins.training.graph_transformer.metrics.spacecraft.labels import rollout_summary
-from mission_planner.ports.simulator import SimulationStatus
+from planner.domain import DynamicConstraintFeedback, Violation
+from planner.plugins.training.core.storage import read_json
+from planner.plugins.training.graph_transformer.data.episodes import episode_record
+from planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
+from planner.plugins.training.graph_transformer.metrics.spacecraft.labels import rollout_summary
+from planner.ports.simulator import SimulationStatus
 from spacecraft.soap.test_outputs_and_runner import EPHEMERIS_COLUMNS, write_table
 from spacecraft.soap.test_simulator_history import FakeLifecycle
 from spacecraft.soap.test_soap_execution_contract import payload
@@ -172,7 +172,7 @@ def test_abort_summary_preserves_forecast_boundary_separately_from_full_native_b
 
 
 def test_postprocessing_failure_keeps_native_evidence_without_invented_twin_labels(ready_evaluation):
-    from mission_planner.ports.simulator import SimulationResult
+    from planner.ports.simulator import SimulationResult
     native = SimulationResult(ok=False, status=SimulationStatus.FAILED, run_id='literal',
                               final_state={'position_km': [1., 2., 3.]})
     label = {'provenance': {}}

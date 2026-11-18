@@ -3,7 +3,7 @@
 const GLib=imports.gi.GLib, ByteArray=imports.byteArray;
 const read=path=>ByteArray.toString(GLib.file_get_contents(path)[1]);
 function check(value,message){if(!value)throw new Error(message);}
-new Function(read('src/mission_planner/ui/configuration_help.js'))();
+new Function(read('src/app/backend/aps_app/ui/configuration_help.js'))();
 const catalogue=JSON.parse(read(ARGV[0])), help=ConfigurationHelp;
 const source={type:'ScenarioGeneratorConfig',config:{generation:{version_policy:{mode:'pinned',adapters:{laboratory:'a'.repeat(64)},engines:{twin:{example:'b'.repeat(64)}}}},selection:{sampling_mix:{REFERENCE_SOLVER:{dataset:2,simulation:1}}}}};
 function description(root,path){return help.describe(catalogue,help.contextAt(root,path,null,'',catalogue.fields,catalogue));}

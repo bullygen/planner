@@ -1,9 +1,9 @@
 """Две явно синтетические сети, один источник и общая программа."""
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 from fixtures.antenna import demo_intent
-from mission_planner.plugins.experiment.composition import compose_experiment
+from planner.plugins.experiment.composition import compose_experiment
 
 
 def coordinated_system(*, shared=True, second_speed=3.0):

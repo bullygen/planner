@@ -1,7 +1,7 @@
 /* A31: смысл резерва в фактическом renderer; DOM double, без сети. */
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
-const source=B.toString(G.file_get_contents('src/mission_planner/ui/app.js')[1]);
+const source=B.toString(G.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);
 const section=source.slice(source.indexOf('function formatMetric('),source.indexOf('async function refreshJobs('));
 function check(value,message){if(!value)throw new Error(message);}
 const node=(tag,text)=>({tag,text,hidden:false,children:[],append(...items){this.children.push(...items);},replaceChildren(){this.children=[];}});
@@ -25,5 +25,5 @@ ui.renderAntennaNetwork({summary:{network_availability:{...report,intervals:Arra
 check(text(panel).includes('первые 200'),'Large interval table bounded without dropping saved data');
 state.selected={type:'ScienceEvaluation',metrics:{sigma:1}};ui.renderScience();
 check(panel.hidden && panel.children.length===0,'No stale network diagnostics on another object');
-check(B.toString(G.file_get_contents('src/mission_planner/ui/index.html')[1]).includes('id="antenna-network"'),'Renderer has actual HTML target');
+check(B.toString(G.file_get_contents('src/app/backend/aps_app/ui/index.html')[1]).includes('id="antenna-network"'),'Renderer has actual HTML target');
 print('Antenna network GUI: PASS (zero/negative/positive reserve, mode, strata/cases, unknown, bounded table, reset)');

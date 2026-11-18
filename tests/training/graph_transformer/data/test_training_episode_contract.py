@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from mission_planner.domain import (
+from planner.domain import (
     Action,
     EngineProfile,
     ExperimentIntent,
@@ -15,16 +15,16 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     ScheduleCandidate,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.data.episode_contract import (
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records, publish_json, read_json
+from planner.plugins.training.graph_transformer.data.episode_contract import (
     initial_summary,
     validate_episode,
 )
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
-from mission_planner.plugins.training.graph_transformer.data.episodes import pack_masks, unpack_masks
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
+from planner.plugins.training.graph_transformer.data.episodes import pack_masks, unpack_masks
+from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     FEATURE_SCHEMA,
     NODE_FEATURES,
@@ -36,7 +36,7 @@ from training.graph_transformer.data.test_dataset_manifest import manifest_facto
 @pytest.fixture
 def ready_episode(manifest_factory, monkeypatch):
     """План/маски/состояния задаются буквально; проверяем только их транспорт."""
-    from mission_planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data import episodes
     planner, _ = manifest_factory
     scene = ScenarioSnapshot(name='laboratory', scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='fixture', scheduler='fixture-scheduler', twin='fixture-twin'), config={})
@@ -48,7 +48,7 @@ def ready_episode(manifest_factory, monkeypatch):
                Action(name='control', goal_id='control', target_id='control', kind='control', start_s=1., duration_s=1.),
                Action(name='one', goal_id='one', target_id='one', kind='sample', start_s=0., duration_s=1.)]
     plan = ScheduleCandidate(name='plan', scenario=scene, goals=goals, actions=actions, status='FEASIBLE')
-    from mission_planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     instance = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
     graph = instance['graph']
     instance_ref = publish_json(planner, 'training-instance', instance)
@@ -229,9 +229,9 @@ def test_empty_or_ragged_masks_are_rejected(rows):
 
 
 def test_teacher_records_capture_actual_generator_configuration(ready_episode, monkeypatch):
-    from mission_planner.domain import TrainingInstances
-    from mission_planner.plugins.training.core.storage import publish_records
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.domain import TrainingInstances
+    from planner.plugins.training.core.storage import publish_records
+    from planner.plugins.training.graph_transformer.data import production as dataset
     data = ready_episode
     source = data.record
     index, _ = publish_records(data.planner, 'instances-index', [{
@@ -269,7 +269,7 @@ def test_bad_mask_is_rejected_before_unpacked_allocation(monkeypatch, mask):
 
 
 def test_bad_episode_is_rejected_before_tensor_creation(ready_episode, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     value, _ = ready_episode.make()
     value['teacher_actions'][0] = 100
     def forbidden(*args, **kwargs):
@@ -280,7 +280,7 @@ def test_bad_episode_is_rejected_before_tensor_creation(ready_episode, monkeypat
 
 
 def test_teacher_forcing_forwards_whole_episode_once(ready_episode, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     value, _ = ready_episode.make()
     calls = []
     monkeypatch.setattr(learning, 'tensor_graph', lambda *args: {'ready': True})

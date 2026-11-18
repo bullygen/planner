@@ -7,12 +7,12 @@ from antenna.system_program_cases import observing_system
 from spacecraft.system_program_cases import spacecraft_observing_system
 
 from experiment.coordinated_cases import coordinated_system
-from mission_planner.app.system_programs import compile_system_program
-from mission_planner.domain.program_origin import validate_program_origin
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.system_bindings import bind_system
-from mission_planner.plugins.experiment.system_runtime import model_programs
+from planner.runtime.system_programs import compile_system_program
+from planner.domain.program_origin import validate_program_origin
+from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.system_runtime import model_programs
 
 
 def formula(name, source, ids):
@@ -85,8 +85,8 @@ def test_editing_a_prepared_formula_requires_recompilation():
 
 
 def test_existing_constraintspec_api_controls_the_single_model_schedule():
-    from mission_planner.domain import ConstraintSpec
-    from mission_planner.plugins.experiment.composition import compose_experiment
+    from planner.domain import ConstraintSpec
+    from planner.plugins.experiment.composition import compose_experiment
 
     planner, _, original = observing_system()
     arguments = {key: deepcopy(value) for key, value in original.data.items() if key != "schema_version"}
@@ -160,8 +160,8 @@ def test_production_checks_release_status_before_running_a_model():
 def test_models_with_different_default_priorities_need_an_explicit_common_priority():
     from dataclasses import replace
 
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.plugins.experiment.antenna.system_program import prepare_antenna_program
+    from planner import MissionPlanner
+    from planner.plugins.experiment.antenna.system_program import prepare_antenna_program
 
     planner, original = coordinated_system()
 
@@ -193,8 +193,8 @@ def test_models_with_different_default_priorities_need_an_explicit_common_priori
 
 
 def test_l2_may_not_rewrite_the_original_time_condition():
-    from mission_planner.domain import ScheduleCandidate
-    from mission_planner.domain.scheduling import checked_schedule_result
+    from planner.domain import ScheduleCandidate
+    from planner.domain.scheduling import checked_schedule_result
 
     planner, _, original = observing_system()
     value = deepcopy(original.data)

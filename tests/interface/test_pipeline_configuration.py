@@ -1,8 +1,8 @@
 """Общий MSB: сохраняемые шаги и реальный порядок разрешения аргументов."""
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, EngineProfile, PipelineDefinition
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.storage.local_project_store import ProjectStore
 
 
 def test_saved_pipeline_uses_flat_arguments_and_explicit_project_lookup(tmp_path):

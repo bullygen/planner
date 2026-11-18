@@ -9,20 +9,20 @@ import argparse
 import json
 from pathlib import Path
 
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.integration import ScenarioTask, object_schema
-from mission_planner.plugins.scheduler.planning_metrics import schedule_metrics
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.integration import ScenarioTask, object_schema
+from planner.plugins.scheduler.planning_metrics import schedule_metrics
 
 METRIC = 'example_mean_scan_duration_s'
 
 
 import math
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     ExperimentIntent,
     Goals,
@@ -30,7 +30,7 @@ from mission_planner.domain import (
     ScenarioSnapshot,
     TimeWindow,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
     """Явные физические входы этого опыта и окна сканов."""
@@ -139,7 +139,7 @@ def application_plugin():
 
 def run_example():
     """Рассчитать пример и вернуть (оценка, отчёт, планировщик)."""
-    from mission_planner.plugins.builtin import application_plugin as builtins
+    from planner.plugins.builtin import application_plugin as builtins
     intent = example_intent()
     project = MissionProject(name='antenna-extension-example')
     project.add_item(intent)

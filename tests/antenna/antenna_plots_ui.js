@@ -1,7 +1,7 @@
 /* Штатное расширение сохраняет графики antennaarray, не загружая научные массивы. */
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
-const source=B.toString(G.file_get_contents('src/mission_planner/plugins/experiment/antenna/ui/antenna.js')[1]);
+const source=B.toString(G.file_get_contents('src/planner/plugins/experiment/antenna/ui/antenna.js')[1]);
 function check(x,message){if(!x)throw new Error(message);}
 const install=new Function(source.replace('export function install','function install')+';return install;')();
 const view=install({bind:()=>{}});

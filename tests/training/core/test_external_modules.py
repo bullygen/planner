@@ -8,12 +8,12 @@ import json
 import pytest
 from msb_arch.errors import HandlerError
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import TrainingRun
-from mission_planner.errors import PlannerError
-from mission_planner.integration import Module, notebook_plugins
+from planner import MissionPlanner
+from planner.domain import TrainingRun
+from planner.errors import PlannerError
+from planner.integration import Module, notebook_plugins
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore, safe_path
+from planner.storage.local_project_store import ProjectStore, safe_path
 
 
 def train(source, context):
@@ -66,7 +66,7 @@ def test_train_load_propose_and_complete_resume(tmp_path):
     assert result.feasible and result.science is None
     assert result.twin.success and result.objectives['scheduled_time'] == 20.
     assert result.provenance['external_model']['sandbox'] is True
-    from mission_planner.domain import PlanEvaluation
+    from planner.domain import PlanEvaluation
     evaluations = [item for item in planner.project.get_items()
                    if isinstance(item, PlanEvaluation) and item.name.startswith('evaluate-')]
     assert evaluations and all('external_model' not in item.provenance for item in evaluations)
@@ -75,7 +75,7 @@ def test_train_load_propose_and_complete_resume(tmp_path):
 
 
 def test_external_predict_may_return_actions_with_the_declared_schedule_result(tmp_path):
-    from mission_planner.domain import Action, ScheduleCandidate
+    from planner.domain import Action, ScheduleCandidate
     def actions(source, context):
         goal = source.goals.get_items()[0]
         return [Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,

@@ -10,7 +10,7 @@ MSB связывает данные опыта и операции над ним
 данных, выбирает зарегистрированную операцию и ведёт журнал запросов.
 Соответствие типов не подтверждает динамику аппарата или точность оценки
 ПВЗ: это проверяют L2–L4. Основной пользовательский вход —
-`MissionPlanner` и классы из `mission_planner.domain`.
+`MissionPlanner` и классы из `planner.domain`.
 
 ## Какие классы соединяются
 
@@ -82,7 +82,7 @@ $$
 <!-- example: runnable msb_atomic_window -->
 ```python
 from msb_arch import ValidationError
-from mission_planner.domain import TimeWindow
+from planner.domain import TimeWindow
 
 window = TimeWindow(name='observation', start_s=0, end_s=10)
 try:
@@ -116,7 +116,7 @@ Python-объекта не записывается как отдельный з
 <!-- example: runnable msb_restore_project -->
 ```python
 import json
-from mission_planner.domain import MissionProject, TimeWindow
+from planner.domain import MissionProject, TimeWindow
 
 project = MissionProject(name='window-study')
 project.add_item(TimeWindow(name='window', start_s=10, end_s=20))
@@ -167,8 +167,8 @@ assert original.end_s == 20
 
 <!-- example: runnable msb_request_and_response -->
 ```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject, TimeWindow
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject, TimeWindow
 
 project = MissionProject(name='requests')
 window = TimeWindow(name='window', start_s=3, end_s=9)
@@ -255,8 +255,8 @@ print(duplicate.error)
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
 
 with TemporaryDirectory() as directory:
     path = Path(directory) / 'requests.json'
@@ -303,8 +303,8 @@ planner.replay(journal=None, skip_failures=True, concurrent=False)
 
 <!-- example: runnable msb_replay_separate_project -->
 ```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
 
 original = MissionPlanner(MissionProject(name='reproducible-project'), plugins=())
 original.configure(original.project, entity=DataProduct(
@@ -342,8 +342,8 @@ assert original.history() == entries
 
 <!-- example: runnable msb_available_operations -->
 ```python
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 planner = MissionPlanner(MissionProject(name='api-catalogue'), plugins=())
 catalogue = planner.get_catalogue()
@@ -369,11 +369,11 @@ print(catalogue['fields']['TimeWindow']['start_s'])
 
 <!-- example: runnable msb_registered_scenario_task -->
 ```python
-from mission_planner.app.extensions import ApplicationPlugin
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject, TimeWindow
-from mission_planner.ports.tasks import ScenarioTask
-from mission_planner.ports.operation import object_schema
+from planner.runtime.extensions import ApplicationPlugin
+from planner import MissionPlanner
+from planner.domain import MissionProject, TimeWindow
+from planner.ports.tasks import ScenarioTask
+from planner.ports.operation import object_schema
 
 class WindowDuration(ScenarioTask):
     """Прочитать длительность заданного пользователем окна в секундах."""
@@ -429,8 +429,8 @@ print(result)
 помогает найти выполненную операцию, но не определяет физическую причину
 вместо её диагностических данных.
 
-Связующий код: [MissionPlanner и DurableJournal](../../src/mission_planner/app/manipulator.py),
-[сохранение результата](../../src/mission_planner/app/results.py),
-[общие операции](../../src/mission_planner/operations/workflow.py),
-[ScenarioTask](../../src/mission_planner/ports/tasks.py).
+Связующий код: [MissionPlanner и DurableJournal](../../src/planner/runtime/manipulator.py),
+[сохранение результата](../../src/planner/runtime/results.py),
+[общие операции](../../src/planner/operations/workflow.py),
+[ScenarioTask](../../src/planner/ports/tasks.py).
 [Навигация по примерам](../TUTORIALS.md) · [Форматы данных](../architecture/DATA.md).

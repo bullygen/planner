@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry
 from soap_adapter.simulator import SoapSimulator
-from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from mission_planner.storage.local_project_store import ProjectStore, file_digest
+from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.storage.local_project_store import ProjectStore, file_digest
 from spacecraft.soap.test_simulator_history import FakeLifecycle
 from interferometry.test_svlbi_sequence import plan
 

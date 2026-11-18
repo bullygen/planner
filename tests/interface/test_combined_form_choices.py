@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def test_combined_choices_refresh_from_both_collections():
-    script = Path("src/mission_planner/ui/input_form.js").resolve()
+    script = Path("src/app/backend/aps_app/ui/input_form.js").resolve()
     program = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const context={};vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),context);

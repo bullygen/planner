@@ -4,18 +4,18 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import default_registry, engine_spec
-from mission_planner.domain import (DynamicConstraintFeedback, Goals, MissionProgress, MissionProject,
+from planner import MissionPlanner
+from planner.runtime.registry import default_registry, engine_spec
+from planner.domain import (DynamicConstraintFeedback, Goals, MissionProgress, MissionProject,
                                    ObservationGoal, TimeWindow, TwinRunResult, Violation)
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.mission import refine_next_window
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.outer.spacecraft.mission import allocate_mission
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.mission import refine_next_window
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
+from planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
+from planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
 
 
 class TwinFixture:
@@ -166,10 +166,10 @@ def test_reserved_intervals_do_not_invent_an_experiment_or_observations():
 
 
 def test_materialized_fixed_sessions_are_replayed_before_science_window():
-    from mission_planner.domain import Action, BlockContract, ScheduleCandidate
-    from mission_planner.domain.hierarchy import configuration_hash
-    from mission_planner.domain.plans import freeze_selection, insert_block
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.domain import Action, BlockContract, ScheduleCandidate
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection, insert_block
+    from planner.plugins.scheduler.checker import check_schedule
 
     intent = demo_intent(exposure_s=3., scan_count=3)
     intent.scenario.horizon_s = 100.

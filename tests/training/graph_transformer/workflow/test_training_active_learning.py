@@ -5,17 +5,17 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import TrainingInstances
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import (
+from planner.domain import TrainingInstances
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
     publish_records,
     read_json,
 )
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.workflow import aggregation
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.workflow import aggregation
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory
 from training.graph_transformer.environment.test_training_teacher_contract import teacher_fixture

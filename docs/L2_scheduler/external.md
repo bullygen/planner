@@ -29,7 +29,7 @@ context.inputs['feedback'] и intent.initial_schedule. Защищённые де
 В объявлении `Module(..., oracle=bridge)` укажите одну функцию:
 
 ```python
-from mission_planner.domain import Action
+from planner.domain import Action
 
 def bridge(query, context):
     starts = query.args[0]  # API этого алгоритма: {goal_id: start_s}.
@@ -68,7 +68,7 @@ def bridge(query, context):
 Функция получает подготовленный `query.schedule`, текущую цель и фазу запроса:
 
 ```python
-from mission_planner.integration import GdsOracleAdapter
+from planner.integration import GdsOracleAdapter
 
 def mechanism_oracle(query, context):
     if query.phase == 'transition':
@@ -286,7 +286,7 @@ name = "example-scipy-scheduler"
 version = "0.1.0"
 dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy>=1.16,<2"]
 
-[project.entry-points."mission_planner.plugins"]
+[project.entry-points."planner.plugins"]
 scipy_scheduler = "scipy_scheduler_example:application_plugin"
 
 [tool.setuptools.packages.find]
@@ -327,7 +327,7 @@ print(result.schedule.diagnostics['assignment'])
 <!-- example: runnable external_l2_repair -->
 ```python
 from scipy_scheduler_example import example_planner
-from mission_planner.domain.plans import require_checked
+from planner.domain.plans import require_checked
 
 planner, intent = example_planner()
 original = planner.schedule(intent).clone()
@@ -361,7 +361,7 @@ print(repaired.diagnostics['repair_feedback_codes'])
 <!-- example: runnable external_l2_infeasible -->
 ```python
 from scipy_scheduler_example import example_planner
-from mission_planner.domain import TimeWindow
+from planner.domain import TimeWindow
 
 planner, intent = example_planner()
 for goal in intent.goals.get_items():
@@ -394,9 +394,9 @@ assert attempt.violations[0].code == 'ASSIGNMENT_INFEASIBLE'
 | `ENGINE_CAPABILITY_MISSING` | Запрошено локальное окно или другая незаявленная возможность |
 
 Исходные определения:
-[SchedulerEngine](../../src/mission_planner/ports/engines.py),
-[проверка и вызов L2](../../src/mission_planner/app/scheduling.py),
-[контракт ответа](../../src/mission_planner/domain/scheduling.py).
+[SchedulerEngine](../../src/planner/ports/engines.py),
+[проверка и вызов L2](../../src/planner/runtime/scheduling.py),
+[контракт ответа](../../src/planner/domain/scheduling.py).
 
 [Все уровни расширений](../architecture/EXTENSIONS.md) ·
 [Навигация по примерам](../TUTORIALS.md).

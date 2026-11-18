@@ -130,7 +130,7 @@ planner.run_task(intent, task='generate_antenna_candidates',
 <!-- example: runnable antenna_discrete_choices -->
 ```python
 from runpy import run_path
-from mission_planner.plugins.outer.optimization.nsga import DecisionCodec
+from planner.plugins.outer.optimization.nsga import DecisionCodec
 
 intent, variables = run_path('tutorials/antenna/17_network_search_example.py')['inputs']()
 before = intent.fingerprint()
@@ -180,8 +180,8 @@ $$
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 intent, variables = run_path('tutorials/antenna/17_network_search_example.py')['inputs']()
 assert not intent.scenario.profile.observation and not intent.scenario.profile.science
@@ -235,7 +235,7 @@ with TemporaryDirectory() as directory:
 Время готовности продукта с учётом передачи и коррелятора остаётся
 отдельной задачей: число сканов за сутки не заменяет эту задержку.
 
-Исходники: [кандидаты](../../../src/mission_planner/plugins/scheduler/antenna/antenna_candidates.py),
-[обработчик выбора](../../../src/mission_planner/plugins/outer/antenna/antenna_decisions.py),
-[общий кодек и поиск](../../../src/mission_planner/plugins/outer/optimization/nsga.py),
-[критерии движения](../../../src/mission_planner/plugins/outer/antenna/minimum_slew.py).
+Исходники: [кандидаты](../../../src/planner/plugins/scheduler/antenna/antenna_candidates.py),
+[обработчик выбора](../../../src/planner/plugins/outer/antenna/antenna_decisions.py),
+[общий кодек и поиск](../../../src/planner/plugins/outer/optimization/nsga.py),
+[критерии движения](../../../src/planner/plugins/outer/antenna/minimum_slew.py).

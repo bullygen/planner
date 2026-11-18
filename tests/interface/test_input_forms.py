@@ -4,7 +4,7 @@ from copy import deepcopy
 from antenna.input_form_cases import custom_network
 from fastapi.testclient import TestClient
 
-from mission_planner.adapters.web.api import create_app
+from aps_app.adapters.web.api import create_app
 
 
 def test_http_empty_project_save_reopen_new_version_and_failed_save(tmp_path):

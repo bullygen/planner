@@ -4,19 +4,19 @@ import json
 
 import pytest
 
-from mission_planner.domain import ExperimentIntent
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+from planner.domain import ExperimentIntent
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
 from fixtures.interferometry import catalogue_demo_intent
 from interferometry.test_svlbi_windows import TwinFixture
 
 
-from mission_planner.domain import TimeWindow, Action, ScheduleCandidate
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.receiver_modes import configure_receiver_mode
+from planner.domain import TimeWindow, Action, ScheduleCandidate
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.receiver_modes import configure_receiver_mode
 from fixtures.interferometry import demo_intent, demo_resources
 
 
@@ -178,7 +178,7 @@ def test_visibility_mode_cannot_claim_science_without_recording():
 
 @pytest.mark.parametrize('change', ['bands', 'recording_streams', 'additional_power_w', 'service_duration'])
 def test_manual_edits_and_repaired_vector_recheck_physical_mode(change):
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     source = configured()
     plan = warm_start(select_mode(source, 1))
     if change == 'service_duration':
@@ -192,7 +192,7 @@ def test_manual_edits_and_repaired_vector_recheck_physical_mode(change):
 def test_selected_band_reaches_full_ariadna_visibility_and_noise():
     import numpy as np
     from interferometry.svlbi_cases import scientific_execution
-    from mission_planner.plugins.science.svlbi import VisibilityObservationEngine
+    from planner.plugins.science.svlbi import VisibilityObservationEngine
     execution = scientific_execution(station_count=1, scan_count=1)
     source = configured(ExperimentIntent(name='scientific-modes', scenario=execution.schedule.scenario,
                                          goals=execution.schedule.goals))

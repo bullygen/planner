@@ -9,9 +9,9 @@ from datetime import date
 
 from astropy.time import Time
 
-from mission_planner.domain import EngineProfile, ScenarioSnapshot
-from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry
-from mission_planner.plugins.science.spacecraft.solar_events import solar_dataset
+from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.plugins.parameters import ParameterRecord, ParameterRegistry
+from planner.plugins.science.spacecraft.solar_events import solar_dataset
 
 
 def make_context():
@@ -108,6 +108,6 @@ def make_dataset():
 
 
 if __name__ == "__main__":
-    from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+    from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
 
     print(SolarEventScienceEngine().infer(make_dataset()).metrics)

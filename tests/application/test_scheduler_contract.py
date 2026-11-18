@@ -4,11 +4,11 @@ from types import SimpleNamespace
 import pytest
 
 from application.test_scheduler_twin_binding import BoundScheduler, context
-from mission_planner.app.registry import EngineRegistry
-from mission_planner.app.scheduling import scheduler_contract
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
+from planner.runtime.registry import EngineRegistry
+from planner.runtime.scheduling import scheduler_contract
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
 
 
 @pytest.mark.parametrize('method', ['plan', 'check', 'repair', 'with_twin'])

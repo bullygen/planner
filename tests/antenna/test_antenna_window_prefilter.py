@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import gds
 
-from mission_planner.domain import ObservationGoal, TimeWindow
-from mission_planner.plugins.scheduler.antenna import antenna_callbacks as callbacks
+from planner.domain import ObservationGoal, TimeWindow
+from planner.plugins.scheduler.antenna import antenna_callbacks as callbacks
 
 
 def test_window_prefilter_does_not_call_geometry_outside_and_keeps_edges(monkeypatch):

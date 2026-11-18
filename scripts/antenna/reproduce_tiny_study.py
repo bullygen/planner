@@ -9,11 +9,11 @@ import argparse
 import json
 from pathlib import Path
 
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.worker import run_worker
-from mission_planner.scenarios.antenna.antennaarray import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore, atomic_json
+from aps_app.jobs.job_manager import JobManager
+from planner import MissionPlanner
+from aps_app.jobs.worker import run_worker
+from planner.scenarios.antenna.antennaarray import demo_intent
+from planner.storage.local_project_store import ProjectStore, atomic_json
 
 PROJECT = 'tiny-antenna-study'
 

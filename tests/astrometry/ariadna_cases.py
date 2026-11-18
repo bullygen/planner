@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mission_planner.domain import Action, ScheduleCandidate
+from planner.domain import Action, ScheduleCandidate
 from fixtures.antenna import demo_intent
 
 

@@ -1,12 +1,12 @@
 """Два окна по 6 s и две цели; модель L3 подменена, годовая программа не считается."""
 import pytest
 
-from mission_planner.domain import TimeWindow
-from mission_planner.domain.plans import require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.mission import refine_next_window
+from planner.domain import TimeWindow
+from planner.domain.plans import require_checked
+from planner.errors import PlannerError
+from planner.plugins.outer.spacecraft.mission import allocate_mission
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.mission import refine_next_window
 from fixtures.spacecraft import demo_intent
 from spacecraft.test_mission_campaigns import TwinFixture
 from spacecraft.test_mission_campaigns import window
@@ -58,8 +58,8 @@ def test_typo_in_future_constraint_is_rejected_before_first_window_simulation():
 
 
 def test_deferred_groups_are_visible_and_active_rule_removal_is_rejected():
-    from mission_planner.plugins.science.spacecraft.spacecraft_observations import observations_report
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.science.spacecraft.spacecraft_observations import observations_report
+    from planner.plugins.scheduler.checker import check_schedule
     value,windows=program();allocation=allocate_mission(value,windows)
     twin=TwinFixture();solver=GdsScheduler(spacecraft_twin=twin)
     first=refine_next_window(allocation,solver,twin)
@@ -74,7 +74,7 @@ def test_deferred_groups_are_visible_and_active_rule_removal_is_rejected():
 
 
 def test_coarse_local_grid_reserves_slots_but_retains_physical_transition_seconds():
-    from mission_planner.domain import Goals, ScheduleCandidate, DynamicConstraintFeedback
+    from planner.domain import Goals, ScheduleCandidate, DynamicConstraintFeedback
     from spacecraft.test_spacecraft_scheduler import intent
     from spacecraft.test_spacecraft_scheduler import ReplayFixture
     value=intent();goals=Goals(name='one');goal=value.goals.get_items()[0].clone()
@@ -97,7 +97,7 @@ def test_coarse_local_grid_reserves_slots_but_retains_physical_transition_second
 
 
 def test_calendar_assignment_preserves_campaign_labels_and_excludes_fixed_session(monkeypatch):
-    from mission_planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
+    from planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
     value,_=program();value.scenario.horizon_s=18.
     sessions=[{'window_id':'fixed','mission_year':1,'start_s':6.,'end_s':7.,'locked':True},
               {'window_id':'fixed2','mission_year':1,'start_s':17.,'end_s':18.,'locked':True}]

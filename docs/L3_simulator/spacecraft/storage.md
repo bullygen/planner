@@ -29,7 +29,7 @@
 расписания выбранные модели заново рассчитывают допуск передачи.
 
 Функция `receiver_admission` находится в
-`mission_planner.plugins.experiment.data_transport.reception`. Она принимает:
+`planner.plugins.experiment.data_transport.reception`. Она принимает:
 
 | Аргумент | Что передать и зачем |
 | --- | --- |
@@ -50,7 +50,7 @@
 После подготовки `ground`, `track` и бортового `body_plan` связь выглядит так:
 
 ```python
-from mission_planner.plugins.experiment.data_transport.reception import receiver_admission
+from planner.plugins.experiment.data_transport.reception import receiver_admission
 
 permission = receiver_admission(
     'ground-permission', ground, track,
@@ -154,12 +154,12 @@ rate_bps, additional_power_w, group_fractions, mount, capacity_source)`
 Логический ID центра описывает учёт доставки, а не создаёт модель его оборудования.
 
 Функция `configure_delivery_routes` из
-`mission_planner.plugins.experiment.data_transport.routes` возвращает новую версию
+`planner.plugins.experiment.data_transport.routes` возвращает новую версию
 подготовленного входа. Имена параметров времени должны находиться в паспорте;
 величины задаются в секундах. Неизвестная величина остаётся неизвестной.
 
 ```python
-from mission_planner.plugins.experiment.data_transport.routes import configure_delivery_routes
+from planner.plugins.experiment.data_transport.routes import configure_delivery_routes
 
 source = configure_delivery_routes(source, {
     'ground-a': {'receiver_id': 'science-center', 'latency_parameter': 'latency'},
@@ -306,7 +306,7 @@ $$
 
 <!-- example: runnable fifo_identity_and_failure -->
 ```python
-from mission_planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
+from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
 
 queue = StorageLineage([20.0], delivery_clock={
     'status': 'VALID', 'receiver_id': 'earth', 'latency_s': 2.0})
@@ -374,7 +374,7 @@ $$
 
 <!-- example: runnable fifo_production_limits_service -->
 ```python
-from mission_planner.physics.data_transport.fluid_fifo import fifo_departure_segments
+from planner.physics.data_transport.fluid_fifo import fifo_departure_segments
 
 segments = fifo_departure_segments(
     generated_start_s=0, generated_end_s=4, chunk_rate_bytes_s=10,
@@ -405,7 +405,7 @@ $$
 
 <!-- example: runnable fifo_unknown_arrival_clock -->
 ```python
-from mission_planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
+from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
 
 queue = StorageLineage([0.0])
 queue.append(0, 0, 2, [('scan', 'GP3', 10)])
@@ -463,6 +463,6 @@ delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None)
 Там анализируется журнал конкретного получателя; отправленный с борта
 объём не приравнивается автоматически к уже полученному.
 
-Исходники: [учёт происхождения в группах](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_storage.py),
-[временная модель непрерывной очереди](../../../src/mission_planner/physics/data_transport/fluid_fifo.py),
-[доступность экспозиции у получателя](../../../src/mission_planner/plugins/science/spacecraft/spacecraft_delivery.py).
+Исходники: [учёт происхождения в группах](../../../src/planner/plugins/twin/spacecraft/spacecraft_storage.py),
+[временная модель непрерывной очереди](../../../src/planner/physics/data_transport/fluid_fifo.py),
+[доступность экспозиции у получателя](../../../src/planner/plugins/science/spacecraft/spacecraft_delivery.py).

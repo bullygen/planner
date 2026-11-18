@@ -4,11 +4,11 @@ from copy import deepcopy
 import pytest
 from experiment.coordinated_cases import coordinated_system
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.system_science import iter_system_executions
-from mission_planner.domain import MissionProject, TwinRunResult
-from mission_planner.domain.science import science_identity
-from mission_planner.errors import PlannerError
+from planner import MissionPlanner
+from planner.runtime.system_science import iter_system_executions
+from planner.domain import MissionProject, TwinRunResult
+from planner.domain.science import science_identity
+from planner.errors import PlannerError
 
 
 @pytest.fixture(scope='module')
@@ -73,7 +73,7 @@ def test_science_caller_cannot_change_the_saved_execution_through_its_copy(saved
 
 
 def test_large_fields_can_be_restored_from_artifacts_without_changing_execution_identity(tmp_path):
-    from mission_planner.storage.local_project_store import ProjectStore
+    from planner.storage.local_project_store import ProjectStore
     original,system=coordinated_system()
     store=ProjectStore(tmp_path);store.create(original.project.name);store.save(original.project.name,original.project)
     planner=MissionPlanner(original.project,artifact_store=store,payload_threshold_bytes=1)
@@ -90,7 +90,7 @@ def test_large_fields_can_be_restored_from_artifacts_without_changing_execution_
 
 @pytest.mark.parametrize('ids',['joint-first',[],['absent'],[['joint-first']],['joint-first','joint-first']])
 def test_space_delay_preparation_requires_explicit_valid_common_observations(saved_world,ids):
-    from mission_planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
+    from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
     planner,common=restored(saved_world)
     with pytest.raises(PlannerError,match='DELAY_MODEL_ARRAY_OBSERVATIONS'):
         AriadnaArrayProgram.from_system(planner,common,input_refs=['network-a','network-b'],

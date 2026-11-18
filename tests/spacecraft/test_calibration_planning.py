@@ -4,16 +4,16 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, TimeWindow
-from mission_planner.plugins.science.data_products import calibration_catalogue
-from mission_planner.domain.hierarchy import configuration_hash
-from mission_planner.domain.plans import edit_schedule, require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.physics.astrometry.calibration import calibration_time
-from mission_planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, TimeWindow
+from planner.plugins.science.data_products import calibration_catalogue
+from planner.domain.hierarchy import configuration_hash
+from planner.domain.plans import edit_schedule, require_checked
+from planner.errors import PlannerError
+from planner.physics.astrometry.calibration import calibration_time
+from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from fixtures.spacecraft import demo_intent
 
 
@@ -77,9 +77,9 @@ def test_auto_calibration_chain_survives_roundtrip_and_manual_recheck():
 
 def test_reused_calibrated_block_keeps_links_through_move_repair_and_l4():
     """Реальный GDS, fixture L3: повторное использование не теряет пару калибровки."""
-    from mission_planner.domain import BlockContract, Goals, ScheduleCandidate
-    from mission_planner.domain.hierarchy import block_violations, node_hash
-    from mission_planner.domain.plans import freeze_selection, insert_block, move_block
+    from planner.domain import BlockContract, Goals, ScheduleCandidate
+    from planner.domain.hierarchy import block_violations, node_hash
+    from planner.domain.plans import freeze_selection, insert_block, move_block
 
     twin = TwinFixture()
     scheduler = GdsScheduler(twin)
@@ -161,7 +161,7 @@ def test_executed_calibration_with_lost_data_is_distinct_from_unexecuted():
     twin = TwinFixture()
     plan = GdsScheduler(twin).plan(program())
     calibration = next(a for a in plan.actions if a.kind == "calibration")
-    from mission_planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
     apply_failures(plan, [{"type": "calibrator_unavailable", "source_ids": [calibration.target_id],
                           "start_s": calibration.start_s, "end_s": calibration.get_end_s()}])
     execution = twin.simulate_nominal(plan)
@@ -224,7 +224,7 @@ def test_initial_schedule_is_typed_and_survives_msb_clone():
 
 
 def test_maximum_gap_constrains_both_sides_of_a_local_window():
-    from mission_planner.plugins.scheduler.window import PlanningWindow
+    from planner.plugins.scheduler.window import PlanningWindow
     intent = program()
     intent.scenario.config["calibration"]["contracts"]["cal"]["windows_s"] = [[24., 50.]]
     intent.goals.get("point-0").parameters["calibration_request"]["max_gap_s"] = 8.
@@ -245,8 +245,8 @@ def test_maximum_gap_constrains_both_sides_of_a_local_window():
 
 
 def test_campaign_continuation_preserves_calibrated_prefix_and_physical_configuration():
-    from mission_planner.plugins.outer.spacecraft.mission import allocate_mission
-    from mission_planner.plugins.scheduler.mission import refine_next_window
+    from planner.plugins.outer.spacecraft.mission import allocate_mission
+    from planner.plugins.scheduler.mission import refine_next_window
     intent = program()
     intent.scenario.horizon_s = 90.
     second = intent.goals.get("point-0").clone()

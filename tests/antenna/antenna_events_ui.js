@@ -2,7 +2,7 @@
 'use strict';
 const GLib = imports.gi.GLib;
 const ByteArray = imports.byteArray;
-const source = ByteArray.toString(GLib.file_get_contents('src/mission_planner/ui/app.js')[1]);
+const source = ByteArray.toString(GLib.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);
 new Function(source);
 function check(value, message) { if (!value) throw new Error(message); }
 const box = {children: [], replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); }};

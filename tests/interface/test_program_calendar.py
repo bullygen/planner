@@ -5,15 +5,15 @@ from pathlib import Path
 from antenna.system_program_cases import observing_system
 from fastapi.testclient import TestClient
 
-import mission_planner
-from mission_planner.adapters.web.api import create_app
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.worker import run_worker
-from mission_planner.plugins.experiment.composition import revise_program_time
+import aps_app
+from aps_app.adapters.web.api import create_app
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.worker import run_worker
+from planner.plugins.experiment.composition import revise_program_time
 
 
 def test_calendar_client_preserves_drafts_and_does_not_treat_requested_time_as_verified():
-    module = Path(mission_planner.__file__).parent/'ui'/'program_calendar.js'
+    module = Path(aps_app.__file__).parent/'ui'/'program_calendar.js'
     subprocess.run(['node','tests/interface/program_calendar_ui.js',str(module)],check=True)
 
 

@@ -4,13 +4,13 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRegistry
-from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
-from mission_planner.plugins.science.spacecraft.solar_events import solar_dataset
-from mission_planner.plugins.science.spacecraft.solar_events import solar_summary
+from planner import MissionPlanner
+from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRegistry
+from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+from planner.plugins.science.spacecraft.solar_events import solar_dataset
+from planner.plugins.science.spacecraft.solar_events import solar_summary
 
 
 def context():
@@ -149,7 +149,7 @@ def test_incomplete_evidence_does_not_become_a_success_fraction(missing):
 
 def test_matching_memory_guard_precedes_sparse_allocation(monkeypatch):
     config = context(); config['memory_budget_bytes'] = 1
-    monkeypatch.setattr('mission_planner.plugins.science.spacecraft.solar_events.csr_matrix',
+    monkeypatch.setattr('planner.plugins.science.spacecraft.solar_events.csr_matrix',
                         lambda *args, **kwargs: pytest.fail('No allocation before memory admission'))
     with pytest.raises(PlannerError, match='SCIENCE_MEMORY_BUDGET'):
         solar_summary(config, observations())

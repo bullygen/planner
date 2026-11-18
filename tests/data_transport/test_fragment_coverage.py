@@ -1,6 +1,6 @@
 """Аналитические границы готовности при частичных и дублирующих путях."""
 
-from mission_planner.physics.data_transport.coverage import complete_receipt_time, received_intervals
+from planner.physics.data_transport.coverage import complete_receipt_time, received_intervals
 
 
 def row(left, right, arrival_start, arrival_end, *, end=2.0):

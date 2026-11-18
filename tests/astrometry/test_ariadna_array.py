@@ -4,11 +4,11 @@ from copy import deepcopy
 import pytest
 from interferometry.svlbi_cases import scientific_execution
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.astrometry.ariadna import PolynomialResult
-from mission_planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
-from mission_planner.plugins.science.astrometry.ariadna_cfx import instant
-from mission_planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
+from planner.errors import PlannerError
+from planner.plugins.science.astrometry.ariadna import PolynomialResult
+from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
+from planner.plugins.science.astrometry.ariadna_cfx import instant
+from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
 
 
 def inputs(*, ground=True):
@@ -33,7 +33,7 @@ def native_array(request):
     first,second = inputs(ground=request.param)
     array = AriadnaArrayProgram({'probe-a':prepared(first),'probe-b':prepared(second)})
     # Перехват лишь сохраняет реальные ответы; все коэффициенты считает внешний C++.
-    from mission_planner.plugins.science.spacecraft import ariadna_orbit
+    from planner.plugins.science.spacecraft import ariadna_orbit
     compute = ariadna_orbit.compute_polynomials
     captured = []
     def record(**kwargs):
@@ -100,7 +100,7 @@ def test_mismatched_contexts_are_rejected_before_any_native_call(change,monkeypa
         second.schedule.scenario.config['stations'][0]['ecef_m'][0]+=1.
     else:
         second.schedule.scenario.config['science']['delay_model']['tropo']=False
-    from mission_planner.plugins.science.spacecraft import ariadna_orbit
+    from planner.plugins.science.spacecraft import ariadna_orbit
     monkeypatch.setattr(ariadna_orbit,'compute_polynomials',lambda **kwargs:pytest.fail('Invalid common context reached native'))
     with pytest.raises(PlannerError,match='DELAY_MODEL_ARRAY_CONTEXT'):
         AriadnaArrayProgram({'probe-a':prepared(first),'probe-b':prepared(second)})

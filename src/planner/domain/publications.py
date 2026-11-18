@@ -1,0 +1,124 @@
+"""Immutable published versions owned by the project, using a versioned MSB DataProduct.
+
+The index lives in project metadata, not in numerical results. Consequently
+result names, payloads and physical content hashes do not change. Projects
+without an index remain readable and can publish their next version normally.
+"""
+
+from copy import deepcopy
+import re
+
+from planner.domain.data import DataProduct
+from planner.domain.models import ProjectMetadata
+from planner.errors import PlannerError
+from planner.storage.local_project_store import digest
+
+FORMAT = 'publication-index-1.0'
+KEY = 'published_versions'
+SCHEMA = {'type': 'object', 'required': ['schema_version', 'entries'], 'additionalProperties': False,
+          'properties': {'schema_version': {'const': FORMAT}, 'entries': {'type': 'object',
+              'propertyNames': {'minLength': 1}, 'additionalProperties': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}}}}
+
+
+def _items(project):
+    """Use the same check on a live MSB project and its exact staged JSON document."""
+    if isinstance(project, dict):
+        items = project.get('items')
+        if not isinstance(items, dict):
+            raise PlannerError('PUBLICATION_OWNER_INVALID', 'Нужен сохраняемый проект MSB')
+        return items
+    return {item.name: item for item in project.get_items()}
+
+
+def _stored_index(project):
+    """Read the canonical index without running models or loading payload artifacts."""
+    metadata = _items(project).get('metadata')
+    if metadata is None:
+        return {}
+    if isinstance(metadata, dict) and metadata.get('type') == 'ProjectMetadata':
+        value = metadata.get('provenance', {}).get(KEY)
+    elif isinstance(metadata, ProjectMetadata):
+        value = metadata.provenance.get(KEY)
+    else:
+        raise PlannerError('PUBLICATION_OWNER_INVALID', 'metadata должна содержать ProjectMetadata')
+    if value is None:
+        return {}
+    try:
+        product = DataProduct.from_dict(value.to_dict() if isinstance(value, DataProduct) else value)
+        if (product.format_id != FORMAT or product.data_schema != SCHEMA
+                or product.provenance.get('content_hash') != digest(product.data)):
+            raise ValueError('index identity')
+        entries = product.data['entries']
+        if 'metadata' in entries:
+            raise ValueError('recursive metadata identity')
+    except (TypeError, KeyError, ValueError) as error:
+        raise PlannerError('PUBLICATION_INDEX_INVALID', 'Повреждён индекс опубликованных версий') from error
+    return deepcopy(entries)
+
+
+def publication_index(project):
+    """Adopt verifiable content-addressed legacy versions without rewriting a project on read."""
+    entries = _stored_index(project)
+    for name, item in _items(project).items():
+        if name in entries or re.fullmatch(r'.+-[0-9a-f]{20}', name) is None:
+            continue
+        serialized = item if isinstance(item, dict) else item.to_dict()
+        body = {key: value for key, value in serialized.items() if key != 'name'}
+        if digest(body)[:20] == name[-20:]:
+            entries[name] = digest(item)
+    return entries
+
+
+def validate_publications(project, *, previous=None, expected=None):
+    """Reject mutation, removal or unsealing of a published version at a commit boundary."""
+    entries = publication_index(project)
+    for name, fingerprint in (expected or {}).items():
+        if entries.get(name) != fingerprint:
+            raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя менять опубликованную версию в памяти', name=name)
+    if previous is not None:
+        for name, fingerprint in publication_index(previous).items():
+            if entries.get(name) != fingerprint:
+                raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя заменить или удалить опубликованную версию', name=name)
+    items = _items(project)
+    for name, fingerprint in entries.items():
+        try:
+            unchanged = name in items and digest(items[name]) == fingerprint
+        except (TypeError, ValueError):
+            unchanged = False
+        if not unchanged:
+            raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Правка результата должна создавать новую версию', name=name)
+    return entries
+
+
+def record_publication(project, entity):
+    """Record one checked version; the index itself is a new immutable value on each update."""
+    entries = validate_publications(project)
+    fingerprint = digest(entity)
+    owned = _items(project).get(entity.name)
+    # MSB containers may restore an equivalent entity during assignment. The
+    # publication belongs to the project by its persisted value, not Python id.
+    if entity.name == 'metadata' or owned is None or digest(owned) != fingerprint:
+        raise PlannerError('PUBLICATION_OWNER_INVALID', 'Публикуемый объект должен принадлежать проекту')
+    if entity.name in entries and entries[entity.name] != fingerprint:
+        raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Версия уже опубликована с другим содержимым', name=entity.name)
+    entries[entity.name] = fingerprint
+    if entries == _stored_index(project):
+        return fingerprint
+    data = {'schema_version': FORMAT, 'entries': entries}
+    identity = digest(data)
+    product = DataProduct(name='publications-' + identity[:20], format_id=FORMAT, data=data,
+                          data_schema=deepcopy(SCHEMA), provenance={'content_hash': identity})
+    if not any(item.name == 'metadata' for item in project.get_items()):
+        project.create_item()
+    metadata = project.get_item('metadata')
+    metadata.provenance = {**metadata.provenance, KEY: product}
+    return fingerprint
+
+
+def merge_publications(target, source):
+    """Merge worker publications without replacing user-edited project metadata."""
+    for name, fingerprint in validate_publications(source).items():
+        item = target.get_item(name)
+        if digest(item) != fingerprint:
+            raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Версия worker отличается от текущей публикации', name=name)
+        record_publication(target, item)

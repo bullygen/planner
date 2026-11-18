@@ -11,7 +11,7 @@ import subprocess
 def source_tree_hash(root):
     """Содержимое поставляемого кода; проверяет перенос паспорта через sdist."""
     root = Path(root)
-    paths = [p for p in (root / 'src/mission_planner').rglob('*') if p.is_file()
+    paths = [p for p in (root / 'src/planner').rglob('*') if p.is_file()
              and p.suffix in ('.py', '.cpp', '.json', '.js', '.css', '.html', '.cmake') and p.name != 'build-source.json']
     paths += [root / name for name in ('setup.py', 'pyproject.toml', 'scripts/build_source.py') if (root / name).is_file()]
     hashes = {}
@@ -51,7 +51,7 @@ def build_source_metadata(root, *, declared_commit=None):
         # чистота checkout внутри самого builder здесь не наблюдается.
         value.update(origin='build_argument', git_commit=declared)
     else:
-        saved = root / 'src/mission_planner/data/build-source.json'
+        saved = root / 'src/planner/data/build-source.json'
         if saved.is_file():
             previous = json.loads(saved.read_text())
             if (previous.get('schema') == value['schema'] and previous.get('source_tree_sha256') == tree_hash
@@ -63,7 +63,7 @@ def build_source_metadata(root, *, declared_commit=None):
 def write_build_source(root):
     """Сохранить детерминированный паспорт, который попадёт в wheel/sdist."""
     value = build_source_metadata(root)
-    destination = Path(root) / 'src/mission_planner/data/build-source.json'
+    destination = Path(root) / 'src/planner/data/build-source.json'
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + '\n')
     return value

@@ -2,12 +2,12 @@
 
 import pytest
 
-from mission_planner.domain import Action, ScheduleCandidate, TimeWindow
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
+from planner.domain import Action, ScheduleCandidate, TimeWindow
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
-from mission_planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
+from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
+from planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
 
 
 def plan(*, duration=70., metric="total", policy=None):
@@ -131,7 +131,7 @@ def test_science_cannot_overlap_recovery_even_on_another_named_resource():
 @pytest.mark.parametrize("field,value", [("pointing_tolerance_rad", 1.), ("additional_power_w", 0.),
                                        ("pointing_at_end", True)])
 def test_action_cannot_weaken_declared_recovery_requirements(field, value):
-    from mission_planner.domain.plans import edit_schedule
+    from planner.domain.plans import edit_schedule
     schedule = plan()
     action = schedule.actions[1]
     schedule = edit_schedule(schedule, [{"action_id": action.name,
@@ -140,7 +140,7 @@ def test_action_cannot_weaken_declared_recovery_requirements(field, value):
 
 
 def test_late_pointing_or_block_mask_rejects_science_after_recovery():
-    from mission_planner.plugins.twin.spacecraft.spacecraft_dump_feedback import confirm_recovery_execution
+    from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import confirm_recovery_execution
     schedule = plan(duration=84.)
     rows = telemetry(schedule)
     schedule.scenario.horizon_s = 140.
@@ -162,9 +162,9 @@ def test_late_pointing_or_block_mask_rejects_science_after_recovery():
 
 
 def test_frozen_pair_rebinds_both_links_when_moved():
-    from mission_planner.domain import BlockContract, Goals
-    from mission_planner.domain.hierarchy import configuration_hash
-    from mission_planner.domain.plans import freeze_selection, insert_block
+    from planner.domain import BlockContract, Goals
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection, insert_block
     checked = check_schedule(plan(duration=84.))
     contract = BlockContract(name="recovery-contract", validated_config_hashes=[configuration_hash(checked.scenario)])
     node = freeze_selection(checked, [a.name for a in checked.actions], name="pair", contract=contract)

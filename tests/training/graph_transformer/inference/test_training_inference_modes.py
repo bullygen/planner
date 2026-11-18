@@ -6,17 +6,17 @@ from types import SimpleNamespace as NS
 import pytest
 import torch
 
-from mission_planner.app.run_controller import JobInterrupted
-from mission_planner.domain import (
+from aps_app.jobs.run_controller import JobInterrupted
+from planner.domain import (
     DynamicConstraintFeedback,
     ScienceEvaluation,
     SyntheticDataset,
     TwinRunResult,
 )
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.model.graph import (
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     NODE_FEATURES,
     STATE_FEATURES,
@@ -289,7 +289,7 @@ def test_solver_error_is_not_swallowed_as_neural_failure(policy_fixture, monkeyp
 @pytest.mark.parametrize('success', [True, False])
 def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mode, success):
     """Настоящий MSB evaluate, три L2 режима, готовые L3/L4 исходы неизвестного прибора."""
-    from mission_planner.plugins.scheduler.optimization.learned import LearnedScheduler
+    from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = policy_fixture
     planner = data.planner
     planner.registry.register(LearnedScheduler(planner))

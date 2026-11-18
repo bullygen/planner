@@ -4,16 +4,16 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import Action, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna import antenna
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.antenna.antenna_state import antenna_state_at
-from mission_planner.storage.local_project_store import digest
+from planner.domain import Action, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.physics.antenna import antenna
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.storage.local_project_store import digest
 
 
 def checked_plan(monkeypatch, *, cumulative_slew_deg=0., long_slew_threshold_deg=None, long_slew_count=0):
-    import mission_planner.plugins.twin.antenna.antennaarray as twin
+    import planner.plugins.twin.antenna.antennaarray as twin
     monkeypatch.setattr(antenna, 'az_el', lambda s, p, e, t, x: (4. + .1*t, 1. + .01*t))
     monkeypatch.setattr(twin, 'visibility', lambda *args, **kwargs: {'visible': True, 'elevation_margin_deg': 1.})
     stations = [{'station_id': key, 'initial_state': {'az_deg': 0., 'el_deg': 1., 'cumulative_slew_deg': cumulative_slew_deg},
@@ -84,8 +84,8 @@ def test_snapshot_rejects_changed_or_old_physical_trace(monkeypatch):
 def test_l2_advances_window_state_with_tracking_velocity(monkeypatch):
     import gds
     from types import SimpleNamespace
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
+    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
     class Providers:
         def set_duration_provider(self, callback, *args): self.operation = callback
         def set_transition_provider(self, callback, *args): self.transition = callback
@@ -105,10 +105,10 @@ def test_l2_advances_window_state_with_tracking_velocity(monkeypatch):
 
 
 def test_initial_path_survives_l2_l3_and_snapshots_without_charging_new_plan(monkeypatch):
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import GDS_STATE_WIDTH
-    from mission_planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
-    from mission_planner.plugins.outer.antenna.minimum_slew import MinimumSlew
+    from planner.plugins.scheduler.antenna.antenna_callbacks import GDS_STATE_WIDTH
+    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.outer.antenna.minimum_slew import MinimumSlew
     plan = checked_plan(monkeypatch, cumulative_slew_deg=700.)
     config = plan.scenario.config
     original = deepcopy(config)
@@ -129,6 +129,6 @@ def test_initial_path_survives_l2_l3_and_snapshots_without_charging_new_plan(mon
 
 @pytest.mark.parametrize('path', [-1., float('nan'), float('inf'), True, '700'])
 def test_invalid_initial_path_rejected_before_motion(path):
-    from mission_planner.physics.antenna.antenna import initial_drive_state
+    from planner.physics.antenna.antenna import initial_drive_state
     with pytest.raises(PlannerError, match='DRIVE_INITIAL_STATE_INVALID'):
         initial_drive_state({'initial_state': {'az_deg': 0., 'el_deg': 0., 'cumulative_slew_deg': path}})

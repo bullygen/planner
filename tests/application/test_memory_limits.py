@@ -4,9 +4,9 @@ import hashlib
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.antenna.antenna_memory import require_eop_memory
-from mission_planner.storage.local_project_store import atomic_json, digest, iter_json_bytes, json_bytes
+from planner.errors import PlannerError
+from planner.plugins.science.antenna.antenna_memory import require_eop_memory
+from planner.storage.local_project_store import atomic_json, digest, iter_json_bytes, json_bytes
 
 
 def test_streamed_json_preserves_canonical_bytes_and_digest(tmp_path):
@@ -46,8 +46,8 @@ def test_invalid_memory_budget_rejected(config):
 def test_diagnostic_retention_does_not_change_six_by_six_covariance():
     """Полная ARIADNA и covariance на шести строках, без GDS или L3."""
     import numpy as np
-    from mission_planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
-    from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+    from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
+    from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     from astrometry.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=2)
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,

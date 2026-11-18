@@ -5,8 +5,8 @@ import pytest
 from msb_arch.errors import HandlerError
 
 from antenna.input_form_cases import custom_network
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 
 
 def test_empty_form_has_no_catalogue_or_eop_and_cannot_be_saved():
@@ -22,7 +22,7 @@ def test_empty_form_has_no_catalogue_or_eop_and_cannot_be_saved():
 
 
 def test_new_physical_input_uses_msb_and_real_l2_l3_without_example(monkeypatch):
-    from mission_planner.app.registry import EngineRegistry
+    from planner.runtime.registry import EngineRegistry
     def forbidden(*args, **kwargs):
         raise AssertionError('A custom input must not call an example factory')
     monkeypatch.setattr(EngineRegistry, 'make_example', forbidden)

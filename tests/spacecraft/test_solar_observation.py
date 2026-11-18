@@ -11,11 +11,11 @@ from spacecraft.test_solar_events import context
 from spacecraft.test_solar_events import event
 from spacecraft.test_solar_events import set_parameter
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject, ObservationGoal
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
-from mission_planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
+from planner import MissionPlanner
+from planner.domain import MissionProject, ObservationGoal
+from planner.errors import PlannerError
+from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+from planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
 
 
 def solar_plan():
@@ -142,7 +142,7 @@ def test_failed_execution_history_is_not_promoted_by_good_measurements():
 def test_memory_and_cancellation_checks_precede_sampling(monkeypatch):
     plan = solar_plan(); plan.scenario.config['science']['solar']['context']['memory_budget_bytes'] = 1
     twin = resource_execution(plan)
-    monkeypatch.setattr('mission_planner.plugins.science.spacecraft.solar_observation.np.random.default_rng',
+    monkeypatch.setattr('planner.plugins.science.spacecraft.solar_observation.np.random.default_rng',
                         lambda *args: pytest.fail('No random draw before admission'))
     with pytest.raises(PlannerError, match='SCIENCE_MEMORY_BUDGET'):
         SolarObservationEngine().generate(twin)

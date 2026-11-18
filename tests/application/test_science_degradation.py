@@ -4,15 +4,15 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.app.fidelity import assess_fidelity, validate_assessment
-from mission_planner.app.registry import EngineRegistry, engine_spec
-from mission_planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal,
+from planner.runtime.fidelity import assess_fidelity, validate_assessment
+from planner.runtime.registry import EngineRegistry, engine_spec
+from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal,
     ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.twin.fault_dispatch import selected_model, validate_faults
-from mission_planner.plugins.twin.uncertainty import assess_ensemble, fault_variant
-from mission_planner.plugins.science.degradation import validate_comparisons
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.twin.fault_dispatch import selected_model, validate_faults
+from planner.plugins.twin.uncertainty import assess_ensemble, fault_variant
+from planner.plugins.science.degradation import validate_comparisons
 
 
 class LaboratoryFaults:
@@ -61,7 +61,7 @@ class LaboratoryObserver:
         return [a.name for a in schedule.actions]
 
     def generate(self, execution, seed=42):
-        from mission_planner.domain.plans import schedule_hash
+        from planner.domain.plans import schedule_hash
         return SyntheticDataset(name='measurement', scenario=execution.schedule.scenario.clone(),
             schedule_hash=schedule_hash(execution.schedule), arrays={
             'duration': 10. + execution.schedule.scenario.config['offset_s'] + (seed % 17) / 100.})
@@ -73,7 +73,7 @@ class LaboratoryScience:
         self.spec = engine_spec(type(self), 'science', 'lab')
 
     def infer(self, dataset):
-        from mission_planner.plugins.science.label_sources import declare
+        from planner.plugins.science.label_sources import declare
         return declare(ScienceEvaluation(name='science', metrics={'duration': dataset.arrays['duration']},
                                  metric_units={'duration': 's'}), dataset,
                        producer='laboratory.literal_duration', kind='fast_estimate')
@@ -103,7 +103,7 @@ def configuration():
 
 
 def test_unknown_instrument_dispatch_and_paired_units_weighted_tail_and_l1():
-    from mission_planner.operations.workflow import objective_values
+    from planner.operations.workflow import objective_values
     plan, registry = fixture()
     before = plan.to_dict()
     validate_faults(plan.scenario, registry, configuration(), schedule=plan)
@@ -162,8 +162,8 @@ def test_adaptive_cache_reuses_both_members_of_pair():
 
 
 def test_msb_assess_keeps_comparisons_and_paired_seeds_in_serialized_result():
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
     plan, registry = fixture()
     project = MissionProject(name='lab'); project.add_item(plan)
     planner = MissionPlanner(project, registry=registry)

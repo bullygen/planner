@@ -6,10 +6,10 @@ from copy import deepcopy
 import pytest
 from msb_arch import RequestJournal
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DatasetManifest, ScenarioGeneratorConfig, TeacherPlans, TrainingInstances
-from mission_planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline
-from mission_planner.storage.local_project_store import ProjectStore
+from planner import MissionPlanner
+from planner.domain import DatasetManifest, ScenarioGeneratorConfig, TeacherPlans, TrainingInstances
+from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline
+from planner.storage.local_project_store import ProjectStore
 
 OPERATIONS = ["generate_training_instances", "solve_teacher", "perturb_plans",
               "select_simulation_batch", "simulate_training", "run_science_generator", "build_dataset"]
@@ -27,9 +27,9 @@ def configuration():
 
 @pytest.fixture
 def workflow(tmp_path, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.data import production as dataset
-    from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
     store = ProjectStore(tmp_path / "data")
     project = store.create("workflow")
     source = ScenarioGeneratorConfig(name="fixture-source", config=configuration())
@@ -114,7 +114,7 @@ def test_invalid_late_configuration_fails_before_generation(workflow, section, v
     ('simulate_batch', 'simulate_training', ['simulated', 'evaluated', 'dataset'], 4),
     ('run_science_batch', 'run_science_generator', ['evaluated', 'dataset'], 5)])
 def test_stage_failure_skips_dependents_and_preserves_completed_results(workflow, monkeypatch, function, operation, failed, completed):
-    from mission_planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
     planner, source, calls = workflow
     def fail(*args, **kwargs):
         raise RuntimeError("fixture simulation failure")
@@ -149,10 +149,10 @@ def test_public_journal_replays_stages_after_project_reopen(workflow, tmp_path):
 
 
 def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypatch):
-    from mission_planner.app import replay
-    from mission_planner.plugins.training.core.storage import iter_records, publish_records
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.storage.local_project_store import atomic_json, file_digest
+    from planner.runtime import replay
+    from planner.plugins.training.core.storage import iter_records, publish_records
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.storage.local_project_store import atomic_json, file_digest
     planner, source, calls = workflow
     store = planner.artifact_store
     # Подставная стадия проверяет настоящий streaming CAS, не генерирует данные.
@@ -167,7 +167,7 @@ def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypat
     planner.pipeline(dataset_pipeline(source.config, source=source.name))
     atomic_json(directory / "output-project.json", planner.project.to_dict())
     atomic_json(directory / "journal.json", json.loads(planner.journal.path.read_text()))
-    from mission_planner.app.compute_budget import resolve_limits
+    from aps_app.jobs.compute_budget import resolve_limits
     limits = resolve_limits({'cpu_count': 1, 'rss_bytes': 256 * 1024**2, 'wall_time_s': 30.,
                              'cpu_time_s': 30., 'simulator_calls': 0}, data_root=store.root)
     atomic_json(directory / "manifest.json", {"versions": {"fixture": True},
@@ -187,8 +187,8 @@ def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypat
 
 
 def test_training_stages_are_claimed_only_by_trainer(workflow):
-    from mission_planner.app.job_manager import JobManager
-    from mission_planner.domain import EngineProfile, PipelineDefinition
+    from aps_app.jobs.job_manager import JobManager
+    from planner.domain import EngineProfile, PipelineDefinition
     planner, source, calls = workflow
     for operation in [*OPERATIONS, "dataset", "train", "benchmark", "register_model", "promote_model"]:
         assert planner.operation_catalogue.resolve(operation, {}).execution_kind == 'trainer'
@@ -209,14 +209,14 @@ def test_training_stages_are_claimed_only_by_trainer(workflow):
 @pytest.mark.parametrize('outcome', ['passed', 'failed', 'error'])
 def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkeypatch, tmp_path, role, outcome):
     """Настоящие DAG/register/gates/replay; только расчётные стадии подставлены."""
-    from mission_planner.domain import ModelRegistryEntry, TrainingRun
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.data import episodes
-    from mission_planner.plugins.training.graph_transformer.evaluation import benchmark, outer_benchmark
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
-    from mission_planner.plugins.training.graph_transformer.model.contracts import build_model_contract
-    from mission_planner.plugins.training.graph_transformer.workflow import results
-    from mission_planner.plugins.training.graph_transformer.workflow.pipelines import training_pipeline
+    from planner.domain import ModelRegistryEntry, TrainingRun
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.data import episodes
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, outer_benchmark
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
+    from planner.plugins.training.graph_transformer.workflow import results
+    from planner.plugins.training.graph_transformer.workflow.pipelines import training_pipeline
     from training.graph_transformer.evaluation.benchmark_fixtures import benchmark_for_training
     from training.graph_transformer.model.test_model_contract import contract_inputs
     planner, source, calls = workflow

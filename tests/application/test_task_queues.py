@@ -5,13 +5,13 @@ import sqlite3
 
 import pytest
 
-from mission_planner.app.extensions import ApplicationPlugin, validate_plugins
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import DataProduct, MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.ports.tasks import ScenarioTask
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.runtime.extensions import ApplicationPlugin, validate_plugins
+from aps_app.jobs.job_manager import JobManager
+from planner import MissionPlanner
+from planner.domain import DataProduct, MissionProject
+from planner.errors import PlannerError
+from planner.ports.tasks import ScenarioTask
+from planner.storage.local_project_store import ProjectStore
 
 
 class LabCopy(ScenarioTask):
@@ -43,7 +43,7 @@ PLUGIN = ApplicationPlugin(name='laboratory-pools', tasks=(LabCopy, LabTrainerCo
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    from mission_planner.app import extensions
+    from planner.runtime import extensions
     monkeypatch.setattr(extensions, 'installed_plugins', lambda: (PLUGIN,))
     monkeypatch.delenv('MISSION_PLANNER_JOB_LIMITS', raising=False)
     caps = {'worker': {'rss_bytes': 1024**3, 'cpu_count': 1},
@@ -155,7 +155,7 @@ def test_old_database_keeps_original_queue_and_snapshots(tmp_path):
 
 
 def test_controller_and_supervisor_use_frozen_task_pool(setup, monkeypatch):
-    from mission_planner.app import run_controller, worker
+    from aps_app.jobs import run_controller, worker
     store, project, jobs = setup
     job = enqueue(setup, LabTrainerCopy.TASK)
     claimed = jobs.claim(kind='trainer', job_id=job['id'])
@@ -181,7 +181,7 @@ def test_controller_and_supervisor_use_frozen_task_pool(setup, monkeypatch):
 def test_http_uses_selected_plugins_for_task_budgets(setup):
     from fastapi.testclient import TestClient
 
-    from mission_planner.adapters.web.api import create_app
+    from aps_app.adapters.web.api import create_app
     store, project, _ = setup
     app = create_app(store.root, plugins=(PLUGIN,), allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-long-enough', 'admin', bootstrap=True)
@@ -203,8 +203,8 @@ def test_http_uses_selected_plugins_for_task_budgets(setup):
 
 @pytest.mark.parametrize('entrypoint', ['cli', 'scenario'])
 def test_waiting_helpers_dispatch_by_saved_kind(setup, monkeypatch, entrypoint, capsys):
-    from mission_planner.adapters import cli
-    from mission_planner.app import scenario_runner, worker
+    from aps_app.adapters import cli
+    from aps_app.jobs import scenario_runner, worker
     store, project, jobs = setup
     calls = []
     def finish(data_root, *, kind, once, job_id):

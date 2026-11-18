@@ -7,12 +7,12 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from mission_planner.app.run_controller import JobInterrupted
-from mission_planner.domain import Action, PlanEvaluation, ScheduleCandidate
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization import learned, nsga
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+from aps_app.jobs.run_controller import JobInterrupted
+from planner.domain import Action, PlanEvaluation, ScheduleCandidate
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization import learned, nsga
+from planner.plugins.training.graph_transformer.inference import engine as inference
 from training.graph_transformer.environment.test_training_runtime_contract import (
     input_factory,
     manifest_factory,
@@ -207,7 +207,7 @@ def test_cancellation_and_non_model_errors_are_not_hidden(outer_fixture, monkeyp
     data = outer_fixture
     error = JobInterrupted('CANCELLED') if stage == 'prediction' else PlannerError('LITERAL_SOLVER_ERROR', 'literal')
     def broken(*args, **kwargs): raise error
-    from mission_planner.plugins.outer.optimization import learned_selection
+    from planner.plugins.outer.optimization import learned_selection
     module, name = (learned_selection, 'prepare_teacher') if stage == 'teacher' else (
         inference, 'value_prediction' if stage == 'prediction' else 'ModelBundle')
     monkeypatch.setattr(module, name, broken)
@@ -259,7 +259,7 @@ def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
         'normalization': {kind: {'minimum': [0.], 'maximum': [1.], 'scale': [1.]} for kind in ('node', 'edge')}}
     graph = {'scenario': 'laboratory', 'schema': 'literal', 'domain_version': 'v1', 'node_types': ['goal'],
              'constraint_types': [], 'node_features': [[0.]], 'edge_features': [[0.]], 'goal_ids': ['goal']}
-    from mission_planner.plugins.training.graph_transformer.inference.graph_size_ood import (
+    from planner.plugins.training.graph_transformer.inference.graph_size_ood import (
         add_graph,
         empty_ranges,
     )

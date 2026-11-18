@@ -6,25 +6,25 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import TeacherPlans, TrainingInstances
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import (
+from planner.domain import TeacherPlans, TrainingInstances
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
     publish_records,
     read_json,
 )
-from mission_planner.plugins.training.graph_transformer.data import episodes
-from mission_planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
-from mission_planner.plugins.training.graph_transformer.data.episodes import episode_record as real_episode
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.metrics.label_sources import (
+from planner.plugins.training.graph_transformer.data import episodes
+from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
+from planner.plugins.training.graph_transformer.data.episodes import episode_record as real_episode
+from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.metrics.label_sources import (
     episode_sources,
     label_groups,
 )
-from mission_planner.plugins.training.graph_transformer.workflow import active_evidence, aggregation
+from planner.plugins.training.graph_transformer.workflow import active_evidence, aggregation
 from training.graph_transformer.data.test_dataset_manifest import fixture_registry, manifest_factory
 from training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 from training.graph_transformer.data.test_training_instance_contract import input_factory
@@ -119,7 +119,7 @@ def test_collector_records_all_criteria_no_l3_and_reproducible_identity(history,
         'objective:time': (1., 3.)[bundle.index], 'resource:temperature_k': 13.}})
     source = TrainingInstances(name='next', artifacts=[history.teachers.instances_ref])
     before = deepcopy(history.data.calls)
-    from mission_planner.plugins.training.graph_transformer.model import model_artifacts
+    from planner.plugins.training.graph_transformer.model import model_artifacts
     names = ['model-a', 'model-b']
     monkeypatch.setattr(model_artifacts, 'resolve_candidate', lambda planner, name: entries[names.index(name)])
     result = history.planner.collect_model_plans(source, models=names, configuration=history.config)

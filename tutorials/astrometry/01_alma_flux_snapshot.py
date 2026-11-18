@@ -4,10 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.science.data_products import calibration_catalogue
-from mission_planner.storage.local_project_store import atomic_json
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.science.data_products import calibration_catalogue
+from planner.storage.local_project_store import atomic_json
 
 
 def main(source_name, date_utc, frequency_hz, output, allow_fallback):

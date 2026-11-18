@@ -5,9 +5,9 @@ from dataclasses import replace
 
 import pytest
 
-from mission_planner.domain import DataProduct, MissionProject, TimeWindow
-from mission_planner.errors import PlannerError
-from mission_planner.ports.operation import OperationDescriptor, object_schema
+from planner.domain import DataProduct, MissionProject, TimeWindow
+from planner.errors import PlannerError
+from planner.ports.operation import OperationDescriptor, object_schema
 
 
 def descriptor(**changes):
@@ -115,7 +115,7 @@ def test_bad_provider_declarations_and_remote_schema_references_are_rejected():
 
 
 def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
-    from mission_planner.app.operation_catalogue import OperationCatalogue
+    from planner.runtime.operation_catalogue import OperationCatalogue
     verb = descriptor()
     task = descriptor(id='laboratory.sample', task='sample')
     catalogue = OperationCatalogue((verb, task))
@@ -139,7 +139,7 @@ def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
 def test_msb_facade_pipeline_journal_and_dry_run_share_validation():
     from msb_arch import Manipulator, RequestJournal, Super
 
-    from mission_planner.app.operation_catalogue import (
+    from planner.runtime.operation_catalogue import (
         OperationBoundary,
         OperationCatalogue,
         validate_publication,
@@ -181,7 +181,7 @@ def test_msb_facade_pipeline_journal_and_dry_run_share_validation():
 def test_invalid_output_cannot_cross_publication_boundary():
     from msb_arch import Manipulator, Super
 
-    from mission_planner.app.operation_catalogue import (
+    from planner.runtime.operation_catalogue import (
         OperationBoundary,
         OperationCatalogue,
         validate_publication,
@@ -208,9 +208,9 @@ def test_invalid_output_cannot_cross_publication_boundary():
 
 
 def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.operation_catalogue import OperationBoundary, OperationCatalogue
-    from mission_planner.operations.contracts import planning_contracts
+    from planner import MissionPlanner
+    from planner.runtime.operation_catalogue import OperationBoundary, OperationCatalogue
+    from planner.operations.contracts import planning_contracts
     from fixtures.antenna import demo_intent
 
     intent = demo_intent(scan_count=1)

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
+from planner.errors import PlannerError
+from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 
 
 def solve(design, values, covariance, **options):

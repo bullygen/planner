@@ -60,7 +60,7 @@ search_step_s=..., max_gap_s=...)`. `source_id` выбирает запись и
 <!-- example: runnable utc_input -->
 ```python
 from astropy.time import Time
-from mission_planner.physics.astrometry.time import utc_time
+from planner.physics.astrometry.time import utc_time
 
 # MJD здесь — явно выбранный физический момент примера.
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
@@ -92,7 +92,7 @@ times_array(epoch_utc, offsets_s, dut1_s)
 ```python
 import numpy as np
 from astropy.time import Time
-from mission_planner.physics.astrometry.geometry import times, times_array
+from planner.physics.astrometry.geometry import times, times_array
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 origin = times(epoch, 0.0, 0.0)
@@ -113,7 +113,7 @@ print(grid.tt.jd)
 
 <!-- example: runnable eop_input -->
 ```python
-from mission_planner.physics.astrometry.geometry import eop_values
+from planner.physics.astrometry.geometry import eop_values
 
 configuration = {'eop': {'xp_rad': 1e-7, 'yp_rad': -2e-7, 'dut1_s': 0.1}}
 assert eop_values(configuration) == (1e-7, -2e-7, 0.1)
@@ -142,7 +142,7 @@ $$
 ```python
 import math
 import numpy as np
-from mission_planner.physics.astrometry.geometry import unit_direction
+from planner.physics.astrometry.geometry import unit_direction
 
 direction = unit_direction(math.radians(30.0), math.radians(60.0))
 np.testing.assert_allclose(direction, [math.sqrt(3)/4, 1/4, math.sqrt(3)/2])
@@ -159,7 +159,7 @@ assert math.isclose(np.linalg.norm(direction), 1.0)
 <!-- example: runnable source_record -->
 ```python
 import math
-from mission_planner.physics.astrometry.geometry import source_coordinates
+from planner.physics.astrometry.geometry import source_coordinates
 
 source = {'frame': 'ICRF', 'ra_rad': math.radians(30.0), 'dec_rad': math.radians(60.0)}
 ra, dec = source_coordinates(source)
@@ -195,7 +195,7 @@ IAU 2006/2000A. На вход передаются TT, UT1 и координат
 ```python
 import numpy as np
 from astropy.time import Time
-from mission_planner.physics.astrometry.geometry import earth_matrix, earth_matrices
+from planner.physics.astrometry.geometry import earth_matrix, earth_matrices
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 rotation = earth_matrix(epoch, 0.0, 0.0, 0.0, 0.0)
@@ -234,7 +234,7 @@ $$
 ```python
 import numpy as np
 from astropy.time import Time
-from mission_planner.physics.astrometry.geometry import apparent_direction
+from planner.physics.astrometry.geometry import apparent_direction
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 direction = apparent_direction(0.0, 0.0, epoch, 0.0, 0.0)
@@ -280,7 +280,7 @@ $$
 ```python
 import erfa
 from astropy.time import Time
-from mission_planner.physics.astrometry.geometry import az_el
+from planner.physics.astrometry.geometry import az_el
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
 source = {'frame': 'ICRF', 'ra_rad': 0.0, 'dec_rad': 0.0}
@@ -320,7 +320,7 @@ $$
 <!-- example: runnable geometric_baseline_projection -->
 ```python
 import numpy as np
-from mission_planner.physics.astrometry.geometry import uvw
+from planner.physics.astrometry.geometry import uvw
 
 # Для RA=Dec=0 восток направлен вдоль положительной оси y.
 projection = uvw([0.0, 1000.0, 0.0], 0.0, 0.0, 0.01)
@@ -332,6 +332,6 @@ np.testing.assert_allclose(projection, [100000.0, 0.0, 0.0])
 Для неё применяются `AriadnaEopProgram` и `AriadnaSpaceProgram` с собственными
 эфемеридами, EOP и проверкой временного покрытия.
 
-[Исходник шкал времени](../../../src/mission_planner/physics/astrometry/time.py)
-· [Исходник геометрии](../../../src/mission_planner/physics/astrometry/geometry.py)
+[Исходник шкал времени](../../../src/planner/physics/astrometry/time.py)
+· [Исходник геометрии](../../../src/planner/physics/astrometry/geometry.py)
 · [Модель движения антенны](../antenna/motion.md).

@@ -1,8 +1,8 @@
 /* DOM fixture: чтение, страницы и смена контекста, без сервера/моделей. */
 'use strict';
 const GLib = imports.gi.GLib, ByteArray = imports.byteArray;
-const source = ByteArray.toString(GLib.file_get_contents('src/mission_planner/ui/constraint_coverage.js')[1]);
-const app = ByteArray.toString(GLib.file_get_contents('src/mission_planner/ui/app.js')[1]);
+const source = ByteArray.toString(GLib.file_get_contents('src/app/backend/aps_app/ui/constraint_coverage.js')[1]);
+const app = ByteArray.toString(GLib.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);
 new Function(app);
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.textContent = ''; this.events = {}; }

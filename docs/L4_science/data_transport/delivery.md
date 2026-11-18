@@ -85,7 +85,7 @@ age_of_information(
 
 <!-- example: runnable age_known_and_unknown_initial -->
 ```python
-from mission_planner.physics.data_transport.freshness import age_of_information
+from planner.physics.data_transport.freshness import age_of_information
 
 updates = [(2.0, 5.0), (12.0, 15.0), (1.0, 16.0)]
 segments = []
@@ -203,8 +203,8 @@ delivery_summary(context, receipts, *, segment_sink=None, control_check=None)
 ```python
 from copy import deepcopy
 from astropy.time import Time
-from mission_planner.domain import EngineProfile, ScenarioSnapshot
-from mission_planner.plugins.science.data_transport.delivery_metrics import (
+from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.plugins.science.data_transport.delivery_metrics import (
     delivery_summary, delivery_dataset, read_delivery_dataset,
     DataFreshnessScienceEngine,
 )
@@ -347,13 +347,13 @@ $$
 
 <!-- example: runnable ideal_sampling_capture -->
 ```python
-from mission_planner.physics.data_transport.freshness import regular_sampling_capture_probability
+from planner.physics.data_transport.freshness import regular_sampling_capture_probability
 
 probability = regular_sampling_capture_probability(event_duration_s=2, cadence_s=10)
 assert probability == 0.2
 assert regular_sampling_capture_probability(event_duration_s=20, cadence_s=10) == 1.0
 ```
 
-Исходники: [возраст информации](../../../src/mission_planner/physics/data_transport/freshness.py),
-[формат и научная оценка](../../../src/mission_planner/plugins/science/data_transport/delivery_metrics.py),
-[сборка получателя](../../../src/mission_planner/plugins/experiment/data_transport/receiver_collection.py).
+Исходники: [возраст информации](../../../src/planner/physics/data_transport/freshness.py),
+[формат и научная оценка](../../../src/planner/plugins/science/data_transport/delivery_metrics.py),
+[сборка получателя](../../../src/planner/plugins/experiment/data_transport/receiver_collection.py).

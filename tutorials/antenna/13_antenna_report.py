@@ -6,8 +6,8 @@
 """
 
 import json
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (
+from planner import MissionPlanner
+from planner.domain import (
     DataProduct,
     EngineProfile,
     Goals,
@@ -17,7 +17,7 @@ from mission_planner.domain import (
     ScheduleCandidate,
     ScienceEvaluation,
 )
-from mission_planner.physics.units import convert_value
+from planner.physics.units import convert_value
 
 SCHEMA = {
     "type": "object",

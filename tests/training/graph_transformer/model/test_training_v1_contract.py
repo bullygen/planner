@@ -4,13 +4,13 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import ScheduleCandidate, TeacherPlans
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, iter_records, publish_json, publish_records
-from mission_planner.plugins.training.graph_transformer.data import production as dataset
-from mission_planner.plugins.training.graph_transformer.inference import engine as inference
-from mission_planner.plugins.training.graph_transformer.learning import optimization
-from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+from planner.domain import ScheduleCandidate, TeacherPlans
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, iter_records, publish_json, publish_records
+from planner.plugins.training.graph_transformer.data import production as dataset
+from planner.plugins.training.graph_transformer.inference import engine as inference
+from planner.plugins.training.graph_transformer.learning import optimization
+from planner.plugins.training.graph_transformer.learning import trainer as learning
 from fixtures.training import smoke_training_configuration
 from training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory

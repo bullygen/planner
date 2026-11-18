@@ -39,7 +39,7 @@ $$
 
 <!-- example: runnable solar_power -->
 ```python
-from mission_planner.physics.spacecraft.solar import solar_array_power
+from planner.physics.spacecraft.solar import solar_array_power
 
 power = solar_array_power(
     1000.0, area_m2=2.0, efficiency_bol=0.25,
@@ -102,7 +102,7 @@ $$
 
 <!-- example: runnable piecewise_load -->
 ```python
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import piecewise_value
+from planner.plugins.twin.spacecraft.spacecraft_resources import piecewise_value
 
 load = [
     {'start_s': 0.0, 'end_s': 5.0, 'value': 100.0},
@@ -121,7 +121,7 @@ assert piecewise_value(load, 5.0) == 200.0
 
 <!-- example: runnable resource_time_intervals -->
 ```python
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
+from planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
 
 intervals = list(resource_intervals(10.0, 4.0, [3.0, 7.0]))
 assert intervals == [(0.0, 3.0), (3.0, 4.0), (4.0, 7.0), (7.0, 8.0), (8.0, 10.0)]
@@ -178,7 +178,7 @@ $$
 <!-- example: runnable thermal_limit_crossing -->
 ```python
 import math
-from mission_planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
+from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
 
 configuration = {
     'heat_capacity_j_k': 1000.0, 'emissivity': 0.0,
@@ -221,7 +221,7 @@ $$
 
 <!-- example: runnable unique_link_capacity -->
 ```python
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import unique_downlink_rate
+from planner.plugins.twin.spacecraft.spacecraft_resources import unique_downlink_rate
 
 assert unique_downlink_rate([80.0, 160.0], 'independent') == 30.0
 assert unique_downlink_rate([80.0, 160.0], 'duplicate') == 10.0
@@ -284,6 +284,6 @@ spacecraft_resource_trace(
 
 Полный пример с явными физическими входами: [код для блокнота](../../../tutorials/spacecraft/15_radiometer_example.py).
 
-[Мощность солнечной батареи](../../../src/mission_planner/physics/spacecraft/solar.py)
-· [Ресурсный расчёт](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_resources.py)
-· [Тепловая модель](../../../src/mission_planner/plugins/twin/spacecraft/spacecraft_thermal.py).
+[Мощность солнечной батареи](../../../src/planner/physics/spacecraft/solar.py)
+· [Ресурсный расчёт](../../../src/planner/plugins/twin/spacecraft/spacecraft_resources.py)
+· [Тепловая модель](../../../src/planner/plugins/twin/spacecraft/spacecraft_thermal.py).

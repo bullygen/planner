@@ -6,14 +6,14 @@ import numpy as np
 import pytest
 from spacecraft.test_single_dish_values import execution
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.parameters import ParameterRegistry
-from mission_planner.plugins.science.spacecraft.radiometer import RadiometerObservationEngine
-from mission_planner.plugins.science.spacecraft.radiometer import RadiometerScienceEngine
-from mission_planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
-from mission_planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.errors import PlannerError
+from planner.plugins.parameters import ParameterRegistry
+from planner.plugins.science.spacecraft.radiometer import RadiometerObservationEngine
+from planner.plugins.science.spacecraft.radiometer import RadiometerScienceEngine
+from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
+from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
 
 
 def configuration():
@@ -145,7 +145,7 @@ def test_model_and_dataset_hashes_prevent_accidental_posthoc_change():
 def test_memory_rejection_precedes_covariance_and_random_draws(monkeypatch):
     twin = twin_fixture()
     twin.schedule.scenario.config["science"]["radiometer"]["memory_budget_bytes"] = 1
-    monkeypatch.setattr("mission_planner.plugins.science.spacecraft.radiometer.gaussian_sample",
+    monkeypatch.setattr("planner.plugins.science.spacecraft.radiometer.gaussian_sample",
                         lambda *args: pytest.fail("No sampling before memory admission"))
     with pytest.raises(PlannerError, match="SCIENCE_MEMORY_BUDGET"):
         RadiometerObservationEngine().generate(twin)

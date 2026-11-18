@@ -6,12 +6,12 @@ import erfa
 import numpy as np
 import pytest
 
-from mission_planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
-from mission_planner.physics.astrometry.geometry import earth_matrix
-from mission_planner.physics.spacecraft.orientation import virk_geometry
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from mission_planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
-from mission_planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
+from planner.physics.astrometry.geometry import earth_matrix
+from planner.physics.spacecraft.orientation import virk_geometry
+from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
+from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
+from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from fixtures.spacecraft import demo_intent
 
 
@@ -68,9 +68,9 @@ def test_single_dish_uses_only_executed_actions_and_never_invents_snr():
 
 def test_native_rollback_with_repeated_timestamps_rejects_probe_without_crashing(tmp_path):
     """Недостаточный slew может откатить native clock; такой prefix непригоден."""
-    from mission_planner.plugins.scheduler.checker import check_schedule
-    from mission_planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from mission_planner.ports.simulator import SimulationResult, SimulationStatus
+    from planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+    from planner.ports.simulator import SimulationResult, SimulationStatus
     path = tmp_path / "ephemeris.txt"
     path.write_text("header:\n  variables:\n    - timestamp:\n    - coord_x:\n    - coord_y:\n    - coord_z:\n"
                     "    - quat_w:\n    - quat_x:\n    - quat_y:\n    - quat_z:\n#End of header\n"

@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from mission_planner.app.routines import default_routine_registry, validate_parameters
-from mission_planner.domain import (Action, ConstraintSpec, EngineProfile, ExperimentIntent, Goals,
+from planner.runtime.routines import default_routine_registry, validate_parameters
+from planner.domain import (Action, ConstraintSpec, EngineProfile, ExperimentIntent, Goals,
     MissionProject, RoutineDefinition, ScenarioSnapshot, ScheduleCandidate, TimeWindow)
-from mission_planner.domain.routines import routine_allowed, validate_routine_bindings
-from mission_planner.errors import PlannerError
+from planner.domain.routines import routine_allowed, validate_routine_bindings
+from planner.errors import PlannerError
 
 
 SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
@@ -108,7 +108,7 @@ def conditioned_intent():
 
 
 def test_preconditions_guard_actual_start_and_duration_in_common_checker():
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.plugins.scheduler.checker import check_schedule
     intent = conditioned_intent()
     goal = intent.goals.get("created")
     assert routine_allowed(goal, 8.) and not routine_allowed(goal, 9.)
@@ -136,7 +136,7 @@ def test_precondition_units_are_converted_and_missing_unit_rejected():
 
 
 def test_gds_domain_checks_placement_not_every_occupied_slot():
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     problem, _ = GdsScheduler(physical_checks=False).compile(conditioned_intent())
     compiled = problem.compile()
     assert any(p.start == 8 for p in compiled.domains[0])
@@ -144,7 +144,7 @@ def test_gds_domain_checks_placement_not_every_occupied_slot():
 
 def test_duration_guard_does_not_mutate_cached_physical_answer():
     import gds
-    from mission_planner.plugins.scheduler.routine_callbacks import duration_guard
+    from planner.plugins.scheduler.routine_callbacks import duration_guard
     intent = conditioned_intent()
     answer = gds.DurationResult(); answer.status = gds.DurationStatus.FEASIBLE; answer.seconds = 2.
     guarded = duration_guard(lambda request: answer, intent.goals.get_items(), intent.scenario)
@@ -158,10 +158,10 @@ def test_duration_guard_does_not_mutate_cached_physical_answer():
 def routine_block():
     """Одна структурно проверенная цель; физическая модель не запускается."""
     from copy import deepcopy
-    from mission_planner.domain import BlockContract
-    from mission_planner.domain.hierarchy import configuration_hash
-    from mission_planner.domain.plans import freeze_selection
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.domain import BlockContract
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection
+    from planner.plugins.scheduler.checker import check_schedule
     intent = conditioned_intent()
     intent.scenario.horizon_s = 20.
     unused = deepcopy(intent.scenario.config["routine_definitions"]["routine"])
@@ -181,9 +181,9 @@ def routine_block():
 
 
 def test_block_carries_only_used_definitions_through_roundtrip_and_move():
-    from mission_planner.domain import PlanNode
-    from mission_planner.domain.plans import insert_block, move_block
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner.domain import PlanNode
+    from planner.domain.plans import insert_block, move_block
+    from planner.plugins.scheduler.checker import check_schedule
     source, block, target = routine_block()
     before = source.to_dict(), block.to_dict(), target.to_dict()
     block = PlanNode.from_dict(block.to_dict())
@@ -200,9 +200,9 @@ def test_block_carries_only_used_definitions_through_roundtrip_and_move():
 
 def test_nested_reference_block_carries_definition_and_rejects_conflicting_version():
     from copy import deepcopy
-    from mission_planner.domain import PlanNode
-    from mission_planner.domain.hierarchy import reference_node
-    from mission_planner.domain.plans import insert_block
+    from planner.domain import PlanNode
+    from planner.domain.hierarchy import reference_node
+    from planner.domain.plans import insert_block
     _, block, target = routine_block()
     reference = reference_node(block, name="reference")
     parent = PlanNode(name="session", level="session", children=[reference])
@@ -217,7 +217,7 @@ def test_nested_reference_block_carries_definition_and_rejects_conflicting_versi
 
 def test_block_conflict_never_overwrites_destination_definition():
     from copy import deepcopy
-    from mission_planner.domain.plans import insert_block
+    from planner.domain.plans import insert_block
     _, block, target = routine_block()
     target.scenario.config["routine_definitions"] = deepcopy(block.routine_definitions)
     target.scenario.config["routine_definitions"]["routine"]["version"] = "another"
@@ -229,7 +229,7 @@ def test_block_conflict_never_overwrites_destination_definition():
 
 @pytest.mark.parametrize("tamper", ["missing", "changed"])
 def test_block_definition_is_part_of_immutable_content(tamper):
-    from mission_planner.domain.plans import insert_block
+    from planner.domain.plans import insert_block
     _, block, target = routine_block()
     if tamper == "missing":
         block.routine_definitions = {}
@@ -240,8 +240,8 @@ def test_block_definition_is_part_of_immutable_content(tamper):
 
 
 def test_editable_block_cannot_silently_drop_required_definition():
-    from mission_planner.domain.hierarchy import fork_node
-    from mission_planner.domain.plans import insert_block
+    from planner.domain.hierarchy import fork_node
+    from planner.domain.plans import insert_block
     _, block, target = routine_block()
     changed = fork_node(block, name="fork")
     changed.routine_definitions = {}
@@ -251,7 +251,7 @@ def test_editable_block_cannot_silently_drop_required_definition():
 
 @pytest.mark.parametrize("tamper", [None, "binding", "conditions"])
 def test_explicit_goal_mapping_preserves_routine_contract(tamper):
-    from mission_planner.domain.plans import insert_block
+    from planner.domain.plans import insert_block
     _, block, target = routine_block()
     goal = block.goals.get("created").clone(); goal.name = "existing"
     if tamper == "binding":
@@ -283,7 +283,7 @@ def test_bound_preconditions_and_execution_context_cannot_be_replaced():
 
 
 def test_public_operation_keeps_library_and_original_task():
-    from mission_planner.app.manipulator import MissionPlanner
+    from planner import MissionPlanner
     project = MissionProject(name="project")
     intent, definition, _ = fixture()
     project.add_item(intent); project.add_item(definition)
@@ -297,10 +297,10 @@ def test_public_operation_keeps_library_and_original_task():
 
 def test_created_science_procedure_uses_same_msb_l2_l3_l4_pipeline():
     """L2/L3 — детерминированные fixtures; L4 — штатный SD exposure evaluator."""
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.app.registry import engine_spec
-    from mission_planner.domain import DynamicConstraintFeedback, TwinRunResult
-    from mission_planner.plugins.scheduler.checker import check_schedule
+    from planner import MissionPlanner
+    from planner.runtime.registry import engine_spec
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult
+    from planner.plugins.scheduler.checker import check_schedule
 
     class FixtureScheduler:
         SCENARIOS = ("spacecraft",)
@@ -353,9 +353,9 @@ def test_created_science_procedure_uses_same_msb_l2_l3_l4_pipeline():
 
 def test_routine_instantiation_is_queued_under_worker_budget(tmp_path):
     from fastapi.testclient import TestClient
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.storage.local_project_store import ProjectStore
-    from mission_planner.app.worker import run_worker
+    from aps_app.adapters.web.api import create_app
+    from planner.storage.local_project_store import ProjectStore
+    from aps_app.jobs.worker import run_worker
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=["testserver"])
     app.state.auth.create_user("operator", "routine-test-password", "admin", bootstrap=True)
     store = ProjectStore(tmp_path)

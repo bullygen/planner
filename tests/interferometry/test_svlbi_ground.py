@@ -4,12 +4,12 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
 from fixtures.interferometry import catalogue_demo_intent, demo_intent
-from mission_planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_request
-from mission_planner.plugins.science.astrometry.ground_array import station_available, validate_ground_array
+from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_request
+from planner.plugins.science.astrometry.ground_array import station_available, validate_ground_array
 from interferometry.test_svlbi_sequence import execution
 from interferometry.svlbi_cases import scientific_plan as plan
 
@@ -110,7 +110,7 @@ def test_l2_and_l4_reject_unavailable_required_calibration_station():
 
 
 def test_production_requires_sources_before_image_or_geometry(monkeypatch):
-    from mission_planner.plugins.science import svlbi
+    from planner.plugins.science import svlbi
     schedule = plan(3)
     schedule.scenario.sandbox = False
     monkeypatch.setattr(svlbi, 'image_grid', lambda *_: pytest.fail('Preflight must precede image arrays'))

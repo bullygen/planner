@@ -7,11 +7,11 @@ import erfa
 import numpy as np
 import pytest
 
-from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
-from mission_planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
+from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
+from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
 from soap_adapter.payload import prepare_payload, validate_payload
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.orbits import OrbitTable
+from planner.errors import PlannerError
+from planner.physics.spacecraft.orbits import OrbitTable
 
 
 def orbit_fixture(tmp_path):

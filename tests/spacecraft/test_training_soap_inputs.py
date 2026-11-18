@@ -9,14 +9,14 @@ from soap_adapter.payload import prepare_payload, validate_payload
 from training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain, manifest_factory
 from training.graph_transformer.data.test_training_instance_contract import input_factory
 
-from mission_planner.plugins.training.core.storage import publish_json
-from mission_planner.plugins.training.graph_transformer.data.instance_contract import (
+from planner.plugins.training.core.storage import publish_json
+from planner.plugins.training.graph_transformer.data.instance_contract import (
     read_instance,
     restore_intent,
 )
-from mission_planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
-from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter, SoapSimulator
-from mission_planner.ports.simulator import SimulationStatus, SimulatorRequest
+from planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
+from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter, SoapSimulator
+from planner.ports.simulator import SimulationStatus, SimulatorRequest
 from spacecraft.soap.test_soap_execution_contract import payload
 
 

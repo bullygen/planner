@@ -6,15 +6,15 @@ import sys
 
 import pytest
 
-from mission_planner.app.registry import default_registry
-from mission_planner.errors import PlannerError
+from planner.runtime.registry import default_registry
+from planner.errors import PlannerError
 from fixtures.antenna import demo_intent
 
 
 def test_shared_registry_keeps_learned_engines_bound_to_each_project():
     """Повторное создание Python workflow не мутирует registry или ссылки другого project."""
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
     registry = default_registry()
     first = MissionPlanner(MissionProject(name="first"), registry=registry)
     second = MissionPlanner(MissionProject(name="second"), registry=first.registry)
@@ -47,8 +47,8 @@ def test_antenna_workflow_never_imports_spacecraft_resources(scheduler):
     """Проверка отдельным процессом исключает влияние уже импортированных тестами modules."""
     script = """
 import sys
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
+from planner import MissionPlanner
+from planner.domain import MissionProject
 from fixtures.antenna import demo_intent
 project = MissionProject(name='isolation')
 intent = demo_intent(scan_count=4)
@@ -56,12 +56,12 @@ intent.scenario.profile.scheduler = sys.argv[1]
 intent.scenario.config['antenna_windows'] = {'window_duration_s': 120.}
 project.add_item(intent)
 assert MissionPlanner(project).evaluate(intent).feasible
-assert 'mission_planner.plugins.twin.spacecraft.spacecraft_resources' not in sys.modules
-assert 'mission_planner.plugins.twin.spacecraft._resource_core' not in sys.modules
+assert 'planner.plugins.twin.spacecraft.spacecraft_resources' not in sys.modules
+assert 'planner.plugins.twin.spacecraft._resource_core' not in sys.modules
 assert 'ariadna' not in sys.modules
 """
     from pathlib import Path
-    import mission_planner
-    environment = dict(os.environ, PYTHONPATH=os.pathsep.join((str(Path(mission_planner.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1]))))
+    import planner
+    environment = dict(os.environ, PYTHONPATH=os.pathsep.join((str(Path(planner.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1]))))
     result = subprocess.run([sys.executable, "-c", script, scheduler], capture_output=True, text=True, env=environment, timeout=30)
     assert result.returncode == 0, result.stderr

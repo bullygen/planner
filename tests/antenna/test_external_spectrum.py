@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
+from planner.errors import PlannerError
 
 
 @pytest.fixture(scope='module')

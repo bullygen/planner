@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.outer.optimization.nsga import OuterOptimizer
-from mission_planner.plugins.twin.uncertainty import assess_ensemble, weighted_cvar
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.outer.optimization.nsga import OuterOptimizer
+from planner.plugins.twin.uncertainty import assess_ensemble, weighted_cvar
 from astrometry.ariadna_cases import scientific_intent
 
 
@@ -72,10 +72,10 @@ def test_cvar_fractional_quantile():
 @pytest.mark.parametrize("representation", ["dictionary", "restored", "stale"])
 def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
     """MSB восстанавливает вложенный feedback как Entity; смена плана отменяет его длительности."""
-    from mission_planner.app.registry import EngineRegistry
-    from mission_planner.domain import DynamicConstraintFeedback, ScheduleCandidate, Violation
-    from mission_planner.domain.plans import schedule_hash
-    from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.runtime.registry import EngineRegistry
+    from planner.domain import DynamicConstraintFeedback, ScheduleCandidate, Violation
+    from planner.domain.plans import schedule_hash
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from fixtures.propulsion import demo_intent as recovery_demo
 
     class RecordingScheduler(GdsScheduler):

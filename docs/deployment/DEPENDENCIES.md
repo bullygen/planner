@@ -8,7 +8,7 @@
 
 | Часть | Место и назначение |
 | --- | --- |
-| Код планировщика | `src/mission_planner`, в рабочей среде — установленный wheel |
+| Код планировщика | `src/planner`, в рабочей среде — установленный wheel |
 | GDS | Исходники `external/optimization/gds`; приложение использует Python API установленного `asc-gds` |
 | SOAP | Исходники `external/spacecraft/soap`; исполняемая установка отдельно в `external/spacecraft/soap_runtime` |
 | SoapAdapter | Самостоятельный Python-пакет из `external/spacecraft/soap_adapter` |

@@ -1,7 +1,7 @@
 """Подготовленные входы и состав для проверок привязки; физика не запускается."""
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product
 from fixtures.antenna import demo_intent
 
 

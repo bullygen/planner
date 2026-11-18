@@ -5,29 +5,29 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain import BenchmarkRun, DatasetManifest
-from mission_planner.plugins.training.core.storage import by_role, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
-from mission_planner.plugins.training.graph_transformer.workflow.results import (
+from planner.domain import BenchmarkRun, DatasetManifest
+from planner.plugins.training.core.storage import by_role, publish_json, read_json
+from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
+from planner.plugins.training.graph_transformer.workflow.results import (
     begin_training_context,
     training_hardware,
     training_result,
     validate_training_result,
 )
-from mission_planner.storage.local_project_store import digest
+from planner.storage.local_project_store import digest
 from training.graph_transformer.evaluation.benchmark_fixtures import register_with_literal_benchmark
 from training.graph_transformer.model.test_model_contract import registry_fixture
 
 
 @pytest.fixture
 def result_fixture(registry_fixture, monkeypatch):
-    from mission_planner.app import provenance
+    from planner.runtime import provenance
     planner, make_run = registry_fixture
     run = make_run()
     contract = read_json(planner, by_role(run, 'model-contract'))
     versions = contract['versions']
     monkeypatch.setattr(provenance, 'software_manifest', lambda **kwargs: versions)
-    from mission_planner.plugins.training.graph_transformer.evaluation import approval
+    from planner.plugins.training.graph_transformer.evaluation import approval
     monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: versions)
     run.metrics = {'history': [
         {'stage': 'gds_imitation_pretrain', 'epoch': epoch, 'train': {'loss': loss, 'label_counts': {'policy': 1} if epoch else {}}, 'validation': {'loss': loss + .1}}
@@ -139,7 +139,7 @@ def test_report_task_is_msb_data_product_and_survives_project_transfer(result_fi
 
 
 def test_train_operation_publishes_result_without_registration_or_promotion(result_fixture, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     planner, run, _ = result_fixture
     monkeypatch.setattr(learning, 'train_model', lambda *args: run.clone())
     dataset = DatasetManifest(name='fixture-dataset', manifest=run.dataset_manifest, artifacts=[by_role(run, 'dataset-manifest')])
@@ -176,7 +176,7 @@ def test_resume_metadata_preserves_first_start_and_records_each_device(result_fi
     # Реальный формат безопасного checkpoint; один tensor, без optimizer/train.
     import torch
 
-    from mission_planner.plugins.training.graph_transformer.learning.checkpoints import atomic_checkpoint
+    from planner.plugins.training.graph_transformer.learning.checkpoints import atomic_checkpoint
     path = tmp_path / 'metadata-checkpoint.pt'
     atomic_checkpoint(path, {'training_result_context': value, 'model': {'fixture': torch.tensor([0.])}})
     assert torch.load(path, map_location='cpu', weights_only=True)['training_result_context'] == value
@@ -205,9 +205,9 @@ def test_cuda_hardware_metadata_uses_selected_device_only():
 def test_http_report_request_runs_existing_task_without_model_state_change(result_fixture, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from mission_planner.adapters.web.api import create_app
-    from mission_planner.app import run_controller
-    from mission_planner.app.job_manager import JobManager
+    from aps_app.adapters.web.api import create_app
+    from aps_app.jobs import run_controller
+    from aps_app.jobs.job_manager import JobManager
     planner, run, benchmark = result_fixture
     names = [benchmark(role).name for role in ('l1', 'l2')]
     entry = register_with_literal_benchmark(planner, run)
@@ -216,7 +216,7 @@ def test_http_report_request_runs_existing_task_without_model_state_change(resul
     store.save(planner.project.name, planner.project)
     versions = read_json(planner, by_role(run, 'model-contract'))['versions']
     monkeypatch.setattr(run_controller, 'software_manifest', lambda **kwargs: versions)
-    monkeypatch.setattr('mission_planner.app.provenance.software_manifest', run_controller.software_manifest)
+    monkeypatch.setattr('planner.runtime.provenance.software_manifest', run_controller.software_manifest)
     app = create_app(store.root, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('fixture', 'test-password-with-length', 'admin', bootstrap=True)
     with TestClient(app) as client:

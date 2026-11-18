@@ -6,10 +6,10 @@ import subprocess
 from fastapi.testclient import TestClient
 from antenna.system_program_cases import observing_system
 
-from mission_planner.adapters.web.api import create_app
-from mission_planner.app.job_manager import JobManager
-from mission_planner.app.run_controller import execute_job
-from mission_planner.plugins.science_channels import read_channel_result
+from aps_app.adapters.web.api import create_app
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.run_controller import execute_job
+from planner.plugins.science_channels import read_channel_result
 
 
 def test_forms_create_and_bind_workflow_then_execute_it_through_http(tmp_path):
@@ -70,7 +70,7 @@ def test_forms_create_and_bind_workflow_then_execute_it_through_http(tmp_path):
 def test_channel_view_reads_saved_data_and_discards_late_response():
     code = r'''
 import fs from 'node:fs';import assert from 'node:assert/strict';
-const {install}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('src/mission_planner/plugins/science/ui/processing.js','utf8')).toString('base64'));
+const {install}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('src/app/backend/aps_app/legacy_views/science/ui/processing.js','utf8')).toString('base64'));
 class Node {constructor(tag,text){this.tag=tag;this.textContent=text;this.children=[];}append(...v){this.children.push(...v);}replaceChildren(...v){this.children=v;}}
 const elements=Object.fromEntries(['processing-result','processing-result-status','processing-result-rows'].map(x=>[x,new Node('div')]));
 const value={type:'DataProduct',format_id:'science-channel-result-1.0',name:'report'};
@@ -100,7 +100,7 @@ def test_reference_choices_and_result_links_are_generic_and_distinguish_placehol
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 class Node {constructor(tag){this.tagName=tag;this.children=[];this.events={};}append(...items){this.children.push(...items);}replaceChildren(...items){this.children=items;}addEventListener(k,f){this.events[k]=f;}}
 const context={structuredClone,document:{createElement:tag=>new Node(tag)}};vm.createContext(context);
-for(const file of ['input_form','execution_summary'])vm.runInContext(fs.readFileSync('src/mission_planner/ui/'+file+'.js','utf8'),context);
+for(const file of ['input_form','execution_summary'])vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/'+file+'.js','utf8'),context);
 const form=context.InputFormEditor;
 const choices=form.projectEntities({items:{a:{name:'a',type:'PipelineDefinition'},b:{name:'b',type:'ExperimentIntent'}}},['PipelineDefinition']);
 assert.deepStrictEqual(Array.from(choices,x=>x.value),['a']);

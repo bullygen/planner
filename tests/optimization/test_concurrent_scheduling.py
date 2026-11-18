@@ -4,12 +4,12 @@ from copy import deepcopy
 
 import pytest
 
-from mission_planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
+from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
     Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TimeWindow, TwinRunResult, Violation)
-from mission_planner.domain.concurrent_resources import ConcurrentResources
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.domain.concurrent_resources import ConcurrentResources
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 
 def example():
@@ -102,7 +102,7 @@ def test_auxiliary_only_still_checks_whole_horizon():
 
 
 def test_auxiliary_preserves_body_command_sequence():
-    from mission_planner.plugins.twin.spacecraft.soap_twin import action_sequence
+    from planner.plugins.twin.spacecraft.soap_twin import action_sequence
     source = example()
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
         start_s=start, duration_s=g.duration_s, resources=g.resources, parameters=g.parameters)

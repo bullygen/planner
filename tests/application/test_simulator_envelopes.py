@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from mission_planner.domain import MissionProject, SimulatorRequestEnvelope, SimulatorResultEnvelope
-from mission_planner.domain.simulation import native_result_view, simulator_request, simulator_result
-from mission_planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus
-from mission_planner.storage.local_project_store import ProjectStore
+from planner.domain import MissionProject, SimulatorRequestEnvelope, SimulatorResultEnvelope
+from planner.domain.simulation import native_result_view, simulator_request, simulator_result
+from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus
+from planner.storage.local_project_store import ProjectStore
 
 
 def request():
@@ -67,7 +67,7 @@ def test_result_artifact_is_resolved_from_a_portable_reference(tmp_path):
                                         ('payload', {'not_finite': float('nan')}), ('payload', {1: 'not a JSON key'}),
                                         ('unexpected', True)])
 def test_request_rejects_incompatible_or_damaged_legacy_data(field, value):
-    from mission_planner.errors import PlannerError
+    from planner.errors import PlannerError
     raw = request() | {field: value}
     with pytest.raises(PlannerError):
         simulator_request(raw)
@@ -76,7 +76,7 @@ def test_request_rejects_incompatible_or_damaged_legacy_data(field, value):
 @pytest.mark.parametrize('field,value', [('unexpected', True), ('contract_version', '2.0'),
                                        ('format_id', 'simulator-request-2.0')])
 def test_canonical_request_rejects_unknown_controls(field, value):
-    from mission_planner.errors import PlannerError
+    from planner.errors import PlannerError
     raw = simulator_request(request()).to_dict()
     raw[field] = value
     with pytest.raises(PlannerError):
@@ -85,8 +85,8 @@ def test_canonical_request_rejects_unknown_controls(field, value):
 
 def test_capture_preserves_portable_files_after_native_history_is_removed(tmp_path):
     import shutil
-    from mission_planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-    from mission_planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
+    from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
+    from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
     from types import SimpleNamespace
     store = ProjectStore(tmp_path / 'data')
     project = store.create('capture')
@@ -114,7 +114,7 @@ def test_capture_preserves_portable_files_after_native_history_is_removed(tmp_pa
 
 def test_result_types_are_restored_inside_an_existing_project():
     project = MissionProject(name='nested')
-    from mission_planner.domain import DataProduct
+    from planner.domain import DataProduct
     result = SimulationResult(ok=False, status=SimulationStatus.CANCELLED, run_id='cancelled').to_envelope(simulator='laboratory')
     product = DataProduct(name='wrapper', format_id='literal-1.0', provenance={'simulator_result': result})
     project.add_item(product)
@@ -126,9 +126,9 @@ def test_result_types_are_restored_inside_an_existing_project():
 
 @pytest.mark.parametrize('threshold', [1, 100_000])
 def test_foreign_payload_type_names_are_opaque_and_materialization_is_explicit(tmp_path, threshold):
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.errors import PlannerError
-    from mission_planner.storage.payloads import externalize
+    from planner import MissionPlanner
+    from planner.errors import PlannerError
+    from planner.storage.payloads import externalize
     raw = request()
     raw['payload'] = {'foreign': {'type': 'ScienceEvaluation', 'inference': {'literal': [1, 2]},
                                  'content_fields': ['inference']}}
@@ -151,12 +151,12 @@ def test_project_restoration_imports_no_physical_engine(tmp_path):
     import subprocess
     import sys
     from pathlib import Path
-    import mission_planner
+    import planner
     store = ProjectStore(tmp_path / 'data')
     project = store.create('without-models')
     project.add_item(simulator_request(request()))
     project.add_item(SimulationResult(ok=False, status=SimulationStatus.UNKNOWN, run_id='unknown').to_envelope(simulator='laboratory'))
-    from mission_planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
+    from planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
     record = ParameterRecord(parameter_id='unknown_time', label='Неизвестное время', quantity='time', unit='s',
         value=None, parameter_bounds=None, source_kind='unknown', calibration_status='not_available', coverage=('laboratory',),
         model_assumptions=(), source_url_or_ref=None, retrieval_date=None, unknown_reason='Нет измерения')
@@ -171,12 +171,12 @@ class NoModel(importlib.abc.MetaPathFinder):
             raise AssertionError('Restoration imported a physical engine: ' + fullname)
 sys.meta_path.insert(0, NoModel())
 sys.path.insert(0, sys.argv[1])
-from mission_planner.storage.local_project_store import ProjectStore
-from mission_planner.domain import SimulatorRequestEnvelope, SimulatorResultEnvelope
+from planner.storage.local_project_store import ProjectStore
+from planner.domain import SimulatorRequestEnvelope, SimulatorResultEnvelope
 project = ProjectStore(sys.argv[2]).open('without-models')
 assert any(isinstance(item, SimulatorRequestEnvelope) for item in project.get_items())
 assert any(isinstance(item, SimulatorResultEnvelope) for item in project.get_items())
 assert project.get_item('parameter-passport').data['parameters'][0]['value'] is None
 '''
-    subprocess.run([sys.executable, '-I', '-c', script, str(Path(mission_planner.__file__).parent.parent), str(store.root)],
+    subprocess.run([sys.executable, '-I', '-c', script, str(Path(planner.__file__).parent.parent), str(store.root)],
                    cwd=tmp_path, timeout=10, check=True)

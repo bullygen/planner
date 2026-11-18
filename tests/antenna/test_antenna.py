@@ -5,19 +5,19 @@ import math
 import numpy as np
 import pytest
 
-from mission_planner.domain.plans import edit_schedule, require_checked
-from mission_planner.errors import PlannerError
-from mission_planner.physics.antenna.antenna import axis_duration
-from mission_planner.physics.antenna.antenna import wrap_target
-from mission_planner.physics.astrometry.atmosphere import clock_covariance
-from mission_planner.physics.astrometry.atmosphere import niell_wet
-from mission_planner.physics.astrometry.atmosphere import wet_covariance
-from mission_planner.physics.astrometry.geometry import earth_matrix
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from mission_planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from mission_planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from planner.domain.plans import edit_schedule, require_checked
+from planner.errors import PlannerError
+from planner.physics.antenna.antenna import axis_duration
+from planner.physics.antenna.antenna import wrap_target
+from planner.physics.astrometry.atmosphere import clock_covariance
+from planner.physics.astrometry.atmosphere import niell_wet
+from planner.physics.astrometry.atmosphere import wet_covariance
+from planner.physics.astrometry.geometry import earth_matrix
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
+from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
+from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from fixtures.antenna import demo_intent
 
 
@@ -79,7 +79,7 @@ def test_manual_edit_invalidates_and_fault_has_no_data(evaluated):
     with pytest.raises(PlannerError, match="RECHECK_REQUIRED"):
         require_checked(changed)
     assert check_schedule(changed, dynamics=True).status == "INFEASIBLE"
-    from mission_planner.plugins.twin.antenna.antennaarray import antenna_trace
+    from planner.plugins.twin.antenna.antennaarray import antenna_trace
     failed = plan.clone()
     failed.scenario.config["stations"][0]["available"] = False
     errors, _, _, executed = antenna_trace(failed)
@@ -88,7 +88,7 @@ def test_manual_edit_invalidates_and_fault_has_no_data(evaluated):
 
 def test_information_curve_matches_final_science_and_renders(evaluated):
     """Повторно используем короткие измерения; новый GDS/MC не запускается."""
-    from mission_planner.adapters.web.plots import render_plot
+    from aps_app.adapters.web.plots import render_plot
     _, _, _, data, science = evaluated
     configured = data.clone()
     names = ("sigma_xp_rad", "sigma_yp_rad", "sigma_ut1_s")

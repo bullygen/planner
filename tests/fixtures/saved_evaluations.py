@@ -1,7 +1,7 @@
 """Literal saved results for runtime/telemetry tests; no claimed physical execution."""
 
-from mission_planner.domain import (Action, BlockPlacement, DynamicConstraintFeedback, EngineProfile, EngineSpec, EnsembleResult, Goals, MissionProject, PlanEvaluation, PlanNode, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
-from mission_planner.domain.plans import schedule_hash
+from planner.domain import (Action, BlockPlacement, DynamicConstraintFeedback, EngineProfile, EngineSpec, EnsembleResult, Goals, MissionProject, PlanEvaluation, PlanNode, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
+from planner.domain.plans import schedule_hash
 
 
 def svlbi_evaluation():

@@ -5,13 +5,13 @@ from copy import deepcopy
 import gds
 import pytest
 
-from mission_planner.domain import Action, ConstraintSpec, DynamicConstraintFeedback, EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TimeWindow
-from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import compile_visit_rules
-from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import sequence_issues
-from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import ScanVisit
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.domain import Action, ConstraintSpec, DynamicConstraintFeedback, EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TimeWindow
+from planner.plugins.scheduler.antenna.antenna_visit_rules import compile_visit_rules
+from planner.plugins.scheduler.antenna.antenna_visit_rules import sequence_issues
+from planner.plugins.scheduler.antenna.antenna_visit_rules import ScanVisit
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 
 def rule(**expression):
@@ -180,8 +180,8 @@ def test_native_callback_is_rechecked_and_validates_its_contract():
 def test_event_history_participates_in_future_visit_rules(monkeypatch):
     from antenna.test_antenna_state import checked_plan
     from antenna.test_antenna_events import outage
-    from mission_planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
-    from mission_planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
+    from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
+    from planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
     parent = checked_plan(monkeypatch)
     draft, _ = prepare_antenna_event(parent, outage(at=15, end=18))
     configured = rule(source_ids=['fixed'], min_revisit_s=8.)
@@ -198,7 +198,7 @@ def test_event_history_participates_in_future_visit_rules(monkeypatch):
 
 def test_l3_accepts_only_schedule_passing_visit_policy(monkeypatch):
     from antenna.test_antenna_state import checked_plan
-    from mission_planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     parent = checked_plan(monkeypatch)
     parent.scenario.config['constraints'] = [rule(source_ids=['fixed'], max_revisit_s=10., include_horizon_edges=True)]
     confirmed = check_schedule(parent, dynamics=True)

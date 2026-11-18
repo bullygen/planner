@@ -1,7 +1,7 @@
 /* Другой прибор использует таблицу кандидатов без полей орбиты или SOAP. */
 'use strict';
 const G=imports.gi.GLib,B=imports.byteArray;
-const source=B.toString(G.file_get_contents('src/mission_planner/ui/app.js')[1]);new Function(source);
+const source=B.toString(G.file_get_contents('src/app/backend/aps_app/ui/app.js')[1]);new Function(source);
 function check(x,message){if(!x)throw new Error(message);}
 const node=(tag,text)=>({tag,text,children:[],append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},closest(){return {};},focus(){}});
 const nodes={},$=key=>nodes[key]||(nodes[key]=node('div'));

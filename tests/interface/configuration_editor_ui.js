@@ -3,9 +3,9 @@
 const GLib = imports.gi.GLib, ByteArray = imports.byteArray;
 const read = path => ByteArray.toString(GLib.file_get_contents(path)[1]);
 function check(value, message) { if (!value) throw new Error(message); }
-new Function(read('src/mission_planner/ui/configuration_help.js'))();
-new Function(read('src/mission_planner/ui/configuration_editor.js'))();
-new Function(read('src/mission_planner/ui/app.js'));
+new Function(read('src/app/backend/aps_app/ui/configuration_help.js'))();
+new Function(read('src/app/backend/aps_app/ui/configuration_editor.js'))();
+new Function(read('src/app/backend/aps_app/ui/app.js'));
 const diff = ConfigurationEditor;
 check(diff.page({a: 1, b: 2}, {b: 2, a: 1}).total === 0, 'key ordering ignored');
 const before = {kept: null, removed: false, 'a/~': {x: [1, 2]}, empty: []};

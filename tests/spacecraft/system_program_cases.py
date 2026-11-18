@@ -2,12 +2,12 @@
 
 from copy import deepcopy
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import MissionProject
-from mission_planner.plugins.experiment.experiment_system import system_product
-from mission_planner.plugins.experiment.composition import compose_experiment
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.composition import compose_experiment
 from fixtures.spacecraft import demo_intent
-from mission_planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
+from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
 
 def spacecraft_observing_system():

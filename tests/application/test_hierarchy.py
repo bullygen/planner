@@ -2,16 +2,16 @@
 
 import pytest
 
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.domain import (Action, BlockContract, ConstraintSpec, DynamicConstraintFeedback, Goals,
+from planner import MissionPlanner
+from planner.domain import (Action, BlockContract, ConstraintSpec, DynamicConstraintFeedback, Goals,
                                    MissionProject, PlanNode, ScheduleCandidate, TimeWindow)
-from mission_planner.domain.hierarchy import (block_violations, configuration_hash, edit_node, expand_node,
+from planner.domain.hierarchy import (block_violations, configuration_hash, edit_node, expand_node,
                                             flatten_node, fork_node, node_hash, reference_node, validate_node)
-from mission_planner.domain.plans import (advance_horizon, edit_schedule, freeze_selection, insert_block,
+from planner.domain.plans import (advance_horizon, edit_schedule, freeze_selection, insert_block,
                                         move_block, require_checked)
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.scheduler.checker import check_schedule
-from mission_planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from planner.errors import PlannerError
+from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from fixtures.antenna import demo_intent
 
 
@@ -152,9 +152,9 @@ def test_nested_frozen_stays_protected_under_free_parent(source):
 @pytest.mark.parametrize("scenario", ["spacecraft", "svlbi", "antennaarray"])
 def test_nested_goal_links_use_scenario_contract_without_rewriting_arbitrary_strings(source, scenario):
     """Структурная проверка ссылок; физическая конфигурация здесь не исполняется."""
-    from mission_planner.domain.hierarchy import realized_node
+    from planner.domain.hierarchy import realized_node
 
-    from mission_planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     source.scenario.scenario = scenario
     source.scenario.goal_reference_fields = goal_reference_fields(scenario)
     first, second = (a.clone() for a in source.actions)
@@ -186,7 +186,7 @@ def test_nested_goal_links_use_scenario_contract_without_rewriting_arbitrary_str
 
 
 def test_envelopes_require_actual_boundary_samples(source):
-    from mission_planner.domain.hierarchy import block_trace_violations
+    from planner.domain.hierarchy import block_trace_violations
     block = frozen(source)
     block.contract.post_state_envelope = {"test_value": [1., 2.]}
     block.contract.resource_envelopes = {"test_value": [1., 2.]}
@@ -217,7 +217,7 @@ def hierarchy_contract(source, *, allowed=None, **kwargs):
 @pytest.mark.parametrize("depth", range(6))
 def test_external_transition_contract_at_every_hierarchy_level(source, depth):
     """Обёртка без собственного контракта не отключает контракт потомка."""
-    from mission_planner.domain.hierarchy import LEVELS
+    from planner.domain.hierarchy import LEVELS
     child = PlanNode(name="inner", level=LEVELS[depth], actions=[hierarchy_action(source, "inside", 0)],
                      contract=hierarchy_contract(source, allowed=["science_scan"]))
     for level in reversed(LEVELS[:depth]):
@@ -278,7 +278,7 @@ def test_simultaneous_neighbors_are_all_checked_independent_of_order(source, sid
 
 def test_free_action_edit_updates_bounds_neighbors_and_post_state_time(source):
     """Checker использует актуальный конец FREE узла, не конец сохранённого шаблона."""
-    from mission_planner.domain.hierarchy import block_trace_violations
+    from planner.domain.hierarchy import block_trace_violations
     block = PlanNode(name="block", level="block", actions=[hierarchy_action(source, "inside", 50)],
                      contract=hierarchy_contract(source, allowed=["science_scan"],
                                                  post_state_envelope={"test_value": [1., 2.]}))

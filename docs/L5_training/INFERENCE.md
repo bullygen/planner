@@ -147,8 +147,8 @@ plan = planner.propose(intent, model_entry='имя записи модели в 
 
 <!-- example: runnable inference_integer_budgets -->
 ```python
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.graph_transformer.inference.engine import inference_budget
+from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.inference.engine import inference_budget
 
 assert inference_budget({'beam_width': 4}, 'beam_width', maximum=256) == 4
 for invalid in (0, True, 2.5):
@@ -271,10 +271,10 @@ features=None)` формирует `partial_plan`, `current_state` и `valid_act
 | `INFERENCE_REQUEST_INVALID` | Формат, состояние, порядок целей и актуальность маски |
 | `INFERENCE_RESPONSE_STALE` | Не изменён ли план после получения ответа |
 
-Исходные определения: [загрузка и поиск L2](../../src/mission_planner/plugins/training/graph_transformer/inference/engine.py),
-[контекст и маски](../../src/mission_planner/plugins/training/graph_transformer/inference/inference_context.py),
-[публичный запрос L2](../../src/mission_planner/plugins/training/graph_transformer/inference/inference_request.py),
-[запрос L1](../../src/mission_planner/plugins/training/graph_transformer/inference/outer_request.py)
-и [подготовка записи модели](../../src/mission_planner/plugins/training/graph_transformer/model/model_artifacts.py).
+Исходные определения: [загрузка и поиск L2](../../src/planner/plugins/training/graph_transformer/inference/engine.py),
+[контекст и маски](../../src/planner/plugins/training/graph_transformer/inference/inference_context.py),
+[публичный запрос L2](../../src/planner/plugins/training/graph_transformer/inference/inference_request.py),
+[запрос L1](../../src/planner/plugins/training/graph_transformer/inference/outer_request.py)
+и [подготовка записи модели](../../src/planner/plugins/training/graph_transformer/model/model_artifacts.py).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

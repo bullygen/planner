@@ -1,7 +1,7 @@
 """Explicit windows do not infer an experiment program or fixed mission duration."""
 
-from mission_planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, TimeWindow
-from mission_planner.plugins.outer.windows import allocate_windows
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, TimeWindow
+from planner.plugins.outer.windows import allocate_windows
 import pytest
 
 
@@ -27,8 +27,8 @@ def test_arbitrary_domain_and_duration_keep_user_window_assignments():
 @pytest.mark.parametrize('station_count', [1, 2, 3])
 def test_window_engine_executes_an_antenna_program_through_public_api(station_count):
     from fixtures.antenna import demo_intent
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
 
     intent = demo_intent(scan_count=2)
     intent.scenario.config['stations'] = intent.scenario.config['stations'][:station_count]

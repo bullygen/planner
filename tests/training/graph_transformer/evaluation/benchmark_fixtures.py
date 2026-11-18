@@ -33,8 +33,8 @@ def ranking():
 
 def admission_evidence(role='l2', *, model_hash='weights', dataset_hash='dataset', versions=None, passed=True):
     """Полные штатные gates из готовых исходов; физика и модель не запускаются."""
-    from mission_planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
-    from mission_planner.plugins.training.graph_transformer.evaluation.outer_benchmark import (
+    from planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
+    from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import (
         outer_metrics,
         outer_search_contract,
     )
@@ -66,9 +66,9 @@ def admission_evidence(role='l2', *, model_hash='weights', dataset_hash='dataset
 
 def save_benchmark(planner, evidence, *, name='fixture'):
     """Полный CAS результат и компактный summary, как у штатного producer."""
-    from mission_planner.domain import BenchmarkRun
-    from mission_planner.plugins.training.core.storage import publish_json
-    from mission_planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import (
+    from planner.domain import BenchmarkRun
+    from planner.plugins.training.core.storage import publish_json
+    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import (
         publish_summary,
     )
     reference = publish_json(planner, 'fixture-benchmark-results', evidence)
@@ -79,8 +79,8 @@ def save_benchmark(planner, evidence, *, name='fixture'):
 
 def benchmark_for_training(planner, run, *, role='l2', passed=True, versions=None):
     """Заданные исходы для тестов контрактов; не оценка качества обученной модели."""
-    from mission_planner.app.provenance import software_manifest
-    from mission_planner.plugins.training.core.storage import by_role, read_json
+    from planner.runtime.provenance import software_manifest
+    from planner.plugins.training.core.storage import by_role, read_json
     contract = read_json(planner, by_role(run, 'model-contract'))
     evidence = admission_evidence(role, model_hash=contract['weights_sha256'],
         dataset_hash=contract['training_dataset_id'],

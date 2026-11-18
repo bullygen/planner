@@ -6,15 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from mission_planner.app import provenance
+from planner.runtime import provenance
 from soap_adapter.provenance import soap_manifest
-from mission_planner.app.manipulator import MissionPlanner
-from mission_planner.app.registry import EngineRegistry, engine_spec, implementation_manifest
-from mission_planner.domain import MissionProject, PlanEvaluation, ScheduleCandidate
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.outer.optimization.nsga import EvaluationCache
+from planner import MissionPlanner
+from planner.runtime.registry import EngineRegistry, engine_spec, implementation_manifest
+from planner.domain import MissionProject, PlanEvaluation, ScheduleCandidate
+from planner.errors import PlannerError
+from planner.plugins.outer.optimization.nsga import EvaluationCache
 from fixtures.antenna import demo_intent
-from mission_planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
+from planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +28,7 @@ def isolated_soap(tmp_path, monkeypatch):
     atomic_json(root / "status.json", {"active": {"commit": "fixture", "installed_at": "old"}})
     monkeypatch.setenv("MISSION_PLANNER_SOAP_ROOT", str(root))
     monkeypatch.setenv("MISSION_PLANNER_DATA", str(tmp_path / "app-data"))
-    monkeypatch.setattr("mission_planner.plugins.runtime_provenance.soap_data_root", lambda *_: root / "data")
+    monkeypatch.setattr("planner.plugins.runtime_provenance.soap_data_root", lambda *_: root / "data")
     return root
 
 
@@ -168,7 +168,7 @@ def test_soap_linked_assets_are_hashed_and_cycle_rejected(tmp_path, isolated_soa
 
 
 def test_registry_order_and_transient_installation_dates_do_not_change_version(tmp_path, isolated_soap):
-    from mission_planner.app.registry import default_registry
+    from planner.runtime.registry import default_registry
     registry = default_registry()
     before = provenance.software_manifest(registry=registry)
     registry.engines = dict(reversed(list(registry.engines.items())))
@@ -223,7 +223,7 @@ def test_soap_context_stable_after_lazy_creation_and_rebound_between_projects(tm
 
 
 def test_replay_version_gate_before_clone_and_empty_journal_roundtrip(tmp_path, isolated_soap):
-    from mission_planner.app.replay import replay_run
+    from planner.runtime.replay import replay_run
     store = ProjectStore(tmp_path / "data")
     project = store.create("source")
     directory = store.project_path("source") / "runs" / "fixture"
@@ -245,8 +245,8 @@ def test_replay_version_gate_before_clone_and_empty_journal_roundtrip(tmp_path, 
 
 
 def test_resume_rejects_changed_assets_before_operation(tmp_path, isolated_soap):
-    from mission_planner.app.job_manager import JobManager
-    from mission_planner.app.run_controller import execute_job
+    from aps_app.jobs.job_manager import JobManager
+    from aps_app.jobs.run_controller import execute_job
     store = ProjectStore(tmp_path / "data")
     project = store.create("source")
     intent = demo_intent(scan_count=1)

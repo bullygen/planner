@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from mission_planner.errors import PlannerError
-from mission_planner.physics.spacecraft.trajectory import SampledTrajectory
+from planner.errors import PlannerError
+from planner.physics.spacecraft.trajectory import SampledTrajectory
 
 
 def trajectory(**changes):
@@ -60,7 +60,7 @@ def test_unknown_frame_is_not_relabelled():
 
 
 def test_saved_trajectory_detects_data_changes():
-    from mission_planner.plugins.science.astrometry.trajectories import read_trajectory, trajectory_product
+    from planner.plugins.science.astrometry.trajectories import read_trajectory, trajectory_product
     data=trajectory_product('saved',trajectory())
     restored=read_trajectory(data)
     np.testing.assert_allclose(restored.sample(1.)[0],[1.,2.,3.])

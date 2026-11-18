@@ -10,22 +10,22 @@ from itertools import pairwise
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from mission_planner.app.extensions import ExampleTemplate
-from mission_planner.domain import Action, ExperimentIntent, TimeWindow, Violation
-from mission_planner.errors import PlannerError
-from mission_planner.integration import Module, plugin
+from planner.runtime.extensions import ExampleTemplate
+from planner.domain import Action, ExperimentIntent, TimeWindow, Violation
+from planner.errors import PlannerError
+from planner.integration import Module, plugin
 
 WORKFLOW = 'example-scipy-assignment'
 
 
 import erfa
-from mission_planner.domain import (
+from planner.domain import (
     EngineProfile,
     Goals,
     ObservationGoal,
     ScenarioSnapshot,
 )
-from mission_planner.physics.astrometry.geometry import times
+from planner.physics.astrometry.geometry import times
 
 def build_experiment(*, seed=42, scan_count=8):
     """Явные входы этого опыта: три антенны, четыре источника и окна сканов."""
@@ -199,9 +199,9 @@ application_plugin = plugin(scheduler_module, name=WORKFLOW,
 
 def example_planner():
     """Создать проект через публичный API; установка entry point здесь необязательна."""
-    from mission_planner.app.manipulator import MissionPlanner
-    from mission_planner.domain import MissionProject
-    from mission_planner.plugins.builtin import application_plugin as builtins
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.plugins.builtin import application_plugin as builtins
     intent = example_intent()
     project = MissionProject(name='external-assignment')
     project.add_item(intent)

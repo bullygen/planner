@@ -1,8 +1,8 @@
 """Новый прибор использует общий перенос без записи его имени/параметров в domain."""
 
-from mission_planner.app.routines import RoutineRegistry
-from mission_planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, RoutineDefinition, ScenarioSnapshot, TimeWindow
-from mission_planner.domain.routines import validate_routine_bindings
+from planner.runtime.routines import RoutineRegistry
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, RoutineDefinition, ScenarioSnapshot, TimeWindow
+from planner.domain.routines import validate_routine_bindings
 
 
 class DetectorRoutine:

@@ -5,11 +5,11 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from mission_planner.domain.plans import schedule_hash
-from mission_planner.errors import PlannerError
-from mission_planner.plugins.training.core.storage import by_role, publish_json, read_json
-from mission_planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
-from mission_planner.plugins.training.graph_transformer.metrics.label_sources import (
+from planner.domain.plans import schedule_hash
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, publish_json, read_json
+from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
+from planner.plugins.training.graph_transformer.metrics.label_sources import (
     add_sources,
     merge_sources,
     trained_usage,
@@ -98,7 +98,7 @@ def test_manifest_sources_count_each_split_and_survive_dataset_merge(manifest_fa
 
 
 def test_source_mismatch_precedes_tensor_allocation(ready_episode, monkeypatch):
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     value, _ = ready_episode.make()
     manifest = {'head_label_sources': {}}
     def forbidden(*args, **kwargs): pytest.fail('No tensors or model call expected')
@@ -110,7 +110,7 @@ def test_source_mismatch_precedes_tensor_allocation(ready_episode, monkeypatch):
 def test_loss_reports_only_available_heads_without_updating_any_weights(ready_episode, monkeypatch):
     import torch
 
-    from mission_planner.plugins.training.graph_transformer.learning import trainer as learning
+    from planner.plugins.training.graph_transformer.learning import trainer as learning
     value, _ = ready_episode.make()
     output = {name: torch.zeros((1, 3)) for name in ('l1_values', 'l2_values')}
     monkeypatch.setattr(learning, 'episode_forward', lambda *args, **kwargs: (output, None))
@@ -122,7 +122,7 @@ def test_loss_reports_only_available_heads_without_updating_any_weights(ready_ep
 
 
 def test_checkpoint_counts_use_actual_train_updates_not_available_or_future_labels():
-    from mission_planner.plugins.training.graph_transformer.model.contracts import build_model_contract
+    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
     history = [{'epoch': 1, 'train': {'label_counts': {'policy': 2}}, 'validation': {'label_counts': {'policy': 90}}},
                {'epoch': 2, 'train': {'label_counts': {'p_structural_feasible': 1}}},
                {'epoch': 3, 'train': {'label_counts': {'fixture_metric': 9}}}]
@@ -144,7 +144,7 @@ def test_checkpoint_counts_use_actual_train_updates_not_available_or_future_labe
 def test_untrained_outputs_are_not_published_as_probabilities_or_science(monkeypatch):
     import torch
 
-    from mission_planner.plugins.training.graph_transformer.inference import engine as inference
+    from planner.plugins.training.graph_transformer.inference import engine as inference
     contract = complete_contract()
     monkeypatch.setattr(inference, 'prefix_state', lambda *args, **kwargs: [])
     monkeypatch.setattr(inference, 'tensor_graph', lambda *args: {})
@@ -156,8 +156,8 @@ def test_untrained_outputs_are_not_published_as_probabilities_or_science(monkeyp
 
 
 def test_l1_untrained_objective_uses_explicit_baseline_before_screening(registry_fixture, monkeypatch, tmp_path):
-    from mission_planner.plugins.outer.optimization import learned
-    from mission_planner.plugins.training.graph_transformer.model import graph
+    from planner.plugins.outer.optimization import learned
+    from planner.plugins.training.graph_transformer.model import graph
     planner, make = registry_fixture
     entry = register_with_literal_benchmark(planner, make())
     intent = NS(scenario=NS(sandbox=True, config={'learned_outer': {'model_entry': entry.name,
