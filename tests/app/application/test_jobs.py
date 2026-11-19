@@ -100,20 +100,33 @@ def test_finished_run_replay_preserves_source_project(tmp_path):
     assert store.open("original").fingerprint() == source_hash
 
 
-def test_supervisor_enforces_budget_and_persists_usage(tmp_path):
+def test_supervisor_enforces_budget_and_persists_usage(tmp_path, monkeypatch):
     """Короткий wall budget срабатывает снаружи интерпретатора/блокирующих extensions."""
     store = ProjectStore(tmp_path)
     project = store.create("limited")
     project.add_item(demo_intent(scan_count=4))
     store.save("limited", project)
     jobs = JobManager(store)
-    job = jobs.enqueue("limited", "evaluate", "antenna-demo", {"compute_budget": {"wall_time_s": .01}}, "test", project.fingerprint())
-    run_worker(tmp_path, once=True)
+    job = jobs.enqueue("limited", "evaluate", "antenna-demo", {"compute_budget": {"wall_time_s": .5}}, "test", project.fingerprint())
+    import subprocess
+    import sys
+    original = subprocess.Popen
+    started = []
+    def blocking_driver(command, **options):
+        # A real child deliberately ignores cooperative budget callbacks. The
+        # separate staging-budget tests cover expiry before this child exists.
+        process = original([sys.executable, '-c', 'import time; time.sleep(30)'], **options)
+        started.append(process)
+        return process
+    with monkeypatch.context() as patch:
+        patch.setattr('aps_app.jobs.worker.subprocess.Popen', blocking_driver)
+        run_worker(tmp_path, once=True)
     final = jobs.get(job["id"])
     assert final["status"] == "FAILED" and "COMPUTE_BUDGET_EXHAUSTED" in final["error"]
     usage = json.loads((store.project_path("limited") / "runs" / job["id"] / "usage.json").read_text())
-    assert usage["wall_time_s"] >= .01 and usage["forced_stop"]
-    assert usage["limits"]["wall_time_s"] == .01
+    assert started and all(process.poll() is not None for process in started)
+    assert usage["wall_time_s"] >= .5 and usage["forced_stop"]
+    assert usage["limits"]["wall_time_s"] == .5
     assert final["result_name"] is None
 
 

@@ -17,7 +17,7 @@ def test_http_search_and_selection_survive_new_worker_and_run_directory(tmp_path
     store = app.state.store
     store.create(planner.project.name)
     store.save(planner.project.name, planner.project)
-    app.state.auth.create_user("operator", "system-design-password", "planner", bootstrap=True)
+    app.state.auth.create_user("operator", "system-design-password", "planner")
     budget = {
         "cpu_count": 1,
         "rss_bytes": 512 * 1024**2,

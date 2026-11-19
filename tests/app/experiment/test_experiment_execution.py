@@ -4,8 +4,6 @@ import json
 
 import pytest
 from tests.app.experiment.test_experiment_protocol import definition
-
-from aps_app.jobs.compute_budget import RuntimeBudget, resolve_limits
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from aps_app.jobs.worker import supervise_job
@@ -78,42 +76,6 @@ def test_protocol_budget_bound_before_enqueue_and_matrix_view_has_no_side_effect
     assert request['execution_requirements'] == {'blas_threads': 1, 'gpu_count': 0, 'gpu_vram_bytes': 0, 'disk_bytes': 16 * 1024**2}
     pending = planner.run_task(frozen, task='collect_experiment_run', job_id=job['id'], raise_on_error=False)
     assert not pending.ok and 'EXPERIMENT_RUN_PENDING' in pending.error
-
-
-def test_zero_native_budget_is_an_enforced_limit(tmp_path):
-    budget = RuntimeBudget(tmp_path, resolve_limits({'simulator_calls': 0}))
-    assert json.loads((tmp_path / 'simulator-calls.json').read_text())['count'] == 0
-    with pytest.raises(PlannerError, match='COMPUTE_BUDGET_EXHAUSTED'):
-        budget.consume_simulator_call()
-    assert budget.calls == 0
-
-
-def test_scoped_reproduction_budget_preserves_outer_counters_and_restores_context(tmp_path):
-    from planner.ports.runtime_budget import (
-        budget_scope,
-        consume_simulator_call,
-        install_budget,
-        memory_budget_bytes,
-    )
-    (tmp_path / 'outer').mkdir(); (tmp_path / 'inner').mkdir(); (tmp_path / 'different').mkdir()
-    limits = resolve_limits({'simulator_calls': 1, 'rss_bytes': 1024**2})
-    outer = RuntimeBudget(tmp_path / 'outer', limits)
-    inner = RuntimeBudget(tmp_path / 'inner', limits)
-    other = RuntimeBudget(tmp_path / 'different', limits | {'rss_bytes': 2 * 1024**2})
-    install_budget(outer)
-    try:
-        with budget_scope(inner) as active:
-            assert active is outer
-            consume_simulator_call()
-        assert outer.calls == 1 and inner.calls == 0
-        with pytest.raises(PlannerError, match='COMPUTE_BUDGET_CONTEXT'), budget_scope(other):
-            pytest.fail('Different nested budget must not replace the active limit')
-        assert memory_budget_bytes() == 1024**2
-    finally:
-        install_budget(None)
-    with budget_scope(inner):
-        assert memory_budget_bytes() == 1024**2
-    assert memory_budget_bytes() is None
 
 
 def test_no_inline_execution_without_frozen_worker_context(setup):

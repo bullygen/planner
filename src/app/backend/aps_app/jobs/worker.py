@@ -153,7 +153,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
             jobs.update(current["id"], current["token"], pid=process.pid)
             while process.poll() is None:
                 usage = monitor.sample()
-                keeper.check(controls=False)
+                keeper.check(controls=False, budget=False)  # ProcessMonitor owns running-process budget outcomes.
                 budget_error = monitor.exceeded(usage)
                 state = jobs.get(current["id"])
                 if executor == 'offline-process':
@@ -178,6 +178,10 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
                                     progress=read_json(work, 'run/progress.json', max_bytes=1024**2))
                     save_usage = now
                 time.sleep(.2)
+        except Exception as error:
+            if forced is None and process.poll() is None:
+                forced = ('FAILED', str(error))
+            raise
         finally:
             usage = monitor.sample()
             monitor.terminate()  # включая native setsid после завершения Python parent

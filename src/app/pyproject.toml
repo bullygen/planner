@@ -16,10 +16,11 @@ dependencies = [
 [project.scripts]
 mission-planner = "aps_app.adapters.cli:main"
 aps = "aps_app.adapters.cli:main"
+aps-launcher = "aps_app.launcher.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["backend"]
 include = ["aps_app*"]
 
 [tool.setuptools.package-data]
-aps_app = ["ui/*", "legacy_views/**/*.js", "legacy_views/**/*.html"]
+aps_app = ["ui/*", "legacy_views/**/*.js", "legacy_views/**/*.html", "web_assets/*", "web_assets/assets/*", "reference_data/*"]

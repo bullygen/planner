@@ -218,3 +218,6 @@ def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(read
     with pytest.raises(PlannerError, match='LABEL_SOURCE_MISSING'):
         validate_dataset_manifest(bad)
     assert data.calls == [('twin', 42), ('twin', 43)]
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

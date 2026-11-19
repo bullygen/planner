@@ -48,19 +48,15 @@ def check(wheel, prefix, source):
             'files': observed}
 
 
-def main():
+def main(owner):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wheels', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    core, = args.wheels.glob('asc_mission_planner-*.whl')
-    application, = args.wheels.glob('aps_app-*.whl')
-    report = {'status': 'PASS', 'core': check(core, 'planner', ROOT / 'src/planner'),
-              'app': check(application, 'aps_app', ROOT / 'src/app/backend/aps_app')}
+    pattern, prefix, source = (('asc_mission_planner-*.whl', 'planner', ROOT / 'src/planner') if owner == 'planner'
+                               else ('aps_app-*.whl', 'aps_app', ROOT / 'src/app/backend/aps_app'))
+    wheel, = args.wheels.glob(pattern)
+    report = {'status': 'PASS', 'owner': owner, owner: check(wheel, prefix, source)}
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    print(json.dumps({'status': report['status'], **{name: {key: value for key, value in report[name].items()
-                      if key != 'files'} for name in ('core', 'app')}}, ensure_ascii=False))
-
-
-if __name__ == '__main__':
-    main()
+    print(json.dumps({'status': report['status'], 'owner': owner,
+                     'wheel': str(wheel), 'source_files_verified': report[owner]['source_files_verified']}, ensure_ascii=False))

@@ -178,3 +178,5 @@ def test_bad_policy_rejected_before_pipeline_generation(workflow, policy):
     with pytest.raises(Exception, match='TRAINING_VERSION_POLICY_INVALID'):
         planner.dataset(source)
     assert calls == []
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

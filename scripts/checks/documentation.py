@@ -6,9 +6,9 @@ import argparse
 import ast
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -237,7 +237,7 @@ def tutorial_index(root=ROOT):
     unclassified = {p for p in (root / 'tutorials').rglob('*.py') if p.name != '__init__.py'} - seen
     if unclassified:
         raise ValueError('Примеры без предметной группы: ' + ', '.join(str(p.relative_to(root)) for p in sorted(unclassified)))
-    lines += ['Указатель обновляется командой `python scripts/checks/documentation.py --update-tutorials`.', '']
+    lines += ['Указатель обновляется командой `python scripts/planner/check_documentation.py --update-tutorials`.', '']
     generated = '\n'.join(lines)
     path = docs / 'TUTORIALS.md'
     if path.is_file():
@@ -252,10 +252,10 @@ def tutorial_index(root=ROOT):
     return default_intro + '\n' + INDEX_START + '\n\n' + generated + '\n' + INDEX_END + '\n'
 
 
-def check(root=ROOT):
+def check(root=ROOT, *, book=None):
     """Отклонить смешение руководства с отчётами, старые каталоги и битые ссылки."""
     docs = root / 'docs'
-    errors = tutorial_issues(root)
+    errors = tutorial_issues(root) if book in (None, 'planner') else []
     for item in docs.iterdir():
         if (item.is_dir() and item.name not in SECTIONS or
                 item.is_file() and item.name not in ROOT_FILES):
@@ -266,24 +266,26 @@ def check(root=ROOT):
     for name in ROOT_FILES:
         if not (docs / name).is_file():
             errors.append('Отсутствует docs/' + name)
-    for book, sections in BOOK_SECTIONS.items():
-        directory = docs / book
-        for name in BOOK_FILES[book]:
+    for selected_book, sections in BOOK_SECTIONS.items():
+        if book is not None and selected_book != book:
+            continue
+        directory = docs / selected_book
+        for name in BOOK_FILES[selected_book]:
             if not (directory / name).is_file():
-                errors.append(f'Отсутствует docs/{book}/{name}')
+                errors.append(f'Отсутствует docs/{selected_book}/{name}')
         if directory.is_dir():
             for item in directory.iterdir():
-                if (item.is_dir() and item.name not in sections or item.is_file() and item.name not in BOOK_FILES[book]):
-                    errors.append(f'Не предусмотрено в руководстве {book}: {item.name}')
-    if (docs / 'planner/TUTORIALS.md').is_file() and (docs / 'planner/TUTORIALS.md').read_text() != tutorial_index(root):
+                if (item.is_dir() and item.name not in sections or item.is_file() and item.name not in BOOK_FILES[selected_book]):
+                    errors.append(f'Не предусмотрено в руководстве {selected_book}: {item.name}')
+    if book in (None, 'planner') and (docs / 'planner/TUTORIALS.md').is_file() and (docs / 'planner/TUTORIALS.md').read_text() != tutorial_index(root):
         errors.append('TUTORIALS.md не соответствует текущим Python-примерам')
-    source_roots = [docs / book / 'sources' for book in BOOK_SECTIONS]
+    source_roots = [docs / name / 'sources' for name in BOOK_SECTIONS if book is None or name == book]
     for source_root in source_roots:
         for path in (source_root / 'project').rglob('*'):
             if path.is_file() and not re.fullmatch(r'\d{8}_[^/]+\.md', path.name):
                 errors.append('Имя исходного документа: ' + str(path.relative_to(root)))
     pattern = re.compile(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
-    for path in docs.rglob('*.md'):
+    for path in (docs if book is None else docs / book).rglob('*.md'):
         if any(path.is_relative_to(source / 'project') for source in source_roots):
             continue  # Предоставленные исходники сохраняются без редакторских изменений.
         text = path.read_text()
@@ -297,9 +299,9 @@ def check(root=ROOT):
             forbidden = (r'\b(?:W\d{2}|P[1-8])\b|\b20\d{2}[-_]\d{2}[-_]\d{2}\b|'
                          r'\b\d+\s+(?:passed|failed|тестов|тестов\s+пройдено)\b|'
                          r'не заверш[её]н|планируется|осталось сделать|будет реализован')
-            if re.search(forbidden, text, re.I):
+            if re.search(forbidden, text, re.IGNORECASE):
                 errors.append(f'План или отчёт внутри руководства: {relative}')
-        prose = re.sub(r'```.*?```', '', text, flags=re.S)
+        prose = re.sub(r'```.*?```', '', text, flags=re.DOTALL)
         for match in pattern.finditer(prose):
             uri = urlsplit(match[1])
             if uri.scheme or uri.netloc or not uri.path or uri.path.startswith('/'):
@@ -310,14 +312,15 @@ def check(root=ROOT):
                 errors.append(f'{relative}: отсутствует {match[1]}')
     if errors:
         raise ValueError('\n'.join(errors))
-    return {'documents': len(list(docs.rglob('*.md'))), 'tutorials': len(list((root / 'tutorials').rglob('*.py')))}
+    return {'book': book or 'all', 'documents': len(list((docs if book is None else docs / book).rglob('*.md'))),
+            'tutorials': len(list((root / 'tutorials').rglob('*.py'))) if book in (None, 'planner') else 0}
 
 
 def math_format_errors(text):
     """Формулы руководства — только отдельные блоки $$ с пустыми строками."""
-    prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+', '', text, flags=re.S)
+    prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+', '', text, flags=re.DOTALL)
     errors = []
-    outside_display = re.sub(r'^\$\$\s*\n.*?\n\$\$$', '', prose, flags=re.M | re.S)
+    outside_display = re.sub(r'^\$\$\s*\n.*?\n\$\$$', '', prose, flags=re.MULTILINE | re.DOTALL)
     if re.search(r'\\[()\[\]]', outside_display):
         errors.append('Используйте отдельный блок $$ вместо разделителей LaTeX в тексте')
     opened = False
@@ -334,14 +337,14 @@ def math_format_errors(text):
             errors.append('Не размещайте формулы внутри строки или таблицы; используйте отдельный блок $$')
     if opened:
         errors.append('Не закрыт блок формулы $$')
-    for block in re.findall(r'\$\$(.*?)\$\$', prose, flags=re.S):
+    for block in re.findall(r'\$\$(.*?)\$\$', prose, flags=re.DOTALL):
         for literal in re.finditer(r'\\(?:text|texttt|textrm|textbf|textit)\{([^{}]*)\}', block):
             if re.search(r'(?<!\\)(?:\\\\)*_', literal[1]):
                 errors.append(r'В текстовой команде формулы экранируйте подчёркивание как \_ (требование KaTeX)')
     return list(dict.fromkeys(errors))
 
 
-def check_katex(module, root=ROOT):
+def check_katex(module, root=ROOT, *, book=None):
     """Проверить формулы настоящим KaTeX без сохранения HTML-страниц.
 
     module — путь к установленному для разработки пакету KaTeX или его JS-файлу.
@@ -349,12 +352,12 @@ def check_katex(module, root=ROOT):
     """
     blocks = []
     docs = root / 'docs'
-    for path in sorted(docs.rglob('*.md')):
+    for path in sorted((docs if book is None else docs / book).rglob('*.md')):
         if 'sources' in path.relative_to(docs).parts:
             continue
         prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+',
-                       lambda match: '\n' * match[0].count('\n'), path.read_text(), flags=re.S)
-        for match in re.finditer(r'^\$\$\s*\n(.*?)\n\$\$$', prose, flags=re.M | re.S):
+                       lambda match: '\n' * match[0].count('\n'), path.read_text(), flags=re.DOTALL)
+        for match in re.finditer(r'^\$\$\s*\n(.*?)\n\$\$$', prose, flags=re.MULTILINE | re.DOTALL):
             blocks.append({'file': str(path.relative_to(root)),
                            'line': prose[:match.start()].count('\n') + 1, 'formula': match[1]})
     javascript = r'''
@@ -382,7 +385,7 @@ process.stdout.write(JSON.stringify({katex_version: katex.version, formulas: blo
 
 def check_examples(paths, root=ROOT):
     """Исполнить только явно помеченные самостоятельные примеры руководства."""
-    pattern = re.compile(r'<!-- example: runnable ([a-z0-9_]+) -->\s*```python\n(.*?)\n```', re.S)
+    pattern = re.compile(r'<!-- example: runnable ([a-z0-9_]+) -->\s*```python\n(.*?)\n```', re.DOTALL)
     checked = []
     for relative in paths:
         path = (root / 'docs' / relative).resolve()
@@ -395,22 +398,26 @@ def check_examples(paths, root=ROOT):
             raise ValueError('Нет помеченных самостоятельных примеров: ' + relative)
         for name, code in blocks:
             namespace = {'__name__': '__documentation_example__'}
-            exec(compile(code, str(path) + ':' + name, 'exec'), namespace)
+            exec(compile(code, str(path) + ':' + name, 'exec'), namespace)  # noqa: S102 - explicitly selected repository examples
             checked.append(str(path.relative_to(root)) + ':' + name)
     return checked
 
 
-def main():
+def main(book=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--update-tutorials', action='store_true')
     parser.add_argument('--katex-module', type=Path, help='Путь к локальному пакету KaTeX для проверки формул через Node')
     parser.add_argument('--examples', nargs='+', metavar='DOC', help='Проверить помеченные Python-примеры; пути относительно docs')
     args = parser.parse_args()
+    if args.update_tutorials and book == 'app':
+        parser.error('Tutorials belong to planner verification')
+    if args.examples and book and any(not name.startswith(book + '/') for name in args.examples):
+        parser.error('Example paths must belong to the selected book')
     if args.update_tutorials:
         (ROOT / 'docs/planner/TUTORIALS.md').write_text(tutorial_index())
-    print(check())
+    print(check(book=book))
     if args.katex_module is not None:
-        print('Проверка KaTeX:', check_katex(args.katex_module))
+        print('Проверка KaTeX:', check_katex(args.katex_module, book=book))
     if args.examples:
         checked = check_examples(args.examples)
         print('Проверены самостоятельные примеры:', len(checked))

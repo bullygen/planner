@@ -10,7 +10,7 @@ from planner.plugins.experiment.experiment_system import system_product
 
 def test_system_form_semantics_versions_and_readonly_api(tmp_path):
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
-    app.state.auth.create_user('operator', 'system-test-password', 'planner', bootstrap=True)
+    app.state.auth.create_user('operator', 'system-test-password', 'planner')
     with TestClient(app) as client:
         login = client.post('/api/session/login', json={'username':'operator','password':'system-test-password'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']

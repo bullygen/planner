@@ -23,6 +23,11 @@ def main():
     wheels = work / 'wheels'
     wheels.mkdir(parents=True, exist_ok=True)
     if args.step == 'wheel':
+        from scripts.app.build_reference import build as build_reference
+        build_reference()
+        if (ROOT / 'src/app/web/package.json').is_file():
+            from scripts.app.check_web import verify_assets
+            verify_assets()
         if list(wheels.glob('aps_app-*.whl')):
             raise SystemExit('Use a fresh output for a new app build')
         with tempfile.TemporaryDirectory(prefix='app-build-', dir=work) as staging:

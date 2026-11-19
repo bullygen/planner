@@ -6,10 +6,13 @@ checks. Unknown units/time/frame are explicit None, never inferred from names.
 """
 
 import enum
+import inspect
 import re
 import types
 import typing
 from copy import deepcopy
+
+from msb_arch import NonEmpty, NonNegative, NonZero, NotNone, Positive, Range
 
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest, json_bytes
@@ -22,20 +25,42 @@ FIELDS = {'format_id', 'catalogue', 'catalog_digest', 'engine_digest', 'software
 
 def _schema(annotation):
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
+    if origin is typing.Annotated:
+        value = _schema(args[0])
+        for constraint in args[1:]:
+            if isinstance(constraint, NotNone):
+                if 'anyOf' in value:
+                    choices = [item for item in value['anyOf'] if item != {'type': 'null'}]
+                    value = {**value, 'anyOf': choices} if choices else {'not': {}}
+                elif not value or value.get('type') == 'null':
+                    value.setdefault('allOf', []).append({'not': {'type': 'null'}})
+            elif isinstance(constraint, Positive):
+                value['exclusiveMinimum'] = 0
+            elif isinstance(constraint, NonNegative):
+                value['minimum'] = 0
+            elif isinstance(constraint, NonZero):
+                value['not'] = {'const': 0}
+            elif isinstance(constraint, NonEmpty):
+                value.update(minLength=1, pattern=r'\S')
+            elif isinstance(constraint, Range):
+                value.update(minimum=constraint.minimum, maximum=constraint.maximum)
+        return value
     if origin in (typing.Union, types.UnionType):
         return {'anyOf': [_schema(item) for item in args]}
     if origin is typing.Literal:
         return {'enum': list(args)}
-    if origin in (list, tuple, set):
+    if origin in (list, tuple, set) or annotation in (list, tuple, set):
+        if origin is tuple and args and args[-1] is not Ellipsis:
+            return {'type': 'array', 'items': [_schema(item) for item in args], 'minItems': len(args), 'maxItems': len(args)}
         return {'type': 'array', 'items': _schema(args[0]) if args else {}}
     if origin is dict or annotation is dict:
-        return {'type': 'object'}
+        return {'type': 'object', **({'additionalProperties': _schema(args[1])} if len(args) > 1 else {})}
     if annotation in (str, int, float, bool, type(None)):
         return {'type': {str: 'string', int: 'integer', float: 'number', bool: 'boolean', type(None): 'null'}[annotation]}
     if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
         return {'enum': [member.value for member in annotation]}
     if isinstance(annotation, type) and callable(getattr(annotation, 'to_dict', None)):
-        return {'$ref': '#/$defs/' + annotation.__name__}
+        return {'$ref': '#/$defs/' + annotation.__name__.replace('~', '~0').replace('/', '~1')}
     return {}
 
 
@@ -60,15 +85,37 @@ def catalogue_manifest(planner):
                     declared.add(item)
                     pending.append(item)
                 stack.extend(typing.get_args(item))
+    public = planner.get_catalogue()
+    configurable = set(public['configuration_types'])
     type_rows = {}
     for cls in sorted(declared, key=lambda item: (item.__name__, item.__module__)):
         if cls.__name__ in type_rows and type_rows[cls.__name__]['module'] != cls.__module__:
             raise PlannerError('CATALOGUE_TYPE_CONFLICT', 'Два публичных типа имеют одинаковый MSB ID', type_id=cls.__name__)
-        hints = typing.get_type_hints(cls)
+        hints = typing.get_type_hints(cls, include_extras=True)
         properties = {name: _schema(annotation) for name, annotation in hints.items() if not name.startswith('_')}
+        required, defaults = [], {}
+        for name, annotation in hints.items():
+            if name.startswith('_'):
+                continue
+            default = inspect.getattr_static(cls, name, None)
+            if default is not None:
+                try:
+                    import json
+                    defaults[name] = json.loads(json_bytes(default))
+                except (TypeError, ValueError):
+                    pass
+            if typing.get_origin(annotation) is typing.Annotated and any(
+                    isinstance(constraint, NotNone) for constraint in typing.get_args(annotation)[1:]) and default is None:
+                required.append(name)
+        entity = callable(getattr(cls, 'to_dict', None))
+        if entity:
+            properties['type'] = {'type': 'string', 'const': cls.__name__}
+        schema = ({'type': 'object', 'properties': properties, 'required': sorted(required)} if entity else _schema(cls))
         type_rows[cls.__name__] = {'id': cls.__name__, 'module': cls.__module__,
             'lineage': [base.__name__ for base in cls.__mro__], 'description': cls.__doc__ or '',
-            'presentation_schema': {'type': 'object', 'properties': properties},
+            'presentation_schema': schema, 'defaults': defaults,
+            'configurable': cls.__name__ in configurable,
+            'field_descriptions': public.get('field_descriptions', {}).get(cls.__name__, {}),
             'validation': 'MSB/provider', 'units': None, 'frame': None, 'time_scale': None}
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
         'status': plugin.availability.get('status', 'installed')}
@@ -81,6 +128,7 @@ def catalogue_manifest(planner):
             'title': hints.get('title', identifier), 'group': hints.get('group'), 'level': hints.get('level'),
             'availability': providers.get(contract['provider_id'], {}).get('status', 'installed'),
             'input_port': {'types': contract['input_types'], 'cardinality': 'one', 'formats': contract['input_formats'],
+                           'format_variants': contract.get('input_format_variants', {}),
                            'unit': None, 'frame': None, 'time_scale': None, **hints.get('input_port', {})},
             'output_port': {'types': contract['result_types'], 'cardinality': 'one', 'formats': contract['result_formats'],
                             'unit': None, 'frame': None, 'time_scale': None, **hints.get('output_port', {})},

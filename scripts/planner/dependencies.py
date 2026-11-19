@@ -63,7 +63,7 @@ def sync_sources(lock):
         if populated and command(["git", "status", "--porcelain", "--untracked-files=no"], cwd=directory):
             raise RuntimeError(f"{name}: есть tracked edits; sync не перезаписывает исходники")
         exists = subprocess.run(["git", "cat-file", "-e", configuration["commit"] + "^{commit}"], cwd=directory,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0
         if not exists:
             command(["git", "fetch", "origin", configuration["commit"]], cwd=directory)
         command(["git", "checkout", "--detach", configuration["commit"]], cwd=directory)

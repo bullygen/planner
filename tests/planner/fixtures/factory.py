@@ -1,4 +1,5 @@
 """Explicit historical input provider for regression tests."""
+from functools import partial
 
 
 def demo(scenario="antennaarray", *, seed=42, **options):
@@ -6,4 +7,9 @@ def demo(scenario="antennaarray", *, seed=42, **options):
     module = {"antennaarray": antenna, "spacecraft": spacecraft, "svlbi": interferometry, "training": training}[scenario]
     return module.demo_intent(seed=seed, **options)
 
-__test__ = False
+
+def plugin():
+    from planner.runtime.extensions import ApplicationPlugin, ExampleTemplate
+    return ApplicationPlugin(name="regression-inputs", examples={
+        name: ExampleTemplate(title=name, factory=partial(demo, name), instruction="Regression input")
+        for name in ("antennaarray", "spacecraft", "svlbi", "training")})

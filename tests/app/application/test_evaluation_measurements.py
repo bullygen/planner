@@ -124,7 +124,7 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     output = json.loads((directory/'output-project.json').read_text())
     assert job['id'] not in output['items']  # Недиетерминированный manifest вне replay graph.
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
-    app.state.auth.create_user('reader', 'short-counter-password', 'viewer', bootstrap=True)
+    app.state.auth.create_user('reader', 'short-counter-password', 'viewer')
     with TestClient(app) as client:
         url = f"/api/projects/measured/objects/{final['result_name']}/tasks/evaluation_measurements"
         assert client.get(url).status_code == 401

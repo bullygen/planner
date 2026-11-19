@@ -282,7 +282,8 @@ class ProjectService:
             rows = [public_event(row) for row in connection.execute(select(events).where(
                 events.c.project_id == project_id, events.c.cursor > after).order_by(events.c.cursor).limit(limit)).mappings()]
             from aps_app.projects.access import contains
-            visible = rows if contains(access['read_paths'], '') else [row for row in rows if not row['run_id']]
+            visible = rows if contains(access['read_paths'], '') else [row for row in rows
+                if not row['run_id'] and not row['kind'].startswith('docs.')]
             head = connection.execute(select(projects.c.event_cursor).where(projects.c.id == project_id)).scalar_one()
             return {'events': visible, 'cursor': rows[-1]['cursor'] if rows else after, 'head_cursor': head}
 

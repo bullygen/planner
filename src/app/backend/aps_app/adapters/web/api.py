@@ -141,6 +141,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   "ENVIRONMENT_REVISION_CONFLICT": 409, "ENVIRONMENT_NOT_FOUND": 404,
                   'RESOURCE_REVISION_CONFLICT': 409, 'RESOURCE_CAPACITY_IN_USE': 409,
                   'RESOURCE_MIGRATION_REQUIRED': 409, 'RESOURCE_POOL_NOT_FOUND': 404,
+                  'DOC_NOT_FOUND': 404, 'DOC_FULL_READ_REQUIRED': 403,
+                  'REFERENCE_NOT_FOUND': 404, 'REFERENCE_UNAVAILABLE': 503, 'REFERENCE_VERSION_CHANGED': 409,
                   "BRANCH_NOT_FOUND": 404, "REVISION_NOT_FOUND": 404, "DRAFT_NOT_FOUND": 404,
                   "PROJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
         return JSONResponse(error.to_dict(), status_code=status)
@@ -208,6 +210,14 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     from aps_app.projects.http import install_routes
     install_routes(app, project_service, authorize, json_body,
                    partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
+    from aps_app.docs_sync.http import install_routes as install_document_routes
+    install_document_routes(app, project_service, authorize, json_body)
+    from aps_app.catalogue.http import install_routes as install_catalogue_routes
+    install_catalogue_routes(app, project_service, authorize, json_body)
+    from aps_app.reference.http import install_routes as install_reference_routes
+    install_reference_routes(app, project_service, authorize)
+    from aps_app.projects.context import install_routes as install_context_routes
+    install_context_routes(app, project_service, authorize)
 
     @app.post('/api/v1/tokens')
     async def issue_token(request: Request):
@@ -657,6 +667,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         return {"ok": True, "message": "Пароль изменён; войдите снова"}
 
     ui = Path(__file__).resolve().parents[2] / "ui"
+    workbench = Path(__file__).resolve().parents[2] / 'web_assets'
+    if (workbench / 'index.html').is_file():
+        app.mount('/workbench', StaticFiles(directory=workbench, html=True), name='workbench')
     if ui.is_dir():
         app.mount("/static", StaticFiles(directory=ui), name="static")
         @app.get("/")

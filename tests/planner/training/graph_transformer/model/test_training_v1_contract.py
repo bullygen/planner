@@ -80,3 +80,5 @@ def test_neural_proposal_cannot_certify_itself_or_bypass_external_repair(input_f
     assert fallbacks == ([] if accepted else [intent])
     assert result.diagnostics['learned']['repair_calls'] == 1
     assert result.diagnostics['learned']['fallback']['used'] is not accepted
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

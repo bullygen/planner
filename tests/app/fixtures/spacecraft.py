@@ -89,5 +89,3 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
                                               "scientific_value": 1., "urgency": 0.,
                                               "partial_science_allowed": False}))
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
-
-__test__ = False

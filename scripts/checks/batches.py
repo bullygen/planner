@@ -6,21 +6,25 @@ Acceptance is derived from new JUnit files, never from those timing estimates.
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
 
-def main():
+
+def main(owner):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('prepare', 'run', 'report'))
     parser.add_argument('--directory', required=True, type=Path)
     parser.add_argument('--collection', type=Path)
     parser.add_argument('--timings', action='append', default=[], type=Path)
     parser.add_argument('--index', type=int)
+    parser.add_argument('--python', type=Path, default=Path(sys.executable))
+    parser.add_argument('--test-mode', choices=('source', 'installed'), default='installed')
+    parser.add_argument('--migration-map', type=Path, help='Translate historical timing IDs, never their pass/fail results')
     args = parser.parse_args()
     root = args.directory
     plan = root / 'batches.json'
@@ -30,6 +34,7 @@ def main():
         nodes = [line.strip() for line in args.collection.read_text().splitlines()
                  if line.startswith('tests/') and '::' in line]
         assert nodes and len(nodes) == len(set(nodes))
+        assert all(node.startswith('tests/' + owner + '/') for node in nodes), 'The collection must belong to this suite'
         durations = {}
         for source in args.timings:
             paths = source.glob('*.xml') if source.is_dir() else [source]
@@ -39,12 +44,21 @@ def main():
                         continue
                     key = case.attrib.get('classname', ''), case.attrib['name']
                     durations[key] = max(durations.get(key, 0.), float(case.attrib.get('time', 0.)))
+        timing_map = json.loads(args.migration_map.read_text())['nodes'] if args.migration_map else {}
+        reverse = {new: old for old, new in timing_map.items()}
         batches, batch, seconds = [], [], 0.
         for node in nodes:
             parts = node.split('::')
             key = '.'.join([parts[0].removesuffix('.py').replace('/', '.'), *parts[1:-1]]), parts[-1]
-            cost = durations.get(key, .25)
-            if batch and (seconds + cost > 18 or len(batch) >= 35):
+            address = parts[0] + '::' + parts[1].split('[', 1)[0]
+            old = reverse.get(address)
+            if old:
+                old_parts = (old + node[len(address):]).split('::')
+                old_key = '.'.join([old_parts[0].removesuffix('.py').replace('/', '.'), *old_parts[1:-1]]), old_parts[-1]
+            else:
+                old_key = key
+            cost = durations.get(key, durations.get(old_key, .25))
+            if batch and (seconds + cost > 18 or len(batch) >= (15 if owner == 'app' else 35)):
                 batches.append(batch)
                 batch, seconds = [], 0.
             batch.append(node)
@@ -52,21 +66,22 @@ def main():
         if batch:
             batches.append(batch)
         root.mkdir(parents=True, exist_ok=True)
-        plan.write_text(json.dumps({'collection': str(args.collection), 'nodes': nodes, 'batches': batches,
+        plan.write_text(json.dumps({'suite': owner, 'mode': args.test_mode, 'python': str(args.python.absolute()),
+                                   'collection': str(args.collection), 'nodes': nodes, 'batches': batches,
                                    'timing_estimates_only': list(map(str, args.timings))}, indent=2) + '\n')
         print(json.dumps({'tests': len(nodes), 'batches': len(batches)}))
         return
     record = json.loads(plan.read_text())
+    assert record['suite'] == owner
     if args.mode == 'run':
         nodes = record['batches'][args.index]
         prefix = root / f'batch-{args.index:03d}'
         if prefix.with_suffix('.json').exists():
             raise SystemExit('Refusing to overwrite a completed batch')
-        environment = dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (
-            Path('src').resolve(), Path('src/app/backend').resolve()))))
         started = time.monotonic()
-        result = subprocess.run([sys.executable, '-m', 'pytest', '-q', *nodes,
-                                 '--junitxml=' + str(prefix.with_suffix('.xml'))], env=environment, check=False)
+        result = subprocess.run([record['python'], '-I', str(ROOT / 'scripts' / owner / 'check_tests.py'),
+            '--mode', record['mode'], '--', '-q', *nodes, '--junitxml=' + str(prefix.with_suffix('.xml'))],
+            cwd=ROOT, check=False)
         prefix.with_suffix('.json').write_text(json.dumps({'nodes': nodes, 'exit_code': result.returncode,
                                                           'wall_s': time.monotonic() - started}, indent=2) + '\n')
         raise SystemExit(result.returncode)
@@ -90,7 +105,3 @@ def main():
               'status': 'PASS' if not (failed or absent or skipped) else 'INCOMPLETE'}
     (root / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False))
-
-
-if __name__ == '__main__':
-    main()

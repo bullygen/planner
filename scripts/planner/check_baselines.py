@@ -52,28 +52,12 @@ def evaluation_values(result):
 def capture(case, directory):
     """Execute the same standalone public Python examples used by authors of providers."""
     if case == 'catalogue':
-        from aps_app.jobs.job_manager import JobManager
         from planner import MissionPlanner
         from planner.domain import MissionProject
         planner = MissionPlanner(MissionProject(name='contract-baseline'))
         catalogue = planner.get_catalogue()
-        if 'public_operations' in catalogue:
-            rows = list(catalogue['public_operations'].values())
-            return {'matrix': rows, 'catalogue': catalogue}, rows
-        rows = []
-        for name, operation in catalogue['operations'].items():
-            rows.append({'id': name, 'route': name, 'metadata': operation,
-                         'runtime': 'trainer' if name in JobManager.TRAINING_OPERATIONS else
-                         'worker' if name in JobManager.HEAVY_OPERATIONS else 'interactive',
-                         'interfaces': ['Python', 'CLI', 'HTTP', 'MSB pipeline'],
-                         'declared_schema': None})
-        for plugin in planner.registry.application_plugins():
-            for task in plugin.tasks:
-                rows.append({'id': task.TASK, 'route': 'run_task', 'provider': plugin.name,
-                             'metadata': catalogue['tasks'][task.TASK],
-                             'runtime': task.EXECUTION_KIND,
-                             'interfaces': ['Python', 'CLI', 'HTTP', 'MSB pipeline'],
-                             'declared_schema': None})
+        rows = list(catalogue['public_operations'].values())
+        planner.close()
         return {'matrix': rows, 'catalogue': catalogue}, rows
     module = runpy.run_path(str(ROOT / 'tutorials' / TUTORIALS[case]))
     if case == 'soap':

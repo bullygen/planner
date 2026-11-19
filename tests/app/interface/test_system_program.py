@@ -20,7 +20,7 @@ def test_system_program_runs_through_queue_and_preserves_global_goal_identity(tm
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name,planner.project)
-    app.state.auth.create_user('operator','system-program-password','planner',bootstrap=True)
+    app.state.auth.create_user('operator','system-program-password','planner')
     with TestClient(app) as client:
         login=client.post('/api/session/login',json={'username':'operator','password':'system-program-password'})
         client.headers['x-csrf-token']=login.json()['csrf_token']

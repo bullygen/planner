@@ -30,7 +30,7 @@ def environment(output, wheels, *, dependency_site=None):
         (site / 'verification-dependencies.pth').write_text(str(Path(dependency_site).resolve()) + '\n')
     arguments = ['--no-deps', '--no-index'] if dependency_site is not None else []
     run(target / 'bin/python', '-I', '-m', 'pip', 'install', '--ignore-installed', '--no-compile', *arguments, *wheels)
-    value = {'python': str((target / 'bin/python').resolve()), 'dependency_site': str(dependency_site) if dependency_site else None,
+    value = {'python': str((target / 'bin/python').absolute()), 'dependency_site': str(dependency_site) if dependency_site else None,
         'dependency_mode': 'prior dependencies via pth; not a clean dependency installation' if dependency_site else 'fresh pip dependencies',
         'checkout_src_on_path': False, 'wheels': [receipt(wheel) for wheel in wheels]}
     (output / 'environment.json').write_text(json.dumps(value, indent=2) + '\n')

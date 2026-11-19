@@ -204,3 +204,6 @@ def test_family_allocation_obeys_budget_and_repeats_exactly(collect, budget):
     assert all(record['status'] == 'FEASIBLE' for record in records)
     _, repeated, _ = collect.run(config=config, instances=instances)
     assert rows == repeated and config == selection(max_instances=3, max_rollouts=budget)
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

@@ -114,3 +114,15 @@ auth_tokens = Table('auth_tokens', metadata,
 auth_migrations = Table('auth_migrations', metadata,
     Column('id', Text, primary_key=True), Column('source_digest', Text, nullable=False),
     Column('created', Float, nullable=False), Column('counts', Text, nullable=False))
+
+doc_requests = Table('doc_requests', metadata,
+    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('user_id', Text, nullable=False), Column('request_key', Text, nullable=False),
+    Column('request_hash', Text, nullable=False), Column('payload', Text, nullable=False),
+    Column('status', Text, nullable=False), Column('commit_sha', Text),
+    Column('sync_status', Text, nullable=False), Column('error_code', Text),
+    Column('created_at', Float, nullable=False))
+doc_remotes = Table('doc_remotes', metadata,
+    Column('project_id', Text, primary_key=True), Column('url', Text, nullable=False),
+    Column('branch', Text, nullable=False), Column('revision', BigInteger, nullable=False),
+    Column('allow_local', Integer, nullable=False), Column('synced_head', Text))

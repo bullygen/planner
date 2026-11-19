@@ -13,7 +13,7 @@ def test_http_lists_model_objects_and_worker_freezes_single_input(tmp_path):
     app = create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name,planner.project)
-    app.state.auth.create_user('operator','binding-test-password','planner',bootstrap=True)
+    app.state.auth.create_user('operator','binding-test-password','planner')
     with TestClient(app) as client:
         login=client.post('/api/session/login',json={'username':'operator','password':'binding-test-password'})
         client.headers['x-csrf-token']=login.json()['csrf_token']

@@ -5,6 +5,8 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
+
+from tests.planner.fixtures.control import ControlInterrupted as JobInterrupted
 from planner.domain import Action, PlanEvaluation, ScheduleCandidate
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -196,6 +198,22 @@ def test_early_failure_uses_only_classical_pool_and_no_teacher(outer_fixture, mo
     assert data.evaluated == [0., 1., 2., 3., 4., 5.]
 
 
+@pytest.mark.parametrize('stage', ['teacher', 'prediction', 'load'])
+def test_cancellation_and_non_model_errors_are_not_hidden(outer_fixture, monkeypatch, stage):
+    data = outer_fixture
+    error = JobInterrupted('CANCELLED') if stage == 'prediction' else PlannerError('LITERAL_SOLVER_ERROR', 'literal')
+    def broken(*args, **kwargs): raise error
+    from planner.plugins.outer.optimization import learned_selection
+    module, name = (learned_selection, 'prepare_teacher') if stage == 'teacher' else (
+        inference, 'value_prediction' if stage == 'prediction' else 'ModelBundle')
+    monkeypatch.setattr(module, name, broken)
+    with pytest.raises(type(error)) as caught:
+        data.optimize(generations=3)
+    assert caught.value is error
+    assert data.evaluated == ([] if stage == 'load' else [0., 1., 2., 3.])
+    assert not (data.directory / 'result.json').exists()
+
+
 @pytest.mark.parametrize('stage', ['load', 'prediction'])
 def test_error_tensor_is_released_before_classical_evaluation(outer_fixture, monkeypatch, stage):
     import weakref
@@ -250,3 +268,7 @@ def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
     expected = ('GRAPH_SIZE_INVALID' if field == 'node' else 'EDGES_COUNT_OUTSIDE_VALIDATION') if not values else field.upper() + '_FEATURE_' + code
     assert result['reasons'] == [expected]
     json.dumps(result, allow_nan=False)
+
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
+
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency

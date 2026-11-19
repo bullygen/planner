@@ -63,5 +63,3 @@ def scan_batch(science_source_id, calibrator_id, *, scan_count, scan_duration_s,
             scan(f"{batch_id}:calibration-{index // 3}", calibrator_id, "calibration_scan", calibration_duration_s,
                  dict(calibration_parameters, calibrates_goal_ids=[f"{batch_id}:science-{i}" for i in range(index - 2, index + 1)]))
     return goals, constraints
-
-__test__ = False

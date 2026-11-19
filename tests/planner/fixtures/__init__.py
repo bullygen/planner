@@ -1,1 +1,1 @@
-"""planner verification support; not shipped in runtime wheels."""
+"""Synthetic regression inputs; never imported by the installed application."""

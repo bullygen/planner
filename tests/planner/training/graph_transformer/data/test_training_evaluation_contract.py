@@ -494,3 +494,5 @@ def test_soap_changed_input_receipt_cannot_be_used_as_label(ready_evaluation, tm
     with pytest.raises(PlannerError, match='PROVENANCE_INPUT_CHANGED'):
         SpacecraftTrainingDomain().retain_rollout_outputs(ready_evaluation.planner, execution, {'provenance': {}}, retain_raw=False)
     assert not ready_evaluation.calls
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

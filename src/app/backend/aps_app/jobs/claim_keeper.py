@@ -42,14 +42,14 @@ class ClaimKeeper:
         self.thread.start()
         return self
 
-    def check(self, *, controls=True):
+    def check(self, *, controls=True, budget=True):
         with self.lock:
             state, error, last = self.state, self.error, self.last_success
         if error is not None:
             raise error
         if time.monotonic() - last >= self.jobs.queue.lease_seconds:
             raise PlannerError('JOB_LEASE_EXPIRED', 'Не подтверждено своевременное продление lease')
-        if self.previous.get('wall_time_s', 0.) + time.monotonic() - self.started >= self.wall_limit:
+        if budget and self.previous.get('wall_time_s', 0.) + time.monotonic() - self.started >= self.wall_limit:
             raise PlannerError('COMPUTE_BUDGET_EXHAUSTED', 'Исчерпан wall-time бюджет вместе с подготовкой входов')
         if controls and state['status'] == 'RUNNING' and state['requested'] in {'pause', 'cancel'}:
             raise JobInterrupted('PAUSED' if state['requested'] == 'pause' else 'CANCELLED')

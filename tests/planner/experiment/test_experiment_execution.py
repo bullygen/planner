@@ -5,6 +5,8 @@ from copy import deepcopy
 
 import pytest
 from tests.planner.experiment.test_experiment_protocol import definition
+
+from planner.runtime.compute_budget import RuntimeBudget, resolve_limits
 from planner.errors import PlannerError
 from tests.planner.fixtures.antenna import demo_intent
 
@@ -35,6 +37,42 @@ def protocol_definition():
     value['compute_budget'].update(wall_time_s=30., cpu_time_s=30., rss_bytes=512 * 1024**2, disk_bytes=16 * 1024**2)
     value['artifact_policy']['formats'] = ['json', 'csv']
     return value
+
+
+def test_zero_native_budget_is_an_enforced_limit(tmp_path):
+    budget = RuntimeBudget(tmp_path, resolve_limits({'simulator_calls': 0}))
+    assert json.loads((tmp_path / 'simulator-calls.json').read_text())['count'] == 0
+    with pytest.raises(PlannerError, match='COMPUTE_BUDGET_EXHAUSTED'):
+        budget.consume_simulator_call()
+    assert budget.calls == 0
+
+
+def test_scoped_reproduction_budget_preserves_outer_counters_and_restores_context(tmp_path):
+    from planner.ports.runtime_budget import (
+        budget_scope,
+        consume_simulator_call,
+        install_budget,
+        memory_budget_bytes,
+    )
+    (tmp_path / 'outer').mkdir(); (tmp_path / 'inner').mkdir(); (tmp_path / 'different').mkdir()
+    limits = resolve_limits({'simulator_calls': 1, 'rss_bytes': 1024**2})
+    outer = RuntimeBudget(tmp_path / 'outer', limits)
+    inner = RuntimeBudget(tmp_path / 'inner', limits)
+    other = RuntimeBudget(tmp_path / 'different', limits | {'rss_bytes': 2 * 1024**2})
+    install_budget(outer)
+    try:
+        with budget_scope(inner) as active:
+            assert active is outer
+            consume_simulator_call()
+        assert outer.calls == 1 and inner.calls == 0
+        with pytest.raises(PlannerError, match='COMPUTE_BUDGET_CONTEXT'), budget_scope(other):
+            pytest.fail('Different nested budget must not replace the active limit')
+        assert memory_budget_bytes() == 1024**2
+    finally:
+        install_budget(None)
+    with budget_scope(inner):
+        assert memory_budget_bytes() == 1024**2
+    assert memory_budget_bytes() is None
 
 
 def test_method_cannot_override_declared_pairing_seed():

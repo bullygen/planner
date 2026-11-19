@@ -5,11 +5,230 @@
 `a761f14`, включающий предыдущие изменения; полный ID — в машинном протоколе.
 Новые незакоммиченные правки продолжают эту цель. Коммит завершения —
 только после итоговых проверок всей цели.
-Новые три пространства, RunScript, MCP и rootless-поставка
-пока отсутствуют. Матрица направлений: 0/45; T/P/S/D не смешиваются.
+Три полных пространства, RunScript, MCP и rootless-поставка пока отсутствуют;
+первый маршрут конструктора G3 реализован. Матрица 0/45; T/P/S/D не смешиваются.
 
-Функциональные проверки текущего среза завершены; активных вычислительных
-процессов нет. Последняя установленная поставка указана в разделе ресурсов.
+## Приоритет следующего продолжения
+
+Владелец спросил о длительности и позднем использовании готовых компонентов.
+Серверный G2 затянулся до появления короткого сквозного UI-маршрута.
+Существующие HTTP contracts проектов/ревизий/каталога/jobs уже позволяют
+независимый старт G3 (CURRENT допускает его после закрепления контрактов).
+Следующий рабочий срез: React/Vite, React Flow и Dockview в `src/app/web`;
+редактирование существующего PipelineDefinition → ревизия через API →
+общая очередь → чтение результата. Сначала совместимость закреплённых
+версий/лицензий и этот маршрут, затем расширение пространств.
+Не продолжать подряд всю низкоуровневую инфраструктуру до первого UI.
+Открытые launcher/изоляция/installer и T/P/S/D сохраняются в приёмке;
+G2 целиком не объявлен законченным.
+
+### G3: выполняемый короткий маршрут
+
+Создан `src/app/web`: React 19.3.1, React Flow 13.0.2, Dockview/core +
+React bindings 8.9.1, TanStack Query 5.108.1, RJSF/Ajv 6.11.1, Vite 8.3.8,
+TypeScript 7.0.2. Версии и integrity закреплены package-lock; отдельный
+Node v26.13.1 скачан с официального сайта и проверен по SHA-256 (toolchain.json).
+Системный Node 18 не менялся. Новый scripts/app/check_web.py соблюдает guard,
+строит assets, dependency inventory/NOTICE и manifest хэшей исходников.
+App builder отвергает устаревшие assets; planner остаётся внешним wheel.
+
+Новый `/workbench/` предоставляет проекты/ветви, палитру контрактов, граф,
+инспектор, сохранение ревизии и очередь. Код использует текущие HTTP endpoints
+и MSB PipelineDefinition. Исходный интерфейс пока остаётся на `/`.
+Известные ограничения: ещё нет трёх полных пространств, Git-статей, IDE,
+типизированных портов/проверки всех связей в UI и полного управления jobs.
+Произвольный Python не превращается в граф. Матрица 0/45 и P/S/D открыты.
+
+Протоколы — `build/verification/app/g3/route`. Последний app wheel —
+`delivery/wheels`, установлен в consumer/venv; core wheel из test-split
+не пересобирался. Assets имеют NOTICE и inventory 69 установленных npm packages.
+Два TS-теста и 11 прежних HTTP/security/package случаев прошли, последние
+за 51.466 s/358.79 MiB в guard. Проверки wheel contents/runtime прошли отдельно.
+
+Browser-delivery завершился exit 0: реальные Chromium, HTTP с cookie/CSRF,
+fork, MSB configure, PipelineDefinition, общая очередь, отдельный worker,
+результат value=4, отказ второму пользователю 404 и восстановление черновика.
+Проверены видимость обоих узлов и отсутствие console/page errors.
+Служба 21.772 s, kernel memory.peak 511.43 MiB; это один локальный fixture,
+не p95/нагрузочный или научный gate. Снимки — browser-delivery/result.png
+и workbench.png, сохранённый project/CAS/journal — browser-delivery/data.
+
+Первые ошибки сохранены: select label, fixture-worker в thread, неоднозначный
+селектор. Browser-third дошёл до результата, но teardown завис до guard timeout;
+его внутренний report PASS не считается успешным завершением. После исправления
+остановки группы fixture браузерные прогоны fourth/final/delivery завершились.
+Последний wheel улучшил fitView и компактный вывод результата. Активных
+проверочных процессов нет. Следующий срез — расширение G3 (предметные формы,
+типизированные связи, Knowledge/Git), без возврата ко всей инфраструктуре G2
+до появления этих возможностей. Ограничения текущего UI перечислены в
+docs/app/architecture/WORKBENCH.md, включая неподтверждённый submit после закрытия
+вкладки и ещё не реализованные Python roundtrip/IDE.
+
+Итог этого среза — route/acceptance.json. Повторный `npm ci` по lock-файлу
+прошёл (69 packages, 3.127 s, 369.92 MiB); проверены 16 документов app.
+Consumer/current-artifacts.json указывает актуальные app/planner wheels.
+Промежуточные G3 app wheels и прежний G2 launcher venv удалены после проверки;
+их receipts/logs, итоговый app wheel и независимый planner wheel сохранены.
+
+### G3: «Знания» и Git-статьи
+
+Добавлены docs_sync (Git CLI/service/HTTP/sync worker), Alembic 0008 и
+Milkdown/Crepe 7.23.0. Knowledge использует общий проект, каталог контрактов,
+поиск, Markdown/GFM и KaTeX MathML; операция переносится в тот же граф.
+Generated contract не редактируется, смена digest требует проверки статьи.
+SQL-черновик сохраняется до Git; ref CAS и prepared commit восстанавливают
+потерянный SQL acknowledgement. Sync outbox — в прежней Database. Обычный
+push идёт в aps-docs/<project>; force/hook bypass нет. API не получает remote
+URL/credentials. Нужны полный read scope и отдельно docs.edit для записи.
+Частичным читателям не выдаются статьи/events; draft закрыт другим участникам.
+
+Протоколы — build/verification/app/g3/knowledge. Финальный wheel — final/wheels,
+установлен в consumer/venv; planner прежний из test-split. 14 installed cases
+(документы + events) и 8 private PostgreSQL cases прошли. Native Git tests:
+push, receive hook, outage/divergence, idempotency, crash после ref update,
+черновик и смена контракта. Копия раннего G3 проекта перешла 0007→0008:
+HTTP result идентичен, 25 предметных файлов не изменились.
+
+Browser-users прошёл Milkdown → Git → sync worker → remote confirmation,
+MathML, HTML/URL rejection, конфликт двух разных авторов, private draft 404
+и переход в граф. Terminal exit 0: 25.143 s, kernel peak 502.45 MiB.
+Это локальный функциональный fixture, не серверный/performance/science gate.
+Исправлены Crepe Latex/CodeMirror dependency, data-font inline, textarea labels
+и KaTeX HTML inline styles. MathML — штатный режим KaTeX; assetsInlineLimit=0;
+CSP не ослаблена. Исходные ошибки сохранены. Npm cold install остановлен
+штатным 60 s guard; после terminal завершения cache resume прошёл за 5.231 s.
+
+Открыты импорт/получение внешней книги, GitHub PR/credential deployment,
+per-article ACL, вся предметная база знаний/виджеты; typed graph/forms, IDE,
+MCP и последующие G4–G7. Native Git remote проверен локально, не на GitHub
+или целевом сервере. Полная Goal и 0/45 ячеек сохраняются. Следующий шаг —
+типизированные связи и предметные формы G3. Активных проверочных процессов нет.
+
+Итог — knowledge/acceptance.json; повторный graph route прошёл. `npm ci`
+восстановил 320 packages по lock за 6.124 s/620.46 MiB. Package/runtime/docs/lint
+проверки прошли. Промежуточные knowledge wheels и прежний route consumer venv
+удалены; финальные wheel, receipts и уникальные данные/ошибки сохранены.
+Для дальнейших проверок использовать knowledge/consumer/venv, а не удалённый
+route/consumer/venv. App PROGRESS сжат до текущего состояния и ссылок на протоколы.
+
+### G3: метаданные типов и связей — следующий незавершённый срез
+
+Владелец уточнил общую синхронизацию трёх пространств и состав «Знаний».
+Цель включает общий project/branch/revision/selection, live updates после
+проверки, planner API/руководства/полные исходники туториалов в Knowledge.
+Исходная техническая документация остаётся в docs/planner; документация
+приложения — в docs/app. Сейчас библиотечная книга/туториалы ещё не встроены
+в новое пространство; IDE/graph-code roundtrip также не подключены.
+
+Начата серверная подготовка форм и typed edges: catalogue/manifest.py
+экспортирует Annotated constraints, required/defaults, nested refs, descriptions,
+configurable flags и type-specific formats. Новый catalogue/http.py даёт
+runtime-catalogue и connections/check. Structural checker различает
+COMPATIBLE/INCOMPATIBLE/UNKNOWN по типам/наследованию, формату, cardinality,
+unit/frame/time scale; ничего не преобразует и не выполняет модели.
+Foreign manifest читается без provider import. UI эти endpoints пока не использует.
+
+Протоколы — build/verification/app/g3/typed. 19 source и 19 installed cases
+(новые metadata/HTTP и прежние environments) прошли. App wheel/consumer —
+typed/consumer; planner прежний внешний wheel test-split. Package contents
+и app documentation проверены. UI формы/typed handles, environment selector
+и budget editor ещё нужно подключить; никакие новые 45 ячейки не закрыты.
+
+Использовать существующие InputForm schemas: planner.runtime.input_forms и
+planner.operations.workflow.Configure, без расширения whitelist ради UI.
+В catalogue configuration_types только 7 корневых видов; предметные формы
+публикуют полноценные schemas (в том числе experiment_system) и создают их.
+Для RJSF нужен штатный Ajv precompiled путь при строгой CSP, включая anyOf/
+oneOf/refs; не включать unsafe-eval и не создавать второй validator.
+Рабочий Python последнего среза — typed/consumer/venv. Полная Goal активна.
+
+## Разделение тестов и проверок — завершённый срез
+
+По указанию владельца tests/planner и scripts/planner проверяют библиотеку,
+tests/app и scripts/app — приложение. Общие механизмы находятся в scripts/checks;
+local_check сохраняет прежние пределы. App импортирует установленный wheel
+planner; checkout/editable и выбор другой тестовой группы явно отклоняются.
+Связи между тестовыми деревьями отсутствуют. Нужные фикстуры принадлежат
+соответствующей группе и не входят в runtime wheel. Два root pytest-конфига
+и явные paths исключают неявный collection по absolute cwd с [Work].
+
+Собственная collection до переноса — 4694 случая. После разделения и удаления
+случайной зависимости физических cancellation fixtures от app: planner 4179,
+app 515. Полные последовательные прогоны из wheel завершены: 4179/4179 и
+515/515, без пропусков и неожиданных node IDs. Exact coverage учитывает
+сохранённые исходы и явные повторные проверки; данные G1 не заменяют эти результаты.
+Максимум memory.peak групп: planner 364.71 MiB, app 404.03 MiB.
+
+Протоколы находятся в build/verification/test-split:
+- before, migration-map.json, script-map.json, original-test-hashes.json;
+- collection-preservation-final.json: все случаи сохранены, изменился один
+  параметр-ID, содержащий перенесённый путь скрипта;
+- test-body-audit.json: сравнение 2278 функций/классов после нормализации
+  импортов/путей. Позднейшие адаптации app fixtures и бюджетной проверки
+  перечислены ниже и подтверждены отдельными повторными запусками;
+- planner-coverage.json и app-coverage.json: полное наблюдаемое покрытие;
+- postgres/tests.xml: 15 проверок через новую app-команду в private PostgreSQL;
+- minimal.json: новый чистый venv с core без app/HTTP/scientific extras;
+- isolation-negative.json: app отвергает src/planner и чужой scope;
+- package/runtime/documentation/example протоколы — отдельны для владельцев.
+
+При переносе восстановлены пропущенный session fixture, импортируемые pytest
+fixtures и их транзитивные re-exports. Устаревший bootstrap=True удалён только
+из создания тестовых неадминистраторов: роли и auth-ограничение сохранены.
+Полный app-прогон также выявил дефекты нового staging: принудительная остановка
+теперь сохраняет причину; бюджет running процесса обслуживает ProcessMonitor;
+preparation time вынесен из закрытого resource_usage в отдельные метаданные receipt.
+Не ослаблялись проверки planner или научные утверждения. Ошибки и rerun XML сохранены.
+
+Planner wheel: test-split/planner-consumer/wheels. Последний app wheel:
+test-split/app-budget-fix/wheels; он установлен в app-consumer. Его обновление
+относительно первоначального app wheel записано в app-consumer/current-artifacts.json.
+Полные test consumers используют научные зависимости .venv через .pth;
+минимальная установка проверена отдельно через pip. Временные оригиналы тестов
+и overlays удалены после проверки сохранности; карты и hashes оставлены.
+
+Во время работы HEAD изменился с a761f14 на пользовательский 8d4cc4a,
+включающий первоначальный перенос. Агент новых commits не создавал.
+Финальные исправления и инструкции остаются рабочими изменениями.
+Полная Goal остаётся активной; G2–G7 и научные/целевые gates этим не закрыты.
+Активных проверочных процессов нет.
+
+## Launcher — текущий срез G2
+
+`aps-launcher` теперь принимает signed start/inspect/stop. Личный SQLite ledger
+сохраняет nonce, generation, immutable identity и container ID. Per-job flock
+сериализует разные процессы. До start сохраняется intent; потерянный ответ
+не разрешает повтор start. Следующая generation требует stop proof.
+В контейнере stdlib entrypoint ждёт read-only gate: namespaces, PID identity,
+CPU/RAM/swap/PID hard limits и capabilities проверяются до исполнения MSB.
+Ответ связан отдельной HMAC-подписью с исходным nonce. Это transport ledger,
+не новая очередь. Общий supervisor/collector пока не использует этот режим.
+
+Собственные протоколы — `build/verification/app/g2/launcher`:
+source-final.xml — 35/35; installed-tests.xml — 36/36 с package boundary;
+новый app wheel — consumer/wheels, planner — прежний внешний wheel test-split.
+Проверки runtime, упаковки и CLI прошли. Исходный namespace diagnostic failure
+сохранён в transport-tests.xml, обработчик исправлен; tests не ослаблены.
+Транспортные сбои проверены имитацией Podman; реальные контейнеры не запускались.
+Installed test cgroup peak — 53.49 MiB; это память проверки, не job/server benchmark.
+
+Свежий host-preflight.json: Podman отсутствует в PATH; generic unshare probe
+получил EPERM при записи uid_map. Это не Podman-specific namespace probe.
+Actuator блокирует Podman внутри local_check, чтобы не выйти в другую scope.
+Дальше: связать signed client/launcher с текущим worker, fencing/heartbeat,
+collector и release reservation; поставка образа и service transport;
+на авторизованном стенде проверить реальные kernel gates, kill/recovery.
+Disk/GPU, foreign-runtime admission, installer и G3–G7 остаются открытыми.
+Полная Goal активна, матрица 0/45. Активных проверочных процессов нет.
+
+## Staging перед launcher
+
+ClaimKeeper продлевает lease во время staging/collection, контролируемое
+чтение/copy проверяет pause/cancel между блоками, staging wall time сохраняется
+в usage. 13 начальных проверок и шесть PostgreSQL случаев прошли в g2/staging.
+Signed launcher-plan остаётся dry-run с HMAC/TTL, profile/image/volume allowlist
+и фиксированным Podman argv; он сам контейнер не запускает. Дальнейший
+actuator и текущая граница его проверки описаны выше.
 
 ## Ресурсные reservations — текущий срез
 

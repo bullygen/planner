@@ -1,6 +1,6 @@
 """Literal saved results for runtime/telemetry tests; no claimed physical execution."""
 
-from planner.domain import Action, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, TwinRunResult, DynamicConstraintFeedback, EngineProfile, EngineSpec, Goals, PlanEvaluation
+from planner.domain import (Action, BlockPlacement, DynamicConstraintFeedback, EngineProfile, EngineSpec, EnsembleResult, Goals, MissionProject, PlanEvaluation, PlanNode, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
 from planner.domain.plans import schedule_hash
 
 
@@ -64,4 +64,23 @@ def antenna_evaluation():
         telemetry=[{'must_not_load': 'telemetry'}])
     return PlanEvaluation(name='evaluation', schedule=schedule, feasible=True, science=science, twin=twin)
 
-__test__ = False
+
+def spacecraft_evaluation():
+    """Буквальные значения с разными единицами, смешанная наука не суммируется."""
+    result = svlbi_evaluation()
+    result.schedule.scenario.scenario = 'spacecraft'
+    result.schedule.scenario.config = {'catalogue_ref': 'catalogue-version-3', 'sources': [{'source_id': 'q'}]}
+    result.schedule.checked_hash = schedule_hash(result.schedule)
+    result.twin.schedule = result.schedule.clone()
+    result.twin.metrics.update(idle_time_s=2500., fuel_used_kg=500., minimum_propellant_reserve_margin_kg=4.)
+    result.twin.metric_units.update(idle_time_s='ms', fuel_used_kg='g', minimum_propellant_reserve_margin_kg='kg')
+    result.twin.final_state['resources']['propellant_kg'] = 24000.
+    result.twin.telemetry_units['propellant_kg'] = 'g'
+    result.science.provenance['schedule_hash'] = result.schedule.checked_hash
+    result.science.metrics = {'scientific_value': 7.5, 'mandatory_completion_fraction': .5,
+                             'too_completion_fraction': None, 'svlbi:session:image_nrmse': .2}
+    result.science.metric_units = {key: '1' for key in result.science.metrics}
+    result.science.fidelity = 'mixed_single_dish_and_visibility'
+    result.objectives = {'configured_science': .42}
+    result.objective_units = {'configured_science': '1'}
+    return result

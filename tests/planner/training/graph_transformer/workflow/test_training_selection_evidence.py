@@ -258,3 +258,5 @@ def test_repeated_episode_across_datasets_counted_once_and_sources_identified(hi
         try: assert item.provenance()['identity'] != first.provenance()['identity']
         finally: connection.close()
     finally: database.close()
+
+from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

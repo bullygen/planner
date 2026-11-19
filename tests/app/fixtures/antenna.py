@@ -61,5 +61,3 @@ def demo_intent(*, seed=42, scan_count=8):
                                   windows=[TimeWindow(name="window", start_s=60. + index * 120,
                                                       end_s=100. + index * 120)]))
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
-
-__test__ = False

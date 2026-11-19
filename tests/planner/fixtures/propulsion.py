@@ -4,6 +4,15 @@
 
 from planner.domain import Goals
 
+
+KINDS = {"momentum_dump", "stabilize_after_dump"}
+
+LINK_FIELDS = ("stabilization_goal_id", "dump_goal_id", "stabilization_policy", "delta_v_measure",
+               "max_residual_wheel_momentum_nms", "max_angular_rate_rad_s", "soap",
+               "target_quaternion_wxyz", "pointing_tolerance_rad", "requires_pointing",
+               "pointing_at_end", "attitude_trajectory", "additional_power_w",
+               "generated_momentum_dump", "momentum_start_index", "hold_before_dump")
+
 def demo_intent(*, stabilization_s=70.):
     """Синтетическая разгрузка и короткая экспозиция; не flight hardware profile.
 
@@ -78,5 +87,3 @@ def automatic_demo_intent():
     return source
 
 from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
-
-__test__ = False

@@ -23,7 +23,7 @@ def test_calendar_revision_runs_through_the_existing_http_configuration_and_queu
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name,planner.project)
-    app.state.auth.create_user('operator','calendar-program-password','planner',bootstrap=True)
+    app.state.auth.create_user('operator','calendar-program-password','planner')
     with TestClient(app) as client:
         login=client.post('/api/session/login',json={'username':'operator','password':'calendar-program-password'})
         client.headers['x-csrf-token']=login.json()['csrf_token']

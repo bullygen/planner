@@ -250,3 +250,5 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     assert record['previous']['baseline_engine']['plugin_id'] == 'laboratory-baseline'
     assert record['previous']['full_native_calls'] == record['previous']['twin_calls'] == 1
     assert all(name != 'soap' for kind, name in data.planner.registry.engines)
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

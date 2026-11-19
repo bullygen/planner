@@ -1,0 +1,92 @@
+"""Package current manuals and full tutorial sources without importing user code."""
+
+import ast
+import hashlib
+import json
+import posixpath
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+DESTINATION = ROOT / 'src/app/backend/aps_app/reference_data'
+LINKS = re.compile(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
+
+
+def source_files():
+    paths = [ROOT / 'README.md', ROOT / 'docs/README.md', ROOT / 'tutorials/README.md']
+    for book in ('planner', 'app'):
+        for path in (ROOT / 'docs' / book).rglob('*.md'):
+            relative = path.relative_to(ROOT / 'docs' / book)
+            if path.name == 'PROGRESS.md' or relative.parts[0] == 'sources' and relative != Path('sources/README.md'):
+                continue
+            paths.append(path)
+    paths.extend((ROOT / 'tutorials').rglob('*.py'))
+    return sorted(set(paths))
+
+
+def resolve_link(source, uri, known):
+    parsed = urlsplit(uri)
+    if parsed.scheme or parsed.netloc:
+        return {'kind': 'external' if parsed.scheme in {'https', 'http', 'mailto'} else 'unavailable', 'href': uri}
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(source), unquote(parsed.path))) if parsed.path else source
+    if target.endswith('/'):
+        target += 'README.md'
+    if target not in known and target + '/README.md' in known:
+        target += '/README.md'
+    if target in known or target.startswith('src/planner/') and target.endswith('.py') and '..' not in target.split('/'):
+        return {'kind': 'reference', 'id': target, 'fragment': unquote(parsed.fragment)}
+    return {'kind': 'unavailable', 'id': target, 'fragment': unquote(parsed.fragment)}
+
+
+def build():
+    files = source_files()
+    known = {path.relative_to(ROOT).as_posix() for path in files}
+    records, payloads = [], {}
+    for path in files:
+        if path.is_symlink():
+            raise RuntimeError('Reference sources cannot be symlinks: ' + str(path))
+        raw = path.read_bytes()
+        if len(raw) > 2 * 1024**2:
+            raise RuntimeError('Reference source exceeds 2 MiB: ' + str(path))
+        content = raw.decode('utf-8')
+        identifier = path.relative_to(ROOT).as_posix()
+        checksum = hashlib.sha256(raw).hexdigest()
+        tutorial = path.suffix == '.py'
+        if tutorial:
+            tree = ast.parse(content, filename=identifier)
+            description = ast.get_docstring(tree, clean=False) or path.stem
+            title = description.splitlines()[0].strip()
+            imports = sorted({node.module.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+                | {name.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for name in node.names})
+        else:
+            title = next((line.lstrip('# ').strip() for line in content.splitlines() if line.startswith('# ')), path.stem)
+            description, imports = '', []
+        records.append({'id': identifier, 'title': title, 'kind': 'tutorial' if tutorial else 'markdown',
+            'book': 'tutorials' if identifier.startswith('tutorials/') else 'planner' if identifier.startswith('docs/planner/') else 'app',
+            'sha256': checksum, 'size_bytes': len(raw), 'description': description, 'imports': imports,
+            'payload': checksum + '.txt', 'links': {match.group(1): resolve_link(identifier, match.group(1), known)
+                for match in LINKS.finditer(content)} if not tutorial else {}})
+        payloads[checksum + '.txt'] = raw
+    manifest = {'format_id': 'aps-reference-book-1.0',
+        'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs/planner', 'docs/app', 'tutorials'], cwd=ROOT)),
+        'entries': records, 'excluded': ['temporary work notes', 'research archives and external scientific input files'],
+        'tutorial_execution': 'not_run_by_packaging'}
+    manifest['digest'] = hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    if DESTINATION.exists():
+        shutil.rmtree(DESTINATION)
+    DESTINATION.mkdir(parents=True)
+    for name, raw in payloads.items():
+        (DESTINATION / name).write_bytes(raw)
+    (DESTINATION / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+    print(json.dumps({'status': 'PASS', 'entries': len(records), 'tutorials': sum(row['kind'] == 'tutorial' for row in records),
+        'source_bytes': sum(row['size_bytes'] for row in records), 'digest': manifest['digest']}))
+
+
+if __name__ == '__main__':
+    if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
+        raise SystemExit('Run through scripts/local_check.py')
+    build()

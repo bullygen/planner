@@ -50,7 +50,7 @@ def test_http_context_validation_reports_an_invalid_parameter_without_creating_a
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=["testserver"])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name, planner.project)
-    app.state.auth.create_user("operator", "design-form-password", "planner", bootstrap=True)
+    app.state.auth.create_user("operator", "design-form-password", "planner")
     with TestClient(app) as client:
         login = client.post(
             "/api/session/login", json={"username": "operator", "password": "design-form-password"}

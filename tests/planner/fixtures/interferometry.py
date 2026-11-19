@@ -137,5 +137,3 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
     return ExperimentIntent(name="svlbi-demo", scenario=scenario, goals=goals, seed=seed)
 
 from tests.planner.fixtures.scan_sequences import scan_batch
-
-__test__ = False

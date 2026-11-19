@@ -237,3 +237,5 @@ def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(re
     second = {}; add_sources(second, other)
     with pytest.raises(PlannerError, match='LABEL_SOURCE_CONFLICT'):
         merge_sources(first, second)
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

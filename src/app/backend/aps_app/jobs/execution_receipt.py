@@ -72,11 +72,11 @@ def publish_receipt(store, current, final, directory, usage, *, requirements):
     references = json.loads(references_path.read_text()) if references_path.is_file() else {}
     source = directory / 'input-project.json'
     measured = {'wall_time_s': usage['wall_time_s'], 'cpu_time_s': usage['cpu_time_s'],
-        'preparation_wall_time_s': usage.get('preparation_wall_time_s'),
         'peak_rss_bytes': usage['peak_rss_bytes'], 'simulator_calls': calls,
         'peak_gpu_vram_bytes': 0 if environment and environment['cuda_visible_devices'] == '' else None,
         'disk_bytes': _retained_files(directory) + sum(references.values())}
     receipt = {'schema_version': 'execution-receipt-1.0', 'job_id': current['id'], 'job_status': final['status'],
+        'preparation': {'wall_time_s': usage.get('preparation_wall_time_s'), 'cpu_time_s': None, 'peak_rss_bytes': None},
         'resource_allocation': current.get('resource_allocation'),
         'error': final.get('error'), 'result_name': final.get('result_name'),
         'request_sha256': file_digest(directory / 'request.json'),

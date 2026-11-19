@@ -215,3 +215,6 @@ def test_summary_survives_public_training_stages_and_episode_reference(ready_eva
         assert saved['action_outcomes']['records'][0]['isObserved'] is True
         assert not any('fuel_raw' in key or 'row_index' in key for key in episode['metrics'])
     assert len([call for call in data.calls if call[0] == 'twin']) == 2
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

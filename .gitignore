@@ -33,6 +33,11 @@ __pycache__/
 /build/
 /external/*/*/build/
 /dist/
+/src/app/web/node_modules/
+/src/app/web/dist/
+/src/app/backend/aps_app/web_assets/
+/src/app/backend/aps_app/reference_data/
+/test-results/
 /src/planner/data/sources.lock.json
 /src/planner/data/build-source.json
 .pytest_cache/

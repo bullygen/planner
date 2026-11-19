@@ -12,7 +12,7 @@ from planner.plugins.training.graph_transformer.inference import engine as infer
 from planner.plugins.training.graph_transformer.inference import inference_request
 from planner.plugins.training.graph_transformer.inference.inference_context import make_context
 from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES
-from tests.app.training.graph_transformer.inference.test_training_inference_modes import policy_fixture
+from tests.planner.training.graph_transformer.inference.test_training_inference_modes import policy_fixture
 
 # Capture before runtime_fixture replaces the function with literal predictions.
 value_prediction = inference.value_prediction
@@ -235,3 +235,7 @@ def test_json_sorted_keys_preserve_explicit_action_dictionary_and_prefix(protoco
     assert transported['valid_action_mask']['goal_ids'] == ['z', 'a']
     result = data.planner.propose(data.intent, request=transported)
     assert [action.goal_id for action in result.actions] == ['z', 'a']
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture  # noqa: F401 - pytest fixture dependency

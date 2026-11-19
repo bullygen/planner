@@ -22,7 +22,7 @@ def test_nominal_channel_is_available_in_http_queue_and_saves_unknown_science(tm
     evaluation = planner.evaluate(intent)
     store.save(project.name, project)
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
-    app.state.auth.create_user('operator', 'nominal-workflow-password', 'planner', bootstrap=True)
+    app.state.auth.create_user('operator', 'nominal-workflow-password', 'planner')
     with TestClient(app, base_url='https://testserver') as client:
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'nominal-workflow-password'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']

@@ -12,21 +12,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.worker import run_worker
-
 import planner
 from planner import MissionPlanner
-from planner.domain import JobEnvelope
 from planner.storage.local_project_store import ProjectStore
 from planner.testing import assert_factory_isolated, assert_operation_contract, assert_request_rejected
 
 
-def main():
+def main(worker=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('level', choices=['L1', 'L2', 'L3', 'L4', 'L5'])
-    parser.add_argument('--worker', action='store_true')
-    parser.add_argument('--budget-failure', action='store_true')
+    if worker is not None:
+        parser.add_argument('--budget-failure', action='store_true')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     assert sys.flags.isolated, 'Use the installed consumer with python -I'
@@ -35,7 +31,7 @@ def main():
                'L3': 'mujoco_planner_example', 'L4': 'scipy_spectrum_example', 'L5': 'external_ppo_example'}
     provider = importlib.import_module(modules[args.level])
     assert Path(provider.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
-    receipt = {'level': args.level, 'mode': 'worker' if args.worker else 'python',
+    receipt = {'level': args.level, 'mode': 'worker' if worker is not None else 'python',
                'core': planner.__file__, 'provider': provider.__file__, 'scientific_acceptance': False}
     with tempfile.TemporaryDirectory(prefix='aps-provider-') as temporary:
         store = ProjectStore(Path(temporary) / 'data')
@@ -110,27 +106,8 @@ def main():
 
         assert_request_rejected(api, operation, subject, attributes | {'unexpected_control': True},
                                 code='OPERATION_PARAMETERS_INVALID')
-        if args.worker:
-            store.save(project.name, project)
-            jobs = JobManager(store)
-            submitted = attributes | ({'compute_budget': {'wall_time_s': .01}} if args.budget_failure else {})
-            job = jobs.enqueue(project.name, operation, subject.name, submitted, 'reference-contract', project.fingerprint())
-            envelope = JobEnvelope.from_dict(jobs.read_request(job))
-            receipt['idempotency_key'] = envelope.idempotency_key
-            receipt['executor'] = envelope.provenance['executor']
-            api.close()
-            run_worker(store.root, kind=job['execution_kind'], once=True, job_id=job['id'])
-            final = jobs.get(job['id'])
-            receipt['worker_status'] = final['status']
-            if args.budget_failure:
-                assert final['status'] == 'FAILED' and 'COMPUTE_BUDGET_EXHAUSTED' in final['error'], final
-                assert final['result_name'] is None
-            else:
-                assert final['status'] == 'COMPLETE', final
-                verify(store.open(project.name).get_item(final['result_name']))
-                directory = store.project_path(project.name) / 'runs' / job['id']
-                receipt['execution'] = json.loads((directory / 'execution-receipt.json').read_text())
-                assert Path(receipt['execution']['environment']['package_root']).is_relative_to(Path(sys.prefix))
+        if worker is not None:
+            worker(store, project, api, operation, subject, attributes, receipt, verify, args)
         else:
             result = assert_operation_contract(api, operation, subject, attributes=attributes, verify=verify)
             if args.level == 'L5':
@@ -141,7 +118,3 @@ def main():
             api.close()
     args.output.write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps(receipt, indent=2))
-
-
-if __name__ == '__main__':
-    main()

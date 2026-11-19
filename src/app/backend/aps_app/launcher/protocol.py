@@ -13,6 +13,7 @@ from pathlib import Path
 from planner.errors import PlannerError
 
 CONTEXT = b'aps-launcher-request-1.0\0'
+RESPONSE_CONTEXT = b'aps-launcher-response-1.0\0'
 FIELDS = {'format_id', 'action', 'job_id', 'generation', 'request_sha256', 'environment_digest',
           'profile_id', 'volumes', 'limits', 'issued_at', 'expires_at', 'nonce'}
 
@@ -27,11 +28,16 @@ def digest(value):
 
 def load_key(path):
     path = Path(path)
-    mode = path.lstat()
-    if (not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.geteuid() or stat.S_IMODE(mode.st_mode) & 0o077
-            or mode.st_size > 128):
-        raise PlannerError('LAUNCH_KEY_INVALID', 'Ключ должен быть обычным файлом владельца с правами 0600')
-    value = path.read_text().strip()
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as stream:
+            mode = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.geteuid() or stat.S_IMODE(mode.st_mode) & 0o077
+                    or mode.st_size > 128):
+                raise ValueError('key permissions')
+            value = stream.read(129).decode('ascii').strip()
+    except (OSError, ValueError) as error:
+        raise PlannerError('LAUNCH_KEY_INVALID', 'Ключ должен быть обычным файлом владельца с правами 0600') from error
     if not re.fullmatch('[a-f0-9]{64}', value):
         raise PlannerError('LAUNCH_KEY_INVALID', 'Нужен независимый случайный ключ из 32 bytes в hex')
     return bytes.fromhex(value)
@@ -88,3 +94,22 @@ def verify_request(packet, key, *, now=None, max_ttl=60., clock_skew=5.):
 def attempt_identity(payload):
     """Authentication timestamps/nonces and control verbs do not change the attempt."""
     return digest({key: payload[key] for key in FIELDS - {'action', 'issued_at', 'expires_at', 'nonce'}})
+
+
+def sign_response(request, receipt, key):
+    value = {'format_id': 'aps-launcher-response-1.0', 'request_digest': digest(request), 'receipt': receipt}
+    return {'payload': value, 'signature': hmac.new(key, RESPONSE_CONTEXT + canonical(value), hashlib.sha256).hexdigest()}
+
+
+def verify_response(packet, request, key):
+    try:
+        value = packet['payload']
+        expected = hmac.new(key, RESPONSE_CONTEXT + canonical(value), hashlib.sha256).hexdigest()
+        if (set(packet) != {'payload', 'signature'} or not hmac.compare_digest(expected, packet['signature'])
+                or set(value) != {'format_id', 'request_digest', 'receipt'}
+                or value['format_id'] != 'aps-launcher-response-1.0' or value['request_digest'] != digest(request)
+                or value['receipt']['identity'] != attempt_identity(request)):
+            raise ValueError('identity or signature')
+        return value['receipt']
+    except (KeyError, TypeError, ValueError) as error:
+        raise PlannerError('LAUNCH_RESPONSE_INVALID', 'Ответ launcher не соответствует подписанному запросу') from error

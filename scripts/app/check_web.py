@@ -1,0 +1,113 @@
+"""Pinned app frontend toolchain; every local command stays inside local_check."""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[2]
+WEB = ROOT / 'src/app/web'
+ASSETS = ROOT / 'src/app/backend/aps_app/web_assets'
+
+
+def checksum(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def source_hashes():
+    paths = list((WEB / 'src').rglob('*')) + [WEB / name for name in
+        ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json')]
+    return {str(path.relative_to(WEB)): checksum(path) for path in sorted(paths) if path.is_file()}
+
+
+def verify_assets():
+    manifest = json.loads((ASSETS / 'build-manifest.json').read_text())
+    if manifest['sources'] != source_hashes():
+        raise RuntimeError('Web assets are stale: run scripts/app/check_web.py build before packaging app')
+    for name, expected in manifest['assets'].items():
+        if checksum(ASSETS / name) != expected:
+            raise RuntimeError('Web asset hash mismatch: ' + name)
+
+
+def notices():
+    lock = json.loads((WEB / 'package-lock.json').read_text())
+    packages, texts = [], []
+    for relative, metadata in sorted(lock['packages'].items()):
+        if not relative:
+            continue
+        directory = WEB / relative
+        if not directory.is_dir():  # optional binaries for another OS/architecture
+            continue
+        package = json.loads((directory / 'package.json').read_text())
+        license_id = package.get('license')
+        selected_license = {'(MPL-2.0 OR Apache-2.0)': 'Apache-2.0'}.get(license_id, license_id)
+        if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0'}
+                and not (selected_license == 'MPL-2.0' and metadata.get('dev'))):
+            raise RuntimeError(f'License needs review: {relative}: {license_id}')
+        found = [path for path in directory.iterdir() if path.is_file() and path.name.lower().startswith(('license', 'licence', 'copying'))]
+        row = {'name': package['name'], 'version': package['version'], 'license': license_id,
+            'selected_license': selected_license,
+            'integrity': metadata.get('integrity'), 'resolved': metadata.get('resolved'),
+            'development': metadata.get('dev', False), 'license_files': {path.name: checksum(path) for path in found}}
+        packages.append(row)
+        texts.append(f'{row["name"]} {row["version"]} — {license_id}\n' + '\n'.join(path.read_text(errors='replace') for path in found))
+    return {'format_id': 'aps-web-dependencies-1.0', 'packages': packages}, '\n\n'.join(texts) + '\n'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('bootstrap', 'install', 'build', 'check', 'test', 'browser-install'))
+    args = parser.parse_args()
+    if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
+        raise SystemExit('Run through python3 scripts/local_check.py -- ...')
+    toolchain = json.loads((WEB / 'toolchain.json').read_text())
+    node_root = ROOT / 'build/tools' / ('node-' + toolchain['version'] + '-linux-x64')
+    if args.action == 'bootstrap':
+        archive = node_root.parent / (node_root.name + '.tar.xz')
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        if not archive.exists():
+            with urlopen(toolchain['url'], timeout=20) as source, archive.open('wb') as target:
+                shutil.copyfileobj(source, target, length=1024**2)
+        if checksum(archive) != toolchain['sha256']:
+            raise RuntimeError('Node archive checksum mismatch')
+        if not node_root.exists():
+            with tarfile.open(archive) as bundle:
+                bundle.extractall(archive.parent, filter='data')
+        return
+    env = dict(os.environ, PATH=str(node_root / 'bin') + os.pathsep + os.environ['PATH'],
+        NODE_OPTIONS='--max-old-space-size=512', GOMAXPROCS='1', RAYON_NUM_THREADS='1')
+    observed = subprocess.check_output([node_root / 'bin/node', '--version'], text=True).strip()
+    if observed != toolchain['version']:
+        raise RuntimeError('Unexpected Node runtime')
+    if args.action == 'install':
+        command = ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0']
+    elif args.action == 'browser-install':
+        command = [str(node_root / 'bin/node'), 'node_modules/playwright/cli.js', 'install', 'chromium']
+    else:
+        command = ['npm', 'run', args.action]
+    subprocess.run(command, cwd=WEB, env=env, check=True)
+    if args.action == 'build':
+        sbom, licenses = notices()
+        (WEB / 'dist/dependencies.json').write_text(json.dumps(sbom, indent=2) + '\n')
+        (WEB / 'dist/THIRD_PARTY_NOTICES.txt').write_text(licenses)
+        # This generated directory belongs only to this build routine.
+        if ASSETS.exists():
+            shutil.rmtree(ASSETS)
+        shutil.copytree(WEB / 'dist', ASSETS)
+        manifest = {'format_id': 'aps-web-build-1.0', 'sources': source_hashes(),
+            'toolchain': toolchain, 'assets': {str(path.relative_to(ASSETS)): checksum(path)
+                for path in sorted(ASSETS.rglob('*')) if path.is_file()}}
+        (ASSETS / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        verify_assets()
+        print(json.dumps({'status': 'PASS', 'source_files': len(manifest['sources']), 'packages': len(sbom['packages']),
+            'asset_bytes': sum(path.stat().st_size for path in ASSETS.rglob('*') if path.is_file())}))
+
+
+if __name__ == '__main__':
+    main()

@@ -138,3 +138,5 @@ def manifest_factory(tmp_path, monkeypatch):
     return planner, make
 
 __test__ = False
+
+from tests.app.training.graph_transformer.model.test_model_contract import registry_fixture  # noqa: F401 - pytest fixture dependency

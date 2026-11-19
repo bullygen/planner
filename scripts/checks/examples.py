@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 BLOCK = re.compile(r'<!-- example: runnable ([a-z0-9_]+) -->\s*```python\n(.*?)\n```', re.DOTALL)
 
 
-def examples():
+def examples(book=None):
     rows = []
     for path in sorted((ROOT / 'docs').rglob('*.md')):
         parts = path.relative_to(ROOT / 'docs').parts
-        if parts[0] not in {'planner', 'app'} or 'sources' in parts:
+        if parts[0] not in {'planner', 'app'} or 'sources' in parts or book is not None and parts[0] != book:
             continue
         for name, code in BLOCK.findall(path.read_text()):
             rows.append({'file': str(path.relative_to(ROOT)), 'name': name,
@@ -26,7 +26,7 @@ def examples():
     return rows
 
 
-def main():
+def main(book):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('prepare', 'run', 'report'))
     parser.add_argument('--directory', required=True, type=Path)
@@ -38,14 +38,14 @@ def main():
     if args.mode == 'prepare':
         if plan.exists():
             raise SystemExit('Refusing to replace an example plan')
-        rows = examples()
+        rows = examples(book)
         work.mkdir(parents=True, exist_ok=True)
         plan.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + '\n')
         print(json.dumps({'examples': len(rows)}))
         return
     rows = json.loads(plan.read_text())
     if args.mode == 'report':
-        current = examples()
+        current = examples(book)
         history = {}
         for directory in [work, *args.rerun_directory]:
             for path in sorted(directory.glob('result-*.json')):
@@ -89,7 +89,3 @@ def main():
         result['seconds'] = time.monotonic() - started
         receipt.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
         print(json.dumps({key: result[key] for key in ('file', 'name', 'exit_code', 'seconds')}))
-
-
-if __name__ == '__main__':
-    main()

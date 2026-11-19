@@ -183,6 +183,17 @@ def test_logdet_large_offset_and_missing_basis_are_handled_without_fake_values()
     assert value['science_retention'] is None and value['retention_status'] == 'unidentifiable'
 
 
+def test_cancellation_reaches_caller_and_does_not_become_fault_probability(monkeypatch):
+    from tests.planner.fixtures.control import ControlInterrupted as JobInterrupted
+    plan, registry = fixture(monkeypatch)
+    calls = []
+    def stop():
+        calls.append(1)
+        if len(calls) == 5:
+            raise JobInterrupted('CANCELLED')
+    with pytest.raises(JobInterrupted): assess_antenna_recovery(plan, registry, configuration(), control=stop)
+
+
 def test_multiple_science_limits_convert_from_single_canonical_metric(monkeypatch):
     plan, registry = fixture(monkeypatch)
     execution = registry.resolve('twin', plan.scenario).simulate_nominal(plan)

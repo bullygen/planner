@@ -31,6 +31,49 @@ def demo_resources(horizon_s):
         "integration_step_s": 5.,
     }
 
+def catalogue_demo_intent(*, seed=42):
+    """КРСДБ: синтетические измерения, два отдельных калибратора и отвергнутый третий.
+
+    Короткая интеграционная задача; не каталог ALMA и не параметры реальных AGN.
+    Окна науки фиксированы, обслуживание/калибровку размещает GDS с native slew.
+    """
+    from planner.plugins.science.data_products import calibration_catalogue
+
+    intent = demo_intent(seed=seed, scan_count=3)
+    scenario, horizon = intent.scenario, 180.
+    scenario.horizon_s = horizon
+    for station in scenario.config['stations']:
+        station['availability'] = [[0., horizon]]
+    scenario.config["soap_payload"]["simulation"]["interval"] = horizon
+    scenario.config["resources"] = demo_resources(horizon)
+    scenario.config["orientation"]["reference_axis_body"] = [0., 0., 1.]
+    source = scenario.config["sources"][0]
+    scenario.config["sources"] = [source]
+    sources, contracts = [], {}
+    for sid, offset, variability in (("synthetic-near", .001, .01), ("synthetic-far", .003, .02),
+                                     ("synthetic-variable", .0001, .5)):
+        calibrator = dict(deepcopy(source), source_id=sid, ra_rad=(source["ra_rad"] + offset) % (2 * math.pi),
+            roles=["phase"], priority=1., measurements={"GP3": {"epoch_utc": scenario.epoch_utc,
+                "evidence_ref": "synthetic integration fixture; no measured sky source",
+                "flux_jy": 2., "compact_fraction": .95, "fractional_variability": variability}})
+        sources.append(calibrator)
+    calibration = next(g for g in intent.goals.get_items() if g.kind == "calibration_scan")
+    calibration.windows = [TimeWindow(name="free-calibration", start_s=38., end_s=horizon - 2.)]
+    service = intent.goals.get(calibration.parameters["service_goal_id"])
+    service.windows = [TimeWindow(name="free-service", start_s=36., end_s=horizon - 12.)]
+    request = {"role": "phase", "bands": ["GP3"], "max_separation_deg": 1., "minimum_flux_jy": {"GP3": 1.},
+        "minimum_compactness": .8, "max_fractional_variability": .1, "max_measurement_age_days": 30.,
+        "required_station_ids": [s["station_id"] for s in scenario.config["stations"]]}
+    calibration.parameters["calibration_request"] = request
+    for candidate in sources:
+        contracts[candidate["source_id"]] = {"duration_s": 10., "windows_s": [[38., horizon - 2.]],
+            "roll_rad": 0., "pointing_tolerance_rad": 1e-4, "additional_power_w": 20., "bands": ["GP3"],
+            "recording_streams": deepcopy(calibration.parameters["recording_streams"]), "provenance": {"synthetic": True}}
+    scenario.config["svlbi_calibration"] = {"catalogue": calibration_catalogue(name="synthetic-svlbi-calibrators", sources=sources).to_dict(),
+        "contracts": contracts, "selection_order": ["slew_s"], "max_combinations": 4}
+    intent.name = "svlbi-catalogue-demo"
+    return intent
+
 def demo_intent(*, seed=42, scan_count=6, service_s=2.):
     """Короткое расписание с SOAP, тремя станциями и GP3, без генератора данных.
 
@@ -94,5 +137,3 @@ def demo_intent(*, seed=42, scan_count=6, service_s=2.):
     return ExperimentIntent(name="svlbi-demo", scenario=scenario, goals=goals, seed=seed)
 
 from tests.app.fixtures.scan_sequences import scan_batch
-
-__test__ = False

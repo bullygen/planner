@@ -15,7 +15,7 @@ def test_http_rejects_modified_compiled_goals_without_changing_project(tmp_path)
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=["testserver"])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name, planner.project)
-    app.state.auth.create_user("operator", "origin-check-password", "planner", bootstrap=True)
+    app.state.auth.create_user("operator", "origin-check-password", "planner")
     with TestClient(app) as client:
         login = client.post(
             "/api/session/login", json={"username": "operator", "password": "origin-check-password"}

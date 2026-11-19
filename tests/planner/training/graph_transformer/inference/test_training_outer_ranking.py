@@ -134,3 +134,7 @@ def test_generic_selector_also_requires_integral_pool_size(outer_fixture, value)
             data.evaluate, data.directory, generations=2, population=4,
             candidate_selector=lambda *args: pytest.fail('Invalid pool reached selector'), offspring_multiplier=value)
     assert not data.directory.exists() and not data.algorithms
+
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture  # noqa: F401 - pytest fixture dependency

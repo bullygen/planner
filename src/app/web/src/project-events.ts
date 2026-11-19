@@ -1,0 +1,30 @@
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { projectUrl } from './api.ts';
+
+export function useProjectEvents(project: string) {
+  const queries = useQueryClient();
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    const source = new EventSource(projectUrl(project) + '/events/stream');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        for (const key of ['branch', 'docs', 'job', 'result', 'reference-search', 'reference-document', 'project-runs', 'project-run-context']) {
+          void queries.invalidateQueries({ queryKey: [key, project] });
+        }
+      }, 80);
+    };
+    source.onopen = () => { setConnected(true); refresh(); };
+    source.onerror = () => { setConnected(false); refresh(); };
+    source.addEventListener('access.revoked', () => { source.close(); setConnected(false); refresh(); });
+    source.onmessage = refresh;
+    for (const name of ['project.created', 'branch.created', 'revision.changed', 'access.changed', 'job.changed', 'docs.saved', 'docs.sync']) {
+      source.addEventListener(name, refresh);
+    }
+    return () => { source.close(); if (timer !== undefined) clearTimeout(timer); };
+  }, [project, queries]);
+  return connected;
+}

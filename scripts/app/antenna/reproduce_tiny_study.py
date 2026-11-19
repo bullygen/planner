@@ -1,8 +1,8 @@
-"""Small synthetic antenna study through the installed APS job/protocol API.
+"""Run an explicit user study through the installed APS job/protocol API.
 
-Run prepare, then each run --index separately, then collect. These commands do
-not train a model or execute SOAP. Keep the repository's local_check.py limits
-when running on the development machine. A fresh data root is required.
+Run prepare, then each run --index separately, then collect. Inputs, operations
+and budgets come from the supplied protocol. Keep local_check.py limits on the
+development machine. A fresh data root is required.
 """
 
 import argparse
@@ -10,59 +10,27 @@ import json
 from pathlib import Path
 
 from aps_app.jobs.job_manager import JobManager
-from planner import MissionPlanner
 from aps_app.jobs.worker import run_worker
-from planner.scenarios.antenna.antennaarray import demo_intent
+
+from planner import MissionPlanner
 from planner.storage.local_project_store import ProjectStore, atomic_json
 
 PROJECT = 'tiny-antenna-study'
 
 
-def protocol_definition():
-    """A reproduction control, not an independent research conclusion or benchmark."""
-    intent = demo_intent(seed=42, scan_count=4)
-    return {'schema_version': 'experiment-protocol-1.0', 'protocol_id': 'tiny-antenna-reproduction', 'revision': 1,
-        'parent_protocol_hash': None,
-        'hypothesis': 'Unused repair allowance leaves the schedule criteria of an already feasible program unchanged',
-        'experiment_family': 'intent_evaluation', 'scenario_id': 'antennaarray',
-        'scientific_goal': 'Reproduce scheduling-only execution and publication on explicit synthetic inputs without a scientific generator',
-        'baseline_methods': ['reference'], 'methods': [
-            {'method_id': name, 'configuration': {'scheduler': 'gds', 'repair_limit': repair}}
-            for name, repair in (('reference', 0), ('candidate', 1))],
-        'inputs': {'catalogue': None, 'orbit': None, 'ground_network': None,
-            'cases': [{'case_id': 'four-scans', 'family_id': 'one-synthetic-network', 'split': 'test',
-                       'snapshot': {'intent': intent.to_dict()}}]},
-        'parameter_registry': {}, 'decision_variables': [], 'constraints': [],
-        'uncertainty': {'seeds': [42], 'families': ['one-synthetic-network'], 'failure_strata': [],
-            'parameter_intervals': [], 'pairing': 'seed_only',
-            'independence_assumption': 'Only one synthetic family; no family-level confidence interval or population claim'},
-        'metrics': [
-            {'metric_id': 'objective:scheduled_time', 'label': 'Scheduled observation time',
-             'definition': 'Sum of scheduled science-scan durations after L2/L3 validation; no inference or synthetic data',
-             'unit': 's', 'direction': 'max', 'scope': 'model_feasible', 'kind': 'engineering',
-             'required': True, 'requires_identifiable': False},
-            {'metric_id': 'compute:wall_time_s', 'label': 'Complete worker wall time',
-             'definition': 'Worker process lifetime including startup, not pure optimizer time',
-             'unit': 's', 'direction': 'min', 'scope': 'structural', 'kind': 'compute',
-             'required': True, 'requires_identifiable': False}],
-        'fidelity_policy': {'levels': ['declared_antenna_model'],
-            'required_checks': ['structural', 'dynamics', 'compute_budget'], 'promotion_rules': []},
-        'partitions': {'train': [], 'validation': [], 'test': ['one-synthetic-network'], 'ood_test': [], 'hidden_benchmark': []},
-        'compute_budget': {'wall_time_s': 30., 'cpu_time_s': 30., 'rss_bytes': 512 * 1024**2, 'cpu_count': 1,
-            'simulator_calls': 0, 'gpu_count': 0, 'gpu_vram_bytes': 0, 'disk_bytes': 16 * 1024**2, 'blas_threads': 1},
-        'resume_policy': 'restart_case', 'aggregation': {'confidence': .95, 'independent_unit': 'family',
-            'baseline_pairings': [{'baseline': 'reference', 'candidate': 'candidate'}], 'ablations': [],
-            'plots': ['objective:scheduled_time', 'compute:wall_time_s'], 'failure_policy': 'report_separately'},
-        'artifact_policy': {'formats': ['csv', 'parquet', 'json', 'tex', 'svg', 'pdf', 'png'],
-                            'retain_failure_cases': True, 'plotting_code': True}}
+def protocol_definition(path):
+    """The complete open user protocol is supplied explicitly, not chosen by this runner."""
+    if path is None:
+        raise ValueError('prepare requires --protocol with a complete user-authored protocol JSON')
+    return json.loads(path.read_text())
 
 
-def prepare(root):
+def prepare(root, protocol):
     if root.exists() and any(root.iterdir()):
         raise ValueError('prepare requires an empty data root; existing projects are never overwritten')
     store = ProjectStore(root)
     planner = MissionPlanner(store.create(PROJECT), artifact_store=store)
-    frozen = planner.run_task(planner.project, task='freeze_experiment_protocol', protocol=protocol_definition())
+    frozen = planner.run_task(planner.project, task='freeze_experiment_protocol', protocol=protocol_definition(protocol))
     matrix = planner.run_task(frozen, task='experiment_matrix')
     store.save(PROJECT, planner.project)
     jobs = JobManager(store)
@@ -114,9 +82,10 @@ def main():
     parser.add_argument('command', choices=('prepare', 'run', 'collect'))
     parser.add_argument('--data-root', type=Path, required=True)
     parser.add_argument('--index', type=int, default=0)
+    parser.add_argument('--protocol', type=Path, help='Explicit complete protocol; required for prepare')
     args = parser.parse_args()
     root = args.data_root.resolve()
-    result = prepare(root) if args.command == 'prepare' else execute(root, args.index) if args.command == 'run' else collect(root)
+    result = prepare(root, args.protocol) if args.command == 'prepare' else execute(root, args.index) if args.command == 'run' else collect(root)
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
     if args.command == 'run' and result['status'] != 'COMPLETE':
         raise SystemExit(1)

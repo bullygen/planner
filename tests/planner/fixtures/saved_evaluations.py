@@ -1,6 +1,6 @@
 """Literal saved results for runtime/telemetry tests; no claimed physical execution."""
 
-from planner.domain import Action, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, TwinRunResult, DynamicConstraintFeedback, EngineProfile, EngineSpec, Goals, PlanEvaluation
+from planner.domain import (Action, BlockPlacement, DynamicConstraintFeedback, EngineProfile, EngineSpec, EnsembleResult, Goals, MissionProject, PlanEvaluation, PlanNode, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
 from planner.domain.plans import schedule_hash
 
 
@@ -84,5 +84,3 @@ def spacecraft_evaluation():
     result.objectives = {'configured_science': .42}
     result.objective_units = {'configured_science': '1'}
     return result
-
-__test__ = False

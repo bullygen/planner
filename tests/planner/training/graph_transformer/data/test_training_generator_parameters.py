@@ -174,3 +174,5 @@ def test_owned_instance_does_not_copy_unrelated_payload():
     draw = {'target': 'config', 'path': ['capacity'], 'value': 7}
     assert apply_parameters(source, [draw], 'config', copy_inputs=False) is source
     assert source['capacity'] == 7
+
+from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory as manifest_factory  # noqa: F401 - pytest fixture dependency

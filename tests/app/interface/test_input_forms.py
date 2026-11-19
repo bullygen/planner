@@ -9,7 +9,7 @@ from aps_app.adapters.web.api import create_app
 
 def test_http_empty_project_save_reopen_new_version_and_failed_save(tmp_path):
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
-    app.state.auth.create_user('operator', 'input-form-test-password', 'planner', bootstrap=True)
+    app.state.auth.create_user('operator', 'input-form-test-password', 'planner')
     with TestClient(app) as client:
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'input-form-test-password'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']
@@ -44,7 +44,7 @@ def test_authenticated_physical_inputs_keep_one_program_and_prepare_adapter_fiel
     from tests.app.spacecraft.input_form_cases import physical_inputs
     body, ground, _, _ = physical_inputs()
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
-    app.state.auth.create_user('operator', 'physical-form-test-password', 'planner', bootstrap=True)
+    app.state.auth.create_user('operator', 'physical-form-test-password', 'planner')
     with TestClient(app) as client:
         login = client.post('/api/session/login', json={'username':'operator','password':'physical-form-test-password'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']

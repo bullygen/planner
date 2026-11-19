@@ -7,6 +7,7 @@
 | Задача | Раздел |
 | --- | --- |
 | Установить библиотеку в venv | [Установка planner](deployment/LIBRARY.md) |
+| Проверить библиотеку и её wheel | [Проверки planner](deployment/TESTING.md) |
 | Найти готовый открытый пример для блокнота или скрипта | [Python-туториалы](TUTORIALS.md) |
 | Понять API, объекты и форматы данных | [Архитектура и Python API](architecture/README.md) |
 | Сохранить проект, артефакты и повторить операции | [Хранение и replay](architecture/STORAGE.md) |

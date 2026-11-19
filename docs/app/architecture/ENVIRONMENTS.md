@@ -48,6 +48,26 @@ MSB-инварианты и provider predicates остаются источни�
 Единицы и описание полей также доступны из существующей контекстной справки.
 Неописанная единица/frame/time scale сохраняется как null.
 
+Presentation schema также переносит явные Annotated constraints MSB
+(NotNone, Positive, NonNegative, NonZero, NonEmpty, Range), обязательные поля,
+tuple dimensions, ссылки на вложенные типы и объявленные defaults. Отдельно
+публикуются field descriptions и признак разрешённой корневой конфигурации.
+Provider predicates и межполевые инварианты не исполняются ради экспорта схемы.
+
+`GET /api/v1/projects/{project_id}/runtime-catalogue` возвращает каталог
+установленного API runtime, существующие InputForm schemas, разрешённые
+configuration_types и глобальный потолок бюджета. Нужен read/membership.
+Потолок запроса не является обещанием физической ёмкости или свободного ресурса.
+
+`POST .../connections/check` принимает `source_operation`, `target_operation`
+и необязательное `environment: {id, revision}`. Он сравнивает объявленные
+типы/наследование, форматы (включая type variants), cardinality, unit, frame
+и time_scale. Ответ различает COMPATIBLE, INCOMPATIBLE и UNKNOWN. Более узкий
+вход, чем гарантированный тип результата, требует дополнительной информации;
+отсутствующая требуемая единица не считается совпадением. Преобразования не
+выполняются. Чужой утверждённый manifest читается без импорта его provider.
+Это проверка метаданных связи, не научная проверка и не замена MSB admission.
+
 Статусы отражают объявленную доступность установленного провайдера. Наличие
 контракта не подтверждает подготовку научных файлов для любого опыта.
 scientific_readiness остаётся not_validated; это не научный сертификат.

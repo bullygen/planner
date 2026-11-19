@@ -1,7 +1,7 @@
 """Resolve server-owned volume IDs and compile the fixed rootless Podman invocation.
 
-This module prepares a launch plan only. A launcher actuator must authenticate
-requests, retain nonce/attempt receipts, verify runtime gates and supervise Podman.
+This module prepares a launch plan only. The controller authenticates requests
+and verifies kernel gates before allowing the container entrypoint to continue.
 """
 
 import os
@@ -66,7 +66,7 @@ class LaunchPolicy:
         identity = attempt_identity(payload)
         arguments = ['podman', '--remote=false', 'create', '--name', name, '--pull=never', '--restart=no',
             '--network=none', '--pid=private', '--ipc=private', '--uts=private', '--cgroupns=private', '--cgroups=enabled',
-            '--read-only=true', '--read-only-tmpfs=false', '--cap-drop=ALL', '--security-opt=no-new-privileges',
+            '--read-only=true', '--read-only-tmpfs=false', '--image-volume=ignore', '--cap-drop=ALL', '--security-opt=no-new-privileges',
             '--userns=keep-id', '--user', f'{uid}:{gid}', '--unsetenv-all', '--systemd=false',
             '--cpus', str(limits['cpu_count']), '--memory', str(limits['rss_bytes']), '--cgroup-conf=memory.swap.max=0',
             '--pids-limit', str(limits['pids']), '--timeout', str(limits['wall_time_s']),
@@ -82,8 +82,9 @@ class LaunchPolicy:
             'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'CMAKE_BUILD_PARALLEL_LEVEL')})
         for key, value in environment.items():
             arguments.extend(['--env', f'{key}={value}'])
-        arguments.extend([image, '-I', '-B', '-m', 'aps_app.jobs.offline_process', '--input', '/input', '--work', '/workspace/work'])
-        return {'format_id': 'aps-launch-plan-1.0', 'name': name, 'identity': identity, 'argv': arguments,
+        arguments.extend([image, '-I', '-B', '-m', 'aps_app.launcher.entrypoint', '--identity', identity,
+            '--input', '/input', '--work', '/workspace/work', '--timeout', str(limits['wall_time_s'])])
+        return {'format_id': 'aps-launch-plan-1.0', 'name': name, 'identity': identity, 'image': image, 'argv': arguments,
                 'volume_paths': {key: str(path) for key, path in volumes.items()}, 'limits': dict(limits),
                 'execution_status': 'NOT_STARTED', 'required_before_start': [
                     'durable nonce/attempt admission', 'rootless namespace and delegated cgroup probes',

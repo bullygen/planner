@@ -11,5 +11,3 @@ def reference_solar_array(*, bus_efficiency, solar_irradiance_w_m2=1361.):
             "solar_irradiance_w_m2": solar_irradiance_w_m2,
             "illumination_model": "sun_tracking_unshadowed",
             "source": "navigator_heritage", "flight_value_confirmed": False}
-
-__test__ = False

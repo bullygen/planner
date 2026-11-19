@@ -158,3 +158,5 @@ def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(
         'offspring_multiplier': 2, 'exploration_fraction': 0.}
     result = learned.LearnedOuterOptimizer(data.planner).optimize(data.intent, [], None, tmp_path, bundle=model)
     assert result['learned_fallback'] == 'L1_INPUT_OOD' and len(calls) == 1
+
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency

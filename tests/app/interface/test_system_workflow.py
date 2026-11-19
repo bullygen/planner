@@ -17,7 +17,7 @@ def test_forms_create_and_bind_workflow_then_execute_it_through_http(tmp_path):
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name, planner.project)
-    app.state.auth.create_user('operator', 'workflow-form-password', 'planner', bootstrap=True)
+    app.state.auth.create_user('operator', 'workflow-form-password', 'planner')
     with TestClient(app, base_url='https://testserver') as client:
         login = client.post('/api/session/login', json={'username':'operator','password':'workflow-form-password'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']

@@ -364,3 +364,136 @@ hard cgroup/container enforcement, host inventory, staging heartbeat,
 
 Проверка чужого PID namespace на PostgreSQL: resources/postgres-namespace/tests.xml, 1/1;
 это дополнительный вариант прежнего recovery case, не новый уникальный маршрут.
+
+## Разделение библиотечных и прикладных проверок
+
+`build/verification/test-split` содержит собственную исходную collection и
+перенос всех 4694 node IDs без потерь и дублей. Planner: 4179/4179; app:
+515/515. Проверки выполнялись отдельными командами и из отдельных wheel
+consumers; приложение использует planner как установленную зависимость.
+Максимум memory.peak групп — соответственно 364.71 и 404.03 MiB.
+
+`planner-coverage.json` и `app-coverage.json` учитывают фактические JUnit,
+включая исходные ошибки и явные reruns; skips/missing/unexpected отсутствуют.
+Проверено отсутствие импортов другого тестового дерева. Отрицательные случаи
+отклоняют checkout planner в app и неверный suite. Дополнительно прошли
+15 случаев private PostgreSQL в той же cgroup и новый минимальный venv core
+без приложения и научных extras. Полные consumers переиспользуют прежние
+scientific dependencies через .pth; это отдельно указано в environment receipts.
+
+Сборка app принимает готовый --planner-wheel и не строит библиотеку сама.
+Runtime, package contents, документы и примеры имеют отдельные точки входа.
+Контракт закрытого resource_usage сохранён: staging time находится отдельно.
+Проверка принудительной остановки использует реальный блокирующий дочерний
+процесс; лимиты local_check не повышались. Изменения тестовых fixtures
+не ослабляют bootstrap/RBAC или научные проверки.
+
+Это приёмка переноса и связанных исправлений. Новая матрица 45 клиентских
+ячеек, scientific gates и целевой сервер/GPU не получают отметок этого среза.
+
+## Срез G2: launcher ledger и transport
+
+`build/verification/app/g2/launcher` содержит отдельный app wheel, его checksum,
+receipt внешнего planner wheel, карту исходников/импортов и реальные JUnit.
+35 source cases и 36 installed cases (включая package boundary) прошли;
+runtime/CLI/package contents и 15 документов app проверены отдельно.
+Первые ошибки transport-tests/lint сохранены, финальные проверки зелёные.
+
+Проверены durable intent перед start, потеря create/start/gate ответа,
+новый nonce при повторе, запрет смены request identity, fencing generation,
+отказ до stop proof, неизвестный исход, отдельная подпись ответа и kernel
+отказ host-process/неприменённых лимитов. Podman JSON и управляющие команды
+проверены имитацией транспорта, не работающим контейнером. Installed test
+cgroup peak 53.49 MiB относится к проверке; целевых job/performance метрик нет.
+
+Launcher не связан с QueueStore/collector; освобождение reservations по его
+подписанному receipt ещё не принято. Реальные kernel limits, остановка дерева,
+образ/сервис/installer, disk/GPU и стенд остаются обязательными проверками.
+Свежий preflight: Podman не найден в PATH, generic user namespace probe EPERM;
+Podman-specific probe не запускался. В local_check actuator запрещает Podman,
+чтобы не вынести вычисление в scope вне установленных ограничений.
+T частичен; P/S/D и все 45 новых клиентских ячеек без новых отметок. Goal активна.
+
+## Срез G3: редактор → ревизия → очередь → результат
+
+В `build/verification/app/g3/route/browser-delivery` сохранены настоящий
+Chromium route, screenshots, HTTP outcomes, результат и полный fixture-project
+с CAS/journal. Установленный app wheel находится в `route/delivery/wheels`;
+planner — отдельный неизменённый wheel из test-split. Новые assets не входят
+в библиотечный wheel. Npm версии/integrity, Node SHA-256, dependency inventory
+и NOTICE закреплены и сохранены вместе с приложением.
+
+Реальный пользователь прошёл login, project/fork, configure DataProduct,
+создание двух узлов React Flow и связи, параметры inspect, сохранение
+PipelineDefinition, submit в QueueStore и выполнение отдельным worker.
+Браузер показал сохранённый output value=4. Второй пользователь получил 404
+на тот же существующий проект. Черновик и стабильные node IDs восстановились
+после закрытия/повторного открытия редактора. Оба узла находятся в видимой
+области; console/page errors отсутствуют.
+
+Terminal browser run — exit 0, service runtime 21.772 s, cgroup memory.peak
+511.43 MiB. Это измерение одной локальной проверки с setup/teardown, не p95,
+серверная производительность или научный результат. Сценарий использует
+текущий доверенный процессный worker, контейнерная изоляция не проверялась.
+Два TypeScript-теста проекции/параметров и 11 прежних HTTP/security/package
+случаев прошли; wheel/source, installed runtime и ссылки проверены отдельно.
+
+Ошибки первых проходов сохранены. Browser-third получил результат, но
+завис в teardown и остановлен guard; его промежуточный report PASS не является
+успешным завершением. Приёмка опирается на terminal browser-delivery.
+
+G3 остаётся частичным: ещё нет всех предметных форм, типизированных портов,
+всех schema variants, Git-статей, IDE/roundtrip, серверной раскладки и полного
+job UI. Этот общий маршрут не закрывает ни одну из 45 предметных ячеек.
+Открытые G2–G7 и независимые P/S/D сохраняются; полная Goal активна.
+
+## Срез G3: «Знания», версии статей и Git
+
+`build/verification/app/g3/knowledge` содержит source/installed/PostgreSQL XML,
+native Git history и remote, browser screenshots, wheel и hashes. Финальный
+app wheel — `final/wheels`; core wheel не пересобирался. Поставляются Milkdown,
+Markdown/GFM, KaTeX MathML, dependency inventory/NOTICE и pinned npm lock.
+
+Browser-users проверил разных авторов: Milkdown → SQL draft → Git commit →
+sync outbox worker → реальный local remote, конфликт чужой принятой правки,
+три версии, ручное решение, новый push и добавление операции в текущий граф.
+Другой участник с docs.edit получил 404 на личный draft владельца. Проверены
+MathML, исключение HTML/JavaScript URLs и отсутствие CSP/page errors.
+Terminal exit 0; 25.143 s службы с setup/teardown, kernel peak 502.45 MiB.
+Эти величины не являются target throughput/p95 или научными метриками.
+
+14 installed cases и 8 private PostgreSQL cases прошли. Проверены native
+receive-side protection hook, outage, divergence без force push, сохранение
+подтверждений прежних отправок, восстановление после ref update/SQL crash,
+docs-only editor, scopes/events и признак сменившегося контракта.
+Миграция копии реального прежнего G3 проекта: 0007→0008, сохранённый HTTP result
+идентичен, все 25 предметных файлов неизменны. Исходный проект не обновлялся.
+Повторный browser graph route прошёл как связанная регрессия.
+
+Первый npm install остановлен 60 s guard; повтор после terminal завершения
+использовал cache и уложился в прежние пределы. Ошибки Crepe feature dependency,
+font inlining, textarea labels и KaTeX HTML/CSP сохранены. CSP не ослаблена;
+используются локальные font assets и штатный MathML output KaTeX.
+
+### Текущее уточнение статусов после исходного среза G1
+
+Историческая таблица раздела 8 остаётся доказательством именно G1.
+Ниже — частичное покрытие новых требований; полная цель не сокращена.
+
+| ID | Текущий статус | Подтверждено / что остаётся |
+| --- | --- | --- |
+| A05 | PARTIAL | Каталоги и общие graph/Knowledge views работают; все типизированные формы/порты и IDE ещё не проверены |
+| A08 | PARTIAL | Локальные HTTP/SDK concurrency протоколы G2 и browser queue route G3; target-server стенд открыт |
+| A09 | PARTIAL | Ревизионные конфликты G2 и browser-конфликт статей разных авторов; полный graph/code merge открыт |
+| A10 | PARTIAL | Аккаунты, tokens, project/partial ACL, HTTP/browser/draft/events; MCP/IDE/files полный маршрут открыт |
+| A11 | PARTIAL | Fork защищённой ветви и snapshot/CAS проверены; полная интерфейсная/экспортная приёмка открыта |
+| A12 | PARTIAL | Реальные local Git commit/push, outage, protection hook, conflicts, browser editor; внешний GitHub/PR/credentials и import/pull открыты |
+| A19 | PARTIAL | Process lifecycle, fencing, staging heartbeat/recovery и stop proof; контейнерный общий маршрут открыт |
+| A20 | PARTIAL | CPU/RAM reservations и процессный budget; target hard limits, GPU и disk quotas открыты |
+| A25 | PARTIAL | Core/app wheel и web locks/inventory/NOTICE; images, IDE extensions и итоговый SBOM открыты |
+| A26 | PARTIAL | Только отдельные измеренные локальные fixtures; нормативные стенды и performance gates открыты |
+
+Остальные неподтверждённые новые требования сохраняют открытый статус.
+Все 45 предметных ячеек и независимые P/S/D не получают новых отметок
+за редактор документации. Полная предметная база знаний/виджеты,
+типизированные связи, IDE/roundtrip/RunScript, агент и G5–G7 остаются работой.
