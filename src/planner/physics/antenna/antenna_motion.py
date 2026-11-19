@@ -2,7 +2,7 @@
 
 Кинематика жёсткой оси, без jerk/упругости/модели servo. Каждый участок точно
 интегрирует dq/dt=v, dv/dt=a=const. Вывод и первичные источники:
-docs/L3_simulator/antenna/simulator.md. Никаких моделей ресурсов КА и SOAP здесь нет.
+docs/planner/L3_simulator/antenna/simulator.md. Никаких моделей ресурсов КА и SOAP здесь нет.
 """
 
 import math

@@ -83,3 +83,7 @@ Python baseline не подтверждает граф/IDE или научную
 | S07 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | S08 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | S09 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
+
+Короткая проверка G2 (пользовательская PipelineDefinition с чтением
+DataProduct → очередь → отдельный worker → закреплённая ревизия) не относится
+к научному маршруту S01–S09 и не меняет ни одну ячейку этой матрицы.

@@ -1,7 +1,7 @@
 """CPU пример: MSB dataset → training; с заданным benchmark → регистрация.
 
 Запуск: python tutorials/training/01_training.py --data-root /data/tutorial-training
-Зависимости устанавливаются заранее по docs/deployment/DEPENDENCIES.md. Учебная сеть не
+Зависимости устанавливаются заранее по docs/planner/deployment/DEPENDENCIES.md. Учебная сеть не
 получает production status, размер набора не достаточен для научной приёмки.
 """
 import argparse

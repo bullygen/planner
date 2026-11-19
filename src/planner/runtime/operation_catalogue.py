@@ -76,6 +76,12 @@ class OperationCatalogue:
         """Return independent JSON metadata for the constructor, CLI, HTTP and docs."""
         return {name: descriptor.describe() for name, descriptor in self._descriptors.items()}
 
+    def descriptor(self, identifier):
+        """Read a registered contract by catalogue ID, including abstract run_task."""
+        if identifier not in self._descriptors:
+            raise PlannerError('OPERATION_UNAVAILABLE', 'Контракт не зарегистрирован')
+        return deepcopy(self._descriptors[identifier])
+
 
 def assemble_operations(plugins, implementations):
     """Compose shared verbs and namespaced installed extensions before MSB registration.

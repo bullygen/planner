@@ -1,6 +1,5 @@
 """The same queue conformance cases run on SQLite and a private PostgreSQL schema."""
 
-import os
 import threading
 import time
 import uuid
@@ -8,40 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
-from sqlalchemy.schema import CreateSchema, DropSchema
-
-from aps_app.db.database import Database
 from aps_app.jobs.queue_store import SQLQueueStore
+
 from planner.errors import PlannerError
 
 
 @pytest.fixture
-def queue(tmp_path):
-    url = os.environ.get('APS_TEST_DATABASE_URL')
-    schema = 'aps_test_' + uuid.uuid4().hex
-    control = None
-    if url:
-        parsed = make_url(url)
-        assert parsed.host in (None, '') and str(parsed.query.get('host', '')).startswith('/tmp/aps-postgres-'), \
-            'Conformance uses only the explicitly prepared private local cluster'
-        control = create_engine(parsed, hide_parameters=True)
-        with control.begin() as connection:
-            connection.execute(CreateSchema(schema))
-        database = Database(parsed.update_query_dict({'options': '-csearch_path=' + schema}))
-    else:
-        database = Database.sqlite(tmp_path / 'queue.sqlite')
+def queue(database):
     clock = [time.time()]
     store = SQLQueueStore(database, clock=lambda: clock[0], lease_seconds=30.)
-    try:
-        yield store, clock
-    finally:
-        database.close()
-        if control is not None:
-            with control.begin() as connection:
-                connection.execute(DropSchema(schema, cascade=True))
-            control.dispose()
+    return store, clock
 
 
 def submit(queue, *, project='project', kind='worker', number=0):
@@ -175,6 +150,7 @@ def test_publication_reconciliation_can_acknowledge_expired_own_claim_only(queue
 def test_job_manager_and_separate_worker_share_selected_backend(queue, tmp_path, monkeypatch):
     from aps_app.jobs.job_manager import JobManager
     from aps_app.jobs.worker import run_worker
+
     from planner.domain import DataProduct, EngineProfile, PipelineDefinition
     from planner.storage.local_project_store import ProjectStore
     backend, _ = queue

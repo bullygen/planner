@@ -5,11 +5,11 @@ import os
 import sqlite3
 import uuid
 from contextlib import ExitStack, contextmanager
-from datetime import UTC, datetime
 from typing import ClassVar
 
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, json_bytes
+from aps_app.jobs.invocation import job_subject, utc_now
 
 
 def _standard_queues():
@@ -17,16 +17,6 @@ def _standard_queues():
     from planner.operations.contracts import planning_contracts
     from planner.plugins.training.core.contracts import operation_contracts
     return {item.operation: item.execution_kind for item in (*planning_contracts(), *operation_contracts())}
-
-
-def utc_now():
-    """Единый timezone-aware timestamp для manifest, audit и job transitions."""
-    return datetime.now(UTC).isoformat()
-
-
-def job_subject(project, object_name):
-    """An empty address explicitly selects the project; existing item names keep their meaning."""
-    return project if object_name == '' else project.get_item(object_name)
 
 
 class JobManager:
@@ -52,7 +42,7 @@ class JobManager:
         from aps_app.jobs.queue_store import SQLQueueStore
         if queue_store is None:
             url = database_url or os.environ.get('APS_DATABASE_URL')
-            database = Database(url) if url else Database.sqlite(self.path)
+            database = Database.for_root(store.root, url=url)
             queue_store = SQLQueueStore(database, training_operations=type(self).TRAINING_OPERATIONS,
                                         lease_seconds=lease_seconds)
         self.queue = queue_store
@@ -88,7 +78,8 @@ class JobManager:
         finally:
             connection.close()
 
-    def enqueue(self, project_id, operation, object_name, attributes, owner, expected_fingerprint):
+    def enqueue(self, project_id, operation, object_name, attributes, owner, expected_fingerprint, *,
+                project_snapshot=None, revision_context=None, connection=None, selected_environment=None):
         """Зафиксировать полную исходную MSB graph под project lock до постановки в очередь."""
         if operation not in self.HEAVY_OPERATIONS:
             raise PlannerError("OPERATION_NOT_HEAVY", "Эта операция не является worker job")
@@ -97,7 +88,13 @@ class JobManager:
         attributes = dict(attributes)
         job_id, now = uuid.uuid4().hex, utc_now()
         with self.store.lock(project_id) as root, ExitStack() as cleanup:
-            project = self.store.open(project_id)
+            if project_snapshot is None:
+                project = self.store.open(project_id)
+            else:
+                from planner.domain import MissionProject
+                project = MissionProject.from_dict(project_snapshot.to_dict())
+                if project.name != project_id:
+                    raise PlannerError('JOB_INPUT_CHANGED', 'Снимок относится к другому проекту')
             if project.fingerprint() != expected_fingerprint:
                 raise PlannerError("REVISION_CONFLICT", "Исходный проект уже изменён")
             subject = job_subject(project, object_name)
@@ -142,6 +139,16 @@ class JobManager:
             from aps_app.jobs.environment import environment_digest, executor_manifest
             executor = executor_manifest()
             versions = environment_digest(software_manifest(planner=planner), executor)
+            environment = None
+            if selected_environment is not None:
+                from aps_app.catalogue.manifest import verify_environment
+                selection, manifest = selected_environment
+                verify_environment(planner, manifest)
+                reference = self.store.put_artifact(project_id, json_bytes(manifest), role='compute-environment')
+                inputs.append(reference)
+                environment = {'id': selection['id'], 'revision': selection['revision'],
+                    'manifest_digest': manifest['digest'], 'catalog_digest': manifest['catalog_digest'],
+                    'manifest_ref': reference.to_dict()}
             directory = root / "runs" / job_id
             directory.mkdir()
             atomic_json(directory / "input-project.json", project.to_dict())
@@ -151,7 +158,8 @@ class JobManager:
                 operation=operation, object_name=object_name, attributes=attributes, owner=owner,
                 execution_kind=kind, execution_requirements=requirements, operation_contract=contract,
                 project_fingerprint=expected_fingerprint, input_project=snapshot, input_artifacts=inputs,
-                engine_digest=versions, provenance={'executor': executor},
+                engine_digest=versions, provenance={'executor': executor, **({'environment': environment} if environment else {}), **(
+                    {'experiment_revision': revision_context} if revision_context is not None else {})},
                 retry_policy='manual' if descriptor.side_effect_class == 'external' else 'recompute')
             atomic_json(directory / "request.json", envelope.to_dict())
             self.queue.insert_job({'id': job_id, 'project_id': project_id, 'operation': operation,
@@ -159,8 +167,8 @@ class JobManager:
                 'status': 'QUEUED', 'requested': None, 'token': None, 'progress': '{}', 'error': None,
                 'created_at': now, 'updated_at': now, 'fingerprint': expected_fingerprint,
                 'result_name': None, 'pid': None}, kind,
-                {'sha256': digest(envelope.to_dict()), 'idempotency_key': envelope.idempotency_key})
-        return self.get(job_id)
+                {'sha256': digest(envelope.to_dict()), 'idempotency_key': envelope.idempotency_key}, connection=connection)
+        return self.queue.get(job_id, connection=connection)
 
     def read_request(self, job):
         """Restore canonical requests and legacy snapshots without executing providers."""
@@ -228,9 +236,11 @@ class JobManager:
         self.queue.update(job_id, token, {'status': 'COMPLETE', 'error': None, 'result_name': result_name},
                           allow_expired=True)
 
-    def request(self, job_id, action):
+    def request(self, job_id, action, *, connection=None, expected_version=None):
         """Pause/отмена кооперативны; resume использует исходный snapshot и checkpoint."""
-        job = self.get(job_id)
+        job = self.queue.get(job_id, connection=connection)
+        if expected_version is not None and job['version'] != expected_version:
+            raise PlannerError('JOB_VERSION_CONFLICT', 'Состояние задания уже изменилось', current_version=job['version'])
         if action == "resume" and job["status"] == "PAUSED":
             from aps_app.jobs.compute_budget import resolve_limits
             kind = job['execution_kind']
@@ -239,9 +249,9 @@ class JobManager:
             resolve_limits(job["attributes"].get("compute_budget"), data_root=self.store.root,
                            kind=kind, snapshot=True)
             changes = ("QUEUED", None)
-        elif action in ("pause", "cancel") and job["status"] in ("RUNNING", "QUEUED"):
+        elif action in ("pause", "cancel") and job["status"] in ("RUNNING", "QUEUED", "WAITING_RESOURCE"):
             changes = (job["status"] if job["status"] == "RUNNING" else ("PAUSED" if action == "pause" else "CANCELLED"), action)
         else:
             raise PlannerError("JOB_TRANSITION_INVALID", "Переход статуса задания недопустим")
-        self.queue.transition(job_id, job['status'], *changes)
-        return self.get(job_id)
+        self.queue.transition(job_id, job['status'], *changes, connection=connection, expected_version=expected_version)
+        return self.queue.get(job_id, connection=connection)

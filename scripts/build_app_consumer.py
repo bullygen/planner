@@ -94,7 +94,7 @@ def main():
             raise SystemExit('Refusing to overwrite a provider build receipt')
         records = []
         for level, name, filename in PROVIDERS:
-            guide = (ROOT / 'docs' / level / 'external.md').read_text()
+            guide = (ROOT / 'docs/planner' / level / 'external.md').read_text()
             manifests = re.findall(r'```toml\n(\[build-system\].*?)\n```', guide, re.DOTALL)
             assert len(manifests) == 1, level
             assert 'planner.plugins' in manifests[0] and 'mission_planner.plugins' not in manifests[0]

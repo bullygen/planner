@@ -4,23 +4,23 @@
 
 ## Предоставленные материалы
 
-- **[D01]** docs/PROGRESS.md, строки 20–80. Документированные результаты миграции, числа тестов и границы научной/серверной готовности.
+- **[D01]** docs/app/PROGRESS.md, строки 20–80. Документированные результаты миграции, числа тестов и границы научной/серверной готовности.
 - **[D02]** docs/temporary/WORKING_RULES.md, строки 8–171. Прежние архитектурные, научные и ресурсные правила.
-- **[D03]** docs/architecture/API.md, строки 76–105. Общие операции schedule/check/edit/repair и каталог.
-- **[D04]** docs/architecture/STORAGE.md, строки 3–81. ProjectStore, неизменяемость, артефакты, конверт заявки и публикация.
-- **[D05]** docs/deployment/CONTAINER.md, строки 11–14, 75–153. Установка внутри контейнера, профиль без пароля, password/TLS и отдельные роли.
-- **[D06]** docs/deployment/RESOURCES.md, строки 77–143. Бюджеты, наблюдение RSS, граница системных ограничений и GPU.
-- **[D07]** docs/architecture/EXTENSIONS.md, строки 13–149. Внешние Module/ApplicationPlugin, фабрики, контракт и side effects.
-- **[D08]** docs/external_modules/MSB.md, строки 183–326. Pipeline, журнал, replay, локальное выполнение и каталог.
-- **[D09]** docs/L4_science/README.md; docs/L4_science/spacecraft/solar.md, строки 9–19. Научные каналы и ограниченная солнечная модель.
-- **[D10]** docs/L5_training/DATA.md; MODELS.md; README.md. Генерация данных, разделение выборок, обучение и внешние модели.
-- **[D11]** docs/external_modules/GDS.md, строки 222–269, 396–424. Компактные выборки, память и интерфейсы расширения GDS.
-- **[D12]** docs/experiment/scenarios/space_space_vlbi.md, строки 32–35, 120–130; decision_model.md; sunshade_geometry.md. Явные пробелы научных направлений.
+- **[D03]** docs/planner/architecture/API.md, строки 76–105. Общие операции schedule/check/edit/repair и каталог.
+- **[D04]** docs/planner/architecture/STORAGE.md, строки 3–81. ProjectStore, неизменяемость, артефакты, конверт заявки и публикация.
+- **[D05]** docs/app/deployment/CONTAINER.md, строки 11–14, 75–153. Установка внутри контейнера, профиль без пароля, password/TLS и отдельные роли.
+- **[D06]** docs/app/deployment/RESOURCES.md, строки 77–143. Бюджеты, наблюдение RSS, граница системных ограничений и GPU.
+- **[D07]** docs/planner/architecture/EXTENSIONS.md, строки 13–149. Внешние Module/ApplicationPlugin, фабрики, контракт и side effects.
+- **[D08]** docs/planner/external_modules/MSB.md, строки 183–326. Pipeline, журнал, replay, локальное выполнение и каталог.
+- **[D09]** docs/planner/L4_science/README.md; docs/planner/L4_science/spacecraft/solar.md, строки 9–19. Научные каналы и ограниченная солнечная модель.
+- **[D10]** docs/planner/L5_training/DATA.md; MODELS.md; README.md. Генерация данных, разделение выборок, обучение и внешние модели.
+- **[D11]** docs/planner/external_modules/GDS.md, строки 222–269, 396–424. Компактные выборки, память и интерфейсы расширения GDS.
+- **[D12]** docs/planner/experiment/scenarios/space_space_vlbi.md, строки 32–35, 120–130; decision_model.md; sunshade_geometry.md. Явные пробелы научных направлений.
 - **[D13]** docs/temporary/goal/SCENARIOS.md; CURRENT.md; TZ_FULL.md; docs/temporary/SESSION.md. Противоречащие старые требования, заменённые новым комплектом.
-- **[D14]** docs/experiment/README.md, строки 30–81. Сборка системы, observations/transfers, исходная программа и составные действия.
-- **[D15]** docs/experiment/SERIES.md; docs/L1_optimizer/optimization/search.md. Показатели, цели, направления и сравнение вариантов.
-- **[D16]** docs/experiment/scenarios/README.md и девять предметных страниц этого каталога. Исследовательские направления и документированные границы.
-- **[D17]** docs/sources/project/20261114_компактный_статистический_L4.md. Сохранённые статистические требования и восемнадцать проверок.
+- **[D14]** docs/planner/experiment/README.md, строки 30–81. Сборка системы, observations/transfers, исходная программа и составные действия.
+- **[D15]** docs/planner/experiment/SERIES.md; docs/planner/L1_optimizer/optimization/search.md. Показатели, цели, направления и сравнение вариантов.
+- **[D16]** docs/planner/experiment/scenarios/README.md и девять предметных страниц этого каталога. Исследовательские направления и документированные границы.
+- **[D17]** docs/planner/sources/project/20261114_компактный_статистический_L4.md. Сохранённые статистические требования и восемнадцать проверок.
 
 Ссылки D обозначают исходный docs.zip до замены temporary. Подробные выдержки и SHA256 архивов — в research/evidence.json исследовательского комплекта.
 

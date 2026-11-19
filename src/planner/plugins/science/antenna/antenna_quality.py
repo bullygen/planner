@@ -3,7 +3,7 @@
 Сетевой scan считается один раз, независимо от числа его baseline delays.
 HEALPix предоставляет равновеликие ячейки, scipy.stats.entropy — энтропию
 эмпирического распределения. Эти описательные показатели не заменяют ПВЗ GLS.
-Источники/определения и границы сравнения: docs/L1_optimizer/antenna/network.md.
+Источники/определения и границы сравнения: docs/planner/L1_optimizer/antenna/network.md.
 """
 
 from collections import Counter

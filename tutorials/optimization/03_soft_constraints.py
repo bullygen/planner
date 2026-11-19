@@ -2,7 +2,7 @@
 
 Правило можно включить в snapshot.config.constraints или PlanNode.constraints.
 Результат показывает пользовательское предпочтение, не научную ценность/риск.
-Полный контракт и GUI путь: docs/L2_scheduler/README.md.
+Полный контракт и GUI путь: docs/planner/L2_scheduler/README.md.
 """
 
 import json

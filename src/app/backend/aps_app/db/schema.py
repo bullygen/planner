@@ -1,6 +1,6 @@
 """Service tables; no parallel ORM for the physical MSB ontology."""
 
-from sqlalchemy import BigInteger, Column, Float, Integer, MetaData, String, Table, Text
+from sqlalchemy import BigInteger, Column, Float, Integer, MetaData, Table, Text
 
 metadata = MetaData()
 jobs = Table('jobs', metadata,
@@ -12,11 +12,87 @@ jobs = Table('jobs', metadata,
     Column('updated_at', Text, nullable=False), Column('fingerprint', Text, nullable=False),
     Column('result_name', Text), Column('pid', Integer))
 job_execution = Table('job_execution', metadata, Column('job_id', Text, primary_key=True),
-                      Column('execution_kind', Text, nullable=False))
+                      Column('execution_kind', Text, nullable=False), Column('version', BigInteger, nullable=False, server_default='0'))
 job_envelopes = Table('job_envelopes', metadata, Column('job_id', Text, primary_key=True),
     Column('sha256', Text, nullable=False), Column('idempotency_key', Text, nullable=False))
 job_leases = Table('job_leases', metadata, Column('job_id', Text, primary_key=True),
     Column('generation', BigInteger, nullable=False), Column('deadline', Float), Column('heartbeat', Float))
 
 # A version of the service schema, not a scientific format or MSB type registry.
-SERVICE_REVISION = '0001_queue'
+SERVICE_REVISION = '0006_environments'
+
+environment_manifests = Table('environment_manifests', metadata,
+    Column('digest', Text, primary_key=True), Column('document', Text, nullable=False))
+compute_environments = Table('compute_environments', metadata,
+    Column('id', Text, primary_key=True), Column('label', Text, nullable=False),
+    Column('manifest_digest', Text, nullable=False), Column('revision', BigInteger, nullable=False),
+    Column('enabled', Integer, nullable=False))
+
+projects = Table('service_projects', metadata,
+    Column('id', Text, primary_key=True), Column('title', Text, nullable=False),
+    Column('owner', Text, nullable=False), Column('event_cursor', BigInteger, nullable=False),
+    Column('ready', Integer, nullable=False))
+members = Table('project_members', metadata,
+    Column('project_id', Text, primary_key=True), Column('user_id', Text, primary_key=True),
+    Column('policy', Text, nullable=False))
+branches = Table('project_branches', metadata,
+    Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
+    Column('head_revision', Text, nullable=False), Column('owner', Text, nullable=False),
+    Column('protected', Integer, nullable=False))
+revisions = Table('experiment_revisions', metadata,
+    Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
+    Column('parent_id', Text), Column('author', Text, nullable=False),
+    Column('snapshot_ref', Text, nullable=False), Column('journal_ref', Text),
+    Column('fingerprint', Text, nullable=False), Column('created_at', Text, nullable=False))
+drafts = Table('project_drafts', metadata,
+    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('branch_id', Text, nullable=False), Column('user_id', Text, nullable=False),
+    Column('base_revision', Text, nullable=False), Column('payload', Text, nullable=False),
+    Column('status', Text, nullable=False), Column('error_code', Text))
+events = Table('project_events', metadata,
+    Column('project_id', Text, primary_key=True), Column('cursor', BigInteger, primary_key=True),
+    Column('kind', Text, nullable=False), Column('branch_id', Text), Column('revision', Text),
+    Column('run_id', Text), Column('entity_ref', Text), Column('payload', Text, nullable=False, server_default='{}'))
+submissions = Table('project_submissions', metadata,
+    Column('project_id', Text, primary_key=True), Column('user_id', Text, primary_key=True),
+    Column('request_key', Text, primary_key=True), Column('request_hash', Text, nullable=False),
+    Column('job_id', Text, nullable=False, unique=True), Column('branch_id', Text, nullable=False),
+    Column('revision', Text, nullable=False))
+job_notifications = Table('job_notifications', metadata,
+    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('job_id', Text, nullable=False), Column('version', BigInteger, nullable=False),
+    Column('branch_id', Text, nullable=False), Column('revision', Text, nullable=False),
+    Column('status', Text, nullable=False), Column('requested', Text))
+job_commands = Table('job_commands', metadata,
+    Column('project_id', Text, primary_key=True), Column('user_id', Text, primary_key=True),
+    Column('request_key', Text, primary_key=True), Column('request_hash', Text, nullable=False),
+    Column('job_id', Text, nullable=False), Column('response', Text, nullable=False))
+
+auth_control = Table('auth_control', metadata,
+    Column('id', Integer, primary_key=True), Column('key_digest', Text))
+accounts = Table('accounts', metadata,
+    Column('id', Text, primary_key=True), Column('username', Text, nullable=False, unique=True),
+    Column('password_hash', Text, nullable=False), Column('role', Text, nullable=False),
+    Column('active', Integer, nullable=False), Column('deleted', Integer, nullable=False),
+    Column('created', Float, nullable=False), Column('auth_epoch', BigInteger, nullable=False))
+auth_sessions = Table('auth_sessions', metadata,
+    Column('token_hash', Text, primary_key=True), Column('account_id', Text, nullable=False),
+    Column('auth_epoch', BigInteger, nullable=False), Column('created', Float, nullable=False),
+    Column('accessed', Float, nullable=False), Column('expires', Float, nullable=False))
+auth_attempts = Table('auth_attempts', metadata,
+    Column('bucket', Text, primary_key=True), Column('failures', Integer, nullable=False),
+    Column('blocked_until', Float, nullable=False), Column('last_attempt', Float, nullable=False))
+auth_audit = Table('auth_audit', metadata,
+    Column('id', Integer, primary_key=True, autoincrement=True), Column('timestamp', Float, nullable=False),
+    Column('actor', Text, nullable=False), Column('actor_id', Text), Column('action', Text, nullable=False),
+    Column('target', Text), Column('outcome', Text, nullable=False), Column('legacy_id', Integer))
+auth_tokens = Table('auth_tokens', metadata,
+    Column('id', Text, primary_key=True), Column('token_hash', Text, nullable=False, unique=True),
+    Column('account_id', Text, nullable=False), Column('auth_epoch', BigInteger, nullable=False),
+    Column('project_id', Text, nullable=False), Column('scopes', Text, nullable=False),
+    Column('audience', Text, nullable=False), Column('agent_id', Text),
+    Column('created', Float, nullable=False), Column('expires', Float, nullable=False),
+    Column('revoked', Integer, nullable=False))
+auth_migrations = Table('auth_migrations', metadata,
+    Column('id', Text, primary_key=True), Column('source_digest', Text, nullable=False),
+    Column('created', Float, nullable=False), Column('counts', Text, nullable=False))

@@ -143,8 +143,8 @@ def check(docs_root=None, *, expected_revision=None):
             if not {'run_pipeline', 'run_training_pipeline'} <= set(catalogue['public_operations']):
                 raise RuntimeError('Нет общих операций пользовательского графа')
             if docs_root is not None:
-                for page in ("index.html", "manual/README.html", "manual/docs/deployment/CONTAINER.html",
-                             "manual/docs/external_modules/GDS.html", "manual/docs/external_modules/SOAP.html"):
+                for page in ("index.html", "manual/README.html", "manual/docs/app/deployment/CONTAINER.html",
+                             "manual/docs/planner/external_modules/GDS.html", "manual/docs/planner/external_modules/SOAP.html"):
                     response = client.get("/reference/" + page)
                     if response.status_code != 200 or "unsafe-inline" in response.headers["content-security-policy"]:
                         raise RuntimeError(f"Недоступна автономная справка: {page}")

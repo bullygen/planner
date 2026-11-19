@@ -56,7 +56,7 @@ def test_index_distinguishes_equal_basenames_and_preserves_owner_navigation(tmp_
     for path in titles:
         example(tmp_path, path)
     monkeypatch.setattr(rules, 'TITLES', titles)
-    docs = tmp_path / 'docs'; docs.mkdir()
+    docs = tmp_path / 'docs/planner'; docs.mkdir(parents=True)
     (docs / 'TUTORIALS.md').write_text('Мои ссылки\n' + rules.INDEX_START + '\nстарые таблицы\n' + rules.INDEX_END + '\nМои примечания\n')
     result = rules.tutorial_index(tmp_path)
     assert result.startswith('Мои ссылки\n' + rules.INDEX_START)

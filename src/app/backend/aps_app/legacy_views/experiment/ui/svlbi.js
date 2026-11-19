@@ -15,7 +15,7 @@ function renderSvlbiChain(schedule,object){
         search.append(node('p','Калибратор '+Object.values(attempt.selected).join(', ')+': '+(statuses[attempt.status]||attempt.status)+(attempt.slew_s===undefined?'':' · развороты '+formatMetric(attempt.slew_s)+' с'),'small'));
       }
     }
-    const help=node('a','Окна сеанса, продолжение расчёта и границы проверки');help.href='/reference/manual/docs/L2_scheduler/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
+    const help=node('a','Окна сеанса, продолжение расчёта и границы проверки');help.href='/reference/manual/docs/planner/L2_scheduler/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
   }
   if(receipt){
     search.append(node('p','Рассмотрено назначений калибраторов: '+receipt.attempts.length+' из '+receipt.combinations+'. Выбор по подтверждённому времени разворотов.'));
@@ -28,7 +28,7 @@ function renderSvlbiChain(schedule,object){
       const why=entry.reasons.map(r=>{const [code,band]=r.split(':');return (reasons[code]||code)+(band?' ('+band+')':'');}).join(', ');
       search.append(node('p',goal+' · '+entry.source_id+': '+why,'small muted'));
     }
-    const help=node('a','Настройка каталога и условий выбора');help.href='/reference/manual/docs/L2_scheduler/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
+    const help=node('a','Настройка каталога и условий выбора');help.href='/reference/manual/docs/planner/L2_scheduler/spacecraft/observations.html';help.target='_blank';help.rel='noopener';search.append(help);
   }
   const scans=schedule.actions.filter(a=>['science_scan','calibration_scan'].includes(a.kind));
   rows.closest('.table-wrap').hidden=!scans.length;

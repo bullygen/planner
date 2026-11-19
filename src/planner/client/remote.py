@@ -1,0 +1,268 @@
+"""Explicit HTTP execution against an APS project, using its existing MSB queue."""
+
+import base64
+import json
+import math
+import os
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+from planner.errors import PlannerError
+
+
+class RemoteError(PlannerError):
+    """A transport or server refusal; never a successful scientific result."""
+
+
+def _identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', value):
+        raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен идентификатор проекта, ветви или задания')
+    return value
+
+
+def _outside_job():
+    if os.environ.get('MISSION_PLANNER_JOB_MARKER') or os.environ.get('APS_JOB_ID'):
+        raise RemoteError('REMOTE_NESTED_JOB', 'Внутри bounded job используйте локальный MissionPlanner; вложенное ожидание очереди не поддерживается')
+
+
+@dataclass(frozen=True)
+class JobResultRef:
+    """An authorized server address for a result and its manifest, not a CAS byte reference."""
+    project_id: str
+    job_id: str
+    revision: str
+    entity_name: str | None
+    manifest_name: str
+
+
+@dataclass(frozen=True)
+class LogChunk:
+    data: bytes
+    offset: int
+    next_offset: int
+    size_bytes: int
+    available: bool
+    at_end: bool
+    terminal: bool
+
+    @property
+    def text(self):
+        """Convenient display; use data with a streaming decoder across UTF-8 chunk boundaries."""
+        return self.data.decode('utf-8', errors='replace')
+
+
+@dataclass(frozen=True)
+class JobHandle:
+    client: 'RemotePlanner' = field(repr=False, compare=False)
+    job_id: str
+    revision: str
+    request_key: str | None = None
+
+    def _state(self, timeout=None):
+        value = self.client._request('GET', '/jobs/' + _identifier(self.job_id), timeout=timeout)
+        if value.get('id') != self.job_id or value.get('revision') != self.revision:
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Ответ не принадлежит закреплённому заданию и ревизии')
+        return value
+
+    def status(self):
+        return self._state()
+
+    def wait(self, timeout=60., *, poll_interval=.25):
+        """Wait for completion or a state requiring intervention; timeout does not cancel."""
+        _outside_job()
+        if (type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0
+                or type(poll_interval) not in (float, int) or not math.isfinite(poll_interval) or poll_interval <= 0):
+            raise RemoteError('REMOTE_INPUT_INVALID', 'Нужны конечные положительные timeout и poll_interval')
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Ожидание задания истекло; само задание не отменено')
+            try:
+                state = self._state(timeout=remaining)
+            except RemoteError as error:
+                if error.code == 'REMOTE_UNAVAILABLE' and time.monotonic() >= deadline:
+                    raise TimeoutError('Ожидание ответа истекло; состояние задания неизвестно') from error
+                raise
+            if state['status'] in {'COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'UNKNOWN_EXTERNAL_OUTCOME'}:
+                return state
+            time.sleep(min(poll_interval, max(0., deadline - time.monotonic())))
+
+    def control(self, action, *, expected_version=None, request_key=None):
+        if action == 'resume':
+            _outside_job()
+        version = self.status()['version'] if expected_version is None else expected_version
+        try:
+            return self.client._request('POST', '/jobs/' + _identifier(self.job_id) + '/control',
+                body={'action': action, 'expected_version': version},
+                request_key=uuid.uuid4().hex if request_key is None else request_key)
+        except RemoteError as error:
+            if error.code in {'REMOTE_UNAVAILABLE', 'REMOTE_RESPONSE_INVALID'}:
+                error.details.update(job_id=self.job_id, action=action, expected_version=version)
+            raise
+
+    def command_receipt(self, request_key):
+        return self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/commands',
+                                     params={'request_key': request_key})
+
+    def cancel(self, **options):
+        return self.control('cancel', **options)
+
+    def pause(self, **options):
+        return self.control('pause', **options)
+
+    def resume(self, **options):
+        return self.control('resume', **options)
+
+    def logs(self, *, offset=0, limit=65536):
+        value = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/logs',
+                                     params={'offset': offset, 'limit': limit})
+        try:
+            return LogChunk(data=base64.b64decode(value['data_base64'], validate=True),
+                            **{name: value[name] for name in ('offset', 'next_offset', 'size_bytes', 'available', 'at_end', 'terminal')})
+        except (KeyError, ValueError, TypeError) as error:
+            raise RemoteError('REMOTE_RESPONSE_INVALID', 'Некорректная страница журнала') from error
+
+    @property
+    def result_ref(self):
+        value = self.status().get('result_ref')
+        if value is None:
+            return None
+        if (not isinstance(value, dict) or value.get('project_id') != self.client.project_id
+                or value.get('job_id') != self.job_id or value.get('revision') != self.revision
+                or value.get('manifest_name') != self.job_id):
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Ссылка результата не принадлежит заданию')
+        return JobResultRef(**value)
+
+    def result(self):
+        value = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/result')
+        if value.get('revision') != self.revision or value.get('manifest', {}).get('name') != self.job_id:
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Результат не принадлежит закреплённой ревизии')
+        return value
+
+    def to_dict(self):
+        return {'project_id': self.client.project_id, 'job_id': self.job_id,
+                'revision': self.revision, 'request_key': self.request_key}
+
+
+class RemotePlanner:
+    """Use a project-scoped token. All computations remain on the server's queue.
+
+    The optional transport is useful for embedding/testing; TLS verification is
+    enabled by default. A configured SSLContext can trust an installation's CA.
+    """
+
+    def __init__(self, base_url, *, project_id, token, allow_insecure=False, timeout=10.,
+                 transport=None, ssl_context=None):
+        if not isinstance(base_url, str):
+            raise RemoteError('REMOTE_URL_INVALID', 'Нужен URL сервера')
+        parsed = urlsplit(base_url)
+        if (parsed.scheme not in {'https', 'http'} or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or parsed.query or parsed.fragment
+                or parsed.scheme == 'http' and not allow_insecure):
+            raise RemoteError('REMOTE_URL_INVALID', 'Нужен HTTPS URL сервера; локальный HTTP разрешается явно')
+        if not isinstance(token, str) or not token or not token.isascii() or len(token) > 256 or '\r' in token or '\n' in token:
+            raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен отдельный токен проекта')
+        if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
+            raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен конечный положительный timeout')
+        try:
+            import httpx
+        except ModuleNotFoundError as error:
+            raise ImportError('Установите asc-mission-planner[remote] для удалённого клиента') from error
+        self.project_id, self.base_url, self.timeout = _identifier(project_id), base_url.rstrip('/'), float(timeout)
+        self._httpx = httpx
+        self._http = httpx.Client(headers={'Authorization': 'Bearer ' + token}, timeout=self.timeout,
+            follow_redirects=False, transport=transport, verify=ssl_context if ssl_context is not None else True, trust_env=False)
+
+    def __repr__(self):
+        return f'RemotePlanner({self.base_url!r}, project_id={self.project_id!r})'
+
+    def close(self):
+        self._http.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def _request(self, method, suffix, *, body=None, params=None, request_key=None, timeout=None):
+        if body is not None:
+            try:
+                body = json.loads(json.dumps(body, allow_nan=False))
+            except (TypeError, ValueError) as error:
+                raise RemoteError('REMOTE_INPUT_INVALID', 'Параметры должны быть переносимым конечным JSON') from error
+        if request_key is not None and (not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
+            raise RemoteError('REMOTE_INPUT_INVALID', 'Некорректный Idempotency-Key')
+        url = self.base_url + '/api/v1/projects/' + self.project_id + suffix
+        attempts = 2 if request_key is not None else 1
+        for attempt in range(attempts):
+            try:
+                response = self._http.request(method, url, json=body, params=params,
+                    headers={'Idempotency-Key': request_key} if request_key is not None else None,
+                    timeout=min(self.timeout, timeout) if timeout is not None else self.timeout)
+                break
+            except self._httpx.TransportError as error:
+                if attempt + 1 == attempts:
+                    raise RemoteError('REMOTE_UNAVAILABLE', 'Ответ сервера не получен; повторите ту же команду с сохранённым ключом',
+                                      request_key=request_key) from error
+        try:
+            value = response.json()
+        except ValueError as error:
+            raise RemoteError('REMOTE_RESPONSE_INVALID', 'Сервер вернул ответ без JSON', request_key=request_key) from error
+        if not isinstance(value, dict):
+            raise RemoteError('REMOTE_RESPONSE_INVALID', 'Ожидался JSON object', request_key=request_key)
+        if not 200 <= response.status_code < 300:
+            raise RemoteError(value.get('code', 'REMOTE_HTTP_ERROR'), value.get('message', 'Сервер отклонил запрос'),
+                              status_code=response.status_code, response=value, request_key=request_key)
+        return value
+
+    def revision(self, branch_id='main', *, revision=None):
+        return self._request('GET', '/branches/' + _identifier(branch_id),
+                             params={'revision': revision} if revision is not None else None)
+
+    def fork(self, revision, branch_id):
+        return self._request('POST', '/branches', body={'revision': revision, 'branch_id': _identifier(branch_id)})
+
+    def configure(self, branch_id, base_revision, entity, *, source_text=None):
+        return self._request('POST', '/branches/' + _identifier(branch_id) + '/configure',
+                             body={'base_revision': base_revision, 'entity': entity, 'source_text': source_text})
+
+    def submit(self, branch_id, revision, operation, object_name, *, attributes=None, request_key=None, environment=None):
+        _outside_job()
+        if attributes is not None and not isinstance(attributes, dict):
+            raise RemoteError('REMOTE_INPUT_INVALID', 'attributes должен быть JSON object')
+        key = uuid.uuid4().hex if request_key is None else request_key
+        response = self._request('POST', '/branches/' + _identifier(branch_id) + '/jobs',
+            body={'revision': revision, 'operation': operation, 'object_name': object_name, 'attributes': attributes or {},
+                  **({'environment': environment} if environment is not None else {})},
+            request_key=key)
+        return JobHandle(self, _identifier(response['job_id']), response['revision'], key)
+
+    def submit_pipeline(self, branch_id, revision, pipeline_name, *, bindings=None, compute_budget=None, request_key=None, environment=None):
+        attributes = {'bindings': bindings or {}}
+        if compute_budget is not None:
+            attributes['compute_budget'] = compute_budget
+        return self.submit(branch_id, revision, 'run_pipeline', pipeline_name, attributes=attributes,
+                           request_key=request_key, environment=environment)
+
+    def environments(self):
+        return self._request('GET', '/environments')['environments']
+
+    def catalogue(self, environment_id):
+        return self._request('GET', '/environments/' + _identifier(environment_id) + '/catalogue')
+
+    def job(self, job_id):
+        state = self._request('GET', '/jobs/' + _identifier(job_id))
+        return JobHandle(self, job_id, state['revision'])
+
+    def recover_submission(self, request_key):
+        """Find an accepted request without resubmitting or reconstructing its old inputs."""
+        value = self._request('GET', '/submissions', params={'request_key': request_key})
+        return JobHandle(self, _identifier(value['job_id']), value['revision'], request_key)
+
+    def events(self, *, after=0, limit=100):
+        return self._request('GET', '/events', params={'after': after, 'limit': limit})

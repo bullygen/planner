@@ -16,7 +16,8 @@ BLOCK = re.compile(r'<!-- example: runnable ([a-z0-9_]+) -->\s*```python\n(.*?)\
 def examples():
     rows = []
     for path in sorted((ROOT / 'docs').rglob('*.md')):
-        if path.relative_to(ROOT / 'docs').parts[0] in {'sources', 'temporary'}:
+        parts = path.relative_to(ROOT / 'docs').parts
+        if parts[0] not in {'planner', 'app'} or 'sources' in parts:
             continue
         for name, code in BLOCK.findall(path.read_text()):
             rows.append({'file': str(path.relative_to(ROOT)), 'name': name,

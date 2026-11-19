@@ -29,6 +29,15 @@ def main():
         assert importlib.util.find_spec('mission_planner') is None
         for module in ('fastapi', 'uvicorn', 'torch', 'astropy', 'gds', 'soap_adapter'):
             assert importlib.util.find_spec(module) is None, module
+        assert importlib.util.find_spec('httpx') is None
+        from planner.client import RemotePlanner
+        assert 'httpx' not in sys.modules and 'aps_app' not in sys.modules
+        try:
+            RemotePlanner('https://example.invalid', project_id='example', token='not-a-live-token')
+        except ImportError as error:
+            assert '[remote]' in str(error)
+        else:
+            raise AssertionError('The optional HTTP dependency was not reported')
         from planner import MissionPlanner
         from planner.domain import DataProduct, EngineProfile, PipelineDefinition
         from planner.errors import PlannerError

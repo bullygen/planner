@@ -12,9 +12,14 @@ import subprocess
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-SECTIONS = {'L1_optimizer', 'L2_scheduler', 'L3_simulator', 'L4_science', 'L5_training',
-            'architecture', 'deployment', 'experiment', 'external_modules', 'physics', 'sources', 'temporary'}
-ROOT_FILES = {'README.md', 'PROGRESS.md', 'TUTORIALS.md', 'TZ_FULL.md'}
+SECTIONS = {'planner', 'app', 'temporary'}
+ROOT_FILES = {'README.md'}
+BOOK_SECTIONS = {
+    'planner': {'L1_optimizer', 'L2_scheduler', 'L3_simulator', 'L4_science', 'L5_training',
+                'architecture', 'deployment', 'experiment', 'external_modules', 'physics', 'sources'},
+    'app': {'architecture', 'deployment', 'sources'},
+}
+BOOK_FILES = {'planner': {'README.md', 'TUTORIALS.md'}, 'app': {'README.md', 'PROGRESS.md'}}
 SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Космический аппарат',
             'astrometry': 'Астрометрия и каталоги', 'optimization': 'Оптимизация и ограничения',
             'scenarios': 'Сценарии нескольких предметных областей', 'training': 'Обучение',
@@ -140,7 +145,7 @@ def tutorial_issues(root=ROOT):
 
 def tutorial_index(root=ROOT):
     """Построить указатель по реальным файлам, импортам и аргументам примеров."""
-    docs = root / 'docs'
+    docs = root / 'docs/planner'
     lines = ['# Python-примеры и точки входа', '',
         'Таблицы связывают исходный пример с модулями, которые он использует.',
         'Откройте пример, выберите нужную функцию и перенесите небольшой фрагмент',
@@ -261,19 +266,31 @@ def check(root=ROOT):
     for name in ROOT_FILES:
         if not (docs / name).is_file():
             errors.append('Отсутствует docs/' + name)
-    if (docs / 'TUTORIALS.md').is_file() and (docs / 'TUTORIALS.md').read_text() != tutorial_index(root):
+    for book, sections in BOOK_SECTIONS.items():
+        directory = docs / book
+        for name in BOOK_FILES[book]:
+            if not (directory / name).is_file():
+                errors.append(f'Отсутствует docs/{book}/{name}')
+        if directory.is_dir():
+            for item in directory.iterdir():
+                if (item.is_dir() and item.name not in sections or item.is_file() and item.name not in BOOK_FILES[book]):
+                    errors.append(f'Не предусмотрено в руководстве {book}: {item.name}')
+    if (docs / 'planner/TUTORIALS.md').is_file() and (docs / 'planner/TUTORIALS.md').read_text() != tutorial_index(root):
         errors.append('TUTORIALS.md не соответствует текущим Python-примерам')
-    for path in (docs / 'sources/project').rglob('*'):
-        if path.is_file() and not re.fullmatch(r'\d{8}_[^/]+\.md', path.name):
-            errors.append('Имя исходного документа: ' + str(path.relative_to(root)))
+    source_roots = [docs / book / 'sources' for book in BOOK_SECTIONS]
+    for source_root in source_roots:
+        for path in (source_root / 'project').rglob('*'):
+            if path.is_file() and not re.fullmatch(r'\d{8}_[^/]+\.md', path.name):
+                errors.append('Имя исходного документа: ' + str(path.relative_to(root)))
     pattern = re.compile(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
     for path in docs.rglob('*.md'):
-        if path.is_relative_to(docs / 'sources/project'):
+        if any(path.is_relative_to(source / 'project') for source in source_roots):
             continue  # Предоставленные исходники сохраняются без редакторских изменений.
         text = path.read_text()
         relative = path.relative_to(docs)
         errors.extend(f'{relative}: {error}' for error in math_format_errors(text))
-        normative = len(relative.parts) > 1 and relative.parts[0] not in {'goal', 'temporary', 'sources'}
+        normative = (relative.parts[0] in BOOK_SECTIONS and 'sources' not in relative.parts
+                     and relative.name != 'PROGRESS.md')
         if re.search(r'\b[0-9a-fA-F]{16,64}\b', text):
             errors.append(f'Длинный служебный идентификатор: {relative}')
         if normative:
@@ -288,7 +305,7 @@ def check(root=ROOT):
             if uri.scheme or uri.netloc or not uri.path or uri.path.startswith('/'):
                 continue
             target = (path.parent / unquote(uri.path)).resolve()
-            optional = target.is_relative_to(docs / 'sources/articles') or target.is_relative_to(docs / 'sources/project')
+            optional = any(target.is_relative_to(source / group) for source in source_roots for group in ('articles', 'project'))
             if not target.exists() and not optional:
                 errors.append(f'{relative}: отсутствует {match[1]}')
     if errors:
@@ -333,7 +350,7 @@ def check_katex(module, root=ROOT):
     blocks = []
     docs = root / 'docs'
     for path in sorted(docs.rglob('*.md')):
-        if path.is_relative_to(docs / 'sources'):
+        if 'sources' in path.relative_to(docs).parts:
             continue
         prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+',
                        lambda match: '\n' * match[0].count('\n'), path.read_text(), flags=re.S)
@@ -370,7 +387,8 @@ def check_examples(paths, root=ROOT):
     for relative in paths:
         path = (root / 'docs' / relative).resolve()
         if (not path.is_relative_to(root / 'docs') or
-                path.relative_to(root / 'docs').parts[0] in {'sources', 'goal', 'temporary'}):
+                path.relative_to(root / 'docs').parts[0] not in BOOK_SECTIONS
+                or 'sources' in path.relative_to(root / 'docs').parts):
             raise ValueError('Примеры проверяются только в основном руководстве')
         blocks = pattern.findall(path.read_text())
         if not blocks:
@@ -389,7 +407,7 @@ def main():
     parser.add_argument('--examples', nargs='+', metavar='DOC', help='Проверить помеченные Python-примеры; пути относительно docs')
     args = parser.parse_args()
     if args.update_tutorials:
-        (ROOT / 'docs/TUTORIALS.md').write_text(tutorial_index())
+        (ROOT / 'docs/planner/TUTORIALS.md').write_text(tutorial_index())
     print(check())
     if args.katex_module is not None:
         print('Проверка KaTeX:', check_katex(args.katex_module))

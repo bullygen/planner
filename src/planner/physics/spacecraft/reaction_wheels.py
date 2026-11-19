@@ -4,7 +4,7 @@
 I_locked включает инерцию всех роторов, h_i = J_i * Omega_i относится к
 вращению относительно корпуса. Исправные двигатели не создают импульса
 за нулевое время. Основа: Basilisk REACTIONWHEELSTATEEFFECTOR, §1.2.1,
-уравнения (2)–(4). Вывод и границы: docs/L3_simulator/spacecraft/simulator.md.
+уравнения (2)–(4). Вывод и границы: docs/planner/L3_simulator/spacecraft/simulator.md.
 Это самостоятельный физический переход, не реализация события внутри SOAP.
 """
 

@@ -29,7 +29,9 @@ def command(*args):
 def imports(path):
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     relative = path.relative_to(ROOT)
-    module = ".".join(relative.with_suffix("").parts[1:]) if relative.parts[0] == "src" else None
+    parts = relative.with_suffix('').parts
+    module = ('.'.join(parts[3:]) if parts[:3] == ('src', 'app', 'backend') else
+              '.'.join(parts[1:]) if parts[0] == 'src' else None)
     package = (module or "").removesuffix(".__init__") if path.name == "__init__.py" else (module or "").rpartition(".")[0]
     rows = []
     for node in ast.walk(tree):
@@ -54,7 +56,7 @@ def main():
     if destination.exists():
         raise SystemExit(f"Refusing to replace inventory: {destination}")
     destination.mkdir(parents=True)
-    tracked = command("git", "ls-files", "-z")["stdout"].split("\0")
+    tracked = command("git", "ls-files", "--cached", "--others", "--exclude-standard", "-z")["stdout"].split("\0")
     files = [ROOT / name for name in tracked if name and (ROOT / name).is_file()]
     dirty = command("git", "status", "--porcelain=v1", "-uall")
     (destination / "initial-status.txt").write_text(dirty["stdout"])

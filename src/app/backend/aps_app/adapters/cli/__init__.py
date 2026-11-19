@@ -33,6 +33,13 @@ def parser():
     bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
+    migration = sub.add_parser('auth-migrate', help='Проверить перенос старой auth.sqlite в общую базу')
+    migration.add_argument('--apply', action='store_true', help='Создать проверенный backup и принять перенос')
+    migration.add_argument('--expected-digest', help='Закреплённый source_digest из dry-run')
+    environment = sub.add_parser('environment-export', help='Manifest установленного окружения и каталога операций')
+    environment.add_argument('--output', type=Path, required=True)
+    environment.add_argument('--image-ref', help='Образ name@sha256:digest, в котором выполнен экспорт')
+    environment.add_argument('--allow-checkout', action='store_true', help='Явный локальный профиль разработки вместо установленного wheel')
     sub.add_parser("catalogue", help="Публичные типы, поля, операции и движки")
     scenario = sub.add_parser('scenario', help='Запустить собственный вход и граф MSB через общую очередь')
     scenario.add_argument('workflow_name', help='Подпись опыта или имя учебного входа')
@@ -109,6 +116,28 @@ def dispatch(args):
         password = args.password_file.read_text().rstrip("\n") if args.password_file else getpass.getpass("Пароль администратора (не менее 12 символов): ")
         AuthStore(args.data_root).create_user(args.username, password, "admin", bootstrap=True)
         output({"created": args.username})
+        return
+    if args.command == 'auth-migrate':
+        from aps_app.auth.auth import service_database
+        from aps_app.auth.migration import migrate_legacy
+        database = service_database(args.data_root, migrate=args.apply)
+        try:
+            output(migrate_legacy(args.data_root, database, apply=args.apply, expected_digest=args.expected_digest))
+        finally:
+            database.close()
+        return
+    if args.command == 'environment-export':
+        from aps_app.catalogue.manifest import export_environment
+        from planner import MissionPlanner
+        from planner.domain import MissionProject
+        from planner.storage.local_project_store import ProjectStore, atomic_json
+        planner = MissionPlanner(MissionProject(name='environment-catalogue'), artifact_store=ProjectStore(args.data_root))
+        try:
+            manifest = export_environment(planner=planner, image_ref=args.image_ref, allow_checkout=args.allow_checkout)
+            atomic_json(args.output, manifest)
+            output({'output': str(args.output), 'digest': manifest['digest'], 'delivery': manifest['delivery']})
+        finally:
+            planner.close()
         return
     from aps_app.jobs.job_manager import JobManager
     from planner import MissionPlanner

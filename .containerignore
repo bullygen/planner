@@ -16,11 +16,13 @@ external/spacecraft/soap_runtime
 data
 articles
 misc_texts
-docs/sources/articles
-docs/sources/project
+docs/planner/sources/articles
+docs/planner/sources/project
+docs/app/sources/articles
+docs/app/sources/project
 *.tar.gz
 *.key
 .env
-src/mission_planner/data/build-source.json
+src/planner/data/build-source.json
 
 external/astrometry/interferometer_delay_model

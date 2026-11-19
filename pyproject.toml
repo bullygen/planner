@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+remote = ["httpx==0.28.1"]
 models = [
   "scipy==1.16.2", "matplotlib==3.10.6", "pymoo==0.6.1.5",
   "astropy==7.1.1", "scikit-image==0.25.2", "psutil==7.1.0",

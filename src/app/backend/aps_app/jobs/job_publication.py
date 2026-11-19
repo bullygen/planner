@@ -52,11 +52,13 @@ def require_retry_safe(directory):
 class ExternalEffectBoundary:
     """Record even nested external MSB operations before they reach a driver."""
 
-    def __init__(self, catalogue, directory):
-        self.catalogue, self.directory = catalogue, directory
+    def __init__(self, catalogue, directory, *, restricted=False):
+        self.catalogue, self.directory, self.restricted = catalogue, directory, restricted
 
     def __call__(self, request, call_next):
         descriptor = self.catalogue.resolve(request['operation'], request.get('attributes') or {})
+        if self.restricted and (descriptor.side_effect_class == 'external' or 'admin' in descriptor.permissions):
+            raise PlannerError('PROJECT_FORBIDDEN', 'Вложенная операция требует отдельного разрешения')
         if descriptor.side_effect_class == 'external':
             atomic_json(self.directory / 'external-effect.json', {
                 'operation_id': descriptor.id, 'contract_version': descriptor.contract_version})

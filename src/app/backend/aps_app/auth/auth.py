@@ -1,194 +1,342 @@
-"""Argon2id, непрозрачные sessions, CSRF, роли и login backoff в system storage."""
+"""Argon2id accounts and revocable credentials in the shared service database."""
 
 import fcntl
 import hashlib
 import hmac
+import json
 import re
 import secrets
-import sqlite3
 import time
-from contextlib import contextmanager
+import uuid
 from pathlib import Path
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import VerificationError
+from sqlalchemy import delete, func, insert, or_, select, update
 
+from aps_app.db.database import Database
+from aps_app.db.schema import (
+    accounts,
+    auth_attempts,
+    auth_audit,
+    auth_control,
+    auth_migrations,
+    auth_sessions,
+    auth_tokens,
+    members,
+    projects,
+)
 from planner.errors import PlannerError
-from planner.storage.local_project_store import atomic_write
+from planner.storage.local_project_store import atomic_write, json_bytes
 
-ROLE_LEVEL = {"viewer": 0, "planner": 1, "admin": 2}
+ROLE_LEVEL = {'viewer': 0, 'planner': 1, 'admin': 2}
+TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'docs.edit'})
+TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
+MIGRATION_ID = 'auth-sqlite-1.0'
+SESSION_KEY_SECRET = Path('/run/secrets/session_key')
 
 
-class AuthStore:
-    """Secrets находятся в /data/system и никогда не добавляются в MSB journal/project bundle."""
+def service_database(data_root, *, migrate=True):
+    return Database.for_root(data_root, migrate=migrate)
 
-    requires_login = True
 
-    def session_response(self, token):
-        """Единый ответ UI; способ допуска выбирает серверная конфигурация."""
-        return {'user': self.authenticate(token), 'csrf_token': self.csrf(token), 'auth_required': True}
-
-    def __init__(self, data_root, *, session_seconds=28800, idle_seconds=3600, key=None):
-        self.root = Path(data_root) / "system"
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.root.chmod(0o700)
-        self.path = self.root / "auth.sqlite"
-        self.hasher = PasswordHasher(type=Type.ID, time_cost=3, memory_cost=65536, parallelism=4)
-        self.session_seconds, self.idle_seconds = session_seconds, idle_seconds
-        key_file = self.root / "session.key"
-        if key is None:
-            # Lock защищает также чтение: O_EXCL в одиночку оставляет окно пустого файла.
-            with (self.root / ".session-key.lock").open("a+b") as stream:
+def load_session_key(root, *, key=None, create=True):
+    """API, bootstrap and migration select the same configured key."""
+    key_file = Path(root) / 'session.key'
+    if key is None and SESSION_KEY_SECRET.is_file():
+        key = SESSION_KEY_SECRET.read_bytes()
+    if key is None:
+        if create:
+            with (Path(root) / '.session-key.lock').open('a+b') as stream:
                 fcntl.flock(stream, fcntl.LOCK_EX)
                 if not key_file.exists():
                     atomic_write(key_file, secrets.token_bytes(64))
                 key_file.chmod(0o600)
                 key = key_file.read_bytes()
-        if len(key) < 32:
-            raise PlannerError("SESSION_KEY_INVALID", "Session key должен иметь не менее 32 bytes")
-        self.key = key
+        elif key_file.is_file():
+            key = key_file.read_bytes()
+    if not isinstance(key, bytes) or len(key) < 32:
+        raise PlannerError('SESSION_KEY_INVALID', 'Нужен сохранённый session key не короче 32 bytes')
+    return key
+
+
+class AuthStore:
+    """No credentials in projects, job envelopes, journals or browser storage."""
+
+    requires_login = True
+
+    def __init__(self, data_root, *, database=None, session_seconds=28800, idle_seconds=3600,
+                 key=None, clock=time.time):
+        self.root = Path(data_root) / 'system'
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.chmod(0o700)
+        self.database = database or service_database(data_root)
+        self.clock, self.session_seconds, self.idle_seconds = clock, session_seconds, idle_seconds
+        with self.database.transaction() as connection:
+            migrated = connection.execute(select(auth_migrations.c.id).where(auth_migrations.c.id == MIGRATION_ID)).first()
+            legacy = self.root / 'auth.sqlite'
+            if (legacy.exists() or legacy.is_symlink()) and migrated is None:
+                raise PlannerError('AUTH_MIGRATION_REQUIRED', 'Сначала выполните auth-migrate с проверкой и резервной копией')
+        self.key = load_session_key(self.root, key=key)
+        with self.database.transaction(write=True) as connection:
+            control = self._control(connection)
+            digest = hashlib.sha256(self.key).hexdigest()
+            if control['key_digest'] not in (None, digest):
+                raise PlannerError('AUTH_KEY_MISMATCH', 'Службы этой базы должны использовать один сохранённый session key')
+            connection.execute(update(auth_control).where(auth_control.c.id == 1).values(key_digest=digest))
+        self.hasher = PasswordHasher(type=Type.ID, time_cost=3, memory_cost=65536, parallelism=4)
         self.dummy_hash = self.hasher.hash(secrets.token_urlsafe(32))
-        with self.connect() as connection:
-            connection.executescript("""
-            CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL,
-                role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL,
-                created REAL NOT NULL, accessed REAL NOT NULL, expires REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS attempts (bucket TEXT PRIMARY KEY, failures INTEGER NOT NULL,
-                blocked_until REAL NOT NULL, last_attempt REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, timestamp REAL NOT NULL,
-                actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, outcome TEXT NOT NULL);
-            """)
-        self.path.chmod(0o600)
 
-    @contextmanager
-    def connect(self):
-        """Короткая SQL транзакция; пароли никогда не попадают в параметры domain операций."""
-        connection = sqlite3.connect(self.path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _control(self, connection):
+        query = select(auth_control).where(auth_control.c.id == 1)
+        if self.database.dialect == 'postgresql':
+            query = query.with_for_update()
+        return connection.execute(query).mappings().one()
 
-    def audit(self, actor, action, target, outcome="ok"):
-        """Audit содержит идентификаторы и исход, но не содержимое config/password/request body."""
-        with self.connect() as connection:
-            connection.execute("INSERT INTO audit(timestamp,actor,action,target,outcome) VALUES(?,?,?,?,?)",
-                               (time.time(), actor, action, target, outcome))
+    @staticmethod
+    def _public(row):
+        return {'user_id': row['id'], 'username': row['username'], 'role': row['role']}
+
+    def _account(self, connection, identity, *, lock=False):
+        column = accounts.c.id if isinstance(identity, str) and identity.startswith('u:') else accounts.c.username
+        query = select(accounts).where(column == identity)
+        if lock and self.database.dialect == 'postgresql':
+            query = query.with_for_update()
+        row = connection.execute(query).mappings().first()
+        if row is None:
+            raise PlannerError('USER_NOT_FOUND', 'Пользователь не найден')
+        return row
+
+    def resolve_user(self, identity, *, active_only=True):
+        with self.database.transaction() as connection:
+            row = self._account(connection, identity)
+            if active_only and (not row['active'] or row['deleted']):
+                raise PlannerError('USER_NOT_FOUND', 'Активный пользователь не найден')
+            return self._public(row)
+
+    def session_response(self, token):
+        user = self.authenticate(token)
+        return {'user': {key: user[key] for key in ('user_id', 'username', 'role')},
+                'csrf_token': self.csrf(token), 'auth_required': True}
+
+    def _audit(self, connection, actor, action, target, outcome='ok', *, actor_id=None):
+        connection.execute(insert(auth_audit).values(timestamp=self.clock(), actor=actor, actor_id=actor_id,
+                                                     action=action, target=target, outcome=outcome))
+
+    def audit(self, actor, action, target, outcome='ok'):
+        with self.database.transaction(write=True) as connection:
+            row = connection.execute(select(accounts.c.id).where(accounts.c.username == actor)).first()
+            self._audit(connection, actor, action, target, outcome, actor_id=row.id if row else None)
 
     def users(self):
-        """Admin view без hashes и sessions."""
-        with self.connect() as connection:
-            return [dict(row) for row in connection.execute("SELECT username,role,active,created FROM users ORDER BY username")]
+        with self.database.transaction() as connection:
+            return [self._public(row) | {key: row[key] for key in ('active', 'deleted', 'created')}
+                    for row in connection.execute(select(accounts).order_by(accounts.c.username)).mappings()]
 
-    def create_user(self, username, password, role, *, bootstrap=False, actor="local-bootstrap"):
-        """Первый admin создаётся локально/из Podman secret; последующие — авторизованным admin."""
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username) or role not in ROLE_LEVEL:
-            raise PlannerError("USER_INVALID", "Некорректные имя пользователя или роль")
-        if not 12 <= len(password) <= 1024:
-            raise PlannerError("PASSWORD_INVALID", "Пароль должен содержать от 12 до 1024 символов")
+    @staticmethod
+    def _password(password):
+        if not isinstance(password, str) or not 12 <= len(password) <= 1024:
+            raise PlannerError('PASSWORD_INVALID', 'Пароль должен содержать от 12 до 1024 символов')
+
+    def create_user(self, username, password, role, *, bootstrap=False, actor='local-bootstrap'):
+        if (not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', username)
+                or not isinstance(role, str) or role not in ROLE_LEVEL or bootstrap and role != 'admin'):
+            raise PlannerError('USER_INVALID', 'Некорректные имя пользователя или роль')
+        self._password(password)
         hashed = self.hasher.hash(password)
-        with self.connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            if bootstrap and connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
-                raise PlannerError("BOOTSTRAP_CLOSED", "Bootstrap уже выполнен")
-            connection.execute("INSERT INTO users VALUES(?,?,?,1,?)", (username, hashed, role, time.time()))
-        self.audit(actor, "create_user", username)
+        user_id = 'u:' + uuid.uuid4().hex
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            if bootstrap and connection.execute(select(func.count()).select_from(accounts)).scalar_one():
+                raise PlannerError('BOOTSTRAP_CLOSED', 'Bootstrap уже выполнен')
+            if connection.execute(select(accounts.c.id).where(accounts.c.username == username)).first():
+                raise PlannerError('USER_EXISTS', 'Имя пользователя уже занято')
+            connection.execute(insert(accounts).values(id=user_id, username=username, password_hash=hashed,
+                role=role, active=1, deleted=0, created=self.clock(), auth_epoch=0))
+            self._audit(connection, actor, 'create_user', user_id)
+        return user_id
+
+    @staticmethod
+    def _revoke(connection, row):
+        connection.execute(delete(auth_sessions).where(auth_sessions.c.account_id == row['id']))
+        connection.execute(update(auth_tokens).where(auth_tokens.c.account_id == row['id']).values(revoked=1))
+        connection.execute(update(accounts).where(accounts.c.id == row['id']).values(auth_epoch=row['auth_epoch'] + 1))
 
     def change_password(self, username, password, actor):
-        """Смена пароля отзывает все старые sessions этого пользователя."""
-        if not 12 <= len(password) <= 1024:
-            raise PlannerError("PASSWORD_INVALID", "Пароль должен содержать от 12 до 1024 символов")
-        with self.connect() as connection:
-            updated = connection.execute("UPDATE users SET password_hash=? WHERE username=?", (self.hasher.hash(password), username))
-            if updated.rowcount != 1:
-                raise PlannerError("USER_NOT_FOUND", "Пользователь не найден")
-            connection.execute("DELETE FROM sessions WHERE username=?", (username,))
-        self.audit(actor, "change_password", username)
+        self._password(password)
+        hashed = self.hasher.hash(password)
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            row = self._account(connection, username, lock=True)
+            if row['deleted']:
+                raise PlannerError('USER_NOT_FOUND', 'Учётная запись удалена')
+            connection.execute(update(accounts).where(accounts.c.id == row['id']).values(password_hash=hashed))
+            self._revoke(connection, row)
+            self._audit(connection, actor, 'change_password', row['id'])
+
+    def _protect_admin(self, connection, row):
+        if row['role'] == 'admin' and row['active'] and not row['deleted']:
+            count = connection.execute(select(func.count()).select_from(accounts).where(
+                accounts.c.role == 'admin', accounts.c.active == 1, accounts.c.deleted == 0)).scalar_one()
+            if count <= 1:
+                raise PlannerError('LAST_ADMIN', 'Нельзя отключить последнего активного администратора')
 
     def set_access(self, username, role, active, actor):
-        """Изменение роли отзывает sessions; последний активный admin сохраняется."""
-        if role not in ROLE_LEVEL or type(active) is not bool:
-            raise PlannerError("USER_INVALID", "Нужны известная роль и логическое active")
-        with self.connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            user = connection.execute("SELECT role,active FROM users WHERE username=?", (username,)).fetchone()
-            if user is None:
-                raise PlannerError("USER_NOT_FOUND", "Пользователь не найден")
-            if user["role"] == "admin" and user["active"] and (role != "admin" or not active):
-                count = connection.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1").fetchone()[0]
-                if count <= 1:
-                    raise PlannerError("LAST_ADMIN", "Нельзя отключить последнего активного администратора")
-            connection.execute("UPDATE users SET role=?,active=? WHERE username=?", (role, int(active), username))
-            connection.execute("DELETE FROM sessions WHERE username=?", (username,))
-        self.audit(actor, "set_access", username)
+        if not isinstance(role, str) or role not in ROLE_LEVEL or type(active) is not bool:
+            raise PlannerError('USER_INVALID', 'Нужны известная роль и логическое active')
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            row = self._account(connection, username, lock=True)
+            if row['deleted']:
+                raise PlannerError('USER_NOT_FOUND', 'Учётная запись удалена')
+            if role != 'admin' or not active:
+                self._protect_admin(connection, row)
+            connection.execute(update(accounts).where(accounts.c.id == row['id']).values(role=role, active=int(active)))
+            self._revoke(connection, row)
+            self._audit(connection, actor, 'set_access', row['id'])
+
+    def delete_user(self, username, actor):
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            row = self._account(connection, username, lock=True)
+            self._protect_admin(connection, row)
+            connection.execute(update(accounts).where(accounts.c.id == row['id']).values(active=0, deleted=1))
+            self._revoke(connection, row)
+            self._audit(connection, actor, 'delete_user', row['id'])
 
     def audit_events(self, *, limit=200):
-        """Ограниченная страница журнала администрирования без содержимого запросов."""
-        with self.connect() as connection:
-            return [dict(row) for row in connection.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (max(1, min(int(limit), 1000)),))]
+        with self.database.transaction() as connection:
+            return [dict(row) for row in connection.execute(select(auth_audit).order_by(auth_audit.c.id.desc())
+                    .limit(max(1, min(int(limit), 1000)))).mappings()]
 
     def token_hash(self, value):
-        """Случайный bearer token не сохраняется в SQLite в открытом виде."""
         return hmac.new(self.key, value.encode(), hashlib.sha256).hexdigest()
 
     def csrf(self, token):
-        """Отдельная domain-separated HMAC для CSRF заголовка текущей session."""
-        return hmac.new(self.key, b"csrf:" + token.encode(), hashlib.sha256).hexdigest()
+        return hmac.new(self.key, b'csrf:' + token.encode(), hashlib.sha256).hexdigest()
 
     def login(self, username, password, address):
-        """Общий ответ на неверные credentials; backoff по username и адресу клиента."""
-        now = time.time()
-        buckets = ("user:" + username[:64], "address:" + address)
-        with self.connect() as connection:
+        username = username if isinstance(username, str) else ''
+        password = password if isinstance(password, str) else ''
+        now = self.clock()
+        buckets = ('user:' + username[:64], 'address:' + address)
+        with self.database.transaction() as connection:
             for bucket in buckets:
-                entry = connection.execute("SELECT * FROM attempts WHERE bucket=?", (bucket,)).fetchone()
-                if entry and entry["blocked_until"] > now:
-                    raise PlannerError("LOGIN_THROTTLED", "Слишком много попыток входа; повторите позднее")
-            user = connection.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+                row = connection.execute(select(auth_attempts).where(auth_attempts.c.bucket == bucket)).mappings().first()
+                if row and row['blocked_until'] > now:
+                    raise PlannerError('LOGIN_THROTTLED', 'Слишком много попыток входа; повторите позднее')
+            user = connection.execute(select(accounts).where(accounts.c.username == username)).mappings().first()
         try:
-            self.hasher.verify(user["password_hash"] if user else self.dummy_hash, password[:1025])
-            valid = user is not None and user["active"] and len(password) <= 1024
+            self.hasher.verify(user['password_hash'] if user else self.dummy_hash, password[:1025])
+            valid = user is not None and user['active'] and not user['deleted'] and len(password) <= 1024
         except VerificationError:
             valid = False
-        if not valid:
-            with self.connect() as connection:
-                for bucket in buckets:
-                    previous = connection.execute("SELECT failures,last_attempt FROM attempts WHERE bucket=?", (bucket,)).fetchone()
-                    failures = previous["failures"] + 1 if previous and now - previous["last_attempt"] < 3600 else 1
-                    wait = min(300., 2.**min(9, max(0, failures - 3))) if failures >= 3 else 0.
-                    connection.execute("INSERT OR REPLACE INTO attempts VALUES(?,?,?,?)", (bucket, failures, now + wait, now))
-            self.audit(username[:64], "login", address, "denied")
-            raise PlannerError("LOGIN_INVALID", "Неверное имя пользователя или пароль")
         token = secrets.token_urlsafe(48)
-        with self.connect() as connection:
-            connection.executemany("DELETE FROM attempts WHERE bucket=?", [(bucket,) for bucket in buckets])
-            connection.execute("DELETE FROM sessions WHERE expires<? OR accessed<?", (now, now - self.idle_seconds))
-            connection.execute("INSERT INTO sessions VALUES(?,?,?,?,?)", (self.token_hash(token), username, now, now, now + self.session_seconds))
-        self.audit(username, "login", address)
-        return {"token": token, "csrf_token": self.csrf(token), "user": {"username": username, "role": user["role"]}}
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            live = self._account(connection, user['id'], lock=True) if user is not None else None
+            valid = valid and live['active'] and not live['deleted'] and live['auth_epoch'] == user['auth_epoch']
+            if not valid:
+                for bucket in buckets:
+                    previous = connection.execute(select(auth_attempts).where(auth_attempts.c.bucket == bucket)).mappings().first()
+                    failures = previous['failures'] + 1 if previous and now - previous['last_attempt'] < 3600 else 1
+                    wait = min(300., 2. ** min(9, max(0, failures - 3))) if failures >= 3 else 0.
+                    connection.execute(delete(auth_attempts).where(auth_attempts.c.bucket == bucket))
+                    connection.execute(insert(auth_attempts).values(bucket=bucket, failures=failures,
+                        blocked_until=now + wait, last_attempt=now))
+                self._audit(connection, username[:64], 'login', address, 'denied')
+            else:
+                connection.execute(delete(auth_attempts).where(auth_attempts.c.bucket.in_(buckets)))
+                connection.execute(delete(auth_sessions).where(or_(
+                    auth_sessions.c.expires < now, auth_sessions.c.accessed < now - self.idle_seconds)))
+                connection.execute(insert(auth_sessions).values(token_hash=self.token_hash(token), account_id=live['id'],
+                    auth_epoch=live['auth_epoch'], created=now, accessed=now, expires=now + self.session_seconds))
+                self._audit(connection, username, 'login', address, actor_id=live['id'])
+        if not valid:
+            raise PlannerError('LOGIN_INVALID', 'Неверное имя пользователя или пароль')
+        return {'token': token, 'csrf_token': self.csrf(token), 'user': self._public(live)}
 
-    def authenticate(self, token, *, minimum_role="viewer", csrf_token=None, mutation=False):
-        """Единая server-side RBAC; скрытая кнопка UI не заменяет эту проверку."""
-        now = time.time()
-        if not token or len(token) > 256:
-            raise PlannerError("AUTH_REQUIRED", "Нужен вход в систему")
-        with self.connect() as connection:
-            user = connection.execute("""SELECT u.username,u.role,u.active,s.expires,s.accessed FROM sessions s
-                JOIN users u ON u.username=s.username WHERE s.token_hash=?""", (self.token_hash(token),)).fetchone()
-            if user is None or not user["active"] or user["expires"] <= now or user["accessed"] < now - self.idle_seconds:
-                raise PlannerError("AUTH_REQUIRED", "Сессия истекла; войдите снова")
-            if ROLE_LEVEL[user["role"]] < ROLE_LEVEL[minimum_role]:
-                raise PlannerError("ROLE_FORBIDDEN", "Недостаточно прав для операции")
-            if mutation and (not csrf_token or not hmac.compare_digest(self.csrf(token), csrf_token)):
-                raise PlannerError("CSRF_INVALID", "Запрос не подтвердил CSRF token")
-            connection.execute("UPDATE sessions SET accessed=? WHERE token_hash=?", (now, self.token_hash(token)))
-        return {"username": user["username"], "role": user["role"]}
+    def authenticate(self, token, *, minimum_role='viewer', csrf_token=None, mutation=False):
+        if not isinstance(token, str) or not token or len(token) > 256:
+            raise PlannerError('AUTH_REQUIRED', 'Нужен вход в систему')
+        now = self.clock()
+        with self.database.transaction(write=True) as connection:
+            row = connection.execute(select(auth_sessions).where(
+                auth_sessions.c.token_hash == self.token_hash(token))).mappings().first()
+            user = self._account(connection, row['account_id'], lock=True) if row else None
+            if (user is None or not user['active'] or user['deleted'] or row['auth_epoch'] != user['auth_epoch']
+                    or row['expires'] <= now or row['accessed'] < now - self.idle_seconds):
+                raise PlannerError('AUTH_REQUIRED', 'Сессия истекла; войдите снова')
+            if ROLE_LEVEL[user['role']] < ROLE_LEVEL[minimum_role]:
+                raise PlannerError('ROLE_FORBIDDEN', 'Недостаточно прав для операции')
+            if mutation and (not isinstance(csrf_token, str) or not hmac.compare_digest(
+                    self.csrf(token).encode(), csrf_token.encode())):
+                raise PlannerError('CSRF_INVALID', 'Запрос не подтвердил CSRF token')
+            connection.execute(update(auth_sessions).where(auth_sessions.c.token_hash == row['token_hash']).values(accessed=now))
+            return self._public(user) | {'auth_epoch': user['auth_epoch']}
 
     def logout(self, token):
-        """Отозвать одну session; logout не меняет существующие jobs."""
-        with self.connect() as connection:
-            connection.execute("DELETE FROM sessions WHERE token_hash=?", (self.token_hash(token),))
+        with self.database.transaction(write=True) as connection:
+            connection.execute(delete(auth_sessions).where(auth_sessions.c.token_hash == self.token_hash(token)))
+
+    def issue_token(self, principal, *, project_id, scopes, audience='aps-api-v1', ttl_seconds=3600, agent_id=None):
+        if (not isinstance(project_id, str) or not 1 <= len(project_id) <= 80
+                or not isinstance(scopes, list) or not scopes or any(not isinstance(item, str) for item in scopes)
+                or not set(scopes) <= TOKEN_SCOPES or 'read' not in scopes
+                or not isinstance(audience, str) or audience not in TOKEN_AUDIENCES
+                or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 30 * 86400
+                or agent_id is not None and (not isinstance(agent_id, str) or not 1 <= len(agent_id) <= 128)):
+            raise PlannerError('TOKEN_POLICY_INVALID', 'Нужны разрешённые scope, audience и срок от минуты до 30 дней')
+        secret, identifier, now = 'aps_' + secrets.token_urlsafe(48), uuid.uuid4().hex, self.clock()
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            user = self._account(connection, principal['user_id'], lock=True)
+            if not user['active'] or user['deleted'] or user['auth_epoch'] != principal['auth_epoch']:
+                raise PlannerError('AUTH_REQUIRED', 'Сессия отозвана; войдите снова')
+            project_query = select(projects.c.id).where(projects.c.id == project_id)
+            if self.database.dialect == 'postgresql':
+                project_query = project_query.with_for_update()
+            # Serialize issuance with grant changes so a token cannot appear
+            # just after the same membership's revocation committed.
+            connection.execute(project_query).first()
+            policy = connection.execute(select(members.c.policy).join(projects, projects.c.id == members.c.project_id).where(
+                members.c.project_id == project_id, members.c.user_id == user['id'], projects.c.ready == 1)).scalar_one_or_none()
+            if policy is None or not set(scopes) <= set(json.loads(policy)['capabilities']):
+                raise PlannerError('PROJECT_FORBIDDEN', 'Токен не может получить больше прав, чем участник проекта')
+            connection.execute(insert(auth_tokens).values(id=identifier, token_hash=self.token_hash(secret), account_id=user['id'],
+                auth_epoch=user['auth_epoch'], project_id=project_id, scopes=json_bytes(sorted(set(scopes))).decode(),
+                audience=audience, agent_id=agent_id, created=now, expires=now + ttl_seconds, revoked=0))
+            self._audit(connection, user['username'], 'issue_token', identifier, actor_id=user['id'])
+        return {'id': identifier, 'token': secret, 'expires': now + ttl_seconds, 'project_id': project_id,
+                'scopes': sorted(set(scopes)), 'audience': audience, 'agent_id': agent_id}
+
+    def authenticate_token(self, token, *, audience):
+        if not isinstance(token, str) or not token or len(token) > 256:
+            raise PlannerError('AUTH_REQUIRED', 'Нужен токен доступа')
+        with self.database.transaction() as connection:
+            row = connection.execute(select(auth_tokens, accounts.c.username, accounts.c.active, accounts.c.deleted,
+                accounts.c.auth_epoch.label('current_epoch')).join(accounts, accounts.c.id == auth_tokens.c.account_id)
+                .where(auth_tokens.c.token_hash == self.token_hash(token))).mappings().first()
+            if (row is None or row['revoked'] or row['expires'] <= self.clock() or not row['active']
+                    or row['deleted'] or row['auth_epoch'] != row['current_epoch']):
+                raise PlannerError('AUTH_REQUIRED', 'Токен истёк или отозван')
+            if row['audience'] != audience:
+                raise PlannerError('TOKEN_AUDIENCE', 'Токен предназначен для другого сервиса')
+            return {'user_id': row['account_id'], 'username': row['username'], 'role': 'viewer',
+                    'credential_id': row['id'], 'agent_id': row['agent_id'], 'project_id': row['project_id'],
+                    'scopes': json.loads(row['scopes'])}
+
+    def tokens(self, user_id):
+        with self.database.transaction() as connection:
+            return [{key: (json.loads(row[key]) if key == 'scopes' else row[key]) for key in
+                     ('id', 'project_id', 'scopes', 'audience', 'agent_id', 'created', 'expires', 'revoked')}
+                    for row in connection.execute(select(auth_tokens).where(auth_tokens.c.account_id == user_id)
+                        .order_by(auth_tokens.c.created.desc()).limit(200)).mappings()]
+
+    def revoke_token(self, user_id, token_id):
+        with self.database.transaction(write=True) as connection:
+            changed = connection.execute(update(auth_tokens).where(auth_tokens.c.id == token_id,
+                auth_tokens.c.account_id == user_id).values(revoked=1))
+            if changed.rowcount != 1:
+                raise PlannerError('TOKEN_NOT_FOUND', 'Токен не найден')
+            self._audit(connection, user_id, 'revoke_token', token_id, actor_id=user_id)

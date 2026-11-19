@@ -8,7 +8,7 @@ import json
 import math
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -25,12 +25,12 @@ STATES = frozenset({'QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED', 'CANCELLE
 
 class QueueStore(Protocol):
     database: Database
-    def insert_job(self, record, kind, envelope=None): ...
-    def get(self, job_id): ...
+    def insert_job(self, record, kind, envelope=None, *, connection=None): ...
+    def get(self, job_id, *, connection=None): ...
     def list(self, project_id=None, *, limit=None, offset=0): ...
     def claim(self, *, kind='worker', job_id=None): ...
     def update(self, job_id, token, changes, *, allow_expired=False): ...
-    def transition(self, job_id, expected_status, status, requested): ...
+    def transition(self, job_id, expected_status, status, requested, *, connection=None, expected_version=None): ...
     def envelope_identity(self, job_id): ...
     def check_claim(self, job_id, token, *, generation=None): ...
     def publication_guard(self, job_id, token, *, generation=None, allow_expired=False, allow_terminal=False): ...
@@ -63,27 +63,27 @@ class SQLQueueStore:
 
     @staticmethod
     def _query():
-        return select(jobs, job_execution.c.execution_kind,
+        return select(jobs, job_execution.c.execution_kind, job_execution.c.version,
                       job_leases.c.generation.label('fencing_token'), job_leases.c.deadline.label('lease_expires_at')).select_from(
             jobs.join(job_execution, jobs.c.id == job_execution.c.job_id).outerjoin(job_leases, jobs.c.id == job_leases.c.job_id))
 
-    def insert_job(self, record, kind, envelope=None):
+    def insert_job(self, record, kind, envelope=None, *, connection=None):
         if kind not in {'worker', 'trainer'} or record['status'] != 'QUEUED':
             raise PlannerError('JOB_KIND_INVALID', 'Некорректная начальная очередь задания')
-        with self.database.transaction(write=True) as connection:
-            connection.execute(insert(jobs).values(**record))
-            connection.execute(insert(job_execution).values(job_id=record['id'], execution_kind=kind))
+        with (nullcontext(connection) if connection is not None else self.database.transaction(write=True)) as active:
+            active.execute(insert(jobs).values(**record))
+            active.execute(insert(job_execution).values(job_id=record['id'], execution_kind=kind))
             if envelope is not None:
-                connection.execute(insert(job_envelopes).values(job_id=record['id'], **envelope))
+                active.execute(insert(job_envelopes).values(job_id=record['id'], **envelope))
 
     def envelope_identity(self, job_id):
         with self.database.transaction() as connection:
             row = connection.execute(select(job_envelopes).where(job_envelopes.c.job_id == job_id)).mappings().first()
             return dict(row) if row is not None else None
 
-    def get(self, job_id):
-        with self.database.transaction() as connection:
-            row = connection.execute(self._query().where(jobs.c.id == job_id)).mappings().first()
+    def get(self, job_id, *, connection=None):
+        with (nullcontext(connection) if connection is not None else self.database.transaction()) as active:
+            row = active.execute(self._query().where(jobs.c.id == job_id)).mappings().first()
             if row is None:
                 raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
             return self._decode(row)
@@ -122,6 +122,7 @@ class SQLQueueStore:
                 connection.execute(update(job_leases).where(job_leases.c.job_id == selected).values(**values))
             connection.execute(update(jobs).where(jobs.c.id == selected, jobs.c.status == 'QUEUED').values(
                 status='RUNNING', token=uuid.uuid4().hex, requested=None, updated_at=self._stamp()))
+            self._changed(connection, selected, 'RUNNING', None)
         return self.get(selected)
 
     def _locked(self, connection, job_id):
@@ -133,6 +134,14 @@ class SQLQueueStore:
             raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
         lease = connection.execute(select(job_leases).where(job_leases.c.job_id == job_id)).mappings().first()
         return row, lease
+
+    @staticmethod
+    def _changed(connection, job_id, status, requested):
+        connection.execute(update(job_execution).where(job_execution.c.job_id == job_id).values(
+            version=job_execution.c.version + 1))
+        version = connection.execute(select(job_execution.c.version).where(job_execution.c.job_id == job_id)).scalar_one()
+        from aps_app.projects.events import notify_job
+        notify_job(connection, job_id, version, status, requested)
 
     def _owner(self, row, lease, token, *, generation=None, allow_expired=False):
         if not token or row['token'] != token or (generation is not None and
@@ -171,18 +180,26 @@ class SQLQueueStore:
             row, lease = self._locked(connection, job_id)
             self._owner(row, lease, token, allow_expired=allow_expired)
             connection.execute(update(jobs).where(jobs.c.id == job_id).values(**changes, updated_at=self._stamp()))
+            if any(key in changes and changes[key] != row[key] for key in ('status', 'error', 'result_name')):
+                self._changed(connection, job_id, changes.get('status', row['status']), row['requested'])
             if lease is not None and changes.get('status', row['status']) == 'RUNNING':
                 connection.execute(update(job_leases).where(job_leases.c.job_id == job_id).values(
                     heartbeat=self.clock(), deadline=self.clock() + self.lease_seconds))
 
-    def transition(self, job_id, expected_status, status, requested):
+    def transition(self, job_id, expected_status, status, requested, *, connection=None, expected_version=None):
         if status not in STATES or requested not in {None, 'pause', 'cancel'}:
             raise PlannerError('JOB_TRANSITION_INVALID', 'Некорректный переход очереди')
-        with self.database.transaction(write=True) as connection:
-            changed = connection.execute(update(jobs).where(jobs.c.id == job_id, jobs.c.status == expected_status).values(
-                status=status, requested=requested, updated_at=self._stamp()))
-            if changed.rowcount != 1:
+        with (nullcontext(connection) if connection is not None else self.database.transaction(write=True)) as active:
+            row, _ = self._locked(active, job_id)
+            version = active.execute(select(job_execution.c.version).where(job_execution.c.job_id == job_id)).scalar_one()
+            if expected_version is not None and expected_version != version:
+                raise PlannerError('JOB_VERSION_CONFLICT', 'Состояние задания уже изменилось', current_version=version)
+            if row['status'] != expected_status:
                 raise PlannerError('JOB_TRANSITION_INVALID', 'Статус задания уже изменился')
+            active.execute(update(jobs).where(jobs.c.id == job_id).values(
+                status=status, requested=requested, updated_at=self._stamp()))
+            if row['status'] != status or row['requested'] != requested:
+                self._changed(active, job_id, status, requested)
 
     def expired(self):
         query = self._query().where(jobs.c.status == 'RUNNING', job_leases.c.deadline <= self.clock())
@@ -200,4 +217,5 @@ class SQLQueueStore:
             connection.execute(update(jobs).where(jobs.c.id == job_id).values(
                 status='UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED',
                 requested=None, pid=None, updated_at=self._stamp()))
+            self._changed(connection, job_id, 'UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED', None)
         return self.get(job_id)

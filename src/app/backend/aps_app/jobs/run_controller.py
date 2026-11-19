@@ -6,30 +6,14 @@ import os
 import traceback
 from contextlib import ExitStack
 
-from aps_app.jobs.job_manager import JobManager, job_subject, utc_now
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.invocation import ControlInterceptor, JobInterrupted, invoke_request, job_subject, utc_now
+from aps_app.jobs.output_merge import merge_job_outputs
 from planner import MissionPlanner
 from planner.runtime.provenance import software_manifest
 from planner.domain import MissionProject, RunManifest
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, atomic_json, digest, file_digest
-
-
-class JobInterrupted(BaseException):
-    """Не является domain error; прерывает nested MSB pipeline до следующей операции."""
-
-    def __init__(self, state):
-        self.state = state
-
-
-class ControlInterceptor:
-    """Cooperative boundary перед каждым MSB handler, включая nested operations."""
-
-    def __init__(self, callback):
-        self.callback = callback
-
-    def __call__(self, request, call_next):
-        self.callback()
-        return call_next(request)
 
 
 def execute_job(data_root, job_id, token):
@@ -94,8 +78,19 @@ def _execute_job(store, jobs, job, directory, cleanup):
     planner = MissionPlanner(project, artifact_store=store, run_directory=directory, job_reader=jobs.get,
                              journal_path=directory / "journal.json", control=control, progress=progress)
     cleanup.callback(planner.close)
+    fixed_environment = request.get('provenance', {}).get('environment')
+    if fixed_environment is not None:
+        from planner.domain import ArtifactRef
+        from aps_app.catalogue.manifest import verify_environment
+        reference = ArtifactRef.from_dict(fixed_environment['manifest_ref'])
+        environment = json.loads(store.read_artifact(job['project_id'], reference))
+        if (environment['digest'] != fixed_environment['manifest_digest']
+                or environment['catalog_digest'] != fixed_environment['catalog_digest']):
+            raise PlannerError('ENVIRONMENT_MANIFEST_CHANGED', 'Manifest не соответствует закреплённому окружению')
+        verify_environment(planner, environment)
     planner.add_interceptor(ControlInterceptor(control))
-    planner.add_interceptor(ExternalEffectBoundary(planner.operation_catalogue, directory))
+    planner.add_interceptor(ExternalEffectBoundary(planner.operation_catalogue, directory,
+        restricted=request.get('provenance', {}).get('experiment_revision') is not None))
     from planner.ports.run_control import RunControl
     planner.registry.bind_run_control(RunControl(check=control, progress=progress,
         cancelled=lambda: bool(jobs.get(job_id)["requested"])))
@@ -118,9 +113,16 @@ def _execute_job(store, jobs, job, directory, cleanup):
                            scenario_hash=digest(subject.to_dict()),
                            provenance={'execution_kind': kind, 'job_request': request_identity(request),
                                        'fencing_token': job.get('fencing_token', 0),
-                                       'executor': executor},
+                                       'executor': executor, **({'environment': fixed_environment} if fixed_environment else {}),
+                                       **({'experiment_revision': request['provenance']['experiment_revision']}
+                                           if request.get('provenance', {}).get('experiment_revision') is not None else {})},
                            started_at=previous["started_at"] if previous else utc_now(), versions=versions,
                            pipeline={"operation": job["operation"], "obj": job["object_name"], **job["attributes"]})
+    revision_job = request.get('provenance', {}).get('experiment_revision') is not None
+    if revision_job:
+        from planner.domain import ArtifactRef
+        manifest.artifacts = [ArtifactRef.from_dict(item) for item in
+                              [request['input_project'], *request.get('input_artifacts', [])]]
     atomic_json(directory / "pipeline.json", manifest.pipeline)
     jobs.update(job_id, token, pid=os.getpid())
 
@@ -132,16 +134,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
                 'operation': job['operation'], 'object_name': job['object_name'], 'attributes': job['attributes'],
                 'project_fingerprint': job['fingerprint'], 'execution_kind': kind}.items()):
             raise PlannerError('JOB_INPUT_CHANGED', 'Закреплённые входы задания изменились')
-        descriptor = planner.operation_catalogue.resolve(job['operation'], job['attributes'])
-        fixed = request.get('operation_contract')
-        if fixed is not None and fixed != {'id': descriptor.id, 'schema_id': descriptor.schema_id,
-                'contract_version': descriptor.contract_version, 'provider_id': descriptor.provider_id,
-                'provider_version': descriptor.provider_version, 'descriptor_sha256': digest(descriptor.describe())}:
-            raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Контракт провайдера изменился после enqueue')
-        normalized = planner.validate_request(job['operation'], subject, job['attributes'],
-                                             contract_version=fixed['contract_version'] if fixed else None)
-        attributes = {key: value for key, value in normalized.items() if key != "compute_budget"}
-        result = getattr(planner, job["operation"])(subject, **attributes)
+        result = invoke_request(planner, request)
         control()
         manifest.provenance = {**manifest.provenance, 'result_name': getattr(result, 'name', None)}
         atomic_json(directory / "output-project.json", project.to_dict())
@@ -151,20 +144,8 @@ def _execute_job(store, jobs, job, directory, cleanup):
         # конфигурация running snapshot не перезаписывает правки пользователя.
         def merge(current):
             """Single-writer commit результатов; collision с иным содержимым запрещён."""
-            names = {item.name for item in current.get_items()}
-            for item in project.get_items():
-                if item.name in initial_names:
-                    continue
-                if item.name in names:
-                    if current.get_item(item.name).to_dict() != item.to_dict():
-                        raise PlannerError("RESULT_COLLISION", "Имя результата занято другим содержимым")
-                else:
-                    current.add_item(item)
-            from planner.domain.publications import merge_publications
-            merge_publications(current, project)
-            current.add_item(manifest)
-            from planner.domain.publications import record_publication
-            record_publication(current, manifest)
+            merge_job_outputs(current, project, manifest, initial_names=initial_names,
+                revision_job=revision_job, result_name=getattr(result, 'name', None))
         manifest.state, manifest.finished_at = "COMPLETE", utc_now()
         from aps_app.jobs.run_artifacts import publish_run_evidence
         publish_run_evidence(store, job['project_id'], directory, manifest,

@@ -1,7 +1,7 @@
 """Общий L2: заданные временные правила, без solver, SOAP и физического сценария.
 
 Тот же ConstraintSpec включается в snapshot.config.constraints либо PlanNode.
-Полный путь пользователя и область действия: docs/L2_scheduler/README.md.
+Полный путь пользователя и область действия: docs/planner/L2_scheduler/README.md.
 """
 
 import json

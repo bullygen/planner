@@ -74,6 +74,19 @@ def test_canonical_roundtrip_stable_key_and_independent_request_ids(context):
         JobEnvelope.from_dict(one.to_dict() | {'engine_digest': '0' * 64})
 
 
+def test_revision_job_denies_dynamically_nested_external_operation(context):
+    store, project, jobs, _ = context
+    job = jobs.enqueue(project.name, 'run_task', 'input', {'task': 'nested_external'},
+        'operator', project.fingerprint(), project_snapshot=project,
+        revision_context={'project_id': project.name, 'branch_id': 'work', 'revision': 'fixed', 'user_id': 'operator'})
+    claim = jobs.claim(job_id=job['id'])
+    execute_job(store.root, job['id'], claim['token'])
+    final = jobs.get(job['id'])
+    assert final['status'] == 'FAILED' and 'PROJECT_FORBIDDEN' in final['error']
+    assert ExternalValue.calls == 0
+    assert not (store.project_path(project.name) / 'runs' / job['id'] / 'external-effect.json').exists()
+
+
 @pytest.mark.parametrize('target', ['request', 'snapshot', 'artifact', 'missing', 'invalid_json'])
 def test_worker_rejects_modified_inputs_before_provider_call(context, target):
     store, project, jobs, reference = context

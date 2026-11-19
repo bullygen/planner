@@ -259,7 +259,7 @@ globalThis.ConfigurationHelp = (() => {
           (row.scenario || context.scenario) ? (scenarioNames[row.scenario || context.scenario] || row.scenario || context.scenario) : ''].filter(Boolean).join(' · ');
         const safeGuide = row.guide && /^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.md$/.test(row.guide);
         guide.hidden = !meta?.manual_url || !safeGuide;
-        if (safeGuide) guide.href = '/reference/manual/docs/' + row.guide.replace(/\.md$/, '.html');
+        if (safeGuide) guide.href = '/reference/manual/docs/planner/' + row.guide.replace(/\.md$/, '.html');
         const query = search.value.trim().toLocaleLowerCase('ru');
         const all = searchable(meta, root, context).filter(item => (item.path.join('.') + ' ' + item.description).toLocaleLowerCase('ru').includes(query));
         listing.replaceChildren();

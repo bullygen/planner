@@ -129,6 +129,8 @@ class OperationDescriptor:
     result_validator: Callable | None = field(default=None, repr=False, compare=False)
     runtime_parameters: dict[str, Callable] = field(default_factory=dict, repr=False, compare=False)
     """Explicit Python-only arguments of infrastructure APIs, never transferable to a worker."""
+    presentation: dict = field(default_factory=dict)
+    """Explicit units/docs/port hints for generic clients; not a replacement for validation."""
 
     def __post_init__(self):
         """Reject incomplete declarations before publishing any operation to callers."""
@@ -172,11 +174,21 @@ class OperationDescriptor:
                     or schema.get('additionalProperties') is not False):
                 raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Управляющие поля требуют закрытой object schema')
         for name in ('parameters_schema', 'result_schema', 'parameter_variants',
-                     'resource_requirements', 'capabilities'):
+                     'resource_requirements', 'capabilities', 'presentation'):
             value = _finite_json(getattr(self, name))
             if not isinstance(value, dict):
                 raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Нужен JSON-объект', field=name)
             object.__setattr__(self, name, value)
+        allowed = {'title', 'group', 'level', 'docs_ref', 'tutorial_refs', 'input_port', 'output_port', 'render_hints'}
+        hints = self.presentation.get('render_hints', [])
+        if (set(self.presentation) - allowed or not isinstance(hints, list)
+                or any(not isinstance(item, str) or item not in {
+                    'json', 'table', 'series', 'map', 'orbit', 'constraint_graph'} for item in hints)):
+            raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Неизвестные подсказки представления')
+        for port in ('input_port', 'output_port'):
+            value = self.presentation.get(port, {})
+            if not isinstance(value, dict) or set(value) - {'unit', 'frame', 'time_scale', 'cardinality', 'optional', 'description'}:
+                raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Подсказка порта не может менять типы или форматы контракта')
         try:
             for schema in (self.parameters_schema, self.result_schema, *self.parameter_variants.values()):
                 Draft202012Validator.check_schema(schema)
@@ -274,4 +286,5 @@ class OperationDescriptor:
                 'publication_types': [item.__name__ for item in self.publication_types],
                 'provider_validation': self.request_validator is not None,
                 'runtime_parameters': list(self.runtime_parameters),
-                'provider_result_validation': self.result_validator is not None})
+                'provider_result_validation': self.result_validator is not None,
+                **({'presentation': self.presentation} if self.presentation else {})})

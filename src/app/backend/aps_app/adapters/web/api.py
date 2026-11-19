@@ -114,15 +114,17 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                         for view in plugin.web_extensions for name, path in view.assets.items()}
     store, jobs = ProjectStore(data_root), None
     jobs = JobManager(store, plugins=extensions)
-    key_secret = Path("/run/secrets/session_key")
     from aps_app.auth.open_access import OpenAccessStore
     auth_class = OpenAccessStore if mode == 'none' else AuthStore
-    auth = auth_store or auth_class(data_root, key=key_secret.read_bytes() if key_secret.is_file() else None)
+    auth = auth_store or auth_class(data_root, database=jobs.queue.database)
     bootstrap = Path("/run/secrets/bootstrap_admin_password")
     if auth.requires_login and not auth.users() and bootstrap.is_file():
         auth.create_user("admin", bootstrap.read_text().rstrip("\n"), "admin", bootstrap=True)
     app = FastAPI(title="Научные эксперименты", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.jobs, app.state.auth = store, jobs, auth
+    from aps_app.projects.service import ProjectService
+    project_service = ProjectService(jobs.queue.database, store, plugins=extensions, jobs=jobs)
+    app.state.project_service = project_service
     reference_root = Path(os.environ.get("MISSION_PLANNER_DOCS_ROOT", "/opt/aps/docs/api"))
     if not reference_root.is_dir() and "MISSION_PLANNER_DOCS_ROOT" not in os.environ:
         reference_root = Path(__file__).resolve().parents[6] / "build/api"
@@ -132,6 +134,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         """Стабильные codes передаются UI без внутренних stack traces и passwords."""
         status = {"AUTH_REQUIRED": 401, "LOGIN_INVALID": 401, "ROLE_FORBIDDEN": 403, "CSRF_INVALID": 403,
                   "LOGIN_THROTTLED": 429, "REVISION_CONFLICT": 409, "REQUEST_TOO_LARGE": 413,
+                  "PROJECT_FORBIDDEN": 403, "BRANCH_PROTECTED": 403, "IDEMPOTENCY_CONFLICT": 409,
+                  "TOKEN_SCOPE": 403, "TOKEN_AUDIENCE": 401, "TOKEN_NOT_FOUND": 404,
+                  "JOB_VERSION_CONFLICT": 409, "LOG_CURSOR_INVALID": 409, "EVENT_CURSOR_INVALID": 409,
+                  "SUBMISSION_NOT_FOUND": 404, "COMMAND_NOT_FOUND": 404,
+                  "ENVIRONMENT_REVISION_CONFLICT": 409, "ENVIRONMENT_NOT_FOUND": 404,
+                  "BRANCH_NOT_FOUND": 404, "REVISION_NOT_FOUND": 404, "DRAFT_NOT_FOUND": 404,
                   "PROJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
         return JSONResponse(error.to_dict(), status_code=status)
 
@@ -166,10 +174,67 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                                  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
-    def authorize(request, role="viewer", *, mutation=False):
+    def authorize(request, role="viewer", *, mutation=False, capability=None):
         """Все endpoints, включая artifacts и progress, проходят одинаковый RBAC."""
-        return auth.authenticate(request.cookies.get("planner_session"), minimum_role=role,
+        authorization = request.headers.get('authorization')
+        if authorization:
+            scheme, separator, token = authorization.partition(' ')
+            if scheme.lower() != 'bearer' or not separator or request.cookies.get('planner_session'):
+                raise PlannerError('AUTH_REQUIRED', 'Нужен один способ аутентификации')
+            user = auth.authenticate_token(token, audience='aps-api-v1')
+            if (role != 'viewer' or not request.url.path.startswith('/api/v1/projects/')
+                    or request.path_params.get('project_id') != user['project_id']
+                    or capability not in user['scopes']):
+                raise PlannerError('TOKEN_SCOPE', 'Токен не разрешает этот проект или действие')
+            return user
+        user = auth.authenticate(request.cookies.get("planner_session"), minimum_role=role,
                                  csrf_token=request.headers.get("x-csrf-token"), mutation=mutation)
+        if not request.url.path.startswith('/api/v1/'):
+            project_id = request.path_params.get('project_id', '')
+            job_id = request.path_params.get('job_id')
+            if job_id:
+                project_id = jobs.get(job_id)['project_id']
+            legacy_project(project_id)
+        return user
+
+    def legacy_project(project_id):
+        # A durable ACL reservation precedes files, including a failed creation.
+        # Existing legacy project IDs remain readable, irrespective of prefix.
+        if project_id and project_service.is_managed(project_id):
+            raise PlannerError('PROJECT_FORBIDDEN', 'Для управляемого проекта нужен API ревизий')
+
+    from aps_app.projects.http import install_routes
+    install_routes(app, project_service, authorize, json_body,
+                   partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
+
+    @app.post('/api/v1/tokens')
+    async def issue_token(request: Request):
+        principal = authorize(request, mutation=True)
+        body = await json_body(request)
+        if (set(body) - {'project_id', 'scopes', 'audience', 'ttl_seconds', 'agent_id'}
+                or not {'project_id', 'scopes'} <= set(body)):
+            raise PlannerError('TOKEN_POLICY_INVALID', 'Нужны проект и список прав токена')
+        return await run_in_threadpool(auth.issue_token, principal, **body)
+
+    @app.get('/api/v1/tokens')
+    def list_tokens(request: Request):
+        return auth.tokens(authorize(request)['user_id'])
+
+    @app.delete('/api/v1/tokens/{token_id}')
+    def revoke_token(token_id: str, request: Request):
+        auth.revoke_token(authorize(request, mutation=True)['user_id'], token_id)
+        return {'ok': True}
+
+    @app.put('/api/admin/environments/{environment_id}')
+    async def publish_environment(environment_id: str, request: Request):
+        from aps_app.catalogue.store import EnvironmentStore
+        principal = authorize(request, 'admin', mutation=True)
+        body = await json_body(request)
+        if set(body) - {'manifest', 'expected_revision', 'label', 'enabled'} or not {'manifest', 'expected_revision'} <= set(body):
+            raise PlannerError('ENVIRONMENT_INVALID', 'Нужны manifest и expected_revision')
+        result = await run_in_threadpool(EnvironmentStore(jobs.queue.database).publish, environment_id, **body)
+        auth.audit(principal['username'], 'environment:publish', environment_id)
+        return result
 
     @app.get("/health")
     def health():
@@ -230,12 +295,13 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.get("/api/projects")
     def projects(request: Request):
         authorize(request)
-        return store.list_projects()
+        return [row for row in store.list_projects() if not project_service.is_managed(row['id'])]
 
     @app.post("/api/projects")
     async def create_project(request: Request):
         user = authorize(request, "planner", mutation=True)
         body = await json_body(request)
+        legacy_project(body['id'])
         try:
             project = store.create(body["id"], body.get("title", "Научный эксперимент"))
         except FileExistsError as error:
@@ -313,6 +379,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     async def clone_project(project_id: str, request: Request):
         user = authorize(request, "planner", mutation=True)
         body = await json_body(request)
+        legacy_project(body['new_id'])
         project = await run_in_threadpool(store.clone, project_id, body["new_id"])
         auth.audit(user["username"], "clone", project_id + "/" + project.name)
         return {"id": project.name, "fingerprint": project.fingerprint()}
@@ -446,7 +513,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     def list_jobs(request: Request, project_id: str | None = None):
         authorize(request)
         return [{**{key: value for key, value in job.items() if key not in {"token", "attributes"}},
-                 "compute_budget": job["attributes"].get("compute_budget", {})} for job in jobs.list(project_id)]
+                 "compute_budget": job["attributes"].get("compute_budget", {})} for job in jobs.list(project_id)
+                if not project_service.is_managed(job['project_id'])]
 
     @app.get("/api/jobs/{job_id}/artifacts/{filename}")
     def run_artifact(job_id: str, filename: str, request: Request):
@@ -535,6 +603,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         body = await json_body(request)
         await run_in_threadpool(auth.set_access, username, body["role"], body["active"], user["username"])
         return {"ok": True}
+
+    @app.delete('/api/admin/users/{username}')
+    def delete_user(username: str, request: Request):
+        user = authorize(request, 'admin', mutation=True)
+        auth.delete_user(username, user['username'])
+        return {'ok': True}
 
     @app.get("/api/admin/audit")
     def audit(request: Request):

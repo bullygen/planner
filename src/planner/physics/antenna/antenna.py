@@ -1,7 +1,7 @@
 """Antennaarray L2/L3: двухосевая кинематика с непрерывными q/v и слежение.
 
 Пределы скорости/ускорения и settle задаются инженером. Модель идеального
-слежения не описывает упругость и servo error; см. docs/L3_simulator/antenna/simulator.md.
+слежения не описывает упругость и servo error; см. docs/planner/L3_simulator/antenna/simulator.md.
 """
 
 import math
@@ -278,7 +278,7 @@ def visibility(source: dict, station: dict, epoch: str, start: float, end: float
     Граница условна на angular_speed_bound_rad_s, а не на одну лишь ERA rate.
     Прежние 7.4e-5 rad/s сохранены как явно объявленный operating envelope
     для фиксированных ICRF источников; это НЕ универсальная константа IERS.
-    Подробности/источники: docs/L3_simulator/antenna/simulator.md. Внутренние потребители
+    Подробности/источники: docs/planner/L3_simulator/antenna/simulator.md. Внутренние потребители
     отключают сохранение samples, чтобы проверять сканы с постоянной памятью.
     """
     if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (start, end, step_s))

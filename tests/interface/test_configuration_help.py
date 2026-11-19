@@ -89,7 +89,7 @@ def test_help_has_valid_owners_guides_and_explicit_scenario_boundaries():
     rows = configuration_help()["entries"]
     for row in rows:
         assert row["owner"].startswith(("operation:", "task:")) or row["owner"] in types
-        assert (root / "docs" / row["guide"]).is_file(), row
+        assert (root / "docs/planner" / row["guide"]).is_file(), row
         assert row["description"] and row["layer"]
         if row["owner"] in types:
             assert hasattr(types[row["owner"]], row["path"][0]) or any(

@@ -1,4 +1,4 @@
-"""Общий формат контекстной справки; описания полей предоставляют сценарии."""
+"""Контекстная справка доменов; guide задаётся относительно docs/planner."""
 from copy import deepcopy
 
 def section(owner, prefix, *, scenarios=(), formats=(), layer, guide, fields):

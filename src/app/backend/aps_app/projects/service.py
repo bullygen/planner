@@ -1,0 +1,466 @@
+"""Immutable MSB revisions and transactional service metadata.
+
+CAS publication precedes the SQL commit. A crash can leave an unreachable blob,
+never a visible partial revision. Forks share the same immutable snapshot and CAS
+namespace; membership is checked again on every read. No numerical code runs here.
+"""
+
+import base64
+import json
+import os
+import re
+import stat
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import delete, insert, select, update
+
+from aps_app.db.schema import (
+    auth_tokens,
+    branches,
+    drafts,
+    events,
+    job_commands,
+    members,
+    projects,
+    revisions,
+    submissions,
+)
+from aps_app.projects.access import changed_paths, encode, policy, project_view, require
+from aps_app.projects.events import append_event, deliver_job_events, public_event
+from planner import MissionPlanner
+from planner.domain import ArtifactRef, MissionProject
+from planner.errors import PlannerError
+from planner.storage.local_project_store import digest, json_bytes
+
+MANAGED_PREFIX = 'aps_'
+
+
+def wire(value):
+    return json_bytes(value).decode()
+
+
+class ProjectService:
+    def __init__(self, database, store, *, plugins=None, jobs=None):
+        self.database, self.store, self.plugins, self.jobs = database, store, plugins, jobs
+        if jobs is not None and jobs.queue.database is not database:
+            raise ValueError('Project metadata and queue must use the same Database')
+
+    def _access(self, connection, project_id, actor, *, lock=False):
+        query = select(projects).where(projects.c.id == project_id)
+        if lock and self.database.dialect == 'postgresql':
+            query = query.with_for_update()
+        project = connection.execute(query).mappings().first()
+        membership = connection.execute(select(members.c.policy).where(
+            members.c.project_id == project_id, members.c.user_id == actor)).scalar_one_or_none()
+        if project is None or not project['ready'] or membership is None:
+            # The same response for an absent project and a non-member.
+            raise PlannerError('PROJECT_NOT_FOUND', 'Проект не найден или недоступен')
+        return project, json.loads(membership)
+
+    @staticmethod
+    def _branch(connection, project_id, branch_id):
+        row = connection.execute(select(branches).where(
+            branches.c.project_id == project_id, branches.c.id == branch_id)).mappings().first()
+        if row is None:
+            raise PlannerError('BRANCH_NOT_FOUND', 'Ветвь не найдена')
+        return row
+
+    @staticmethod
+    def _revision(connection, project_id, revision_id):
+        row = connection.execute(select(revisions).where(
+            revisions.c.project_id == project_id, revisions.c.id == revision_id)).mappings().first()
+        if row is None:
+            raise PlannerError('REVISION_NOT_FOUND', 'Ревизия не найдена')
+        return row
+
+    def _snapshot(self, project_id, row):
+        reference = ArtifactRef.from_dict(json.loads(row['snapshot_ref']))
+        value = json.loads(self.store.read_artifact(project_id, reference))
+        result = MissionProject.from_dict(value)
+        if result.fingerprint() != row['fingerprint'] or result.name != project_id:
+            raise PlannerError('REVISION_INTEGRITY', 'Не совпала идентичность сохранённой ревизии')
+        return result
+
+    def _publish(self, connection, project, actor, *, parent_id=None, journal_ref=None):
+        reference = self.store.put_artifact(project.name, json_bytes(project.to_dict()), role='experiment-revision')
+        revision_id = uuid.uuid4().hex
+        connection.execute(insert(revisions).values(project_id=project.name, id=revision_id,
+            parent_id=parent_id, author=actor, snapshot_ref=wire(reference.to_dict()),
+            journal_ref=wire(journal_ref.to_dict()) if journal_ref else None,
+            fingerprint=project.fingerprint(), created_at=datetime.now(UTC).isoformat()))
+        return revision_id
+
+    @staticmethod
+    def _event(connection, project_id, kind, branch_id=None, revision=None):
+        # All mutations hold the project row lock (BEGIN IMMEDIATE on SQLite).
+        # A per-project counter has commit order, unlike a PostgreSQL sequence.
+        return append_event(connection, project_id, kind, branch_id, revision)
+
+    def create(self, actor, *, title='Научный эксперимент'):
+        if not isinstance(title, str) or not 1 <= len(title) <= 256:
+            raise PlannerError('INPUT_INVALID', 'Название должно содержать от 1 до 256 символов')
+        project_id = MANAGED_PREFIX + uuid.uuid4().hex
+        with self.database.transaction(write=True) as connection:
+            # Reserve access control before creating any files. A crash leaves
+            # a hidden, denied reservation; old endpoints cannot expose it.
+            connection.execute(insert(projects).values(id=project_id, title=title, owner=actor, event_cursor=0, ready=0))
+            connection.execute(insert(members).values(project_id=project_id, user_id=actor, policy=wire(policy('owner'))))
+        project = self.store.create(project_id, title)
+        with self.store.lock(project_id), self.database.transaction(write=True) as connection:
+            revision_id = self._publish(connection, project, actor)
+            connection.execute(insert(branches).values(project_id=project_id, id='main',
+                head_revision=revision_id, owner=actor, protected=1))
+            self._event(connection, project_id, 'project.created', 'main', revision_id)
+            connection.execute(update(projects).where(projects.c.id == project_id).values(ready=1))
+        return {'project_id': project_id, 'branch_id': 'main', 'revision': revision_id}
+
+    def is_managed(self, project_id):
+        with self.database.transaction() as connection:
+            return connection.execute(select(projects.c.id).where(projects.c.id == project_id)).first() is not None
+
+    def require_owner(self, project_id, actor):
+        with self.database.transaction() as connection:
+            project, access = self._access(connection, project_id, actor)
+            require(access, 'members')
+            if project['owner'] != actor:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Только владелец назначает права участников')
+
+    def list(self, actor, *, limit=100, offset=0):
+        self._page(limit, offset)
+        with self.database.transaction() as connection:
+            rows = connection.execute(select(projects.c.id, projects.c.title).join(
+                members, projects.c.id == members.c.project_id).where(members.c.user_id == actor, projects.c.ready == 1)
+                .order_by(projects.c.id).limit(limit).offset(offset)).mappings()
+            return [dict(row) for row in rows]
+
+    def read(self, project_id, branch_id, actor, *, revision=None):
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            require(access, 'read')
+            branch = self._branch(connection, project_id, branch_id)
+            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            project = self._snapshot(project_id, row)
+            return {'project_id': project_id, 'branch_id': branch_id, 'revision': row['id'],
+                    'head_revision': branch['head_revision'], 'protected': bool(branch['protected']),
+                    'project': project_view(project.to_dict(), access['read_paths']), 'access': access}
+
+    def set_member(self, project_id, actor, user_id, *, role='reader', read_paths=('',),
+                   write_paths=('',), capabilities=None):
+        if not isinstance(user_id, str) or not re.fullmatch(r'(?:u:[a-f0-9]{32}|[A-Za-z0-9_.-]{1,64})', user_id):
+            raise PlannerError('USER_INVALID', 'Некорректный идентификатор пользователя')
+        access = policy(role, read_paths, write_paths, capabilities)
+        with self.database.transaction(write=True) as connection:
+            project, own = self._access(connection, project_id, actor, lock=True)
+            require(own, 'members')
+            if project['owner'] != actor or user_id == project['owner'] or role == 'owner':
+                raise PlannerError('PROJECT_FORBIDDEN', 'Только владелец назначает права участников')
+            connection.execute(delete(members).where(members.c.project_id == project_id, members.c.user_id == user_id))
+            connection.execute(update(auth_tokens).where(auth_tokens.c.project_id == project_id,
+                auth_tokens.c.account_id == user_id).values(revoked=1))
+            connection.execute(insert(members).values(project_id=project_id, user_id=user_id, policy=wire(access)))
+            self._event(connection, project_id, 'access.changed')
+
+    def remove_member(self, project_id, actor, user_id):
+        with self.database.transaction(write=True) as connection:
+            project, _ = self._access(connection, project_id, actor, lock=True)
+            if project['owner'] != actor or user_id == actor:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Нельзя отозвать владельца проекта')
+            connection.execute(delete(members).where(members.c.project_id == project_id, members.c.user_id == user_id))
+            connection.execute(update(auth_tokens).where(auth_tokens.c.project_id == project_id,
+                auth_tokens.c.account_id == user_id).values(revoked=1))
+            self._event(connection, project_id, 'access.changed')
+
+    def fork(self, project_id, revision_id, branch_id, actor):
+        if not isinstance(branch_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', branch_id):
+            raise PlannerError('BRANCH_INVALID', 'Некорректное имя ветви')
+        with self.database.transaction(write=True) as connection:
+            _, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'fork')
+            self._revision(connection, project_id, revision_id)
+            if connection.execute(select(branches.c.id).where(
+                    branches.c.project_id == project_id, branches.c.id == branch_id)).first():
+                raise PlannerError('BRANCH_EXISTS', 'Ветвь уже существует')
+            connection.execute(insert(branches).values(project_id=project_id, id=branch_id,
+                head_revision=revision_id, owner=actor, protected=0))
+            self._event(connection, project_id, 'branch.created', branch_id, revision_id)
+        return {'project_id': project_id, 'branch_id': branch_id, 'revision': revision_id}
+
+    def configure(self, project_id, branch_id, actor, *, base_revision, entity, source_text=None):
+        """Keep the submitted draft, then invoke the existing MSB configure operation.
+
+        No arbitrary patch interpreter or command bus is introduced. A future
+        graph/code adapter can reuse the same revision publication boundary.
+        """
+        if (not isinstance(base_revision, str) or not isinstance(entity, dict)
+                or not isinstance(entity.get('name'), str)
+                or source_text is not None and not isinstance(source_text, str)):
+            raise PlannerError('INPUT_INVALID', 'Нужны base_revision и именованная конфигурация')
+        payload = wire({'entity': entity, 'source_text': source_text})
+        if len(payload.encode()) > 4 * 1024**2:
+            raise PlannerError('REQUEST_TOO_LARGE', 'Черновик превышает 4 MiB')
+        draft_id = uuid.uuid4().hex
+        path = encode(('items', entity['name']))
+        with self.database.transaction(write=True) as connection:
+            _, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'edit', path=path)
+            self._branch(connection, project_id, branch_id)
+            connection.execute(insert(drafts).values(id=draft_id, project_id=project_id,
+                branch_id=branch_id, user_id=actor, base_revision=base_revision,
+                payload=payload, status='pending', error_code=None))
+        # Match the worker's publication order: filesystem project lock, then SQL.
+        with self.store.lock(project_id), self.database.transaction(write=True) as connection:
+            _, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'edit', path=path)
+            branch = self._branch(connection, project_id, branch_id)
+            failure = None
+            if branch['protected'] or branch['owner'] != actor:
+                failure = 'BRANCH_PROTECTED'
+            elif base_revision != branch['head_revision']:
+                failure = 'REVISION_CONFLICT'
+            if failure is not None:
+                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(
+                    status='conflict' if failure == 'REVISION_CONFLICT' else 'rejected', error_code=failure))
+                return {'status': 'conflict' if failure == 'REVISION_CONFLICT' else 'rejected',
+                        'code': failure, 'draft_id': draft_id, 'base_revision': base_revision,
+                        'current_revision': branch['head_revision']}
+            row = self._revision(connection, project_id, base_revision)
+            project = self._snapshot(project_id, row)
+            before = project.to_dict()
+            journal_path = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
+            planner = MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal_path)
+            try:
+                response = planner.configure(project, entity=entity, raise_on_error=False)
+            finally:
+                planner.close()
+            if not response.ok:
+                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(
+                    status='invalid', error_code='CONFIGURATION_INVALID'))
+                return {'status': 'invalid', 'code': 'CONFIGURATION_INVALID', 'draft_id': draft_id}
+            from planner.domain.publications import validate_publications
+            validate_publications(project, previous=before)
+            for changed in changed_paths(before, project.to_dict()):
+                # MSB's checked publication ledger is service metadata. The
+                # caller edits the new entity, never this generated index.
+                index_path = '/items/metadata/provenance/published_versions'
+                if changed == index_path or changed.startswith(index_path + '/'):
+                    continue
+                require(access, 'edit', path=changed)
+            journal_ref = self.store.put_artifact_file(project_id, journal_path, role='revision-journal')
+            revision_id = self._publish(connection, project, actor, parent_id=base_revision, journal_ref=journal_ref)
+            connection.execute(update(branches).where(branches.c.project_id == project_id,
+                branches.c.id == branch_id).values(head_revision=revision_id))
+            connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='accepted'))
+            self._event(connection, project_id, 'revision.changed', branch_id, revision_id)
+            return {'status': 'accepted', 'project_id': project_id, 'branch_id': branch_id,
+                    'revision': revision_id, 'draft_id': draft_id}
+
+    def read_draft(self, project_id, draft_id, actor):
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            row = connection.execute(select(drafts).where(drafts.c.project_id == project_id,
+                drafts.c.id == draft_id, drafts.c.user_id == actor)).mappings().first()
+            if row is None:
+                raise PlannerError('DRAFT_NOT_FOUND', 'Черновик не найден')
+            payload = json.loads(row['payload'])
+            require(access, 'read', path=encode(('items', payload['entity']['name'])))
+            return dict(row) | {'payload': payload}
+
+    @staticmethod
+    def _page(limit, offset):
+        if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or offset < 0:
+            raise PlannerError('PAGE_INVALID', 'Нужна ограниченная страница')
+
+    def events(self, project_id, actor, *, after=0, limit=100):
+        self._page(limit, after)
+        with self.database.transaction(write=True) as connection:
+            project, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'read')
+            if after > project['event_cursor']:
+                raise PlannerError('EVENT_CURSOR_INVALID', 'Cursor опережает журнал; загрузите свежий снимок')
+            deliver_job_events(connection, project_id)
+            rows = [public_event(row) for row in connection.execute(select(events).where(
+                events.c.project_id == project_id, events.c.cursor > after).order_by(events.c.cursor).limit(limit)).mappings()]
+            from aps_app.projects.access import contains
+            visible = rows if contains(access['read_paths'], '') else [row for row in rows if not row['run_id']]
+            head = connection.execute(select(projects.c.event_cursor).where(projects.c.id == project_id)).scalar_one()
+            return {'events': visible, 'cursor': rows[-1]['cursor'] if rows else after, 'head_cursor': head}
+
+    def submit(self, project_id, branch_id, actor, *, revision, operation, object_name,
+               attributes, request_key, attribution=None, environment=None):
+        """One transaction accepts queue identity, source revision and network key.
+
+        This first route requires reading the entire submitted snapshot. A scoped
+        editor can edit/fork but cannot dispatch hidden inputs by naming a graph.
+        """
+        if self.jobs is None:
+            raise PlannerError('QUEUE_UNAVAILABLE', 'Очередь не подключена')
+        attribution = attribution or {}
+        if (not isinstance(attribution, dict) or set(attribution) - {'credential_id', 'agent_id'}
+                or any(value is not None and (not isinstance(value, str) or len(value) > 128)
+                       for value in attribution.values())):
+            raise PlannerError('INPUT_INVALID', 'Некорректные сведения об инициаторе')
+        if (not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)
+                or not isinstance(revision, str) or not isinstance(operation, str)
+                or not isinstance(object_name, str) or not isinstance(attributes, dict)):
+            raise PlannerError('INPUT_INVALID', 'Нужны Idempotency-Key, ревизия и параметры операции')
+        request_hash = digest({'branch': branch_id, 'revision': revision, 'operation': operation,
+                               'object_name': object_name, 'attributes': attributes,
+                               **({'environment': environment} if environment is not None else {})})
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            require(access, 'run')
+            require(access, 'read', path='')
+        with self.store.lock(project_id), self.database.transaction(write=True) as connection:
+            _, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'run')
+            require(access, 'read', path='')
+            self._branch(connection, project_id, branch_id)
+            previous = connection.execute(select(submissions).where(submissions.c.project_id == project_id,
+                submissions.c.user_id == actor, submissions.c.request_key == request_key)).mappings().first()
+            if previous is not None:
+                if previous['request_hash'] != request_hash:
+                    raise PlannerError('IDEMPOTENCY_CONFLICT', 'Ключ уже относится к другой заявке')
+                return {'job_id': previous['job_id'], 'revision': previous['revision'], 'reused': True}
+            row = self._revision(connection, project_id, revision)
+            selected_environment = None
+            if environment is not None:
+                if (not isinstance(environment, dict) or set(environment) != {'id', 'revision'}
+                        or not isinstance(environment['id'], str) or type(environment['revision']) is not int):
+                    raise PlannerError('ENVIRONMENT_INVALID', 'Нужны ID и revision выбранного окружения')
+                from aps_app.catalogue.store import EnvironmentStore
+                selected_environment = EnvironmentStore(self.database).select(environment['id'], environment['revision'], connection=connection)
+            snapshot = self._snapshot(project_id, row)
+            planner = MissionPlanner(snapshot, plugins=self.plugins, artifact_store=self.store)
+            try:
+                descriptor = planner.operation_catalogue.resolve(operation, attributes)
+                descriptors = [descriptor]
+                if operation in {'run_pipeline', 'run_training_pipeline'}:
+                    from planner.runtime.pipelines import validate_pipeline
+                    definition = planner.materialize(snapshot.get_item(object_name))
+                    descriptors.extend(validate_pipeline(planner, definition,
+                        bindings=attributes.get('bindings'), execution_kind=descriptor.execution_kind).values())
+                if any(item.side_effect_class == 'external' or 'admin' in item.permissions for item in descriptors):
+                    raise PlannerError('PROJECT_FORBIDDEN', 'Эта заявка требует отдельного разрешения')
+            finally:
+                planner.close()
+            context = {'project_id': project_id, 'branch_id': branch_id, 'revision': revision, 'user_id': actor,
+                       **attribution}
+            job = self.jobs.enqueue(project_id, operation, object_name, attributes, actor, row['fingerprint'],
+                project_snapshot=snapshot, revision_context=context, connection=connection,
+                selected_environment=selected_environment)
+            connection.execute(insert(submissions).values(project_id=project_id, user_id=actor,
+                request_key=request_key, request_hash=request_hash, job_id=job['id'], branch_id=branch_id, revision=revision))
+            append_event(connection, project_id, 'job.submitted', branch_id, revision, run_id=job['id'],
+                         payload={'status': 'QUEUED', 'requested': None, 'version': job['version']})
+            return {'job_id': job['id'], 'revision': revision, 'reused': False}
+
+    def read_job(self, project_id, job_id, actor, *, result=False):
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            require(access, 'read', path='')
+            submission = connection.execute(select(submissions).where(submissions.c.project_id == project_id,
+                submissions.c.job_id == job_id)).mappings().first()
+            if submission is None:
+                raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
+            job = self.jobs.queue.get(job_id, connection=connection)
+            if not result:
+                return self._job_state(job, submission)
+            if job['status'] != 'COMPLETE':
+                raise PlannerError('JOB_NOT_COMPLETE', 'Результат ещё не опубликован')
+            project = self.store.open(project_id)
+            from planner.domain.publications import validate_publications
+            validate_publications(project)
+            return {'revision': submission['revision'], 'manifest': project.get_item(job_id).to_dict(),
+                    'result': project.get_item(job['result_name']).to_dict() if job['result_name'] else None}
+
+    def submission_receipt(self, project_id, actor, request_key):
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            require(access, 'read', path='')
+            row = connection.execute(select(submissions).where(submissions.c.project_id == project_id,
+                submissions.c.user_id == actor, submissions.c.request_key == request_key)).mappings().first()
+            if row is None:
+                raise PlannerError('SUBMISSION_NOT_FOUND', 'Принятая заявка с этим ключом пока не найдена')
+            return {'job_id': row['job_id'], 'revision': row['revision'], 'branch_id': row['branch_id']}
+
+    def command_receipt(self, project_id, job_id, actor, request_key):
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            require(access, 'read', path='')
+            row = connection.execute(select(job_commands.c.response).where(job_commands.c.project_id == project_id,
+                job_commands.c.user_id == actor, job_commands.c.job_id == job_id,
+                job_commands.c.request_key == request_key)).scalar_one_or_none()
+            if row is None:
+                raise PlannerError('COMMAND_NOT_FOUND', 'Подтверждение команды пока не найдено')
+            return json.loads(row)
+
+    @staticmethod
+    def _job_state(job, submission):
+        phase = {'pause': 'PAUSING', 'cancel': 'CANCELLING'}.get(job['requested'], job['status']) if job['status'] == 'RUNNING' else job['status']
+        reference = ({'project_id': job['project_id'], 'job_id': job['id'], 'revision': submission['revision'],
+                      'entity_name': job['result_name'], 'manifest_name': job['id']} if job['status'] == 'COMPLETE' else None)
+        return {key: job[key] for key in ('id', 'status', 'requested', 'version', 'progress', 'error', 'result_name')} | {
+            'branch_id': submission['branch_id'], 'revision': submission['revision'], 'phase': phase, 'result_ref': reference}
+
+    def control_job(self, project_id, job_id, actor, *, action, expected_version, request_key):
+        if (not isinstance(action, str) or action not in {'pause', 'resume', 'cancel'} or type(expected_version) is not int or expected_version < 0
+                or not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
+            raise PlannerError('INPUT_INVALID', 'Нужны действие, версия состояния и Idempotency-Key')
+        request_hash = digest({'job_id': job_id, 'action': action, 'expected_version': expected_version})
+        with self.database.transaction(write=True) as connection:
+            project, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'run')
+            require(access, 'read', path='')
+            source = connection.execute(select(submissions).where(submissions.c.project_id == project_id,
+                submissions.c.job_id == job_id)).mappings().first()
+            if source is None:
+                raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
+            if actor not in {source['user_id'], project['owner']}:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Управлять заданием может его автор или владелец проекта')
+            previous = connection.execute(select(job_commands).where(job_commands.c.project_id == project_id,
+                job_commands.c.user_id == actor, job_commands.c.request_key == request_key)).mappings().first()
+            if previous is not None:
+                if previous['request_hash'] != request_hash:
+                    raise PlannerError('IDEMPOTENCY_CONFLICT', 'Ключ уже относится к другой команде')
+                return json.loads(previous['response']) | {'reused': True}
+            job = self.jobs.request(job_id, action, connection=connection, expected_version=expected_version)
+            response = self._job_state(job, source)
+            connection.execute(insert(job_commands).values(project_id=project_id, user_id=actor, request_key=request_key,
+                request_hash=request_hash, job_id=job_id, response=wire(response)))
+            return response | {'reused': False}
+
+    def read_log(self, project_id, job_id, actor, *, offset=0, limit=65536):
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 65536:
+            raise PlannerError('PAGE_INVALID', 'Нужен byte offset и размер страницы до 64 KiB')
+        job = self.read_job(project_id, job_id, actor)
+        terminal = job['status'] in {'COMPLETE', 'FAILED', 'CANCELLED', 'UNKNOWN_EXTERNAL_OUTCOME'}
+        directory = None
+        try:
+            directory = os.open(self.store.projects, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            for name in (project_id, 'runs', job_id):
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            descriptor = os.open('worker.log', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(descriptor, 'rb') as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise PlannerError('LOG_PATH_INVALID', 'Журнал должен быть обычным файлом')
+                if offset > info.st_size:
+                    raise PlannerError('LOG_CURSOR_INVALID', 'Журнал короче cursor; прочитайте его с начала')
+                stream.seek(offset)
+                content = stream.read(limit)
+            return {'offset': offset, 'next_offset': offset + len(content), 'size_bytes': info.st_size,
+                    'data_base64': base64.b64encode(content).decode(), 'available': True,
+                    'at_end': offset + len(content) >= info.st_size, 'terminal': terminal}
+        except FileNotFoundError:
+            if offset:
+                raise PlannerError('LOG_CURSOR_INVALID', 'Журнал пока недоступен; cursor должен быть нулевым') from None
+            return {'offset': 0, 'next_offset': 0, 'size_bytes': 0, 'data_base64': '',
+                    'available': False, 'at_end': True, 'terminal': terminal}
+        except OSError:
+            raise PlannerError('LOG_PATH_INVALID', 'Журнал недоступен по разрешённому пути') from None
+        finally:
+            if directory is not None:
+                os.close(directory)

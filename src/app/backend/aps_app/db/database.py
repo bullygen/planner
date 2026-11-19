@@ -1,11 +1,13 @@
 """Bounded SQLAlchemy transactions for local SQLite and server PostgreSQL."""
 
+import os
 from contextlib import contextmanager
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import URL, create_engine, event, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
 from planner.errors import PlannerError
@@ -33,6 +35,22 @@ class Database:
         path = Path(path).absolute()
         path.parent.mkdir(parents=True, exist_ok=True)
         return cls(URL.create('sqlite', database=str(path)), **options)
+
+    @classmethod
+    def for_root(cls, data_root, *, url=None, migrate=True):
+        """Use one metadata backend without converting a legacy credential source."""
+        root = Path(data_root) / 'system'
+        selected = url or os.environ.get('APS_DATABASE_URL')
+        parsed = make_url(selected) if selected else URL.create('sqlite', database=str((root / 'jobs.sqlite').absolute()))
+        if parsed.get_backend_name() == 'sqlite':
+            if not parsed.database or parsed.database == ':memory:' or parsed.database.startswith('file:') or 'uri' in parsed.query:
+                raise PlannerError('DATABASE_PATH_INVALID', 'Для службы нужна обычная локальная SQLite база в файле')
+            path, source = Path(parsed.database), root / 'auth.sqlite'
+            if (path.resolve() == source.resolve() or path.resolve().is_relative_to((root / 'auth-backups').resolve())
+                    or path.exists() and source.exists() and path.samefile(source)):
+                raise PlannerError('DATABASE_PATH_INVALID', 'Прежняя база credentials и её backup не являются целевой базой службы')
+            path.absolute().parent.mkdir(parents=True, exist_ok=True)
+        return cls(parsed, migrate=migrate)
 
     @contextmanager
     def transaction(self, *, write=False):

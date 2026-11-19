@@ -54,6 +54,7 @@ const ui = help.attach({editor, host, catalogue: () => catalogue});
 ui.refresh();
 check(host.children.some(child => child.textContent.includes('Время установления')), 'render selected description');
 check(host.children.some(child => child.textContent.includes('Единицы: s')), 'render units');
+check(host.children.some(child => child.tag === 'a' && child.href === '/reference/manual/docs/planner/L3_simulator/antenna/simulator.html'), 'library guide uses planner documentation root');
 const list = host.children.find(child => child.className === 'parameter-list');
 list.children[0].listeners.click();
 check(editor.value === text && text.slice(editor.selectionStart, editor.selectionEnd) === '2', 'navigation does not modify input');
