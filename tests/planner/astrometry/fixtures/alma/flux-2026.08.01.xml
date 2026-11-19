@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<!DOCTYPE VOTABLE SYSTEM "http://us-vo.org/xml/VOTable.dtd">
+<VOTABLE  >
+   <DESCRIPTION>
+   Flux estimation with 4 months window
+   </DESCRIPTION>
+   <RESOURCE  >
+      <TABLE >
+         <FIELD datatype="int"  width="1"  name="StatusCode"  > 
+            <DESCRIPTION>0: a valid flux density was able to be calculated with the default algorithm
+1: the fallback algorithm was used
+2 or 3: no valid flux density could be calculated with either algorithm
+
+            </DESCRIPTION>
+         </FIELD>
+         <FIELD datatype="char"  name="SourceName"  arraysize="16"  />
+         <FIELD unit="Hz"  datatype="double"  width="10"  name="Frequency"  />
+         <FIELD datatype="char"  name="Date"  arraysize="32"  />
+         <FIELD unit="Jansky"  datatype="double"  width="10"  name="FluxDensity"  />
+         <FIELD unit="Jansky"  datatype="double"  width="10"  name="FluxDensityError"  />
+         <FIELD unit="Unitless"  datatype="double"  width="10"  name="SpectralIndex"  />
+         <FIELD unit="Unitless"  datatype="double"  width="10"  name="SpectralIndexError"  />
+         <FIELD datatype="int"  width="10"  name="DataConditions"  > 
+            <DESCRIPTION>4 numerical codes:
+value[0]: number of available measurements used, where 9 means 9 or more
+value[1]: 1 if measurements exist from at least two distinct bands, 0 otherwise
+value[2]: 1 if there is at least one measurement on either side of the selected date, 0 otherwise
+
+            </DESCRIPTION>
+         </FIELD>
+         <FIELD datatype="float"  width="10"  name="Nearest Measurement Date"  > 
+            <DESCRIPTION>number of days from the given date to the nearest measurement used
+            </DESCRIPTION>
+         </FIELD>
+         <FIELD datatype="char"  name="Verbose"  arraysize="256000"  />
+         <FIELD datatype="char"  name="Version"  arraysize="20"  > 
+            <DESCRIPTION>version of flux estimation software
+            </DESCRIPTION>
+         </FIELD>
+         <DATA>
+            <TABLEDATA>
+            <TR>
+               <TD>0</TD>
+               <TD>J0854+2006</TD>
+               <TD>2.33E11</TD>
+               <TD>01-Jun-2015</TD>
+               <TD>1.8612303059877</TD>
+               <TD>0.03219058133779422</TD>
+               <TD>-0.4914711909195912</TD>
+               <TD>0.02284879441664773</TD>
+               <TD>9111</TD>
+               <TD>1.0</TD>
+               <TD></TD>
+               <TD>2026.08.01</TD>
+            </TR>
+            </TABLEDATA>
+         </DATA>
+      </TABLE>
+   </RESOURCE>
+</VOTABLE>

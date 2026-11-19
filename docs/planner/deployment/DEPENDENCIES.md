@@ -26,8 +26,8 @@ ARIADNA; отсутствие её входов не заменяется дру
 Команды выполняются из корня checkout выбранным Python-интерпретатором:
 
 ```bash
-python scripts/dependencies.py status
-python scripts/dependencies.py sync
+python scripts/planner/dependencies.py status
+python scripts/planner/dependencies.py sync
 ```
 
 `status` сравнивает наличие checkout, его origin, выбранную ревизию и
@@ -41,8 +41,8 @@ python scripts/dependencies.py sync
 части включаются явно:
 
 ```bash
-python scripts/dependencies.py status --with-science
-python scripts/dependencies.py sync --with-science
+python scripts/planner/dependencies.py status --with-science
+python scripts/planner/dependencies.py sync --with-science
 ```
 
 Нужные версии задаёт `sources.lock.json`, а не случайный последний коммит
@@ -58,8 +58,8 @@ python scripts/dependencies.py sync --with-science
 wheel. Полную подготовку выполняет контейнерный установщик.
 
 ```bash
-python scripts/dependencies.py wheel
-python scripts/dependencies.py soap-adapter-wheel
+python scripts/planner/dependencies.py wheel
+python scripts/planner/dependencies.py soap-adapter-wheel
 python -m pip install --no-index --find-links build/wheels asc-gds asc-soap-adapter
 ```
 
@@ -92,9 +92,9 @@ assert gds.__file__ and soap_adapter.__file__
 Исполняемую установку нельзя поместить внутрь этого общего каталога данных.
 
 ```bash
-python scripts/dependencies.py soap --prepare-only --data-root data
-python scripts/dependencies.py verify-assets --data-root data
-python scripts/dependencies.py soap --data-root data
+python scripts/planner/dependencies.py soap --prepare-only --data-root data
+python scripts/planner/dependencies.py verify-assets --data-root data
+python scripts/planner/dependencies.py soap --data-root data
 ```
 
 Первый вызов подготавливает установку без обязательного завершения научных
@@ -124,8 +124,8 @@ assert 'runtime' in status
 данные ориентации Земли и планетные эфемериды:
 
 ```bash
-python scripts/dependencies.py sync --with-science
-python scripts/dependencies.py ariadna-wheel
+python scripts/planner/dependencies.py sync --with-science
+python scripts/planner/dependencies.py ariadna-wheel
 python -m pip install --no-index --find-links build/wheels asc-ariadna-runtime
 ```
 
@@ -147,7 +147,7 @@ API, область времени и входы описаны в [главе A
 `scripts/local_check.py` с действующими ограничениями. Большие научные входы
 и активные установки не удаляются вместе с повторными сборочными каталогами.
 
-[Исходник команд подготовки](../../../scripts/dependencies.py) ·
+[Исходник команд подготовки](../../../scripts/planner/dependencies.py) ·
 [Контейнерная поставка](../../app/deployment/CONTAINER.md).
 
 [Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).

@@ -122,6 +122,6 @@
 | --- | --- |
 | [01. Новый внешний симулятор MuJoCo и физические пробы GDS](../../tutorials/mechanics/01_mujoco_example.py) | `--output` |
 
-Указатель обновляется командой `python scripts/check_documentation.py --update-tutorials`.
+Указатель обновляется командой `python scripts/checks/documentation.py --update-tutorials`.
 
 <!-- tutorials: generated:end -->

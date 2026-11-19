@@ -24,13 +24,13 @@ class BuildMetadata(egg_info):
     def find_sources(self):
         super().find_sources()
         self.filelist.extend(str(path) for path in sorted(MANIFESTS.iterdir()) if path.is_file())
-        self.filelist.append("scripts/dependencies.py")
+        self.filelist.append("scripts/planner/dependencies.py")
         for recipe in ('external/spacecraft/soap_adapter', 'external/astrometry/ariadna'):
             self.filelist.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / recipe).rglob('*'))
                                  if path.is_file() and not any(part in {'__pycache__', 'build'} or part.endswith('.egg-info')
                                                               for part in path.relative_to(ROOT / recipe).parts))
-        self.filelist.append("scripts/check_runtime.py")
-        self.filelist.append("scripts/build_source.py")
+        self.filelist.append("scripts/app/check_runtime.py")
+        self.filelist.append("scripts/planner/build_source.py")
         self.filelist.sort()
         self.filelist.remove_duplicates()
         self.write_file("source manifest", str(Path(self.egg_info) / "SOURCES.txt"),
@@ -42,7 +42,7 @@ class BuildMetadata(egg_info):
 package_data = ROOT / "src" / "planner" / "data"
 package_data.mkdir(exist_ok=True)
 shutil.copyfile(ROOT / MANIFESTS / "sources.lock.json", package_data / "sources.lock.json")
-runpy.run_path(str(ROOT / "scripts/build_source.py"))["write_build_source"](ROOT)
+runpy.run_path(str(ROOT / "scripts/planner/build_source.py"))["write_build_source"](ROOT)
 
 setup(ext_modules=[Pybind11Extension("planner.plugins.twin.spacecraft._resource_core", ['src/planner/plugins/twin/spacecraft/native/resource_core.cpp'], cxx_std=17)],
       cmdclass={"build_ext": build_ext, "egg_info": BuildMetadata})

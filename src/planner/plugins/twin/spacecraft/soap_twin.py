@@ -351,7 +351,7 @@ class SoapTwin:
         if not any(row["table"] == "telemetry" for row in telemetry):
             errors.append(Violation(name="telemetry-missing", code="TELEMETRY_MISSING", message="Нет телеметрии маховиков"))
         if any(row["table"] == "telemetry" and any(f"omega_{axis}" not in row for axis in "xyz") for row in telemetry):
-            raise PlannerError("SOAP_TELEMETRY_VERSION", "Нужен SOAP с native velocity telemetry; выполните scripts/dependencies.py soap")
+            raise PlannerError("SOAP_TELEMETRY_VERSION", "Нужен SOAP с native velocity telemetry; выполните scripts/planner/dependencies.py soap")
         for row in telemetry:
             if row["table"] != "telemetry":
                 continue

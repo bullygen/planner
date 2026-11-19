@@ -30,6 +30,9 @@ def parser():
     worker = sub.add_parser("worker", help="CPU очередь с отдельным процессом на расчёт")
     worker.add_argument("--kind", choices=("worker", "trainer"), default="worker")
     worker.add_argument("--once", action="store_true")
+    worker.add_argument('--pool', help='ID зарегистрированного ресурсного пула этого worker')
+    worker.add_argument('--executor', choices=('connected', 'offline-process'), default='connected',
+        help='offline-process: установленный локальный job без БД; только доверенный код, не sandbox')
     bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
@@ -40,6 +43,22 @@ def parser():
     environment.add_argument('--output', type=Path, required=True)
     environment.add_argument('--image-ref', help='Образ name@sha256:digest, в котором выполнен экспорт')
     environment.add_argument('--allow-checkout', action='store_true', help='Явный локальный профиль разработки вместо установленного wheel')
+    sub.add_parser('resources', help='Пулы, квоты и действующие reservations CPU/RAM')
+    pool = sub.add_parser('resource-pool', help='Настроить ресурсный пул из JSON с expected_revision')
+    pool.add_argument('pool_id')
+    pool.add_argument('--config', type=Path, required=True)
+    quota = sub.add_parser('resource-quota', help='Настроить общую квоту пользователя или проекта')
+    quota.add_argument('scope', choices=('user', 'project'))
+    quota.add_argument('subject')
+    quota.add_argument('--config', type=Path, required=True)
+    indexing = sub.add_parser('resources-index', help='Проверить индекс ресурсов прежних JobEnvelope')
+    indexing.add_argument('--apply', action='store_true')
+    recovery = sub.add_parser('resource-recover', help='Проверить локальные orphan attempts без запуска новых jobs')
+    recovery.add_argument('--pool', help='Ресурсный пул этого хоста')
+    launch = sub.add_parser('launcher-plan', help='Проверить подписанный запрос и подготовить argv; контейнер не запускается')
+    launch.add_argument('--policy', type=Path, required=True)
+    launch.add_argument('--packet', type=Path, required=True)
+    launch.add_argument('--key-file', type=Path, required=True)
     sub.add_parser("catalogue", help="Публичные типы, поля, операции и движки")
     scenario = sub.add_parser('scenario', help='Запустить собственный вход и граф MSB через общую очередь')
     scenario.add_argument('workflow_name', help='Подпись опыта или имя учебного входа')
@@ -98,6 +117,15 @@ def dispatch(args):
     if args.command == 'scenario':
         from aps_app.jobs.scenario_runner import main as run_workflow
         return run_workflow(args.workflow_name, argv=['--data-root', str(args.data_root), *args.workflow_arguments])
+    if args.command == 'launcher-plan':
+        from aps_app.launcher.policy import LaunchPolicy
+        from aps_app.launcher.protocol import load_key, verify_request
+        for path in (args.policy, args.packet):
+            if path.stat().st_size > 1024**2:
+                raise PlannerError('LAUNCH_REQUEST_TOO_LARGE', 'Файл политики или запроса превышает 1 MiB')
+        payload = verify_request(json.loads(args.packet.read_text()), load_key(args.key_file))
+        output(LaunchPolicy(json.loads(args.policy.read_text())).plan(payload))
+        return
     if args.command == "serve":
         import uvicorn
 
@@ -109,7 +137,36 @@ def dispatch(args):
         return
     if args.command == "worker":
         from aps_app.jobs.worker import run_worker
-        run_worker(args.data_root, kind=args.kind, once=args.once)
+        run_worker(args.data_root, kind=args.kind, once=args.once, executor=args.executor, pool_id=args.pool)
+        return
+    if args.command in {'resources', 'resource-pool', 'resource-quota'}:
+        from aps_app.db.database import Database
+        from aps_app.jobs.resources import ResourceStore
+        database = Database.for_root(args.data_root)
+        try:
+            resources = ResourceStore(database)
+            if args.command == 'resources':
+                output(resources.snapshot())
+            elif args.command == 'resource-pool':
+                output(resources.configure_pool(args.pool_id, **json.loads(args.config.read_text())))
+            else:
+                output(resources.configure_quota(args.scope, args.subject, **json.loads(args.config.read_text())))
+        finally:
+            database.close()
+        return
+    if args.command == 'resources-index':
+        from aps_app.jobs.job_manager import JobManager
+        from planner.storage.local_project_store import ProjectStore
+        output(JobManager(ProjectStore(args.data_root)).index_resources(apply=args.apply))
+        return
+    if args.command == 'resource-recover':
+        from aps_app.jobs.job_manager import JobManager
+        from aps_app.jobs.worker import recover_orphans
+        from planner.storage.local_project_store import ProjectStore
+        jobs = JobManager(ProjectStore(args.data_root))
+        with jobs.queue.database.transaction() as connection:
+            pool = jobs.queue.resources.select_pool(connection, args.pool)
+        output({'recovered': recover_orphans(jobs, pool_id=pool['id'] if pool else None)})
         return
     if args.command == "bootstrap-admin":
         from aps_app.auth.auth import AuthStore

@@ -1,0 +1,229 @@
+"""Detached input/output protocol, with the same queue, MSB dispatch and publication."""
+
+import json
+import subprocess
+import sys
+from importlib import metadata
+from pathlib import Path
+
+import pytest
+from aps_app.jobs.bundle import prepare_bundle, verify_bundle
+from aps_app.jobs.job_manager import JobManager
+from aps_app.jobs.offline_executor import execute_bundle
+from aps_app.jobs.output_collector import collect_bundle
+from aps_app.jobs.queue_store import SQLQueueStore
+
+from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.errors import PlannerError
+from planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
+
+
+@pytest.fixture
+def attempt(tmp_path, database):
+    store = ProjectStore(tmp_path / 'server')
+    project = store.create('offline')
+    ref = store.put_artifact(project.name, b'fixture input', role='input', media_type='text/plain')
+    project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7, 'payload': ref.to_dict()}))
+    project.add_item(PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
+        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
+    store.save(project.name, project)
+    jobs = JobManager(store, queue_store=SQLQueueStore(database))
+    job = jobs.enqueue(project.name, 'run_pipeline', 'graph', {'bindings': {'input': 'input'}},
+        'operator', project.fingerprint(), project_snapshot=project,
+        revision_context={'project_id': project.name, 'branch_id': 'work', 'revision': 'fixed', 'user_id': 'operator'})
+    claim = jobs.claim(job_id=job['id'])
+    bundle = prepare_bundle(store, jobs, claim, tmp_path / 'input')
+    return store, jobs, claim, bundle, tmp_path / 'work', ref
+
+
+def run(attempt):
+    store, jobs, job, bundle, work, _ = attempt
+    result = execute_bundle(bundle, work)
+    assert result['state'] == 'COMPLETE', result
+    assert jobs.get(job['id'])['status'] == 'RUNNING'
+    assert job['id'] not in {item.name for item in store.open(job['project_id']).get_items()}
+    return result
+
+
+def collect(attempt, **options):
+    store, jobs, job, bundle, work, _ = attempt
+    return collect_bundle(store, jobs, job, bundle, work, **options)
+
+
+def test_private_execution_uses_only_declared_inputs_and_publishes_after_collection(attempt, monkeypatch):
+    store, jobs, job, bundle, work, ref = attempt
+    # Server files and secrets are absent from both input and private ProjectStore.
+    (store.root / 'system').mkdir(exist_ok=True)
+    (store.root / 'system' / 'not-for-jobs').write_text('server credential')
+    before = store.open(job['project_id']).fingerprint()
+    import sqlalchemy.engine
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlalchemy.engine.Engine, 'connect', lambda *_: pytest.fail('executor connected to SQL'))
+        result = execute_bundle(bundle, work)
+    assert result['state'] == 'COMPLETE', result
+    assert store.open(job['project_id']).fingerprint() == before
+    assert not (work / 'data/system/not-for-jobs').exists()
+    assert not any(path.name.endswith('.sqlite') for path in work.rglob('*'))
+    with pytest.raises(PlannerError, match='JOB_EXECUTOR_RUNNING'):
+        collect(attempt)
+    receipt = collect(attempt, executor_stopped=True)
+    final = jobs.get(job['id'])
+    assert final['status'] == 'COMPLETE'
+    project = store.open(job['project_id'])
+    assert project.get_item(final['result_name']).data['steps']['read']['output']['value']['value'] == 7
+    assert project.get_item(job['id']).provenance['fencing_token'] == job['fencing_token']
+    assert receipt['request_sha256'] == verify_bundle(bundle)[1]['request_sha256']
+    assert store.read_artifact(job['project_id'], ref) == b'fixture input'
+
+
+@pytest.mark.parametrize('target', ['snapshot', 'artifact', 'request'])
+def test_corrupt_staged_input_never_dispatches(attempt, target):
+    _, _, _, bundle, work, ref = attempt
+    request, _, _ = verify_bundle(bundle)
+    path = bundle / ('request.json' if target == 'request' else 'artifacts/' +
+        (request['input_project']['relative_path'] if target == 'snapshot' else ref.relative_path))
+    path.chmod(0o644)
+    path.write_text('{}')
+    with pytest.raises((PlannerError, ValueError)):
+        execute_bundle(bundle, work)
+    assert not (work / 'run/journal.json').exists()
+
+
+@pytest.mark.parametrize('target', ['project', 'artifact', 'symlink'])
+def test_collector_rejects_corrupt_or_escaping_outputs_without_project_commit(attempt, target, tmp_path):
+    store, jobs, job, _, work, ref = attempt
+    run(attempt)
+    before = store.open(job['project_id']).fingerprint()
+    path = work / 'data/projects' / job['project_id'] / ref.relative_path
+    if target == 'project':
+        atomic_json(work / 'run/output-project.json', {'changed': True})
+    elif target == 'artifact':
+        path.write_bytes(b'damaged')
+    else:
+        outside = tmp_path / 'outside'
+        path.parent.rename(outside)
+        path.parent.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(PlannerError):
+        collect(attempt, executor_stopped=True)
+    assert store.open(job['project_id']).fingerprint() == before
+    assert jobs.get(job['id'])['status'] == 'RUNNING'
+
+
+def test_stale_generation_and_running_executor_cannot_publish(attempt):
+    store, jobs, job, bundle, work, _ = attempt
+    run(attempt)
+    jobs.update(job['id'], job['token'], status='PAUSED')
+    jobs.request(job['id'], 'resume')
+    newer = jobs.claim(job_id=job['id'])
+    with pytest.raises(PlannerError, match='JOB_CLAIM_LOST'):
+        collect(attempt, executor_stopped=True)
+    with pytest.raises(PlannerError, match='JOB_OUTPUT_INVALID'):
+        collect_bundle(store, jobs, newer, bundle, work, executor_stopped=True)
+
+
+def test_committed_publication_recovers_after_lost_queue_ack(attempt, monkeypatch):
+    store, jobs, job, _, _, _ = attempt
+    run(attempt)
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, 'acknowledge_publication', lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError('lost ack')))
+        with pytest.raises(RuntimeError, match='lost ack'):
+            collect(attempt, executor_stopped=True)
+    before = store.open(job['project_id']).fingerprint()
+    assert jobs.get(job['id'])['status'] == 'RUNNING'
+    assert collect(attempt, executor_stopped=True)['reconciled'] is True
+    assert store.open(job['project_id']).fingerprint() == before
+    assert jobs.get(job['id'])['status'] == 'COMPLETE'
+
+
+def test_changed_installed_runtime_fails_before_operation(attempt, monkeypatch):
+    _, jobs, job, bundle, work, _ = attempt
+    monkeypatch.setattr('aps_app.jobs.offline_executor.executor_manifest', lambda: {'changed': True})
+    receipt = execute_bundle(bundle, work)
+    assert receipt['state'] == 'FAILED' and receipt['error']['code'] == 'VERSION_MISMATCH'
+    assert not (work / 'run/journal.json').exists()
+    collect(attempt, executor_stopped=True)
+    assert jobs.get(job['id'])['status'] == 'FAILED'
+
+
+def test_resealed_output_cannot_change_manifest_binding(attempt):
+    _, _, _, _, work, _ = attempt
+    run(attempt)
+    path = work / 'run/manifest.json'
+    manifest = json.loads(path.read_text())
+    manifest['pipeline']['obj'] = 'another-input'
+    atomic_json(path, manifest)
+    receipt = json.loads((work / 'output.json').read_text())
+    atomic_json(work / 'output.json', receipt | {'manifest_sha256': file_digest(path)})
+    with pytest.raises(PlannerError, match='JOB_OUTPUT_INVALID'):
+        collect(attempt, executor_stopped=True)
+
+
+def test_retry_retains_budget_spent_by_previous_attempt(attempt, tmp_path):
+    store, jobs, job, _, _, _ = attempt
+    directory = store.project_path(job['project_id']) / 'runs' / job['id']
+    limits = jobs.read_request(job)['attributes']['compute_budget']
+    atomic_json(directory / 'usage.json', {'wall_time_s': limits['wall_time_s'] + 1})
+    atomic_json(directory / 'simulator-calls.json', {'count': 3})
+    bundle = prepare_bundle(store, jobs, job, tmp_path / 'retry-input')
+    work = tmp_path / 'retry-work'
+    receipt = execute_bundle(bundle, work)
+    assert receipt['state'] == 'FAILED' and receipt['error']['code'] == 'COMPUTE_BUDGET_EXHAUSTED'
+    assert json.loads((work / 'run/simulator-calls.json').read_text())['count'] == 3
+
+
+def test_recovery_verifies_evidence_referenced_in_manifest_provenance(attempt, monkeypatch):
+    store, jobs, job, _, _, _ = attempt
+    def publish_fixture(private, project_id, directory, manifest, result):
+        reference = private.put_artifact(project_id, b'fixture measurement', role='measurement')
+        manifest.provenance['evaluation_measurements'] = reference.to_dict()
+    monkeypatch.setattr('aps_app.jobs.offline_executor.publish_measurements', publish_fixture)
+    run(attempt)
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, 'acknowledge_publication', lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError('lost ack')))
+        with pytest.raises(RuntimeError, match='lost ack'):
+            collect(attempt, executor_stopped=True)
+    manifest = store.open(job['project_id']).get_item(job['id'])
+    reference = manifest.provenance['evaluation_measurements']
+    (store.project_path(job['project_id']) / reference['relative_path']).write_bytes(b'changed evidence')
+    with pytest.raises(PlannerError, match='ARTIFACT_CORRUPTED'):
+        collect(attempt, executor_stopped=True)
+    assert jobs.get(job['id'])['status'] == 'RUNNING'
+
+
+def test_process_requires_installed_wheels_and_scrubs_environment(attempt, monkeypatch):
+    import aps_app
+    from aps_app.jobs.worker import supervise_job
+    store, jobs, job, _, _, _ = attempt
+    try:
+        installed = Path(metadata.distribution('aps-app').locate_file('aps_app/__init__.py')).resolve()
+    except metadata.PackageNotFoundError:
+        installed = None
+    if installed != Path(aps_app.__file__).resolve():
+        with pytest.raises(PlannerError, match='ENVIRONMENT_NOT_INSTALLED'):
+            supervise_job(store, jobs, job, executor='offline-process')
+        return
+    # These are intentionally invalid credentials/paths; the child must not inherit them.
+    monkeypatch.setenv('APS_DATABASE_URL', 'postgresql://invalid.invalid/no-job-access')
+    monkeypatch.setenv('APS_SECRET_TEST', 'must not inherit')
+    monkeypatch.setenv('PYTHONPATH', '/nonexistent-checkout')
+    from aps_app.jobs import offline_process
+    prepare = offline_process.prepare_process
+    def inspected(*args, **kwargs):
+        value = prepare(*args, **kwargs)
+        assert not {'APS_DATABASE_URL', 'APS_SECRET_TEST', 'PYTHONPATH'} & value[1].keys()
+        assert value[0][1] == '-I'
+        return value
+    monkeypatch.setattr(offline_process, 'prepare_process', inspected)
+    supervise_job(store, jobs, job, executor='offline-process')
+    final = jobs.get(job['id'])
+    assert final['status'] == 'COMPLETE', final
+    directory = store.project_path(job['project_id']) / 'runs' / job['id']
+    execution = json.loads((directory / 'execution-receipt.json').read_text())
+    assert execution['process_finished'] and execution['exit_code'] == 0
+    assert execution['resource_usage']['wall_time_s'] > 0
+    assert execution['environment']['package_root'] == str(Path(__import__('planner').__file__).resolve().parent)
+    child = subprocess.run([sys.executable, '-I', '-c',
+        ('import sys; import aps_app.jobs.offline_process; import aps_app.jobs.offline_executor; '
+        'assert not any(n == "sqlalchemy" or n.startswith("aps_app.db") for n in sys.modules)')],
+        capture_output=True, text=True, timeout=15, check=False)
+    assert child.returncode == 0, child.stderr

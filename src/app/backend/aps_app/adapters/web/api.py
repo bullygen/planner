@@ -139,6 +139,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   "JOB_VERSION_CONFLICT": 409, "LOG_CURSOR_INVALID": 409, "EVENT_CURSOR_INVALID": 409,
                   "SUBMISSION_NOT_FOUND": 404, "COMMAND_NOT_FOUND": 404,
                   "ENVIRONMENT_REVISION_CONFLICT": 409, "ENVIRONMENT_NOT_FOUND": 404,
+                  'RESOURCE_REVISION_CONFLICT': 409, 'RESOURCE_CAPACITY_IN_USE': 409,
+                  'RESOURCE_MIGRATION_REQUIRED': 409, 'RESOURCE_POOL_NOT_FOUND': 404,
                   "BRANCH_NOT_FOUND": 404, "REVISION_NOT_FOUND": 404, "DRAFT_NOT_FOUND": 404,
                   "PROJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
         return JSONResponse(error.to_dict(), status_code=status)
@@ -590,6 +592,31 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         from aps_app.jobs.resource_policy import update_policy
         result = await run_in_threadpool(update_policy, store.root, body["policies"], body["revision"])
         auth.audit(user["username"], "resource-policy:update", result["revision"])
+        return result
+
+    @app.get('/api/admin/resource-pools')
+    def resource_pools(request: Request):
+        authorize(request, 'admin')
+        return jobs.queue.resources.snapshot()
+
+    @app.put('/api/admin/resource-pools/{pool_id}')
+    async def configure_resource_pool(pool_id: str, request: Request):
+        user = authorize(request, 'admin', mutation=True)
+        body = await json_body(request)
+        if set(body) - {'capacity', 'expected_revision', 'enabled', 'kinds', 'environments'} or not {'capacity', 'expected_revision'} <= set(body):
+            raise PlannerError('RESOURCE_POLICY_INVALID', 'Нужны capacity и expected_revision')
+        result = await run_in_threadpool(jobs.queue.resources.configure_pool, pool_id, **body)
+        auth.audit(user['username'], 'resource-pool:update', pool_id)
+        return result
+
+    @app.put('/api/admin/resource-quotas/{scope}/{subject}')
+    async def configure_resource_quota(scope: str, subject: str, request: Request):
+        user = authorize(request, 'admin', mutation=True)
+        body = await json_body(request)
+        if set(body) != {'capacity', 'expected_revision'}:
+            raise PlannerError('RESOURCE_POLICY_INVALID', 'Нужны capacity и expected_revision')
+        result = await run_in_threadpool(jobs.queue.resources.configure_quota, scope, subject, **body)
+        auth.audit(user['username'], 'resource-quota:update', scope + ':' + subject)
         return result
 
     @app.get("/api/admin/users")

@@ -45,9 +45,9 @@ planner = ["data/*.json"]
 "planner.plugins.science.data_transport" = ["schemas/*.json"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "src/app/backend", "tests", "."]
-addopts = "-ra"
+testpaths = ["tests/planner"]
+pythonpath = ["."]
+addopts = "-ra --import-mode=importlib"
 
 [tool.ruff]
 line-length = 110

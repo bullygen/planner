@@ -34,7 +34,7 @@ def reconcile_completion(store, jobs, job, *, request=None):
             raise PlannerError('JOB_PUBLICATION_CONFLICT', 'Опубликованный результат задания изменился')
         for reference in artifact_references(item.to_dict()):
             store.artifact_path(job['project_id'], reference)
-    for reference in manifest.artifacts:
+    for reference in artifact_references(manifest.to_dict()):
         store.artifact_path(job['project_id'], reference)
     directory = store.project_path(job['project_id']) / 'runs' / job['id']
     atomic_json(directory / 'manifest.json', manifest.to_dict())

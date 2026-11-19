@@ -12,10 +12,19 @@ from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from typing import Protocol
 
-from sqlalchemy import case, exists, insert, select, update
+from sqlalchemy import and_, case, delete, exists, insert, select, update
 
 from aps_app.db.database import Database
-from aps_app.db.schema import job_envelopes, job_execution, job_leases, jobs
+from aps_app.db.schema import (
+    job_envelopes,
+    job_execution,
+    job_leases,
+    job_resource_requests,
+    jobs,
+    resource_reservations,
+    resource_waits,
+)
+from aps_app.jobs.resources import ResourceStore, encoded, request_resources
 from planner.errors import PlannerError
 from planner.storage.local_project_store import json_bytes
 
@@ -25,15 +34,19 @@ STATES = frozenset({'QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED', 'CANCELLE
 
 class QueueStore(Protocol):
     database: Database
-    def insert_job(self, record, kind, envelope=None, *, connection=None): ...
+    resources: ResourceStore
+    def insert_job(self, record, kind, envelope=None, *, connection=None, resource_request=None): ...
     def get(self, job_id, *, connection=None): ...
     def list(self, project_id=None, *, limit=None, offset=0): ...
-    def claim(self, *, kind='worker', job_id=None): ...
+    def claim(self, *, kind='worker', job_id=None, pool_id=None): ...
     def update(self, job_id, token, changes, *, allow_expired=False): ...
     def transition(self, job_id, expected_status, status, requested, *, connection=None, expected_version=None): ...
     def envelope_identity(self, job_id): ...
     def check_claim(self, job_id, token, *, generation=None): ...
+    def heartbeat(self, job_id, token, generation): ...
     def publication_guard(self, job_id, token, *, generation=None, allow_expired=False, allow_terminal=False): ...
+    def release_resources(self, job_id, token, generation, *, executor_stopped, receipt): ...
+    def record_resource_request(self, job_id, request, *, connection=None): ...
 
 
 class SQLQueueStore:
@@ -43,6 +56,7 @@ class SQLQueueStore:
         if type(lease_seconds) not in (int, float) or not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise PlannerError('JOB_LEASE_INVALID', 'Нужен положительный конечный срок lease')
         self.database, self.clock, self.lease_seconds = database, clock, float(lease_seconds)
+        self.resources = ResourceStore(database)
         with database.transaction(write=True) as connection:
             # Add queue metadata for jobs saved by an older release. Never
             # reinterpret an already recorded trainer/worker assignment.
@@ -59,22 +73,57 @@ class SQLQueueStore:
         for key in ('attributes', 'progress'):
             result[key] = json.loads(result[key])
         result['fencing_token'] = result.get('fencing_token') or 0
+        result['resource_wait'] = json.loads(result['resource_wait']) if result.get('resource_wait') else None
+        result['resource_allocation'] = ({'pool_id': result['resource_pool'], 'cpu_count': result['resource_cpu'],
+            'rss_bytes': result['resource_ram'], 'pool_revision': result['resource_revision'],
+            'released_at': result['resource_released']} if result['resource_pool'] else None)
+        for key in ('resource_pool', 'resource_cpu', 'resource_ram', 'resource_released', 'resource_revision'):
+            result.pop(key, None)
         return result
 
     @staticmethod
     def _query():
         return select(jobs, job_execution.c.execution_kind, job_execution.c.version,
-                      job_leases.c.generation.label('fencing_token'), job_leases.c.deadline.label('lease_expires_at')).select_from(
-            jobs.join(job_execution, jobs.c.id == job_execution.c.job_id).outerjoin(job_leases, jobs.c.id == job_leases.c.job_id))
+            job_leases.c.generation.label('fencing_token'), job_leases.c.deadline.label('lease_expires_at'),
+            job_leases.c.executor_stopped_at,
+            resource_waits.c.reason.label('resource_wait'), resource_reservations.c.pool_id.label('resource_pool'),
+            resource_reservations.c.pool_revision.label('resource_revision'),
+            resource_reservations.c.cpu_count.label('resource_cpu'), resource_reservations.c.rss_bytes.label('resource_ram'),
+            resource_reservations.c.released_at.label('resource_released')).select_from(
+                jobs.join(job_execution, jobs.c.id == job_execution.c.job_id)
+                .outerjoin(job_leases, jobs.c.id == job_leases.c.job_id)
+                .outerjoin(resource_waits, jobs.c.id == resource_waits.c.job_id)
+                .outerjoin(resource_reservations, and_(jobs.c.id == resource_reservations.c.job_id,
+                    job_leases.c.generation == resource_reservations.c.generation)))
 
-    def insert_job(self, record, kind, envelope=None, *, connection=None):
+    def insert_job(self, record, kind, envelope=None, *, connection=None, resource_request=None):
         if kind not in {'worker', 'trainer'} or record['status'] != 'QUEUED':
             raise PlannerError('JOB_KIND_INVALID', 'Некорректная начальная очередь задания')
         with (nullcontext(connection) if connection is not None else self.database.transaction(write=True)) as active:
+            if resource_request is not None:
+                self.resources.admit(active, record, kind, request_resources(resource_request))
             active.execute(insert(jobs).values(**record))
             active.execute(insert(job_execution).values(job_id=record['id'], execution_kind=kind))
             if envelope is not None:
                 active.execute(insert(job_envelopes).values(job_id=record['id'], **envelope))
+            if resource_request is not None:
+                self.record_resource_request(record['id'], resource_request, connection=active)
+
+    def record_resource_request(self, job_id, request, *, connection=None):
+        bound = request_resources(request)
+        with (nullcontext(connection) if connection is not None else self.database.transaction(write=True)) as active:
+            row, _ = self._locked(active, job_id)
+            identity = active.execute(select(job_envelopes.c.sha256).where(job_envelopes.c.job_id == job_id)).scalar_one_or_none()
+            if (identity != bound['request_sha256'] or request.get('job_id') != job_id
+                    or request.get('owner') != row['owner'] or request.get('project_id') != row['project_id']
+                    or request.get('attributes') != json.loads(row['attributes'])):
+                raise PlannerError('RESOURCE_REQUEST_CHANGED', 'Ресурсы не соответствуют закреплённому JobEnvelope')
+            previous = active.execute(select(job_resource_requests.c.document).where(job_resource_requests.c.job_id == job_id)).scalar_one_or_none()
+            if previous is not None and previous != encoded(bound):
+                raise PlannerError('RESOURCE_REQUEST_CHANGED', 'Ресурсный запрос уже закреплён')
+            if previous is None:
+                active.execute(insert(job_resource_requests).values(job_id=job_id, document=encoded(bound)))
+        return bound
 
     def envelope_identity(self, job_id):
         with self.database.transaction() as connection:
@@ -99,31 +148,74 @@ class SQLQueueStore:
         with self.database.transaction() as connection:
             return [self._decode(row) for row in connection.execute(query).mappings()]
 
-    def claim(self, *, kind='worker', job_id=None):
+    def claim(self, *, kind='worker', job_id=None, pool_id=None):
         if kind not in {'worker', 'trainer'}:
             raise PlannerError('JOB_KIND_INVALID', 'Неизвестная очередь вычислений')
         with self.database.transaction(write=True) as connection:
-            query = select(jobs.c.id).join(job_execution, jobs.c.id == job_execution.c.job_id).where(
-                jobs.c.status == 'QUEUED', job_execution.c.execution_kind == kind).order_by(jobs.c.created_at, jobs.c.id).limit(1)
+            self.resources.lock(connection)
+            pool = self.resources.select_pool(connection, pool_id)
+            query = select(jobs, job_execution.c.execution_kind).join(job_execution, jobs.c.id == job_execution.c.job_id).outerjoin(
+                resource_waits, jobs.c.id == resource_waits.c.job_id).where(
+                jobs.c.status.in_(['QUEUED', 'WAITING_RESOURCE']), job_execution.c.execution_kind == kind).order_by(
+                resource_waits.c.checked_at.asc().nullsfirst(), jobs.c.created_at, jobs.c.id).limit(64 if pool else 1)
             if job_id is not None:
                 query = query.where(jobs.c.id == job_id)
             if self.database.dialect == 'postgresql':
                 query = query.with_for_update(of=jobs, skip_locked=True)
-            selected = connection.execute(query).scalar_one_or_none()
-            if selected is None:
+            candidates = connection.execute(query).mappings().all()
+            chosen = None
+            for candidate in candidates:
+                reason = self.resources.reason(connection, pool, candidate) if pool else None
+                if reason is None:
+                    chosen = candidate
+                    break
+                previous = connection.execute(select(resource_waits.c.reason).where(resource_waits.c.job_id == candidate['id'])).scalar_one_or_none()
+                values = {'reason': encoded(reason), 'checked_at': self.clock()}
+                if previous is None:
+                    connection.execute(insert(resource_waits).values(job_id=candidate['id'], **values))
+                else:
+                    connection.execute(update(resource_waits).where(resource_waits.c.job_id == candidate['id']).values(**values))
+                if candidate['status'] != 'WAITING_RESOURCE' or previous != encoded(reason):
+                    connection.execute(update(jobs).where(jobs.c.id == candidate['id']).values(status='WAITING_RESOURCE', updated_at=self._stamp()))
+                    self._changed(connection, candidate['id'], 'WAITING_RESOURCE', candidate['requested'])
+            if chosen is None:
                 return None
+            selected = chosen['id']
             lease = connection.execute(select(job_leases).where(job_leases.c.job_id == selected)).mappings().first()
             now = self.clock()
             values = {'generation': lease['generation'] + 1 if lease else 1,
-                      'deadline': now + self.lease_seconds, 'heartbeat': now}
+                      'deadline': now + self.lease_seconds, 'heartbeat': now, 'executor_stopped_at': None, 'stop_receipt': None}
             if lease is None:
                 connection.execute(insert(job_leases).values(job_id=selected, **values))
             else:
                 connection.execute(update(job_leases).where(job_leases.c.job_id == selected).values(**values))
-            connection.execute(update(jobs).where(jobs.c.id == selected, jobs.c.status == 'QUEUED').values(
+            if pool is not None:
+                self.resources.reserve(connection, pool, chosen, values['generation'], self._stamp())
+            connection.execute(delete(resource_waits).where(resource_waits.c.job_id == selected))
+            connection.execute(update(jobs).where(jobs.c.id == selected).values(
                 status='RUNNING', token=uuid.uuid4().hex, requested=None, updated_at=self._stamp()))
             self._changed(connection, selected, 'RUNNING', None)
         return self.get(selected)
+
+    def release_resources(self, job_id, token, generation, *, executor_stopped, receipt):
+        if executor_stopped is not True or not isinstance(receipt, dict) or not receipt.get('reason'):
+            raise PlannerError('JOB_EXECUTOR_NOT_STOPPED', 'Нужно подтверждение остановки executor от supervisor')
+        with self.database.transaction(write=True) as connection:
+            self.resources.lock(connection)
+            row, lease = self._locked(connection, job_id)
+            self._owner(row, lease, token, generation=generation, allow_expired=True)
+            condition = (resource_reservations.c.job_id == job_id) & (resource_reservations.c.generation == generation)
+            reserved = connection.execute(select(resource_reservations).where(condition)).mappings().first()
+            if lease is not None and lease['executor_stopped_at'] is None:
+                connection.execute(update(job_leases).where(job_leases.c.job_id == job_id).values(
+                    executor_stopped_at=self._stamp(), stop_receipt=encoded(receipt)))
+                connection.execute(update(jobs).where(jobs.c.id == job_id).values(pid=None))
+            if reserved is None or reserved['released_at'] is not None:
+                return False
+            connection.execute(update(resource_reservations).where(condition).values(
+                released_at=self._stamp(), stop_receipt=encoded(receipt)))
+            self._changed(connection, job_id, row['status'], row['requested'])
+        return True
 
     def _locked(self, connection, job_id):
         query = select(jobs).where(jobs.c.id == job_id)
@@ -157,7 +249,22 @@ class SQLQueueStore:
         self._owner(state, lease, token, generation=generation)
         if state['status'] != 'RUNNING':
             raise PlannerError('JOB_CLAIM_LOST', 'Задание больше не исполняется этим worker')
+        if state.get('executor_stopped_at') is not None:
+            raise PlannerError('JOB_EXECUTOR_STOPPED', 'Эта попытка уже остановлена')
         return state
+
+    def heartbeat(self, job_id, token, generation):
+        """Renew the executor owner through staging/collection, without a state event."""
+        with self.database.transaction(write=True) as connection:
+            row, lease = self._locked(connection, job_id)
+            self._owner(row, lease, token, generation=generation)
+            if lease is None or lease['executor_stopped_at'] is not None:
+                raise PlannerError('JOB_EXECUTOR_STOPPED', 'Остановленную попытку нельзя продлить')
+            now = self.clock()
+            connection.execute(update(job_leases).where(job_leases.c.job_id == job_id).values(
+                heartbeat=now, deadline=now + self.lease_seconds))
+            connection.execute(update(jobs).where(jobs.c.id == job_id).values(updated_at=self._stamp()))
+            return dict(row) | {'fencing_token': generation, 'lease_expires_at': now + self.lease_seconds}
 
     @contextmanager
     def publication_guard(self, job_id, token, *, generation=None, allow_expired=False, allow_terminal=False):
@@ -166,6 +273,8 @@ class SQLQueueStore:
             self._owner(row, lease, token, generation=generation, allow_expired=allow_expired)
             if row['status'] != 'RUNNING' and (not allow_terminal or row['status'] in {'QUEUED', 'WAITING_RESOURCE'}):
                 raise PlannerError('JOB_CLAIM_LOST', 'Задание больше не исполняется этим worker')
+            if lease is not None and lease['executor_stopped_at'] is not None and not allow_terminal:
+                raise PlannerError('JOB_EXECUTOR_STOPPED', 'Эта попытка уже остановлена')
             yield dict(row) | {'fencing_token': lease['generation'] if lease else 0}
 
     def update(self, job_id, token, changes, *, allow_expired=False):
@@ -198,6 +307,8 @@ class SQLQueueStore:
                 raise PlannerError('JOB_TRANSITION_INVALID', 'Статус задания уже изменился')
             active.execute(update(jobs).where(jobs.c.id == job_id).values(
                 status=status, requested=requested, updated_at=self._stamp()))
+            if status != 'WAITING_RESOURCE':
+                active.execute(delete(resource_waits).where(resource_waits.c.job_id == job_id))
             if row['status'] != status or row['requested'] != requested:
                 self._changed(active, job_id, status, requested)
 
@@ -218,4 +329,6 @@ class SQLQueueStore:
                 status='UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED',
                 requested=None, pid=None, updated_at=self._stamp()))
             self._changed(connection, job_id, 'UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED', None)
+        self.release_resources(job_id, token, generation, executor_stopped=True,
+                               receipt={'reason': 'recovered_stopped_executor'})
         return self.get(job_id)

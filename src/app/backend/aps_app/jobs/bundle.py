@@ -1,16 +1,25 @@
 """Immutable job inputs and a private output store; no server database in the bundle."""
 
+import hashlib
 import json
+import math
 import os
 import shutil
 import stat
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from planner.domain import ArtifactRef, JobEnvelope
+from planner.domain import JobEnvelope
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
-from planner.storage.local_project_store import ProjectStore, atomic_json, digest, file_digest, fsync_directory, safe_path
+from planner.storage.local_project_store import (
+    ProjectStore,
+    atomic_json,
+    digest,
+    file_digest,
+    fsync_directory,
+    safe_path,
+)
 
 FORMAT = 'aps-job-input-1.0'
 
@@ -53,20 +62,38 @@ def input_references(request):
     return [unique[key][1] for key in sorted(unique)]
 
 
-def verify_reference(root, reference):
+def checked_digest(path, control=None):
+    if control is None:
+        return file_digest(path)
+    result = hashlib.sha256()
+    with path.open('rb') as stream:
+        while True:
+            control()
+            block = stream.read(1024**2)
+            if not block:
+                return result.hexdigest()
+            result.update(block)
+
+
+def verify_reference(root, reference, *, control=None):
     path = regular_path(root, reference.relative_path)
-    if path.stat().st_size != reference.size_bytes or file_digest(path) != reference.sha256:
+    if path.stat().st_size != reference.size_bytes or checked_digest(path, control) != reference.sha256:
         raise PlannerError('JOB_INPUT_CHANGED', 'Содержимое закреплённого файла изменилось')
     return path
 
 
-def verify_bundle(root):
+def verify_bundle(root, *, control=None):
     root = Path(root)
     receipt = read_json(root, 'bundle.json')
     request = read_json(root, 'request.json')
     if (receipt.get('format_id') != FORMAT or digest(request) != receipt.get('request_sha256')
             or type(receipt.get('fencing_token')) is not int or receipt['fencing_token'] < 1):
         raise PlannerError('JOB_BUNDLE_INVALID', 'Не совпала идентичность job bundle')
+    usage = receipt.get('prior_usage', {})
+    if (set(usage) != {'wall_time_s', 'simulator_calls'}
+            or type(usage['wall_time_s']) not in (float, int) or not math.isfinite(usage['wall_time_s'])
+            or usage['wall_time_s'] < 0 or type(usage['simulator_calls']) is not int or usage['simulator_calls'] < 0):
+        raise PlannerError('JOB_BUNDLE_INVALID', 'Некорректные накопленные расходы предыдущих попыток')
     envelope = JobEnvelope.from_dict(request)
     if (envelope.to_dict() != request or envelope.job_id != receipt.get('job_id')
             or envelope.project_id != receipt.get('project_id')):
@@ -75,7 +102,7 @@ def verify_bundle(root):
     if [ref.to_dict() for ref in refs] != receipt.get('artifacts'):
         raise PlannerError('JOB_BUNDLE_INVALID', 'Не совпал список входных артефактов')
     for reference in refs:
-        verify_reference(root / 'artifacts', reference)
+        verify_reference(root / 'artifacts', reference, control=control)
     snapshot = read_json(root / 'artifacts', envelope.input_project.relative_path)
     declared = {(ref.relative_path, ref.sha256, ref.size_bytes) for ref in refs}
     if any((ref.relative_path, ref.sha256, ref.size_bytes) not in declared for ref in artifact_references(snapshot)):
@@ -83,10 +110,12 @@ def verify_bundle(root):
     return request, receipt, snapshot
 
 
-def prepare_bundle(store, jobs, job, destination):
+def prepare_bundle(store, jobs, job, destination, *, control=None):
     """Coordinator-only staging from authorized, hash-checked project references."""
     jobs.queue.check_claim(job['id'], job['token'], generation=job['fencing_token'])
-    request = jobs.read_request(job)
+    if control:
+        control()
+    request = jobs.read_request(job, control=control)
     if request.get('format_id') != 'job-request-1.0':
         raise PlannerError('JOB_BUNDLE_UNSUPPORTED', 'Для изолированного запуска нужен JobEnvelope')
     destination = Path(destination).absolute()
@@ -97,20 +126,31 @@ def prepare_bundle(store, jobs, job, destination):
     try:
         references = input_references(request)
         for reference in references:
-            source = store.artifact_path(job['project_id'], reference)
+            source = verify_reference(store.project_path(job['project_id']), reference, control=control)
             target = safe_path(temporary / 'artifacts', reference.relative_path)
             # Source and destination containment are checked independently of ArtifactRef.
             target.parent.mkdir(parents=True, exist_ok=True)
             with source.open('rb') as incoming, target.open('xb') as outgoing:
-                shutil.copyfileobj(incoming, outgoing, length=1024**2)
+                while True:
+                    if control:
+                        control()
+                    block = incoming.read(1024**2)
+                    if not block:
+                        break
+                    outgoing.write(block)
                 outgoing.flush()
                 os.fsync(outgoing.fileno())
-            verify_reference(temporary / 'artifacts', reference)
+            verify_reference(temporary / 'artifacts', reference, control=control)
+        directory = store.project_path(job['project_id']) / 'runs' / job['id']
+        usage = read_json(directory, 'usage.json') if (directory / 'usage.json').exists() else {}
+        calls = read_json(directory, 'simulator-calls.json') if (directory / 'simulator-calls.json').exists() else {}
         atomic_json(temporary / 'request.json', request)
         atomic_json(temporary / 'bundle.json', {'format_id': FORMAT, 'job_id': job['id'],
             'project_id': job['project_id'], 'fencing_token': job['fencing_token'],
-            'request_sha256': digest(request), 'artifacts': [ref.to_dict() for ref in references]})
-        verify_bundle(temporary)
+            'request_sha256': digest(request), 'artifacts': [ref.to_dict() for ref in references],
+            'prior_usage': {'wall_time_s': usage.get('wall_time_s', 0.), 'simulator_calls': calls.get('count', 0)},
+            'resource_allocation': job.get('resource_allocation')})
+        verify_bundle(temporary, control=control)
         jobs.queue.check_claim(job['id'], job['token'], generation=job['fencing_token'])
         # Read-only mounts provide the actual container boundary. These modes also
         # prevent accidental edits in a trusted local protocol test.

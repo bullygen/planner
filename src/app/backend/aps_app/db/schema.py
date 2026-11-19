@@ -16,10 +16,28 @@ job_execution = Table('job_execution', metadata, Column('job_id', Text, primary_
 job_envelopes = Table('job_envelopes', metadata, Column('job_id', Text, primary_key=True),
     Column('sha256', Text, nullable=False), Column('idempotency_key', Text, nullable=False))
 job_leases = Table('job_leases', metadata, Column('job_id', Text, primary_key=True),
-    Column('generation', BigInteger, nullable=False), Column('deadline', Float), Column('heartbeat', Float))
+    Column('generation', BigInteger, nullable=False), Column('deadline', Float), Column('heartbeat', Float),
+    Column('executor_stopped_at', Text), Column('stop_receipt', Text))
 
 # A version of the service schema, not a scientific format or MSB type registry.
-SERVICE_REVISION = '0006_environments'
+SERVICE_REVISION = '0007_resources'
+
+resource_control = Table('resource_control', metadata, Column('id', Integer, primary_key=True))
+resource_pools = Table('resource_pools', metadata, Column('id', Text, primary_key=True),
+    Column('revision', BigInteger, nullable=False), Column('enabled', Integer, nullable=False),
+    Column('capacity', Text, nullable=False), Column('kinds', Text, nullable=False), Column('environments', Text, nullable=False))
+resource_quotas = Table('resource_quotas', metadata, Column('scope', Text, primary_key=True),
+    Column('subject', Text, primary_key=True), Column('revision', BigInteger, nullable=False), Column('capacity', Text, nullable=False))
+job_resource_requests = Table('job_resource_requests', metadata,
+    Column('job_id', Text, primary_key=True), Column('document', Text, nullable=False))
+resource_reservations = Table('resource_reservations', metadata,
+    Column('job_id', Text, primary_key=True), Column('generation', BigInteger, primary_key=True),
+    Column('pool_id', Text, nullable=False), Column('pool_revision', BigInteger, nullable=False),
+    Column('owner', Text, nullable=False), Column('project_id', Text, nullable=False),
+    Column('cpu_count', BigInteger, nullable=False), Column('rss_bytes', BigInteger, nullable=False),
+    Column('created_at', Text, nullable=False), Column('released_at', Text), Column('stop_receipt', Text))
+resource_waits = Table('resource_waits', metadata, Column('job_id', Text, primary_key=True),
+    Column('reason', Text, nullable=False), Column('checked_at', Float, nullable=False))
 
 environment_manifests = Table('environment_manifests', metadata,
     Column('digest', Text, primary_key=True), Column('document', Text, nullable=False))

@@ -371,7 +371,7 @@ def initialize(config, images, root):
               '-v', f'{soap_runtime}:/opt/aps/external/spacecraft/soap_runtime:rw,z']
     if config.get("soap", True):
         # Code/staging and scientific I/O have distinct persistent volumes.
-        command([*common, images["builder"], "scripts/dependencies.py", "soap", "--data-root", "/data",
+        command([*common, images["builder"], "scripts/planner/dependencies.py", "soap", "--data-root", "/data",
                  '--soap-root', '/opt/aps/external/spacecraft/soap_runtime', "--rebuild"])
     password = config.get("bootstrap_password_file")
     if not (data / "system" / "auth.sqlite").exists():

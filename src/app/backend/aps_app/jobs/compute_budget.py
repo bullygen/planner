@@ -9,6 +9,8 @@ import psutil
 from planner.errors import PlannerError
 from planner.runtime.compute_budget import DEFAULT_LIMITS, RuntimeBudget, default_limits, validate_limits
 
+__all__ = ['DEFAULT_LIMITS', 'ProcessMonitor', 'RuntimeBudget', 'default_limits', 'resolve_limits', 'validate_limits']
+
 
 def resolve_limits(request=None, *, data_root=None, kind="worker", snapshot=False):
     """GUI policy применяется к новым jobs; сохранённый бюджет не меняется при resume."""
@@ -40,7 +42,10 @@ class ProcessMonitor:
     """Удерживать идентичности Process (PID + create_time), включая native setsid."""
 
     def __init__(self, process, marker, directory, limits):
-        self.root = psutil.Process(process.pid) if process is not None else None
+        try:
+            self.root = psutil.Process(process.pid) if process is not None else None
+        except psutil.NoSuchProcess:
+            self.root = None
         self.marker, self.directory, self.limits = marker, directory, limits
         self.processes = {self.root} if self.root else set()
         self.started = time.monotonic()
@@ -81,6 +86,7 @@ class ProcessMonitor:
         self.cpu_peak = max(self.cpu_peak, cpu)
         self.rss_peak = max(self.rss_peak, rss)
         return {"wall_time_s": self.previous.get("wall_time_s", 0.) + time.monotonic() - self.started,
+                'preparation_wall_time_s': self.previous.get('preparation_wall_time_s', 0.),
                 "cpu_time_s": self.previous.get("cpu_time_s", 0.) + self.cpu_peak,
                 "rss_bytes": rss, "peak_rss_bytes": self.rss_peak,
                 "accounting": "psutil_sampled_process_tree", "limits": self.limits}
@@ -104,4 +110,10 @@ class ProcessMonitor:
                 process.kill()
             except psutil.NoSuchProcess:
                 pass
-        psutil.wait_procs(list(alive), timeout=2.)
+        _, survivors = psutil.wait_procs(list(alive), timeout=2.)
+        for process in survivors:
+            try:
+                if process.is_running() and process.status() != psutil.STATUS_ZOMBIE:
+                    raise PlannerError('JOB_EXECUTOR_NOT_STOPPED', 'Не подтверждено завершение дерева процессов задания')
+            except psutil.NoSuchProcess:
+                pass

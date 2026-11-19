@@ -55,8 +55,8 @@ def install(state, data, *, soap=True, build_jobs=2):
     env['VIRTUAL_ENV'] = str(venv)
     run(python, '-m', 'pip', 'install', '-r', manifests / 'requirements-build.lock')
     run(python, '-m', 'pip', 'install', '-r', manifests / 'requirements-container-build.lock')
-    run(python, 'scripts/dependencies.py', 'sync')
-    run(python, 'scripts/dependencies.py', 'wheel')
+    run(python, 'scripts/planner/dependencies.py', 'sync')
+    run(python, 'scripts/planner/dependencies.py', 'wheel')
     wheels = release / 'wheels'
     wheels.mkdir()
     gds_receipts = json.loads((REPOSITORY / 'build/wheels/receipts.json').read_text())
@@ -97,12 +97,12 @@ def install(state, data, *, soap=True, build_jobs=2):
     run(python, '-m', 'pip', 'check')
     # Сохраняем написанное руководство; автогенерация HTML API не входит в поставку.
     shutil.copytree(REPOSITORY / 'docs', release / 'docs')
-    runtime = json.loads(run(python, '-I', 'scripts/check_runtime.py', capture=True))
+    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
         raise RuntimeError('Установленный runtime не прошёл проверку')
     soap_status = None
     if soap:
-        soap_status = json.loads(run(python, 'scripts/dependencies.py', 'soap', '--prepare-only',
+        soap_status = json.loads(run(python, 'scripts/planner/dependencies.py', 'soap', '--prepare-only',
                                      '--data-root', data, capture=True))
     (release / 'installed-python.lock').write_text(run(python, '-m', 'pip', 'freeze', capture=True))
     (release / 'installed-os.lock').write_text(run('dpkg-query', '-W', capture=True))
@@ -137,7 +137,7 @@ def finalize_soap(state):
                PATH=str(python.parent) + os.pathsep + env.get('PATH', ''),
                MISSION_PLANNER_SOAP_ROOT=str(REPOSITORY / 'external/spacecraft/soap_runtime'),
                OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
-    status = json.loads(command([python, 'scripts/dependencies.py', 'soap', '--data-root', receipt['data_root']],
+    status = json.loads(command([python, 'scripts/planner/dependencies.py', 'soap', '--data-root', receipt['data_root']],
                                 env=env, capture=True))
     receipt['soap_status'] = status
     temporary = receipt_path.with_suffix('.json.tmp')

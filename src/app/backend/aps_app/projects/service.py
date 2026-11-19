@@ -400,7 +400,8 @@ class ProjectService:
         phase = {'pause': 'PAUSING', 'cancel': 'CANCELLING'}.get(job['requested'], job['status']) if job['status'] == 'RUNNING' else job['status']
         reference = ({'project_id': job['project_id'], 'job_id': job['id'], 'revision': submission['revision'],
                       'entity_name': job['result_name'], 'manifest_name': job['id']} if job['status'] == 'COMPLETE' else None)
-        return {key: job[key] for key in ('id', 'status', 'requested', 'version', 'progress', 'error', 'result_name')} | {
+        return {key: job[key] for key in ('id', 'status', 'requested', 'version', 'progress', 'error', 'result_name',
+                'resource_wait', 'resource_allocation')} | {
             'branch_id': submission['branch_id'], 'revision': submission['revision'], 'phase': phase, 'result_ref': reference}
 
     def control_job(self, project_id, job_id, actor, *, action, expected_version, request_key):

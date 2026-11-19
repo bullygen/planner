@@ -1,0 +1,168 @@
+"""Контракт внешнего L5: файлы, возобновление и независимая физическая проверка.
+
+JSON-счётчик здесь проверяет передачу состояния, а не качество обучения.
+Реальная архитектура проверяется отдельно в учебном внешнем пакете.
+"""
+import json
+
+import pytest
+from msb_arch.errors import HandlerError
+
+from planner import MissionPlanner
+from planner.domain import TrainingRun
+from planner.errors import PlannerError
+from planner.integration import Module, notebook_plugins
+from tests.planner.fixtures.antenna import demo_intent
+from planner.storage.local_project_store import ProjectStore, safe_path
+
+
+def train(source, context):
+    filename = context.directory / 'weights.json'
+    step = json.loads(context.files['weights.json'].read_text())['steps'] if context.files else 0
+    assert step == context.steps
+    start = step + 1
+    for step in range(start, context.parameters['steps'] + 1):
+        context.check()
+        filename.write_text(json.dumps({'steps': step, 'exposure_s': 20.}))
+        context.checkpoint({'weights.json': filename}, metadata={'architecture': 'contract-test'}, steps=step)
+        if getattr(context.planner.control, 'stop_after', None) == step:
+            context.planner.control.stopped = True
+    context.check()
+    return context.model({'weights.json': filename}, metadata={'architecture': 'contract-test'}, steps=step)
+
+
+def predict(source, context):
+    result = source.clone()
+    result.goals.get_items()[0].duration_s = json.loads(context.files['weights.json'].read_text())['exposure_s']
+    return result
+
+
+PARAMETERS = {'type': 'object', 'properties': {'steps': {'type': 'integer', 'minimum': 1, 'default': 3}},
+              'additionalProperties': False}
+
+
+def setup(tmp_path, *, run=train, inference=predict, control=None):
+    module = Module('external-learning-test', 'L5', run, ('antennaarray',),
+                    parameters=PARAMETERS, predict=inference)
+    store = ProjectStore(tmp_path / 'data')
+    project = store.create('external-training')
+    intent = demo_intent(scan_count=1)
+    intent.scenario.config['training_module'] = module.name
+    project.add_item(intent)
+    store.save(project.name, project)
+    planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run',
+        plugins=notebook_plugins(module), control=control)
+    return planner, intent, module
+
+
+def test_train_load_propose_and_complete_resume(tmp_path):
+    planner, intent, _ = setup(tmp_path)
+    original = intent.to_dict()
+    model = planner.train(intent)
+    assert isinstance(model, TrainingRun) and model.state == 'COMPLETE'
+    assert model.metrics['steps'] == 3
+    assert planner.train(intent, resume=True).to_dict() == model.to_dict()
+    result = planner.propose(intent, model_entry=model, sandbox=True)
+    assert result.feasible and result.science is None
+    assert result.twin.success and result.objectives['scheduled_time'] == 20.
+    assert result.provenance['external_model']['sandbox'] is True
+    from planner.domain import PlanEvaluation
+    evaluations = [item for item in planner.project.get_items()
+                   if isinstance(item, PlanEvaluation) and item.name.startswith('evaluate-')]
+    assert evaluations and all('external_model' not in item.provenance for item in evaluations)
+    assert intent.to_dict() == original
+    assert not list(planner.run_directory.glob('external-*'))
+
+
+def test_external_predict_may_return_actions_with_the_declared_schedule_result(tmp_path):
+    from planner.domain import Action, ScheduleCandidate
+    def actions(source, context):
+        goal = source.goals.get_items()[0]
+        return [Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
+                       start_s=60., duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)]
+    planner, intent, _ = setup(tmp_path, inference=actions)
+    model = planner.train(intent)
+    result = planner.propose(intent, model_entry=model, sandbox=True)
+    assert isinstance(result, ScheduleCandidate) and result.status == 'FEASIBLE'
+    assert result.provenance['external_model']['sandbox'] is True
+
+
+class Stop:
+    stop_after = 1
+    stopped = False
+
+    def check(self):
+        if self.stopped:
+            raise PlannerError('JOB_CANCELLED', 'Contract cancellation')
+
+
+def test_cancel_keeps_checkpoint_and_new_planner_resumes(tmp_path):
+    planner, intent, module = setup(tmp_path, control=Stop())
+    with pytest.raises(HandlerError, match='JOB_CANCELLED'):
+        planner.train(intent)
+    records = list(planner.artifact_store.project_path(planner.project.name).glob('external-training/*/checkpoint.json'))
+    assert len(records) == 1
+    assert json.loads(records[0].read_text())['metrics']['steps'] == 1
+    resumed = MissionPlanner(planner.project, artifact_store=planner.artifact_store,
+        run_directory=tmp_path / 'different-job', plugins=notebook_plugins(module))
+    model = resumed.train(intent, resume=True)
+    assert model.metrics['steps'] == 3 and model.state == 'COMPLETE'
+
+
+def test_changed_parameters_do_not_reuse_checkpoint(tmp_path):
+    planner, intent, _ = setup(tmp_path)
+    planner.train(intent)
+    with pytest.raises(HandlerError, match='EXTERNAL_CHECKPOINT_MISSING'):
+        planner.train(intent, parameters={'steps': 4}, resume=True)
+
+
+def test_corrupted_weights_rejected_before_predict(tmp_path):
+    planner, intent, _ = setup(tmp_path)
+    model = planner.train(intent)
+    reference = next(ref for ref in model.artifacts if ref.role.startswith('external-state:'))
+    safe_path(planner.artifact_store.project_path(planner.project.name), reference.relative_path).write_text('{}')
+    with pytest.raises(HandlerError, match='EXTERNAL_MODEL_CORRUPTED'):
+        planner.propose(intent, model_entry=model, sandbox=True)
+
+
+@pytest.mark.parametrize('field,value', [('state', 'PARTIAL'), ('metrics', {'steps': 100}),
+                                       ('config', {'external_module': 'external-learning-test', 'parameters': {'steps': 100}})])
+def test_training_record_cannot_change_published_contract(tmp_path, field, value):
+    planner, intent, _ = setup(tmp_path)
+    model = planner.train(intent).clone()
+    setattr(model, field, value)
+    with pytest.raises(HandlerError, match='EXTERNAL_MODEL_REQUIRED|EXTERNAL_MODEL_CORRUPTED'):
+        planner.propose(intent, model_entry=model, sandbox=True)
+
+
+def test_explicit_sandbox_and_parameter_schema(tmp_path):
+    planner, intent, _ = setup(tmp_path)
+    with pytest.raises(HandlerError, match='MODULE_PARAMETERS_INVALID'):
+        planner.train(intent, parameters={'unknown': 2})
+    model = planner.train(intent)
+    with pytest.raises(HandlerError, match='EXTERNAL_MODEL_SANDBOX_REQUIRED'):
+        planner.propose(intent, model_entry=model)
+
+
+def forged_training(source, context):
+    return TrainingRun(name='fake', state='COMPLETE')
+
+
+def test_model_must_be_published_through_context(tmp_path):
+    planner, intent, _ = setup(tmp_path, run=forged_training)
+    with pytest.raises(HandlerError, match='EXTERNAL_MODEL_INVALID'):
+        planner.train(intent)
+
+
+def mutate_source(source, context):
+    source.goals.get_items()[0].duration_s = 1
+    return train(source, context)
+
+
+def test_mutation_not_published_as_checkpoint(tmp_path):
+    planner, intent, _ = setup(tmp_path, run=mutate_source)
+    before = intent.to_dict()
+    with pytest.raises(HandlerError, match='EXTERNAL_SOURCE_CHANGED'):
+        planner.train(intent)
+    assert intent.to_dict() == before
+    assert not list(planner.artifact_store.project_path(planner.project.name).glob('external-training/*/checkpoint.json'))

@@ -6,13 +6,13 @@ import os
 import traceback
 from contextlib import ExitStack
 
-from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.invocation import ControlInterceptor, JobInterrupted, invoke_request, job_subject, utc_now
+from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.output_merge import merge_job_outputs
 from planner import MissionPlanner
-from planner.runtime.provenance import software_manifest
 from planner.domain import MissionProject, RunManifest
 from planner.errors import PlannerError
+from planner.runtime.provenance import software_manifest
 from planner.storage.local_project_store import ProjectStore, atomic_json, digest, file_digest
 
 
@@ -29,7 +29,7 @@ def execute_job(data_root, job_id, token):
             return _execute_job(store, jobs, job, directory, cleanup)
     except JobInterrupted as error:
         jobs.update(job_id, token, status=error.state)
-    except Exception as error:  # noqa: BLE001 - persist admission/startup failures before a numerical manifest exists
+    except Exception as error:
         current = jobs.get(job_id)
         if current['token'] != token or current['status'] != 'RUNNING':
             raise
@@ -80,8 +80,8 @@ def _execute_job(store, jobs, job, directory, cleanup):
     cleanup.callback(planner.close)
     fixed_environment = request.get('provenance', {}).get('environment')
     if fixed_environment is not None:
-        from planner.domain import ArtifactRef
         from aps_app.catalogue.manifest import verify_environment
+        from planner.domain import ArtifactRef
         reference = ArtifactRef.from_dict(fixed_environment['manifest_ref'])
         environment = json.loads(store.read_artifact(job['project_id'], reference))
         if (environment['digest'] != fixed_environment['manifest_digest']
@@ -113,6 +113,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
                            scenario_hash=digest(subject.to_dict()),
                            provenance={'execution_kind': kind, 'job_request': request_identity(request),
                                        'fencing_token': job.get('fencing_token', 0),
+                                       **({'resource_allocation': job['resource_allocation']} if job.get('resource_allocation') else {}),
                                        'executor': executor, **({'environment': fixed_environment} if fixed_environment else {}),
                                        **({'experiment_revision': request['provenance']['experiment_revision']}
                                            if request.get('provenance', {}).get('experiment_revision') is not None else {})},
@@ -160,7 +161,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
     except JobInterrupted as error:
         manifest.state = error.state
         jobs.update(job_id, token, status=error.state)
-    except Exception as error:  # noqa: BLE001 - persist arbitrary installed-provider failures at the worker boundary
+    except Exception as error:
         if jobs.get(job_id)['token'] != token:
             raise
         if reconcile_completion(store, jobs, job, request=request):

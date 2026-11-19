@@ -284,7 +284,7 @@ leases, remote L5-приёмка, UI/IDE, реальный агент и цел�
 
 Обычный JobManager пока требует совпадения своего runtime с выбранным
 manifest. Чтение чужого каталога не доказывает запуск чужого image.
-Полный admission в отдельном окружении, job staging/collector, launcher
+Полный admission в отдельном окружении, контейнерный launcher
 и ресурсные leases остаются обязательным объёмом G2. A05/A20/A22/A23
 целиком не приняты; frontend и научные/целевые проверки также открыты.
 
@@ -293,3 +293,74 @@ uid_map probe возвращает Operation not permitted. Найдены uid/g
 subordinate ranges, cgroup v2 и user systemd. Podman-specific mapping и
 контейнерные hard-limit пробы не выполнялись. Пробник не меняет host policy
 и не подтверждает невозможность корректного Podman на этом хосте.
+
+## Срез G2: отдельные входы/выходы job
+
+Продолжение с HEAD `a761f14`; артефакты — `build/verification/app/g2/offline`.
+Реализованы staging объявленных ArtifactRef, приватный ProjectStore,
+offline executor без SQL и collector после остановки процесса. Операции,
+контракты, публикации и recovery используют существующие механизмы MSB.
+Проверяются подмена входов/выходов, symlink escape, старая generation,
+работающий executor, drift кода, перенос расхода бюджета и потеря queue ack.
+Отдельная проверка повреждает файл из provenance уже опубликованного
+RunManifest: reconciliation отказывается подтверждать такой результат.
+
+`functional-final.xml` — 24 проверки, `postgres/tests.xml` — 13,
+`regression.xml` — 34, `recovery-evidence.xml` — 26. Это пересекающиеся
+наборы, не суммарное число уникальных требований. Все выполнены в local_check.
+Первый отказ expired-budget и его исправление сохранены в протоколах.
+
+Финальный `installed-final.xml` — 14/14 из wheel с отдельным процессом,
+Python -I, проверкой изолированного импорта от checkout и отсутствия SQL
+в executor entrypoint. Дополнительный provenance-evidence case на PostgreSQL —
+`postgres-evidence/tests.xml`, 1/1. Последние wheel — `offline/final-consumer/wheels`;
+состав, установленный runtime и pip check прошли. Полный consumer использует
+ранее установленные научные зависимости через .pth; чистая установка этих
+зависимостей повторно не выполнялась.
+
+`process-final-evidence` сохраняет реальный запрос, snapshot, manifest,
+worker log и execution receipt. Маленький технический граф: wall 1.864 s,
+CPU 1.58 s, sampled peak RSS 148041728 bytes; cgroup peak всего installed
+набора — 255.24 MiB. Это не нагрузочный тест сервера и не вычисление научных
+метрик. Сводка результатов и оставшихся проверок — `offline/acceptance.json`.
+
+Технический срез не принимает rootless/container isolation, foreign-runtime
+admission, resource leases, checkpoints, RunScript или G2 целиком. Это
+доверенный локальный процесс. T остаётся частичным; новые P/S/D и все 45
+клиентских ячеек не закрыты. Научные модели и внешние GDS/SOAP не менялись.
+
+## Срез G2: CPU/RAM reservations
+
+В `build/verification/app/g2/resources` проверены общий claim/reservation,
+квоты user/project во всех пулах, ожидание и невозможный бюджет, migration
+проверенных JobEnvelope, fencing release, ранний resume, expiry до Popen,
+неизвестный stop и recovery чужого host/PID namespace/attempt. RunManifest и execution
+receipt сохраняют выделение при старте. Административный HTTP требует
+роль, CSRF и ожидаемую revision; обычные пользователи не меняют квоты.
+
+- `installed-release.xml`: 22/22; собственные core/app wheels, отдельный
+  offline process и общий queue/event путь. Scientific dependencies через
+  прежнюю .pth; это не чистая установка всего научного стека.
+- `postgres-final/tests.xml`: 14/14; `postgres-additional/tests.xml`: 2/2
+  для раннего отказа и истечения lease до запуска. Private PostgreSQL
+  находится в той же ограниченной cgroup; это не целевой сервер.
+- `source-final.xml`: 20; `lifecycle-final.xml`: 7; `admission.xml`: 4;
+  `regression.xml`: 28. Это пересекающиеся проверки, не сумма требований.
+- `cli.json`, package-contents/runtime/pip-check протоколы подтверждают
+  установленную поставку `resources/release-consumer/wheels`. Измерения малого
+  fixture-job и stop/reservation запись сохранены в `process-release-evidence`.
+
+Первые сбои сохранены: неверный HTTP-код конфликта и удалённый при Ruff fix
+совместимый RuntimeBudget import. Исправления проверены. Для малого job
+измерены wall 1.893 s, CPU 1.59 s и sampled peak RSS 148279296 bytes;
+cgroup peak установленного набора — 245.77 MiB. Целевые p95/нагрузочные
+и научные показатели этим не подтверждаются.
+
+A19/A20 и G2 остаются частичными. Зарегистрированный пул — объявленный
+бюджет, не измерение физической ёмкости. Открыты disk/GPU reservations,
+hard cgroup/container enforcement, host inventory, staging heartbeat,
+подписанный launcher и foreign-runtime admission. Все 45 новых клиентских
+ячеек и независимые P/S/D остаются без новой отметки этого среза.
+
+Проверка чужого PID namespace на PostgreSQL: resources/postgres-namespace/tests.xml, 1/1;
+это дополнительный вариант прежнего recovery case, не новый уникальный маршрут.

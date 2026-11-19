@@ -72,17 +72,20 @@ def publish_receipt(store, current, final, directory, usage, *, requirements):
     references = json.loads(references_path.read_text()) if references_path.is_file() else {}
     source = directory / 'input-project.json'
     measured = {'wall_time_s': usage['wall_time_s'], 'cpu_time_s': usage['cpu_time_s'],
+        'preparation_wall_time_s': usage.get('preparation_wall_time_s'),
         'peak_rss_bytes': usage['peak_rss_bytes'], 'simulator_calls': calls,
         'peak_gpu_vram_bytes': 0 if environment and environment['cuda_visible_devices'] == '' else None,
         'disk_bytes': _retained_files(directory) + sum(references.values())}
     receipt = {'schema_version': 'execution-receipt-1.0', 'job_id': current['id'], 'job_status': final['status'],
+        'resource_allocation': current.get('resource_allocation'),
         'error': final.get('error'), 'result_name': final.get('result_name'),
         'request_sha256': file_digest(directory / 'request.json'),
         'input_project_sha256': file_digest(source), 'manifest_sha256': file_digest(directory / 'manifest.json')
             if (directory / 'manifest.json').is_file() else None,
         'process_finished': True, 'exit_code': usage.get('exit_code'), 'forced_stop': usage.get('forced_stop'),
         'resource_usage': measured, 'limits': usage['limits'], 'requirements': requirements, 'environment': environment,
-        'accounting': {'cpu_rss': usage['accounting'], 'wall_time': 'full_worker_process_including_startup_and_prior_attempts',
+        'accounting': {'cpu_rss': usage['accounting'], 'wall_time': 'supervisor_preparation_plus_worker_process_and_prior_attempts',
+                      'preparation_cpu_rss': 'not_measured; wall time recorded separately',
                       'disk': 'retained_job_files_plus_unique_output_CAS_logical_bytes; not_peak_disk_allocation',
                       'gpu': 'CUDA disabled by supervisor' if measured['peak_gpu_vram_bytes'] == 0 else 'not_measured'}}
     receipt['receipt_hash'] = digest(receipt)

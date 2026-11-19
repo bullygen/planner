@@ -28,6 +28,15 @@ outbox/SSE и optional remote SDK. Короткие локальные пров�
 API читает его без загрузки провайдера. Запуск отличающейся среды через
 изолированный launcher ещё отсутствует; обычный worker требует совпадения
 runtime. Протоколы — `build/verification/app/g2/catalogue`.
+После возобновления HEAD — `a761f14`. Добавлен путь job bundle → отдельный
+установленный процесс без SQL → collector с fencing и атомарной публикацией.
+Протоколы — `build/verification/app/g2/offline`. Это доверенный локальный
+режим; Podman, чужие runtime, resource leases и перенос checkpoint остаются
+открытым объёмом G2. Новых клиентских/научных ячеек он не закрывает.
+Следующий срез добавляет CPU/RAM reservations, общие квоты пользователя и
+проекта, ожидание ресурсов и освобождение после stop proof (Alembic 0007).
+Протоколы — `build/verification/app/g2/resources`. Физическая изоляция,
+disk/GPU leases и привязка к проверенному launcher ещё не приняты.
 
 ## Объём
 
