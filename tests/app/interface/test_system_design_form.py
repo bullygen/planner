@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-from pathlib import Path
 
 from tests.app.antenna.system_program_cases import observing_system
 
@@ -29,15 +28,6 @@ def test_parameter_choices_units_variants_and_external_algorithm_schema(tmp_path
     subprocess.run(["node", 'tests/app/interface/system_design_form_ui.js', str(path)], check=True)
 
 
-def test_optimization_view_selects_exact_saved_point_and_ignores_stale_actions():
-    subprocess.run(
-        [
-            "node",
-            'tests/app/interface/system_design_results_ui.js',
-            str(Path("src/app/backend/aps_app/legacy_views/outer/optimization/ui/results.js")),
-        ],
-        check=True,
-    )
 
 
 def test_http_context_validation_reports_an_invalid_parameter_without_creating_a_job(tmp_path):

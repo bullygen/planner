@@ -34,7 +34,7 @@ def test_installed_function_is_discovered_and_runs_through_https(tmp_path, monke
         engine = next(row for row in catalogue['engines'] if row['plugin_id'] == definition.name)
         assert engine['capabilities']['parameters_schema'] == PARAMETERS
         assert catalogue['operations']['schedule']['experimentintent']
-        assert client.get('/static/module_selector.js').status_code == 200
+        assert client.get('/workbench/').status_code == 200
         response = client.post('/api/projects/module-http/operations/schedule', json={
             'object_name': intent.name, 'fingerprint': project.fingerprint(), 'attributes': {}})
         assert response.status_code == 200, response.text

@@ -25,6 +25,7 @@ class Launcher:
             # Return no host paths, argv, secrets, or database details to caller.
             receipt = {key: record[key] for key in ('job_id', 'generation', 'identity', 'phase',
                 'container_id', 'kernel', 'gate_opened', 'stop_proof', 'updated_at')}
+            receipt.update(usage=record.get('usage'), usage_final=record.get('usage_final', False))
             return sign_response(payload, receipt, self.key)
 
     def _start(self, record, payload):
@@ -58,6 +59,10 @@ class Launcher:
         return record
 
     def _control(self, record, *, stop):
+        if stop and record['phase'] == 'ADMITTED' and record['container_id'] is None:
+            # create is always preceded by a durable CREATING transition under
+            # this lock. Refusal before that point needs no runtime call to fence.
+            return self.store.save(record, phase='STOPPED', stop_proof={'method': 'no-create-intent'})
         snapshot = self.driver.inspect(record['plan'], record['container_id'])
         if snapshot is None:
             if stop and record['phase'] == 'ADMITTED':
@@ -75,6 +80,10 @@ class Launcher:
         if snapshot is None:
             raise PlannerError('LAUNCH_CONTAINER_LOST', 'Исчез контейнер; stop proof не получен')
         record = self._bind(record, snapshot)
+        if record['kernel']:
+            observed = self.driver.usage(record)
+            record = self.store.save(record, usage=observed if observed is not None else record.get('usage'),
+                                     usage_final=observed is not None and not snapshot['running'])
         if not snapshot['running']:
             if snapshot['status'] == 'created' and record['phase'] not in {'STARTING', 'STOPPING'}:
                 return record
@@ -90,6 +99,7 @@ class Launcher:
         if record['kernel'] is not None and kernel != record['kernel']:
             raise PlannerError('LAUNCH_EXECUTOR_CHANGED', 'Изменилась идентичность процесса/cgroup')
         record = self.store.save(record, kernel=kernel)
+        record = self.store.save(record, usage=self.driver.usage(record), usage_final=False)
         # Store possible authorization BEFORE publishing the gate file. A crash
         # never permits stop proof to use the weaker never-authorized branch.
         record = self.store.save(record, gate_opened=True)

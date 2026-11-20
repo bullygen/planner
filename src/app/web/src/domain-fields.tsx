@@ -7,6 +7,7 @@ import ContractForm from './contract-forms.tsx';
 import type { FormDescriptor } from './contract-forms.tsx';
 import { branchUrl, request } from './api.ts';
 import { inputContract as helper, moduleContract } from './input-contracts.ts';
+import TwinConnectionHelp from './twin-connection-view.tsx';
 import type { Choice, Choices, Description, Entry, FormCatalogue, FormProject, Path } from './input-contracts.ts';
 
 export type DomainContext = { projectId: string; branchId: string; revision: string; project: FormProject;
@@ -237,11 +238,12 @@ export function ModulePanel({ data, context, disabled, onChange, idPrefix }: { d
       const selected = (kind === 'training' ? scene.config?.training_module : scene.profile?.[kind]) ?? '';
       const id = 'engine:' + kind + ':' + selected, descriptor = context.forms[id];
       return <fieldset key={kind} disabled={disabled}><legend>{title}</legend>
-        <label>{title}: модуль<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
+        <label>{kind === 'twin' ? 'Внешний цифровой двойник динамики (L3)' : title + ': модуль'}<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
           <option value="" disabled={!['observation', 'science', 'training'].includes(kind)}>Выключено / не выбрано</option>
           {selected && !available.some(engine => engine.plugin_id === selected) && <option value={selected} disabled>{selected} · недоступно</option>}
           {available.map(engine => <option key={engine.plugin_id} value={engine.plugin_id}>{engine.capabilities?.title ?? engine.plugin_id}</option>)}
         </select></label>
+        {kind === 'twin' && <TwinConnectionHelp scene={scene} catalogue={context.catalogue} />}
         {descriptor && <ContractForm id={id} idPrefix={idPrefix + '_' + kind} tagName="div" descriptor={descriptor}
           data={scene.config?.module_parameters?.[selected] ?? {}} disabled={disabled} context={context}
           onChange={value => onChange({ ...data, scenario: { ...scene, config: { ...scene.config,

@@ -1,227 +1,449 @@
 # Текущая работа APS
 
-20.11.2026. Полная Goal `goal/TZ_FULL.md` активна. G0/G1 приняты в исторических
-срезах; G2/G3 частичны. Матрица 0/45; T/P/S/D независимы. Коммит завершения —
-после итоговых проверок всей цели, сейчас не создаётся.
+20.11.2026. Полная Goal `goal/TZ_FULL.md` вновь активна по указанию владельца. G0/G1 приняты в прежних
+срезах; G2/G3/G4 частичны. Матрица 0/45, независимые T/P/S/D сохраняются.
+Коммит завершения — после проверки всей цели; сейчас не создаётся.
 
-## Исходная линия и сохранённые правки
+## Продолжение G4: трёхстороннее слияние принятого графа и личного кода
 
-HEAD `b6891db` (полный commit в inventory). Четыре исходные пользовательские
-правки сохранены: project-context.ts, project-context-view.tsx, context.test.ts,
-docs/app/architecture/REFERENCE.md. Их diff — `app/g3/forms/checkout` внутри
-build/verification. Последующие рабочие правки продолжают ту же Goal.
-Срезы forms/submission имеют собственные inventory/baselines, а не старые числа.
-Текущее продолжение fields начинается с собственного `fields/checkout`.
+Начат source-merge: свой baseline, HEAD и рабочие правки находятся в
+build/verification/app/g4/source-merge. Принятые исходники получают внутреннюю
+связь source_parent; публичный read_source её не раскрывает. Workspaces
+проверяет общую базу, сравнивает base/local/incoming через штатный Git,
+сохраняет личный preview в CAS и применяет результат с fencing версии файлов
+и ветви. Это не публикация нового графа и не выполнение пользовательского кода.
+Source scopes/форматы не объединяются молча. Личные посторонние файлы остаются.
 
-В src только planner и app. MissionPlanner/MSB/physics/storage/replay остаются
-в planner; app потребляет установленный wheel. Tests/scripts/docs разделены
-по владельцам. Сценарный runtime не возвращать; nominal L4 не является наукой.
+Реализованы /merges, /merges/{id}/file, /merges/{id}/apply и две команды IDE.
+Конфликт открывается штатным `_open.mergeEditor` из закреплённого code-server;
+локальная запись использует versioned WorkspaceEdit с повторной проверкой
+буферов. Удалённый сервером файл остаётся локальной личной копией. Потерянный
+ответ повторяется по прежнему ключу; более новый локальный текст не затирается.
+Прошли source service (6 cases), integration (12, с повторами), HTTP (1)
+и 10 Node cases. Настоящий browser-конфликт прошёл в browser-queue: правка
+того же вызова через HTTP и IDE, штатный Merge Editor, сохранённый локальный
+комментарий, новая публикация и очередь. Контрольная фаза закрыла браузер/API
+до старта worker: 51.984 s/768.02 MiB, page errors 0. Затем один непрерывный
+worker в отдельном local_check завершил все пять шагов: 6.602 s/241.80 MiB.
+finish_hosted_queue.py требует успешный terminal control log и QUEUED,
+отказывается перезапускать RUNNING/COMPLETE. Это штатная асинхронная граница,
+не продление лимита вычисления. Все прежние browser-* ошибки/timeout сохранены.
+Конечный consumer — source-merge/app; VSIX — source-merge/extension-final,
+установлен в installed-extensions-final. На нём browser-final повторил маршрут:
+56.739 s/728.85 MiB (редактор/очередь), 6.606 s/240.77 MiB (полный worker).
+33 installed cases, 10 повторных cases в частном PostgreSQL и 11 Node cases
+прошли; runtime/package, pip check и документация также PASS. Протокол —
+source-merge/acceptance.json. Четыре исходные правки владельца и src/planner
+сохранены. Известные handles завершены. A06/A29/A30, world/goals snapshots
+и вся Goal остаются открыты.
 
-## G3: текущие предметные формы
+## Текущий запрос: убрать старую оболочку и усилить приёмку
 
-Протоколы — `build/verification/app/g3/fields`. Воспроизведены 84 ложные ошибки
-в векторах полного spacecraft InputForm: исходная схема 2020-12 работала,
-а прежний draft-07 precompiler неверно понимал prefixItems/items. forms.py
-теперь переводит поддержанные assertions, сохраняя исходный digest и literal
-const/default/enum/payload. Неподдержанные assertions не игнорируются;
-рекурсивные общие схемы остаются JSON. Format assertions отключены так же,
-как в структурном Draft202012Validator planner без FormatChecker. Серверные
-предметные проверки не менялись. Три полных входа прошли обе схемы.
+После краткой паузы владелец возобновил Goal. Снимок HEAD/правок, карта
+109 Python-модулей app и инвентаризация 39 файлов старого frontend
+(314096 bytes) — build/verification/app/cleanup-acceptance. Старые ui,
+legacy_views и views.py удалены; нужные функции InputForm/выбора модулей
+перенесены в чистые ESM-модули React без DOM-adapters/globalThis. Корень
+перенаправляет на /workbench/. Предметные/legacy HTTP API и внешний контракт
+WebExtension сохранены. 11 проверок удалённого DOM-renderer сняты, проверки
+нужных selectors перенесены; численные/API проверки не удалялись.
 
-Собраны 109 валидаторов: пять InputForm, 99 parameter schemas, пять режимов
-оптимизатора. Семь общих рекурсивных схем пока не компилируются. CSP сохраняется,
-unsafe-eval нет. Новые domain-fields используют RJSF и pure helpers прежних
-input_form.js/module_selector.js; эти файлы теперь входят в build source hashes.
+В меню динамики и инспекторе входа теперь показан внешний двойник L3 и
+роль оракула L2 по capabilities. Штатная антенная кинематика отдельно
+отмечена как общая модель planner, не автоматическая замена выбранным L3.
+COMPUTATIONAL_ACCEPTANCE добавляет A29/A30: девять направлений и все
+комбинированные туториалы вычисляются через все синхронизируемые интерфейсы;
+S08 меняет форму/состояние КА при фиксированном плане. POST_ACCEPTANCE
+задаёт следующую цель памяти после приёмки; она ещё не начата.
 
-Работают ссылки внутри формы/проекта, выбор подготовленных входов и их объектов,
-источников состояния/полей/единиц, вариантных условий, численных путей L1,
-режимов/параметров модулей. Mapping учитывает x-key-name при переименовании,
-не подставляет ноль неизвестным числам. Boolean имеет отдельное «Не задано».
-Служебные неописанные metadata/schema поля сохраняются в JSON, но не выводятся
-как автоматически придуманные поля предметной формы.
+Проверены сборка React, shared helpers (7 source cases), группы API 16+15
+source cases, а также четыре installed случая композиции/календаря/L5 и
+привязки физического параметра. Объединённая прежняя группа api-source
+достигла 60 s и не считается PASS; последовательные группы завершились.
+Конечный consumer — cleanup-acceptance/release, planner остаётся отдельным
+wheel. Browser-release: восемь антенных шагов COMPLETE; меню антенны и КА,
+корень / → /workbench, неизменность ревизии при открытии меню проверены.
+27.639 s/599.39 MiB kernel peak, ошибок страницы нет. Снимки — antenna-twin.png
+и spacecraft-twin.png. Installed runtime/package contents прошли.
+Синхронизация произвольного генератора геометрии/снимков остаётся открытой;
+весь A29/A30/S08 не принят этими малыми проверками.
 
-input-description вызывает существующий read-only inspect_system_input на
-отдельной копии одного разрешённого входа. Требуется полное чтение объекта;
-revision/read scopes входят в кэш клиента. Identity и путь реализации не
-выдаются. Ответ ограничен 200 объектами; вход свыше 4 MiB не материализуется
-в API. Это не проверка физики/науки и не новый исполнитель.
+Финальный протокол cleanup-acceptance/acceptance.json: 60 разных Python cases
+(source и installed), 25 frontend cases, browser-release, runtime/package,
+pip check и документация прошли. Дополнительно повторены 19 installed случаев
+graph/code roundtrip, сохранности свободного Python и очереди. В wheel нет
+старых UI-файлов; src/planner и четыре исходные правки владельца не менялись.
+Состав A29 закреплён в computational-scope.json: 9 направлений и 18 текущих
+комбинированных туториалов; их общий статус NOT_RUN. Промежуточный app/venv
+удалён; для продолжения — cleanup-acceptance/release/venv. Goal активна.
 
-«Новая версия» создаёт черновую копию inline-конфигурации с новым именем и
-provenance.derived_from. Оригинал не изменяется. Нужны полный read и write по
-пути новой конфигурации. Частичное редактирование ACL и копии payload_refs
-этот путь не реализует. Переключение форм сохраняет предыдущие в черновиках
-вкладки. При переполнении sessionStorage показывается ошибка, память редактора
-не очищается. JSON выбранной InputForm получает input_form даже после вставки
-внешнего JSON; отдельный режим «JSON объекта» сохраняет обычный MSB configure.
+Последнее уточнение: проверена связь ObservationGoal.target_id → объект
+каталога/мира и Action.goal_id → задание. В docs/planner/experiment/README.md
+описаны разные владельцы физических свойств, окон и назначенного времени.
+PROJECT_CODE закрепляет основную таблицу заданий с объектом в строке;
+контекстное описание без обязательного перехода в каталог пока требование,
+не реализованный UI. API и физические данные этим уточнением не менялись.
+Проверка документации прошла: 134 документа/66 туториалов, 19.23 MiB peak;
+протокол — project-source-v2/goal-object-docs.log. Это структурная проверка
+документации, а не исполнение туториалов; git diff --check также прошёл.
 
-Проверки до итогового установленного прогона: 18 server/source, четыре прежних
-interface, 13 TS; full-input parity. Browser-physical-first: полный аппарат,
-копия с seed=73 и неизменным оригиналом, антенна, переименование Goals и ссылка;
-exit 0, 15.528 s/321.05 MiB. Browser-system-fourth: ссылки на модели, состояния,
-переключение threshold→formula, единицы, путь параметра и режим L1; exit 0,
-13.520 s/303.51 MiB. Это локальные fixtures, не P/S/D или нормативный performance.
+Начальные протоколы project-source v2 для manifest/regions и CST-правок:
+project-source-v2/roundtrip-second — 14 passed;
+integration-base — 50 passed; workspace — 3 passed. Все три протокола завершены
+успешно в local_check; app source использует установленный planner из
+hosted-ide/release. Конечные installed/browser/worker протоколы приведены ниже;
+сами начальные проверки их не заменяют.
 
-Ошибки исходной схемы, HTTP-кода отсутствующего объекта, selector и setup-race
-сохранены. Устаревший base_revision дал ожидаемый 409: тестовый вход теперь
-готовится до открытия редактора, защита конфликта не ослаблена. Создание проекта
-ожидает конкретного HTTP acknowledgement, а не условного UI-текста.
+Продолжение v2: новая рабочая область переносит manifest и все объявленные
+файлы, включая source_origin после правки графа. Расширение сохраняет проекцию
+одной Git-правкой, использует bindings manifest, выбирает реальный файл SourceMap
+и проверяет весь набор перед запуском. Частичная публикация, потерянный ответ,
+несохранённая правка и удалённый локальный manifest проверены Node cases.
+В project-source-v2/installed.xml — 36 installed app cases PASS; extension-second.log
+— 7 Node cases PASS. Настоящий worker закрепил bundle в RunManifest и завершил
+регион inspect после последующей правки личного файла (в составе installed cases).
 
-Финальные wheel, установленные проверки/браузерные повторы, hashes и ограничения
-записываются в `fields/acceptance.json`. Актуальный consumer после финальной
-проверки — `fields/final/venv`, app wheel — `fields/final/wheels`. До появления
-acceptance.json это незавершённый срез; последний принятый — submission/final.
-Core не менялся: wheel из `test-split/planner-consumer/wheels`. Scientific
-зависимости consumers переиспользуются из .venv через .pth; это не новая
-чистая установка всех extras.
+На конечном consumer project-source-v2/release браузерный маршрут v2 прошёл
+в browser-timed: полный main.py изменён в настоящем code-server внутри APS,
+manifest/регион принят, четыре антенных шага завершены после закрытия IDE.
+49.837 s/794.56 MiB kernel peak, page errors 0. Это selected_function_region,
+а не исполнение всей программы или синхронизация функций мира/целей.
+VSIX — extension-final. На конечном wheel повторены 27 installed cases,
+включая приём/отказ больших сообщений WebSocket: 22.85 s/326.83 MiB.
 
-## Уже проверенные части G3
+Реальный дефект шлюза: редактор передавал 14 417 762 байта, прежний предел
+8 MiB закрывал соединение. Теперь предел 16 MiB согласован с Uvicorn;
+текст считается по UTF-8 байтам, превышение отклоняется, отзыв доступа сохранён.
+Проверки cgroup остаются 1 GiB/60 s. Ошибки driver, отказы и timeout прежних
+browser-* сохранены. У fixture отключена автоматическая GitHub-аутентификация;
+это не проверка GitHub-подключения или LAN PKI. Производительность целевого
+сервера и p95 не измерялись. Полная A06/G4 и научные gates остаются открытыми.
 
-- Knowledge: книги planner/app, полные туториалы/исходники установленного
-  planner, поиск, контекст разрешённых объектов/полей/движков/запусков, SSE.
-  Git-статьи: private drafts, conflict, local commit, обычный push, outbox.
-- Graph: React Flow/Dockview, PipelineDefinition, save/queue/worker/result;
-  основные obj/result ports и COMPATIBLE/INCOMPATIBLE/UNKNOWN без преобразований.
-- Submission: реальная политика бюджета, approved environment revision,
-  localStorage pending requests с неизменным body/key; reopen делает GET receipt,
-  retry не создаёт дубликат. Logout очищает локальные записи, не отменяя jobs.
-- Оператор с run без edit открывает принятый graph и задаёт bindings; правка
-  графа запрещена. Переключение сохраняет локальные graph drafts и node IDs.
+Регрессия v1 на том же release wheel/VSIX: browser-v1 завершил восемь антенных
+шагов после закрытия редактора, 42.133 s/750.86 MiB, page errors 0. Проверки
+installed runtime/package contents и pip check прошли. Четыре исходные правки
+владельца совпадают с HEAD. Следующий объём G4 — явный перенос/слияние правки
+графа в личные файлы, объявленные данные мира/целей и bounded подготовка
+снимков; произвольные функции остаются кодом. Агент и контейнерный lifecycle
+не закрыты этим маршрутом.
 
-Протоколы: app/g3/{route,knowledge,typed,reference,forms,submission}.
-В submission/final подтверждены два потерянных ответа, повтор/reload, отдельный
-оператор, прямой configure→403 и неизменность исходной ревизии; финальный
-browser 37.949 s/610.97 MiB. Это прежний срез, не новый повтор всех проверок.
+Сводка — project-source-v2/acceptance.json: 44 различных installed app cases,
+7 Node cases, два browser-маршрута, runtime/package/pip и документация PASS
+в своих пределах. Три промежуточных venv удалены; wheel и неуспешные протоколы
+сохранены. Для продолжения использовать только project-source-v2/release/venv
+и installed-extensions-final. Известные handles завершены, Goal активна.
 
-## Серверная основа и прежние доказательства
+## Предыдущий срез: code-server внутри APS
 
-G2: Database/Alembic, QueueStore, stable accounts/scoped tokens,
-membership/partial ACL, immutable revisions/fork/drafts/conflicts,
-HTTP/RemotePlanner, receipts/outbox/SSE, pinned environments, offline process,
-collector/fencing/recovery, staging heartbeat и CPU/RAM reservations.
-Signed Podman launcher имеет ledger/gate, но не связан с queue/collector
-и не принят настоящим контейнером. Процессный worker не является изоляцией
-враждебного Python разных пользователей.
+`build/verification/app/g4/hosted-ide`: подготовленный личный runtime открывается
+в пространстве «Код» через отдельный origin и HTTP/WebSocket gateway. Есть
+одноразовый ticket, scope workspace/user/generation, живая проверка доступа,
+отзыв по logout исходного сеанса, обновление без смены session ID и private
+bootstrap расширения. Миграция 0013 добавила nullable parent_session_hash;
+обычные SDK credentials остаются независимыми от browser logout.
+HTTPS cookie APS использует __Host-prefix. Proxy не передаёт cookies/tokens
+редактору; Unix socket закрепляется через O_PATH/O_NOFOLLOW, защищая от подмены
+имени symlink. Для внутреннего CA расширение поддерживает APS_API_CA_FILE
+с действующей TLS-проверкой; неверный CA отклоняется.
 
-Исторические протоколы в build/verification: app/g0, app/g1/acceptance.json;
-test-split/acceptance.json, docs-split/acceptance.json;
-app/g2/{resume,identity,remote,catalogue,offline,resources,staging,launcher}.
-Не засчитывать старые протоколы как текущую регрессию или научную приёмку.
+Настоящий code-server 4.145.2 внутри iframe сохранил полный main.py (открытый
+приборный туториал), применил workflow.py и отправил антенный граф в прежнюю
+очередь. Worker завершил все восемь шагов после закрытия браузера/IDE:
+`browser-frame/report.json`, exit 0, 36.202 s/752.37 MiB, page errors 0.
+Это TRUSTED_LOCAL_FIXTURE в одном local_check, не Podman/LAN PKI приёмка.
+Первые ошибки CA/Workspace Trust/палитры и CSP вложенных фреймов сохранены
+в предыдущих browser-* протоколах. HTTP/WS и исходные файлы реальные.
 
-## Продолжение
+Новый websockets 17.4 установлен с hash из pip report; HTTPX 0.28.1 также
+закреплён в app. Лицензии/план зависимостей — в hosted-ide. VSIX текущего
+проверенного расширения — extension-ca; private CA работает через стандартный
+HTTPS Agent, без отключения проверки сертификата. 6 Node checks прошли.
+Текущий конечный consumer — hosted-ide/release. Суммарно 60 различных installed
+app cases прошли (16 IDE/token, 21 auth/open-access, 23 workspace/MCP), а также
+16 повторных случаев в private PostgreSQL harness; отдельные SQLite migration/
+CLI fixtures не переназывать PostgreSQL-проверками. Конечный browser-final
+прошёл exit 0: 38.360 s/715.80 MiB, восемь антенных шагов COMPLETE после закрытия
+редактора. Снимок hosted-code.png показывает полноценный main.py/build_world
+в настоящем code-server внутри APS. Package contents и pip check прошли,
+четыре исходные правки владельца сохранены. Сводка — hosted-ide/acceptance.json.
+Все handles завершены. Commit не создавался.
 
-Прямое уточнение владельца 20.11: краевые окна должны раскрываться, а не
-постоянно занимать место графа; компактные меню без множества вложенных рамок,
-более плотный шрифт и толстые границы. Добавлены edge-panels поверх основного
-Dockview, сохранение состояния при закрытии, Esc/focus, Inter 5.3.0 локально
-с OFL-1.1 и плоские формы. Проверка UI этого изменения ещё выполняется;
-первый проход выявил сжатые flex-элементы RJSF, их ширина исправлена.
+Автоматический workspace provisioner/idle/stop lifecycle launcher пока не
+реализован: production читает только подготовленные controller records и
+отказывает без attestation. Не выдавать gateway за контейнерную изоляцию.
+Впереди также Pyright/debugpy, полноценный Git/выделение и project-code v2;
+вся Goal, 45 ячеек и независимые научные gates остаются открытыми.
 
-Следующее прямое уточнение: нужны полосы/механика окон как в VS Code вместо
-отдельных плавающих кнопок, убрать звёздочки полей; конструктор должен показывать
-подробный мир и связи L2/L3. Добавлены activity strip, вкладки, resize/pin/hide,
-отдельная панель запуска; обязательная валидация сохранена без звёздочек.
-Начата world-board над components/mounts/connections/model_bindings существующего
-experiment-system DataProduct. Добавляются реальные компоненты/привязки и
-редактируемая цепочка bind → compile → schedule → simulate в PipelineDefinition.
-Новой физики мира/исполнителя нет. TypeScript и 16 TS-проверок проходят;
-браузер/очередь нового мира и окончательная поставка пока проверяются.
+## Текущий приоритет: полный Python-проект и программа действий
 
-Дальше — остальные typed links и G4: декларативный graph↔code/SourceMap,
-code-server, bounded RunScript и MCP. Открыты G2/G3 partial-ACL editing,
-рекурсивные схемы, большие payload/списки, полное управление jobs в UI.
-G2 также требует queue↔launcher/collector, foreign runtime, disk/GPU,
-checkpoint transfer и целевую изоляцию. Затем календарь/GDS/научные виды,
-девять направлений и G7. Ни один из этих пунктов не заменять fixture-проходом.
+Владелец уточнил: textarea PipelineDefinition не является IDE. Нужны настоящий
+code-server внутри APS и код целого проекта с функциями мира/целей, сборкой
+MissionProject, последовательностью MissionPlanner и свободным анализом.
+Стандарт и выбранная граница разбора закреплены в `goal/PROJECT_CODE.md`,
+TZ_FULL/F06, CONTRACTS/INTERFACES и A06; начатые v2 manifest/regions описаны выше,
+их установленная поставка и маршрут через IDE ещё не приняты.
+Сначала этот стандарт, затем полноценная IDE и проверки roundtrip; не выдавать
+старый literal v1 или внешний IDE fixture за завершённую G4.
 
-Прежний, не повторённый здесь preflight: Podman отсутствовал в PATH,
-generic unshare probe получил EPERM; Podman-specific probe не запускался.
-Нужны обнаружение/установка без sudo и реальные probes без изменения host policy.
-Целевой сервер/GPU и живой агент не приняты; внешний стенд в этой сессии
-не задан. Сначала закончить независимый локальный объём.
+Открытый `tutorials/antenna/19_instruments.py` разделён на build_world,
+build_goals, build_project, run_experiment, analyze_results. build_inputs
+сохранён для совместимости. Массовая генерация — Python, без нового UI-мастера.
+Результат после реорганизации совпал с собственным baseline целиком.
+Это сравнение при прежнем установленном provider. После пересборки provider
+численные данные/метрики тоже совпали; изменились только два поля
+measurement_origin.observation_implementation — hash обновлённой поставки.
+Оба полных результата и точные отличия сохраняются в project-code.
+Новый provider wheel — `app/g4/project-code/provider/wheels`.
 
-Проверки/поиски последовательны через local_check: 1 GiB RAM, swap 0,
-1 CPU, 128 tasks, 60 s; 600 s только для tutorials. Не повышать лимиты,
-не считать неподтверждённый фон завершённым и не смешивать T/P/S/D.
+В конструкторе один блок «Программа действий» и две таблицы «Задания»/
+«Источники»: поиск, фильтр, 50 строк, JSON, переход target_id → источник →
+связанные задания. Правка строки использует прежнюю форму/новую версию мира.
+Каталожные target-only компоненты скрыты с доски, но не удалены из данных;
+наблюдаемый носитель/физические связи сохраняют узлы. Не создавать отдельный
+обязательный блок каталога или по узлу на ObservationGoal.
 
-## Последнее уточнение и проверенный маршрут мира
+Текущая поставка: `build/verification/app/g4/project-code/program/app`,
+planner — `script-contract/planner-verified`, provider — `project-code/provider`.
+Browser 1366×768 прошёл через очередь/worker (8 шагов), затем проверил таблицу
+1000 заданий, переходы к одному источнику, редактирование/экспорт и сохранность
+исходной версии/связей: 31.477 s, kernel peak 613.32 MiB, page errors 0.
+Снимки — `project-code/program/browser/{goals-world,goals-table,program-sources,goal-details}.png`.
+11 TS cases включают 10000 целей/источников; typecheck/build и документация
+прошли. Это локальные синтетические/UI проверки, не P/S/D или 45 ячеек.
 
-Полоса панелей заменяет плавающие кнопки: «Объекты», «Настройки», «Запуск»,
-«Выполнение». Есть изменение размера мышью/клавиатурой, pin/hide и сохранение
-раскладки вкладки. Звёздочки скрыты, required/серверная проверка действуют.
-Inter поставляется локально; формы плоские, границы усилены.
+Все handles завершены. Следующая работа — hosted code-server и реализация
+project-code v2 на стандартных службах; не терять прежний незавершённый MCP
+объём ниже. Внешние Podman/GPU/Ollama/agent credentials не подтверждены.
 
-Доска «Мир и модели» теперь редактирует components/model_bindings/mounts/
-connections существующего DataProduct; обычная PipelineDefinition отображается
-отдельно и вместе с привязанным миром. Новые объекты имеют разные стабильные ID;
-неизвестная геометрия не заполняется нулями. Привязка к модели требует явного
-object_id. Типовые шаги bind/compile/schedule/simulate — видимый обычный граф,
-не сценарный исполнитель. При внешнем общем симуляторе возможности объектов
-определяет его настоящий SystemInputAdapter, не картинка в приложении.
+## Последний запрос: LAN агенты и свежие скриншоты
 
-browser-world-release прошёл на установленном wheel: создание/удаление двух
-аппаратов и сенсора в черновике, правка компонента, сохранение версии мира,
-четыре шага через worker и типизированные результаты L2/L3. Exit 0,
-43.971 s/537.70 MiB. Ранее browser-world-fit: 41.512 s/536.68 MiB.
-Это короткий технический антенный маршрут, не научная/аппаратная приёмка.
-Исправлен viewport padding по актуальному API React Flow: число означает px,
-поэтому используется 40, а не прежние 0.15/0.2. Нужные группы не уходят за край.
+Уточнение владельца добавлено в `goal/AGENT_ACCESS.md`: внешние Codex/Claude,
+личная агентная сессия прямо в браузере APS и API локальной модели Ollama
+в той же LAN, без облачного fallback. Согласованы TZ_FULL/F14, CURRENT/G4,
+ARCHITECTURE, CONTRACTS, INTERFACES, DEPLOYMENT, TRACEABILITY и ACCEPTANCE.
+Новые A27/A28 — NOT_RUN. Основная Goal не возобновлялась.
 
-Финальный артефакт этого продолжения — fields/delivery/wheels, consumer —
-fields/delivery/venv; сводка и точные статусы — fields/acceptance.json.
-Полная Goal остаётся активной. Следующие незакрытые объёмы не сокращены.
+Свежая сборка/consumer — `build/verification/app/g4/lan-agent/app`.
+Planner взят из `script-contract/planner-verified`, приборный provider —
+`planner/antenna-instruments/provider`. Web manifest проверен при сборке.
+Шесть настоящих Chromium screenshots 1366×768 находятся в `lan-agent/browser`:
+world, instrument-inspector, pipeline, execution, code, knowledge. Галерея —
+`lan-agent/gallery.html`, архив — `lan-agent/antenna-screenshots.zip`.
+Browser → правка seed → новая ревизия → общая очередь → worker прошёл:
+все восемь шагов COMPLETE, page errors 0, 24.601 s/591.08 MiB kernel peak.
+Протокол и hashes — `lan-agent/receipt.json`. Это короткий синтетический случай,
+не научная, GPU или целевая серверная приёмка. Все handles завершены.
+Проверка документации прошла: 132 документа, 66 туториалов, 236 формул через
+KaTeX 0.19.1; `git diff --check` чистый. Ни одна научная/предметная ячейка
+за новые требования и скриншоты не закрыта.
 
-Финал текущего продолжения: fields/acceptance.json записан, delivery wheel
-проверен по содержимому/RECORD/runtime/pip check. 23 installed cases и 16 TS
-прошли. Browser-world-release: 43.971 s/537.70 MiB; после перехода на полосы
-и подробную доску повтор workflow/forms завершился exit 0: 43.946 s/517.86 MiB.
-Code/assets release и delivery совпали (443 runtime files), delivery обновляет
-встроенную справку. Все старые screenshots/protocols остаются, включая изображение,
-которое владелец приложил к уточнению. Удаляются только собственные промежуточные
-consumer venv/wheels; использовать fields/delivery/venv для продолжения.
-Полная Goal активна, новых ячеек S01–S09 или scientific/target gates нет.
+## Незавершённый MCP-срез до паузы
 
-Продолжение G4, 20.11: предыдущий срез дал progress (формы, панели, доска мира
-и реальные протоколы), не ожидание внешнего стенда. Свой новый снимок
-`build/verification/app/g4/source/checkout`: b6891db, 1133 Python-файла,
-65 туториалов. Начата LibCST-проекция literal PipelineDefinition; это не IDE
-и не RunScript. Добавлены source sidecars в ревизиях (0009 после 0008_docs),
-draft/conflict/ACL, атомарная публикация и code_ref в provenance задания.
-Проверки: 30 выбранных source cases прошли; расширение дало 20/21 (ошибка
-сигнатуры fixture worker). Исправленный HTTP→код→очередь→worker прошёл отдельно
-в http-final.log. Web tsc прошёл. Wheel и браузер этого среза пока не проверены.
-Прерванная проверка session 53027 наблюдена до terminal exit 0; не перезапущена.
+В `app/g4/mcp` есть собственный checkout, baseline 13 installed cases,
+15 source revision/receipt cases, 7 source MCP+HTTP regression cases,
+отдельные partial-ACL и script-gate случаи. Последний `script-gate-third`
+завершён exit 0: отсутствие контейнерного окружения даёт
+LAUNCH_ENVIRONMENT_REQUIRED, обходного исполнения нет.
+Миграция 0012 хранит configure/fork receipts в прежних drafts/branches;
+MCP SDK 2.3.0 использует те же ProjectService/Workspaces/queue и токен
+aps-mcp-v1 с повторной проверкой членства. Новые зависимости закреплены;
+лицензии/hashes — `mcp/dependency-licenses.json`.
 
-Новый вопрос владельца: оба холста без фиксированного листа, pan/zoom; отдельно
-динамический объект и несколько приборов на нём. Проверен фактический код:
-antenna/system_inputs.py выдаёт station с carrier/instrument, отдельный L4
-генератор существует. Приборную композицию наземных антенн ещё нужно развить;
-не объявлять её готовой по одной картинке. Требование внесено в WORKING_RULES/CURRENT.
+Официальный SDK-клиент по реальному локальному HTTP прочитал справку/туториалы,
+создал ветвь и workspace; transcript — `mcp/agent/transcript.jsonl`.
+Это ещё не полный подключённый Codex/Claude/Ollama маршрут A21. Пользовательская
+кнопка подключения, панель агента и провайдерные сессии не реализованы.
+`mcp/release` предшествует двум последним MCP tools apply_script/submit_script;
+`lan-agent/app` уже включает их, но проверен пока браузером и source script-gate,
+не полной installed MCP/PG регрессией. При возобновлении завершить эти проверки
+и acceptance MCP; не выдавать partial SDK transcript за приёмку A21/A27/A28.
+Частный fixture token в connection.json не публиковать; реальные provider keys
+не настроены. Остальная G4, G2 isolation, G5–G7 и 45 ячеек остаются открытыми.
 
-Финал source: использовать `app/g4/source/final/venv` и wheel из final/wheels.
-24 installed cases прошли, ещё шесть conformance cases — на частном локальном
-PostgreSQL в том же guard (6.614 s/149.49 MiB). Browser-final: переход к коду,
-выделение SourceMap, возврат к блоку, копия с source_origin и общий worker;
-exit 0, 40.513 s/604.48 MiB. Источник графической правки теперь хранится отдельно
-от saved-run состояния и сохраняется в черновике. Иначе первая правка сбрасывала
-saved и теряла исходник комментариев; это исправлено до финального браузера.
-Runtime/RECORD, pip и Ruff прошли. Полная проверка docs нашла старый длинный HEAD
-в этой SESSION; сокращён до короткого commit, полный сохранён в inventory.
-Проверка миграции/прав остаётся локальной; code-server/RunScript/MCP ещё открыты.
+## Рабочая основа и ограничения
 
-Итоговый `app/g4/source/acceptance.json` записан; все проверки docs и diff
-прошли после удаления лишних пустых строк. Собственные delivery/release venv
-и wheels удалены; final сохранён. Библиотека planner и четыре исходные правки
-владельца сверены с начальным inventory, изменений в них нет. Следующий
-предметный шаг — явные приборы наземной антенны с общим динамическим носителем.
+Начальный HEAD b6891db; владелец затем создал 6def7a2. Сохранность исходных
+правок уже проверена относительно b6891db; текущие срезы фиксируют свой HEAD,
+полный diff и карту импортов. Четыре исходные правки владельца не менять:
+project-context.ts, project-context-view.tsx, context.test.ts и
+`docs/app/architecture/REFERENCE.md`.
 
-Начат этот шаг: `build/verification/planner/antenna-instruments/checkout`
-сохраняет текущий commit/правки/импорты, `legacy-baseline.json` — свой реальный
-короткий L2/L3 до правок. Добавлены явные system_instruments, общая история
-носителя, размещения, интервалы доступности и выбор приборов в общих наблюдениях.
-11 source cases прошли (second.log), включая прежние программы и реальный GDS.
-Задача synthesize_instrument использует существующий run_science/MSB, без нового
-L3 или метрик по умолчанию. Два первых случая измерений прошли; третий остановил
-штатный immutable guard раньше ожидаемой проверки. Fixture исправлен на отдельную
-копию входа, новый прогон ещё нужен. Формы, открытый туториал, wheels/installed
-worker и общий итог этого нового среза пока не готовы. Planner теперь меняется
-по прямому требованию владельца; прежние отчёты unchanged относятся к G3/G4 source.
+В src только planner/app; tests/scripts/docs разделены по владельцам.
+App проверяется с установленным planner wheel, без src/planner в PYTHONPATH.
+Все вычислительные проверки, сборки, импорты и поиски — последовательно через
+`python3 scripts/local_check.py -- ...`: 1 GiB, swap 0, один CPU, 128 задач,
+60 s; только туториалам разрешены 600 s. Каждый handle наблюдать до завершения.
+В systemd PATH нет rg. Бинарник:
+`/home/bullygen/.vscode/extensions/openai.chatgpt-26.1111.21308-linux-x64/bin/linux-x86_64/rg`,
+с `--no-config --threads 1` и узкой областью поиска.
+
+Не создавать второй command bus, физическую модель или сценарный исполнитель.
+Не восстанавливать planner/scenarios. MSB/PipelineDefinition и общая очередь
+остаются каноническими. Номинальный проход не закрывает научные gates.
+
+## Проверенные предыдущие срезы
+
+- `build/verification/app/g3/{forms,submission,fields}`: формы, реальные
+  browser→revision→queue→worker, восстановление заявок/черновиков, operator без
+  edit, RJSF prefixItems, полоса окон hide/pin/resize, Inter/границы/без звёздочек.
+  Доска мира показывает компоненты, входы двойников, mounts/connections и
+  отдельные L2/L3. Координаты layout не становятся физической геометрией.
+  Все screenshots сохранены, включая пользовательский fields.png в
+  `fields/browser-drawers-second`.
+- `app/g4/source/acceptance.json`: LibCST literal PipelineDefinition,
+  SourceMap/stable IDs, комментарии/ошибки/конфликты, CAS sidecar в той же
+  ревизии (0009), source hash в RunManifest. sourceOrigin графической правки
+  отделён от сохранённого состояния запуска.
+- `planner/antenna-instruments/acceptance.json`: один динамический носитель,
+  несколько явных приборов и их L4 моделей; один L3 без повторной симуляции.
+  Открытый `tutorials/antenna/19_instruments.py`, отдельный provider wheel.
+  92 различных installed planner случая, 19 app, 18 TS; browser-delivery
+  21.339 s/570.62 MiB. Все восемь групп собственного legacy baseline совпали.
+  Минимальный planner установлен отдельно без app/scientific extras.
+  Механика поддерживает общую опорную точку/ось; иные mounts требуют модели.
+  Учебная радиометрия не подтверждает общие часы/RF/коррелированный шум/дрейф;
+  совместные ПВЗ/РСДБ L4 не переименованы в отдельные приборы.
+- `app/g4/workspaces/acceptance.json`: личные Git-файлы, CAS версии, durable
+  drafts, атомарные configure/submit, миграция 0010. Настоящий code-server
+  4.145.2, расширение APS в VSIX, SecretStorage и project-scoped token 600 s.
+  ide-receipt прошёл на installed wheel: 51.953 s/831.68 MiB; worker выполнил
+  принятый граф после закрытия IDE. Browser-workspace: 25.927 s/540.14 MiB.
+  23 installed случая, 16 private PG, три extension и 18 TS прошли.
+  VSIX — `workspaces/extension-verified`; проверенный runtime — release/venv.
+  Исторические ошибки взаимодействия и отказ guard при наложении проверок
+  сохранены. Терминал IDE не является bounded job; RunScript ещё отсутствует.
+
+## Текущий срез: queue → launcher → collector
+
+Доказательства — `build/verification/app/g4/run-script/acceptance.json`.
+Это необходимая предпосылка RunScript; сама операция ещё не зарегистрирована.
+Начальный inventory: 6def7a2, 1154 Python-файла; финальный — 1157.
+20 installed offline/staging baseline прошли до изменений.
+
+Реализовано в app:
+- ContainerExecutor/container_worker и `worker --executor podman
+  --launcher-config ...`; прежние JobEnvelope, QueueStore, reservations,
+  offline executor и collector. Точное совпадение image_ref manifest/policy.
+- Отдельный claim для каждой generation; поздняя запись не портит новую.
+  Подписи и identity проверяются; stop-before-start запрещает поздний старт.
+- Stop proof сохраняется при освобождении reservation. Неизвестный stop
+  удерживает ёмкость; generic process orphan recovery не трогает контейнеры.
+- Cancel/CPU/wall/OOM control, восстановление потерянного SQL acknowledgement,
+  ошибки recovery отдельных задач. Контейнерный job не понижается до connected.
+- Kernel memory.peak не называется RSS. Неполный финальный CPU accounting
+  запрещает автоматический resume; неизвестное время после reboot остаётся null.
+  Recovery не обнуляет ранее израсходованный бюджет.
+- Запрошенные disk_bytes/GPU и отличающийся BLAS thread profile отклоняются
+  явно; эти возможности не объявлены реализованными.
+
+Проверено на окончательном wheel:
+- 48 launcher/bridge installed случаев, 15.754 s/116.44 MiB.
+- 11 из них повторены на частном PostgreSQL, 20.242 s/183.33 MiB.
+- 20 offline/staging regression, 28.993 s/264.33 MiB; 16 queue/resources,
+  16.005 s/303.23 MiB. Всего 84 различных installed случая этого среза.
+- Podman transport имитируется; queue/MSB/collector настоящие. Его синтетические
+  counters не являются измерениями контейнера. Source integration правильно
+  отклонена installed guard для OCI manifest; guard не ослаблялся.
+- Ruff, runtime/RECORD, pip check, 628 файлов wheel, 129 документов,
+  66 туториалов (структура), 236 формул KaTeX прошли. Туториалы не исполнялись.
+- 477 исходных файлов planner и четыре правки владельца не изменены.
+- Новый probe: Podman отсутствует, user mapping unshare получил EPERM.
+  Реальный Podman actuator внутри local_check запрещён. Проверен его отказ
+  до create intent без удержания reservation. Ни Docker, ни host browser
+  для обхода ограничений не использовались.
+
+Рабочий consumer для продолжения:
+`build/verification/app/g4/run-script/bridge-release/venv`.
+App wheel — соседний wheels; planner —
+`build/verification/planner/antenna-instruments/delivery/wheels`.
+Все handles завершены, активных проверок нет. Отчёт имеет статус PARTIAL.
+Не удалять логи, CAS, snapshots и результаты, включая ошибочные попытки.
+
+## Продолжение полной цели
+
+Ближайший объём: зарегистрированный RunScript, immutable code bundle,
+entrypoint/argv/разрешённое окружение, ArtifactRef входов, declared outputs и
+schemas, seed, отдельный bounded executor. До предоставления arbitrary code
+нужны обязательные требования изоляции в queue/pool admission: обычный
+connected worker не должен принять такой код. Учитывать disk/log bounds,
+недопустимость nested enqueue-wait и наследование контроля/бюджета.
+
+Остаются реальная поставка/изоляция и installer/images, полное финальное
+resource accounting, disk/GPU/checkpoint, foreign-runtime admission,
+частичный ACL; hosted IDE lifecycle, graph/code/world diff/merge и origin/nonce
+bridge; MCP и реальный агент; календарь edit/check/repair, GDS diagnostics,
+resources/maps/orbits; 45 предметных ячеек и независимые научные gates.
+Отсутствие rootless стенда не останавливает независимую разработку.
+
+## Продолжение: контракт RunScript (в работе)
+
+Срез `build/verification/app/g4/script-contract`, собственный checkout и
+18 installed queue/resource baseline PASS. Добавлены executor у pool (0011),
+проверка claim/диспетчера, стандартная декларация run_script в planner и
+реализация MSB в app entry point aps.scripts. Core изменён только в
+ports/operation, operations/contracts и runtime/pipelines: динамические
+requirements и отдельный job; численных моделей не меняли.
+
+Новые scripts/spec,bundle,operation,child,collection; code-ref и явные code
+ArtifactRef, argv/APS_USER_* env, inputs/outputs/schema/seed, network=none,
+monitored disk и capped logs. Collector повторяет проверку объявленных выходов.
+Контекст изоляции приходит из launcher gate; обычный процессный путь отклонён.
+Первый installed consumer (`script-contract/consumer`) прошёл восемь случаев:
+настоящий child Python с installed planner и входом/выходом, pool/worker guards,
+ошибка кода, schema mismatch, log overflow, symlink и запрет nested graph.
+14.827 s/128.71 MiB; точные протоколы в scripts-first.log/XML.
+Container attestation/transport в этих тестах имитируются, реального Podman нет.
+
+После этого добавлены apply_script/submit_script HTTP/workspace; первые три
+apply/ACL случая и 18 queue/resource regression прошли в source mode.
+Затем добавлен явный список configuration.files: личные невыбранные файлы
+не публикуются. Submit и VSIX ещё требуют проверки. Текущий consumer уже
+не включает последние service/extension изменения.
+Core wheel planner-final собран до Ruff import-order fixes; пересобрать для
+окончательной поставки. Новый app entry point требует новый planner wheel,
+версии пока development 0.1.0: не смешивать старые артефакты.
+Дальше: проверить service/ACL/idempotency, подключить VSIX, собрать свежие wheels,
+выполнить source/installed/PG/регрессию, обновить документацию и acceptance.
+Сервисные installed cases: 12 PASS, 17.943 s/138.93 MiB, включая submit receipt
+после последующих правок и явный выбор files. VSIX script-contract/extension
+собран и установлен в private code-server extensions.
+Browser первые попытки: timeout диалога; OOM; ошибочный environment export без
+artifact_store (SOAP asset inventory отличался); поздний enqueue/timeout.
+Все исходы сохранены. Полный browser-observed прошёл: 27.862 s/701.89 MiB,
+queue после 19.1 s, IDE закрыта до worker, настоящий Python child получил 24.
+Файлы вне files не опубликованы. Container transport/attestation — fixture.
+В private User settings отключён auto instruction/prompt search, как требует
+владелец. Это сняло длинные задержки. Исследовательские профилирования
+и memory.jsonl сохранены; глобальные лимиты не менялись.
+ProjectService для обычной операции повторно не создаёт MissionPlanner, если
+список plugins тот же: использует catalogue JobManager, который всё равно
+валидирует запрос/окружение. Изменения требуют связанных регрессионных тестов.
+Последний полный браузер использовал script-contract/admission/venv и core
+planner-verified. Документы после сборки обновлены, нужна финальная поставка.
+Все предыдущие handles завершены; сейчас активных проверок нет.
+
+## Итог script-contract и следующий шаг
+
+`build/verification/app/g4/script-contract/acceptance.json` записан, PARTIAL.
+Конечные артефакты: app release/wheels + release/venv; planner —
+planner-verified/wheels; VSIX — extension-final. Для продолжения использовать
+script-contract/release/venv, не старый bridge consumer.
+
+135 различных installed app cases, 23 library cases, 13 повторов PostgreSQL,
+18 TS/4 Node прошли. Minimal venv свежий, без app/FastAPI; 32 прежних контракта
+библиотеки совпали. Проверены 637 app/479 planner файлов wheel, RECORD/runtime,
+pip check, Ruff, TypeScript, 130 документов/66 туториалов (структура)/236 KaTeX.
+Browser-final на конечных wheels: 28.616 s/729.44 MiB, output.value=24;
+IDE закрыта до worker. Transport/attestation контейнера — fixture, не приёмка
+изоляции. Все ошибки/timeout/OOM и профиль памяти сохранены.
+
+Core изменён в трёх файлах интерфейса; численные исходники не изменены.
+135 не включает повторные/source/PG проверки; матрица по-прежнему 0/45.
+Все handles завершены, активных проверок нет. Commit не создавался.
+
+Следующий независимый объём G4: MCP и реальный агентный маршрут, затем
+hosted workspace/IDE bridge, Pyright/debugpy и остальные пункты CURRENT.
+RunScript уже зарегистрирован; не начинать его заново. Открыты реальные
+rootless images/installer/изоляция, hard disk/GPU/checkpoint, foreign runtime,
+частичный ACL, G5 и все предметные/научные/целевые gates. Актуальные команды
+и ограничения RunScript находятся в docs/app/architecture/SCRIPTS.md.

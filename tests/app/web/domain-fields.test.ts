@@ -42,6 +42,15 @@ test('module choices use declared scenario support and preserve independent phys
   assert.deepEqual(updated.scenario.config.physical, { measured: 42 });
   assert.equal(root.scenario.profile.scheduler, 'old');
   assert.throws(() => moduleContract.select(root, catalogue, 'scheduler', 'foreign-domain'));
+  assert.deepEqual(moduleContract.choices({ type: 'ScienceEvaluation' }, catalogue, 'scheduler'), []);
+});
+
+test('saved references offer only the requested object type and installed engine role', () => {
+  const project = { items: { graph: { name: 'graph', type: 'PipelineDefinition' }, input: { name: 'input', type: 'ExperimentIntent' } } };
+  assert.deepEqual(fields.projectEntities(project, ['PipelineDefinition']).map(row => row.value), ['graph']);
+  assert.deepEqual(fields.engineChoices({ input_forms: {}, system_inputs: {}, engines: [
+    { kind: 'science', plugin_id: 'analysis' }, { kind: 'twin', plugin_id: 'dynamics' },
+  ] }, 'science').map(row => row.value), ['analysis']);
 });
 
 test('state choices derive fields and units from the declared bound object only', () => {

@@ -57,9 +57,12 @@ def check(docs_root=None, *, expected_revision=None):
                 raise RuntimeError("HTTP health не подтвердил идентичность приложения")
             if client.get("/api/catalogue").status_code != 401:
                 raise RuntimeError("Каталог должен требовать входа")
-            for route, relative in (("/", "ui/index.html"), ("/static/app.js", "ui/app.js"),
-                                    ("/static/configuration_help.js", "ui/configuration_help.js"),
-                                    ("/static/configuration_editor.js", "ui/configuration_editor.js")):
+            redirect = client.get('/', follow_redirects=False)
+            if redirect.status_code != 307 or redirect.headers.get('location') != '/workbench/':
+                raise RuntimeError('Корень приложения должен открывать единственную React-оболочку')
+            if any(path.is_relative_to(app_package / 'legacy_views') or path.is_relative_to(app_package / 'ui') for path in app_files):
+                raise RuntimeError('Устаревшая оболочка попала в wheel')
+            for route, relative in (("/workbench/", "web_assets/index.html"),):
                 response = client.get(route)
                 target = app_package / relative
                 if target not in app_files or response.status_code != 200 or response.content != target.read_bytes():

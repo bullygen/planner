@@ -1,7 +1,9 @@
+(async () => {
+const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/input-model.js');
+const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/module-model.js');
+const context={InputFormEditor,ModuleSelector};
 'use strict';
-const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const context={structuredClone};vm.createContext(context);
-vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/input_form.js','utf8'),context);
+const fs=require('fs'),assert=require('assert');
 const {value,project,description,schema}=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const editor=context.InputFormEditor, root=['data','state_conditions',0];
 const read=()=>({result:description});
@@ -19,3 +21,4 @@ assert(pending.pending&&!pending.options.length);
 value.data.state_conditions[0].component_id='source';
 assert(editor.stateChoices(value,[...root,'state_source'],schema.properties.state_source,project,read).error);
 console.log('State source, field, unit and loading selection: passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -24,7 +24,8 @@ def instrument_form():
                           'description': 'Неизвестная доступность не разрешает исполнение.'},
             'unavailable': {'type': 'array', 'title': 'Интервалы недоступности',
                             'items': vector_fields('Интервал', ['Начало', 'Конец'], 's')},
-            'exclusive_resources': {'type': 'array', 'title': 'Исключительные общие ресурсы', 'uniqueItems': True,
+            'exclusive_resources': {'type': 'array', 'title': 'Исключительные ресурсы носителя', 'uniqueItems': True,
+                                    'description': 'Имена локальны носителю; одинаковое имя на разных антеннах не объединяет оборудование.',
                                     'items': {'type': 'string', 'minLength': 1}},
         }, ('available', 'unavailable', 'exclusive_resources')),
         'measurement_model': {'title': 'Цифровой двойник прибора для измерений',
@@ -123,10 +124,10 @@ def antenna_input_form(*, program=True):
 
 def validate_receiver_inputs(data):
     """Приём от движущейся цели требует явной численной границы видимости."""
-    from planner.errors import PlannerError
-    from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
     from planner.domain import ExperimentIntent
+    from planner.errors import PlannerError
     from planner.plugins.experiment.antenna.instruments import instrument_definitions
+    from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
     instrument_definitions(ExperimentIntent.from_dict(data))
     for index, station in enumerate(data['scenario']['config']['stations']):
         if receiver_configuration(station) is not None and not station.get('visibility_numerics', {}).get('angular_speed_bound_rad_s'):

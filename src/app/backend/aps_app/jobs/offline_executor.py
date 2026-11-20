@@ -33,8 +33,11 @@ def execute_bundle(input_root, work_root):
     input_root, work_root = Path(input_root).resolve(), Path(work_root).resolve()
     if input_root.is_relative_to(work_root) or work_root.is_relative_to(input_root):
         raise PlannerError('JOB_WORKSPACE_INVALID', 'Входы и workspace должны быть отдельными каталогами')
-    work_root.mkdir(parents=True, exist_ok=False)
     request, bundle, snapshot = verify_bundle(input_root)
+    from aps_app.jobs.execution_receipt import require_executor
+    from aps_app.jobs.isolation import executor_kind, job_scope
+    require_executor(request, executor_kind())
+    work_root.mkdir(parents=True, exist_ok=False)
     receipt = {'format_id': OUTPUT_FORMAT, **{key: bundle[key] for key in
         ('job_id', 'project_id', 'fencing_token', 'request_sha256')}, 'state': 'FAILED'}
     directory = work_root / 'run'
@@ -44,6 +47,7 @@ def execute_bundle(input_root, work_root):
     manifest = None
     try:
         with ExitStack() as cleanup:
+            cleanup.enter_context(job_scope(request, work_root))
             # Discover installed providers before restoring their registered MSB types.
             from planner.runtime.extensions import installed_plugins
             plugins = installed_plugins()
@@ -140,8 +144,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', required=True)
     parser.add_argument('--work', required=True)
+    parser.add_argument('--launcher-identity')
     arguments = parser.parse_args()
-    result = execute_bundle(arguments.input, arguments.work)
+    from contextlib import nullcontext
+
+    from aps_app.jobs.isolation import container_scope
+    with container_scope(arguments.input, arguments.launcher_identity) if arguments.launcher_identity else nullcontext():
+        result = execute_bundle(arguments.input, arguments.work)
     raise SystemExit(0 if result['state'] == 'COMPLETE' else 1)
 
 

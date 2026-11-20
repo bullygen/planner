@@ -73,3 +73,24 @@ def stopped_cgroup(proof):
     if events.get('populated') != '0':
         raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'В cgroup ещё есть процессы; ресурсы удерживаются')
     return {'method': 'cgroup-empty', 'boot_id': boot}
+
+
+def read_usage(proof):
+    """Observed kernel counters; an already removed cgroup has no final sample."""
+    root = Path(proof['cgroup'])
+    if not root.is_relative_to('/sys/fs/cgroup') or root == Path('/sys/fs/cgroup'):
+        raise PlannerError('LAUNCH_CGROUP_INVALID', 'Ledger содержит некорректную cgroup')
+    if proof['boot_id'] != Path('/proc/sys/kernel/random/boot_id').read_text().strip():
+        return None
+    try:
+        cpu = dict(line.split() for line in (root / 'cpu.stat').read_text().splitlines())
+        events = dict(line.split() for line in (root / 'memory.events').read_text().splitlines())
+        return {'cpu_time_s': int(cpu['usage_usec']) / 1000000,
+                'memory_peak_bytes': int((root / 'memory.peak').read_text()),
+                'processes': int((root / 'pids.current').read_text()), 'oom_kill': int(events['oom_kill'])}
+    except FileNotFoundError:
+        if not root.exists():
+            return None
+        raise PlannerError('LAUNCH_USAGE_UNCONFIRMED', 'Не удалось прочесть счётчики живой cgroup') from None
+    except (OSError, ValueError, KeyError) as error:
+        raise PlannerError('LAUNCH_USAGE_UNCONFIRMED', 'Некорректные счётчики cgroup') from error

@@ -131,6 +131,8 @@ class OperationDescriptor:
     """Explicit Python-only arguments of infrastructure APIs, never transferable to a worker."""
     presentation: dict = field(default_factory=dict)
     """Explicit units/docs/port hints for generic clients; not a replacement for validation."""
+    requirements_provider: Callable | None = field(default=None, repr=False, compare=False)
+    """Cheap (subject, attributes, context) -> additional execution requirements; never executes the action."""
 
     def __post_init__(self):
         """Reject incomplete declarations before publishing any operation to callers."""
@@ -147,7 +149,7 @@ class OperationDescriptor:
         if (not isinstance(self.publication_types, tuple) or
                 any(not isinstance(item, type) for item in self.publication_types)):
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Нужны типы промежуточных результатов')
-        if any(value is not None and not callable(value) for value in (self.request_validator, self.result_validator)):
+        if any(value is not None and not callable(value) for value in (self.request_validator, self.result_validator, self.requirements_provider)):
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Проверки объявляются доверенными функциями')
         if (not isinstance(self.runtime_parameters, dict) or
                 any(not isinstance(key, str) or not callable(value) for key, value in self.runtime_parameters.items())
@@ -257,6 +259,16 @@ class OperationDescriptor:
         if self.result_formats and getattr(result, 'format_id', None) not in self.result_formats:
             raise PlannerError('OPERATION_RESULT_INVALID', 'Неверный формат результата', operation=self.id)
 
+    def execution_requirements(self, subject, attributes, *, context=None):
+        """Freeze declared requirements at admission and verify them again in the executor."""
+        fixed = deepcopy(self.resource_requirements)
+        if self.requirements_provider is not None:
+            dynamic = _finite_json(self.requirements_provider(subject, attributes, context))
+            if not isinstance(dynamic, dict) or any(key in fixed and fixed[key] != value for key, value in dynamic.items()):
+                raise PlannerError('OPERATION_REQUIREMENTS_INVALID', 'Динамические требования не могут ослаблять фиксированный контракт')
+            fixed.update(dynamic)
+        return fixed
+
     def validate_result(self, result, subject, attributes, *, context=None):
         """Check provider output before publication, without claiming physical validity."""
         self.validate_result_type(result)
@@ -287,4 +299,5 @@ class OperationDescriptor:
                 'provider_validation': self.request_validator is not None,
                 'runtime_parameters': list(self.runtime_parameters),
                 'provider_result_validation': self.result_validator is not None,
-                **({'presentation': self.presentation} if self.presentation else {})})
+                **({'presentation': self.presentation} if self.presentation else {}),
+                **({'dynamic_resource_requirements': True} if self.requirements_provider is not None else {})})

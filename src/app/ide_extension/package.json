@@ -1,0 +1,91 @@
+{
+  "name": "aps-workspace",
+  "displayName": "APS Workspace",
+  "description": "Versioned APS code and graph commands using the shared job queue",
+  "publisher": "aps",
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "aps.applyScript",
+        "title": "APS: Применить программу"
+      },
+      {
+        "command": "aps.runScript",
+        "title": "APS: Запустить принятую программу"
+      },
+      {
+        "command": "aps.connect",
+        "title": "APS: Подключить рабочую область"
+      },
+      {
+        "command": "aps.pull",
+        "title": "APS: Открыть серверный исходник графа"
+      },
+      {
+        "command": "aps.save",
+        "title": "APS: Сохранить файл на сервере"
+      },
+      {
+        "command": "aps.refresh",
+        "title": "APS: Обновить базу и показать различия"
+      },
+      {
+        "command": "aps.compareGraph",
+        "title": "APS: Сравнить принятый граф с личным кодом"
+      },
+      {
+        "command": "aps.mergeGraph",
+        "title": "APS: Применить слияние графа и кода"
+      },
+      {
+        "command": "aps.validate",
+        "title": "APS: Проверить граф"
+      },
+      {
+        "command": "aps.apply",
+        "title": "APS: Применить граф"
+      },
+      {
+        "command": "aps.runGraph",
+        "title": "APS: Запустить принятый граф на worker"
+      },
+      {
+        "command": "aps.result",
+        "title": "APS: Открыть результат задания"
+      },
+      {
+        "command": "aps.selectNode",
+        "title": "APS: Перейти к блоку в коде"
+      },
+      {
+        "command": "aps.disconnect",
+        "title": "APS: Удалить подключение"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1"
+  }
+}

@@ -77,11 +77,11 @@ class ResourceStore:
                 'disk_reservations': 'not_implemented', 'gpu_reservations': 'not_implemented'}
 
     def configure_pool(self, pool_id, *, capacity: dict, expected_revision=0, enabled=True,
-                       kinds=('worker', 'trainer'), environments=None):
+                       kinds=('worker', 'trainer'), environments=None, executor=None):
         if not isinstance(pool_id, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}', pool_id):
             raise PlannerError('RESOURCE_POLICY_INVALID', 'Некорректный ID пула')
         values = validate_capacity(capacity)
-        if (type(enabled) is not bool or type(expected_revision) is not int or expected_revision < 0
+        if (executor not in (None, 'process', 'podman') or type(enabled) is not bool or type(expected_revision) is not int or expected_revision < 0
                 or not isinstance(kinds, (list, tuple)) or not kinds or set(kinds) - {'worker', 'trainer'}
                 or len(kinds) != len(set(kinds)) or environments is not None and
                 (not isinstance(environments, list) or any(not isinstance(item, str) or not re.fullmatch('[a-f0-9]{64}', item)
@@ -99,10 +99,13 @@ class ResourceStore:
             if connection.execute(unmanaged).first():
                 raise PlannerError('RESOURCE_MIGRATION_REQUIRED', 'Сначала подтвердите остановку прежних attempts без reservation')
             usage = self.usage(connection, resource_reservations.c.pool_id == pool_id)
+            executor = executor or (row['executor'] if row else 'process')
+            if row and row['executor'] != executor and usage['max_jobs']:
+                raise PlannerError('RESOURCE_CAPACITY_IN_USE', 'Нельзя менять тип executor при действующих reservations')
             if any(usage[key] > value for key, value in values.items()):
                 raise PlannerError('RESOURCE_CAPACITY_IN_USE', 'Нельзя уменьшить пул ниже действующих reservations')
             payload = {'revision': expected_revision + 1, 'enabled': int(enabled), 'capacity': encoded(values),
-                       'kinds': encoded(sorted(kinds)), 'environments': encoded(environments)}
+                       'kinds': encoded(sorted(kinds)), 'environments': encoded(environments), 'executor': executor}
             if row:
                 connection.execute(update(resource_pools).where(resource_pools.c.id == pool_id).values(**payload))
             else:
@@ -148,8 +151,11 @@ class ResourceStore:
     def admit(self, connection, job, kind, request):
         requested = {'cpu_count': request['cpu_count'], 'rss_bytes': request['rss_bytes'], 'max_jobs': 1}
         pools = [self._pool(row) for row in connection.execute(select(resource_pools)).mappings()]
-        if pools and not any(kind in pool['kinds'] and all(value <= pool['capacity'][key]
-                for key, value in requested.items()) for pool in pools):
+        required = request.get('requirements', {}).get('executor')
+        compatible = [pool for pool in pools if kind in pool['kinds'] and (not required or pool['executor'] == required)]
+        if required and not compatible:
+            raise PlannerError('RESOURCE_EXECUTOR_UNAVAILABLE', 'Для запроса не настроен совместимый изолированный пул')
+        if pools and not any(all(value <= pool['capacity'][key] for key, value in requested.items()) for pool in compatible):
             raise PlannerError('RESOURCE_REQUEST_EXCEEDS_POOLS', 'Запрос не помещается ни в один настроенный пул')
         for scope, subject in [('user', job['owner']), ('project', job['project_id'])]:
             policy = connection.execute(select(resource_quotas.c.capacity).where(
@@ -157,14 +163,19 @@ class ResourceStore:
             if policy is not None and any(value > json.loads(policy)[key] for key, value in requested.items()):
                 raise PlannerError('RESOURCE_REQUEST_EXCEEDS_QUOTA', 'Запрос превышает квоту', scope=scope)
 
-    def reason(self, connection, pool, job):
+    def reason(self, connection, pool, job, *, executor='connected'):
         table = resource_reservations
         if connection.execute(select(table.c.job_id).where(table.c.job_id == job['id'], table.c.released_at.is_(None))).first():
             return {'code': 'PREVIOUS_EXECUTOR_NOT_STOPPED'}
         document = connection.execute(select(job_resource_requests.c.document).where(job_resource_requests.c.job_id == job['id'])).scalar_one_or_none()
         if document is None:
-            return {'code': 'RESOURCE_REQUEST_NOT_INDEXED'}
+            return {'code': 'RESOURCE_REQUEST_NOT_INDEXED'} if pool else None
         request = json.loads(document)
+        required = request['requirements'].get('executor')
+        if required and (pool is None or pool['executor'] != required or executor != required):
+            return {'code': 'RESOURCE_EXECUTOR_UNAVAILABLE'}
+        if pool is None:
+            return None
         if not pool['enabled'] or job['execution_kind'] not in pool['kinds']:
             return {'code': 'RESOURCE_POOL_UNAVAILABLE'}
         if pool['environments'] is not None and request['engine_digest'] not in pool['environments']:

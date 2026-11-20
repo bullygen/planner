@@ -27,6 +27,8 @@ import { WorldPalette, WorldInspector } from './world-tools.tsx';
 import type { WorldActions } from './world-tools.tsx';
 import { addL2L3, attachModel, mountComponent, removeComponent } from './world.ts';
 import type { World, WorldSelection } from './world.ts';
+import GoalsTable from './goals-table.tsx';
+import { goalRows, hasGoalCollection } from './goals.ts';
 
 const Knowledge = lazy(() => import('./knowledge.tsx'));
 const SourceView = lazy(() => import('./source-view.tsx'));
@@ -38,7 +40,8 @@ type GraphDraft = { key: string; pipeline: Pipeline; bindings: Record<string, st
 
 type Operation = { id: string; operation: string; task: string | null; description: string;
   side_effect_class: string; interfaces: string[]; input_types: string[]; result_types: string[];
-  parameters_schema: RJSFSchema; execution_kind: string; provider_id: string; contract_version: string };
+  parameters_schema: RJSFSchema; execution_kind: string; provider_id: string; contract_version: string;
+  capabilities?: Record<string, unknown> };
 type Work = { branch: Branch; pipeline: Pipeline; setPipeline: (value: Pipeline) => void;
   bindings: Record<string, string>; setBindings: (value: Record<string, string>) => void;
   positions: Positions; setPositions: (value: Positions) => void; selected: string | null;
@@ -63,6 +66,8 @@ function ContractNode({ data, isConnectable }: NodeProps) {
     {!!data.input && <><Handle id="obj" type="target" position={Position.Left} isConnectable={isConnectable} />
       <small>{String(data.input)}</small></>}
     <strong>{String(data.label)}</strong><small>{String(data.output ?? 'Тип не описан')}</small>
+    {typeof data.openGoals === 'function' && <button className="nodrag" onClick={event => { event.stopPropagation(); (data.openGoals as () => void)(); }}>
+      Цели · {String(data.goalCount)}</button>}
     <Handle id="result" type="source" position={Position.Right} isConnectable={isConnectable} />
   </div>;
 }
@@ -70,6 +75,7 @@ const nodeTypes = { contract: ContractNode };
 
 function Canvas() {
   const work = useWork();
+  const [goalsEntity, setGoalsEntity] = useState<Entity | null>(null);
   const graph = useMemo(() => {
     const result = projection(work.pipeline, work.bindings, work.positions);
     result.nodes = result.nodes.map(node => {
@@ -77,6 +83,7 @@ function Canvas() {
       const op = step && operationFor(step, work.runtime?.catalogue.operations ?? {});
       const input = work.branch.project.items?.[work.bindings[node.id]];
       return { ...node, type: 'contract', data: { ...node.data,
+        ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
         input: step ? portLabel(op?.input_port) : null,
         output: step ? portLabel(op?.output_port) : [input?.type, input?.format_id].filter(Boolean).join(' · ') } };
     });
@@ -91,7 +98,7 @@ function Canvas() {
     return () => clearTimeout(timer);
   }, [view, graph.nodes.length]);
   return <div className="canvas" aria-label="Схема вычислений">
-    <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
+    <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} minZoom={0.1} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
       nodesConnectable={work.editable} deleteKeyCode={null}
       onNodesChange={onNodesChange}
       onNodeClick={(_, node) => work.select(node.id)}
@@ -103,6 +110,7 @@ function Canvas() {
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
     {!graph.nodes.length && <p className="canvas-hint">Добавьте вход из проекта и операцию из палитры.</p>}
+    {goalsEntity && <GoalsTable entity={goalsEntity} close={() => setGoalsEntity(null)} />}
   </div>;
 }
 
@@ -110,7 +118,7 @@ function MainBoard() {
   const work = useWork();
   return work.boardMode === 'pipeline' ? <Canvas /> : <WorldBoard world={work.worldActions.world} pipeline={work.pipeline}
     bindings={work.bindings} positions={work.worldPositions} move={work.setWorldPositions} visibleModels={work.visibleModels}
-    items={work.branch.project.items ?? {}} editable={work.editable} select={work.worldActions.select} connect={work.worldConnect} />;
+    items={work.branch.project.items ?? {}} editable={work.editable} select={work.worldActions.select} connect={work.worldConnect} actions={work.worldActions} />;
 }
 
 function Palette() {
@@ -377,6 +385,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   useEffect(() => { if (branch && baseRevision === null) setBaseRevision(branch.revision); }, [branch, baseRevision]);
   const operations = useMemo(() => Object.values(catalogue.data?.public_operations ?? {}).map(value => value as Operation)
     .filter(op => !['external', 'edit'].includes(op.side_effect_class) && !['run_pipeline', 'run_training_pipeline'].includes(op.operation)
+      && op.capabilities?.standalone_job !== true
       && (op.interfaces.includes('http') || op.operation === 'inspect') && op.execution_kind !== 'trainer'), [catalogue.data]);
   const jobQuery = useQuery({ queryKey: ['job', project, jobId], enabled: !!jobId,
     queryFn: () => request<Job>(projectUrl(project) + '/jobs/' + jobId),
@@ -631,9 +640,11 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
       <button disabled={!canRun || busy || !saved || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}>Запустить</button>
       </>}
     </header>
-    <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Знания проекта' : space === 'code' ? 'Исходник принятого графа' : 'Редактор графа')}
+    <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Знания проекта' : space === 'code' ? 'Код проекта' : 'Редактор графа')}
       <span className="connection-status" data-testid="project-stream">{connected ? 'Изменения подключены' : 'Соединение с потоком изменений восстанавливается'}</span>
-      {conflict && <strong> Ветка изменилась. Черновик сохранён; запись требует разрешения конфликта.</strong>}
+      {conflict && (dirty || worldDirty || formDraft
+        ? <strong> Ветка изменилась. Черновик сохранён; запись требует разрешения конфликта.</strong>
+        : <span> В ветви появилась новая ревизия; сохранённый выбор не изменён.</span>)}
       {branch.protected && <strong> Исходная ветвь защищена. Создайте свой вариант в списке проектов.</strong>}
     </div>
     {storageError && <p role="alert">{storageError}</p>}
@@ -654,7 +665,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
           panels={{ palette: <Palette />, inspector: <Inspector />, execution: <Execution />,
             run: <RunSettings options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} /> }} />
       </div></>
-      : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch}
+      : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch} user={user}
           initialGraph={sourceOrigin ?? saved?.name} selected={selected} onSelect={(name, id) => {
             const graph = branch.project.items?.[name];
             if (graph?.type === 'PipelineDefinition') {

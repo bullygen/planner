@@ -10,8 +10,8 @@ AST-импорты 905 файлов — в `g0/checkout-complete/imports.json`.
 | --- | --- | --- |
 | `mission_planner.app` — facade, контракты, локальный replay/бюджет и композиция | `planner.runtime` | Требуется синхронному API библиотеки |
 | `app/job_manager`, worker, job_entrypoint, run_controller, публикация/receipt, серверные политики | `aps_app.jobs` | Серверная очередь и управление процессами |
-| `adapters`, `security`, `ui` | `aps_app.adapters`, `aps_app.auth`, `aps_app.ui` | Транспорт, пользователи, веб-оболочка |
-| Веб-ресурсы внутри plugins, `plugins/web_views` | `aps_app.legacy_views`, `aps_app.views` | Не являются вычислительными провайдерами |
+| `adapters`, `security`, `ui` | `aps_app.adapters`, `aps_app.auth`, React в `src/app/web` | Транспорт и пользователи сохранены; скопированная старая оболочка удалена 20.11 |
+| Веб-ресурсы внутри plugins, `plugins/web_views` | Прежние `aps_app.legacy_views`/`views.py` удалены | Новый интерфейс их не использует; предметные операции и контракты внешних провайдеров сохранены |
 | Чистые проекции `adapters/web/telemetry` и `plots` | `planner.runtime.telemetry`, `planner.runtime.plots` | Локальная обработка и PNG из сохранённых результатов не требуют приложения |
 | domain, operations, physics, ports, storage, предметные plugins | `planner` с прежними подкаталогами | Численные алгоритмы и контракты сохраняются |
 

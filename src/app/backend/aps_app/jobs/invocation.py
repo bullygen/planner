@@ -41,5 +41,8 @@ def invoke_request(planner, request):
         raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Контракт провайдера изменился после enqueue')
     normalized = planner.validate_request(request['operation'], subject, request['attributes'],
                                          contract_version=fixed['contract_version'] if fixed else None)
+    declared = descriptor.execution_requirements(subject, normalized, context=planner)
+    if any(request.get('execution_requirements', {}).get(key) != value for key, value in declared.items()):
+        raise PlannerError('EXECUTION_REQUIREMENTS_CHANGED', 'Требования операции изменились после постановки в очередь')
     attributes = {key: value for key, value in normalized.items() if key != 'compute_budget'}
     return getattr(planner, request['operation'])(subject, **attributes)

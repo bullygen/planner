@@ -8,6 +8,7 @@ L2/L3 рассчитывают общую механику, а два отдел
 Это синтетический пример; он не подтверждает реальные приборы или ПВЗ.
 """
 
+import hashlib
 import json
 import math
 
@@ -17,12 +18,11 @@ import numpy as np
 from planner import MissionPlanner
 from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
 from planner.errors import PlannerError
+from planner.integration import Module, notebook_plugins, plugin
 from planner.physics.astrometry.geometry import times
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 from planner.plugins.experiment.antenna.instruments import attach_observing_instrument
 from planner.plugins.experiment.composition import compose_experiment
-from planner.integration import Module, notebook_plugins, plugin
-
 
 PARAMETERS = {'type': 'object', 'properties': {
     'true_flux_jy': {'type': ['number', 'null'], 'minimum': 0, 'x-unit': 'Jy'},
@@ -52,7 +52,6 @@ def generate(execution, context):
     missing = [name for name, value in config.items() if value is None]
     rows, excluded = [], []
     eligible = set(context.exposure_actions())
-    rng = np.random.default_rng(context.seed)
     for action in execution.executed_actions:
         context.check()
         if action.name not in eligible:
@@ -64,6 +63,8 @@ def generate(execution, context):
             continue
         sigma = radiometer_sigma(sefd_jy=config['sefd_jy'], bandwidth_hz=config['bandwidth_hz'],
             polarizations=config['polarizations'], efficiency=config['efficiency'], integration_s=action.duration_s)
+        local_seed = int.from_bytes(hashlib.sha256(f'{context.seed}:{identity}:{action.name}'.encode()).digest()[:16], 'big')
+        rng = np.random.default_rng(local_seed)
         rows.append({'instrument_id': identity, 'action_id': action.name, 'start_s': action.start_s,
             'exposure_s': action.duration_s, 'flux_jy': float(rng.normal(config['true_flux_jy'], sigma)), 'sigma_jy': sigma})
     return context.dataset(records=rows, arrays={'format': 'tutorial-instrument-radiometry-1.0',
@@ -100,7 +101,7 @@ def application_plugin():
     return plugin(OBSERVER, ESTIMATOR, name='example-mounted-instruments')
 
 
-def build_inputs():
+def build_world():
     """Явная пользовательская конфигурация; не импортирует соседние примеры."""
     epoch = '2026-10-09T00:00:00Z'
     instant = times(epoch, 0., 0.)  # Учебный dut1=0, не подмена реальной таблицы EOP.
@@ -142,34 +143,87 @@ def build_inputs():
         model_bindings=[{'component_id': 'dish', 'input_ref': source.name, 'object_id': 'station:dish'},
                         {'component_id': 'target', 'input_ref': source.name, 'object_id': 'source:target'},
                         *[{'component_id': name, 'input_ref': source.name, 'object_id': 'instrument:' + name} for name in names]],
-        observations=[{'id': 'common-exposure', 'target_id': 'target', 'instrument_ids': names,
-                       'duration_s': 20., 'window_s': [60., 110.]}])
+        observations=[])
     return source, system
 
 
-def main():
+def build_goals(*, count=1, first_start_s=60., spacing_s=50., window_width_s=50., duration_s=20.):
+    """Одна коллекция из Python: не надо заполнять форму каждой цели.
+
+    Увеличивая count, пользователь согласует горизонт build_world и доступность
+    носителя. Эта функция не проверяет физическую выполнимость и не запускает L2.
+    В реальной программе исходные строки могут приходить из таблицы/каталога.
+    """
+    if type(count) is not int or count < 0:
+        raise ValueError('count должен быть неотрицательным целым числом')
+    return [{'id': 'common-exposure' if index == 0 else f'exposure-{index:05d}',
+             'target_id': 'target', 'instrument_ids': ['receiver_a', 'receiver_b'],
+             'duration_s': duration_s,
+             'window_s': [first_start_s + index * spacing_s,
+                          first_start_s + index * spacing_s + window_width_s]}
+            for index in range(count)]
+
+
+def build_inputs():
+    """Собрать явный мир и коллекцию целей; совместимая точка подготовки входов."""
+    source, system = build_world()
+    system.data['observations'] = build_goals()
+    return source, system
+
+
+def build_project():
+    """Обычный MissionProject: физические входы и программа пользователя."""
     source, system = build_inputs()
     project = MissionProject(name='mounted-instruments-tutorial')
     project.add_item(source)
     project.add_item(system)
+    return project
+
+
+def run_experiment(planner, project):
+    """Последовательность MissionPlanner; нет собственного сценарного executor."""
+    system = project.get_item('user-program')
+    # aps:region simulation v2
+    # aps:node bind
+    bound = planner.run_task(system, task='bind_experiment_system')
+    # aps:node compile
+    program = planner.run_task(bound, task='compile_experiment_system')
+    # aps:node plan
+    plan = planner.schedule(program)
+    # aps:node execute
+    execution = planner.simulate(plan)
+    # aps:end simulation
+    products = []
+    # Этот цикл — обычный пользовательский код. Конструктор v1 не анализирует
+    # его и не превращает молча в несколько выдуманных прямоугольников.
+    for identity, seed in [('receiver_a', 17), ('receiver_b', 23)]:
+        data = planner.run_task(execution, task='synthesize_instrument', instrument_id=identity, seed=seed)
+        science = planner.infer(data)
+        products.append({'instrument_id': identity, 'records': data.records,
+            'measurement_origin': data.provenance['instrument_measurement'], 'metrics': science.metrics,
+            'units': science.metric_units})
+    return execution, products
+
+
+def analyze_results(execution, products):
+    """Свободная постобработка. Здесь можно писать свой анализ и графики."""
+    return {'mechanical_success': execution.success, 'carrier_states': len(execution.final_state),
+            'executed_actions': len(execution.executed_actions), 'instruments': products,
+            'synthetic': True, 'hardware_certified': False}
+
+
+def main(*, installed_provider=False):
+    project = build_project()
     # При установленном provider wheel используются его entry point и обычный
     # MissionPlanner(project); notebook_plugins нужен только для этой открытой копии.
-    with MissionPlanner(project, plugins=notebook_plugins(OBSERVER, ESTIMATOR)) as planner:
-        bound = planner.run_task(system, task='bind_experiment_system')
-        program = planner.run_task(bound, task='compile_experiment_system')
-        execution = planner.simulate(planner.schedule(program))
-        products = []
-        # Seed каждого независимого приёмника задан явно в пользовательской программе.
-        for identity, seed in [('receiver_a', 17), ('receiver_b', 23)]:
-            data = planner.run_task(execution, task='synthesize_instrument', instrument_id=identity, seed=seed)
-            science = planner.infer(data)
-            products.append({'instrument_id': identity, 'records': data.records,
-                'measurement_origin': data.provenance['instrument_measurement'], 'metrics': science.metrics,
-                'units': science.metric_units})
-        return {'mechanical_success': execution.success, 'carrier_states': len(execution.final_state),
-                'executed_actions': len(execution.executed_actions), 'instruments': products,
-                'synthetic': True, 'hardware_certified': False}
+    plugins = None if installed_provider else notebook_plugins(OBSERVER, ESTIMATOR)
+    with MissionPlanner(project, plugins=plugins) as planner:
+        execution, products = run_experiment(planner, project)
+        return analyze_results(execution, products)
 
 
 if __name__ == '__main__':
-    print(json.dumps(main(), ensure_ascii=False, indent=2))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--installed-provider', action='store_true', help='Использовать установленный wheel моделей')
+    print(json.dumps(main(installed_provider=parser.parse_args().installed_provider), ensure_ascii=False, indent=2))

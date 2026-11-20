@@ -1,9 +1,85 @@
 # Текущее состояние APS
 
 20.11.2026. Полная [цель «Знания / Конструктор / Код»](../temporary/goal/TZ_FULL.md)
-остаётся активной. G0/G1 завершены; G2 и G3 реализованы частично.
+возобновлена владельцем. G0/G1 завершены; G2/G3/G4 частичны.
 В новой матрице принято **0/45 предметных клиентских ячеек**.
 Научные T/P/S/D и целевая поставка учитываются независимо.
+
+G4/source-merge добавил трёхстороннее сравнение принятого графа с личными
+файлами по общей версии. Git merge-file объединяет раздельные изменения;
+конфликт открывается штатным Merge Editor. Новая правка буфера или смена
+ветви не разрешает затереть текст. Слияние меняет личный Git, затем собственные
+изменения отдельно проверяются/публикуются обычным MSB configure.
+Браузерный конфликт разрешён, комментарий сохранён, пять шагов завершены
+после закрытия браузера/API. Две последовательные ограниченные фазы:
+56.739 s/728.85 MiB (IDE → queue), 6.606 s/240.77 MiB (полный worker).
+33 installed cases, 10 повторов private PostgreSQL и 11 Node cases прошли.
+Протокол — app/g4/source-merge/acceptance.json; consumer — source-merge/app,
+VSIX — extension-final. Подготовка
+world/goals, все интерфейсы A29 и научные gates этим маршрутом не закрыты.
+
+Очистка скопированной оболочки проверена: ui/legacy_views/views.py удалены,
+необходимые функции форм перенесены в модули React. Корень открывает
+/workbench/, предметные HTTP API и данные сохранены. Подключение двойника
+L3 и поддержанная роль оракула L2 явно показаны в меню. Новые критерии
+A29/A30 требуют полного вычислительного прохождения девяти направлений
+и комбинированных туториалов с взаимными правками через все интерфейсы.
+Это усиление приёмки, не утверждение о её прохождении. Следующая цель
+памяти задана в POST_ACCEPTANCE после приёмки.
+Протокол — app/cleanup-acceptance/acceptance.json: 60 разных Python cases,
+25 frontend cases, wheel/runtime и браузер с восемью антенными шагами.
+Меню КА проверено без вычисления SOAP; scientific/target acceptance не заявлены.
+
+Срез `app/g4/project-source-v2`: manifest и объявленные файлы полного проекта
+сохраняются вместе; выбранный участок MissionPlanner преобразуется в прежний
+граф, обратная правка сохраняет комментарии и свободные функции. IDE применяет
+этот формат и закрепляет bundle при запуске. Browser-timed завершил четыре
+антенных шага после закрытия code-server: 49.837 s/794.56 MiB, без page errors.
+Consumer — project-source-v2/release, VSIX — extension-final. 36 installed
+cases первой сборки и 27 конечной (с повторами), 7 Node cases прошли.
+Исправлен разрыв шлюза для сообщений редактора между 8 и 16 MiB; превышение
+16 MiB отклоняется. Лимиты проверочного cgroup не менялись. Синхронизация
+мира/целей, merge с личными файлами, полное исполнение проекта и A06 открыты.
+
+Уточнено разделение объекта наблюдения, задания ObservationGoal и размещённого
+Action в [Python API](../planner/experiment/README.md) и требованиях конструктора.
+Объект показывается как ссылка строки задания; контекстное раскрытие свойств
+без перехода в каталог ещё предстоит реализовать. Физическая модель не менялась.
+
+Предыдущий срез `app/g4/hosted-ide`: настоящий code-server открывается прямо в «Код»
+для подготовленного личного runtime. Есть отдельный origin, одноразовый вход,
+HTTP/WebSocket gateway, отзыв при logout, private bootstrap и CA-проверка
+расширения. Полный main.py сохранён из IDE; изменённый граф выполнил восемь
+антенных шагов в worker после закрытия редактора. Browser-final на конечном
+wheel прошёл за 38.360 s/715.80 MiB, ошибок страницы 0. 60 разных installed app
+cases, 16 повторов private PostgreSQL harness и 6 Node checks прошли.
+Consumer — `hosted-ide/release`, VSIX — `hosted-ide/extension-ca`; подробности
+в [Hosted IDE](architecture/HOSTED_IDE.md) и acceptance.json этого среза.
+Это TRUSTED_LOCAL_FIXTURE, не Podman/LAN PKI приёмка. Автоматический launcher
+workspace, idle/stop lifecycle, Pyright/debugpy и полный project-code v2 открыты.
+
+Текущий срез `app/g4/project-code/program`: один блок «Программа действий»,
+таблицы заданий и связанных источников, 50 строк, поиск/фильтр/экспорт,
+редактирование новой версии. Каталожные источники больше не занимают отдельные
+узлы; данные и model_bindings сохраняются. 11 TS cases и браузер с 1000
+записями прошли, включая очередь/8 шагов и сохранность исходника:
+31.477 s/613.32 MiB, ошибок страницы 0. Это локальный синтетический пример.
+Приборный туториал разделён на функции полного проекта: данные/метрики прежние,
+в новом provider обновился только hash реализации в происхождении.
+Открытие подготовленного code-server теперь проверено срезом выше; стандарт v2
+из [PROJECT_CODE](../temporary/goal/PROJECT_CODE.md) реализуется частично срезом v2 выше.
+Textarea и отдельно запущенный IDE fixture полной G4 не подтверждают.
+
+Последний отдельный запрос: шесть новых экранов антенного примера 1366×768
+из свежего wheel (`app/g4/lan-agent/app`): мир, инспектор прибора, граф,
+выполнение, код, знания. Общая очередь/worker завершили восемь шагов, ошибок
+страницы нет; 24.601 s/591.08 MiB kernel peak. Галерея, ZIP и receipt находятся
+в `build/verification/app/g4/lan-agent`. Это синтетическая локальная проверка.
+
+Требования [браузерного Codex/Claude и API LAN Ollama](../temporary/goal/AGENT_ACCESS.md)
+добавлены в F14/G4; A27/A28 — NOT_RUN. MCP-транспорт частично проверен через
+официальный клиент, права и прежнюю очередь, но пользовательская панель агента,
+подключение провайдеров и полный маршрут реального агента ещё не приняты.
 
 ## Что работает
 
@@ -19,12 +95,14 @@
   RemotePlanner подаёт закреплённые задания в эту же очередь.
 - Worker: закреплённые входы/окружение, отдельный offline process, проверенный
   collector, heartbeat staging, CPU/RAM reservations и release после stop proof.
-  Signed Podman launcher имеет ledger, fencing и execution gate; его связь с
-  queue/collector и реальная контейнерная изоляция ещё не приняты.
+  Signed Podman launcher имеет ledger, fencing и execution gate. Podman executor
+  связан с queue/collector и освобождением reservations по stop proof; 48
+  installed протокольных случаев прошли с имитацией транспорта. Реальная
+  контейнерная изоляция и поставка этого режима ещё не приняты.
 - [Конструктор](architecture/WORKBENCH.md) по `/workbench/`: React Flow, Dockview,
   каталог операций, инспектор, сохранение PipelineDefinition и выполнение через
   отдельный worker. Реальный браузер получил сохранённый результат и восстановил
-  черновик. Прежний интерфейс остаётся на `/`.
+  черновик. Корень `/` открывает этот же интерфейс; прежняя оболочка удалена.
 - [Знания](architecture/KNOWLEDGE.md): Milkdown, Markdown/MathML, поиск,
   read-only контракты, Git-статьи проекта, личные черновики и трёхстороннее
   сравнение. Отдельный sync worker отправляет обычный push в review-ветвь,
@@ -51,13 +129,34 @@
 - [Мир и модели на доске](architecture/WORLD_BOARD.md): отдельные компоненты,
   входы двойников, размещения и связи; редактирование через те же DataProduct.
   Видимая цепочка bind/compile/L2/L3 остаётся обычной PipelineDefinition.
+- Для явных приборов антенны показаны отдельные модели измерений. Роли
+  носителя и прибора разделены; вычислительные блоки располагаются по связям,
+  сохранённые пользовательские координаты имеют приоритет. Проверен маршрут
+  двух приборов через один L3 и отдельные L4 в установленном worker.
+  Протоколы — `build/verification/planner/antenna-instruments`; 92 выбранных
+  installed случая библиотеки, 19 приложения и 18 TS прошли. Это локальные
+  технические/синтетические проверки, без новой приёмки ячеек S01–S09.
 - [Декларативный Python](architecture/SOURCE.md): LibCST-проекция графа,
   SourceMap, комментарии и соседний код, CAS sidecar в атомарной ревизии,
   защищённый HTTP-приём с сохранением ошибочного черновика. Исходник связан
   с манифестом запуска. В пространстве «Код» работает просмотр и переход к
   блоку; 21 установленная проверка и браузерный путь через worker прошли.
-  Протоколы находятся в `build/verification/app/g4/source`. IDE/RunScript
-  и полная приёмка G4 остаются открытыми.
+  Протоколы находятся в `build/verification/app/g4/source`.
+- [Рабочая область IDE](architecture/WORKSPACES.md): личные Git-файлы,
+  сохранение конфликтов, версия/CAS, атомарное применение графа и общая очередь.
+  Расширение APS установлено через VSIX в настоящий code-server. Браузерная
+  правка создала ревизию; worker выполнил задание после закрытия редактора.
+  Последний протокол `app/g4/workspaces/ide-receipt`: exit 0, 51.953 s/831.68 MiB.
+  23 случая прошли на исходниках и установленном wheel; 16 private PostgreSQL
+  случаев также прошли. Это доверенная
+  локальная проверка; контейнерный lifecycle и полная G4 открыты.
+- [RunScript](architecture/SCRIPTS.md): зарегистрированная MSB-операция,
+  явный список файлов, immutable code_ref/входы/окружение, stdout/stderr и
+  declared outputs со схемами. Pooled executor (0011) исключает процессный
+  worker; collector повторно проверяет выходы после stop proof. Программа
+  применена в настоящем code-server и выполнена отдельным Python после
+  закрытия IDE: browser-observed, 27.862 s/701.89 MiB. Контейнерный транспорт
+  имитируется; реальная namespace/mount/cgroup приёмка остаётся открытой.
 
 ## Проверенные артефакты
 
@@ -102,8 +201,21 @@ Exit 0, 37.242 s службы, kernel peak 612.07 MiB. Повтор прежне
 завершились с сохранёнными типизированными результатами. Это технический
 короткий антенный случай, не научная или аппаратная приёмка.
 
-Последний app wheel — `app/g3/fields/delivery/wheels`; planner dependency —
-`test-split/planner-consumer/wheels`. Web assets, locks, build manifest,
+Последний app wheel — `app/g4/script-contract/release/wheels`; planner dependency —
+`app/g4/script-contract/planner-verified/wheels`. VSIX и его receipt находятся в
+`app/g4/script-contract/extension-final`; рабочий consumer — `script-contract/release/venv`.
+Итог этого среза — `app/g4/script-contract/acceptance.json`: 135 различных
+installed app случаев, 23 planner, 13 повторов PostgreSQL, 18 TS и четыре Node.
+Чистый minimal planner и прежние 32 контракта проверены отдельно.
+Browser-final на этих wheel прошёл за 28.616 s/729.44 MiB; контейнерный
+transport имитировался, Python child и код-сервер настоящие.
+Новый bridge-срез проверил 84 различных installed случая и повторил 11 на
+PostgreSQL; сводка — `app/g4/run-script/acceptance.json`. Podman transport
+имитируется; RunScript и контейнерная приёмка ещё не выполнены.
+Предыдущий срез workspaces проверил создание/экспорт рабочей области и скрытие credential,
+переход код/граф и worker: 25.927 s/540.14 MiB. Все 459 runtime-файлов workspaces/release
+совпали с проверенным браузерами delivery; обновилась только встроенная справка.
+Итог — `app/g4/workspaces/acceptance.json`. Web assets, locks, build manifest,
 dependency inventory и NOTICE включены в app. Node нужен только при сборке.
 Полные scientific dependencies consumers переиспользуют `.venv` через `.pth`;
 чистый минимальный planner проверен отдельно. Контейнерные images/installer
@@ -118,7 +230,7 @@ probe получил EPERM; Podman-specific/target-server probes не выпол
 Для G3–G7 остаются рекурсивные общие схемы (пока JSON), точечная правка
 конфигурации с частичным ACL, копии внешних payload, большие списки описаний,
 порты остальных параметров, полное управление jobs в UI,
-настраиваемые виды/внешний Git workflow, IDE и декларативный graph↔Python, RunScript,
+настраиваемые виды/внешний Git workflow, контейнерная IDE и полный graph↔Python, RunScript,
 MCP с реальным агентным клиентом, календарь edit/check/repair, диагностика GDS,
 ресурсы/карты/орбиты, девять направлений и rootless local/server поставка.
 Нормативные performance, backup/restore, GPU и научные gates не закрыты.

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aps_app.jobs.bundle import verify_bundle
 from aps_app.launcher.entrypoint import GATE
-from aps_app.launcher.kernel import inspect_kernel, stopped_cgroup
+from aps_app.launcher.kernel import inspect_kernel, read_usage, stopped_cgroup
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json
 
@@ -101,6 +101,9 @@ class PodmanDriver:
 
     def verify_kernel(self, plan, snapshot):
         return inspect_kernel(snapshot['pid'], plan['limits'])
+
+    def usage(self, record):
+        return read_usage(record['kernel']) if record.get('kernel') else None
 
     def authorize(self, plan):
         path = Path(plan['volume_paths']['input']) / GATE

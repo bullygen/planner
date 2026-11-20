@@ -1,7 +1,9 @@
+(async () => {
+const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/input-model.js');
+const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/module-model.js');
+const context={InputFormEditor,ModuleSelector};
 'use strict';
-const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const context={structuredClone};vm.createContext(context);
-vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/input_form.js','utf8'),context);
+const fs=require('fs'),assert=require('assert');
 const schema=JSON.parse(fs.readFileSync(process.argv[2],'utf8')), editor=context.InputFormEditor;
 const clean=value=>JSON.parse(JSON.stringify(value));
 const initial={name:'condition',kind:'hard',expression:{kind:'formula',source:'start >= 120',goal_ids:['common-first']}};
@@ -31,3 +33,4 @@ const open={type:'object',additionalProperties:true,properties:{kind:{enum:['a',
  'x-discriminator':'kind',oneOf:[{properties:{kind:{const:'a'},second:false}},{properties:{kind:{const:'b'},first:false}}]};
 assert(!Object.hasOwn(editor.switchVariant(open,{kind:'a',first:1,annotation:'kept'},'kind','b'),'first'));
 process.stdout.write(JSON.stringify([hard,soft,paired,preferredPair]));
+})().catch(error=>{console.error(error);process.exitCode=1;});

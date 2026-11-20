@@ -7,9 +7,9 @@ import pytest
 
 from planner import MissionPlanner
 from planner.physics.instrumentation.radiometry import radiometer_sigma
+from planner.plugins.experiment.system_bindings import bind_system
 from planner.runtime.functional_modules import Module, notebook_plugins
 from planner.runtime.system_programs import compile_system_program
-from planner.plugins.experiment.system_bindings import bind_system
 from tests.planner.antenna.test_instruments import instrument_system
 
 
@@ -45,7 +45,7 @@ def setup(*, unknown=False):
     models = {name: {'observation': MODEL.name, 'parameters': {
         'true_flux_jy': None if unknown and name == 'rx_b' else 2., 'sefd_jy': sefd, 'bandwidth_hz': 1e6}}
               for name, sefd in [('rx_a', 1000.), ('rx_b', 2000.)]}
-    source, system, project = instrument_system(models=models)
+    _source, system, project = instrument_system(models=models)
     planner = MissionPlanner(project, plugins=notebook_plugins(MODEL))
     program = compile_system_program(planner, bind_system(planner, system))
     execution = planner.simulate(planner.schedule(program))
@@ -107,9 +107,8 @@ def test_generic_observer_cannot_be_relabelled_as_instrument_model():
     from planner.errors import PlannerError
     from planner.plugins.science.instruments import SynthesizeInstrument
     source, _, project = instrument_system(models={'rx_a': {'observation': 'workflow_observation', 'parameters': {}}})
-    with MissionPlanner(project) as planner:
-        with pytest.raises(PlannerError, match='INSTRUMENT_MODEL_UNSUPPORTED'):
-            SynthesizeInstrument.validate_for_scenario(planner.registry, source.scenario, {'instrument_id': 'rx_a', 'seed': 1})
+    with MissionPlanner(project) as planner, pytest.raises(PlannerError, match='INSTRUMENT_MODEL_UNSUPPORTED'):
+        SynthesizeInstrument.validate_for_scenario(planner.registry, source.scenario, {'instrument_id': 'rx_a', 'seed': 1})
 
 
 def test_declared_instrument_model_requires_verified_selector_before_call(monkeypatch):
@@ -123,3 +122,60 @@ def test_declared_instrument_model_requires_verified_selector_before_call(monkey
             run_science(observer, 'generate', execution, seed=1)
     finally:
         planner.close()
+
+
+def test_direct_generator_rejects_changed_instrument_parameters():
+    from planner.errors import PlannerError
+    from planner.plugins.science.instruments import instrument_execution, measurement_definition
+    from planner.storage.local_project_store import digest
+    planner, execution = setup()
+    try:
+        definition, model = measurement_definition(execution.schedule.scenario, 'rx_a')
+        view = instrument_execution(execution, 'rx_a', model)
+        view.provenance['instrument_selection'] = {'instrument_id': 'rx_a',
+            'carrier_id': definition['carrier_id'], 'definition_hash': digest(definition)}
+        view.schedule.scenario.config['module_parameters'][MODEL.name]['sefd_jy'] = 50.
+        with pytest.raises(PlannerError, match='INSTRUMENT_CONTEXT_CHANGED'):
+            planner.registry.get('observation', MODEL.name).generate(view, seed=1)
+    finally:
+        planner.close()
+
+
+def test_instrument_measurements_select_the_saved_native_input_of_a_common_world(monkeypatch):
+    from planner.domain import MissionProject
+    from planner.plugins.experiment.composition import compose_experiment
+    models = {name: {'observation': MODEL.name, 'parameters': {'true_flux_jy': 2., 'sefd_jy': 1000., 'bandwidth_hz': 1e6}}
+              for name in ('rx_a', 'rx_b')}
+    source, local, _ = instrument_system(models=models)
+    project = MissionProject(name='common-instruments')
+    components, mounts, bindings, instruments = [], [], [], []
+    for label in ('a', 'b'):
+        native = source.clone()
+        native.name = 'network-' + label
+        if label == 'b':
+            native.scenario.config['stations'][0]['initial_state']['az_deg'] = 170.
+        project.add_item(native)
+        def identity(name, prefix=label):
+            return 'sky' if name == 'sky' else prefix + '-' + name
+        for row in local.data['components']:
+            if label == 'a' or row['id'] != 'sky':
+                components.append({**row, 'id': identity(row['id'])})
+        mounts.extend({**row, 'instrument_id': identity(row['instrument_id']), 'carrier_id': identity(row['carrier_id'])}
+                      for row in local.data['mounts'])
+        bindings.extend({**row, 'component_id': identity(row['component_id']), 'input_ref': native.name}
+                        for row in local.data['model_bindings'])
+        instruments.extend(identity(name) for name in ('rx_a', 'rx_b'))
+    world = compose_experiment('common-world', system_id='two-carriers', epoch_utc=source.scenario.epoch_utc,
+        horizon_s=source.scenario.horizon_s, components=components, mounts=mounts, model_bindings=bindings,
+        observations=[{'id': 'joint', 'target_id': 'sky', 'instrument_ids': instruments, 'window_s': [60., 110.], 'duration_s': 20.}],
+        objectives=[{'name': 'exposure', 'source': 'planning', 'metric': 'scheduled_time_s', 'direction': 'max', 'unit': 's'}],
+        planning={'max_checks': 8, 'iterations': 30, 'restarts': 1, 'repair_steps': 10})
+    project.add_item(world)
+    with MissionPlanner(project, plugins=notebook_plugins(MODEL)) as planner:
+        result = planner.run_task(world, task='evaluate_experiment_system', repair_limit=0)
+        assert result.feasible and result.twin.success
+        monkeypatch.setattr(planner, 'simulate', lambda *args, **kwargs: pytest.fail('Do not repeat a native execution'))
+        data = planner.run_task(result.twin, task='synthesize_instrument', input_ref='network-b', instrument_id='rx_b', seed=4)
+        assert len(data.records) == 1
+        assert data.provenance['instrument_measurement']['input_ref'] == 'network-b'
+        assert data.provenance['instrument_measurement']['source_execution_hash'] == result.twin.fingerprint()

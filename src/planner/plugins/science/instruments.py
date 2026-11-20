@@ -83,9 +83,10 @@ class SynthesizeInstrument(ScenarioTask):
 
     TASK = 'synthesize_instrument'
     PARAMETERS_SCHEMA = object_schema({
-        'instrument_id': {'type': 'string', 'minLength': 1},
-        'input_ref': {'type': 'string', 'minLength': 1},
-        'seed': {'type': 'integer', 'minimum': 0},
+        'instrument_id': {'type': 'string', 'minLength': 1, 'title': 'ID прибора в физическом входе'},
+        'input_ref': {'type': 'string', 'minLength': 1, 'title': 'Вход модели в общем исполнении',
+                      'description': 'Для прямого результата одной модели поле не задаётся.'},
+        'seed': {'type': 'integer', 'minimum': 0, 'title': 'Seed реализации измерений'},
     }, required=('instrument_id', 'seed'))
     RESULT_TYPES = (SyntheticDataset,)
 

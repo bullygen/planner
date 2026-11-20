@@ -1,0 +1,34 @@
+"""Execute one ordinary Python program; this process has no queue credentials."""
+
+import argparse
+import json
+import os
+import random
+import runpy
+import sys
+from importlib import metadata
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--context', required=True, type=Path)
+    args = parser.parse_args()
+    value = json.loads(args.context.read_text())
+    import planner
+    if Path(planner.__file__).resolve() != Path(metadata.distribution('asc-mission-planner').locate_file('planner/__init__.py')).resolve():
+        raise RuntimeError('RunScript requires an installed planner distribution')
+    from planner.ports.runtime_budget import install_budget
+    from planner.runtime.compute_budget import RuntimeBudget
+    install_budget(RuntimeBudget(Path(value['run_directory']), value['compute_budget']))
+    os.environ['APS_JOB_ID'] = value['job_id']
+    os.environ['APS_SCRIPT_CONTEXT'] = str(args.context)
+    random.seed(value['seed'])
+    code = Path(value['code_directory'])
+    sys.path.insert(0, str(code))
+    sys.argv = [str(code / value['entrypoint']), *value['argv']]
+    runpy.run_path(sys.argv[0], run_name='__main__')
+
+
+if __name__ == '__main__':
+    main()

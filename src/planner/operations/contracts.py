@@ -93,8 +93,8 @@ def planning_contracts():
     from msb_arch import Inspector
 
     from planner.domain import DOMAIN_TYPES
-    from planner.operations.workflow import Configure
     from planner.operations.pipelines import validate_trainer, validate_worker
+    from planner.operations.workflow import Configure
     reads = {name: {} for kind in DOMAIN_TYPES for name in dir(kind)
              if Inspector.reads(name) and callable(getattr(kind, name, None))}
     reads['name'] = TEXT
@@ -111,6 +111,8 @@ def planning_contracts():
         declare('load', object, object, {'path': TEXT, 'kind': {'type': ['string', 'null']}}, required=('path',),
                 side_effect_class='read', interfaces=('python', 'cli'), runtime_parameters={'kind': lambda value: isinstance(value, type)}),
         declare('run_task', object, object, {'task': TEXT}, required=('task',), role='workflow', execution_kind='worker'),
+        declare('run_script', DataProduct, DataProduct, role='workflow', execution_kind='worker',
+                input_formats=('aps-script-1.0',), result_formats=('aps-script-result-1.0',)),
         declare('run_pipeline', PipelineDefinition, DataProduct,
                 {'bindings': {'type': 'object', 'additionalProperties': TEXT}}, role='workflow',
                 execution_kind='worker', request_validator=validate_worker,

@@ -10,6 +10,10 @@
 | Собрать и выполнить граф через новый интерфейс | [Конструктор](architecture/WORKBENCH.md) |
 | Заполнить предметные поля и создать версию конфигурации | [Формы и ссылки](architecture/FORMS.md) |
 | Собрать объекты мира, привязки двойников и L2/L3 на доске | [Мир и модели](architecture/WORLD_BOARD.md) |
+| Править декларативный Python и запускать граф из IDE | [Рабочая область](architecture/WORKSPACES.md) |
+| Открыть подготовленный code-server внутри APS | [Hosted IDE и границы готовности](architecture/HOSTED_IDE.md) |
+| Выполнить целую Python-программу отдельным заданием | [RunScript](architecture/SCRIPTS.md) |
+| Подключить агентный клиент к проекту и общей очереди | [MCP](architecture/MCP.md) |
 | Читать и редактировать статьи проекта | [Знания и Git](architecture/KNOWLEDGE.md) |
 | Читать planner API/туториалы и изучать свой проект | [Справка и контекст](architecture/REFERENCE.md) |
 | Подготовить существующий контейнер и запустить службы | [Контейнерная поставка](deployment/CONTAINER.md) |

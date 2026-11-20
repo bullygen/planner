@@ -1,7 +1,9 @@
+(async () => {
+const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/input-model.js');
+const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/module-model.js');
+const context={InputFormEditor,ModuleSelector};
 'use strict';
-const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const context={structuredClone};vm.createContext(context);
-for(const name of ['module_selector','input_form'])vm.runInContext(fs.readFileSync('src/app/backend/aps_app/ui/'+name+'.js','utf8'),context);
+const fs=require('fs'),assert=require('assert');
 const {value,project,catalogue,rule}=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const editor=context.InputFormEditor;
 const variable=rule.properties.variables.items;
@@ -40,3 +42,4 @@ catalogue.engines.push({kind:'outer',plugin_id:'sensitivity-only',scenarios:['sy
 dynamic=context.ModuleSelector.settingsSchema(rule,{engine:'nsga',mode:'pareto'},catalogue);
 assert(!dynamic.properties.engine.enum.includes('sensitivity-only'));
 console.log('Design form choices and module schema: passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

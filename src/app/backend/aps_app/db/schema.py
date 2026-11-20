@@ -1,6 +1,6 @@
 """Service tables; no parallel ORM for the physical MSB ontology."""
 
-from sqlalchemy import BigInteger, Column, Float, Integer, MetaData, Table, Text
+from sqlalchemy import BigInteger, Column, Float, Index, Integer, MetaData, Table, Text
 
 metadata = MetaData()
 jobs = Table('jobs', metadata,
@@ -20,12 +20,13 @@ job_leases = Table('job_leases', metadata, Column('job_id', Text, primary_key=Tr
     Column('executor_stopped_at', Text), Column('stop_receipt', Text))
 
 # A version of the service schema, not a scientific format or MSB type registry.
-SERVICE_REVISION = '0009_sources'
+SERVICE_REVISION = '0014_prepared_sources'
 
 resource_control = Table('resource_control', metadata, Column('id', Integer, primary_key=True))
 resource_pools = Table('resource_pools', metadata, Column('id', Text, primary_key=True),
     Column('revision', BigInteger, nullable=False), Column('enabled', Integer, nullable=False),
-    Column('capacity', Text, nullable=False), Column('kinds', Text, nullable=False), Column('environments', Text, nullable=False))
+    Column('capacity', Text, nullable=False), Column('kinds', Text, nullable=False), Column('environments', Text, nullable=False),
+    Column('executor', Text, nullable=False, server_default='process'))
 resource_quotas = Table('resource_quotas', metadata, Column('scope', Text, primary_key=True),
     Column('subject', Text, primary_key=True), Column('revision', BigInteger, nullable=False), Column('capacity', Text, nullable=False))
 job_resource_requests = Table('job_resource_requests', metadata,
@@ -56,18 +57,22 @@ members = Table('project_members', metadata,
 branches = Table('project_branches', metadata,
     Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
     Column('head_revision', Text, nullable=False), Column('owner', Text, nullable=False),
-    Column('protected', Integer, nullable=False))
+    Column('protected', Integer, nullable=False), Column('base_revision', Text), Column('request_key', Text))
+Index('ix_branch_request_key', branches.c.project_id, branches.c.owner, branches.c.request_key, unique=True)
 revisions = Table('experiment_revisions', metadata,
     Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
     Column('parent_id', Text), Column('author', Text, nullable=False),
     Column('snapshot_ref', Text, nullable=False), Column('journal_ref', Text),
     Column('source_refs', Text, nullable=False, server_default='{}'),
+    Column('prepared_refs', Text, nullable=False, server_default='{}'),
     Column('fingerprint', Text, nullable=False), Column('created_at', Text, nullable=False))
 drafts = Table('project_drafts', metadata,
     Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
     Column('branch_id', Text, nullable=False), Column('user_id', Text, nullable=False),
     Column('base_revision', Text, nullable=False), Column('payload', Text, nullable=False),
-    Column('status', Text, nullable=False), Column('error_code', Text))
+    Column('status', Text, nullable=False), Column('error_code', Text), Column('request_key', Text),
+    Column('request_hash', Text), Column('response', Text))
+Index('ix_configuration_request_key', drafts.c.project_id, drafts.c.user_id, drafts.c.request_key, unique=True)
 events = Table('project_events', metadata,
     Column('project_id', Text, primary_key=True), Column('cursor', BigInteger, primary_key=True),
     Column('kind', Text, nullable=False), Column('branch_id', Text), Column('revision', Text),
@@ -109,7 +114,7 @@ auth_tokens = Table('auth_tokens', metadata,
     Column('id', Text, primary_key=True), Column('token_hash', Text, nullable=False, unique=True),
     Column('account_id', Text, nullable=False), Column('auth_epoch', BigInteger, nullable=False),
     Column('project_id', Text, nullable=False), Column('scopes', Text, nullable=False),
-    Column('audience', Text, nullable=False), Column('agent_id', Text),
+    Column('audience', Text, nullable=False), Column('agent_id', Text), Column('parent_session_hash', Text),
     Column('created', Float, nullable=False), Column('expires', Float, nullable=False),
     Column('revoked', Integer, nullable=False))
 auth_migrations = Table('auth_migrations', metadata,
@@ -127,3 +132,19 @@ doc_remotes = Table('doc_remotes', metadata,
     Column('project_id', Text, primary_key=True), Column('url', Text, nullable=False),
     Column('branch', Text, nullable=False), Column('revision', BigInteger, nullable=False),
     Column('allow_local', Integer, nullable=False), Column('synced_head', Text))
+
+workspaces = Table('code_workspaces', metadata,
+    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('branch_id', Text, nullable=False), Column('user_id', Text, nullable=False),
+    Column('base_revision', Text, nullable=False), Column('head_commit', Text, nullable=False),
+    Column('version', BigInteger, nullable=False), Column('graph_name', Text, nullable=False),
+    Column('applied_revision', Text, nullable=False), Column('applied_source_hash', Text, nullable=False),
+    Column('created_at', Float, nullable=False), Column('updated_at', Float, nullable=False))
+workspace_requests = Table('workspace_requests', metadata,
+    Column('id', Text, primary_key=True), Column('workspace_id', Text, nullable=False),
+    Column('user_id', Text, nullable=False), Column('request_key', Text, nullable=False),
+    Column('request_hash', Text, nullable=False), Column('payload', Text, nullable=False),
+    Column('status', Text, nullable=False), Column('response', Text), Column('created_at', Float, nullable=False))
+workspace_runs = Table('workspace_runs', metadata,
+    Column('job_id', Text, primary_key=True), Column('workspace_id', Text, nullable=False),
+    Column('code_commit', Text, nullable=False), Column('source_ref', Text, nullable=False))

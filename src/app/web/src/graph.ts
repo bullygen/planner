@@ -6,6 +6,29 @@ export type Step = { operation: string; obj?: string | null; after?: string | st
 export type Pipeline = Entity & { type: 'PipelineDefinition'; steps: Record<string, Step> };
 export type Positions = Record<string, { x: number; y: number }>;
 
+// Display levels only. Dispatch and cycle validation remain in MSB.
+export function dependencyDepths(nodes: { id: string }[], edges: { source: string; target: string }[]) {
+  const pending = new Map(nodes.map(node => [node.id, 0]));
+  const children = new Map(nodes.map(node => [node.id, [] as string[]]));
+  const depth = new Map(nodes.map(node => [node.id, 0]));
+  for (const edge of edges) if (pending.has(edge.source) && pending.has(edge.target)) {
+    pending.set(edge.target, pending.get(edge.target)! + 1); children.get(edge.source)!.push(edge.target);
+  }
+  const ready = nodes.filter(node => pending.get(node.id) === 0).map(node => node.id);
+  for (let index = 0; index < ready.length; index++) {
+    const id = ready[index];
+    for (const child of children.get(id)!) {
+      depth.set(child, Math.max(depth.get(child)!, depth.get(id)! + 1));
+      pending.set(child, pending.get(child)! - 1);
+      if (!pending.get(child)) ready.push(child);
+    }
+  }
+  let last = 0;
+  for (const value of depth.values()) last = Math.max(last, value);
+  for (const [id, count] of pending) if (count) depth.set(id, last + 1);
+  return depth;
+}
+
 export function editParameters(step: Step, values: Record<string, unknown>, keys = Object.keys(values)): Step {
   const edited = structuredClone(step);
   for (const key of keys) {
@@ -50,6 +73,12 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
         label: 'порядок', style: { strokeDasharray: '5 4' }, deletable: false });
     }
     previous = id;
+  }
+  const depths = dependencyDepths(nodes, edges), lanes = new Map<number, number>();
+  for (const node of nodes) if (pipeline.steps[node.id]) {
+    const level = Math.max(1, depths.get(node.id) ?? 1), lane = lanes.get(level) ?? 0;
+    lanes.set(level, lane + 1);
+    if (!positions[node.id]) node.position = { x: 340 + (level - 1) * 280, y: 50 + lane * 140 };
   }
   return { nodes, edges };
 }

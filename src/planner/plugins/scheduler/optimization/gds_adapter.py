@@ -7,26 +7,24 @@
 
 import math
 from copy import deepcopy
+from typing import ClassVar
 
 import gds
 
-from planner.runtime.registry import engine_spec
 from planner.domain import Action, ExperimentIntent, ScheduleCandidate
 from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
-from planner.physics.astrometry.geometry import source_coordinates
-from planner.physics.astrometry.geometry import unit_direction
-
+from planner.physics.astrometry.geometry import source_coordinates, unit_direction
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.optimization.statistics import ProblemAudit
-from planner.plugins.scheduler.optimization.statistics import measured_search
+from planner.plugins.scheduler.optimization.statistics import ProblemAudit, measured_search
+from planner.runtime.registry import engine_spec
 
 
 class GdsScheduler:
     """Поиск GDS и независимое подтверждение результата после декодирования."""
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
-    IMPLEMENTATION_FILES = {"dynamics_contract": '../../../ports/dynamics.py',
+    IMPLEMENTATION_FILES: ClassVar = {"dynamics_contract": '../../../ports/dynamics.py',
                             'antenna_instruments': '../../experiment/antenna/instruments.py',
                             'instrument_measurement_contract': '../../science/instruments.py',
                             "dynamic_result_contract": '../../../domain/dynamics.py',
@@ -160,6 +158,7 @@ class GdsScheduler:
         scenario, config = intent.scenario, intent.scenario.config
         if self.physical_checks and self.dynamics_adapter is None and scenario.scenario == 'antennaarray':
             from inspect import unwrap
+
             from planner.plugins.twin.antenna.antennaarray import AntennaTwin
             try:
                 model = unwrap(self._selected_twin)
@@ -181,9 +180,9 @@ class GdsScheduler:
             validate_predicate_bindings(scenario, intent.goals.get_items(), intent.blocks)
         from planner.domain.preferences import soft_preferences
         preferences = soft_preferences(scenario, intent.goals.get_items(), intent.blocks)
-        from planner.domain.formula_constraints import snapshot_formulas, block_formulas
+        from planner.domain.formula_constraints import block_formulas, snapshot_formulas
         formulas = snapshot_formulas(scenario, intent.goals.get_items()) + block_formulas(scenario, intent.blocks)
-        from planner.domain.precedence import snapshot_precedences, block_precedences, validate_precedence
+        from planner.domain.precedence import block_precedences, snapshot_precedences, validate_precedence
         snapshot_precedences(scenario, intent.goals.get_items())
         nested_precedences = block_precedences(scenario, intent.blocks)
         # Проверить физический каталог до создания native сетки/состояния GDS.
@@ -230,8 +229,10 @@ class GdsScheduler:
         constraints = list(config.get("constraints", [])) + nested_precedences
         block_members = {key for block in intent.blocks for key in block.goal_map.values()}
         if scenario.scenario == "spacecraft":
-            from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_constraints
-            from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
+            from planner.plugins.scheduler.spacecraft.spacecraft_calibration import (
+                calibration_constraints,
+                calibration_sources,
+            )
             constraints.extend(calibration_constraints(intent.goals))
             for source in calibration_sources(scenario):
                 previous = sources.get(source["source_id"])
@@ -278,8 +279,7 @@ class GdsScheduler:
         auxiliaries, auxiliary_resource = set(), None
         primary_names = {}
         if scenario.scenario in {'spacecraft', 'svlbi'}:
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_auxiliary
+            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary, validate_auxiliary
             if 'concurrent_actions' in config:
                 from planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_lanes
                 validate_lanes(goals)
@@ -357,8 +357,7 @@ class GdsScheduler:
         if scenario.scenario in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.spacecraft_parallel import install_duplicate_streams
             install_duplicate_streams(problem, goals)
-        from planner.plugins.scheduler.formulas import install_formula_constraints
-        from planner.plugins.scheduler.formulas import install_precedence
+        from planner.plugins.scheduler.formulas import install_formula_constraints, install_precedence
         install_formula_constraints(problem, formulas, goals, origin_s=origin, quantum_s=quantum)
         from planner.plugins.scheduler.preferences import install_preferences
         install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window)
@@ -378,8 +377,7 @@ class GdsScheduler:
         wrapper = None
         physical_callbacks = None
         if any(goal.parameters.get("routine_preconditions") for goal in goals):
-            from planner.plugins.scheduler.routine_callbacks import duration_guard
-            from planner.plugins.scheduler.routine_callbacks import nominal_duration
+            from planner.plugins.scheduler.routine_callbacks import duration_guard, nominal_duration
             wrapper = lambda provider: duration_guard(provider, goals, scenario, origin_s=origin)
             if not self.physical_checks:
                 problem.set_duration_provider(wrapper(nominal_duration), "routine-time-1.0")
@@ -432,12 +430,13 @@ class GdsScheduler:
         from planner.plugins.scheduler.spacecraft.spacecraft_controls import prepare_controls
         intent = prepare_controls(intent, window)
         if intent.scenario.scenario == "spacecraft" and not _calibration_choices_bound:
-            from planner.plugins.scheduler.spacecraft.calibration import plan_calibrations
-            from planner.plugins.scheduler.spacecraft.calibration import calibration_targets
+            from planner.plugins.scheduler.spacecraft.calibration import (
+                calibration_targets,
+                plan_calibrations,
+            )
             needed = calibration_targets(intent, window)
         elif intent.scenario.scenario == "svlbi" and not _calibration_choices_bound:
-            from planner.plugins.scheduler.svlbi_calibration import plan_calibrations
-            from planner.plugins.scheduler.svlbi_calibration import calibration_targets
+            from planner.plugins.scheduler.svlbi_calibration import calibration_targets, plan_calibrations
             needed = calibration_targets(intent, window)
         else:
             needed = []
@@ -533,8 +532,10 @@ class GdsScheduler:
                     actions.append(action)
                     candidate_goals.add(goal)
         elif intent.scenario.scenario in ("spacecraft", "svlbi"):
-            from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
-            from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import transition_action
+            from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import (
+                goal_for_transition,
+                transition_action,
+            )
             for segment in solved.segments:
                 if segment.kind == "transition" and segment.end > segment.begin:
                     action = transition_action(goals[segment.action], origin + segment.begin, segment.end - segment.begin,

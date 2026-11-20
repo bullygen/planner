@@ -76,7 +76,7 @@ function Application() {
       <button onClick={() => setOpened({ id: project.id, branch: branchName })}>Открыть рабочую ветвь</button>
     </li>)}</ul>
     {!projects.isPending && projects.data?.length === 0 && <p>Создайте проект, затем рабочую ветвь для своей конфигурации.</p>}
-    <p><a href="/">Прежний интерфейс</a> · <a href="/reference/index.html">Руководство</a></p>
+    <p><a href="/reference/index.html">Руководство</a></p>
   </main>;
 }
 

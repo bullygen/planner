@@ -46,8 +46,8 @@ def test_reference_requires_session_and_preserves_csp(tmp_path, monkeypatch):
         catalogue = client.get("/api/catalogue").json()
         assert catalogue["reference_url"] == "/reference/index.html"
         assert catalogue["configuration_help"]["schema_version"] == "configuration-help-1.0"
-        assert client.get("/static/configuration_help.js").status_code == 200
-        assert client.get("/static/preferences.js").status_code == 200
+        assert client.get('/workbench/').status_code == 200
+        assert client.get('/static/preferences.js').status_code == 404
         response = client.get("/reference/index.html")
         assert response.status_code == 200 and "Справочник" in response.text
         assert "unsafe-inline" not in response.headers["content-security-policy"]
@@ -63,7 +63,7 @@ def test_configuration_versions_keep_original_and_publish_supported_types(server
     catalogue = client.get("/api/catalogue").json()
     assert "ScenarioGeneratorConfig" in catalogue["configuration_types"]
     assert "TwinRunResult" not in catalogue["configuration_types"]
-    assert client.get("/static/configuration_editor.js").status_code == 200
+    assert client.get('/workbench/').status_code == 200
     assert client.post("/api/projects", json={"id": "configuration-versions"}).status_code == 200
     url = "/api/projects/configuration-versions"
     fingerprint = client.get(url).json()["fingerprint"]

@@ -4,23 +4,23 @@ GDS state каждой станции содержит q/v, время сост�
 источника. Это позволяет продолжить tracking в gap, включая локальное окно.
 """
 
-import gds
 import math
 from types import SimpleNamespace
 
+import gds
+
 from planner.errors import PlannerError
-from planner.physics.antenna.antenna import advance_drive_state
-from planner.physics.antenna.antenna import available
-from planner.physics.antenna.antenna import initial_drive_state
-from planner.physics.antenna.antenna import observing_available
-from planner.physics.antenna.antenna import track_until
-from planner.physics.antenna.antenna import transition
-from planner.physics.antenna.antenna import visibility
-from planner.physics.antenna.antenna_motion import DRIVE_STATE_FIELDS
-from planner.physics.antenna.antenna_motion import drive_state_vector
-from planner.physics.antenna.antenna_counters import completed_long_slew_count
-from planner.physics.antenna.antenna_counters import count_to_gds
-from planner.physics.antenna.antenna_counters import long_slew_count
+from planner.physics.antenna.antenna import (
+    advance_drive_state,
+    available,
+    initial_drive_state,
+    observing_available,
+    track_until,
+    transition,
+    visibility,
+)
+from planner.physics.antenna.antenna_counters import completed_long_slew_count, count_to_gds, long_slew_count
+from planner.physics.antenna.antenna_motion import DRIVE_STATE_FIELDS, drive_state_vector
 from planner.physics.astrometry.geometry import eop_values
 from planner.plugins.scheduler.optimization.statistics import count_gds
 
@@ -47,7 +47,10 @@ def scheduler_state_vector(stations, sources, states=None, *, physical=False):
 def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None):
     """Зарегистрировать физические providers наземной сети в общей задаче GDS."""
     config, quantum = scenario.config, scenario.time_quantum_s
-    from planner.plugins.experiment.antenna.instruments import check_instrument_interval, instrument_definitions
+    from planner.plugins.experiment.antenna.instruments import (
+        check_instrument_interval,
+        instrument_definitions,
+    )
     instruments = instrument_definitions(scenario) if 'system_instruments' in config else None
     eop, source_ids = eop_values(config), sorted(sources)
     counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
@@ -122,8 +125,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
             if request.state[-1] == 1.:
                 from planner.domain import Action
                 from planner.domain.routine_conditions import first_termination, has_runtime_conditions
-                from planner.plugins.twin.antenna.antenna_routines import condition_samples
-                from planner.plugins.twin.antenna.antenna_routines import tracking_reader
+                from planner.plugins.twin.antenna.antenna_routines import condition_samples, tracking_reader
                 context = SimpleNamespace(scenario=scenario, goals=SimpleNamespace(get_items=lambda: [goal]))
                 if has_runtime_conditions(context):
                     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,

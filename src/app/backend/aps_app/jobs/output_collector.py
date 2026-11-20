@@ -100,6 +100,25 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
     # Check every returned reference, but publish bytes only for actual outputs.
     for reference in references:
         private_path(reference)
+    descriptor = jobs.catalogue.resolve(request['operation'], request['attributes'])
+    if descriptor.capabilities.get('collector_validation'):
+        from types import SimpleNamespace
+
+        from planner.storage.payloads import hydrate
+        if digest(descriptor.describe()) != request['operation_contract']['descriptor_sha256']:
+            _reject('Контракт collector не совпадает с закреплённым запросом')
+        if not result_name or set(outputs) != {result_name}:
+            _reject('Операция объявляет ровно один результат с именованными артефактами')
+        class Reader:
+            def read_artifact(self, project_id, reference):
+                if project_id != job['project_id'] or reference.size_bytes > 16 * 1024**2:
+                    _reject('Metadata для проверки collector превышают предел')
+                return private_path(reference).read_bytes()
+        reader = Reader()
+        context = SimpleNamespace(project=initial, artifact_store=reader,
+            materialize=lambda entity: hydrate(entity, reader, job['project_id']))
+        descriptor.validate_result(outputs[result_name], job_subject(initial, request['object_name']),
+            {key: value for key, value in request['attributes'].items() if key != 'compute_budget'}, context=context)
     retained = artifact_references([manifest_data, *[item.to_dict() for item in outputs.values()]])
     inputs = {(ref.relative_path, ref.sha256, ref.size_bytes) for ref in input_references(request)}
     for reference in retained:

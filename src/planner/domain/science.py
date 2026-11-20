@@ -24,7 +24,7 @@ def finite_science_payload(entity, *, code='SCIENCE_RESULT_INVALID'):
         raise PlannerError(code, 'Научные данные должны быть конечным JSON; неизвестное — None') from error
 
 
-def checked_instrument_selection(execution):
+def checked_instrument_selection(execution, *, engine_id):
     """A declared instrument model receives the selected immutable definition."""
     selection = execution.provenance.get('instrument_selection')
     if (not isinstance(selection, dict) or not isinstance(selection.get('instrument_id'), str)
@@ -35,6 +35,12 @@ def checked_instrument_selection(execution):
     if (not isinstance(definition, dict) or selection.get('definition_hash') != digest(definition)
             or selection.get('carrier_id') != definition.get('carrier_id')):
         raise PlannerError('INSTRUMENT_CONTEXT_CHANGED', 'Контекст не соответствует закреплённому описанию прибора')
+    model = definition.get('measurement_model')
+    configured = execution.schedule.scenario.config.get('module_parameters', {})
+    if (not isinstance(model, dict) or model.get('observation') != engine_id
+            or not isinstance(configured, dict) or digest(configured.get(engine_id)) != digest(model.get('parameters'))
+            or 'science_config' in model and digest(execution.schedule.scenario.config.get('science')) != digest(model['science_config'])):
+        raise PlannerError('INSTRUMENT_CONTEXT_CHANGED', 'Модель или её параметры отличаются от объявления прибора')
     return selection
 
 

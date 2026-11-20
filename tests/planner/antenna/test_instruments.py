@@ -7,7 +7,10 @@ import pytest
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.plugins.experiment.antenna.instruments import attach_observing_instrument, check_instrument_interval
+from planner.plugins.experiment.antenna.instruments import (
+    attach_observing_instrument,
+    check_instrument_interval,
+)
 from planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
 from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.experiment.system_bindings import bind_system
@@ -71,7 +74,7 @@ def test_instruments_are_distinct_but_share_one_state_and_one_physical_exposure(
 
 
 def test_l2_respects_instrument_outage_without_creating_a_second_drive():
-    source, system, project = instrument_system(unavailable=[[60., 75.]])
+    _source, system, project = instrument_system(unavailable=[[60., 75.]])
     with MissionPlanner(project) as planner:
         program = compile_system_program(planner, bind_system(planner, system))
         plan = planner.schedule(program)
@@ -102,9 +105,8 @@ def test_unknown_availability_and_conflicting_shared_resource_are_explicit():
 def test_missing_mount_or_duplicate_identity_is_not_accepted():
     source, system, project = instrument_system()
     system.data['mounts'] = system.data['mounts'][:1]
-    with MissionPlanner(project) as planner:
-        with pytest.raises(PlannerError, match='EXPERIMENT_SYSTEM_INVALID'):
-            compile_system_program(planner, bind_system(planner, system))
+    with MissionPlanner(project) as planner, pytest.raises(PlannerError, match='EXPERIMENT_SYSTEM_INVALID'):
+        compile_system_program(planner, bind_system(planner, system))
     original = deepcopy(source.to_dict())
     with pytest.raises(PlannerError, match='SYSTEM_INSTRUMENT_DUPLICATE'):
         attach_observing_instrument(source, instrument_id='rx_a', title='same', carrier_id='synthetic-0',
@@ -113,9 +115,19 @@ def test_missing_mount_or_duplicate_identity_is_not_accepted():
 
 
 def test_no_measurement_model_is_never_replaced_with_the_global_science_profile():
-    source, system, project = instrument_system()
+    _source, system, project = instrument_system()
     with MissionPlanner(project) as planner:
         program = compile_system_program(planner, bind_system(planner, system))
         execution = planner.simulate(planner.schedule(program))
         answer = planner.run_task(execution, task='synthesize_instrument', instrument_id='rx_a', seed=3, raise_on_error=False)
         assert not answer.ok and 'INSTRUMENT_MODEL_REQUIRED' in answer.error
+
+
+def test_instrument_resources_are_local_to_their_carrier():
+    source = demo_intent(scan_count=1)
+    carriers = [row['station_id'] for row in source.scenario.config['stations'][:2]]
+    for name, carrier in zip(('a', 'b'), carriers, strict=True):
+        source = attach_observing_instrument(source, instrument_id=name, title=name, carrier_id=carrier,
+            position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.],
+            observation_contract={'available': True, 'unavailable': [], 'exclusive_resources': ['feed']})
+    check_instrument_interval(source.scenario, {'instrument_ids': ['a', 'b']}, carriers, 60., 80.)

@@ -1,0 +1,88 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Entity } from './api.ts';
+import type { WorldActions } from './world-tools.tsx';
+import { filterGoals, goalRows, sourceRows } from './goals.ts';
+import ContractForm from './contract-forms.tsx';
+
+export default function GoalsTable({ entity, close, actions }: { entity: Entity; close: () => void; actions?: WorldActions }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState(''), [kind, setKind] = useState(''), [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<'goals' | 'sources'>('goals');
+  const [sourceQuery, setSourceQuery] = useState(''), [sourceId, setSourceId] = useState<string | null>(null);
+  const [targetFilter, setTargetFilter] = useState<string | null>(null);
+  const rows = useMemo(() => goalRows(entity), [entity]);
+  const sources = useMemo(() => sourceRows(entity, rows), [entity, rows]);
+  const bySource = useMemo(() => new Map(sources.map(source => [source.id, source])), [sources]);
+  const matches = useMemo(() => filterGoals(rows, query, kind).filter(row => targetFilter === null || row.value.target_id === targetFilter), [rows, query, kind, targetFilter]);
+  const sourceMatches = useMemo(() => sources.filter(source => [source.id, source.title, source.kind,
+    ...source.bindings.map(binding => binding.input_ref)].join(' ').toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase())), [sources, sourceQuery]);
+  const pages = Math.max(1, Math.ceil((tab === 'goals' ? matches.length : sourceMatches.length) / 50)), current = Math.min(page, pages - 1);
+  const chosen = rows.find(row => row.key === selected);
+  const chosenSource = sources.find(source => source.id === sourceId);
+  const descriptor = chosen && actions?.context?.forms['part:experiment_system:' + chosen.section];
+  useEffect(() => {
+    dialog.current?.showModal();
+    return () => dialog.current?.close();
+  }, []);
+  function download() {
+    const data = tab === 'goals' ? { source: entity.name, rows: matches.map(row => ({ section: row.section, value: row.value })) }
+      : { source: entity.name, sources: sourceMatches };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = tab === 'goals' ? 'goals.json' : 'sources.json'; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return <dialog ref={dialog} className="goals-dialog" aria-labelledby="goals-title" onCancel={event => { event.preventDefault(); close(); }}>
+    <header><div><h2 id="goals-title">Программа действий</h2><span>{entity.name} · заданий {rows.length} · источников {sources.length}</span></div>
+      <button autoFocus onClick={close} aria-label="Закрыть таблицу целей">Закрыть ×</button></header>
+    <nav className="board-modes" role="tablist" aria-label="Программа и каталог">
+      <button role="tab" aria-selected={tab === 'goals'} aria-pressed={tab === 'goals'} onClick={() => { setTab('goals'); setPage(0); }}>Задания</button>
+      <button role="tab" aria-selected={tab === 'sources'} aria-pressed={tab === 'sources'} onClick={() => { setTab('sources'); setPage(0); }}>Источники</button>
+    </nav>
+    <div className="goals-toolbar">{tab === 'goals' ? <><label>Поиск целей<input value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
+      <label>Вид цели<select value={kind} onChange={event => { setKind(event.target.value); setPage(0); }}><option value="">Все виды</option>
+        {[...new Set(rows.map(row => row.kind))].map(value => <option key={value}>{value}</option>)}</select></label>
+      {targetFilter && <button onClick={() => setTargetFilter(null)}>Снять фильтр источника: {targetFilter}</button>}</>
+      : <label>Поиск источников<input value={sourceQuery} onChange={event => { setSourceQuery(event.target.value); setPage(0); }} /></label>}
+      <button onClick={download}>Скачать выбранную таблицу JSON</button></div>
+    <p className="subtle">Задание ссылается на источник: один источник может иметь много наблюдений. Коллекции можно генерировать в Python; открытие таблицы не запускает программу.</p>
+    {tab === 'goals' ? <>
+    <div className="goals-body"><div className="goals-table-scroll"><table><caption>Наблюдения и другие цели · найдено {matches.length}</caption>
+      <thead><tr><th>ID / описание</th><th>Вид</th><th>Объект</th><th>Приборы / ресурсы</th><th>Окно, с</th><th>Длительность, с</th></tr></thead>
+      <tbody>{matches.slice(current * 50, current * 50 + 50).map(row => <tr key={row.key} aria-selected={selected === row.key}>
+        <td><button onClick={() => setSelected(row.key)} aria-label={'Открыть цель ' + row.id}>{row.id}</button>
+          {row.description !== '—' && <small>{row.description}</small>}</td>
+        <td>{row.kind}</td><td>{typeof row.value.target_id === 'string' ? <button aria-label={'Источник ' + row.value.target_id}
+          onClick={() => { setSourceId(row.value.target_id); setSourceQuery(row.value.target_id); setTab('sources'); setPage(0); }}>
+            {bySource.get(row.value.target_id)?.title ?? row.target}</button> : row.target}</td><td>{row.participants}</td><td>{row.window}</td><td>{row.duration}</td>
+      </tr>)}</tbody></table>{!matches.length && <p>Нет целей, соответствующих фильтру.</p>}</div>
+      {chosen && <aside className="goal-details window-content"><header><h3>{chosen.id}</h3><button onClick={() => setSelected(null)}>Скрыть описание</button></header>
+        {descriptor && actions?.world && actions.context ? <><ContractForm id={'part:experiment_system:' + chosen.section}
+          idPrefix={'goal_' + chosen.section + '_' + chosen.index} descriptor={descriptor} data={chosen.value}
+          context={actions.context} disabled={!actions.editable} readOnlyFields={['id']}
+          rootData={actions.world} rootPath={['data', chosen.section, chosen.index]} onRootChange={actions.update}
+          onChange={value => { const next = structuredClone(actions.world!); next.data[chosen.section][chosen.index] = value; actions.update(next); }} />
+          <p>Правки остаются в черновике. Закройте таблицу и сохраните новую версию мира.</p></>
+          : <pre>{JSON.stringify(chosen.value, null, 2)}</pre>}
+      </aside>}
+    </div></> : <div className="goals-body"><div className="goals-table-scroll"><table><caption>Каталог объектов · найдено {sourceMatches.length}</caption>
+      <thead><tr><th>ID</th><th>Название</th><th>Вид</th><th>Вход модели / object_id</th><th>Задания</th></tr></thead>
+      <tbody>{sourceMatches.slice(current * 50, current * 50 + 50).map(source => <tr key={source.id} aria-selected={source.id === sourceId}>
+        <td><button onClick={() => setSourceId(source.id)}>{source.id}</button></td><td>{source.title}</td><td>{source.kind}</td>
+        <td>{source.bindings.length ? source.bindings.map((binding, i) => <div key={i}>{binding.input_ref} / {binding.object_id}</div>) : 'Описание не входит в выбранную коллекцию'}</td>
+        <td><button aria-label={'Задания источника ' + source.id} onClick={() => { setTargetFilter(source.id); setQuery(''); setKind(''); setTab('goals'); setPage(0); }}>{source.requests}</button></td>
+      </tr>)}</tbody></table>{!sourceMatches.length && <p>Нет источников, соответствующих фильтру.</p>}</div>
+      {chosenSource && <aside className="goal-details window-content"><header><h3>{chosenSource.title}</h3><button onClick={() => setSourceId(null)}>Скрыть описание</button></header>
+        <p>ID: {chosenSource.id} · заданий: {chosenSource.requests}</p>
+        {chosenSource.component ? <pre>{JSON.stringify(chosenSource.component, null, 2)}</pre>
+          : <p>Есть ссылка из задания; описание объекта не входит в выбранную коллекцию или недоступно.</p>}
+        {actions && chosenSource.component && <button onClick={() => { close(); actions.select({ section: 'component', id: chosenSource.id }); }}>Описание объекта мира</button>}
+        {actions && [...new Set(chosenSource.bindings.map(binding => binding.input_ref))].map(input => <button key={input}
+          onClick={() => { close(); actions.select({ section: 'model', id: input }); }}>Вход модели: {input}</button>)}
+      </aside>}
+    </div>}
+    <footer><button disabled={current === 0} onClick={() => setPage(current - 1)}>Предыдущие 50</button>
+      <span aria-live="polite">Страница {current + 1} из {pages}</span>
+      <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Следующие 50</button></footer>
+  </dialog>;
+}

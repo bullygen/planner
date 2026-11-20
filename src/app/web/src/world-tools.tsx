@@ -3,7 +3,9 @@ import ContractForm from './contract-forms.tsx';
 import type { DomainContext } from './domain-fields.tsx';
 import type { Entity } from './api.ts';
 import type { World, WorldSelection } from './world.ts';
+import { instrumentBinding } from './world.ts';
 import { inputContract } from './input-contracts.ts';
+import TwinConnectionHelp from './twin-connection-view.tsx';
 
 export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; select: (selection: WorldSelection) => void;
@@ -14,7 +16,7 @@ export type WorldActions = { world: World | null; selection: WorldSelection | nu
 const kinds = [
   { kind: 'spacecraft', roles: ['carrier'], title: 'Космический аппарат' },
   { kind: 'instrument', roles: ['instrument'], title: 'Прибор / сенсор' },
-  { kind: 'antenna', roles: ['carrier', 'instrument'], title: 'Антенна' },
+  { kind: 'antenna', roles: ['carrier'], title: 'Антенна' },
   { kind: 'sky_source', roles: ['target'], title: 'Источник / цель' },
   { kind: 'transmitter', roles: ['transmitter'], title: 'Передатчик' },
   { kind: 'receiver', roles: ['receiver'], title: 'Приёмник' },
@@ -37,7 +39,7 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
       <p>{actions.world.name || 'Новый состав'} · {actions.dirty ? 'черновик' : 'сохранённая версия'}</p>
       <div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
         onClick={() => actions.addComponent(item.kind, item.roles, item.title)}>+ {item.title}</button>)}</div>
-      <label htmlFor="world-model">Вход цифрового двойника</label><select id="world-model" value={model} onChange={event => setModel(event.target.value)}>
+      <label htmlFor="world-model">Вход внешнего цифрового двойника</label><select id="world-model" value={model} onChange={event => setModel(event.target.value)}>
         <option value="">Выберите вход модели</option>{models.map(item => <option key={String(item.value)} value={String(item.value)}>{item.label}</option>)}
       </select>
       <button disabled={!model} onClick={() => actions.showModel(model)}>Показать модель на доске</button>
@@ -64,10 +66,20 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
 export function WorldInspector({ actions }: { actions: WorldActions }) {
   const { world, selection, context } = actions;
   if (!world || !selection || !context) return <section className="panel-content"><p>Выберите объект или связь мира на доске.</p></section>;
+  if (selection.section === 'instrument_model') {
+    const bound = instrumentBinding(world, selection.id, context.project.items ?? {});
+    return <section className="panel-content"><h2>Модель измерения прибора</h2>
+      <p>{bound?.definition.title ?? selection.id}</p><p>{bound?.model?.observation ?? 'Модель не задана или недоступна'}</p>
+      {bound && <p>Прибор: <code>{bound.id}</code> · Вход: <code>{bound.input.name}</code></p>}
+      {bound?.model?.science && <p>Обработка: {bound.model.science}</p>}
+      <p>Измерения использует отдельная операция «Получить измерения выбранного прибора». История движения носителя сохраняется общей.</p>
+      <button disabled={!actions.editable || !bound?.input} onClick={() => bound && actions.copyModel(bound.input)}>Новая версия входа с параметрами прибора</button>
+    </section>;
+  }
   if (selection.section === 'model') {
     const model = context.project.items?.[selection.id];
     return <section className="panel-content"><h2>{selection.id}</h2><p>Сохранённый вход внешнего цифрового двойника.</p>
-      <p>{String(model?.scenario?.profile?.twin ?? 'L3 не задан')}</p>
+      <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
       <button disabled={!actions.editable || !model} onClick={() => actions.copyModel(model as Entity)}>Новая версия модели</button>
       <p>Перетащите выход модели на вход физического объекта, затем выберите его object_id. Один вход может описывать несколько объектов.</p>
     </section>;

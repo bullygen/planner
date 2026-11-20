@@ -35,6 +35,8 @@ def install_routes(app, projects, authorize, json_body):
         with MissionPlanner(MissionProject(name='run-options'), plugins=projects.plugins, artifact_store=projects.store) as planner:
             return export_environment(planner=planner, allow_checkout=True)
 
+    app.state.runtime_catalogue = local_catalogue
+
     def budgets():
         policy = policy_status(projects.store.root)
         limits = {kind: values | {key: min(values[key], ceiling) for key, ceiling in policy['ceilings'][kind].items()}

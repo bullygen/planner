@@ -66,8 +66,7 @@ def test_http_composition_uses_existing_queue_and_reopens_with_exact_sources(pro
         client.headers['x-csrf-token'] = login.json()['csrf_token']
         catalogue = client.get('/api/catalogue').json()
         assert 'training_project' in catalogue['tasks']
-        asset = next(view for view in catalogue['web_extensions'] if view['name'] == 'training')
-        assert 'Сохранить состав' in client.get(asset['module']).text
+        assert not any(view['name'] == 'training' for view in catalogue['web_extensions'])
         response = client.post('/api/projects/' + planner.project.name + '/operations/run_task', json={
             'object_name': 'source-v1', 'fingerprint': planner.project.fingerprint(),
             'attributes': {'task': 'training_project', 'bindings': bindings}})

@@ -31,7 +31,11 @@ def prepare_antenna_program(source, context):
             'Нужна явная поддержка дополнительных настроек и правил прежней программы', fields=sorted(unknown))
     stations = {row['station_id'] for row in config['stations']}
     sources = {row['source_id'] for row in config['sources']}
-    from planner.plugins.experiment.antenna.instruments import check_mount, instrument_definitions, selected_instruments
+    from planner.plugins.experiment.antenna.instruments import (
+        check_mount,
+        instrument_definitions,
+        selected_instruments,
+    )
     instruments = instrument_definitions(source)
     mounted = {}
     for mount in system['mounts']:

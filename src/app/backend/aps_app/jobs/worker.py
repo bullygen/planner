@@ -26,6 +26,10 @@ def recover_orphans(jobs, *, pool_id=None):
         allocation = job.get('resource_allocation')
         if allocation is not None and allocation['pool_id'] != pool_id:
             continue
+        directory = jobs.store.project_path(job['project_id']) / 'runs' / job['id']
+        if (directory / 'container-claim.json').exists():
+            # A missing host Python PID is never proof that a container stopped.
+            continue
         alive = False
         if job["pid"]:
             try:
@@ -72,7 +76,7 @@ def recover_orphans(jobs, *, pool_id=None):
     return recovered
 
 
-def supervise_job(store, jobs, current, *, executor='connected'):
+def supervise_job(store, jobs, current, *, executor='connected', container_executor=None):
     """Capacity is released only after this supervisor proves process-tree termination."""
     lifecycle = {'launch_attempted': False, 'stopped': False}
     from aps_app.jobs.claim_keeper import ClaimKeeper
@@ -81,6 +85,9 @@ def supervise_job(store, jobs, current, *, executor='connected'):
     try:
         with ClaimKeeper(jobs, current, directory) as keeper:
             try:
+                if executor == 'podman':
+                    from aps_app.jobs.container_worker import supervise_container
+                    return supervise_container(store, jobs, current, keeper, lifecycle, container_executor)
                 return _supervise_job(store, jobs, current, executor=executor, lifecycle=lifecycle, keeper=keeper)
             except JobInterrupted as interruption:
                 keeper.finish_preparation()
@@ -88,17 +95,23 @@ def supervise_job(store, jobs, current, *, executor='connected'):
     finally:
         if not lifecycle['launch_attempted'] or lifecycle['stopped']:
             jobs.queue.release_resources(current['id'], current['token'], current['fencing_token'],
-                executor_stopped=True, receipt={'reason': 'process_tree_stopped' if lifecycle['stopped'] else 'not_started',
-                    'executor': executor, 'marker': lifecycle.get('marker'), 'exit_code': lifecycle.get('exit_code')})
+                executor_stopped=True, receipt={'reason': 'container_stop_proved' if lifecycle.get('stop_receipt') else
+                    'process_tree_stopped' if lifecycle['stopped'] else 'not_started',
+                    'executor': executor, 'marker': lifecycle.get('marker'), 'exit_code': lifecycle.get('exit_code'),
+                    **({'launcher': lifecycle['stop_receipt']} if lifecycle.get('stop_receipt') else {})})
 
 
 def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     """Принудительный предел снаружи native/GDS/PyTorch и сохранение usage при resume."""
     directory = store.project_path(current["project_id"]) / "runs" / current["id"]
     request = jobs.read_request(current, control=keeper.check)
+    from aps_app.jobs.execution_receipt import require_executor
+    require_executor(request, executor)
     from aps_app.jobs.job_publication import reconcile_completion, require_retry_safe
     if reconcile_completion(store, jobs, current, request=request):
         return
+    if (directory / 'container-claim.json').exists():
+        raise PlannerError('LAUNCH_EXECUTOR_REQUIRED', 'Контейнерное задание возобновляется только через podman executor')
     require_retry_safe(directory)
     kind = current['execution_kind']
     limits = resolve_limits(current["attributes"].get("compute_budget"), data_root=store.root, kind=kind, snapshot=True)
@@ -210,9 +223,15 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
         publish_receipt(store, current, jobs.get(current['id']), directory, usage, requirements=requirements)
 
 
-def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='connected', pool_id=None):
+def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='connected', pool_id=None, launcher_config=None):
     """Worker не делает fork живого MSB graph; child заново открывает immutable snapshot."""
     store, stopping = ProjectStore(data_root), False
+    container_executor = None
+    if executor == 'podman':
+        if launcher_config is None:
+            raise PlannerError('LAUNCH_CONFIG_REQUIRED', 'Для podman worker нужна конфигурация launcher')
+        from aps_app.jobs.container_executor import ContainerExecutor
+        container_executor = ContainerExecutor.from_config(launcher_config)
     jobs = JobManager(store)
     with jobs.queue.database.transaction() as connection:
         selected_pool = jobs.queue.resources.select_pool(connection, pool_id)
@@ -230,20 +249,25 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
 
     previous_handlers = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
+        if container_executor is not None:
+            from aps_app.jobs.container_worker import recover_containers
+            recover_containers(jobs, container_executor, pool_id=pool_id)
         recover_orphans(jobs, pool_id=pool_id)
         recovered_at = time.monotonic()
         while not stopping:
             if time.monotonic() - recovered_at >= 30:
+                if container_executor is not None:
+                    recover_containers(jobs, container_executor, pool_id=pool_id)
                 recover_orphans(jobs, pool_id=pool_id)
                 recovered_at = time.monotonic()
-            current = jobs.claim(kind=kind, job_id=job_id, pool_id=pool_id)
+            current = jobs.claim(kind=kind, job_id=job_id, pool_id=pool_id, executor=executor)
             if current is None:
                 if once or job_id is not None:
                     return
                 time.sleep(.5)
                 continue
             try:
-                supervise_job(store, jobs, current, executor=executor)
+                supervise_job(store, jobs, current, executor=executor, container_executor=container_executor)
             except Exception as error:  # noqa: BLE001 - keep the supervisor alive after arbitrary child/provider failures
                 # Сервер мог измениться после enqueue/resume. Недоступная
                 # ёмкость до Popen не должна лишать snapshot возможности resume.

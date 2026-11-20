@@ -23,6 +23,10 @@ L4.infer. data_schema задаёт формат измерений, observation_
 лишь успеха L3.
 
 Настройки лежат в `scenario.config['module_parameters'][module.name]`.
+Для модели отдельного прибора объявите `instrument_selection=True` и используйте
+[явный выбор прибора](../L3_simulator/antenna/instruments.md) через
+`synthesize_instrument`. Проверенный selector передаётся генератору до вызова;
+общий генератор эксперимента без такого контракта не переименовывается в прибор.
 [Объявление Module, блокнот, установка и проверки пакета](../architecture/EXTENSIONS.md)
 одинаковы для всех уровней; ниже — физическая задача и полный пример.
 

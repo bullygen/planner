@@ -36,7 +36,6 @@ def checksum(path):
 def source_hashes():
     paths = list((WEB / 'src').rglob('*')) + list((WEB / 'generated').glob('*')) + [WEB / name for name in
         ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json', 'compile-forms.mjs')]
-    paths += [ROOT / 'src/app/backend/aps_app/ui' / name for name in ('input_form.js', 'module_selector.js')]
     return {os.path.relpath(path, WEB): checksum(path) for path in sorted(paths) if path.is_file()}
 
 

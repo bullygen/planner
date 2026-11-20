@@ -37,6 +37,8 @@ class ClaimKeeper:
                 return
 
     def __enter__(self):
+        if self.previous.get('wall_time_s', 0.) is None or self.previous.get('cpu_accounting_complete') is False:
+            raise PlannerError('JOB_USAGE_UNCONFIRMED', 'Прежняя попытка не сохранила полный расход бюджета; автоматический resume запрещён')
         self._beat()
         self.thread = threading.Thread(target=self._run, name='aps-claim-' + self.job['id'], daemon=True)
         self.thread.start()

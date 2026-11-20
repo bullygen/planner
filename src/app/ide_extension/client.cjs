@@ -1,0 +1,65 @@
+'use strict';
+
+const { randomUUID } = require('node:crypto');
+
+function connection(value) {
+  const url = new URL(value.origin);
+  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+      !(url.protocol === 'https:' || url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) {
+    throw new Error('Нужен HTTPS origin APS; HTTP разрешён только для loopback.');
+  }
+  if (!/^aps_[a-f0-9]{32}$/.test(value.project) || !/^[a-f0-9]{32}$/.test(value.workspace) ||
+      typeof value.token !== 'string' || !value.token.startsWith('aps_')) throw new Error('Нужны project_id, workspace_id и scoped token.');
+  return { origin: url.origin, project: value.project, workspace: value.workspace, token: value.token };
+}
+
+class WorkspaceClient {
+  constructor(value, transport = fetch) {
+    this.value = connection(value); this.transport = transport;
+    this.base = this.value.origin + '/api/v1/projects/' + this.value.project + '/workspaces/' + this.value.workspace;
+  }
+
+  async request(path = '', body, key) {
+    const response = await this.transport(this.base + path, {
+      method: body === undefined ? 'GET' : 'POST', redirect: 'error',
+      headers: { Accept: 'application/json', Authorization: 'Bearer ' + this.value.token,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(result.message || result.code || 'APS request failed');
+      error.status = response.status; error.receipt = result; throw error;
+    }
+    return result;
+  }
+
+  read() { return this.request(); }
+  file(path) { return this.request('/file?' + new URLSearchParams({ path })); }
+  save(version, path, text, key = randomUUID()) { return this.request('/files', { version, changes: { [path]: text } }, key); }
+  saveFiles(version, changes, key = randomUUID()) { return this.request('/files', { version, changes }, key); }
+  mergePreview(state, targetGraph, revision, key = randomUUID()) {
+    return this.request('/merges', { version: state.version, target_graph: targetGraph, target_revision: revision }, key);
+  }
+  mergeFile(id, path) { return this.request('/merges/' + encodeURIComponent(id) + '/file?' + new URLSearchParams({ path })); }
+  mergeApply(id, version, resolutions, key = randomUUID()) {
+    return this.request('/merges/' + encodeURIComponent(id) + '/apply', { version, resolutions }, key);
+  }
+  validate(state, bindings) { return this.request('/validate', { version: state.version, base_revision: state.base_revision, bindings }); }
+  apply(state, graphName, bindings, key = randomUUID()) {
+    return this.request('/apply', { version: state.version, base_revision: state.base_revision, graph_name: graphName, bindings }, key);
+  }
+  run(state, bindings, budget, environment, key = randomUUID()) {
+    return this.request('/jobs', { version: state.version, bindings, budget, environment }, key);
+  }
+  job(id, result = false) { return this.request('/jobs/' + encodeURIComponent(id) + (result ? '?result=true' : '')); }
+  jobs() { return this.request('/jobs'); }
+  applyScript(state, name, configuration, key = randomUUID()) {
+    return this.request('/scripts', { version: state.version, base_revision: state.base_revision, name, configuration }, key);
+  }
+  runScript(version, scriptRequest, budget, environment, key = randomUUID()) {
+    return this.request('/scripts/jobs', { version, script_request: scriptRequest, budget, environment }, key);
+  }
+}
+
+module.exports = { WorkspaceClient, connection };

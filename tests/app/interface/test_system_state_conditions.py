@@ -38,7 +38,7 @@ def test_state_selectors_read_only_declared_objects_sources_and_units(tmp_path):
     subprocess.run(["node", 'tests/app/interface/system_state_choices_ui.js', str(path)], check=True)
 
 
-def test_state_summary_uses_saved_samples_and_preserves_missing_evidence(tmp_path):
+def test_saved_state_assessment_retains_physical_units_and_ranges(tmp_path):
     from tests.app.experiment.test_system_state_conditions import condition
 
     planner, _, original = observing_system()
@@ -47,6 +47,7 @@ def test_state_summary_uses_saved_samples_and_preserves_missing_evidence(tmp_pat
     result = planner.run_task(
         system_product("summary", value), task="evaluate_experiment_system", repair_limit=0
     )
-    path = tmp_path / "evaluation.json"
-    path.write_text(json.dumps(result.to_dict()))
-    subprocess.run(["node", 'tests/app/interface/system_state_summary_ui.js', str(path)], check=True)
+    check = result.twin.provenance["condition_assessment"]["checks"][0]
+    assert check["units"]["value"] == "rad"
+    assert 0 < check["ranges"]["value"][0] <= check["ranges"]["value"][1] < 2
+    assert check["violated"] is False

@@ -31,8 +31,9 @@ def parser():
     worker.add_argument("--kind", choices=("worker", "trainer"), default="worker")
     worker.add_argument("--once", action="store_true")
     worker.add_argument('--pool', help='ID зарегистрированного ресурсного пула этого worker')
-    worker.add_argument('--executor', choices=('connected', 'offline-process'), default='connected',
+    worker.add_argument('--executor', choices=('connected', 'offline-process', 'podman'), default='connected',
         help='offline-process: установленный локальный job без БД; только доверенный код, не sandbox')
+    worker.add_argument('--launcher-config', help='Серверный JSON profile/key/policy для podman executor')
     bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
@@ -137,7 +138,8 @@ def dispatch(args):
         return
     if args.command == "worker":
         from aps_app.jobs.worker import run_worker
-        run_worker(args.data_root, kind=args.kind, once=args.once, executor=args.executor, pool_id=args.pool)
+        run_worker(args.data_root, kind=args.kind, once=args.once, executor=args.executor, pool_id=args.pool,
+                   launcher_config=args.launcher_config)
         return
     if args.command in {'resources', 'resource-pool', 'resource-quota'}:
         from aps_app.db.database import Database

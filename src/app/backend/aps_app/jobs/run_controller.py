@@ -41,6 +41,8 @@ def execute_job(data_root, job_id, token):
 def _execute_job(store, jobs, job, directory, cleanup):
     job_id, token = job['id'], job['token']
     request = jobs.read_request(job)
+    from aps_app.jobs.execution_receipt import require_executor
+    require_executor(request, 'connected')
     from aps_app.jobs.job_publication import (
         ExternalEffectBoundary,
         reconcile_completion,

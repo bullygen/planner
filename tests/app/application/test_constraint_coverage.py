@@ -40,5 +40,5 @@ def test_http_report_requires_login_and_is_available_to_viewer(tmp_path):
         assert response.status_code == 200, response.text
         assert response.json()["counts"]["revalidation_required"] == 1
         assert client.get(url + "&page_size=201").status_code == 400
-        assert client.get("/static/constraint_coverage.js").status_code == 200
+        assert client.get('/workbench/').status_code == 200
     assert store.open(saved.name).fingerprint() == before

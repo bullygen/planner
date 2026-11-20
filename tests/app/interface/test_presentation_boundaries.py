@@ -138,36 +138,6 @@ def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
             assert result.json()['code'] == 'TASK_ARGUMENT_INVALID'
 
 
-def test_shell_and_plugin_fragments_have_complete_unique_dom_targets():
-    """Перенос панелей сохраняет настройки сервера и все обработчики клиента."""
-    from html.parser import HTMLParser
-    from pathlib import Path
-    import re
-    root = Path(__file__).parents[3] / 'src/app/backend/aps_app'
-    ids = []
-    class Structure(HTMLParser):
-        def __init__(self, text):
-            super().__init__()
-            self.stack = []
-            self.feed(text)
-            assert not self.stack
-        def handle_starttag(self, tag, attrs):
-            identifier = dict(attrs).get('id')
-            if identifier:
-                ids.append(identifier)
-            if tag not in {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}:
-                self.stack.append(tag)
-        def handle_endtag(self, tag):
-            assert self.stack.pop() == tag
-    from aps_app.views import extensions
-    assets = {path for extension in extensions() for path in extension.assets.values()}
-    for path in [root / 'ui/index.html', *sorted(path for path in assets if path.suffix == '.html')]:
-        Structure(path.read_text())
-    assert len(ids) == len(set(ids))
-    assert {'resource-policy-form', 'new-user-form', 'user-list', 'audit', 'plot-kind'} <= set(ids)
-    for path in [root / 'ui/app.js', *sorted(path for path in assets if path.suffix == '.js')]:
-        targets = set(re.findall(r"\$\('([^']+)'\)", path.read_text()))
-        assert targets <= set(ids), (path, targets - set(ids))
 
 
 def test_catalogue_plot_accepts_its_saved_frame_and_rejects_other_instruments():
@@ -179,3 +149,22 @@ def test_catalogue_plot_accepts_its_saved_frame_and_rejects_other_instruments():
     scene.scenario = "laboratory"
     with pytest.raises(PlannerError, match="PLOT_KIND_INVALID"):
         render_plot(intent, "sky")
+
+
+def test_default_application_has_one_shell_and_no_copied_builtin_web_fragments(tmp_path):
+    from pathlib import Path
+    import aps_app
+    package = Path(aps_app.__file__).parent
+    assert not (package / 'views.py').exists()
+    for name in ('ui', 'legacy_views'):
+        assert not (package / name).exists() or not any((package / name).rglob('*.*'))
+    app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
+    app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)
+    with TestClient(app) as client:
+        response = client.get('/', follow_redirects=False)
+        assert response.status_code == 307 and response.headers['location'] == '/workbench/'
+        assert client.get('/workbench/').status_code == 200
+        assert client.get('/static/app.js').status_code == 404
+        client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-with-length'})
+        assert client.get('/api/catalogue').json()['web_extensions'] == []
+        assert client.get('/api/extensions/antenna/antenna.js').json()['code'] == 'ARTIFACT_FORBIDDEN'

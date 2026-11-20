@@ -1,0 +1,11 @@
+{
+  "component": "code-server",
+  "version": "4.145.2",
+  "code_version": "1.145.2",
+  "license": "MIT",
+  "platform": "linux-amd64",
+  "url": "https://github.com/coder/code-server/releases/download/v4.145.2/code-server-4.145.2-linux-amd64.tar.gz",
+  "size_bytes": 236495502,
+  "sha256": "2f6db6c3e8b733dd6b3aeee83532e148b2bae2e392353ba85452d03572348962",
+  "provenance": "https://api.github.com/repos/coder/code-server/releases/tags/v4.145.2"
+}

@@ -14,13 +14,24 @@ from planner.storage.local_project_store import atomic_json, digest, file_digest
 
 
 def validate_requirements(value):
-    if not isinstance(value, dict) or set(value) - {'blas_threads', 'gpu_count', 'gpu_vram_bytes', 'disk_bytes'}:
+    if not isinstance(value, dict) or set(value) - {'blas_threads', 'gpu_count', 'gpu_vram_bytes', 'disk_bytes', 'disk_policy', 'executor'}:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Неизвестное требование к процессу')
     if any(type(number) is not int or number < 0 or (key in ('blas_threads', 'disk_bytes') and number == 0)
-           for key, number in value.items()):
+           for key, number in value.items() if key not in {'executor', 'disk_policy'}):
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Нужны целочисленные ресурсные пределы')
     if value.get('gpu_count', 0) == 0 and value.get('gpu_vram_bytes', 0) != 0:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'VRAM требует GPU')
+    if 'executor' in value and value['executor'] != 'podman':
+        raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Неизвестное требование изоляции')
+    if 'disk_policy' in value and (value['disk_policy'] not in {'monitored', 'hard'} or not value.get('disk_bytes')):
+        raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Disk policy требует явный предел disk_bytes')
+
+
+def require_executor(request, executor):
+    requirements = request.get('execution_requirements', {})
+    validate_requirements(requirements)
+    if requirements.get('executor') == 'podman' and executor != 'podman':
+        raise PlannerError('ISOLATED_EXECUTOR_REQUIRED', 'Запрос требует отдельного контейнерного задания')
 
 
 def process_requirements(directory, limits):

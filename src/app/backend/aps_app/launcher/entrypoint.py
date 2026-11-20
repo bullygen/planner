@@ -40,7 +40,7 @@ def main():
     args = parser.parse_args()
     wait_for_gate(args.input, args.identity, args.timeout)
     os.execv(sys.executable, [sys.executable, '-I', '-B', '-m', 'aps_app.jobs.offline_process',
-        '--input', str(args.input), '--work', str(args.work)])
+        '--input', str(args.input), '--work', str(args.work), '--launcher-identity', args.identity])
 
 
 if __name__ == '__main__':

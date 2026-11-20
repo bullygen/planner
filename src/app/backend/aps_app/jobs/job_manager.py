@@ -111,14 +111,17 @@ class JobManager:
                         'contract_version': descriptor.contract_version,
                         'provider_id': descriptor.provider_id, 'provider_version': descriptor.provider_version,
                         'descriptor_sha256': digest(descriptor.describe())}
-            requirements = {}
+            requirements = descriptor.execution_requirements(subject, attributes, context=planner)
             requested = attributes.get("compute_budget")
             if operation == 'run_task':
                 from planner.storage.payloads import hydrate
                 task = self.registry.task(attributes['task'])
                 subject = hydrate(subject, self.store, project_id)
                 declared = task.submission_budget(subject, attributes)
-                requirements = task.execution_requirements(subject, attributes)
+                declared_requirements = task.execution_requirements(subject, attributes)
+                if any(key in requirements and requirements[key] != value for key, value in declared_requirements.items()):
+                    raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Провайдер изменил обязательный тип executor')
+                requirements |= declared_requirements
                 from aps_app.jobs.execution_receipt import validate_requirements
                 validate_requirements(requirements)
                 if declared is not None:
@@ -131,11 +134,13 @@ class JobManager:
             attributes['compute_budget'] = resolve_limits(requested, data_root=self.store.root, kind=kind)
             from aps_app.jobs.execution_receipt import admit_requirements
             admit_requirements(requirements, attributes['compute_budget'])
+            if requirements.get('executor') == 'podman' and (selected_environment is None or not selected_environment[1].get('image_ref')):
+                raise PlannerError('LAUNCH_ENVIRONMENT_REQUIRED', 'Изолированный job требует выбранное окружение с закреплённым образом')
             # Reject an impossible policy request before creating a run directory.
             # The queue repeats admission transactionally when it records the job.
             with (nullcontext(connection) if connection is not None else self.queue.database.transaction()) as active:
                 self.queue.resources.admit(active, {'owner': owner, 'project_id': project_id}, kind,
-                                           attributes['compute_budget'])
+                                           attributes['compute_budget'] | {'requirements': requirements})
             from planner.domain.jobs import JobEnvelope, artifact_references
             from planner.runtime.provenance import software_manifest
             inputs = artifact_references(project.to_dict())
@@ -231,9 +236,9 @@ class JobManager:
         """Список для progress UI; credentials и исходные snapshots сюда не входят."""
         return self.queue.list(project_id, limit=limit, offset=offset)
 
-    def claim(self, *, kind="worker", job_id=None, pool_id=None):
+    def claim(self, *, kind="worker", job_id=None, pool_id=None, executor='connected'):
         """Atomic assignment uses the selected backend's transaction and row locks."""
-        return self.queue.claim(kind=kind, job_id=job_id, pool_id=pool_id)
+        return self.queue.claim(kind=kind, job_id=job_id, pool_id=pool_id, executor=executor)
 
     def index_resources(self, *, apply=False):
         """Backfill only verified portable requests; preserve the old request and project."""

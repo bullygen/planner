@@ -34,6 +34,7 @@ __pycache__/
 /external/*/*/build/
 /dist/
 /src/app/web/node_modules/
+/src/app/ide_extension/node_modules/
 /src/app/web/dist/
 /src/app/web/generated/
 /src/app/backend/aps_app/web_assets/

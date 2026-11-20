@@ -138,8 +138,8 @@ def test_resource_http_auth_roles_csrf_revision_and_static_ui(tmp_path, capacity
         queued = client.get('/api/jobs?project_id=queued').json()[0]
         assert queued['compute_budget']['rss_bytes'] == 1024**3
         assert 'token' not in queued and 'attributes' not in queued
-        assert 'view-resources' in client.get('/').text
-        assert client.get('/static/resources.js').status_code == 200
+        redirect = client.get('/', follow_redirects=False)
+        assert redirect.status_code == 307 and redirect.headers['location'] == '/workbench/'
         login = client.post('/api/session/login', json={'username': 'planner', 'password': 'test-planner-password-long'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']
         assert client.get('/api/resources').status_code == 200

@@ -25,6 +25,7 @@ Disk/GPU reservations ещё не реализованы. Для серверн�
   "expected_revision": 0,
   "capacity": {"cpu_count": 1, "rss_bytes": 536870912, "max_jobs": 1},
   "enabled": true,
+  "executor": "process",
   "kinds": ["worker", "trainer"],
   "environments": null
 }
@@ -47,6 +48,13 @@ aps --data-root ./data worker --pool local
 нескольких пулах worker обязан указать `--pool`; единственный выбирается
 автоматически. Отключённый пул не выдаёт новых claims и сохраняет текущие
 reservations до остановки исполнителей.
+
+`executor` равен process для connected/offline-process либо podman для
+контейнерного worker. Миграция 0011 сохраняет старые пулы как process;
+контейнерный пул выбирается администратором явно. Тип нельзя изменить при
+действующих reservations. Worker не может получить claim из пула другого
+типа. Запрос с обязательным podman отклоняется при отсутствии такого пула;
+поддержанная временно занятая ёмкость остаётся обычным ожиданием ресурсов.
 
 Квота имеет те же поля capacity и expected_revision. Она задаётся через
 `resource-quota user <user_id> --config quota.json` или

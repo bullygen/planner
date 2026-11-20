@@ -106,7 +106,9 @@ small, .subtle { display: block; color: #54677a; font-size: .8rem; }
 .window-content .rjsf label.control-label .required { margin-left: .2rem; }
 .window-content .contract-form > .rjsf > .rjsf-field-object { padding: 0; }
 .react-flow__controls { border: 2px solid #8ea9bd; border-radius: 7px; overflow: hidden; box-shadow: 0 2px 8px #17344918; }
-.react-flow__controls-button { border-bottom: 2px solid #c1d0db; }
+.react-flow__controls-button { width: 32px; height: 32px; padding: 6px; border: 0; border-bottom: 2px solid #c1d0db; border-radius: 0; color: #173449; }
+.react-flow__controls-button:last-child { border-bottom: 0; }
+.react-flow__controls-button svg { width: 16px; height: 16px; max-width: none; max-height: none; fill: currentColor; }
 .react-flow__edge-path { stroke-width: 2.2; }
 .react-flow__handle { width: 8px; height: 8px; border-width: 2px; }
 .board-modes { display: flex; align-items: center; gap: .25rem; min-height: 36px; border-bottom: 2px solid #b5c6d2; background: #edf3f7; padding: 0 .6rem; }
@@ -187,3 +189,41 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .source-view header span { margin-left:auto; }
 .source-view textarea { flex:1; min-height:240px; width:100%; resize:none; font:500 14px/1.6 ui-monospace, monospace; tab-size:4; white-space:pre; }
 .source-view small { overflow-wrap:anywhere; }
+.world-node-instrument_model { border-color:#6653aa; background:#f5f1ff; }
+.world-edge-measurement path { stroke:#6653aa; stroke-width:2.5; stroke-dasharray:6 3; }
+.world-legend span:nth-child(6) { color:#6653aa; }
+.world-legend { left:64px; max-width:calc(100% - 90px); display:flex; flex-wrap:wrap; }
+.workspace-controls { border-top:2px solid #b8c7d3; padding:.6rem 0; }
+.workspace-controls summary { font-weight:700; cursor:pointer; }
+.workspace-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.workspace-connection { max-width:600px; }
+/* One bounded collection window; goal count does not grow the graph or DOM. */
+.goals-dialog { width: min(1240px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); padding: 16px; border: 2px solid #7895ad; border-radius: 8px; color: #172c40; background: #fff; }
+.goals-dialog::backdrop { background: rgb(24 43 60 / 35%); }
+.goals-dialog > header, .goals-dialog > footer, .goal-details > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.goals-dialog h2, .goals-dialog h3 { margin: 0 0 6px; }
+.goals-toolbar { display: flex; align-items: end; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.goals-toolbar label { display: grid; gap: 4px; min-width: 180px; }
+.goals-body { display: flex; min-height: 180px; max-height: min(56vh, 600px); gap: 12px; margin: 12px 0; }
+.goals-table-scroll { overflow: auto; flex: 1; min-width: 0; }
+.goals-table-scroll table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.goals-table-scroll caption { text-align: left; padding: 6px; font-weight: 750; }
+.goals-table-scroll th { position: sticky; top: 0; background: #edf4f8; text-align: left; }
+.goals-table-scroll td, .goals-table-scroll th { padding: 7px; border: 2px solid #c3d3df; vertical-align: top; }
+.goals-table-scroll tr[aria-selected="true"] { background: #e5f2fc; }
+.goals-table-scroll td small { display: block; margin-top: 4px; max-width: 260px; overflow-wrap: anywhere; }
+.goals-table-scroll td button { text-align: left; overflow-wrap: anywhere; }
+.goal-details { flex: 0 1 390px; min-width: 250px; overflow: auto; padding: 10px; border: 2px solid #a8becf; }
+.goal-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.goal-details .glyphicon-plus::before { content: '+'; }
+.goal-details .glyphicon-remove::before { content: '×'; }
+.goal-details .glyphicon-arrow-up::before { content: '↑'; }
+.goal-details .glyphicon-arrow-down::before { content: '↓'; }
+.goal-details .glyphicon-copy::before { content: '⧉'; }
+.goals-open { position: absolute; top: 10px; right: 10px; z-index: 5; }
+.hosted-ide-toolbar { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.hosted-ide.is-open { display: flex; flex-direction: column; min-height: 72vh; }
+.hosted-ide iframe { flex: 1; width: 100%; min-height: 70vh; border: 2px solid #809db4; border-radius: 5px; background: white; }
+.source-fallback { margin: .6rem 0; }
+.world-node-goals { border-color: #6c5b96; background: #f4f0fa; }
+@media (max-width: 800px) { .goals-body { flex-direction: column; max-height: 55vh; } .goal-details { flex-basis: 220px; } }

@@ -77,16 +77,20 @@ class LaunchStore:
                 if identity != latest[1]:
                     raise PlannerError('LAUNCH_CONFLICT', 'Та же попытка имеет другие закреплённые входы')
                 record = json.loads(latest[2])
-                if plan is not None and plan != record['plan']:
+                if plan is not None and record['phase'] != 'STOPPED' and plan != record['plan']:
                     raise PlannerError('LAUNCH_POLICY_CHANGED', 'Политика прежней попытки изменилась; разрешены inspect/stop')
                 return record
-            if payload['action'] != 'start':
+            if payload['action'] not in {'start', 'stop'}:
                 raise PlannerError('LAUNCH_NOT_FOUND', 'Launcher не принимал эту попытку')
             if latest and json.loads(latest[2])['phase'] != 'STOPPED':
                 raise PlannerError('LAUNCH_PREVIOUS_ACTIVE', 'Сначала подтвердите остановку прежней попытки')
             record = {'job_id': job, 'generation': generation, 'identity': identity, 'plan': plan,
                 'phase': 'ADMITTED', 'container_id': None, 'kernel': None, 'gate_opened': False,
                 'stop_proof': None, 'created_at': time.time(), 'updated_at': time.time()}
+            if payload['action'] == 'stop':
+                # A stop racing the first start must fence that delayed start.
+                # The per-job lock and this durable row precede any create intent.
+                record.update(phase='STOPPED', stop_proof={'method': 'no-create-intent'})
             connection.execute('INSERT INTO attempts VALUES (?, ?, ?, ?)', (job, generation, identity, canonical(record).decode()))
             return record
 

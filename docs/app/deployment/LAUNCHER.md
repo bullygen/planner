@@ -2,9 +2,9 @@
 
 `aps-launcher` устанавливается wheel приложения и принимает один подписанный
 запрос на доверенном узле. Он создаёт, запускает, проверяет или останавливает
-rootless Podman container. Это текущий модуль G2: подключение к supervisor
-общей очереди, сервисный транспорт и целевая контейнерная приёмка ещё открыты.
-Обычный `aps worker` пока использует прежние connected/offline-process режимы.
+rootless Podman container. Supervisor общей очереди поддерживает
+`--executor podman`; отдельный сетевой транспорт launcher и целевая
+контейнерная приёмка ещё открыты. По умолчанию остаётся connected worker.
 
 Запуск службы требует установленного planner, установленного app, локального
 Podman, cgroup v2 и предварительно установленных образов по digest. Политика
@@ -31,6 +31,45 @@ filesystem read-only; сеть отключена, namespaces отдельные
 Образы не загружаются автоматически. Контейнеру нужен Python и установленный
 app/planner в `/opt/venv`; builder/installer такого образа ещё предстоит принять.
 
+## Связь с общей очередью
+
+На доверенном узле coordinator задайте JSON-конфигурацию:
+
+```json
+{
+  "format_id": "aps-coordinator-launcher-1.0",
+  "policy": "/srv/aps/launcher/policy.json",
+  "key_file": "/srv/aps/launcher/key",
+  "state": "/srv/aps/launcher/state",
+  "profile_id": "cpu"
+}
+```
+
+Это пути настройки службы, а не входы пользовательского проекта. Запуск:
+
+```bash
+aps --data-root /srv/aps/data worker --executor podman \
+  --launcher-config /srv/aps/launcher/coordinator.json --pool cpu
+```
+
+Задание должно закрепить утверждённый manifest окружения с image_ref.
+Образ в политике launcher должен точно совпасть с ним. Сохраняется текущая
+граница admission: API/coordinator ещё требуют совместимого установленного
+каталога; этот путь сам по себе не разрешает произвольный foreign runtime.
+
+Supervisor размещает прежний JobEnvelope и объявленные ArtifactRef в input
+попытки. Рабочий каталог — отдельный том. Каждая fencing generation имеет
+свою запись `container-attempts/<generation>.json`; запоздавшая запись старой
+попытки не перезаписывает новую. Coordinator подписывает команды и проверяет
+подписанные ответы того же launcher. Ключ остаётся вне input/workspace.
+
+После остановки существующий collector проверяет выходы и публикует результат
+через прежний ProjectStore/MSB. Потеря SQL-подтверждения после commit
+восстанавливается по опубликованному RunManifest без второго расчёта.
+Ошибка одной попытки recovery сохраняется отдельно и не останавливает
+обработку других заданий. Контейнерная попытка не возобновляется через
+connected/offline-process worker.
+
 ## Повторы и остановка
 
 SQLite ledger хранит использованные nonce и привязку попытки к контейнеру.
@@ -44,6 +83,9 @@ SQLite ledger хранит использованные nonce и привязк�
 Неопределённый исход с контейнером в состоянии created требует stop.
 Остановленная попытка повторно не запускается. Новая generation допускается
 только после подтверждения остановки старой; устаревшие команды отклоняются.
+Stop, пришедший до первого start, оставляет запись, запрещающую запоздавший
+запуск той же попытки. Отказ до сохранённого create intent тоже допускает
+подтверждение «не запускалось», без обращения к Podman.
 
 В контейнере сначала работает минимальный stdlib entrypoint. До разрешения
 launcher он не импортирует вычислительное ядро. Launcher читает namespaces,
@@ -60,8 +102,29 @@ Stop receipt требует остановленного Podman state и пус�
 
 Ответ имеет отдельную HMAC-подпись и привязан к полному запросу с nonce.
 `verify_response` отвергает изменённый ответ или ответ другой команды.
-Принятие stop receipt общей очередью и освобождение её reservation ещё
-не подключены: receipt launcher не является научным результатом или COMPLETE.
+Проверенный stop receipt сохраняется в очереди при освобождении reservation.
+Исчезновение host Python PID и истечение lease не освобождают контейнерную
+reservation. Recovery сначала подтверждает stop, затем восстанавливает
+публикацию либо переводит незавершённую попытку в PAUSED/UNKNOWN_EXTERNAL_OUTCOME.
+Сам stop receipt не является научным результатом или состоянием COMPLETE.
+
+CPU и память читаются из cgroup; `memory_peak_bytes` включает cache и не
+выдаётся за RSS процесса. Если cgroup удалена до последнего чтения, сохраняется
+последний наблюдавшийся счётчик с `kernel_final_sample=false`, либо null при
+отсутствии измерения. Известное превышение CPU/wall budget или OOM исключает
+публикацию. Подготовка входит в wall time; Podman получает целое оставшееся
+время. При недоступном или неполном финальном CPU accounting предыдущей попытки автоматический resume
+отклоняется. Полная аварийная приёмка wall/CPU accounting ещё не выполнена.
+Recovery сохраняет расход из исходной записи попытки и stop receipt, включая
+время отсутствия наблюдения supervisor. После смены boot ID неизвестное wall
+time остаётся null; остаток бюджета не восстанавливается из нуля.
+
+При `disk_policy="monitored"` заданный disk_bytes проверяется по логическим
+размерам input/work без следования symlinks; ограничиваются число файлов и
+глубина. Между проверками возможен overshoot, hard quota не подтверждается.
+Disk bytes без явной поддержанной policy отклоняется. Профиль задаёт PID limit и BLAS threads,
+равный CPU count; отличающееся требование BLAS отклоняется. GPU admission,
+перенос checkpoint и контейнерная отладка остаются незавершёнными.
 
 ## Статус проверки
 
@@ -70,10 +133,14 @@ JSON Podman и отрицательных kernel probes находятся в
 `tests/app/deployment`. Они используют установленный planner. Fault injection
 подменяет транспорт Podman; такие результаты не являются контейнерной приёмкой.
 Исходные ошибки и новые JUnit сохраняются в `build/verification/app/g2/launcher`.
+Связь очереди, reservation, launcher и collector проверяется в
+`tests/app/server/test_container_worker.py` с установленными app/planner wheels.
+Подмена касается контейнерного транспорта; чтение входов, MSB и публикация
+используют настоящие реализации. Протоколы — `app/g4/run-script`.
 
 Actuator отказывается вызывать Podman внутри `scripts/local_check.py`, поскольку
 Podman может создать scope вне cgroup этой проверки. Лимиты не обходятся.
-Реальные hard-limit/namespace probes, образ, интеграция worker/collector,
+Реальные hard-limit/namespace probes, образ, контейнерная приёмка worker/collector,
 disk/GPU, сервисный транспорт и целевой стенд остаются обязательными.
 
 Поля и поведение CLI сверены с официальной документацией

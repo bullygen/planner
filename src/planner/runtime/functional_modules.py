@@ -274,8 +274,8 @@ class Context:
         if 'evaluator' not in self.inputs:
             raise PlannerError('MODULE_EVALUATOR_UNAVAILABLE', 'Оценивание кандидатов доступно в контексте L1')
         if self._cache is None:
-            from planner.runtime.provenance import software_manifest
             from planner.plugins.outer.optimization.nsga import EvaluationCache
+            from planner.runtime.provenance import software_manifest
             self._cache = EvaluationCache(self.inputs['directory'] / 'evaluations', versions={
                 'software': software_manifest(), 'module': self.engine.module.implementation()})
         result, key = self._cache.evaluate(candidate, self.inputs['evaluator'])
@@ -525,6 +525,9 @@ class FunctionObserver(FunctionEngine):
 
     @measured_engine_adapter('l4_synthetic_runs')
     def generate(self, execution, seed=42):
+        if self.module.instrument_selection:
+            from planner.domain.science import checked_instrument_selection
+            checked_instrument_selection(execution, engine_id=self.spec.plugin_id)
         return self.module.run(execution, self.context(execution, 'generate', seed=seed))
 
 
@@ -563,8 +566,8 @@ class FunctionOptimizer(FunctionEngine):
 
 def plugin(*modules, name=None, factories=(), **options):
     """Готовый ApplicationPlugin для экспорта в entry point; функция-фабрика не нужна."""
-    from planner.runtime.extensions import ApplicationPlugin
     from planner.ports.execution_context import EngineFactory
+    from planner.runtime.extensions import ApplicationPlugin
     if any(not isinstance(module, Module) for module in modules):
         raise PlannerError('MODULE_INVALID', 'Нужны объявления Module')
     if any(not isinstance(factory, EngineFactory) and not callable(factory) for factory in factories) or 'register_engines' in options:

@@ -1,0 +1,124 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const vm = require('node:vm');
+const { projectFiles } = require('../../../src/app/ide_extension/project.cjs');
+
+function manifest() {
+  return { format_id: 'aps-project-code-2.0', entrypoint: 'src/main.py:main', sections: {
+    program: { symbol: 'src/main.py:run_experiment', projection: 'regions' },
+    world: { symbol: 'world.py:build_world', projection: 'snapshot' },
+  } };
+}
+
+test('project selection is explicit, handles shared files and rejects escaping paths', () => {
+  assert.deepEqual(projectFiles(JSON.stringify(manifest())), { primary: 'src/main.py', files: ['aps-project.json', 'src/main.py', 'world.py'] });
+  for (const file of ['../outside.py', '/outside.py', 'src//other.py', 'src/.git/config.py', 'src\\other.py']) {
+    const value = manifest(); value.sections.world.symbol = file + ':build_world';
+    assert.throws(() => projectFiles(JSON.stringify(value)));
+  }
+});
+
+for (const lostResponse of [false, true]) test('IDE publishes a whole project and protects drafts' + (lostResponse ? ' after a lost bundle response' : ''), async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'aps-ide-project-'));
+  try {
+    mkdirSync(path.join(root, 'src'));
+    const files = { 'aps-project.json': JSON.stringify(manifest()), 'src/main.py': '# source\nresult = planner.inspect(item)\n',
+      'world.py': 'def build_world():\n    raise RuntimeError("never execute")\n', 'private.py': '# excluded' };
+    const documents = new Map();
+    const uri = fsPath => ({ scheme: 'file', fsPath, toString: () => 'file://' + fsPath });
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(path.join(root, name), text);
+      const document = { uri: uri(path.join(root, name)), text, getText() { return this.text; }, isDirty: false,
+        async save() { this.isDirty = false; return true; } };
+      documents.set(name, document);
+    }
+    const commands = new Map(), storage = new Map(), calls = [], errors = [], shown = [];
+    let hasManifest = true;
+    const state = { version: 1, branch_id: 'work', base_revision: 'original', head_commit: 'initial', files: {} };
+    const blob = text => createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0').update(text).digest('hex');
+    class Client {
+      constructor() { this.base = 'https://aps.example/workspace/one'; }
+      async read() { return { ...state }; }
+      async saveFiles(version, changes, key) {
+        calls.push(['save', changes, key]);
+        if (this.saved?.key === key) return this.saved.result;
+        assert.equal(version, state.version);
+        state.version++; state.head_commit = 'saved';
+        state.files = Object.fromEntries(Object.entries(changes).map(([name, text]) => [name, { git_blob: blob(text) }]));
+        const result = { version: state.version, code_commit: state.head_commit };
+        this.saved = { key, result };
+        if (lostResponse && calls.length === 1) throw new Error('connection lost after saved bundle');
+        return result;
+      }
+      async validate() {
+        return { entity: { name: 'program' }, bindings: { item: 'input' }, projection_hash: 'bundle',
+          source_hash: createHash('sha256').update(files['src/main.py']).digest('hex'), source_path: 'src/main.py',
+          source_files: ['aps-project.json', 'src/main.py', 'world.py'], code_commit: state.head_commit,
+          source_map: { inspect: { path: 'src/main.py', start: [2, 0], end: [2, 30] } }, opaque_ranges: [] };
+      }
+      async apply(s, name, bindings) {
+        assert.deepEqual(JSON.parse(JSON.stringify(bindings)), { item: 'input' });
+        calls.push(['apply']); state.version++; state.applied_source_hash = 'bundle';
+        return { workspace_version: state.version, revision: 'accepted' };
+      }
+      async run(s, bindings) { calls.push(['run', s.version, bindings]); return { job_id: 'job' }; }
+    }
+    const vscode = {
+      Uri: { joinPath: (base, name) => uri(path.join(base.fsPath, name)) }, StatusBarAlignment: { Left: 1 },
+      Position: class { constructor(line, character) { this.line = line; this.character = character; } },
+      Selection: class { constructor(start, end) { this.start = start; this.end = end; } },
+      workspace: { workspaceFolders: [{ uri: uri(root) }], registerTextDocumentContentProvider: () => ({}),
+        openTextDocument: async value => documents.get(path.relative(root, value.fsPath)),
+        fs: { stat: async () => { if (hasManifest) return {}; const e = new Error(); e.code = 'FileNotFound'; throw e; },
+          readFile: async () => Buffer.from('stale bindings.json must not override manifest') } },
+      window: { activeTextEditor: { document: documents.get('private.py') },
+        createOutputChannel: () => ({ appendLine() {}, show() {} }), createStatusBarItem: () => ({ show() {} }),
+        showErrorMessage: async text => { errors.push(text); }, showQuickPick: async () => 'inspect',
+        showTextDocument: async (document, options) => { shown.push([document.uri.fsPath, options]); } },
+      commands: { registerCommand: (id, callback) => { commands.set(id, callback); return {}; } },
+    };
+    const context = { subscriptions: [], secrets: { get: async () => '{}' }, workspaceState: {
+      get: key => storage.get(key), update: async (key, value) => { storage.set(key, value); },
+    } };
+    const module = { exports: {} };
+    vm.runInNewContext(readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), {
+      module, Buffer, require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
+        : name === './project.cjs' ? { projectFiles } : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
+    });
+    module.exports.activate(context);
+    await commands.get('aps.apply')();
+    if (lostResponse) {
+      assert.equal(errors.pop(), 'connection lost after saved bundle');
+      documents.get('aps-project.json').text = '{ unfinished local manifest';
+      documents.get('aps-project.json').isDirty = true;
+      await commands.get('aps.apply')();
+      assert.match(errors.pop(), /Восстановлена предыдущая правка проекта/);
+      assert.equal(documents.get('aps-project.json').text, '{ unfinished local manifest');
+      assert.deepEqual(calls[1], calls[0]);
+      assert.equal(calls.filter(call => call[0] === 'apply').length, 0);
+      documents.get('aps-project.json').text = files['aps-project.json'];
+      await commands.get('aps.apply')();
+    }
+    assert.deepEqual(errors, []);
+    assert.deepEqual(Object.keys(calls[0][1]).sort(), ['aps-project.json', 'src/main.py', 'world.py']);
+    await commands.get('aps.selectNode')();
+    assert.equal(shown[0][0], path.join(root, 'src/main.py'));
+    await commands.get('aps.runGraph')();
+    assert.deepEqual(errors, []);
+    assert.equal(calls.filter(call => call[0] === 'run').length, 1);
+    documents.get('world.py').text += '# unsaved\n';
+    documents.get('world.py').isDirty = true;
+    await commands.get('aps.runGraph')();
+    assert.equal(calls.filter(call => call[0] === 'run').length, 1);
+    assert.match(errors[0], /world.py/);
+    hasManifest = false;
+    const saves = calls.filter(call => call[0] === 'save').length;
+    await commands.get('aps.apply')();
+    assert.match(errors[1], /Восстановите aps-project.json/);
+    assert.equal(calls.filter(call => call[0] === 'save').length, saves);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

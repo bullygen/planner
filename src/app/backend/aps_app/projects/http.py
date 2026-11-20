@@ -36,7 +36,8 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def fork(project_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='fork')['user_id']
         body = await json_body(request)
-        return await run_in_threadpool(service.fork, project_id, body['revision'], body['branch_id'], actor)
+        return await run_in_threadpool(service.fork, project_id, body['revision'], body['branch_id'], actor,
+                                      request_key=request.headers.get('idempotency-key'))
 
     @app.put('/api/v1/projects/{project_id}/members/{user_id}')
     async def member(project_id: str, user_id: str, request: Request):
@@ -64,7 +65,8 @@ def install_routes(app, service, authorize, json_body, check_paths):
         if set(body) - {'base_revision', 'entity', 'source_text', 'source_origin'} or not {'base_revision', 'entity'} <= set(body):
             raise PlannerError('INPUT_INVALID', 'Нужны base_revision и entity')
         check_paths(body['entity'])
-        result = await run_in_threadpool(service.configure, project_id, branch_id, actor, **body)
+        result = await run_in_threadpool(service.configure, project_id, branch_id, actor,
+                                        request_key=request.headers.get('idempotency-key'), **body)
         status = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']]
         return JSONResponse(result, status_code=status)
 
@@ -84,7 +86,8 @@ def install_routes(app, service, authorize, json_body, check_paths):
         check_paths(body['bindings'])
         result = await run_in_threadpool(service.configure, project_id, branch_id, actor,
             base_revision=body['base_revision'], entity={'type': 'PipelineDefinition', 'name': body['object_name']},
-            source_text=body['source_text'], code_edit=True, bindings=body['bindings'], source_guard=check_paths)
+            source_text=body['source_text'], code_edit=True, bindings=body['bindings'], source_guard=check_paths,
+            request_key=request.headers.get('idempotency-key'))
         status = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']]
         return JSONResponse(result, status_code=status)
 

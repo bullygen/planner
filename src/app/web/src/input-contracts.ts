@@ -1,7 +1,5 @@
-// Both interfaces use these existing, pure InputForm presentation helpers.
-// Their attach() DOM adapters are not invoked by React.
-import '../../backend/aps_app/ui/input_form.js';
-import '../../backend/aps_app/ui/module_selector.js';
+import { inputModel } from './input-model.js';
+import { moduleModel } from './module-model.js';
 
 export type Path = (string | number)[];
 export type Choice = { value: any; label: string; unit?: string; hint?: string; current?: unknown };
@@ -12,7 +10,7 @@ export type Entry = { result?: Description; pending?: boolean; error?: string };
 export type FormCatalogue = { input_forms: Record<string, any>; engines: Record<string, any>[]; system_inputs: Record<string, any> };
 export type FormProject = { items?: Record<string, any> };
 
-type Helpers = {
+export type Helpers = {
   initial: (schema: any) => any;
   read: (root: any, path: Path) => any;
   replace: (root: any, path: Path, value: any) => any;
@@ -27,13 +25,13 @@ type Helpers = {
   variantSchema: (schema: any, value: any) => any;
   switchVariant: (schema: any, value: any, key: string, next: any) => any;
 };
-export const inputContract = (globalThis as unknown as { InputFormEditor: Helpers }).InputFormEditor;
-export const moduleContract = (globalThis as unknown as { ModuleSelector: {
+export const inputContract = inputModel;
+export type ModuleHelpers = {
   choices: (value: any, catalogue: FormCatalogue, kind: string) => Record<string, any>[];
   select: (value: any, catalogue: FormCatalogue, kind: string, id: string) => any;
-  parameter: (value: any, id: string, name: string, next: any) => any;
   settingsSchema: (schema: any, value: any, catalogue: FormCatalogue) => any;
-} }).ModuleSelector;
+};
+export const moduleContract = moduleModel;
 
 export function formInput(value: Record<string, any>, id?: string) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Конфигурация должна быть JSON-объектом.');

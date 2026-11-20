@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import msb_arch
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from msb_arch import ValidationError
 from starlette.background import BackgroundTask
@@ -89,10 +89,11 @@ def check_server_input_paths(value, *, allowed_files=(), file_keys=()):
 
 
 def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, auth_store=None, plugins=None,
-               authentication_mode=None):
+               authentication_mode=None, workspace_runtime=None):
     """Настройки принадлежат серверу; проект не ослабляет HTTPS, роли или path guards."""
     data_root = Path(data_root or os.environ.get("MISSION_PLANNER_DATA", "data"))
     insecure = os.environ.get("ALLOW_INSECURE_LAN", "false").lower() == "true" if allow_insecure_lan is None else allow_insecure_lan
+    session_cookie = 'planner_session' if insecure else '__Host-planner_session'
     hosts = (os.environ.get("MISSION_PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
              if allowed_hosts is None else allowed_hosts)
     allowed_host_names(hosts)
@@ -103,11 +104,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
 
     from planner.runtime.extensions import installed_plugins, validate_plugins, web_descriptors
     extensions = installed_plugins() if plugins is None else validate_plugins(plugins)
-    from dataclasses import replace
-
-    from aps_app.views import extensions as builtin_views
-    extensions = tuple(replace(plugin, web_extensions=builtin_views()) if plugin.name == 'aps.builtin'
-                       else plugin for plugin in extensions)
     input_files = frozenset(name for plugin in extensions for name in plugin.configuration_files)
     input_file_keys = frozenset(name for plugin in extensions for name in plugin.configuration_file_keys)
     planner_factory = partial(MissionPlanner, plugins=extensions, job_reader=lambda job_id: jobs.get(job_id))
@@ -144,6 +140,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   'RESOURCE_MIGRATION_REQUIRED': 409, 'RESOURCE_POOL_NOT_FOUND': 404,
                   'DOC_NOT_FOUND': 404, 'DOC_FULL_READ_REQUIRED': 403,
                   'REFERENCE_NOT_FOUND': 404, 'REFERENCE_UNAVAILABLE': 503, 'REFERENCE_VERSION_CHANGED': 409,
+                  'WORKSPACE_NOT_FOUND': 404, 'WORKSPACE_FILE_NOT_FOUND': 404,
+                  'WORKSPACE_CONFLICT': 409, 'WORKSPACE_UNAPPLIED': 409,
                   "BRANCH_NOT_FOUND": 404, "REVISION_NOT_FOUND": 404, "DRAFT_NOT_FOUND": 404,
                   "PROJECT_NOT_FOUND": 404, "PROJECT_OBJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
         return JSONResponse(error.to_dict(), status_code=status)
@@ -174,9 +172,11 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             if not same_origin:
                 return JSONResponse({"code": "ORIGIN_FORBIDDEN", "message": "Недопустимый origin"}, status_code=403)
         response = await call_next(request)
+        gateway = getattr(app.state, 'workspace_gateway', None)
+        ide_origin = ' ' + gateway.registry.csp_origin if gateway is not None else ''
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                                  "Referrer-Policy": "same-origin", "Cache-Control": "no-store",
-                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'" + ide_origin + "; frame-src 'self'" + ide_origin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     def authorize(request, role="viewer", *, mutation=False, capability=None):
@@ -184,7 +184,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         authorization = request.headers.get('authorization')
         if authorization:
             scheme, separator, token = authorization.partition(' ')
-            if scheme.lower() != 'bearer' or not separator or request.cookies.get('planner_session'):
+            if scheme.lower() != 'bearer' or not separator or request.cookies.get('planner_session') or request.cookies.get('__Host-planner_session'):
                 raise PlannerError('AUTH_REQUIRED', 'Нужен один способ аутентификации')
             user = auth.authenticate_token(token, audience='aps-api-v1')
             if (role != 'viewer' or not request.url.path.startswith('/api/v1/projects/')
@@ -192,7 +192,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                     or capability not in user['scopes']):
                 raise PlannerError('TOKEN_SCOPE', 'Токен не разрешает этот проект или действие')
             return user
-        user = auth.authenticate(request.cookies.get("planner_session"), minimum_role=role,
+        user = auth.authenticate(request.cookies.get(session_cookie), minimum_role=role,
                                  csrf_token=request.headers.get("x-csrf-token"), mutation=mutation)
         if not request.url.path.startswith('/api/v1/'):
             project_id = request.path_params.get('project_id', '')
@@ -211,6 +211,17 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     from aps_app.projects.http import install_routes
     install_routes(app, project_service, authorize, json_body,
                    partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
+    from aps_app.workspaces.http import install_routes as install_workspace_routes
+    install_workspace_routes(app, project_service, authorize, json_body,
+        partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
+    if workspace_runtime is None and os.environ.get('APS_WORKSPACE_GATEWAY_CONFIG'):
+        from aps_app.workspaces.runtime import WorkspaceRuntimeRegistry
+        workspace_runtime = WorkspaceRuntimeRegistry.from_file(os.environ['APS_WORKSPACE_GATEWAY_CONFIG'])
+    app.state.workspace_gateway = None
+    if workspace_runtime is not None:
+        from aps_app.workspaces.gateway import WorkspaceGateway
+        app.state.workspaces.runtime_registry = workspace_runtime
+        app.state.workspace_gateway = WorkspaceGateway(app.state.workspaces, auth, workspace_runtime)
     from aps_app.docs_sync.http import install_routes as install_document_routes
     install_document_routes(app, project_service, authorize, json_body)
     from aps_app.catalogue.http import install_routes as install_catalogue_routes
@@ -219,6 +230,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     install_reference_routes(app, project_service, authorize)
     from aps_app.projects.context import install_routes as install_context_routes
     install_context_routes(app, project_service, authorize)
+    from aps_app.mcp.server import install as install_mcp
+    install_mcp(app, allowed_hosts=hosts,
+        check_paths=partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
 
     @app.post('/api/v1/tokens')
     async def issue_token(request: Request):
@@ -260,22 +274,22 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         body = await json_body(request)
         answer = await run_in_threadpool(auth.login, str(body.get("username", "")), str(body.get("password", "")), request.client.host if request.client else "unknown")
         response = JSONResponse({"user": answer["user"], "csrf_token": answer["csrf_token"]})
-        response.set_cookie("planner_session", answer["token"], httponly=True, secure=not insecure, samesite="strict",
+        response.set_cookie(session_cookie, answer["token"], httponly=True, secure=not insecure, samesite="strict",
                             max_age=auth.session_seconds, path="/")
         return response
 
     @app.get("/api/session")
     def session(request: Request):
         """Восстановить browser session после reload без хранения токенов в localStorage."""
-        return auth.session_response(request.cookies.get('planner_session'))
+        return auth.session_response(request.cookies.get(session_cookie))
 
     @app.post("/api/session/logout")
     def logout(request: Request):
         """Logout требует CSRF и отзывает bearer token на сервере."""
         authorize(request, mutation=True)
-        auth.logout(request.cookies.get("planner_session"))
+        auth.logout(request.cookies.get(session_cookie))
         response = JSONResponse({"ok": True})
-        response.delete_cookie("planner_session", secure=not insecure, httponly=True, samesite="strict")
+        response.delete_cookie(session_cookie, secure=not insecure, httponly=True, samesite="strict")
         return response
 
     @app.get("/api/catalogue")
@@ -667,15 +681,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         await run_in_threadpool(auth.change_password, user["username"], body["new_password"], actor=user["username"])
         return {"ok": True, "message": "Пароль изменён; войдите снова"}
 
-    ui = Path(__file__).resolve().parents[2] / "ui"
     workbench = Path(__file__).resolve().parents[2] / 'web_assets'
     if (workbench / 'index.html').is_file():
         app.mount('/workbench', StaticFiles(directory=workbench, html=True), name='workbench')
-    if ui.is_dir():
-        app.mount("/static", StaticFiles(directory=ui), name="static")
-        @app.get("/")
-        def index():
-            return FileResponse(ui / "index.html", media_type="text/html")
+    @app.get("/")
+    def index():
+        return RedirectResponse('/workbench/', status_code=307)
     # Последний зарегистрированный middleware проверяет Host до request.url.
     app.add_middleware(AllowedHostMiddleware, allowed_hosts=hosts)
     return app

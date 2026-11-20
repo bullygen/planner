@@ -1,7 +1,8 @@
 import type { Edge, Node } from '@xyflow/react';
-import { projection } from './graph.ts';
+import { dependencyDepths, projection } from './graph.ts';
 import type { Pipeline, Positions } from './graph.ts';
 import type { Entity } from './api.ts';
+import { catalogueTarget } from './goals.ts';
 
 export type Component = { id: string; title: string; kind: string; roles: string[]; input_ref?: string };
 export type World = Entity & { data: { system_id: string; components: Component[]; mounts: Record<string, any>[];
@@ -9,6 +10,17 @@ export type World = Entity & { data: { system_id: string; components: Component[
 export type WorldSelection = { section: string; id: string };
 export const componentNode = (id: string) => 'component:' + id;
 export const modelNode = (name: string) => 'model:' + name;
+export const instrumentModelNode = (id: string) => 'instrument-model:' + id;
+
+export function instrumentBinding(world: World, componentId: string, items: Record<string, Entity>) {
+  const binding = (world.data.model_bindings ?? []).find(row => row.component_id === componentId && String(row.object_id).startsWith('instrument:'));
+  if (!binding) return null;
+  const input = items[binding.input_ref] as any;
+  const id = String(binding.object_id).slice('instrument:'.length);
+  const definition = input?.scenario?.config?.system_instruments?.[id];
+  if (!definition || !Object.hasOwn(definition, 'measurement_model')) return null;
+  return { input, id, definition, model: definition.measurement_model };
+}
 
 export function worldProjection(world: World, pipeline: Pipeline, bindings: Record<string, string>, positions: Positions,
   items: Record<string, Entity>, visibleModels: string[] = []) {
@@ -18,14 +30,20 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   const modelBindings = (Array.isArray(data.model_bindings) ? data.model_bindings : []).filter(row => row && typeof row === 'object');
   const mounts = (Array.isArray(data.mounts) ? data.mounts : []).filter(row => row && typeof row === 'object');
   const connections = (Array.isArray(data.connections) ? data.connections : []).filter(row => row && typeof row === 'object');
-  const modelNames = [...new Set([...visibleModels, ...modelBindings.map(item => item.input_ref).filter(Boolean)])] as string[];
+  const physicalRelations = new Set([...mounts.flatMap(row => [row.instrument_id, row.carrier_id]),
+    ...connections.flatMap(row => [row.transmitter_id, row.receiver_id])]);
+  const catalogueIds = new Set(components.filter(row => catalogueTarget(row) && !physicalRelations.has(row.id)).map(row => row.id));
+  const physicalComponents = components.filter(row => !catalogueIds.has(row.id));
+  const componentIds = new Set(components.map(row => row.id));
+  const modelNames = [...new Set([...visibleModels, ...modelBindings.filter(item => !catalogueIds.has(item.component_id))
+    .map(item => item.input_ref).filter(Boolean)])] as string[];
   for (const [index, name] of modelNames.entries()) {
     const model = items[name] as any;
     nodes.push({ id: modelNode(name), type: 'world', position: positions[modelNode(name)] ?? { x: 10, y: 60 + index * 170 },
       data: { kind: 'model', ref: name, label: name, subtitle: model?.scenario?.profile?.twin ? 'L3 · ' + model.scenario.profile.twin : 'Вход внешней модели',
         description: model?.scenario?.scenario ?? model?.format_id ?? 'Вход недоступен' } });
   }
-  for (const [index, component] of components.entries()) {
+  for (const [index, component] of physicalComponents.entries()) {
     const bound = modelBindings.some(item => item.component_id === component.id && item.input_ref && item.object_id);
     nodes.push({ id: componentNode(component.id), type: 'world', position: positions[componentNode(component.id)] ?? { x: 360 + (index % 2) * 280, y: 30 + Math.floor(index / 2) * 170 },
       data: { kind: 'component', ref: component.id, label: component.title, subtitle: component.kind,
@@ -33,10 +51,32 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     edges.push({ id: 'member:' + component.id, source: componentNode(component.id), target: 'world', sourceHandle: 'member', targetHandle: 'member',
       label: 'состав', className: 'world-edge-member', deletable: false });
   }
+  let measurementIndex = 0;
+  for (const component of physicalComponents) {
+    const instrument = instrumentBinding(world, component.id, items);
+    if (!instrument) continue;
+    const id = instrumentModelNode(component.id);
+    nodes.push({ id, type: 'world', position: positions[id] ?? { x: 10, y: 60 + (modelNames.length + measurementIndex++) * 170 },
+      data: { kind: 'instrument_model', ref: component.id,
+        label: instrument.model?.observation ?? 'Модель измерения не задана',
+        subtitle: 'Прибор · ' + component.title, description: 'L4.generate · ' + instrument.id } });
+    const node = nodes.find(row => row.id === componentNode(component.id));
+    if (node) node.data.description = 'Состояние носителя · отдельный прибор';
+    edges.push({ id: 'measurement:' + component.id, source: id, target: componentNode(component.id),
+      sourceHandle: 'measurement', targetHandle: 'model', label: 'модель измерения',
+      className: 'world-edge-measurement', deletable: false });
+  }
   nodes.push({ id: 'world', type: 'world', position: positions.world ?? { x: 1000, y: 70 },
     data: { kind: 'system', label: data.system_id || world.name || 'Мир', subtitle: 'Общий состав и программа', description: 'DataProduct · ' + world.name } });
+  const goalCount = (Array.isArray(data.observations) ? data.observations.length : 0) + (Array.isArray(data.transfers) ? data.transfers.length : 0);
+  const sourceCount = new Set((Array.isArray(data.observations) ? data.observations : [])
+    .map((row: any) => row?.target_id).filter((id: unknown) => typeof id === 'string')).size;
+  nodes.push({ id: 'goal-collection', type: 'world', position: positions['goal-collection'] ?? { x: 1000, y: 270 },
+    data: { kind: 'goals', label: 'Программа действий', subtitle: `Задания: ${goalCount} · Источники: ${sourceCount}`, description: 'Задания и связанные источники' } });
+  edges.push({ id: 'program-goals', source: 'goal-collection', target: 'world', sourceHandle: 'goals', targetHandle: 'goals',
+    label: 'цели', className: 'world-edge-data', deletable: false });
   for (const [index, row] of modelBindings.entries()) {
-    if (!modelNames.includes(row.input_ref) || !components.some(item => item.id === row.component_id)) continue;
+    if (catalogueIds.has(row.component_id) || !modelNames.includes(row.input_ref) || !componentIds.has(row.component_id)) continue;
     edges.push({ id: 'binding:' + index, source: modelNode(row.input_ref), target: componentNode(row.component_id), sourceHandle: 'model', targetHandle: 'model',
       label: row.object_id || 'выбрать объект модели', className: 'world-edge-model', deletable: false });
   }
@@ -48,14 +88,21 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   const aliases = Object.entries(bindings).filter(([, name]) => name === world.name).map(([alias]) => alias);
   if (aliases.length) {
     const graph = projection(pipeline, bindings, {});
+    const depths = dependencyDepths(graph.nodes, graph.edges), lanes = new Map<number, number>();
+    const visible = graph.nodes.filter(node => !aliases.includes(node.id));
+    const firstDepth = visible.length ? Math.min(...visible.map(node => depths.get(node.id) ?? 0)) : 0;
     const remap = (id: string) => aliases.includes(id) ? 'world' : 'calculation:' + id;
-    for (const [index, node] of graph.nodes.entries()) {
+    for (const node of graph.nodes) {
       if (aliases.includes(node.id)) continue;
+      const depth = depths.get(node.id) ?? 0, lane = lanes.get(depth) ?? 0;
+      lanes.set(depth, lane + 1);
       const step = pipeline.steps[node.id];
-      const level = step?.operation === 'schedule' ? 'L2' : step?.operation === 'simulate' ? 'L3' : '';
-      nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320, y: 20 + (index - 1) * 155 },
+      const task = step?.attributes?.task ?? step?.task;
+      const level = step?.operation === 'schedule' ? 'L2' : step?.operation === 'simulate' ? 'L3'
+        : ['synthesize', 'infer'].includes(step?.operation) || task === 'synthesize_instrument' ? 'L4' : '';
+      nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320 + lane * 280, y: 20 + (depth - firstDepth) * 140 },
         data: { kind: step ? 'operation' : 'input', ref: node.id, label: step ? `${level} ${step.operation}`.trim() : node.id,
-          subtitle: step?.attributes?.task ?? (step ? 'Операция MSB' : bindings[node.id]), description: node.id } });
+          subtitle: task ?? (step ? 'Операция MSB' : bindings[node.id]), description: node.id } });
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));

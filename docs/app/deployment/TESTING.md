@@ -47,3 +47,17 @@ python3 scripts/local_check.py -- build/checks/app/venv/bin/python -I scripts/ap
 ограничены соответственно книгой app, её примерами и файлом wheel приложения.
 Общие вспомогательные механизмы находятся в scripts/checks; это не отдельный
 набор предметных тестов. Все команды соблюдают общий local_check.
+
+Расширение IDE собирает `scripts/app/build_ide.py --output build/ide-delivery`
+через тот же guard, после `npm ci --ignore-scripts` в `src/app/ide_extension`
+с закреплённым Node. Сборщик использует штатный vsce и сохраняет хеши VSIX,
+его файлов, исходников и зависимостей в extension.json. Выбирайте новый output.
+Node-проверки транспорта находятся в `tests/app/web/workspace-*.test.cjs`.
+`tests/app/web/ide.mjs` использует настоящий code-server, установленный VSIX
+и установленный app/planner; все процессы остаются в cgroup проверки.
+Это доверенный локальный fixture, отдельно от приёмки контейнерной изоляции.
+
+`tests/app/server/test_container_worker.py` требует `--mode installed`:
+manifest содержит OCI identity, поэтому проверка установленного app/planner
+не отключается ради source-теста. Транспорт контейнера в этой группе заменён
+управляемым fixture; вызов реального Podman внутри local_check отклоняется.

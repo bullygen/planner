@@ -46,6 +46,7 @@ TITLES = {
     'antenna/16_external_spectrum.py': 'Внешний L4: радиометрические измерения и спектральный индекс через SciPy',
     'antenna/17_network_search_example.py': 'Выбор источника и состава сети без генерации научных данных',
     'antenna/18_plugin_example.py': 'Расширение приложения: показатель расписания и сохранённый отчёт',
+    'antenna/19_instruments.py': 'Одна динамическая антенна и отдельные модели нескольких приборов',
     'astrometry/01_alma_flux_snapshot.py': 'Получение и сохранение данных ALMA',
     'astrometry/02_eop_example.py': 'Один скан с полной ARIADNA и явной моделью ошибок',
     'mechanics/01_mujoco_example.py': 'Новый внешний симулятор MuJoCo и физические пробы GDS',

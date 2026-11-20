@@ -1,0 +1,5 @@
+Private APS development artifact.
+
+This package does not grant an additional distribution or reuse license for
+the enclosing repository's code. Its package metadata is UNLICENSED.
+Third-party tools and runtimes retain their respective licenses and notices.

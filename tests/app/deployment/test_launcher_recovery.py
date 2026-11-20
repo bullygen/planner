@@ -60,6 +60,9 @@ class Runtime:
         if self.fail == 'gate-response':
             raise RuntimeError('crash after gate publication')
 
+    def usage(self, record):
+        return {'cpu_time_s': .01, 'memory_peak_bytes': 1024, 'processes': 1, 'oom_kill': 0}
+
     def stopped(self, record, snapshot):
         if self.descendants:
             raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'fake surviving descendant')
@@ -160,6 +163,16 @@ def test_missing_container_is_not_stop_proof(rig, request_payload):
     assert runtime.starts == 1
 
 
+def test_stop_before_start_durably_fences_delayed_start(rig, request_payload):
+    runtime, restart = rig
+    stopped = call(restart(), request_payload, action='stop')
+    assert stopped['phase'] == 'STOPPED' and stopped['stop_proof']['method'] == 'no-create-intent'
+    assert call(restart(), request_payload)['phase'] == 'STOPPED'
+    assert (runtime.creates, runtime.starts, runtime.gates) == (0, 0, 0)
+    with pytest.raises(PlannerError, match='LAUNCH_CONFLICT'):
+        call(restart(), request_payload, request_sha256='f' * 64)
+
+
 def test_per_job_lock_serializes_separate_launcher_instances(rig, request_payload):
     _, restart = rig
     first, second = restart(), restart()
@@ -204,3 +217,27 @@ def test_kernel_limits_are_read_from_files_not_requested_values(tmp_path, filena
 def test_real_driver_refuses_to_escape_local_guard():
     with pytest.raises(PlannerError, match='LAUNCH_LOCAL_GUARD'):
         PodmanDriver()._run(['info', '--format=json'])
+
+
+def test_kernel_usage_reports_counters_and_missing_final_sample(monkeypatch):
+    from pathlib import Path
+
+    from aps_app.launcher.kernel import read_usage
+    prefix = '/sys/fs/cgroup/aps-fixture-usage'
+    proof = {'cgroup': prefix, 'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip()}
+    original = Path.read_text
+    values = {'cpu.stat': 'usage_usec 250\n', 'memory.events': 'oom_kill 0\n',
+              'memory.peak': '4096', 'pids.current': '2'}
+    def read(path, *args, **kwargs):
+        if str(path).startswith(prefix + '/'):
+            if path.name not in values:
+                raise FileNotFoundError(path)
+            return values[path.name]
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'read_text', read)
+    assert read_usage(proof) == {'cpu_time_s': .00025, 'memory_peak_bytes': 4096, 'processes': 2, 'oom_kill': 0}
+    values['memory.peak'] = 'broken'
+    with pytest.raises(PlannerError, match='LAUNCH_USAGE_UNCONFIRMED'):
+        read_usage(proof)
+    values.clear()
+    assert read_usage(proof) is None

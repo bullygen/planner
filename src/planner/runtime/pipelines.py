@@ -1,8 +1,8 @@
 """Portable operation graphs; MSB alone orders, dispatches and resolves their edges."""
 
+import json
 from copy import deepcopy
 from graphlib import CycleError, TopologicalSorter
-import json
 
 from planner.domain import DataProduct, PipelineDefinition
 from planner.errors import PlannerError
@@ -68,6 +68,7 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
         parameters = arguments(step)
         descriptor = planner.operation_catalogue.resolve(step.get('operation'), parameters)
         if (descriptor.operation in {'run_pipeline', 'run_training_pipeline'}
+                or descriptor.capabilities.get('standalone_job')
                 or descriptor.side_effect_class in {'external', 'edit'}
                 or 'http' not in descriptor.interfaces and descriptor.operation != 'inspect'
                 or allowed_operations is not None and descriptor.operation not in allowed_operations):

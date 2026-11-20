@@ -25,6 +25,7 @@ from aps_app.db.schema import (
     auth_tokens,
     members,
     projects,
+    workspaces,
 )
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_write, json_bytes
@@ -32,6 +33,8 @@ from planner.storage.local_project_store import atomic_write, json_bytes
 ROLE_LEVEL = {'viewer': 0, 'planner': 1, 'admin': 2}
 TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'docs.edit'})
 TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
+IDE_TICKET_AUDIENCE = 'aps-ide-ticket-v1'
+IDE_SESSION_AUDIENCE = 'aps-ide-session-v1'
 MIGRATION_ID = 'auth-sqlite-1.0'
 SESSION_KEY_SECRET = Path('/run/secrets/session_key')
 
@@ -273,17 +276,21 @@ class AuthStore:
                     self.csrf(token).encode(), csrf_token.encode())):
                 raise PlannerError('CSRF_INVALID', 'Запрос не подтвердил CSRF token')
             connection.execute(update(auth_sessions).where(auth_sessions.c.token_hash == row['token_hash']).values(accessed=now))
-            return self._public(user) | {'auth_epoch': user['auth_epoch']}
+            return self._public(user) | {'auth_epoch': user['auth_epoch'], 'session_hash': row['token_hash']}
 
     def logout(self, token):
         with self.database.transaction(write=True) as connection:
             connection.execute(delete(auth_sessions).where(auth_sessions.c.token_hash == self.token_hash(token)))
 
     def issue_token(self, principal, *, project_id, scopes, audience='aps-api-v1', ttl_seconds=3600, agent_id=None):
+        return self._issue_project_token(principal, project_id=project_id, scopes=scopes, audience=audience,
+            ttl_seconds=ttl_seconds, agent_id=agent_id, audiences=TOKEN_AUDIENCES)
+
+    def _issue_project_token(self, principal, *, project_id, scopes, audience, ttl_seconds, agent_id, audiences, check=None, parent_session=None):
         if (not isinstance(project_id, str) or not 1 <= len(project_id) <= 80
                 or not isinstance(scopes, list) or not scopes or any(not isinstance(item, str) for item in scopes)
                 or not set(scopes) <= TOKEN_SCOPES or 'read' not in scopes
-                or not isinstance(audience, str) or audience not in TOKEN_AUDIENCES
+                or not isinstance(audience, str) or audience not in audiences
                 or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 30 * 86400
                 or agent_id is not None and (not isinstance(agent_id, str) or not 1 <= len(agent_id) <= 128)):
             raise PlannerError('TOKEN_POLICY_INVALID', 'Нужны разрешённые scope, audience и срок от минуты до 30 дней')
@@ -303,12 +310,116 @@ class AuthStore:
                 members.c.project_id == project_id, members.c.user_id == user['id'], projects.c.ready == 1)).scalar_one_or_none()
             if policy is None or not set(scopes) <= set(json.loads(policy)['capabilities']):
                 raise PlannerError('PROJECT_FORBIDDEN', 'Токен не может получить больше прав, чем участник проекта')
+            if check is not None:
+                check(connection, user['id'], json.loads(policy))
+            if parent_session is not None:
+                self._parent_session(connection, parent_session, user['id'], user['auth_epoch'])
             connection.execute(insert(auth_tokens).values(id=identifier, token_hash=self.token_hash(secret), account_id=user['id'],
                 auth_epoch=user['auth_epoch'], project_id=project_id, scopes=json_bytes(sorted(set(scopes))).decode(),
-                audience=audience, agent_id=agent_id, created=now, expires=now + ttl_seconds, revoked=0))
+                audience=audience, agent_id=agent_id, parent_session_hash=parent_session,
+                created=now, expires=now + ttl_seconds, revoked=0))
             self._audit(connection, user['username'], 'issue_token', identifier, actor_id=user['id'])
         return {'id': identifier, 'token': secret, 'expires': now + ttl_seconds, 'project_id': project_id,
                 'scopes': sorted(set(scopes)), 'audience': audience, 'agent_id': agent_id}
+
+    @staticmethod
+    def _ide_identity(workspace_id, generation):
+        if not isinstance(workspace_id, str) or not re.fullmatch('[a-f0-9]{32}', workspace_id) or type(generation) is not int or not 1 <= generation < 2**63:
+            raise PlannerError('WORKSPACE_RUNTIME_INVALID', 'Нужны workspace ID и поколение исполнителя')
+        return f'ide:{workspace_id}:{generation}'
+
+    @staticmethod
+    def _workspace_access(connection, project_id, workspace_id, actor, policy):
+        from aps_app.projects.access import require
+        require(policy, 'read', path='')
+        require(policy, 'edit')
+        row = connection.execute(select(workspaces.c.id).where(workspaces.c.id == workspace_id,
+            workspaces.c.project_id == project_id, workspaces.c.user_id == actor)).first()
+        if row is None:
+            raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена или недоступна')
+
+    def issue_ide_ticket(self, principal, *, project_id, workspace_id, generation):
+        """A short one-use handoff for a ready private runtime, never an API credential."""
+        identity = self._ide_identity(workspace_id, generation)
+        if not isinstance(principal.get('session_hash'), str):
+            raise PlannerError('AUTH_REQUIRED', 'Открытие IDE требует пользовательского сеанса')
+        return self._issue_project_token(principal, project_id=project_id, scopes=['read', 'edit'],
+            audience=IDE_TICKET_AUDIENCE, ttl_seconds=120, agent_id=identity, audiences={IDE_TICKET_AUDIENCE},
+            check=lambda connection, actor, policy: self._workspace_access(connection, project_id, workspace_id, actor, policy),
+            parent_session=principal['session_hash'])
+
+    def issue_workspace_token(self, principal, *, project_id, workspace_id):
+        """Controller bootstrap for the IDE extension, bounded by its browser login."""
+        self._ide_identity(workspace_id, 1)
+        if not isinstance(principal.get('session_hash'), str):
+            raise PlannerError('AUTH_REQUIRED', 'Подключение IDE требует пользовательского сеанса')
+        with self.database.transaction() as connection:
+            raw = connection.execute(select(members.c.policy).where(members.c.project_id == project_id,
+                members.c.user_id == principal['user_id'])).scalar_one_or_none()
+            if raw is None:
+                raise PlannerError('PROJECT_NOT_FOUND', 'Проект не найден или недоступен')
+            scopes = [item for item in ('read', 'edit', 'run') if item in json.loads(raw)['capabilities']]
+        return self._issue_project_token(principal, project_id=project_id, scopes=scopes,
+            audience='aps-api-v1', ttl_seconds=600, agent_id='workspace:' + workspace_id,
+            audiences=TOKEN_AUDIENCES, parent_session=principal['session_hash'],
+            check=lambda connection, actor, policy: self._workspace_access(connection, project_id, workspace_id, actor, policy))
+
+    def _parent_session(self, connection, session_hash, actor, epoch):
+        parent = connection.execute(select(auth_sessions).where(auth_sessions.c.token_hash == session_hash,
+            auth_sessions.c.account_id == actor)).mappings().first()
+        now = self.clock()
+        if (parent is None or parent['auth_epoch'] != epoch or parent['expires'] <= now
+                or parent['accessed'] < now - self.idle_seconds):
+            raise PlannerError('AUTH_REQUIRED', 'Родительский сеанс IDE завершён или истёк')
+
+    def exchange_ide_ticket(self, token, *, project_id, workspace_id, generation, existing_token=None):
+        """Atomically consume a ticket and issue a revocable IDE-only browser session."""
+        identity = self._ide_identity(workspace_id, generation)
+        if not isinstance(token, str) or not token or len(token) > 256:
+            raise PlannerError('AUTH_REQUIRED', 'Нужен действующий ticket IDE')
+        now, secret, identifier = self.clock(), 'aps_' + secrets.token_urlsafe(48), uuid.uuid4().hex
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            ticket = connection.execute(select(auth_tokens).where(auth_tokens.c.token_hash == self.token_hash(token))).mappings().first()
+            if (ticket is None or ticket['audience'] != IDE_TICKET_AUDIENCE or ticket['agent_id'] != identity
+                    or ticket['project_id'] != project_id or ticket['revoked'] or ticket['expires'] <= now):
+                raise PlannerError('AUTH_REQUIRED', 'Ticket IDE истёк, использован или относится к другому workspace')
+            user = self._account(connection, ticket['account_id'], lock=True)
+            if not user['active'] or user['deleted'] or user['auth_epoch'] != ticket['auth_epoch']:
+                raise PlannerError('AUTH_REQUIRED', 'Доступ пользователя отозван')
+            query = select(projects).where(projects.c.id == project_id)
+            if self.database.dialect == 'postgresql':
+                query = query.with_for_update()
+            project = connection.execute(query).mappings().first()
+            policy = connection.execute(select(members.c.policy).where(members.c.project_id == project_id,
+                members.c.user_id == user['id'])).scalar_one_or_none()
+            if project is None or not project['ready'] or policy is None:
+                raise PlannerError('PROJECT_NOT_FOUND', 'Проект не найден или недоступен')
+            self._workspace_access(connection, project_id, workspace_id, user['id'], json.loads(policy))
+            self._parent_session(connection, ticket['parent_session_hash'], user['id'], user['auth_epoch'])
+            consumed = connection.execute(update(auth_tokens).where(auth_tokens.c.id == ticket['id'],
+                auth_tokens.c.revoked == 0).values(revoked=1))
+            if consumed.rowcount != 1:
+                raise PlannerError('AUTH_REQUIRED', 'Ticket IDE уже использован или отозван')
+            previous = connection.execute(select(auth_tokens).where(auth_tokens.c.token_hash == self.token_hash(existing_token))).mappings().first() \
+                if isinstance(existing_token, str) and 0 < len(existing_token) <= 256 else None
+            if (previous is not None and previous['audience'] == IDE_SESSION_AUDIENCE and not previous['revoked']
+                    and previous['expires'] > now and previous['account_id'] == user['id']
+                    and previous['project_id'] == project_id and previous['agent_id'] == identity
+                    and previous['auth_epoch'] == user['auth_epoch'] and previous['parent_session_hash'] == ticket['parent_session_hash']):
+                changed = connection.execute(update(auth_tokens).where(auth_tokens.c.id == previous['id'], auth_tokens.c.revoked == 0)
+                    .values(expires=now + 600))
+                if changed.rowcount != 1:
+                    raise PlannerError('AUTH_REQUIRED', 'Сеанс IDE отозван')
+                identifier, secret = previous['id'], existing_token
+            else:
+                connection.execute(insert(auth_tokens).values(id=identifier, token_hash=self.token_hash(secret),
+                    account_id=user['id'], auth_epoch=user['auth_epoch'], project_id=project_id,
+                    scopes=json_bytes(['edit', 'read']).decode(), audience=IDE_SESSION_AUDIENCE,
+                    agent_id=identity, parent_session_hash=ticket['parent_session_hash'], created=now, expires=now + 600, revoked=0))
+            self._audit(connection, user['username'], 'exchange_ide_ticket', identifier, actor_id=user['id'])
+        return {'id': identifier, 'token': secret, 'expires': now + 600, 'project_id': project_id,
+                'workspace_id': workspace_id, 'generation': generation}
 
     def authenticate_token(self, token, *, audience):
         if not isinstance(token, str) or not token or len(token) > 256:
@@ -322,6 +433,8 @@ class AuthStore:
                 raise PlannerError('AUTH_REQUIRED', 'Токен истёк или отозван')
             if row['audience'] != audience:
                 raise PlannerError('TOKEN_AUDIENCE', 'Токен предназначен для другого сервиса')
+            if row['parent_session_hash'] is not None or row['audience'] in {IDE_TICKET_AUDIENCE, IDE_SESSION_AUDIENCE}:
+                self._parent_session(connection, row['parent_session_hash'], row['account_id'], row['current_epoch'])
             return {'user_id': row['account_id'], 'username': row['username'], 'role': 'viewer',
                     'credential_id': row['id'], 'agent_id': row['agent_id'], 'project_id': row['project_id'],
                     'scopes': json.loads(row['scopes'])}
@@ -332,6 +445,17 @@ class AuthStore:
                      ('id', 'project_id', 'scopes', 'audience', 'agent_id', 'created', 'expires', 'revoked')}
                     for row in connection.execute(select(auth_tokens).where(auth_tokens.c.account_id == user_id)
                         .order_by(auth_tokens.c.created.desc()).limit(200)).mappings()]
+
+    def revoke_workspace_tokens(self, user_id, project_id, workspace_id):
+        self._ide_identity(workspace_id, 1)
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            changed = connection.execute(update(auth_tokens).where(auth_tokens.c.account_id == user_id,
+                auth_tokens.c.project_id == project_id, or_(auth_tokens.c.agent_id == 'workspace:' + workspace_id,
+                    auth_tokens.c.agent_id.like('workspace:' + workspace_id + ':%'),
+                    auth_tokens.c.agent_id.like('ide:' + workspace_id + ':%'))).values(revoked=1))
+            self._audit(connection, user_id, 'disconnect_workspace', workspace_id, actor_id=user_id)
+            return changed.rowcount
 
     def revoke_token(self, user_id, token_id):
         with self.database.transaction(write=True) as connection:

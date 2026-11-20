@@ -95,7 +95,7 @@ try {
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
     await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
     await expect(page.locator('.status-strip')).toContainText('Граф сохранён в новой ревизии.');
-    if (mode === '--source') {
+    if (['--source', '--workspace'].includes(mode)) {
       await page.getByRole('button', { name: 'Код', exact: true }).click();
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveValue(/PipelineDefinition.from_dict/);
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveAttribute('readonly', '');
@@ -103,6 +103,20 @@ try {
       await expect(page.getByLabel('workflow.py', { exact: true })).toBeFocused();
       const selectedSource = await page.getByLabel('workflow.py', { exact: true }).evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
       if (!selectedSource.includes('inspect') || !selectedSource.includes('data')) throw new Error('SourceMap did not select the operation span');
+      if (mode === '--workspace') {
+        await page.locator('.workspace-controls > summary').click();
+        await page.getByRole('button', { name: 'Создать или открыть рабочую область', exact: true }).click();
+        await expect(page.getByRole('link', { name: 'Скачать рабочие файлы', exact: true })).toBeVisible();
+        const archive = await context.request.get(url + await page.getByRole('link', { name: 'Скачать рабочие файлы', exact: true }).getAttribute('href'));
+        if (!archive.ok() || archive.headers()['content-type'] !== 'application/zip') throw new Error('Workspace export failed');
+        await page.getByRole('button', { name: 'Подключить редактор', exact: true }).click();
+        await expect(page.getByLabel('Scoped token', { exact: true })).toHaveAttribute('type', 'password');
+        await expect(page.getByLabel('project_id', { exact: true })).toHaveValue(/^aps_/);
+        await expect(page.getByLabel('workspace_id', { exact: true })).toHaveValue(/^[a-f0-9]{32}$/);
+        await page.screenshot({ path: path.join(output, 'workspace.png'), fullPage: true });
+        await page.getByRole('button', { name: 'Скрыть данные подключения', exact: true }).click();
+        await expect(page.locator('.workspace-connection')).toHaveCount(0);
+      }
       await page.screenshot({ path: path.join(output, 'source.png'), fullPage: true });
       await page.getByRole('button', { name: 'Показать блок на доске', exact: true }).click();
       await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow');
@@ -169,7 +183,7 @@ try {
     const resultPath = requests.findLast(item => item.url.endsWith('/result'))?.url;
     if (!resultPath) throw new Error('No saved result request');
     const result = await (await context.request.get(url + resultPath)).json();
-    if (mode === '--source' && !result.manifest.provenance.experiment_revision.workflow_source?.source_hash)
+    if (['--source', '--workspace'].includes(mode) && !result.manifest.provenance.experiment_revision.workflow_source?.source_hash)
       throw new Error('Worker result did not preserve the pinned workflow source');
     if (mode === '--submission') {
       if (result.manifest.provenance.environment.id !== 'browser-current' || result.manifest.provenance.environment.revision !== 1) throw new Error('Selected environment was not pinned');
@@ -256,7 +270,8 @@ try {
       duration_ms: performance.now() - start, foreign_project_http: denied.status(), browser_errors: problems, requests,
       draft_restored: true,
       contract_forms: mode === '--forms',
-      source_preview_and_selection: mode === '--source',
+      source_preview_and_selection: ['--source', '--workspace'].includes(mode),
+      workspace_files_and_credential: mode === '--workspace',
       pinned_submission_recovered: mode === '--submission', transportErrors,
       operator_runs_without_edit: mode === '--submission', switched_graph_draft_preserved: mode === '--submission',
       scientific_acceptance: false, container_acceptance: false }, null, 2));

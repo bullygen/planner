@@ -109,7 +109,7 @@ def selected_instruments(scene, parameters, resources, *, definitions=None):
     for key in ids:
         item = values[key]
         check_mount(item)
-        shared = set(item['observation_contract']['exclusive_resources'])
+        shared = {(item['carrier_id'], resource) for resource in item['observation_contract']['exclusive_resources']}
         if shared & occupied:
             raise PlannerError('SYSTEM_INSTRUMENT_RESOURCE_CONFLICT', 'Выбранные приборы требуют один исключительный ресурс')
         occupied.update(shared)

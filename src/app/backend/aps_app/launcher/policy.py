@@ -65,6 +65,7 @@ class LaunchPolicy:
         volumes = {role: self._volume(payload['job_id'], payload['generation'], role) for role in ('input', 'workspace')}
         identity = attempt_identity(payload)
         arguments = ['podman', '--remote=false', 'create', '--name', name, '--pull=never', '--restart=no',
+            '--log-driver=k8s-file', '--log-opt=max-size=1mb',
             '--network=none', '--pid=private', '--ipc=private', '--uts=private', '--cgroupns=private', '--cgroups=enabled',
             '--read-only=true', '--read-only-tmpfs=false', '--image-volume=ignore', '--cap-drop=ALL', '--security-opt=no-new-privileges',
             '--userns=keep-id', '--user', f'{uid}:{gid}', '--unsetenv-all', '--systemd=false',

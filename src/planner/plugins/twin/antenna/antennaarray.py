@@ -6,23 +6,24 @@ Clock/атмосферные ошибки измерений относятся 
 """
 
 from copy import copy, deepcopy
+from typing import ClassVar
 
-from planner.runtime.registry import engine_spec
-from planner.ports.execution_measurements import measured_engine_method
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
-from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
-from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
 from planner.errors import PlannerError
-from planner.physics.antenna.antenna import available
-from planner.physics.antenna.antenna import initial_drive_state
-from planner.physics.antenna.antenna import observing_available
-from planner.physics.antenna.antenna import track_until
-from planner.physics.antenna.antenna import transition
-from planner.physics.antenna.antenna import visibility
-from planner.physics.astrometry.geometry import eop_values
-from planner.physics.astrometry.geometry import source_coordinates
+from planner.physics.antenna.antenna import (
+    available,
+    initial_drive_state,
+    observing_available,
+    track_until,
+    transition,
+    visibility,
+)
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
+from planner.physics.astrometry.geometry import eop_values, source_coordinates
+from planner.plugins.twin.antenna.antenna_execution import completed_history_actions, execution_checkpoint
+from planner.ports.execution_measurements import measured_engine_method
+from planner.runtime.registry import engine_spec
 
 
 def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> tuple[list, list, dict, list]:
@@ -33,7 +34,10 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> 
 только выполненные scans, включая явно разрешённый двухстанционный legacy.
 """
     scenario, config = schedule.scenario, schedule.scenario.config
-    from planner.plugins.experiment.antenna.instruments import check_instrument_interval, instrument_definitions
+    from planner.plugins.experiment.antenna.instruments import (
+        check_instrument_interval,
+        instrument_definitions,
+    )
     instruments = instrument_definitions(scenario) if 'system_instruments' in config else None
     trajectories = trajectories or {}
     for source in config["sources"]:
@@ -139,7 +143,7 @@ class AntennaTwin:
 
     SCENARIOS = ('antennaarray',)
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
-    IMPLEMENTATION_FILES = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
                             'instruments': '../../experiment/antenna/instruments.py',
                             'instrument_measurement_contract': '../../science/instruments.py',
                             'moving_target': '../../../physics/astrometry/moving_target.py',

@@ -1,20 +1,14 @@
 """Сохранение календарного времени через HTTP и обычный worker без браузера."""
-import subprocess
-from pathlib import Path
 
 from tests.app.antenna.system_program_cases import observing_system
 from fastapi.testclient import TestClient
 
-import aps_app
 from aps_app.adapters.web.api import create_app
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.worker import run_worker
 from planner.plugins.experiment.composition import revise_program_time
 
 
-def test_calendar_client_preserves_drafts_and_does_not_treat_requested_time_as_verified():
-    module = Path(aps_app.__file__).parent/'ui'/'program_calendar.js'
-    subprocess.run(['node','tests/app/interface/program_calendar_ui.js',str(module)],check=True)
 
 
 def test_calendar_revision_runs_through_the_existing_http_configuration_and_queue(tmp_path):

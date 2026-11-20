@@ -18,12 +18,25 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--run-options', action='store_true')
     parser.add_argument('--no-worker', action='store_true')
+    parser.add_argument('--script-environment', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str((args.output / 'data/system/jobs.sqlite').absolute())))
     app = create_app(args.output / 'data', allow_insecure_lan=True, allowed_hosts=['127.0.0.1'], authentication_mode='password')
     app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
     app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')
+    if args.script_environment:
+        from aps_app.catalogue.manifest import export_environment
+        from aps_app.catalogue.store import EnvironmentStore
+
+        from planner import MissionPlanner
+        from planner.domain import MissionProject
+        with MissionPlanner(MissionProject(name='script-catalogue'), artifact_store=app.state.store) as planner:
+            manifest = export_environment(planner=planner, image_ref='example.invalid/aps@sha256:' + 'a' * 64)
+        EnvironmentStore(app.state.jobs.queue.database).publish('browser-script', manifest)
+        app.state.jobs.queue.resources.configure_pool('scripts', executor='podman',
+            capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
+        (args.output / 'script-environment.json').write_text(json.dumps(manifest))
     if args.run_options:
         from copy import deepcopy
 

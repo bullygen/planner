@@ -1,10 +1,12 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, useNodesState, useNodesInitialized, useReactFlow } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
 import type { Entity } from './api.ts';
 import type { Pipeline, Positions } from './graph.ts';
 import { worldProjection } from './world.ts';
 import type { World, WorldSelection } from './world.ts';
+import type { WorldActions } from './world-tools.tsx';
+import GoalsTable from './goals-table.tsx';
 
 function WorldNode({ data, isConnectable }: NodeProps) {
   const roles = (data.roles ?? []) as string[];
@@ -12,6 +14,7 @@ function WorldNode({ data, isConnectable }: NodeProps) {
     <small>{String(data.subtitle ?? '')}</small><strong>{String(data.label)}</strong>
     <small>{String(data.description ?? '')}</small>
     {data.kind === 'model' && <Handle id="model" type="source" position={Position.Right} isConnectable={isConnectable} />}
+    {data.kind === 'instrument_model' && <Handle id="measurement" type="source" position={Position.Right} isConnectable={false} />}
     {data.kind === 'component' && <>
       <Handle id="model" type="target" position={Position.Left} isConnectable={isConnectable} />
       <Handle id="member" type="source" position={Position.Right} isConnectable={false} />
@@ -21,10 +24,12 @@ function WorldNode({ data, isConnectable }: NodeProps) {
       {roles.includes('receiver') && <Handle id="link-in" type="target" position={Position.Top} isConnectable={isConnectable} />}
     </>}
     {data.kind === 'system' && <><Handle id="member" type="target" position={Position.Left} isConnectable={false} />
+      <Handle id="goals" type="target" position={Position.Bottom} isConnectable={false} />
       <Handle id="data-out" type="source" position={Position.Right} isConnectable={false} /></>}
+    {data.kind === 'goals' && <Handle id="goals" type="source" position={Position.Top} isConnectable={false} />}
     {['operation', 'input'].includes(String(data.kind)) && <>
-      {data.kind === 'operation' && <Handle id="data-in" type="target" position={Position.Left} isConnectable={false} />}
-      <Handle id="data-out" type="source" position={Position.Right} isConnectable={false} />
+      {data.kind === 'operation' && <Handle id="data-in" type="target" position={Position.Top} isConnectable={false} />}
+      <Handle id="data-out" type="source" position={Position.Bottom} isConnectable={false} />
     </>}
   </div>;
 }
@@ -41,27 +46,32 @@ function FitWorld({ identity }: { identity: string }) {
   return null;
 }
 
-export default function WorldBoard({ world, pipeline, bindings, positions, items, editable, select, connect, move, visibleModels }:
+export default function WorldBoard({ world, pipeline, bindings, positions, items, editable, select, connect, move, visibleModels, actions }:
   { world: World | null; pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; items: Record<string, Entity>;
     editable: boolean; select: (value: WorldSelection) => void; connect: (source: string, target: string, kind: string) => void;
-    move: (value: Positions) => void; visibleModels: string[] }) {
+    move: (value: Positions) => void; visibleModels: string[]; actions: WorldActions }) {
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
   useEffect(() => setNodes(graph.nodes), [graph]);
   return <div className="canvas world-canvas" aria-label="Мир, модели и вычисления">
-    <ReactFlow nodes={nodes} edges={graph.edges} nodeTypes={types} onNodesChange={onNodesChange}
+    <ReactFlow nodes={nodes} edges={graph.edges} nodeTypes={types} onNodesChange={onNodesChange} minZoom={0.1}
       fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable}
       onNodeDragStop={(_, node) => move({ ...positions, [node.id]: node.position })}
-      onNodeClick={(_, node) => select({ section: String(node.data.kind), id: String(node.data.ref ?? 'world') })}
+      onNodeClick={(_, node) => node.data.kind === 'goals' ? setGoalsOpen(true)
+        : select({ section: String(node.data.kind), id: String(node.data.ref ?? 'world') })}
       onEdgeClick={(_, edge) => {
         const [section, ...rest] = edge.id.split(':');
         if (['mount', 'connection', 'binding'].includes(section)) select({ section, id: rest.join(':') });
+        if (section === 'measurement') select({ section: 'instrument_model', id: rest.join(':') });
       }}
       onConnect={edge => { if (edge.source && edge.target) connect(edge.source, edge.target, edge.sourceHandle ?? ''); }}>
       <FitWorld identity={(world?.name ?? '') + ':' + graph.nodes.map(node => node.id).join('|')} />
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
-    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Связь</span><span>Данные L2/L3</span></div>
+    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Связь</span><span>Данные L2/L3</span><span>Модель прибора</span></div>
+    {world && <button className="goals-open" onClick={() => setGoalsOpen(true)}>Программа действий</button>}
+    {world && goalsOpen && <GoalsTable entity={world} close={() => setGoalsOpen(false)} actions={actions} />}
     {!world && <p className="canvas-hint">Откройте состав проекта или создайте мир в панели «Объекты».</p>}
   </div>;
 }

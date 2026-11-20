@@ -38,7 +38,7 @@ class QueueStore(Protocol):
     def insert_job(self, record, kind, envelope=None, *, connection=None, resource_request=None): ...
     def get(self, job_id, *, connection=None): ...
     def list(self, project_id=None, *, limit=None, offset=0): ...
-    def claim(self, *, kind='worker', job_id=None, pool_id=None): ...
+    def claim(self, *, kind='worker', job_id=None, pool_id=None, executor='connected'): ...
     def update(self, job_id, token, changes, *, allow_expired=False): ...
     def transition(self, job_id, expected_status, status, requested, *, connection=None, expected_version=None): ...
     def envelope_identity(self, job_id): ...
@@ -148,12 +148,16 @@ class SQLQueueStore:
         with self.database.transaction() as connection:
             return [self._decode(row) for row in connection.execute(query).mappings()]
 
-    def claim(self, *, kind='worker', job_id=None, pool_id=None):
+    def claim(self, *, kind='worker', job_id=None, pool_id=None, executor='connected'):
         if kind not in {'worker', 'trainer'}:
             raise PlannerError('JOB_KIND_INVALID', 'Неизвестная очередь вычислений')
+        if executor not in {'connected', 'offline-process', 'podman'}:
+            raise PlannerError('JOB_EXECUTOR_INVALID', 'Неизвестный executor worker')
         with self.database.transaction(write=True) as connection:
             self.resources.lock(connection)
             pool = self.resources.select_pool(connection, pool_id)
+            if pool and pool['executor'] != ('podman' if executor == 'podman' else 'process'):
+                raise PlannerError('RESOURCE_EXECUTOR_MISMATCH', 'Режим worker не соответствует настроенному пулу')
             query = select(jobs, job_execution.c.execution_kind).join(job_execution, jobs.c.id == job_execution.c.job_id).outerjoin(
                 resource_waits, jobs.c.id == resource_waits.c.job_id).where(
                 jobs.c.status.in_(['QUEUED', 'WAITING_RESOURCE']), job_execution.c.execution_kind == kind).order_by(
@@ -165,7 +169,7 @@ class SQLQueueStore:
             candidates = connection.execute(query).mappings().all()
             chosen = None
             for candidate in candidates:
-                reason = self.resources.reason(connection, pool, candidate) if pool else None
+                reason = self.resources.reason(connection, pool, candidate, executor=executor)
                 if reason is None:
                     chosen = candidate
                     break
@@ -317,7 +321,7 @@ class SQLQueueStore:
         with self.database.transaction() as connection:
             return [self._decode(row) for row in connection.execute(query).mappings()]
 
-    def recover_stopped(self, job_id, token, generation, *, executor_stopped, external_outcome_unknown=False):
+    def recover_stopped(self, job_id, token, generation, *, executor_stopped, external_outcome_unknown=False, stop_receipt=None):
         if executor_stopped is not True:
             raise PlannerError('JOB_EXECUTOR_NOT_STOPPED', 'Истечение lease не подтверждает остановку процесса')
         with self.database.transaction(write=True) as connection:
@@ -330,5 +334,5 @@ class SQLQueueStore:
                 requested=None, pid=None, updated_at=self._stamp()))
             self._changed(connection, job_id, 'UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED', None)
         self.release_resources(job_id, token, generation, executor_stopped=True,
-                               receipt={'reason': 'recovered_stopped_executor'})
+                               receipt=stop_receipt if stop_receipt is not None else {'reason': 'recovered_stopped_executor'})
         return self.get(job_id)
