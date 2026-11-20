@@ -24,6 +24,20 @@ def finite_science_payload(entity, *, code='SCIENCE_RESULT_INVALID'):
         raise PlannerError(code, 'Научные данные должны быть конечным JSON; неизвестное — None') from error
 
 
+def checked_instrument_selection(execution):
+    """A declared instrument model receives the selected immutable definition."""
+    selection = execution.provenance.get('instrument_selection')
+    if (not isinstance(selection, dict) or not isinstance(selection.get('instrument_id'), str)
+            or not selection['instrument_id']):
+        raise PlannerError('INSTRUMENT_CONTEXT_REQUIRED', 'Модели нужен явно выбранный прибор')
+    definitions = execution.schedule.scenario.config.get('system_instruments')
+    definition = definitions.get(selection['instrument_id']) if isinstance(definitions, dict) else None
+    if (not isinstance(definition, dict) or selection.get('definition_hash') != digest(definition)
+            or selection.get('carrier_id') != definition.get('carrier_id')):
+        raise PlannerError('INSTRUMENT_CONTEXT_CHANGED', 'Контекст не соответствует закреплённому описанию прибора')
+    return selection
+
+
 def checked_observations(result, execution):
     """Проверить тип ответа и его принадлежность исходному физическому контексту."""
     if not isinstance(result, SyntheticDataset):

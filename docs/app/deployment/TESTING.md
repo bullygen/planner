@@ -5,7 +5,8 @@ Planner для них является внешней установленной
 готовый файл wheel через `--planner-wheel`; сборщик приложения не собирает
 planner из соседнего checkout.
 
-Перед сборкой app выполните `scripts/app/check_web.py build` через тот же
+Перед первой сборкой форм выполните `scripts/app/check_web.py schemas --planner-python "$PLANNER_PYTHON"`, где `PLANNER_PYTHON` — consumer с установленным
+planner wheel. Затем выполните `scripts/app/check_web.py build` через тот же
 guard; подготовка закреплённых Node/npm зависимостей описана в
 [руководстве конструктора](../architecture/WORKBENCH.md). Web builder проверяет
 версии, создаёт assets/NOTICE/inventory; app builder проверяет их хэши.

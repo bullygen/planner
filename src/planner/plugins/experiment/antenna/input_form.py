@@ -2,6 +2,36 @@
 from planner.plugins.experiment.input_forms import intent_form, number, object_fields, physical_input_form
 
 
+def instrument_form():
+    """Explicit mounting, availability and installed measurement model parameters."""
+    from planner.plugins.experiment.input_forms import vector_fields
+    model = object_fields('Установленная модель измерения', {
+        'observation': {'type': 'string', 'title': 'ID генератора L4.generate', 'minLength': 1},
+        'parameters': {'type': 'object', 'title': 'Параметры модели', 'x-json': True},
+        'science': {'type': 'string', 'title': 'ID обработчика L4.infer', 'minLength': 1},
+        'science_config': {'type': 'object', 'title': 'Научные входы модели', 'x-json': True},
+    }, ('observation', 'parameters'))
+    return object_fields('Прибор на антенне', {
+        'title': {'type': 'string', 'title': 'Название прибора', 'minLength': 1},
+        'carrier_id': {'type': 'string', 'title': 'Антенна-носитель', 'minLength': 1,
+                       'x-options-from': {'path': ['scenario', 'config', 'stations'], 'value': 'station_id', 'label': 'name'}},
+        'mount': object_fields('Размещение относительно антенны', {
+            'position_m': vector_fields('Положение', ['X', 'Y', 'Z'], 'm'),
+            'quaternion_wxyz': vector_fields('Поворот: ось X прибора вдоль оси наблюдения', ['w', 'x', 'y', 'z'], '1'),
+        }, ('position_m', 'quaternion_wxyz')),
+        'observation_contract': object_fields('Ограничения прибора', {
+            'available': {'type': ['boolean', 'null'], 'title': 'Доступен',
+                          'description': 'Неизвестная доступность не разрешает исполнение.'},
+            'unavailable': {'type': 'array', 'title': 'Интервалы недоступности',
+                            'items': vector_fields('Интервал', ['Начало', 'Конец'], 's')},
+            'exclusive_resources': {'type': 'array', 'title': 'Исключительные общие ресурсы', 'uniqueItems': True,
+                                    'items': {'type': 'string', 'minLength': 1}},
+        }, ('available', 'unavailable', 'exclusive_resources')),
+        'measurement_model': {'title': 'Цифровой двойник прибора для измерений',
+                              'anyOf': [{'type': 'null', 'title': 'Не задан'}, model]},
+    }, ('title', 'carrier_id', 'mount', 'observation_contract', 'measurement_model'))
+
+
 def antenna_input_form(*, program=True):
     """Поля существующего AntennaTwin; ни каталог, ни ПВЗ не берутся из demo."""
     def vector(title, unit, size):
@@ -51,9 +81,11 @@ def antenna_input_form(*, program=True):
         'direction': {'type': 'string', 'title': 'Направление улучшения', 'enum': ['max', 'min']},
     }, ('name', 'source', 'metric', 'unit', 'direction'))
     config = object_fields('Физические входы сети', {
-        'stations': {'type': 'array', 'title': 'Станции', 'items': station, 'minItems': 3 if program else 1,
+        'stations': {'type': 'array', 'title': 'Станции', 'items': station, 'minItems': 1,
                      'x-unique-key': 'station_id',
-                     'description': 'Стандартный режим выбранной модели сети требует не менее трёх станций.'},
+                     'description': 'Минимум участников задаётся отдельно; научную достаточность проверяет выбранный L4.'},
+        'system_instruments': {'type': 'object', 'title': 'Отдельные приборы', 'additionalProperties': instrument_form(),
+                               'description': 'Ключи — ID приборов. Без этого поля сохраняется прежняя объединённая роль станции.'},
         'sources': {'type': 'array', 'title': 'Источники', 'items': source, 'minItems': 1 if program else 0, 'x-unique-key': 'source_id'},
         'eop': object_fields('Параметры вращения Земли', {
             'xp_rad': number('Полюс X', 'rad'), 'yp_rad': number('Полюс Y', 'rad'),
@@ -70,22 +102,32 @@ def antenna_input_form(*, program=True):
     }, ('stations', 'sources', 'eop', 'minimum_stations_per_science_scan', 'scan_duration_range_s',
         'geometry_step_s', 'planning_metrics', 'objectives'))
     if not program:
-        config['properties']['stations']['description'] = 'Одна или несколько станций; совместный научный скан требует не менее трёх.'
+        config['properties']['stations']['description'] = 'Одна или несколько станций; число участников выбирается в условиях опыта.'
         for key in ('planning_metrics', 'objectives'):
             del config['properties'][key]
             config['required'].remove(key)
         return physical_input_form(title='Физическая модель антенн и приёма данных', scenario='antennaarray',
             frame='ICRF', config_schema=config, twin='antenna', validate=validate_receiver_inputs)
-    return intent_form(title='Наблюдения собственной антенной сети', scenario='antennaarray',
+    form = intent_form(title='Наблюдения собственной антенной сети', scenario='antennaarray',
         frame='ICRF', config_schema=config, twin='antenna', goal_kinds=('science_scan',),
         source_options={'path': ['scenario', 'config', 'sources'], 'value': 'source_id'},
         resource_options={'path': ['scenario', 'config', 'stations'], 'value': 'station_id', 'label': 'name'})
+    goal = form.schema['properties']['goals']['properties']['items']['additionalProperties']
+    goal['properties']['parameters'] = object_fields('Приборы наблюдения', {
+        'instrument_ids': {'type': 'array', 'title': 'ID выбранных приборов', 'minItems': 1, 'uniqueItems': True,
+                           'items': {'type': 'string', 'minLength': 1}},
+    })
+    from dataclasses import replace
+    return replace(form, validate=validate_receiver_inputs)
 
 
 def validate_receiver_inputs(data):
     """Приём от движущейся цели требует явной численной границы видимости."""
     from planner.errors import PlannerError
     from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
+    from planner.domain import ExperimentIntent
+    from planner.plugins.experiment.antenna.instruments import instrument_definitions
+    instrument_definitions(ExperimentIntent.from_dict(data))
     for index, station in enumerate(data['scenario']['config']['stations']):
         if receiver_configuration(station) is not None and not station.get('visibility_numerics', {}).get('angular_speed_bound_rad_s'):
             raise PlannerError('INPUT_FORM_VALUE_INVALID', 'Для приёма данных задайте границу скорости движущегося направления.',

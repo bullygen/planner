@@ -1,0 +1,26 @@
+{
+  "format_id": "aps-source-dependencies-1.0",
+  "packages": [
+    {
+      "name": "libcst",
+      "version": "1.8.6",
+      "license": "MIT AND PSF-2.0 AND Apache-2.0",
+      "license_file": "libcst-LICENSE.txt",
+      "license_sha256": "e09b2c94517c6a191153fe0407c0a546c4d24a7295ae3bb26d59b544c74162dc",
+      "requires_dist": [
+        "pyyaml>=5.2; python_version < \"3.13\"",
+        "pyyaml-ft>=8.0.0; python_version == \"3.13\"",
+        "pyyaml>=6.0.3; python_version >= \"3.14\"",
+        "typing-extensions; python_version < \"3.10\""
+      ]
+    },
+    {
+      "name": "PyYAML",
+      "version": "6.0.3",
+      "license": "MIT",
+      "license_file": "PyYAML-LICENSE.txt",
+      "license_sha256": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4",
+      "requires_dist": null
+    }
+  ]
+}

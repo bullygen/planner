@@ -70,6 +70,10 @@ def test_catalogue_http_checks_membership_and_does_not_import_foreign_provider(c
     assert value['catalogue']['types']['DataProduct']['presentation_schema']['required'] == ['format_id']
     assert value['input_forms']['experiment_system']['schema']['properties']['name']['type'] == 'string'
     assert value['budget_max']['cpu_count'] >= 1
+    from planner.storage.local_project_store import digest
+    assert value['form_schemas']['input:experiment_system']['source_schema_sha256'] == digest(value['input_forms']['experiment_system']['schema'])
+    assert value['form_schemas']['operation:inspect']['source_schema_sha256'] == digest(value['catalogue']['operations']['inspect']['contract']['parameters_schema'])
+    assert value['form_schemas']['type:DataProduct']['draft']['type'] == 'DataProduct'
     assert users['stranger'].get(url + '/runtime-catalogue').status_code == 404
     assert owner.post(url + '/connections/check', json={'source_operation': [], 'target_operation': 'inspect'}).status_code == 400
     with declared_planner() as planner:
@@ -87,3 +91,36 @@ def test_catalogue_http_checks_membership_and_does_not_import_foreign_provider(c
         'target_operation': 'laboratory__measure', 'environment': {'id': 'typed', 'revision': 1}})
     assert checked.status_code == 200 and checked.json()['status'] == 'UNKNOWN'
     assert {'type', 'unit'} <= {row['field'] for row in checked.json()['diagnostics']}
+
+
+def test_entity_port_check_uses_pinned_authorized_projection_without_calculation(clients):
+    app, users = clients
+    owner = users['owner']
+    created = owner.post('/api/v1/projects', json={'title': 'Port inputs'}).json()
+    url = '/api/v1/projects/' + created['project_id']
+    assert owner.post(url + '/branches', json={'revision': created['revision'], 'branch_id': 'work'}).status_code == 200
+    revision = created['revision']
+    for name in ('visible', 'hidden'):
+        saved = owner.post(url + '/branches/work/configure', json={'base_revision': revision,
+            'entity': {'type': 'DataProduct', 'name': name, 'format_id': 'user-measurement', 'data': {'value': 4}}})
+        assert saved.status_code == 200, saved.text
+        revision = saved.json()['revision']
+    source = {'branch_id': 'work', 'revision': revision, 'object_name': 'visible'}
+    body = {'source_entity': source, 'target_operation': 'inspect'}
+    result = owner.post(url + '/connections/check', json=body)
+    assert result.status_code == 200 and result.json()['status'] == 'COMPATIBLE'
+    assert result.json()['scientific_validation'] is False
+    # A missing object at the earlier revision does not borrow the latest type.
+    prior = owner.post(url + '/connections/check', json={**body, 'source_entity': {**source, 'revision': created['revision']}})
+    assert prior.json()['status'] == 'UNKNOWN'
+    incompatible = owner.post(url + '/connections/check', json={**body, 'target_operation': 'schedule'})
+    assert incompatible.json()['status'] == 'INCOMPATIBLE'
+    assert owner.put(url + '/members/editor', json={'role': 'reader', 'read_paths': ['/items/visible']}).status_code == 200
+    editor = users['editor']
+    absent = editor.post(url + '/connections/check', json={**body, 'source_entity': {**source, 'object_name': 'absent'}})
+    hidden = editor.post(url + '/connections/check', json={**body, 'source_entity': {**source, 'object_name': 'hidden'}})
+    assert hidden.json() == absent.json() and hidden.json()['status'] == 'UNKNOWN'
+    assert users['stranger'].post(url + '/connections/check', json=body).status_code == 404
+    assert owner.post(url + '/connections/check', json={**body, 'source_operation': 'inspect'}).status_code == 400
+    assert owner.get(url + '/branches/work').json()['revision'] == revision
+    assert app.state.jobs.list() == []

@@ -15,18 +15,33 @@ WEB = ROOT / 'src/app/web'
 ASSETS = ROOT / 'src/app/backend/aps_app/web_assets'
 
 
+def schema_sources():
+    names = ('scripts/app/export_form_schemas.py', 'src/app/backend/aps_app/catalogue/forms.py',
+             'src/app/backend/aps_app/catalogue/manifest.py', 'src/app/web/compile-forms.mjs',
+             'src/app/web/package-lock.json')
+    return {name: checksum(ROOT / name) for name in names}
+
+
+def verify_schemas():
+    receipt = json.loads((WEB / 'generated/receipt.json').read_text())
+    if receipt['sources'] != schema_sources() or receipt['schemas_sha256'] != checksum(WEB / 'generated/schemas.json'):
+        raise RuntimeError('Form validators are stale: run check_web.py schemas --planner-python ...')
+
+
 def checksum(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def source_hashes():
-    paths = list((WEB / 'src').rglob('*')) + [WEB / name for name in
-        ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json')]
-    return {str(path.relative_to(WEB)): checksum(path) for path in sorted(paths) if path.is_file()}
+    paths = list((WEB / 'src').rglob('*')) + list((WEB / 'generated').glob('*')) + [WEB / name for name in
+        ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json', 'compile-forms.mjs')]
+    paths += [ROOT / 'src/app/backend/aps_app/ui' / name for name in ('input_form.js', 'module_selector.js')]
+    return {os.path.relpath(path, WEB): checksum(path) for path in sorted(paths) if path.is_file()}
 
 
 def verify_assets():
+    verify_schemas()
     manifest = json.loads((ASSETS / 'build-manifest.json').read_text())
     if manifest['sources'] != source_hashes():
         raise RuntimeError('Web assets are stale: run scripts/app/check_web.py build before packaging app')
@@ -47,7 +62,7 @@ def notices():
         package = json.loads((directory / 'package.json').read_text())
         license_id = package.get('license')
         selected_license = {'(MPL-2.0 OR Apache-2.0)': 'Apache-2.0'}.get(license_id, license_id)
-        if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0'}
+        if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0', 'OFL-1.1'}
                 and not (selected_license == 'MPL-2.0' and metadata.get('dev'))):
             raise RuntimeError(f'License needs review: {relative}: {license_id}')
         found = [path for path in directory.iterdir() if path.is_file() and path.name.lower().startswith(('license', 'licence', 'copying'))]
@@ -62,7 +77,8 @@ def notices():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('bootstrap', 'install', 'build', 'check', 'test', 'browser-install'))
+    parser.add_argument('action', choices=('bootstrap', 'install', 'schemas', 'build', 'check', 'test', 'browser-install'))
+    parser.add_argument('--planner-python', type=Path, help='Installed planner interpreter for form metadata')
     args = parser.parse_args()
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
         raise SystemExit('Run through python3 scripts/local_check.py -- ...')
@@ -85,6 +101,19 @@ def main():
     observed = subprocess.check_output([node_root / 'bin/node', '--version'], text=True).strip()
     if observed != toolchain['version']:
         raise RuntimeError('Unexpected Node runtime')
+    if args.action == 'schemas':
+        if not args.planner_python:
+            parser.error('schemas requires --planner-python from a planner wheel consumer')
+        if (WEB / 'generated').exists():
+            shutil.rmtree(WEB / 'generated')
+        subprocess.run([args.planner_python.absolute(), '-I', ROOT / 'scripts/app/export_form_schemas.py',
+            '--output', WEB / 'generated/schemas.json'], check=True)
+        subprocess.run([node_root / 'bin/node', 'compile-forms.mjs'], cwd=WEB, env=env, check=True)
+        (WEB / 'generated/receipt.json').write_text(json.dumps({'sources': schema_sources(),
+            'schemas_sha256': checksum(WEB / 'generated/schemas.json')}, indent=2) + '\n')
+        return
+    if args.action in ('build', 'check'):
+        verify_schemas()
     if args.action == 'install':
         command = ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0']
     elif args.action == 'browser-install':

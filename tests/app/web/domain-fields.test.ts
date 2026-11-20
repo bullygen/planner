@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { inputContract as fields, moduleContract, formInput } from '../../../src/app/web/src/input-contracts.ts';
+
+test('shared field helpers preserve declared defaults, roles and unknown values', () => {
+  assert.deepEqual(fields.initial({ type: 'array', minItems: 2, items: [{ type: 'number' }, { const: 'm' }], additionalItems: false }), [null, 'm']);
+  const root = { data: { components: [{ id: 'a', title: 'A', roles: ['instrument'] }, { id: 'b', roles: ['target'] }] } };
+  const rule = { 'x-options-from': { path: ['data', 'components'], value: 'id', label: 'title', where: { field: 'roles', contains: 'instrument' } } };
+  assert.deepEqual(fields.choices(root, rule), [{ value: 'a', label: 'A · a' }]);
+  assert.deepEqual(root.data.components[1].roles, ['target']);
+  assert.throws(() => fields.replace(root, ['__proto__', 'x'], 1));
+});
+
+test('JSON import into a selected InputForm retains its server-side validation contract', () => {
+  const original = { type: 'DataProduct', name: 'user', provenance: { source: 'explicit-input' } };
+  const result = formInput(original, 'input:experiment_system');
+  assert.deepEqual(result.provenance, { source: 'explicit-input', input_form: 'experiment_system' });
+  assert.deepEqual(original.provenance, { source: 'explicit-input' });
+  assert.deepEqual(formInput(original, 'type:DataProduct'), original);
+});
+
+test('switching a declared variant retains shared input and removes explicitly forbidden fields', () => {
+  const schema = { type: 'object', 'x-discriminator': 'kind', additionalProperties: false,
+    properties: { kind: { type: 'string', enum: ['hard', 'soft'] }, name: { type: 'string' } },
+    oneOf: [{ properties: { kind: { const: 'hard' }, weight: false } },
+      { properties: { kind: { const: 'soft' }, weight: { type: 'number', default: 2 } }, required: ['weight'] }] };
+  const source = { kind: 'hard', name: 'same-id' };
+  const soft = fields.switchVariant(schema, source, 'kind', 'soft');
+  assert.deepEqual(soft, { kind: 'soft', name: 'same-id', weight: 2 });
+  assert.deepEqual(fields.switchVariant(schema, soft, 'kind', 'hard'), source);
+  assert.deepEqual(source, { kind: 'hard', name: 'same-id' });
+});
+
+test('module choices use declared scenario support and preserve independent physical inputs', () => {
+  const root = { type: 'ExperimentIntent', name: 'own', scenario: { scenario: 'ground', profile: { scheduler: 'old' }, config: { physical: { measured: 42 } } } };
+  const catalogue = { input_forms: {}, system_inputs: {}, engines: [
+    { kind: 'scheduler', plugin_id: 'allowed', scenarios: ['ground'] },
+    { kind: 'scheduler', plugin_id: 'foreign-domain', scenarios: ['space'] },
+  ] };
+  assert.deepEqual(moduleContract.choices(root, catalogue, 'scheduler').map(item => item.plugin_id), ['allowed']);
+  const updated = moduleContract.select(root, catalogue, 'scheduler', 'allowed');
+  assert.deepEqual(updated.scenario.config.physical, { measured: 42 });
+  assert.equal(root.scenario.profile.scheduler, 'old');
+  assert.throws(() => moduleContract.select(root, catalogue, 'scheduler', 'foreign-domain'));
+});
+
+test('state choices derive fields and units from the declared bound object only', () => {
+  const root = { data: { components: [{ id: 'station', title: 'Station' }], model_bindings: [{ component_id: 'station', input_ref: 'input', object_id: 'one' }],
+    conditions: [{ component_id: 'station', state_source: 'attitude', expression: { field: 'angle' } }] } };
+  const spec = { kind: 'field', owner_up: 2, component_field: 'component_id', source_field: 'state_source',
+    bindings_path: ['data', 'model_bindings'], components_path: ['data', 'components'] };
+  const descriptor = { objects: [{ id: 'one', title: 'One', roles: ['instrument'], stateful: true,
+    state_sources: { attitude: { title: 'Orientation', fields: { angle: { title: 'Angle', unit: 'rad' } } } } }] };
+  const result = fields.stateChoices(root, ['data', 'conditions', 0, 'expression', 'field'], { 'x-state-choice': spec },
+    { items: { input: { type: 'DataProduct', name: 'input' } } }, () => ({ result: descriptor }));
+  assert.deepEqual(result.options, [{ value: 'angle', label: 'Angle, rad', unit: 'rad' }]);
+  assert.equal(root.data.conditions[0].expression.field, 'angle');
+});

@@ -61,10 +61,30 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def configure(project_id: str, branch_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
         body = await json_body(request)
-        if set(body) - {'base_revision', 'entity', 'source_text'} or not {'base_revision', 'entity'} <= set(body):
+        if set(body) - {'base_revision', 'entity', 'source_text', 'source_origin'} or not {'base_revision', 'entity'} <= set(body):
             raise PlannerError('INPUT_INVALID', 'Нужны base_revision и entity')
         check_paths(body['entity'])
         result = await run_in_threadpool(service.configure, project_id, branch_id, actor, **body)
+        status = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']]
+        return JSONResponse(result, status_code=status)
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/workflow')
+    def read_workflow(project_id: str, branch_id: str, request: Request, object_name: str, revision: str | None = None):
+        actor = authorize(request, capability='read')['user_id']
+        return service.read_source(project_id, branch_id, actor, object_name=object_name, revision=revision)
+
+    @app.post('/api/v1/projects/{project_id}/branches/{branch_id}/workflow')
+    async def save_workflow(project_id: str, branch_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) != {'base_revision', 'object_name', 'source_text', 'bindings'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны base_revision, object_name, source_text и bindings')
+        if not isinstance(body['bindings'], dict):
+            raise PlannerError('INPUT_INVALID', 'bindings должен быть словарём входов')
+        check_paths(body['bindings'])
+        result = await run_in_threadpool(service.configure, project_id, branch_id, actor,
+            base_revision=body['base_revision'], entity={'type': 'PipelineDefinition', 'name': body['object_name']},
+            source_text=body['source_text'], code_edit=True, bindings=body['bindings'], source_guard=check_paths)
         status = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']]
         return JSONResponse(result, status_code=status)
 

@@ -87,6 +87,8 @@ class Module:
     runtime_inputs: bool = False
     condition_sources: tuple[str, ...] = ()
     """Источники состояния L3 с подтверждением проверки и отсечкой прогноза при срабатывании."""
+    instrument_selection: bool = False
+    """L4.generate принимает явный instrument_selection и возвращает данные только этого прибора."""
 
     def __post_init__(self):
         if (not isinstance(self.name, str) or not self.name.strip() or self.level not in LEVELS
@@ -97,6 +99,8 @@ class Module:
             raise PlannerError('MODULE_INVALID', 'oracle относится к L2, forecast — к L3')
         if type(self.runtime_inputs) is not bool or self.runtime_inputs and self.level != 'L3':
             raise PlannerError('MODULE_INVALID', 'Дополнительные входы сейчас объявляются у L3 через runtime_inputs=True')
+        if type(self.instrument_selection) is not bool or self.instrument_selection and self.level != 'L4.generate':
+            raise PlannerError('MODULE_INVALID', 'Выбор прибора относится к L4.generate')
         if (not isinstance(self.condition_sources, tuple) or self.condition_sources and self.level != 'L3'
                 or any(not isinstance(name, str) or not name for name in self.condition_sources)
                 or len(set(self.condition_sources)) != len(self.condition_sources)):
@@ -132,6 +136,8 @@ class Module:
             identity['runtime_inputs'] = True
         if self.condition_sources:
             identity['condition_sources'] = list(self.condition_sources)
+        if self.instrument_selection:
+            identity['instrument_selection'] = True
         return identity
 
     def engine(self):
@@ -384,6 +390,8 @@ class FunctionEngine:
             'description': inspect.getdoc(module.run) or ''}
         if module.data_schema is not None:
             capabilities['data_schema'] = deepcopy(module.data_schema)
+        if module.instrument_selection:
+            capabilities['instrument_selection'] = True
         self.spec = EngineSpec(name=module.name, plugin_id=module.name, kind=kind, plugin_version=module.version,
             scenarios=list(module.scenarios), implementation_digest=digest(module.implementation()), capabilities=capabilities)
 

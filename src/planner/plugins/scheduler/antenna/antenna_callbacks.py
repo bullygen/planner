@@ -47,6 +47,8 @@ def scheduler_state_vector(stations, sources, states=None, *, physical=False):
 def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None):
     """Зарегистрировать физические providers наземной сети в общей задаче GDS."""
     config, quantum = scenario.config, scenario.time_quantum_s
+    from planner.plugins.experiment.antenna.instruments import check_instrument_interval, instrument_definitions
+    instruments = instrument_definitions(scenario) if 'system_instruments' in config else None
     eop, source_ids = eop_values(config), sorted(sources)
     counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
 
@@ -93,6 +95,8 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
             return answer
         source = sources[goal.target_id]
         try:
+            if goal.kind == 'science_scan':
+                check_instrument_interval(scenario, goal.parameters, goal.resources, start, end, definitions=instruments)
             if not observing_available(source, start, end):
                 raise PlannerError("SOURCE_UNAVAILABLE", "Наблюдение источника запрещено на этом интервале")
             for station in stations:

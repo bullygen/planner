@@ -20,7 +20,7 @@ job_leases = Table('job_leases', metadata, Column('job_id', Text, primary_key=Tr
     Column('executor_stopped_at', Text), Column('stop_receipt', Text))
 
 # A version of the service schema, not a scientific format or MSB type registry.
-SERVICE_REVISION = '0007_resources'
+SERVICE_REVISION = '0009_sources'
 
 resource_control = Table('resource_control', metadata, Column('id', Integer, primary_key=True))
 resource_pools = Table('resource_pools', metadata, Column('id', Text, primary_key=True),
@@ -61,6 +61,7 @@ revisions = Table('experiment_revisions', metadata,
     Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
     Column('parent_id', Text), Column('author', Text, nullable=False),
     Column('snapshot_ref', Text, nullable=False), Column('journal_ref', Text),
+    Column('source_refs', Text, nullable=False, server_default='{}'),
     Column('fingerprint', Text, nullable=False), Column('created_at', Text, nullable=False))
 drafts = Table('project_drafts', metadata,
     Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),

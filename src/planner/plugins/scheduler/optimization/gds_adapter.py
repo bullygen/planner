@@ -27,6 +27,8 @@ class GdsScheduler:
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
     IMPLEMENTATION_FILES = {"dynamics_contract": '../../../ports/dynamics.py',
+                            'antenna_instruments': '../../experiment/antenna/instruments.py',
+                            'instrument_measurement_contract': '../../science/instruments.py',
                             "dynamic_result_contract": '../../../domain/dynamics.py',
                             "routine_guard": '../routine_callbacks.py', "routine_contract": '../../../domain/routines.py',
                             "receiver_bands": '../../../physics/instrumentation/instrument_bands.py',

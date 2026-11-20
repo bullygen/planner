@@ -1,19 +1,40 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';
 import type { DockviewReadyEvent } from 'dockview-react';
-import { Background, Controls, ReactFlow, useNodesState } from '@xyflow/react';
-import type { Node, ReactFlowInstance } from '@xyflow/react';
+import { Background, Controls, Handle, Position, ReactFlow, useNodesState } from '@xyflow/react';
+import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import { useQuery } from '@tanstack/react-query';
-import Form from '@rjsf/core';
-import validator from '@rjsf/validator-ajv8';
 import type { RJSFSchema } from '@rjsf/utils';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { Branch, Catalogue, Entity, Job } from './api.ts';
 import { editParameters, newPipeline, projection } from './graph.ts';
 import type { Pipeline, Positions, Step } from './graph.ts';
 import { useProjectEvents } from './project-events.ts';
+import ContractForm from './contract-forms.tsx';
+import type { FormDescriptor } from './contract-forms.tsx';
+import { connectObject, operationFor, portLabel } from './typed-graph.ts';
+import type { ConnectionCheck, PortOperation } from './typed-graph.ts';
+import RunSettings from './run-settings.tsx';
+import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from './submission.ts';
+import type { Budget, EnvironmentChoice, RunOptions, Submission } from './submission.ts';
+import type { DomainContext } from './domain-fields.tsx';
+import type { FormCatalogue } from './input-contracts.ts';
+import { formInput } from './input-contracts.ts';
+import EdgePanels from './edge-panels.tsx';
+import type { EdgePanel } from './edge-panels.tsx';
+import WorldBoard from './world-board.tsx';
+import { WorldPalette, WorldInspector } from './world-tools.tsx';
+import type { WorldActions } from './world-tools.tsx';
+import { addL2L3, attachModel, mountComponent, removeComponent } from './world.ts';
+import type { World, WorldSelection } from './world.ts';
 
 const Knowledge = lazy(() => import('./knowledge.tsx'));
+const SourceView = lazy(() => import('./source-view.tsx'));
+type RuntimeCatalogue = { catalogue: { operations: Record<string, PortOperation>; engines: Record<string, any>[] };
+  input_forms: Record<string, any>; system_inputs: Record<string, any>; form_schemas: Record<string, FormDescriptor> };
+type ProposedConnection = { source: string; target: string; pipeline: Pipeline; bindings: Record<string, string>; result: ConnectionCheck };
+type GraphDraft = { key: string; pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; baseRevision: string | null;
+  saved: { revision: string; name: string } | null; sourceOrigin?: string | null; budget: Budget | null; environment: EnvironmentChoice };
 
 type Operation = { id: string; operation: string; task: string | null; description: string;
   side_effect_class: string; interfaces: string[]; input_types: string[]; result_types: string[];
@@ -22,36 +43,74 @@ type Work = { branch: Branch; pipeline: Pipeline; setPipeline: (value: Pipeline)
   bindings: Record<string, string>; setBindings: (value: Record<string, string>) => void;
   positions: Positions; setPositions: (value: Positions) => void; selected: string | null;
   select: (value: string | null) => void; operations: Operation[]; editable: boolean; busy: boolean;
-  saveEntity: (entity: Entity) => Promise<void>; job: Job | undefined; result: unknown; jobId: string | null };
+  saveEntity: (entity: Entity) => Promise<{ revision: string }>; job: Job | undefined; result: unknown; jobId: string | null;
+  runtime: RuntimeCatalogue | undefined; formDraft: { id: string; data: Record<string, unknown> } | null;
+  setFormDraft: (value: { id: string; data: Record<string, unknown> }) => void;
+  checkConnection: (source: string, target: string) => Promise<void>; proposed: ProposedConnection | null;
+  acceptConnection: () => void; pending: Submission[]; retry: (submission: Submission) => Promise<void>;
+  reconcile: (submission: Submission) => Promise<void>; canRun: boolean; openPipeline: (pipeline: Pipeline) => void;
+  formContext?: DomainContext; selectFormDraft: (value: ConfigurationDraft | null) => void;
+  copyConfiguration: (value: Entity) => boolean; configDrafts: { key: string; value: ConfigurationDraft }[];
+  restoreConfiguration: (key: string) => void; boardMode: 'world' | 'pipeline'; worldActions: WorldActions;
+  worldPositions: Positions; setWorldPositions: (value: Positions) => void; visibleModels: string[];
+  worldConnect: (source: string, target: string, kind: string) => void };
+type ConfigurationDraft = { id: string; data: Record<string, unknown> };
 const Context = createContext<Work | null>(null);
 function useWork() { const work = useContext(Context); if (!work) throw new Error('Missing workbench'); return work; }
 
+function ContractNode({ data, isConnectable }: NodeProps) {
+  return <div className="contract-node">
+    {!!data.input && <><Handle id="obj" type="target" position={Position.Left} isConnectable={isConnectable} />
+      <small>{String(data.input)}</small></>}
+    <strong>{String(data.label)}</strong><small>{String(data.output ?? 'Тип не описан')}</small>
+    <Handle id="result" type="source" position={Position.Right} isConnectable={isConnectable} />
+  </div>;
+}
+const nodeTypes = { contract: ContractNode };
+
 function Canvas() {
   const work = useWork();
-  const graph = useMemo(() => projection(work.pipeline, work.bindings, work.positions), [work.pipeline, work.bindings, work.positions]);
+  const graph = useMemo(() => {
+    const result = projection(work.pipeline, work.bindings, work.positions);
+    result.nodes = result.nodes.map(node => {
+      const step = work.pipeline.steps[node.id];
+      const op = step && operationFor(step, work.runtime?.catalogue.operations ?? {});
+      const input = work.branch.project.items?.[work.bindings[node.id]];
+      return { ...node, type: 'contract', data: { ...node.data,
+        input: step ? portLabel(op?.input_port) : null,
+        output: step ? portLabel(op?.output_port) : [input?.type, input?.format_id].filter(Boolean).join(' · ') } };
+    });
+    result.edges = result.edges.map(edge => ({ ...edge, sourceHandle: 'result', targetHandle: 'obj' }));
+    return result;
+  }, [work.pipeline, work.bindings, work.positions, work.runtime, work.branch]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
   const [view, setView] = useState<ReactFlowInstance<Node> | null>(null);
   useEffect(() => setNodes(graph.nodes), [graph]);
   useEffect(() => {
-    const timer = setTimeout(() => { void view?.fitView({ padding: .2, maxZoom: 1 }); }, 50);
+    const timer = setTimeout(() => { void view?.fitView({ padding: 40, maxZoom: 1 }); }, 50);
     return () => clearTimeout(timer);
   }, [view, graph.nodes.length]);
   return <div className="canvas" aria-label="Схема вычислений">
-    <ReactFlow nodes={nodes} edges={graph.edges} fitView fitViewOptions={{ maxZoom: 1 }} onInit={setView}
+    <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
       nodesConnectable={work.editable} deleteKeyCode={null}
       onNodesChange={onNodesChange}
       onNodeClick={(_, node) => work.select(node.id)}
       onNodeDragStop={(_, node) => work.setPositions({ ...work.positions, [node.id]: node.position })}
       onConnect={connection => {
         if (!work.editable || !connection.source || !connection.target || connection.source === connection.target) return;
-        const step = work.pipeline.steps[connection.target];
-        if (step) work.setPipeline({ ...work.pipeline, steps: { ...work.pipeline.steps,
-          [connection.target]: { ...step, obj: '@' + connection.source } } });
+        void work.checkConnection(connection.source, connection.target);
       }}>
-      <Background /><Controls />
+      <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
     {!graph.nodes.length && <p className="canvas-hint">Добавьте вход из проекта и операцию из палитры.</p>}
   </div>;
+}
+
+function MainBoard() {
+  const work = useWork();
+  return work.boardMode === 'pipeline' ? <Canvas /> : <WorldBoard world={work.worldActions.world} pipeline={work.pipeline}
+    bindings={work.bindings} positions={work.worldPositions} move={work.setWorldPositions} visibleModels={work.visibleModels}
+    items={work.branch.project.items ?? {}} editable={work.editable} select={work.worldActions.select} connect={work.worldConnect} />;
 }
 
 function Palette() {
@@ -61,35 +120,65 @@ function Palette() {
   const [alias, setAlias] = useState('input');
   const [entityText, setEntityText] = useState('{\n  "type": "DataProduct",\n  "name": "input",\n  "format_id": "user-data",\n  "data": {}\n}');
   const [error, setError] = useState('');
+  const [configurationOpen, setConfigurationOpen] = useState(false);
+  useEffect(() => { if (work.formDraft) setConfigurationOpen(true); }, [work.formDraft?.id, work.formDraft?.data.name]);
   return <section className="panel-content">
+    {work.boardMode === 'world' && <WorldPalette actions={work.worldActions} />}
     <h2>Объекты проекта</h2>
     <ul className="object-list">{Object.values(work.branch.project.items ?? {}).map(item => <li key={item.name}>
       <button onClick={() => {
         if (item.type === 'PipelineDefinition') {
-          work.setPipeline({ ...structuredClone(item), name: item.name + '_copy' } as Pipeline);
+          work.openPipeline(item as Pipeline);
           work.select(null);
-        } else setObject(item.name);
-      }}>{item.name}<small>{item.type}</small></button></li>)}</ul>
-    <fieldset disabled={!work.editable || work.busy}>
+        } else if (item.format_id === 'experiment-system-1.0') work.worldActions.open(item);
+        else setObject(item.name);
+      }}>{item.name}<small>{item.type}</small></button>
+      {item.type !== 'PipelineDefinition' && work.runtime?.form_schemas['type:' + item.type] && <button className="text-button"
+        disabled={!work.editable || work.busy} onClick={() => { if (work.copyConfiguration(item)) setConfigurationOpen(true); }}>
+        Новая версия {item.name}</button>}
+      </li>)}</ul>
+    <fieldset disabled={!(work.editable || work.canRun) || work.busy}>
       <legend>Вход графа</legend>
       <label htmlFor="input-object">Объект</label><select id="input-object" value={object} onChange={event => setObject(event.target.value)}>
         <option value="">Выберите объект</option>{Object.values(work.branch.project.items ?? {}).map(item =>
           <option key={item.name}>{item.name}</option>)}</select>
       <label>Имя входа<input value={alias} onChange={event => setAlias(event.target.value)} /></label>
       <button onClick={() => {
-        if (!object || !/^[A-Za-z][A-Za-z0-9_]*$/.test(alias) || work.pipeline.steps[alias] || work.bindings[alias]) {
+        if (!object || !/^[A-Za-z][A-Za-z0-9_]*$/.test(alias) || work.pipeline.steps[alias]) {
           setError('Выберите объект и новое имя входа из латинских букв, цифр и _.'); return;
         }
         setError(''); work.setBindings({ ...work.bindings, [alias]: object });
-      }}>Добавить вход</button>
+      }}>{work.bindings[alias] ? 'Изменить вход' : 'Добавить вход'}</button>
     </fieldset>
-    <details><summary>Добавить конфигурацию</summary>
-      <label>Описание объекта (JSON)<textarea rows={10} value={entityText} onChange={event => setEntityText(event.target.value)} /></label>
+    <details open={configurationOpen} onToggle={event => setConfigurationOpen(event.currentTarget.open)}><summary>Добавить конфигурацию</summary>
+      <label>Форма конфигурации<select value={work.formDraft?.id ?? ''} onChange={event => {
+        if (!event.target.value) { work.selectFormDraft(null); return; }
+        const form = work.runtime?.form_schemas[event.target.value];
+        if (form) work.selectFormDraft({ id: event.target.value, data: structuredClone(form.draft) });
+      }}><option value="">JSON объекта</option>
+        {Object.entries(work.runtime?.form_schemas ?? {}).filter(([, form]) => form.kind === 'configuration').map(([id, form]) =>
+          <option key={id} value={id}>{form.title}</option>)}</select></label>
+      {work.formDraft && work.runtime?.form_schemas[work.formDraft.id] && <ContractForm id={work.formDraft.id}
+        descriptor={work.runtime.form_schemas[work.formDraft.id]} data={work.formDraft.data} disabled={!work.editable || work.busy}
+        context={work.formContext}
+        onChange={data => work.setFormDraft({ id: work.formDraft!.id, data })}
+        onSubmit={data => { try { void work.saveEntity(formInput(data, work.formDraft!.id) as Entity).then(() => setError('')).catch(reason => setError(String(reason))); }
+          catch (reason) { setError(String(reason)); } }} />}
+      {work.formDraft && <button onClick={() => setEntityText(JSON.stringify(work.formDraft!.data, null, 2))}>Перенести черновик в JSON</button>}
+      <label htmlFor="configuration-json">Описание объекта (JSON)</label><textarea id="configuration-json" rows={10} value={entityText} onChange={event => setEntityText(event.target.value)} />
+      {work.formDraft && <button onClick={() => {
+        try { work.setFormDraft({ id: work.formDraft!.id, data: formInput(JSON.parse(entityText), work.formDraft!.id) }); setError(''); }
+        catch (reason) { setError(String(reason)); }
+      }}>Открыть JSON в форме</button>}
       <button disabled={!work.editable || work.busy} onClick={() => {
-        try { const entity = JSON.parse(entityText) as Entity; void work.saveEntity(entity).catch(reason => setError(String(reason))); }
+        try { const entity = formInput(JSON.parse(entityText), work.formDraft?.id) as Entity; void work.saveEntity(entity).catch(reason => setError(String(reason))); }
         catch (reason) { setError(String(reason)); }
       }}>Сохранить объект</button>
     </details>
+    {!!work.configDrafts.length && <details><summary>Черновики конфигураций ({work.configDrafts.length})</summary>
+      {work.configDrafts.map(item => <button key={item.key} onClick={() => { work.restoreConfiguration(item.key); setConfigurationOpen(true); }}>
+        Вернуть форму {String(item.value.data.name || work.runtime?.form_schemas[item.value.id]?.title || item.value.id)}</button>)}
+    </details>}
     {error && <p role="alert">{error}</p>}
     <h2>Операции</h2>
     <label>Поиск операции<input value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -108,36 +197,45 @@ function Palette() {
 
 function Inspector() {
   const work = useWork();
+  return work.boardMode === 'world' && work.worldActions.selection?.section !== 'operation'
+    ? <WorldInspector actions={work.worldActions} /> : <PipelineInspector />;
+}
+
+function PipelineInspector() {
+  const work = useWork();
   const step = work.selected ? work.pipeline.steps[work.selected] : undefined;
   const [raw, setRaw] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => { setRaw(JSON.stringify(step ?? {}, null, 2)); setError(''); }, [step]);
+  const [source, setSource] = useState('');
+  useEffect(() => { setRaw(JSON.stringify(step ?? {}, null, 2)); setSource(step?.obj?.replace(/^@/, '') ?? ''); setError(''); }, [step]);
   if (!step || !work.selected) return <section className="panel-content"><h2>Параметры</h2><p>Выберите операцию на схеме.</p>
     {work.selected && <p>Вход: {work.bindings[work.selected]}</p>}</section>;
   const descriptor = work.operations.find(item => item.operation === step.operation && item.task === (step.attributes?.task ?? step.task ?? null));
   const update = (value: Step) => work.setPipeline({ ...work.pipeline, steps: { ...work.pipeline.steps, [work.selected!]: value } });
   const parameters = { ...step.attributes, ...Object.fromEntries(Object.entries(step).filter(([key]) => !['operation', 'obj', 'after', 'attributes'].includes(key))) };
-  // Schema-free values remain explicit JSON below. Do not invent a scientific type.
-  const schema = descriptor?.parameters_schema;
-  const formProperties = Object.fromEntries(Object.entries(schema?.properties ?? {}).filter(([, value]) =>
-    typeof value === 'object' && (value.type || value.enum)));
-  const editableSchema: RJSFSchema = { type: 'object', properties: formProperties,
-    required: (schema?.required ?? []).filter(key => key in formProperties) };
+  const formId = 'operation:' + descriptor?.id;
+  const form = work.runtime?.form_schemas[formId];
   return <section className="panel-content">
     <h2>{work.selected}: {step.operation}</h2><p>{descriptor?.description}</p>
     <p className="subtle">{descriptor?.provider_id} · контракт {descriptor?.contract_version}</p>
     <fieldset disabled={!work.editable || work.busy}>
-      <label htmlFor="step-source">Источник объекта</label><select id="step-source" value={step.obj ?? ''} onChange={event => update({ ...step, obj: event.target.value || null })}>
+      <label htmlFor="step-source">Источник объекта</label><select id="step-source" value={source} onChange={event => setSource(event.target.value)}>
         <option value="">Проект</option>{[...Object.keys(work.bindings), ...Object.keys(work.pipeline.steps)].filter(id => id !== work.selected).map(id =>
-          <option key={id} value={'@' + id}>{id}</option>)}</select>
-      {step.operation === 'inspect' && <label>Поле объекта<input value={String(parameters.get ?? '')} onChange={event =>
-        update(editParameters(step, { get: event.target.value }))} /></label>}
-      {Object.keys(formProperties).length > 0 && <Form schema={editableSchema} validator={validator}
-        formData={Object.fromEntries(Object.entries(parameters).filter(([key]) => key in formProperties))}
-        onChange={event => update(editParameters(step, event.formData ?? {}, Object.keys(formProperties)))}
-        uiSchema={{ 'ui:submitButtonOptions': { norender: true } }} />}
+          <option key={id} value={id}>{id}</option>)}</select>
+      <button onClick={() => source ? void work.checkConnection(source, work.selected!) : update({ ...step, obj: null })}>
+        {source ? 'Проверить и связать' : 'Использовать контекст проекта'}</button>
+      {work.proposed?.target === work.selected && <div role="status" className="connection-check">
+        <strong>{work.proposed.result.status}</strong>
+        {work.proposed.result.diagnostics.map((item, index) => <p key={index}>{item.field}: {item.message}</p>)}
+        {!!work.proposed.result.unreported_context?.length && <p>Не описано: {work.proposed.result.unreported_context.join(', ')}.</p>}
+        {work.proposed.result.status === 'UNKNOWN' && <button onClick={work.acceptConnection}>Оставить непроверенную связь в черновике</button>}
+        <small>Проверены только объявленные метаданные; физическая и научная приёмка отдельны.</small>
+      </div>}
+      {form && <ContractForm id={formId} descriptor={form} data={parameters} disabled={!work.editable || work.busy}
+        context={work.formContext}
+        onChange={values => update(editParameters(step, values, Object.keys(form.schema.properties ?? {})))} />}
       <details><summary>Все поля шага (JSON)</summary>
-        <label>Шаг<textarea rows={14} value={raw} onChange={event => setRaw(event.target.value)} /></label>
+        <label htmlFor="step-json">Шаг</label><textarea id="step-json" rows={14} value={raw} onChange={event => setRaw(event.target.value)} />
         <button onClick={() => { try { const value = JSON.parse(raw) as Step; if (!value.operation) throw new Error('Нужна операция');
           update(value); setError(''); } catch (reason) { setError(String(reason)); } }}>Применить поля</button>
       </details>
@@ -152,8 +250,19 @@ function Execution() {
   const saved = work.result as { revision?: string; result?: unknown; manifest?: unknown } | undefined;
   const steps = (saved?.result as { data?: { steps?: Record<string, { status: string; output?: { value?: unknown } }> } } | undefined)?.data?.steps;
   return <section className="panel-content">
+    {!!work.pending.length && <section className="pending-submissions"><h2>Нет подтверждения отправки</h2>
+      <p>Эти заявки сохраняют исходные ревизию, окружение и бюджет. Сначала проверьте приём или повторите ту же заявку.</p>
+      {work.pending.map(item => <div key={item.key} className="pending-submission">
+        <strong>{item.body.object_name}</strong><small>Ревизия: {item.body.revision}</small>
+        <button disabled={work.busy} onClick={() => void work.reconcile(item)}>Проверить приём</button>
+        <button disabled={work.busy || !work.canRun} onClick={() => void work.retry(item)}>Повторить исходную заявку</button>
+      </div>)}
+    </section>}
     {!work.jobId ? <p>Сохраните граф и отправьте его в очередь.</p> : <>
       <p role="status"><strong>{work.job?.phase ?? 'Получение состояния…'}</strong> · <code>{work.jobId}</code></p>
+      {work.job?.error != null && <pre role="alert">{typeof work.job.error === 'string' ? work.job.error : JSON.stringify(work.job.error, null, 2)}</pre>}
+      {work.job?.resource_wait != null && <p>Ожидание ресурсов: {JSON.stringify(work.job.resource_wait)}</p>}
+      {work.job?.compute_budget && <details><summary>Закреплённый бюджет задания</summary><pre data-testid="job-budget">{JSON.stringify(work.job.compute_budget, null, 2)}</pre></details>}
       {saved !== undefined && <><p className="subtle">Исходная ревизия: {saved.revision}</p>
         <div data-testid="job-result">{steps ? <table className="result-table"><thead><tr><th>Шаг</th><th>Состояние</th><th>Результат</th></tr></thead>
           <tbody>{Object.entries(steps).map(([id, row]) => <tr key={id}><td>{id}</td><td>{row.status}</td>
@@ -164,19 +273,33 @@ function Execution() {
   </section>;
 }
 
-const components = { canvas: Canvas, palette: Palette, inspector: Inspector, execution: Execution };
+const components = { canvas: MainBoard, palette: Palette, inspector: Inspector, execution: Execution };
 
 export function Workbench({ project, branchName, user, onBack }: { project: string; branchName: string; user: string; onBack: () => void }) {
   const connected = useProjectEvents(project);
   const base = branchUrl(project, branchName);
   const branchQuery = useQuery({ queryKey: ['branch', project, branchName], queryFn: () => request<Branch>(base), refetchInterval: 5000 });
   const catalogue = useQuery({ queryKey: ['catalogue'], queryFn: () => request<Catalogue>('/api/catalogue') });
+  const runtime = useQuery({ queryKey: ['runtime-catalogue', project], queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
+  const options = useQuery({ queryKey: ['run-options', project], queryFn: () => request<RunOptions>(projectUrl(project) + '/run-options'), refetchInterval: 10000 });
   const draftKey = `aps-draft:${user}:${project}:${branchName}`;
+  const receiptPrefix = submissionPrefix(user, project, branchName);
+  const jobKey = draftKey + ':job';
+  const graphDraftPrefix = draftKey + ':graph:';
+  const [graphDrafts, setGraphDrafts] = useState<GraphDraft[]>(() => Object.keys(sessionStorage)
+    .filter(key => key.startsWith(graphDraftPrefix)).flatMap(key => {
+      try { const value = JSON.parse(sessionStorage.getItem(key)!) as GraphDraft;
+        return value.key === key && value.pipeline?.type === 'PipelineDefinition' ? [value] : []; }
+      catch { return []; }
+    }));
   const initial = useMemo(() => {
     try {
       const raw = sessionStorage.getItem(draftKey);
       if (!raw) return null;
-      const value = JSON.parse(raw) as { pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; baseRevision: string | null };
+      const value = JSON.parse(raw) as { pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; baseRevision: string | null;
+        formDraft?: ConfigurationDraft; sourceOrigin?: string | null; configDrafts?: { key: string; value: ConfigurationDraft }[];
+        budget?: Budget | null; environment?: EnvironmentChoice; dirty?: boolean; boardMode?: 'world' | 'pipeline';
+        world?: World; worldPositions?: Positions; visibleModels?: string[]; worldDirty?: boolean; worldOrigin?: { name: string; revision: string } };
       return value.pipeline?.type === 'PipelineDefinition' && value.pipeline.steps && value.bindings ? value : null;
     } catch { return null; }
   }, [draftKey]);
@@ -184,17 +307,72 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   const [bindings, changeBindings] = useState<Record<string, string>>(() => initial?.bindings ?? {});
   const [positions, setPositions] = useState<Positions>(() => initial?.positions ?? {});
   const [selected, select] = useState<string | null>(null);
-  const [space, setSpace] = useState<'constructor' | 'knowledge'>('constructor');
+  const [boardMode, setBoardMode] = useState<'world' | 'pipeline'>(initial?.boardMode ?? 'world');
+  const [world, changeWorld] = useState<World | null>(initial?.world ?? null);
+  const [worldDirty, setWorldDirty] = useState(initial?.worldDirty ?? false);
+  const [worldOrigin, setWorldOrigin] = useState<{ name: string; revision: string } | null>(initial?.worldOrigin ?? null);
+  const [worldSelection, setWorldSelection] = useState<WorldSelection | null>(null);
+  const [worldPositions, setWorldPositions] = useState<Positions>(initial?.worldPositions ?? {});
+  const [visibleModels, setVisibleModels] = useState<string[]>(initial?.visibleModels ?? []);
+  const [activePanel, setActivePanel] = useState<EdgePanel | null>(null);
+  const [visitedPanels, setVisitedPanels] = useState<EdgePanel[]>([]);
+  const showPanel = useCallback((panel: EdgePanel | null) => {
+    if (panel) setVisitedPanels(previous => previous.includes(panel) ? previous : [...previous, panel]);
+    setActivePanel(panel);
+  }, []);
+  const selectNode = (id: string | null) => { select(id); if (id) { setBoardMode('pipeline'); showPanel('inspector'); } };
+  const [space, setSpace] = useState<'constructor' | 'knowledge' | 'code'>('constructor');
   const [baseRevision, setBaseRevision] = useState<string | null>(() => initial?.baseRevision ?? null);
   const [saved, setSaved] = useState<{ revision: string; name: string } | null>(null);
-  const [dirty, setDirty] = useState(!!initial);
+  const [sourceOrigin, setSourceOrigin] = useState<string | null>(initial?.sourceOrigin ?? null);
+  const [dirty, setDirty] = useState(initial?.dirty ?? !!initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(initial ? 'Восстановлен черновик этой вкладки.' : '');
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ key: string; body: unknown } | null>(null);
+  const [jobId, setJobId] = useState<string | null>(() => sessionStorage.getItem(jobKey));
+  const [pending, setPending] = useState<Submission[]>(() => pendingSubmissions(localStorage, receiptPrefix));
+  const [budget, setBudget] = useState<Budget | null>(initial?.budget ?? null);
+  const [environment, setEnvironment] = useState<EnvironmentChoice>(initial?.environment ?? null);
+  const [formDraft, changeFormDraft] = useState<ConfigurationDraft | null>(initial?.formDraft ?? null);
+  const [configDrafts, setConfigDrafts] = useState<{ key: string; value: ConfigurationDraft }[]>(initial?.configDrafts ?? []);
+  const [storageError, setStorageError] = useState('');
+  const [proposed, setProposed] = useState<ProposedConnection | null>(null);
+  const sending = useRef(false);
+  const latest = useRef({ pipeline, bindings });
+  latest.current = { pipeline, bindings };
   useEffect(() => {
-    if (dirty) sessionStorage.setItem(draftKey, JSON.stringify({ pipeline, bindings, positions, baseRevision }));
-  }, [draftKey, pipeline, bindings, positions, baseRevision, dirty]);
+    if (budget === null && options.data) setBudget(structuredClone(options.data.budget.limits.worker));
+  }, [budget, options.data]);
+  useEffect(() => { if (jobId) sessionStorage.setItem(jobKey, jobId); }, [jobKey, jobId]);
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => { if (event.key?.startsWith(receiptPrefix)) setPending(pendingSubmissions(localStorage, receiptPrefix)); };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, [receiptPrefix]);
+  useEffect(() => {
+    // Only query receipts on reopen. A GET never silently creates another job.
+    let active = true;
+    void (async () => {
+      for (const item of pendingSubmissions(localStorage, receiptPrefix)) {
+        try {
+          const answer = await request<{ job_id: string }>(projectUrl(project) + '/submissions?request_key=' + encodeURIComponent(item.key));
+          if (!active) return;
+          localStorage.removeItem(receiptPrefix + item.key);
+          setPending(pendingSubmissions(localStorage, receiptPrefix));
+          setJobId(current => current ?? answer.job_id);
+          showPanel('execution');
+          setMessage('Восстановлено подтверждение ранее отправленной заявки.');
+        } catch { /* Uncertain/rejected access retains the original request. */ }
+      }
+    })();
+    return () => { active = false; };
+  }, [receiptPrefix, project, showPanel]);
+  useEffect(() => {
+    try {
+      if (dirty || formDraft || budget || world) sessionStorage.setItem(draftKey, JSON.stringify({ pipeline, bindings, positions, baseRevision, formDraft, configDrafts, budget, environment, dirty,
+        boardMode, world, worldDirty, worldOrigin, worldPositions, visibleModels, sourceOrigin }));
+      setStorageError('');
+    } catch { setStorageError('Хранилище вкладки недоступно или заполнено. Черновики остаются в памяти; сохраните их на сервере или скопируйте JSON до закрытия.'); }
+  }, [draftKey, pipeline, bindings, positions, baseRevision, dirty, formDraft, configDrafts, budget, environment, boardMode, world, worldDirty, worldOrigin, worldPositions, visibleModels, sourceOrigin]);
   const branch = branchQuery.data;
   useEffect(() => { if (branch && baseRevision === null) setBaseRevision(branch.revision); }, [branch, baseRevision]);
   const operations = useMemo(() => Object.values(catalogue.data?.public_operations ?? {}).map(value => value as Operation)
@@ -205,68 +383,285 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
     refetchInterval: query => ['COMPLETE', 'FAILED', 'CANCELLED'].includes(query.state.data?.status ?? '') ? false : 800 });
   const result = useQuery({ queryKey: ['result', project, jobId], enabled: jobQuery.data?.status === 'COMPLETE',
     queryFn: () => request(projectUrl(project) + '/jobs/' + jobId + '/result') });
-  const setPipeline = (value: Pipeline) => { changePipeline(value); setDirty(true); setSaved(null); };
-  const setBindings = (value: Record<string, string>) => { changeBindings(value); setDirty(true); setSaved(null); };
+  const setPipeline = (value: Pipeline) => { changePipeline(value); setDirty(true); setSaved(null); setProposed(null); };
+  const setBindings = (value: Record<string, string>) => {
+    changeBindings(value); setDirty(true); setProposed(null);
+    // Bindings are invocation inputs. Opening a published graph does not grant
+    // editing rights, and rebinding it need not republish that immutable graph.
+    if (saved && branch) setSaved({ ...saved, revision: branch.revision });
+  };
+  function setFormDraft(value: ConfigurationDraft | null) {
+    changeFormDraft(value);
+    if (value?.id === 'input:experiment_system') { changeWorld(value.data as World); setWorldDirty(true); setWorldOrigin(null); }
+  }
+  function updateWorld(value: World) {
+    let next = value;
+    if (worldOrigin && value.name === worldOrigin.name) {
+      let name = value.name + '_copy', index = 2;
+      while (branch?.project.items?.[name]) name = value.name + '_copy_' + index++;
+      next = { ...value, name, provenance: { ...(value.provenance as object ?? {}), derived_from: { project_id: project,
+        revision: worldOrigin.revision, object_name: worldOrigin.name } } };
+    }
+    changeWorld(next); setWorldDirty(true);
+    if (formDraft?.id === 'input:experiment_system') changeFormDraft({ id: formDraft.id, data: next });
+  }
+  function selectWorld(selection: WorldSelection) {
+    setWorldSelection(selection);
+    if (selection.section === 'operation') select(selection.id);
+    showPanel('inspector');
+  }
+  function startWorld() {
+    const descriptor = runtime.data?.form_schemas['input:experiment_system'];
+    if (!descriptor) return;
+    if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
+    const value = structuredClone(descriptor.draft) as World;
+    let name = 'world', index = 2; while (branch?.project.items?.[name]) name = 'world_' + index++;
+    value.name = name; value.data.system_id = name;
+    changeWorld(value); setWorldOrigin(null); setWorldDirty(true); setWorldPositions({}); setVisibleModels([]);
+    setBoardMode('world'); selectWorld({ section: 'system', id: 'world' });
+  }
+  function openWorld(entity: Entity) {
+    if (!branch || !Array.isArray((entity.data as any)?.components)) { setMessage('Состав не загружен целиком; откройте разрешённые данные через Python API.'); return; }
+    if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
+    changeWorld(structuredClone(entity) as World); setWorldOrigin({ name: entity.name, revision: branch.revision });
+    setWorldDirty(false); setWorldPositions({}); setVisibleModels([]); setWorldSelection(null); setBoardMode('world');
+  }
+  async function saveWorld() {
+    if (!world) return;
+    try {
+      const answer = await saveEntity(formInput(world, 'input:experiment_system') as Entity);
+      setWorldOrigin({ name: world.name, revision: answer.revision }); setWorldDirty(false); setMessage('Мир сохранён в новой ревизии.');
+    } catch (error) { setMessage(String(error)); }
+  }
+  function addComponent(kind: string, roles: string[], title: string) {
+    if (!world) return;
+    const value = structuredClone(world), id = kind + '_' + crypto.randomUUID().slice(0, 8);
+    value.data.components.push({ id, kind, roles, title }); updateWorld(value); selectWorld({ section: 'component', id });
+  }
+  function worldConnect(source: string, target: string, kind: string) {
+    if (!world) return;
+    try {
+      if (kind === 'model' && source.startsWith('model:') && target.startsWith('component:')) {
+        const component = target.slice(10), next = attachModel(world, component, source.slice(6));
+        updateWorld(next); selectWorld({ section: 'binding', id: String(next.data.model_bindings!.findIndex(row => row.component_id === component)) });
+      } else if (kind === 'mount' && source.startsWith('component:') && target.startsWith('component:')) {
+        const next = mountComponent(world, source.slice(10), target.slice(10)); updateWorld(next);
+        selectWorld({ section: 'mount', id: String(next.data.mounts.length - 1) });
+      } else if (kind === 'link-out' && source.startsWith('component:') && target.startsWith('component:')) {
+        const sender = world.data.components.find(row => row.id === source.slice(10)), receiver = world.data.components.find(row => row.id === target.slice(10));
+        if (!sender?.roles.includes('transmitter') || !receiver?.roles.includes('receiver')) throw new Error('Линия связывает передатчик с приёмником.');
+        const next = structuredClone(world), id = 'link_' + crypto.randomUUID().slice(0, 8);
+        next.data.connections.push({ id, transmitter_id: sender.id, receiver_id: receiver.id }); updateWorld(next); selectWorld({ section: 'connection', id });
+      } else setMessage('Выберите совместимые порты: модель → объект, прибор → носитель или передатчик → приёмник.');
+    } catch (error) { setMessage(String(error)); }
+  }
+  function addWorldWorkflow() {
+    if (!world || worldDirty || !worldOrigin) return;
+    let alias = 'world', index = 2;
+    while (pipeline.steps[alias] || (bindings[alias] && bindings[alias] !== world.name)) alias = 'world_' + index++;
+    setBindings({ ...bindings, [alias]: world.name });
+    const next = addL2L3(pipeline, alias);
+    if (!Object.keys(pipeline.steps).length) next.name = world.name + '_pipeline';
+    setPipeline(next); setMessage('Добавлены обычные шаги bind → compile → L2 → L3. Сохраните граф перед запуском.');
+  }
+  function selectFormDraft(value: ConfigurationDraft | null) {
+    if (formDraft) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: structuredClone(formDraft) }]);
+    setFormDraft(value);
+  }
+  function restoreConfiguration(key: string) {
+    const selected = configDrafts.find(item => item.key === key);
+    if (!selected) return;
+    selectFormDraft(selected.value); setConfigDrafts(previous => previous.filter(item => item.key !== key));
+  }
+  function copyConfiguration(entity: Entity) {
+    if (!branch || !runtime.data || typeof entity.name !== 'string') return false;
+    const path = '/items/' + entity.name.replace(/~/g, '~0').replace(/\//g, '~1');
+    if (!branch.access.read_paths.some(scope => !scope || path === scope || path.startsWith(scope + '/'))) {
+      setMessage('Для копии конфигурации нужно чтение объекта целиком.'); return false;
+    }
+    if (entity.payload_refs && Object.keys(entity.payload_refs).length) {
+      setMessage('Объект содержит внешние данные. Для такой копии используйте явные ArtifactRef через Python API.'); return false;
+    }
+    const copy = structuredClone(entity);
+    let name = entity.name + '_copy', index = 2;
+    while (branch.project.items?.[name]) name = entity.name + '_copy_' + index++;
+    copy.name = name;
+    const provenance = entity.provenance as Record<string, any> | undefined;
+    copy.provenance = { ...provenance, derived_from: { project_id: project, revision: branch.revision, object_name: entity.name } };
+    const preferred = 'input:' + provenance?.input_form;
+    const id = runtime.data.form_schemas[preferred] ? preferred : 'type:' + entity.type;
+    selectFormDraft({ id, data: copy });
+    setMessage('Открыта новая версия конфигурации; исходный объект сохранён.');
+    return true;
+  }
+  function stashGraph() {
+    if (!dirty) return;
+    const value: GraphDraft = structuredClone({ key: graphDraftPrefix + crypto.randomUUID(), pipeline, bindings, positions, baseRevision, saved, sourceOrigin, budget, environment });
+    sessionStorage.setItem(value.key, JSON.stringify(value));
+    setGraphDrafts(previous => [...previous, value]);
+  }
+  function openPipeline(value: Pipeline) {
+    if (!branch) return;
+    try { stashGraph(); } catch (error) { setMessage('Не удалось сохранить черновик: ' + String(error)); return; }
+    changePipeline(structuredClone(value)); changeBindings({}); setPositions({}); setProposed(null);
+    setBaseRevision(branch.revision); setSaved({ revision: branch.revision, name: value.name }); setDirty(false);
+    setSourceOrigin(value.name);
+    setMessage('Открыт сохранённый граф. Укажите входы запуска; редактирование создаёт новую версию.');
+    setBoardMode('pipeline');
+  }
+  function restoreGraph(value: GraphDraft) {
+    try { stashGraph(); } catch (error) { setMessage('Не удалось сохранить черновик: ' + String(error)); return; }
+    changePipeline(value.pipeline); changeBindings(value.bindings); setPositions(value.positions); setBaseRevision(value.baseRevision);
+    setSaved(value.saved); setBudget(value.budget); setEnvironment(value.environment); setProposed(null); setDirty(true);
+    setSourceOrigin(value.sourceOrigin ?? value.saved?.name ?? null);
+    sessionStorage.removeItem(value.key); setGraphDrafts(previous => previous.filter(item => item.key !== value.key));
+    setMessage('Черновик графа восстановлен с его исходной ревизией.');
+  }
+  async function checkConnection(source: string, target: string) {
+    if (!runtime.data || !branch || busy || branch.protected || !branch.access.capabilities.includes('edit')) return;
+    const destination = pipeline.steps[target] && operationFor(pipeline.steps[target], runtime.data.catalogue.operations);
+    const origin = pipeline.steps[source] && operationFor(pipeline.steps[source], runtime.data.catalogue.operations);
+    if (!destination || source === target) { setMessage('Контракт операции назначения недоступен.'); return; }
+    const body = { target_operation: destination.contract.id, ...(bindings[source]
+      ? { source_entity: { branch_id: branchName, revision: branch.revision, object_name: bindings[source] } }
+      : { source_operation: origin?.contract.id ?? source }) };
+    try {
+      const result = await request<ConnectionCheck>(projectUrl(project) + '/connections/check', body);
+      if (latest.current.pipeline !== pipeline || latest.current.bindings !== bindings) {
+        setMessage('Граф изменился во время проверки; проверьте связь ещё раз.'); return;
+      }
+      selectNode(target);
+      if (result.status === 'COMPATIBLE') setPipeline(connectObject(pipeline, source, target));
+      setProposed({ source, target, pipeline, bindings, result });
+    } catch (error) { setMessage(String(error)); }
+  }
+  function acceptConnection() {
+    if (!proposed || proposed.result.status !== 'UNKNOWN' || proposed.pipeline !== pipeline || proposed.bindings !== bindings) {
+      setMessage('Граф изменился; проверьте связь ещё раз.'); return;
+    }
+    setPipeline(connectObject(pipeline, proposed.source, proposed.target)); setProposed(null);
+  }
   async function saveEntity(entity: Entity) {
     setBusy(true);
     try {
       const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity });
       setBaseRevision(answer.revision); await branchQuery.refetch();
+      return answer;
     } finally { setBusy(false); }
   }
   async function saveGraph() {
     setBusy(true); setMessage('');
     try {
-      const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity: pipeline });
+      const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity: pipeline,
+        ...(sourceOrigin ? { source_origin: sourceOrigin } : {}) });
       setBaseRevision(answer.revision); setSaved({ revision: answer.revision, name: pipeline.name }); setDirty(false);
+      setSourceOrigin(pipeline.name);
       sessionStorage.removeItem(draftKey); await branchQuery.refetch(); setMessage('Граф сохранён в новой ревизии.');
     } catch (error) {
       const detail = error instanceof ApiError && error.body.draft_id ? ` Серверный черновик: ${error.body.draft_id}.` : '';
       setMessage(String(error) + detail);
     } finally { setBusy(false); }
   }
-  async function submit() {
-    if (!saved && !pending) return;
-    const submission = pending ?? { key: crypto.randomUUID(), body: { revision: saved!.revision,
-      operation: 'run_pipeline', object_name: saved!.name, attributes: { bindings } } };
-    setPending(submission); setBusy(true); setMessage('');
+  async function send(submission: Submission) {
+    if (sending.current) return;
+    sending.current = true;
+    showPanel('execution');
+    setBusy(true); setMessage('');
     try {
+      persistSubmission(localStorage, receiptPrefix, submission);
+      setPending(pendingSubmissions(localStorage, receiptPrefix));
       const answer = await request<{ job_id: string }>(base + '/jobs', submission.body, submission.key);
-      setJobId(answer.job_id); setPending(null); setMessage('Задание принято в общую очередь.');
+      setJobId(answer.job_id); localStorage.removeItem(receiptPrefix + submission.key);
+      setPending(pendingSubmissions(localStorage, receiptPrefix)); setMessage('Задание принято в общую очередь.');
     } catch (error) {
-      if (error instanceof ApiError && error.status < 500) setPending(null);
+      if (error instanceof ApiError && ([400, 422].includes(error.status) || (error.status === 409 && error.body.code !== 'IDEMPOTENCY_CONFLICT'))) {
+        // Admission validation rejected the transaction. Auth/network failures
+        // do not prove that a preceding request was never accepted.
+        localStorage.removeItem(receiptPrefix + submission.key);
+        setPending(pendingSubmissions(localStorage, receiptPrefix));
+      }
       setMessage(String(error));
-    } finally { setBusy(false); }
+    } finally { sending.current = false; setBusy(false); }
+  }
+  async function reconcile(submission: Submission) {
+    setBusy(true);
+    try {
+      const answer = await request<{ job_id: string }>(projectUrl(project) + '/submissions?request_key=' + encodeURIComponent(submission.key));
+      setJobId(answer.job_id); localStorage.removeItem(receiptPrefix + submission.key);
+      showPanel('execution');
+      setPending(pendingSubmissions(localStorage, receiptPrefix)); setMessage('Найдена принятая заявка.');
+    } catch (error) { setMessage(String(error)); } finally { setBusy(false); }
+  }
+  async function submit() {
+    if (!saved || !budget || !options.data || pending.length) return;
+    const invalid = [...budgetErrors(budget, options.data.budget.limits.worker), environmentError(environment, options.data)].filter(Boolean);
+    if (invalid.length) { setMessage(invalid.join(' ')); return; }
+    await send(snapshotSubmission(crypto.randomUUID(), saved, bindings, budget, environment));
   }
   function ready(event: DockviewReadyEvent) {
-    const canvas = event.api.addPanel({ id: 'canvas', component: 'canvas', title: 'Схема вычислений' });
-    event.api.addPanel({ id: 'palette', component: 'palette', title: 'Объекты и операции', position: { referencePanel: canvas, direction: 'left' }, initialWidth: 270 });
-    event.api.addPanel({ id: 'inspector', component: 'inspector', title: 'Параметры', position: { referencePanel: canvas, direction: 'right' }, initialWidth: 330 });
-    event.api.addPanel({ id: 'execution', component: 'execution', title: 'Выполнение', position: { referencePanel: canvas, direction: 'below' }, initialHeight: 200 });
+    event.api.addPanel({ id: 'canvas', component: 'canvas', title: 'Схема вычислений' });
   }
   if (branchQuery.error) return <section><p role="alert">{String(branchQuery.error)}</p><button onClick={onBack}>К проектам</button></section>;
   if (!branch || !catalogue.data) return <p role="status">Загрузка проекта и контрактов…{String(catalogue.error ?? '')}</p>;
   const editable = !branch.protected && branch.access.capabilities.includes('edit');
-  const canRun = branch.access.capabilities.includes('run');
+  const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
+  const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits.worker).length > 0 || !!environmentError(environment, options.data);
+  const worldRunBlocked = boardMode === 'world' && (!world || worldDirty || !Object.values(bindings).includes(world.name));
   const conflict = baseRevision !== null && baseRevision !== branch.revision;
+  const formContext: DomainContext | undefined = runtime.data ? { projectId: project, branchId: branchName, revision: branch.revision, project: branch.project, readPaths: branch.access.read_paths,
+    catalogue: { ...runtime.data.catalogue, input_forms: runtime.data.input_forms, system_inputs: runtime.data.system_inputs } as FormCatalogue, forms: runtime.data.form_schemas } : undefined;
+  const worldActions: WorldActions = { world, selection: worldSelection, context: formContext, editable: editable && !busy,
+    dirty: worldDirty, start: startWorld, open: openWorld, update: updateWorld, select: selectWorld, addComponent,
+    showModel: name => setVisibleModels(previous => previous.includes(name) ? previous : [...previous, name]), save: saveWorld,
+    addWorkflow: addWorldWorkflow, connect: worldConnect, copyModel: entity => { if (copyConfiguration(entity)) showPanel('palette'); },
+    removeComponent: id => { if (world) { try { updateWorld(removeComponent(world, id)); setWorldSelection(null); } catch (error) { setMessage(String(error)); } } } };
   return <Context.Provider value={{ branch, pipeline, setPipeline, bindings, setBindings, positions, setPositions,
-    selected, select, operations, editable, busy, saveEntity, job: jobQuery.data, result: result.data, jobId }}>
+    selected, select: selectNode, operations, editable, busy, saveEntity, job: jobQuery.data, result: result.data, jobId,
+    runtime: runtime.data, formDraft, setFormDraft, checkConnection, proposed, acceptConnection,
+    pending, retry: send, reconcile, canRun, openPipeline, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,
+    formContext, boardMode, worldActions, worldPositions, setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
     <header className="work-header"><button onClick={onBack}>Проекты</button>
       <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')}>Знания</button>
         <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')}>Конструктор</button>
-        <button disabled title="Рабочая область IDE пока не подключена">Код</button></nav><span>{branchName}</span>
+        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')}>Код</button></nav><span>{branchName}</span>
       {space === 'constructor' && <>
       <label>Имя версии графа<input value={pipeline.name} disabled={!editable} onChange={event => setPipeline({ ...pipeline, name: event.target.value })} /></label>
+      {saved && editable && <button disabled={busy} onClick={() => setPipeline({ ...structuredClone(pipeline), name: pipeline.name + '_copy' })}>Создать копию графа</button>}
       <button disabled={!editable || busy || !Object.keys(pipeline.steps).length} onClick={() => void saveGraph()}>Сохранить граф</button>
-      <button disabled={!canRun || busy || (!saved && !pending)} onClick={() => void submit()}>{pending ? 'Повторить отправку' : 'Запустить'}</button>
+      <button disabled={!canRun || busy || !saved || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}>Запустить</button>
       </>}
     </header>
-    <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Знания проекта' : 'Редактор графа')}
+    <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Знания проекта' : space === 'code' ? 'Исходник принятого графа' : 'Редактор графа')}
       <span className="connection-status" data-testid="project-stream">{connected ? 'Изменения подключены' : 'Соединение с потоком изменений восстанавливается'}</span>
       {conflict && <strong> Ветка изменилась. Черновик сохранён; запись требует разрешения конфликта.</strong>}
       {branch.protected && <strong> Исходная ветвь защищена. Создайте свой вариант в списке проектов.</strong>}
     </div>
-    {space === 'constructor' ? <div className="docking"><DockviewReact components={components} onReady={ready} theme={themeLight} /></div>
+    {storageError && <p role="alert">{storageError}</p>}
+    {!!graphDrafts.length && <details className="graph-drafts"><summary>Черновики этой вкладки ({graphDrafts.length})</summary>
+      {graphDrafts.map(value => <button key={value.key} disabled={busy} onClick={() => restoreGraph(value)}>Вернуть черновик {value.pipeline.name}</button>)}
+    </details>}
+    {space === 'constructor' ? <>
+      <nav className="board-modes" aria-label="Режим доски"><button aria-pressed={boardMode === 'world'} onClick={() => setBoardMode('world')}>Мир и модели</button>
+        <button aria-pressed={boardMode === 'pipeline'} onClick={() => setBoardMode('pipeline')}>Вычисления</button>
+        {boardMode === 'world' && world && <><span>{world.name} · {worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
+          <button disabled={!editable || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
+      </nav>
+      {options.error && <p role="alert">{String(options.error)}</p>}
+      <div className="docking">
+        <EdgePanels active={activePanel} visited={visitedPanels} onChange={showPanel}
+          canvas={<DockviewReact components={components} onReady={ready} theme={themeLight} />} storageKey={draftKey + ':windows'}
+          status={pending.length ? `${pending.length} без подтверждения` : jobQuery.data?.phase}
+          panels={{ palette: <Palette />, inspector: <Inspector />, execution: <Execution />,
+            run: <RunSettings options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} /> }} />
+      </div></>
+      : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch}
+          initialGraph={sourceOrigin ?? saved?.name} selected={selected} onSelect={(name, id) => {
+            const graph = branch.project.items?.[name];
+            if (graph?.type === 'PipelineDefinition') {
+              if (pipeline.name !== name || dirty) openPipeline(graph as Pipeline);
+              selectNode(id); setSpace('constructor');
+            }
+          }} /></Suspense>
       : <Suspense fallback={<p role="status">Загрузка пространства «Знания»…</p>}><Knowledge project={project} branch={branch}
           graph={{ definition: pipeline, bindings, dirty, revision: baseRevision }}
           catalogue={catalogue.data} user={user} initialSubject={selected ? pipeline.steps[selected]?.operation : undefined}
@@ -278,7 +673,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
             const input = Object.keys(bindings)[0];
             setPipeline({ ...pipeline, steps: { ...pipeline.steps, [id]: { operation: op.operation,
               obj: input ? '@' + input : null, attributes: op.task ? { task: op.task } : {} } } });
-            select(id); setSpace('constructor');
+            selectNode(id); setSpace('constructor');
           }} /></Suspense>}
-  </Context.Provider>;
+  </main></Context.Provider>;
 }

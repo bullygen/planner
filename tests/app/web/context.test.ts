@@ -30,3 +30,18 @@ test('context lists real typed objects, never invents objects from arbitrary pay
   assert.equal(meaning.description, 'Время измерения'); assert.deepEqual(meaning.units, ['s']);
   assert.deepEqual(fieldMeaning({ ...context.objects[2], value: { ...context.objects[2].value, format_id: 'other' } }, ['data', 'samples', '0', 'time'], catalogue).units, []);
 });
+
+test('external L5 selections remain explicit configuration, not observed calls', () => {
+  const records = [
+    { path: '/items/intent/scenario', name: 'scenario', type: 'ScenarioSnapshot', value: { config: { training_module: 'external-l5' } }, ancestors: [] },
+    { path: '/items/training-flow', name: 'training-flow', type: 'PipelineDefinition', value: { steps: {
+      train: { operation: 'train', attributes: { module: 'override-l5' } },
+      dynamic: { operation: 'train', attributes: { module: '@module_result' } },
+    } }, ancestors: [] },
+  ];
+  const rows = selectedEngines(records, catalogue);
+  assert.deepEqual(rows.map(row => [row.kind, row.id, row.scope]), [
+    ['training', 'external-l5', 'configuration'], ['training', 'override-l5', 'operation-parameter'],
+  ]);
+  assert.ok(rows.every(row => row.specification === undefined));
+});

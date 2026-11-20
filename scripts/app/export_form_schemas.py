@@ -1,0 +1,35 @@
+"""Export form metadata from an installed planner for CSP-safe build-time Ajv."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from scripts.checks.installed import installed_files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    version, files = installed_files('asc-mission-planner')
+    import planner as core
+    if Path(core.__file__).resolve() not in files or Path(core.__file__).resolve().is_relative_to(ROOT / 'src'):
+        raise RuntimeError('Form metadata requires an installed planner wheel')
+    sys.path.insert(0, str(ROOT / 'src/app/backend'))
+    from aps_app.catalogue.forms import form_schemas
+    from aps_app.catalogue.manifest import catalogue_manifest
+
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    with MissionPlanner(MissionProject(name='build-form-metadata')) as planner:
+        forms = form_schemas(planner.get_catalogue(), catalogue_manifest(planner))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps({'planner_version': version, 'forms': forms}, ensure_ascii=False) + '\n')
+    print(json.dumps({'forms': len(forms), 'planner': core.__file__}))
+
+
+if __name__ == '__main__':
+    main()

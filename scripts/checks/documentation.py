@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 SECTIONS = {'planner', 'app', 'temporary'}
 ROOT_FILES = {'README.md'}
+OPTIONAL_ROOT_FILES = {'PROGRESS.md'}  # Requested entrypoint; detailed status stays in docs/app.
 BOOK_SECTIONS = {
     'planner': {'L1_optimizer', 'L2_scheduler', 'L3_simulator', 'L4_science', 'L5_training',
                 'architecture', 'deployment', 'experiment', 'external_modules', 'physics', 'sources'},
@@ -258,7 +259,7 @@ def check(root=ROOT, *, book=None):
     errors = tutorial_issues(root) if book in (None, 'planner') else []
     for item in docs.iterdir():
         if (item.is_dir() and item.name not in SECTIONS or
-                item.is_file() and item.name not in ROOT_FILES):
+                item.is_file() and item.name not in ROOT_FILES | OPTIONAL_ROOT_FILES):
             errors.append(f'Не предусмотрено в корне docs: {item.name}')
     for forbidden in ('previous_docs', 'archive', 'archives'):
         if any(path.is_dir() and path.name == forbidden for path in (docs / 'temporary').rglob('*')):

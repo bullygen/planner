@@ -6,14 +6,15 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from aps_app.catalogue.connections import compatibility
+from aps_app.catalogue.forms import form_schemas
 from aps_app.catalogue.manifest import catalogue_manifest
 from aps_app.catalogue.store import EnvironmentStore
-from aps_app.projects.access import require
+from aps_app.jobs.resource_policy import policy_status
+from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.runtime.compute_budget import default_limits
-from planner.storage.local_project_store import digest
+from planner.storage.local_project_store import digest, json_bytes
 
 
 def install_routes(app, projects, authorize, json_body):
@@ -24,7 +25,21 @@ def install_routes(app, projects, authorize, json_body):
             public = planner.get_catalogue()
             return {'catalogue': catalogue, 'catalog_digest': digest(catalogue),
                 'input_forms': public['input_forms'], 'configuration_types': public['configuration_types'],
-                'budget_max': default_limits(), 'scientific_readiness': 'not_validated'}
+                'system_inputs': public['system_inputs'],
+                'form_schemas': form_schemas(public, catalogue),
+                'scientific_readiness': 'not_validated'}
+
+    @lru_cache(maxsize=1)
+    def local_environment():
+        from aps_app.catalogue.manifest import export_environment
+        with MissionPlanner(MissionProject(name='run-options'), plugins=projects.plugins, artifact_store=projects.store) as planner:
+            return export_environment(planner=planner, allow_checkout=True)
+
+    def budgets():
+        policy = policy_status(projects.store.root)
+        limits = {kind: values | {key: min(values[key], ceiling) for key, ceiling in policy['ceilings'][kind].items()}
+                  for kind, values in policy['policies'].items()}
+        return {'limits': limits, 'revision': policy['revision'], 'enforcement': policy['enforcement']}
 
     def access(project, actor):
         with projects.database.transaction() as connection:
@@ -34,16 +49,63 @@ def install_routes(app, projects, authorize, json_body):
     @app.get('/api/v1/projects/{project_id}/runtime-catalogue')
     def catalogue(project_id: str, request: Request):
         access(project_id, authorize(request, capability='read')['user_id'])
-        return local_catalogue()
+        return local_catalogue() | {'budget_max': budgets()['limits']['worker']}
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/input-description')
+    def input_description(project_id: str, branch_id: str, request: Request, revision: str, object_name: str,
+                          adapter: str | None = None):
+        actor = authorize(request, capability='read')['user_id']
+        with projects.database.transaction() as connection:
+            _, policy = projects._access(connection, project_id, actor)
+            require(policy, 'read', path=encode(('items', object_name)))
+        visible = projects.read(project_id, branch_id, actor, revision=revision)['project']
+        entity = visible.get('items', {}).get(object_name)
+        if entity is None:
+            raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Объект не найден или недоступен')
+        from planner.domain.jobs import artifact_references
+        if len(json_bytes(entity)) + sum(reference.size_bytes for reference in artifact_references(entity)) > 4 * 1024**2:
+            raise PlannerError('INPUT_DESCRIPTION_REQUIRES_JOB', 'Для этого входа подготовьте описание отдельным заданием')
+        # The read-only MSB operation receives only its authorized input, not a
+        # mutable shared project or hidden neighbouring entities.
+        isolated = MissionProject.from_dict({'type': 'MissionProject', 'name': project_id, 'items': {object_name: entity}})
+        with MissionPlanner(isolated, plugins=projects.plugins, artifact_store=projects.store) as planner:
+            result = planner.run_task(isolated.get_item(object_name), task='inspect_system_input', adapter=adapter)
+        objects = [{key: row[key] for key in ('id', 'title', 'roles', 'stateful', 'state_owner_id', 'state_sources') if key in row}
+                   for row in result['objects'][:200]]
+        return {'revision': revision, 'object_name': object_name, 'adapter': result['adapter'], 'clock': result['clock'],
+            'objects': objects, 'truncated': len(result['objects']) > 200, 'scope': result['scope'], 'scientific_validation': False}
+
+    @app.get('/api/v1/projects/{project_id}/run-options')
+    def run_options(project_id: str, request: Request):
+        access(project_id, authorize(request, capability='read')['user_id'])
+        current = local_environment()
+        registry = EnvironmentStore(projects.database)
+        environments = []
+        for row in registry.list():
+            manifest = registry.manifest(row['manifest_digest'])
+            # Same comparison as verify_environment, without importing a foreign
+            # provider or claiming its image was actually launched.
+            expected = {**current, 'image_ref': manifest['image_ref']}
+            expected['digest'] = digest({key: value for key, value in expected.items() if key != 'digest'})
+            compatible = expected['digest'] == manifest['digest'] and not (
+                manifest['image_ref'] is not None and current['delivery'] != 'installed')
+            environments.append(row | {'available': row['enabled'] and compatible,
+                'reason': 'disabled' if not row['enabled'] else 'different_runtime' if not compatible else None,
+                'catalog_digest': manifest['catalog_digest'], 'engine_digest': manifest['engine_digest'],
+                'scientific_readiness': manifest['scientific_readiness']})
+        return {'budget': budgets(), 'environments': environments,
+            'current': {key: current[key] for key in ('engine_digest', 'catalog_digest', 'delivery', 'scientific_readiness')},
+            'execution': 'process_runtime', 'capacity_reserved': False}
 
     @app.post('/api/v1/projects/{project_id}/connections/check')
     async def check(project_id: str, request: Request):
-        access(project_id, authorize(request, capability='read')['user_id'])
+        actor = authorize(request, capability='read')['user_id']
+        access(project_id, actor)
         body = await json_body(request)
-        if not {'source_operation', 'target_operation'} <= set(body) or set(body) - {
-                'source_operation', 'target_operation', 'environment'}:
-            raise PlannerError('CONNECTION_INPUT_INVALID', 'Нужны ID двух операций и необязательное окружение')
-        if any(not isinstance(body[key], str) for key in ('source_operation', 'target_operation')):
+        if 'target_operation' not in body or ('source_operation' in body) == ('source_entity' in body) or set(body) - {
+                'source_operation', 'source_entity', 'target_operation', 'environment'}:
+            raise PlannerError('CONNECTION_INPUT_INVALID', 'Нужны источник и ID операции назначения')
+        if not isinstance(body['target_operation'], str) or ('source_operation' in body and not isinstance(body['source_operation'], str)):
             raise PlannerError('CONNECTION_INPUT_INVALID', 'ID операций должны быть строками')
         environment = body.get('environment')
         if environment is None:
@@ -54,7 +116,19 @@ def install_routes(app, projects, authorize, json_body):
             _, manifest = EnvironmentStore(projects.database).select(environment['id'], environment['revision'])
             selected = manifest
         catalogue = selected['catalogue']
-        source = catalogue['operations'].get(body['source_operation'])
+        source = catalogue['operations'].get(body.get('source_operation'))
+        if 'source_entity' in body:
+            reference = body['source_entity']
+            if (not isinstance(reference, dict) or set(reference) != {'branch_id', 'revision', 'object_name'}
+                    or any(not isinstance(value, str) or not value for value in reference.values())):
+                raise PlannerError('CONNECTION_INPUT_INVALID', 'Нужны branch_id/revision/object_name источника')
+            snapshot = await run_in_threadpool(projects.read, project_id, reference['branch_id'], actor,
+                                               revision=reference['revision'])
+            entity = snapshot['project'].get('items', {}).get(reference['object_name'], {})
+            # Only the authorized projection is available, never the hidden object.
+            source = {'output_port': {'types': [entity['type']] if entity.get('type') in catalogue['types'] else [],
+                'formats': [entity['format_id']] if isinstance(entity.get('format_id'), str) else [],
+                'cardinality': 'one'}}
         target = catalogue['operations'].get(body['target_operation'])
         if source is None or target is None:
             return {'status': 'UNKNOWN', 'diagnostics': [{'field': 'operation', 'message': 'Операция отсутствует в выбранном каталоге'}],

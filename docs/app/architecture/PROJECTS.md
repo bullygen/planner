@@ -103,6 +103,8 @@ JobEnvelope закрепляет снимок, окружение, контра�
 `requested` и `phase`: RUNNING с запросом остановки отображается как PAUSING
 или CANCELLING до подтверждённого исхода. Progress/heartbeat не изменяют
 версию управления. Закрытие HTTP-клиента не останавливает worker.
+Поле `compute_budget` содержит фактически закреплённый бюджет из очереди,
+а не новые defaults администратора. При изменении политики он не пересчитывается.
 
 `POST .../jobs/{job_id}/control` принимает `action` (pause/resume/cancel),
 `expected_version` и заголовок `Idempotency-Key`. Право run и чтение всего

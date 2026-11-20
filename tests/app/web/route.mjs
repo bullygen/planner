@@ -4,17 +4,26 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
-const [python, destination] = process.argv.slice(2);
+const [python, destination, mode] = process.argv.slice(2);
 if (!python || !destination) throw new Error('usage: node route.mjs INSTALLED_PYTHON FRESH_OUTPUT');
 const output = path.resolve(destination);
 await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output,
+  ...(mode === '--submission' ? ['--run-options'] : [])], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
 child.stdout.on('data', data => { serverLog += data; });
 child.stderr.on('data', data => { serverLog += data; });
 let browser;
 const problems = [];
 const requests = [];
+const transportErrors = [];
+let expectedTransportFailure = false;
+let lostSubmission;
+const lostSubmissions = [];
+let lossCount = 0;
+let finishLoss;
+let lossError;
+const lossComplete = new Promise(resolve => { finishLoss = resolve; });
 const start = performance.now();
 try {
   let url;
@@ -32,7 +41,10 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => problems.push(String(error)));
-  page.on('console', event => { if (event.type() === 'error' && !event.text().includes('401')) problems.push(event.text()); });
+  page.on('console', event => { if (event.type() === 'error' && !event.text().includes('401')) {
+    if (expectedTransportFailure && transportErrors.length < 2 && event.text().includes('net::ERR_FAILED')) transportErrors.push(event.text());
+    else problems.push(event.text());
+  } });
   page.on('response', response => {
     if (response.url().includes('/api/v1/')) requests.push({ url: new URL(response.url()).pathname, status: response.status() });
   });
@@ -44,8 +56,30 @@ try {
     await page.getByLabel('Название проекта').fill('Browser route');
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
-    await expect(page.getByText('Конструктор', { exact: true })).toBeVisible();
-    await page.getByText('Добавить конфигурацию', { exact: true }).click();
+    await expect(page.getByText('Конструктор', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+    if (!(await page.getByText('Добавить конфигурацию', { exact: true }).evaluate(element => element.parentElement.open)))
+      await page.getByText('Добавить конфигурацию', { exact: true }).click();
+    if (mode === '--forms') {
+      await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
+      await page.getByLabel('Имя версии обработки', { exact: false }).fill('processing_form');
+      await page.getByLabel('Название канала', { exact: false }).fill('explicit_nominal_channel');
+      await page.getByRole('button', { name: 'Сохранить конфигурацию', exact: true }).click();
+      await expect(page.getByRole('option', { name: 'processing_form', exact: true })).toBeAttached();
+      // OneOf/nested arrays use the same precompiled Ajv without unsafe-eval.
+      await page.getByLabel('Форма конфигурации').selectOption('input:experiment_system');
+      await expect(page.locator('.rjsf')).toContainText('Состав и связи эксперимента');
+      await expect(page.locator('.rjsf')).not.toContainText('Форма недоступна');
+      await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
+      await page.getByLabel('Имя версии обработки', { exact: false }).fill('unfinished_form');
+      await page.getByRole('button', { name: 'Проекты', exact: true }).click();
+      await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+      await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+      if (!(await page.getByText('Добавить конфигурацию', { exact: true }).evaluate(element => element.parentElement.open)))
+        await page.getByText('Добавить конфигурацию', { exact: true }).click();
+      await expect(page.getByLabel('Имя версии обработки', { exact: false })).toHaveValue('unfinished_form');
+    }
+    await page.getByLabel('Форма конфигурации').selectOption('');
     await page.getByLabel('Описание объекта (JSON)').fill(JSON.stringify({ type: 'DataProduct', name: 'input', format_id: 'browser-explicit-input', data: { value: 4 } }));
     await page.getByRole('button', { name: 'Сохранить объект', exact: true }).click();
     await expect(page.getByRole('option', { name: 'input', exact: true })).toBeAttached();
@@ -53,15 +87,98 @@ try {
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByLabel('Поиск операции').fill('inspect');
     await page.getByRole('button', { name: 'inspect object → object', exact: true }).click();
-    await page.getByLabel('Поле объекта', { exact: true }).fill('data');
+    await page.getByLabel('get (JSON)', { exact: true }).fill('"data"');
+    if (mode === '--forms') {
+      await page.getByRole('button', { name: 'Проверить и связать', exact: true }).click();
+      await expect(page.locator('.connection-check')).toContainText('COMPATIBLE');
+    }
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
     await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
-    await expect(page.getByText('Граф сохранён в новой ревизии.', { exact: true })).toBeVisible();
+    await expect(page.locator('.status-strip')).toContainText('Граф сохранён в новой ревизии.');
+    if (mode === '--source') {
+      await page.getByRole('button', { name: 'Код', exact: true }).click();
+      await expect(page.getByLabel('workflow.py', { exact: true })).toHaveValue(/PipelineDefinition.from_dict/);
+      await expect(page.getByLabel('workflow.py', { exact: true })).toHaveAttribute('readonly', '');
+      await page.getByRole('navigation', { name: 'Шаги в исходнике' }).getByRole('button', { name: 'step_1', exact: true }).click();
+      await expect(page.getByLabel('workflow.py', { exact: true })).toBeFocused();
+      const selectedSource = await page.getByLabel('workflow.py', { exact: true }).evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
+      if (!selectedSource.includes('inspect') || !selectedSource.includes('data')) throw new Error('SourceMap did not select the operation span');
+      await page.screenshot({ path: path.join(output, 'source.png'), fullPage: true });
+      await page.getByRole('button', { name: 'Показать блок на доске', exact: true }).click();
+      await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow');
+      await expect(page.locator('.react-flow__node')).toHaveCount(2);
+      await page.getByRole('button', { name: 'Создать копию графа', exact: true }).click();
+      await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow_copy');
+      const saving = page.waitForRequest(request => request.url().endsWith('/configure') && request.method() === 'POST');
+      await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
+      if ((await saving).postDataJSON().source_origin !== 'workflow') throw new Error('Graph edit lost its source origin');
+      await expect(page.locator('.status-strip')).toContainText('Граф сохранён в новой ревизии.');
+    }
+    if (mode === '--submission') {
+      await page.locator('.activity-tab[aria-label="Запуск"]').click();
+      await page.getByLabel('Вычислительное окружение').selectOption('browser-current:1');
+      await expect(page.getByRole('option', { name: /Другой runtime/ })).toBeDisabled();
+      await expect(page.getByRole('option', { name: /Отключённое окружение/ })).toBeDisabled();
+      await page.getByLabel('Время задания, с', { exact: false }).fill('31');
+      await expect(page.getByRole('button', { name: 'Запустить', exact: true })).toBeDisabled();
+      await page.getByLabel('Время задания, с', { exact: false }).fill('20');
+      await page.getByLabel('Процессорное время, с', { exact: false }).fill('20');
+      await page.getByLabel('Память, MiB', { exact: false }).fill('256');
+      await page.getByLabel('Вызовы симулятора', { exact: false }).fill('0');
+      await page.screenshot({ path: path.join(output, 'run-settings.png'), fullPage: true });
+      await page.locator('.activity-tab[aria-label="Запуск"]').click();
+      await page.route('**/api/v1/projects/*/branches/work/jobs', async route => {
+        try {
+          const response = await route.fetch();
+          if (!response.ok()) throw new Error('Submit rejected before simulated lost acknowledgement: ' + await response.text());
+          lostSubmission = { response: await response.json(), body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] };
+          lostSubmissions.push(lostSubmission);
+          expectedTransportFailure = true;
+          await route.abort('failed');
+        } catch (error) { lossError = error; }
+        finally { lossCount++; finishLoss(); }
+      });
+    }
     await page.getByRole('button', { name: 'Запустить', exact: true }).click();
+    if (mode === '--submission') {
+      await lossComplete;
+      if (lossError) throw lossError;
+      await expect(page.locator('.status-strip')).toContainText('Failed to fetch');
+      await expect(page.getByRole('heading', { name: 'Нет подтверждения отправки' })).toBeVisible();
+      await expect(page.locator('.pending-submission')).toHaveCount(1);
+      await page.locator('.activity-tab[aria-label="Запуск"]').click();
+      await page.getByLabel('Время задания, с', { exact: false }).fill('12');
+      const prepared = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('aps-submission:'))
+        .map(key => JSON.parse(localStorage.getItem(key))));
+      if (prepared.length !== 1 || prepared[0].body.attributes.compute_budget.wall_time_s !== 20) throw new Error('Pending body was changed by the settings form');
+      await page.locator('.activity-tab[aria-label="Запуск"]').click();
+      await page.getByRole('tab', { name: 'Выполнение', exact: true }).click();
+      await page.getByRole('button', { name: 'Повторить исходную заявку', exact: true }).click();
+      await expect.poll(() => lossCount).toBe(2);
+      if (lossError) throw lossError;
+      if (lostSubmissions[0].key !== lostSubmissions[1].key || !lostSubmissions[1].response.reused
+          || JSON.stringify(lostSubmissions[0].body) !== JSON.stringify(lostSubmissions[1].body)) throw new Error('Retry did not preserve request identity');
+      await expect(page.locator('.status-strip')).toContainText('Failed to fetch');
+      await page.unroute('**/api/v1/projects/*/branches/work/jobs');
+      await page.reload();
+      await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+      await expect(page.locator('.pending-submission')).toHaveCount(0);
+      await expect(page.locator('.status-strip')).toContainText('Восстановлено подтверждение');
+    }
     await expect(page.getByTestId('job-result')).toContainText('"value": 4', { timeout: 20000 });
     const resultPath = requests.findLast(item => item.url.endsWith('/result'))?.url;
     if (!resultPath) throw new Error('No saved result request');
     const result = await (await context.request.get(url + resultPath)).json();
+    if (mode === '--source' && !result.manifest.provenance.experiment_revision.workflow_source?.source_hash)
+      throw new Error('Worker result did not preserve the pinned workflow source');
+    if (mode === '--submission') {
+      if (result.manifest.provenance.environment.id !== 'browser-current' || result.manifest.provenance.environment.revision !== 1) throw new Error('Selected environment was not pinned');
+      const state = await (await context.request.get(url + resultPath.replace(/\/result$/, ''))).json();
+      if (state.compute_budget.wall_time_s !== 20 || state.compute_budget.rss_bytes !== 256 * 1024 ** 2 || state.compute_budget.simulator_calls !== 0) throw new Error('Budget was not pinned');
+      const runs = await (await context.request.get(url + resultPath.replace(/\/jobs\/[^/]+\/result$/, '/branches/work/runs'))).json();
+      if (runs.runs.length !== 1 || runs.runs[0].id !== lostSubmission.response.job_id) throw new Error('Lost response produced a duplicate');
+      await writeFile(path.join(output, 'lost-submission.json'), JSON.stringify({ requests: lostSubmissions, state }, null, 2));
+    }
     await expect(page.getByRole('row', { name: /step_1 COMPLETE/ })).toBeVisible();
     const canvasBounds = await page.locator('.canvas').boundingBox();
     for (const node of await page.locator('.react-flow__node').all()) {
@@ -79,17 +196,69 @@ try {
     await outsider.close();
     if (problems.length) throw new Error('Browser errors: ' + problems.join('\n'));
     await page.screenshot({ path: path.join(output, 'result.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Скрыть панель: Выполнение', exact: true }).click();
+    await expect(page.locator('.window-panel:visible')).toHaveCount(0);
+    await page.screenshot({ path: path.join(output, 'graph-unobstructed.png'), fullPage: true });
     // Reopen from a cached branch: a draft keeps the exact base revision and IDs.
     await page.getByLabel('Имя версии графа').fill('unsaved_graph_version');
     await page.getByRole('button', { name: 'Проекты', exact: true }).click();
     await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
     await expect(page.getByLabel('Имя версии графа')).toHaveValue('unsaved_graph_version');
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
+    if (mode === '--submission') {
+      const draftNodeIds = await page.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')).sort());
+      await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+      await page.locator('.object-list').getByRole('button', { name: 'workflow PipelineDefinition', exact: true }).click();
+      await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow');
+      await page.locator('.graph-drafts > summary').click();
+      await page.getByRole('button', { name: 'Вернуть черновик unsaved_graph_version', exact: true }).click();
+      await expect(page.getByLabel('Имя версии графа')).toHaveValue('unsaved_graph_version');
+      await expect(page.locator('.react-flow__node')).toHaveCount(2);
+      const restoredNodeIds = await page.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')).sort());
+      if (JSON.stringify(restoredNodeIds) !== JSON.stringify(draftNodeIds)) throw new Error('Switching graphs changed draft node identities');
+      const session = await (await context.request.get(url + '/api/session')).json();
+      const grant = await context.request.put(url + '/api/v1/projects/' + project + '/members/route-other', {
+        headers: { 'X-CSRF-Token': session.csrf_token }, data: { role: 'operator' },
+      });
+      if (!grant.ok()) throw new Error('Operator membership failed: ' + await grant.text());
+      const operator = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+      const operatorLogin = await (await operator.request.post(url + '/api/session/login', { data: { username: 'route-other', password: 'bounded-browser-route-password' } })).json();
+      const branchAddress = url + '/api/v1/projects/' + project + '/branches/work';
+      const branchBefore = await (await operator.request.get(branchAddress)).json();
+      const deniedEdit = await operator.request.post(branchAddress + '/configure', {
+        headers: { 'X-CSRF-Token': operatorLogin.csrf_token }, data: { base_revision: branchBefore.revision,
+          entity: { type: 'DataProduct', name: 'operator-denied', format_id: 'fixture', data: {} } },
+      });
+      if (deniedEdit.status() !== 403) throw new Error('Operator edit was not denied by server');
+      const screen = await operator.newPage();
+      screen.on('pageerror', error => problems.push('operator: ' + error));
+      await screen.goto(url + '/workbench/');
+      await screen.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+      await screen.getByRole('tab', { name: 'Объекты', exact: true }).click();
+      await screen.locator('.object-list').getByRole('button', { name: 'workflow PipelineDefinition', exact: true }).click();
+      await screen.getByLabel('Объект', { exact: true }).selectOption('input');
+      await screen.getByRole('button', { name: 'Добавить вход', exact: true }).click();
+      await expect(screen.getByRole('button', { name: 'Сохранить граф', exact: true })).toBeDisabled();
+      await expect(screen.getByLabel('Имя версии графа')).toBeDisabled();
+      await screen.getByRole('button', { name: 'Запустить', exact: true }).click();
+      await expect(screen.getByTestId('job-result')).toContainText('"value": 4', { timeout: 15000 });
+      const branchAfter = await (await operator.request.get(branchAddress)).json();
+      if (branchAfter.revision !== branchBefore.revision || JSON.stringify(branchAfter.project) !== JSON.stringify(branchBefore.project)) throw new Error('Operator run rewrote the accepted configuration');
+      await writeFile(path.join(output, 'operator.json'), JSON.stringify({ denied_edit_http: deniedEdit.status(),
+        input_revision: branchBefore.revision, revision_after: branchAfter.revision, draftNodeIds, restoredNodeIds }, null, 2));
+      await screen.screenshot({ path: path.join(output, 'operator.png'), fullPage: true });
+      await operator.close();
+      if (problems.length) throw new Error('Browser errors: ' + problems.join('\n'));
+    }
     await writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
-    await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', url,
+    await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', url, browser_version: browser.version(),
       route: 'browser graph -> revision -> queue -> separate worker -> saved result',
       duration_ms: performance.now() - start, foreign_project_http: denied.status(), browser_errors: problems, requests,
       draft_restored: true,
+      contract_forms: mode === '--forms',
+      source_preview_and_selection: mode === '--source',
+      pinned_submission_recovered: mode === '--submission', transportErrors,
+      operator_runs_without_edit: mode === '--submission', switched_graph_draft_preserved: mode === '--submission',
       scientific_acceptance: false, container_acceptance: false }, null, 2));
   } finally {
     await page.screenshot({ path: path.join(output, 'workbench.png'), fullPage: true });

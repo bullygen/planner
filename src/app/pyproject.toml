@@ -11,6 +11,7 @@ dependencies = [
   "asc-mission-planner==0.1.0", "fastapi==0.118.0", "uvicorn==0.37.0",
   "argon2-cffi==25.1.0", "psutil==7.1.0", "matplotlib==3.10.6",
   "SQLAlchemy==2.0.58", "alembic==1.20.1", "psycopg[binary]==3.3.2",
+  "libcst==1.8.6", "PyYAML==6.0.3",
 ]
 
 [project.scripts]
@@ -23,4 +24,4 @@ where = ["backend"]
 include = ["aps_app*"]
 
 [tool.setuptools.package-data]
-aps_app = ["ui/*", "legacy_views/**/*.js", "legacy_views/**/*.html", "web_assets/*", "web_assets/assets/*", "reference_data/*"]
+aps_app = ["ui/*", "legacy_views/**/*.js", "legacy_views/**/*.html", "web_assets/*", "web_assets/assets/*", "reference_data/*", "third_party/*"]

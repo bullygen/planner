@@ -35,6 +35,7 @@ __pycache__/
 /dist/
 /src/app/web/node_modules/
 /src/app/web/dist/
+/src/app/web/generated/
 /src/app/backend/aps_app/web_assets/
 /src/app/backend/aps_app/reference_data/
 /test-results/

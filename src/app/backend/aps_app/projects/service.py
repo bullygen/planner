@@ -82,12 +82,17 @@ class ProjectService:
             raise PlannerError('REVISION_INTEGRITY', 'Не совпала идентичность сохранённой ревизии')
         return result
 
-    def _publish(self, connection, project, actor, *, parent_id=None, journal_ref=None):
+    def _publish(self, connection, project, actor, *, parent_id=None, journal_ref=None, source_document=None):
         reference = self.store.put_artifact(project.name, json_bytes(project.to_dict()), role='experiment-revision')
+        source_refs = json.loads(self._revision(connection, project.name, parent_id)['source_refs']) if parent_id else {}
+        if source_document is not None:
+            source_ref = self.store.put_artifact(project.name, json_bytes(source_document), role='workflow-source')
+            source_refs[source_document['entity']['name']] = source_ref.to_dict()
         revision_id = uuid.uuid4().hex
         connection.execute(insert(revisions).values(project_id=project.name, id=revision_id,
             parent_id=parent_id, author=actor, snapshot_ref=wire(reference.to_dict()),
             journal_ref=wire(journal_ref.to_dict()) if journal_ref else None,
+            source_refs=wire(source_refs),
             fingerprint=project.fingerprint(), created_at=datetime.now(UTC).isoformat()))
         return revision_id
 
@@ -186,17 +191,21 @@ class ProjectService:
             self._event(connection, project_id, 'branch.created', branch_id, revision_id)
         return {'project_id': project_id, 'branch_id': branch_id, 'revision': revision_id}
 
-    def configure(self, project_id, branch_id, actor, *, base_revision, entity, source_text=None):
+    def configure(self, project_id, branch_id, actor, *, base_revision, entity, source_text=None,
+                  code_edit=False, source_origin=None, bindings=None, source_guard=None):
         """Keep the submitted draft, then invoke the existing MSB configure operation.
 
-        No arbitrary patch interpreter or command bus is introduced. A future
-        graph/code adapter can reuse the same revision publication boundary.
+        Graph/code projection uses the same publication boundary and MSB journal.
+        Source is a sidecar; it does not change physical object fingerprints.
         """
         if (not isinstance(base_revision, str) or not isinstance(entity, dict)
                 or not isinstance(entity.get('name'), str)
-                or source_text is not None and not isinstance(source_text, str)):
+                or source_text is not None and not isinstance(source_text, str)
+                or source_origin is not None and not isinstance(source_origin, str)):
             raise PlannerError('INPUT_INVALID', 'Нужны base_revision и именованная конфигурация')
-        payload = wire({'entity': entity, 'source_text': source_text})
+        payload = wire({'entity': entity, 'source_text': source_text,
+                        **({'code_edit': True, 'bindings': bindings} if code_edit else {}),
+                        **({'source_origin': source_origin} if source_origin else {})})
         if len(payload.encode()) > 4 * 1024**2:
             raise PlannerError('REQUEST_TOO_LARGE', 'Черновик превышает 4 MiB')
         draft_id = uuid.uuid4().hex
@@ -204,6 +213,10 @@ class ProjectService:
         with self.database.transaction(write=True) as connection:
             _, access = self._access(connection, project_id, actor, lock=True)
             require(access, 'edit', path=path)
+            if code_edit:
+                require(access, 'read', path='')
+            if source_origin:
+                require(access, 'read', path=encode(('items', source_origin)))
             self._branch(connection, project_id, branch_id)
             connection.execute(insert(drafts).values(id=draft_id, project_id=project_id,
                 branch_id=branch_id, user_id=actor, base_revision=base_revision,
@@ -212,6 +225,8 @@ class ProjectService:
         with self.store.lock(project_id), self.database.transaction(write=True) as connection:
             _, access = self._access(connection, project_id, actor, lock=True)
             require(access, 'edit', path=path)
+            if code_edit:
+                require(access, 'read', path='')
             branch = self._branch(connection, project_id, branch_id)
             failure = None
             if branch['protected'] or branch['owner'] != actor:
@@ -227,9 +242,42 @@ class ProjectService:
             row = self._revision(connection, project_id, base_revision)
             project = self._snapshot(project_id, row)
             before = project.to_dict()
+            source_document = None
+            try:
+                if code_edit:
+                    from aps_app.code.managed import parse
+                    parsed = parse(source_text)
+                    if parsed.entity['name'] != entity['name']:
+                        raise PlannerError('SOURCE_NAME_MISMATCH', 'Имя декларации должно совпадать с выбранным именем графа')
+                    entity = parsed.entity
+                    if any(not isinstance(step, dict) or 'obj' not in step for step in entity['steps'].values()):
+                        raise PlannerError('SOURCE_EXPLICIT_REFERENCE', 'У каждого шага нужен явный obj: ссылка либо None')
+                    if source_guard is not None:
+                        source_guard(entity)
+                    source_document = parsed.document()
+                elif entity.get('type') == 'PipelineDefinition':
+                    from aps_app.code.managed import generate, patch
+                    from aps_app.code.storage import read_source
+                    origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
+                    if origin:
+                        source = read_source(self, project_id, row, project, access, origin)
+                        source_document = patch(source['source_text'], entity).document()
+                    else:
+                        source_document = generate(entity).document()
+            except PlannerError as error:
+                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
+                return {'status': 'invalid', 'code': error.code, 'draft_id': draft_id}
             journal_path = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
             planner = MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal_path)
             try:
+                if code_edit:
+                    from planner.domain import PipelineDefinition
+                    from planner.runtime.pipelines import validate_pipeline
+                    try:
+                        validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings)
+                    except PlannerError as error:
+                        connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
+                        return {'status': 'invalid', 'code': error.code, 'draft_id': draft_id}
                 response = planner.configure(project, entity=entity, raise_on_error=False)
             finally:
                 planner.close()
@@ -247,13 +295,26 @@ class ProjectService:
                     continue
                 require(access, 'edit', path=changed)
             journal_ref = self.store.put_artifact_file(project_id, journal_path, role='revision-journal')
-            revision_id = self._publish(connection, project, actor, parent_id=base_revision, journal_ref=journal_ref)
+            revision_id = self._publish(connection, project, actor, parent_id=base_revision, journal_ref=journal_ref,
+                                        source_document=source_document)
             connection.execute(update(branches).where(branches.c.project_id == project_id,
                 branches.c.id == branch_id).values(head_revision=revision_id))
             connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='accepted'))
             self._event(connection, project_id, 'revision.changed', branch_id, revision_id)
+            if source_document:
+                append_event(connection, project_id, 'graph.changed', branch_id, revision_id,
+                    entity_ref=path, payload={'source_hash': source_document['source_hash']})
             return {'status': 'accepted', 'project_id': project_id, 'branch_id': branch_id,
                     'revision': revision_id, 'draft_id': draft_id}
+
+    def read_source(self, project_id, branch_id, actor, *, object_name, revision=None):
+        from aps_app.code.storage import read_source
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            branch = self._branch(connection, project_id, branch_id)
+            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            source = read_source(self, project_id, row, self._snapshot(project_id, row), access, object_name)
+            return source | {'revision': row['id'], 'object_name': object_name}
 
     def read_draft(self, project_id, draft_id, actor):
         with self.database.transaction() as connection:
@@ -283,7 +344,8 @@ class ProjectService:
                 events.c.project_id == project_id, events.c.cursor > after).order_by(events.c.cursor).limit(limit)).mappings()]
             from aps_app.projects.access import contains
             visible = rows if contains(access['read_paths'], '') else [row for row in rows
-                if not row['run_id'] and not row['kind'].startswith('docs.')]
+                if not row['run_id'] and not row['kind'].startswith('docs.')
+                and (not row['entity_ref'] or contains(access['read_paths'], row['entity_ref']))]
             head = connection.execute(select(projects.c.event_cursor).where(projects.c.id == project_id)).scalar_one()
             return {'events': visible, 'cursor': rows[-1]['cursor'] if rows else after, 'head_cursor': head}
 
@@ -347,6 +409,12 @@ class ProjectService:
                 planner.close()
             context = {'project_id': project_id, 'branch_id': branch_id, 'revision': revision, 'user_id': actor,
                        **attribution}
+            source_ref = json.loads(row['source_refs']).get(object_name)
+            if source_ref and operation in {'run_pipeline', 'run_training_pipeline'}:
+                from aps_app.code.storage import read_source
+                source = read_source(self, project_id, row, snapshot, access, object_name)
+                context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
+                                               'format_id': source['format_id']}
             job = self.jobs.enqueue(project_id, operation, object_name, attributes, actor, row['fingerprint'],
                 project_snapshot=snapshot, revision_context=context, connection=connection,
                 selected_environment=selected_environment)
@@ -403,6 +471,7 @@ class ProjectService:
                       'entity_name': job['result_name'], 'manifest_name': job['id']} if job['status'] == 'COMPLETE' else None)
         return {key: job[key] for key in ('id', 'status', 'requested', 'version', 'progress', 'error', 'result_name',
                 'resource_wait', 'resource_allocation')} | {
+            'compute_budget': job['attributes'].get('compute_budget', {}),
             'branch_id': submission['branch_id'], 'revision': submission['revision'], 'phase': phase, 'result_ref': reference}
 
     def control_job(self, project_id, job_id, actor, *, action, expected_version, request_key):

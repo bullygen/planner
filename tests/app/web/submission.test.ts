@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from '../../../src/app/web/src/submission.ts';
+import type { Budget, RunOptions } from '../../../src/app/web/src/submission.ts';
+
+const budget: Budget = { wall_time_s: 30, cpu_time_s: 20, rss_bytes: 256 * 1024 ** 2, cpu_count: 1, simulator_calls: 0, cancel_grace_s: 1 };
+class MemoryStorage {
+  data = new Map<string, string>();
+  get length() { return this.data.size; }
+  key(index: number) { return [...this.data.keys()][index] ?? null; }
+  getItem(key: string) { return this.data.get(key) ?? null; }
+  setItem(key: string, value: string) { this.data.set(key, value); }
+  removeItem(key: string) { this.data.delete(key); }
+  clear() { this.data.clear(); }
+}
+
+test('run choices respect actual limits and never silently upgrade an environment revision', () => {
+  assert.deepEqual(budgetErrors(budget, budget), []);
+  for (const change of [{ cpu_count: 2 }, { wall_time_s: 0 }, { rss_bytes: 1.5 }, { simulator_calls: -1 }, { cpu_time_s: NaN }]) {
+    assert.equal(budgetErrors({ ...budget, ...change }, budget).length, 1);
+  }
+  const options = { environments: [{ id: 'worker', revision: 3, manifest_digest: 'fixed', available: true }] } as RunOptions;
+  assert.equal(environmentError({ id: 'worker', revision: 3, manifest_digest: 'fixed' }, options), null);
+  assert.ok(environmentError({ id: 'worker', revision: 2, manifest_digest: 'fixed' }, options));
+  assert.ok(environmentError({ id: 'worker', revision: 3, manifest_digest: 'other' }, options));
+});
+
+test('lost responses retain distinct immutable requests across tabs, actors and reloads', () => {
+  const storage = new MemoryStorage();
+  const prefix = submissionPrefix('alice', 'project', 'work');
+  const bindings = { input: 'original' };
+  const first = snapshotSubmission('first', { revision: 'revision1', name: 'graph1' }, bindings, budget,
+    { id: 'worker', revision: 3, manifest_digest: 'fixed' });
+  persistSubmission(storage, prefix, first);
+  bindings.input = 'modified';
+  const second = snapshotSubmission('second', { revision: 'revision2', name: 'graph2' }, bindings, { ...budget, wall_time_s: 15 }, null);
+  persistSubmission(storage, prefix, second);
+  const recovered = pendingSubmissions(storage, prefix);
+  assert.equal(recovered.length, 2);
+  const restored = recovered.find(item => item.key === 'first')!;
+  assert.equal(restored.body.revision, 'revision1');
+  assert.equal(restored.body.attributes.bindings.input, 'original');
+  assert.equal(restored.body.attributes.compute_budget.wall_time_s, 30);
+  assert.deepEqual(restored.body.environment, { id: 'worker', revision: 3 });
+  persistSubmission(storage, prefix, restored);
+  assert.throws(() => persistSubmission(storage, prefix, { ...restored, body: second.body }));
+  assert.deepEqual(pendingSubmissions(storage, submissionPrefix('bob', 'project', 'work')), []);
+  storage.removeItem(prefix + 'first');
+  assert.equal(pendingSubmissions(storage, prefix)[0].key, 'second');
+  storage.setItem(prefix + 'broken', '{');
+  assert.equal(pendingSubmissions(storage, prefix).length, 1);
+});

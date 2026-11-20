@@ -3,7 +3,8 @@ export type Entity = { type: string; name: string; [key: string]: unknown };
 export type Access = { capabilities: string[]; read_paths: string[]; write_paths: string[] };
 export type Branch = { project_id: string; branch_id: string; revision: string; head_revision: string;
   protected: boolean; project: { items?: Record<string, Entity> }; access: Access };
-export type Job = { id?: string; status: string; phase: string; version: number; requested?: string; error?: unknown };
+export type Job = { id?: string; status: string; phase: string; version: number; requested?: string; error?: unknown;
+  revision?: string; compute_budget?: Record<string, number>; resource_wait?: unknown; resource_allocation?: unknown };
 export type Catalogue = { public_operations: Record<string, unknown>; fields: Record<string, Record<string, unknown>>;
   descriptions: Record<string, string>; field_descriptions: Record<string, Record<string, string>> };
 

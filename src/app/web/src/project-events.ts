@@ -12,7 +12,7 @@ export function useProjectEvents(project: string) {
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;
-        for (const key of ['branch', 'docs', 'job', 'result', 'reference-search', 'reference-document', 'project-runs', 'project-run-context']) {
+        for (const key of ['branch', 'docs', 'job', 'result', 'reference-search', 'reference-document', 'project-runs', 'project-run-context', 'workflow-source']) {
           void queries.invalidateQueries({ queryKey: [key, project] });
         }
       }, 80);
@@ -21,7 +21,7 @@ export function useProjectEvents(project: string) {
     source.onerror = () => { setConnected(false); refresh(); };
     source.addEventListener('access.revoked', () => { source.close(); setConnected(false); refresh(); });
     source.onmessage = refresh;
-    for (const name of ['project.created', 'branch.created', 'revision.changed', 'access.changed', 'job.changed', 'docs.saved', 'docs.sync']) {
+    for (const name of ['project.created', 'branch.created', 'revision.changed', 'graph.changed', 'access.changed', 'job.changed', 'docs.saved', 'docs.sync']) {
       source.addEventListener(name, refresh);
     }
     return () => { source.close(); if (timer !== undefined) clearTimeout(timer); };

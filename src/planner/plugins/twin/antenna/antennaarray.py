@@ -33,6 +33,8 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> 
 только выполненные scans, включая явно разрешённый двухстанционный legacy.
 """
     scenario, config = schedule.scenario, schedule.scenario.config
+    from planner.plugins.experiment.antenna.instruments import check_instrument_interval, instrument_definitions
+    instruments = instrument_definitions(scenario) if 'system_instruments' in config else None
     trajectories = trajectories or {}
     for source in config["sources"]:
         source_coordinates(source)
@@ -57,6 +59,14 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> 
     for action in sorted(schedule.actions, key=lambda a: (a.start_s, a.name)):
         if action.kind in ("slew", "idle", "settle"):
             continue  # Служебные бары материализуются из последовательности observations.
+        if action.kind == 'science_scan':
+            try:
+                check_instrument_interval(scenario, action.parameters, action.resources, action.start_s, action.get_end_s(), definitions=instruments)
+            except PlannerError as error:
+                violations.append(Violation(name='instrument-' + action.name, code=error.code,
+                    message=error.message, activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()],
+                    observed=error.details))
+                continue
         source = sources.get(action.target_id)
         if source is None or not observing_available(source, action.start_s, action.get_end_s()):
             violations.append(Violation(name=f"missing-{action.name}", code="SOURCE_UNAVAILABLE", message="Источник отсутствует или отключён", activity_ids=[action.name]))
@@ -130,6 +140,8 @@ class AntennaTwin:
     SCENARIOS = ('antennaarray',)
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
     IMPLEMENTATION_FILES = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
+                            'instruments': '../../experiment/antenna/instruments.py',
+                            'instrument_measurement_contract': '../../science/instruments.py',
                             'moving_target': '../../../physics/astrometry/moving_target.py',
                             'source_trajectory': '../../../physics/spacecraft/trajectory.py',
                             'trajectory_format': '../../science/astrometry/trajectories.py',

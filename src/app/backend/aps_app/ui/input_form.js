@@ -18,7 +18,8 @@ globalThis.InputFormEditor = (() => {
     rule=variantSchema(rule,{});
     if (rule.default !== undefined) return clone(rule.default);
     if (rule.const !== undefined) return clone(rule.const);
-    if (rule.type === 'array') return Array.from({length: rule.minItems || 0}, (_,i) => initial(rule.prefixItems?.[i] || rule.items) ?? null);
+    if (rule.type === 'array') return Array.from({length: rule.minItems || 0}, (_,i) =>
+      initial(rule.prefixItems?.[i] || (Array.isArray(rule.items) ? rule.items[i] || rule.additionalItems : rule.items)) ?? null);
     if (rule.type === 'object') {
       const result = {};
       for (const [key, child] of Object.entries(rule.properties || {})) {

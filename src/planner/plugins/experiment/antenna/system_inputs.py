@@ -8,22 +8,28 @@ from planner.physics.astrometry.geometry import source_coordinates
 def describe_antenna_input(intent):
     """Выдать станции как владельцев состояния, источники — как общие данные.
 
-    Антенна является единым геометрическим наблюдательным прибором.
-    Отдельные приёмники и радиолинии из неё не выводятся. Описатель
-    не подтверждает параметры приводов или научную пригодность входа.
+    В новом явном составе приборы используют состояние носителя. Для прежних
+    входов без system_instruments сохранена объединённая роль станции.
+    Описатель не подтверждает параметры приводов или научную пригодность входа.
     """
     scene = intent.scenario
     from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
     from planner.plugins.twin.antenna.state_conditions import antenna_state_sources
     objects = []
     try:
+        from planner.plugins.experiment.antenna.instruments import instrument_definitions
+        instruments = instrument_definitions(intent)
+        explicit = 'system_instruments' in scene.config
         for station in scene.config['stations']:
             identity = station['station_id']
             receiver = receiver_configuration(station)
             objects.append({'id': 'station:' + identity, 'title': station.get('name') or identity,
-                'roles': ['carrier', 'instrument', *(['receiver'] if receiver is not None else [])], 'stateful': True,
+                'roles': ['carrier', *([] if explicit else ['instrument']), *(['receiver'] if receiver is not None else [])], 'stateful': True,
                 'state_sources': antenna_state_sources(identity),
                 'identity': {'ecef_m': deepcopy(station['ecef_m']), **({'receiver': receiver} if receiver is not None else {})}})
+        for name, instrument in instruments.items():
+            objects.append({'id': 'instrument:' + name, 'title': instrument['title'], 'roles': ['instrument'],
+                'stateful': False, 'state_owner_id': 'station:' + instrument['carrier_id'], 'identity': instrument})
         for source in scene.config['sources']:
             ra, dec = source_coordinates(source)
             identity = source['source_id']

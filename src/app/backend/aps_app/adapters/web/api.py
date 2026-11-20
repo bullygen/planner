@@ -17,11 +17,11 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from aps_app.adapters.web.hosts import AllowedHostMiddleware, allowed_host_names
+from aps_app.auth.auth import AuthStore
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.errors import PlannerError
-from aps_app.auth.auth import AuthStore
 from planner.storage.local_project_store import ProjectStore, safe_path
 
 MAX_JSON_BYTES = 4 * 1024**2
@@ -104,6 +104,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     from planner.runtime.extensions import installed_plugins, validate_plugins, web_descriptors
     extensions = installed_plugins() if plugins is None else validate_plugins(plugins)
     from dataclasses import replace
+
     from aps_app.views import extensions as builtin_views
     extensions = tuple(replace(plugin, web_extensions=builtin_views()) if plugin.name == 'aps.builtin'
                        else plugin for plugin in extensions)
@@ -144,7 +145,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   'DOC_NOT_FOUND': 404, 'DOC_FULL_READ_REQUIRED': 403,
                   'REFERENCE_NOT_FOUND': 404, 'REFERENCE_UNAVAILABLE': 503, 'REFERENCE_VERSION_CHANGED': 409,
                   "BRANCH_NOT_FOUND": 404, "REVISION_NOT_FOUND": 404, "DRAFT_NOT_FOUND": 404,
-                  "PROJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
+                  "PROJECT_NOT_FOUND": 404, "PROJECT_OBJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
         return JSONResponse(error.to_dict(), status_code=status)
 
     @app.exception_handler(KeyError)

@@ -101,6 +101,7 @@ def application_plugin():
     from planner.plugins.scheduler.planning_metrics import schedule_metrics
     from planner.plugins.scheduler.spacecraft.spacecraft_routines import SoapActionRoutine
     from planner.plugins.science_channels import TASKS as SCIENCE_CHANNELS
+    from planner.plugins.science.instruments import SynthesizeInstrument
     from planner.plugins.training.core.contracts import operation_contracts
     from planner.plugins.training.graph_transformer.environment.adapters import (
         AntennaTrainingDomain,
@@ -164,7 +165,7 @@ def application_plugin():
         routine_compilers=(AntennaScanRoutine, SoapActionRoutine), configuration_entries=configuration_entries,
          provenance_inputs=provenance_inputs, evaluation_inputs=evaluation_inputs,
         data_views={"orbit-windows-1.0": CANDIDATE_VIEW},
-        tasks=(*ANTENNA, AntennaQuality, EvaluationMeasurements, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
+        tasks=(*ANTENNA, AntennaQuality, EvaluationMeasurements, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, SynthesizeInstrument, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles),
         experiment_families={'intent_evaluation': IntentEvaluationFamily()},
         measurement_scopes={'gds': lambda: measure_gds('instrumented_GDS_calls_inside_evaluate')},
         assessment_modes={'antenna_recovery': AssessmentMode(validate_configuration, assess_antenna_recovery),

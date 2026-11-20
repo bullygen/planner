@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { request, setCsrf, projectUrl } from './api.ts';
 import { Workbench } from './workbench.tsx';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/inter/wght-italic.css';
 import '@xyflow/react/dist/style.css';
 import 'dockview/dist/styles/dockview.css';
 import './style.css';
@@ -54,6 +56,10 @@ function Application() {
   return <main className="projects"><header><h1>Проекты APS</h1><span>{user.username}</span>
     <button onClick={() => { void request('/api/session/logout', {}).then(() => {
       setCsrf(undefined); sessionStorage.clear(); queries.clear(); void session.refetch();
+      for (let index = localStorage.length - 1; index >= 0; index--) {
+        const key = localStorage.key(index);
+        if (key?.startsWith('aps-submission:')) localStorage.removeItem(key);
+      }
     }); }}>Выйти</button></header>
     <form onSubmit={event => { event.preventDefault(); setBusy(true); setError('');
       void request('/api/v1/projects', { title }).then(() => { setTitle(''); void projects.refetch(); })

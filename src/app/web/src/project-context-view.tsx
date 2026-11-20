@@ -74,8 +74,10 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
           const input = alias ? graph.bindings[alias] : null;
           const prefix = input ? '/items/' + input.replace(/~/g, '~0').replace(/\//g, '~1') + '/' : null;
           const selected = prefix ? engines.filter(engine => engine.path.startsWith(prefix) && (block.level === engine.level || !/^L[1-5]$/.test(block.level))) : [];
+          const module = block.step.module ?? block.step.attributes?.module;
+          const override = block.step.operation === 'train' && typeof module === 'string' && !module.startsWith('@') ? module : null;
           return <tr key={block.id}><td>{block.id} · {block.level}<small>{block.step.operation}</small></td>
-            <td>{input ?? block.step.obj ?? 'контекст MSB'}</td><td>{selected.length ? selected.map(engine => engine.kind + ': ' + engine.id).join(', ')
+            <td>{input ?? block.step.obj ?? 'контекст MSB'}</td><td>{override ? 'training: ' + override + ' (параметр шага)' : selected.length ? selected.map(engine => engine.kind + ': ' + engine.id).join(', ')
               : 'Нет однозначной привязки профиля; результат шага требует данных запуска'}</td></tr>;
         })}</tbody></table><p className="subtle">Привязки взяты из рабочего графа. Они не являются поимённой трассой вызовов.</p></section>}
     {blocks.length ? <table data-testid="project-blocks"><thead><tr><th>Граф / узел</th><th>Уровень</th><th>Операция и вход</th><th>Поставщик контракта</th></tr></thead>
