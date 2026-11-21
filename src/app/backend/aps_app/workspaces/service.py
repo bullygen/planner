@@ -15,6 +15,7 @@ from aps_app.db.schema import jobs, workspace_requests, workspace_runs, workspac
 from aps_app.projects.access import require
 from aps_app.workspaces.git import CodeRepository, file_path
 from aps_app.workspaces.merges import SourceMerges
+from aps_app.workspaces.preparation import PreparedInputs
 from planner import MissionPlanner
 from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
@@ -26,7 +27,7 @@ def wire(value):
     return json_bytes(value).decode()
 
 
-class Workspaces(SourceMerges):
+class Workspaces(SourceMerges, PreparedInputs):
     def __init__(self, projects):
         self.projects, self.database = projects, projects.database
         self.root = projects.store.root / 'services' / 'workspaces'
@@ -70,9 +71,11 @@ class Workspaces(SourceMerges):
         files = self.repository(row['id']).files(row['head_commit'])
         return {**row, 'files': files, 'runtime': runtime, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
 
-    def create(self, project, branch, actor, *, revision, graph_name):
+    def create(self, project, branch, actor, *, revision, graph_name, prepared_object=None):
         if any(not isinstance(value, str) or not value for value in (branch, revision)) or not isinstance(graph_name, str):
             raise PlannerError('INPUT_INVALID', 'Нужны ветвь, ревизия и имя принятого графа')
+        if prepared_object is not None and (not isinstance(prepared_object, str) or not prepared_object or graph_name):
+            raise PlannerError('INPUT_INVALID', 'Выберите либо граф, либо исходник подготовленного объекта')
         with self.database.transaction() as connection:
             self._access(connection, project, actor)
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
@@ -88,7 +91,16 @@ class Workspaces(SourceMerges):
             snapshot = self.projects._snapshot(project, original)
             source = (read_source(self.projects, project, original, snapshot, access, graph_name) if graph_name else
                       {'source_text': '# Пользовательская программа APS\n', 'source_hash': ''})
-            if source.get('format_id') == 'aps-project-source-2.0':
+            if prepared_object is not None:
+                from aps_app.scripts.spec import load_bundle
+                from planner.domain import ArtifactRef
+                origin = self.projects.read_preparation(project, branch, actor, object_name=prepared_object, revision=revision)
+                if origin['status'] != 'prepared_snapshot':
+                    raise PlannerError('PREPARATION_REQUIRED', 'У объекта нет закреплённого генератора')
+                bundle = load_bundle(self.projects.store, project, origin['code_ref'])
+                files = {path: self.projects.store.read_artifact(project, ArtifactRef.from_dict(ref)).decode('utf-8') for path, ref in bundle['files'].items()}
+                applied_hash = ''
+            elif source.get('format_id') == 'aps-project-source-2.0':
                 files = {**source['files'], 'aps-project.json': wire(source['manifest'])}
                 applied_hash = source['bundle_hash']
             else:
@@ -116,6 +128,50 @@ class Workspaces(SourceMerges):
             text = self.repository(workspace).content(row['head_commit'], file_path(path))
             return {'path': path, 'text': text, 'sha256': source_hash(text),
                     'version': row['version'], 'code_commit': row['head_commit']}
+
+    def selection(self, project, actor, workspace):
+        with self.database.transaction() as connection:
+            row = self._access(connection, project, actor, workspace)
+            if row['selection_id'] is None:
+                return {'selection': None, 'current': False}
+            response = connection.execute(select(workspace_requests.c.response).where(
+                workspace_requests.c.id == row['selection_id'], workspace_requests.c.workspace_id == workspace,
+                workspace_requests.c.user_id == actor)).scalar_one()
+            selected = json.loads(response)['selection']
+            branch = self.projects._branch(connection, project, row['branch_id'])
+            return {'selection': selected, 'current': selected['code_commit'] == row['head_commit']
+                    and selected['revision'] == branch['head_revision']}
+
+    def share_selection(self, project, actor, workspace, *, version, base_revision, path, sha256, selection_range, request_key):
+        from aps_app.workspaces.selection import source_range
+        payload = {'kind': 'share_selection', 'version': version, 'base_revision': base_revision,
+                   'path': path, 'sha256': sha256, 'range': selection_range}
+        record, _ = self._request(project, actor, workspace, request_key, payload)
+        if record['response']:
+            return json.loads(record['response'])
+        with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
+            row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
+            previous = connection.execute(select(workspace_requests.c.response).where(
+                workspace_requests.c.id == record['id'])).scalar_one()
+            if previous:
+                return json.loads(previous)
+            try:
+                self.version(row, version)
+                branch = self.projects._branch(connection, project, row['branch_id'])
+                if base_revision != branch['head_revision']:
+                    raise PlannerError('REVISION_CONFLICT', 'Принятая ветвь изменилась')
+                text = self.repository(workspace).content(row['head_commit'], file_path(path))
+                if source_hash(text) != sha256:
+                    raise PlannerError('SELECTION_STALE', 'Текст редактора отличается от сохранённого файла')
+                selected = {'workspace_id': workspace, 'version': version, 'revision': base_revision,
+                            'code_commit': row['head_commit'], 'file': path, 'sha256': sha256,
+                            'position_encoding': 'utf-16', 'line_base': 0, 'range': source_range(text, selection_range)}
+            except PlannerError as error:
+                return self._finish(connection, record, {'status': 'conflict' if error.code in {
+                    'REVISION_CONFLICT', 'WORKSPACE_CONFLICT', 'SELECTION_STALE'} else 'invalid',
+                    'code': error.code, 'message': error.message, 'request_id': record['id']})
+            connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(selection_id=record['id']))
+            return self._finish(connection, record, {'status': 'shared', 'selection': selected, 'request_id': record['id']})
 
     def _request(self, project, actor, workspace, key, payload, *, capability='edit', prepare=None):
         if not isinstance(key, str) or not re.fullmatch('[A-Za-z0-9_.:-]{1,80}', key):
@@ -219,6 +275,9 @@ class Workspaces(SourceMerges):
             if any(not isinstance(step, dict) or 'obj' not in step for step in parsed.entity['steps'].values()):
                 raise PlannerError('SOURCE_EXPLICIT_REFERENCE', 'У каждого шага нужен явный obj')
             source_guard(parsed.entity)
+            if hasattr(parsed, 'manifest'):
+                from aps_app.code.parameters import verify_bound_inputs
+                verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings)
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
                 validate_pipeline(planner, PipelineDefinition.from_dict(parsed.entity), bindings=effective_bindings)
             return {'status': 'valid', 'version': version, 'source_hash': source_hash(parsed.text),
@@ -399,7 +458,7 @@ class Workspaces(SourceMerges):
     def runs(self, project, actor, workspace):
         with self.database.transaction() as connection:
             self._access(connection, project, actor, workspace)
-            rows = connection.execute(select(jobs.c.id, jobs.c.status, jobs.c.created_at, workspace_runs.c.code_commit)
+            rows = connection.execute(select(jobs.c.id, jobs.c.status, jobs.c.created_at, jobs.c.operation, jobs.c.object_name, workspace_runs.c.code_commit)
                 .join(workspace_runs, workspace_runs.c.job_id == jobs.c.id)
                 .where(workspace_runs.c.workspace_id == workspace)
                 .order_by(jobs.c.created_at.desc()).limit(50)).mappings().all()

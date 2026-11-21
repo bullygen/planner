@@ -2,4 +2,6 @@
 
 from planner.client.remote import JobHandle, JobResultRef, LogChunk, RemoteError, RemotePlanner
 
-__all__ = ['JobHandle', 'JobResultRef', 'LogChunk', 'RemoteError', 'RemotePlanner']
+from planner.client.workspace import WorkspaceHandle
+
+__all__ = ['JobHandle', 'JobResultRef', 'LogChunk', 'RemoteError', 'RemotePlanner', 'WorkspaceHandle']

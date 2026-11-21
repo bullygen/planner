@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, insert, select, update
 
 from aps_app.db.schema import (
+    accounts,
     auth_tokens,
     branches,
     drafts,
@@ -23,11 +24,16 @@ from aps_app.db.schema import (
     job_commands,
     members,
     projects,
+    project_forks,
     revisions,
     submissions,
 )
-from aps_app.projects.access import changed_paths, encode, policy, project_view, require
+from aps_app.projects.access import ROLES, changed_paths, contains, encode, policy, project_view, require
 from aps_app.projects.events import append_event, deliver_job_events, public_event
+from aps_app.projects.history import ProjectHistory
+from aps_app.projects.forks import ProjectForks
+from aps_app.projects.sharing import ProjectSharing
+from aps_app.projects.reviews import ProjectReviews
 from planner import MissionPlanner
 from planner.domain import ArtifactRef, MissionProject
 from planner.errors import PlannerError
@@ -40,7 +46,7 @@ def wire(value):
     return json_bytes(value).decode()
 
 
-class ProjectService:
+class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReviews):
     def __init__(self, database, store, *, plugins=None, jobs=None):
         self.database, self.store, self.plugins, self.jobs = database, store, plugins, jobs
         if jobs is not None and jobs.queue.database is not database:
@@ -140,10 +146,17 @@ class ProjectService:
     def list(self, actor, *, limit=100, offset=0):
         self._page(limit, offset)
         with self.database.transaction() as connection:
-            rows = connection.execute(select(projects.c.id, projects.c.title).join(
-                members, projects.c.id == members.c.project_id).where(members.c.user_id == actor, projects.c.ready == 1)
+            rows = connection.execute(select(projects.c.id, projects.c.title, (projects.c.owner == actor).label('is_owner'),
+                project_forks.c.source.label('source_project'), project_forks.c.source_revision, members.c.policy).join_from(
+                projects, members, projects.c.id == members.c.project_id).outerjoin(project_forks, project_forks.c.target == projects.c.id)
+                .where(members.c.user_id == actor, projects.c.ready == 1)
                 .order_by(projects.c.id).limit(limit).offset(offset)).mappings()
-            return [dict(row) for row in rows]
+            result = []
+            for row in rows:
+                item = dict(row)
+                item['can_read_inputs'] = '' in json.loads(item.pop('policy'))['read_paths']
+                result.append(item)
+            return result
 
     def read(self, project_id, branch_id, actor, *, revision=None):
         with self.database.transaction() as connection:
@@ -154,10 +167,47 @@ class ProjectService:
             project = self._snapshot(project_id, row)
             return {'project_id': project_id, 'branch_id': branch_id, 'revision': row['id'],
                     'head_revision': branch['head_revision'], 'protected': bool(branch['protected']),
+                    'is_branch_owner': branch['owner'] == actor,
                     'project': project_view(project.to_dict(), access['read_paths']), 'access': access}
 
+    def membership_page(self, project_id, actor, *, candidates=False, search='', offset=0, limit=30):
+        self._page(limit, offset)
+        if len(search) > 128:
+            raise PlannerError('INPUT_INVALID', 'Слишком длинное имя для поиска')
+        with self.database.transaction() as connection:
+            project, own = self._access(connection, project_id, actor)
+            require(own, 'members')
+            if project['owner'] != actor:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Список доступен владельцу проекта')
+            if candidates:
+                query = select(accounts.c.id, accounts.c.username).where(accounts.c.active == 1, accounts.c.deleted == 0,
+                    ~accounts.c.id.in_(select(members.c.user_id).where(members.c.project_id == project_id)),
+                    accounts.c.username.icontains(search, autoescape=True)).order_by(accounts.c.username)
+            else:
+                query = select(members.c.user_id.label('id'), accounts.c.username, members.c.policy
+                    ).outerjoin(accounts, accounts.c.id == members.c.user_id).where(members.c.project_id == project_id
+                    ).order_by(members.c.user_id)
+            rows = connection.execute(query.offset(offset).limit(limit + 1)).mappings().all()
+            users = [dict(row) for row in rows[:limit]]
+            for row in users:
+                if 'policy' in row:
+                    row['policy'] = json.loads(row['policy'])
+                    row['etag'] = digest(row['policy'])
+            return {'users': users, 'next_offset': offset + limit if len(rows) > limit else None,
+                    'roles': {name: sorted(rights) for name, rights in ROLES.items() if name != 'owner'}}
+
+    @staticmethod
+    def _check_member_version(connection, project_id, user_id, expected):
+        if expected is None:
+            return
+        value = connection.execute(select(members.c.policy).where(members.c.project_id == project_id,
+            members.c.user_id == user_id)).scalar_one_or_none()
+        current = '"' + digest(json.loads(value)) + '"' if value is not None else 'absent'
+        if expected != current:
+            raise PlannerError('MEMBERSHIP_CONFLICT', 'Права участника изменились. Перечитайте список.')
+
     def set_member(self, project_id, actor, user_id, *, role='reader', read_paths=('',),
-                   write_paths=('',), capabilities=None):
+                   write_paths=('',), capabilities=None, expected=None):
         if not isinstance(user_id, str) or not re.fullmatch(r'(?:u:[a-f0-9]{32}|[A-Za-z0-9_.-]{1,64})', user_id):
             raise PlannerError('USER_INVALID', 'Некорректный идентификатор пользователя')
         access = policy(role, read_paths, write_paths, capabilities)
@@ -166,17 +216,19 @@ class ProjectService:
             require(own, 'members')
             if project['owner'] != actor or user_id == project['owner'] or role == 'owner':
                 raise PlannerError('PROJECT_FORBIDDEN', 'Только владелец назначает права участников')
+            self._check_member_version(connection, project_id, user_id, expected)
             connection.execute(delete(members).where(members.c.project_id == project_id, members.c.user_id == user_id))
             connection.execute(update(auth_tokens).where(auth_tokens.c.project_id == project_id,
                 auth_tokens.c.account_id == user_id).values(revoked=1))
             connection.execute(insert(members).values(project_id=project_id, user_id=user_id, policy=wire(access)))
             self._event(connection, project_id, 'access.changed')
 
-    def remove_member(self, project_id, actor, user_id):
+    def remove_member(self, project_id, actor, user_id, *, expected=None):
         with self.database.transaction(write=True) as connection:
             project, _ = self._access(connection, project_id, actor, lock=True)
             if project['owner'] != actor or user_id == actor:
                 raise PlannerError('PROJECT_FORBIDDEN', 'Нельзя отозвать владельца проекта')
+            self._check_member_version(connection, project_id, user_id, expected)
             connection.execute(delete(members).where(members.c.project_id == project_id, members.c.user_id == user_id))
             connection.execute(update(auth_tokens).where(auth_tokens.c.project_id == project_id,
                 auth_tokens.c.account_id == user_id).values(revoked=1))
@@ -313,6 +365,9 @@ class ProjectService:
                     if source_guard is not None:
                         source_guard(entity)
                     source_document = parsed.document()
+                    if source_project is not None:
+                        from aps_app.code.parameters import verify_bound_inputs
+                        verify_bound_inputs(self, project_id, row, project, parsed.manifest, parsed.files, bindings)
                 elif entity.get('type') == 'PipelineDefinition':
                     from aps_app.code.managed import generate, patch
                     from aps_app.code.storage import read_source
@@ -377,6 +432,24 @@ class ProjectService:
                     entity_ref=path, payload={'source_hash': source_document['source_hash']})
             return finish(connection, {'status': 'accepted', 'project_id': project_id, 'branch_id': branch_id,
                     'revision': revision_id, 'draft_id': draft_id, **published})
+
+    def read_bindings(self, project_id, branch_id, actor, *, object_name, revision=None):
+        with self.database.transaction() as connection:
+            _, access = self._access(connection, project_id, actor)
+            require(access, 'read', path=encode(('items', object_name)))
+            branch = self._branch(connection, project_id, branch_id)
+            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            raw = json.loads(row['source_refs']).get(object_name)
+            bindings = {}
+            if raw is not None:
+                source = json.loads(self.store.read_artifact(project_id, ArtifactRef.from_dict(raw)))
+                bindings = {key: target for key, target in source.get('bindings', {}).items()
+                            if contains(access['read_paths'], encode(('items', target)))}
+            else:
+                item = self._snapshot(project_id, row).to_dict().get('items', {}).get(object_name)
+                if item is None or item.get('type') != 'PipelineDefinition':
+                    raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Вычислительный граф не найден')
+            return {'revision': row['id'], 'object_name': object_name, 'bindings': bindings}
 
     def read_source(self, project_id, branch_id, actor, *, object_name, revision=None):
         from aps_app.code.storage import read_source
@@ -518,6 +591,9 @@ class ProjectService:
                 source = read_source(self, project_id, row, snapshot, access, object_name)
                 if source.get('format_id') == 'aps-project-source-2.0' and attributes.get('bindings') != source['bindings']:
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Inputs запуска должны совпадать с принятым исходным проектом')
+                if source.get('format_id') == 'aps-project-source-2.0':
+                    from aps_app.code.parameters import verify_bound_inputs
+                    verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'])
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
                                                'format_id': source['format_id']}
             job = self.jobs.enqueue(project_id, operation, object_name, attributes, actor, row['fingerprint'],
@@ -530,7 +606,7 @@ class ProjectService:
                          payload={'status': 'QUEUED', 'requested': None, 'version': job['version']})
             return {'job_id': job['id'], 'revision': revision, 'reused': False, **published}
 
-    def read_job(self, project_id, job_id, actor, *, result=False):
+    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None):
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
@@ -539,15 +615,20 @@ class ProjectService:
             if submission is None:
                 raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
             job = self.jobs.queue.get(job_id, connection=connection)
-            if not result:
+            if not result and field is None:
                 return self._job_state(job, submission)
             if job['status'] != 'COMPLETE':
                 raise PlannerError('JOB_NOT_COMPLETE', 'Результат ещё не опубликован')
             project = self.store.open(project_id)
             from planner.domain.publications import validate_publications
-            validate_publications(project)
+            publications = validate_publications(project)
+            output = project.get_item(job['result_name']) if job['result_name'] else None
+            if field is not None:
+                from aps_app.projects.run_value import recorded_value
+                return {'revision': submission['revision'], 'job_id': job_id,
+                        **recorded_value(project, publications, output, operation=job['operation'], step=step, path=field)}
             return {'revision': submission['revision'], 'manifest': project.get_item(job_id).to_dict(),
-                    'result': project.get_item(job['result_name']).to_dict() if job['result_name'] else None}
+                    'result': output.to_dict() if output is not None else None}
 
     def submission_receipt(self, project_id, actor, request_key):
         with self.database.transaction() as connection:

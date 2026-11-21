@@ -63,13 +63,15 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
 
     spacecraft_twin = SoapTwin(artifact_store=context.artifact_store, project_id=context.project_id)
     add(spacecraft_twin, lambda ctx: SoapTwin(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
+    add(EopObservationEngine(artifact_store=context.artifact_store, project_id=context.project_id),
+        lambda ctx: EopObservationEngine(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
     add(SystemTwin(registry, context), lambda ctx: SystemTwin(ctx.registry, ctx))
     add(GdsScheduler(spacecraft_twin=spacecraft_twin), lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.get('twin', 'soap')))
     add(WindowScheduler(spacecraft_twin), lambda ctx: WindowScheduler(ctx.registry.get('twin', 'soap')))
     for cls in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
         domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)
         add(cls(scenarios=domains), lambda ctx, cls=cls, domains=domains: cls(scenarios=domains))
-    for cls in (SystemScheduler, AntennaWindowScheduler, AntennaTwin, EopObservationEngine, FisherScienceEngine,
+    for cls in (SystemScheduler, AntennaWindowScheduler, AntennaTwin, FisherScienceEngine,
                 VisibilityObservationEngine, VisibilityScienceEngine, GeometryObservationEngine, GeometryScienceEngine,
                 SingleDishObservationEngine, SingleDishScienceEngine, RadiometerObservationEngine, RadiometerScienceEngine,
                 PacketDeliveryObservationEngine, DataFreshnessScienceEngine, SolarObservationEngine, SolarEventScienceEngine):

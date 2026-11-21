@@ -14,7 +14,16 @@ def install_routes(app, projects, authorize, json_body):
 
     @app.get('/api/v1/projects/{project_id}/docs')
     def index(project_id: str, request: Request, query: str = ''):
-        return docs.list(project_id, authorize(request, capability='read')['user_id'], query=query)
+        principal = authorize(request, capability='read')
+        result = docs.list(project_id, principal['user_id'], query=query)
+        if 'scopes' in principal:
+            result['can_edit'] = result['can_edit'] and 'docs.edit' in principal['scopes']
+        return result
+
+    @app.get('/api/v1/projects/{project_id}/doc-history')
+    def history(project_id: str, path: str, request: Request, revision: str | None = None, offset: int = 0, limit: int = 20):
+        actor = authorize(request, capability='read')['user_id']
+        return docs.history(project_id, actor, path, revision=revision, offset=offset, limit=limit)
 
     @app.get('/api/v1/projects/{project_id}/doc-drafts/{draft_id}')
     def draft(project_id: str, draft_id: str, request: Request):

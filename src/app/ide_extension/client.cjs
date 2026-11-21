@@ -35,6 +35,10 @@ class WorkspaceClient {
   }
 
   read() { return this.request(); }
+  shareSelection(body, key) { return this.request('/selection', body, key); }
+  generator(objectName, revision) {
+    return this.request('/generator?' + new URLSearchParams({ object_name: objectName, base_revision: revision }));
+  }
   file(path) { return this.request('/file?' + new URLSearchParams({ path })); }
   save(version, path, text, key = randomUUID()) { return this.request('/files', { version, changes: { [path]: text } }, key); }
   saveFiles(version, changes, key = randomUUID()) { return this.request('/files', { version, changes }, key); }
@@ -44,6 +48,14 @@ class WorkspaceClient {
   mergeFile(id, path) { return this.request('/merges/' + encodeURIComponent(id) + '/file?' + new URLSearchParams({ path })); }
   mergeApply(id, version, resolutions, key = randomUUID()) {
     return this.request('/merges/' + encodeURIComponent(id) + '/apply', { version, resolutions }, key);
+  }
+  preparationPreview(state, job, output, key = randomUUID()) {
+    return this.request('/preparations', { version: state.version, base_revision: state.current_project_revision,
+      job_id: job, output_name: output }, key);
+  }
+  preparation(id) { return this.request('/preparations/' + encodeURIComponent(id)); }
+  adoptPreparation(id, version, key = randomUUID()) {
+    return this.request('/preparations/' + encodeURIComponent(id) + '/apply', { version }, key);
   }
   validate(state, bindings) { return this.request('/validate', { version: state.version, base_revision: state.base_revision, bindings }); }
   apply(state, graphName, bindings, key = randomUUID()) {

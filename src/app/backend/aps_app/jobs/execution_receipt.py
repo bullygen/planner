@@ -7,6 +7,7 @@ its own final process lifetime. Measurements state their actual scope explicitly
 import json
 import os
 import platform
+import re
 from pathlib import Path
 
 from planner.errors import PlannerError
@@ -14,10 +15,10 @@ from planner.storage.local_project_store import atomic_json, digest, file_digest
 
 
 def validate_requirements(value):
-    if not isinstance(value, dict) or set(value) - {'blas_threads', 'gpu_count', 'gpu_vram_bytes', 'disk_bytes', 'disk_policy', 'executor'}:
+    if not isinstance(value, dict) or set(value) - {'blas_threads', 'gpu_count', 'gpu_vram_bytes', 'disk_bytes', 'disk_policy', 'executor', 'environment_digest'}:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Неизвестное требование к процессу')
     if any(type(number) is not int or number < 0 or (key in ('blas_threads', 'disk_bytes') and number == 0)
-           for key, number in value.items() if key not in {'executor', 'disk_policy'}):
+           for key, number in value.items() if key not in {'executor', 'disk_policy', 'environment_digest'}):
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Нужны целочисленные ресурсные пределы')
     if value.get('gpu_count', 0) == 0 and value.get('gpu_vram_bytes', 0) != 0:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'VRAM требует GPU')
@@ -25,11 +26,22 @@ def validate_requirements(value):
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Неизвестное требование изоляции')
     if 'disk_policy' in value and (value['disk_policy'] not in {'monitored', 'hard'} or not value.get('disk_bytes')):
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Disk policy требует явный предел disk_bytes')
+    if 'environment_digest' in value and (not isinstance(value['environment_digest'], str)
+            or not re.fullmatch('[0-9a-f]{64}', value['environment_digest'])):
+        raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Нужен digest вычислительного окружения')
+
+
+def require_environment(requirements, manifest_digest):
+    validate_requirements(requirements)
+    if 'environment_digest' in requirements and requirements['environment_digest'] != manifest_digest:
+        raise PlannerError('EXECUTION_ENVIRONMENT_MISMATCH', 'Объявленное окружение не совпадает с выбранным runtime')
 
 
 def require_executor(request, executor):
     requirements = request.get('execution_requirements', {})
     validate_requirements(requirements)
+    environment = (request.get('provenance') or {}).get('environment')
+    require_environment(requirements, environment.get('manifest_digest') if isinstance(environment, dict) else None)
     if requirements.get('executor') == 'podman' and executor != 'podman':
         raise PlannerError('ISOLATED_EXECUTOR_REQUIRED', 'Запрос требует отдельного контейнерного задания')
 

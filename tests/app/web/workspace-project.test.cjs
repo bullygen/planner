@@ -22,6 +22,47 @@ test('project selection is explicit, handles shared files and rejects escaping p
   }
 });
 
+test('declared parameter files travel with the project even outside the section files', () => {
+  const value = manifest();
+  value.parameters = {
+    width: { symbol: 'geometry.py:screen_parameters' },
+    horizon: { symbol: 'world.py:build_world' },
+  };
+  assert.deepEqual(projectFiles(JSON.stringify(value)), {
+    primary: 'src/main.py', files: ['aps-project.json', 'src/main.py', 'world.py', 'geometry.py'],
+  });
+  value.parameters.width.symbol = '../geometry.py:screen_parameters';
+  assert.throws(() => projectFiles(JSON.stringify(value)));
+});
+
+test('declared helper dependencies travel with the project and cannot escape it', () => {
+  const value = manifest();
+  value.dependencies = ['geometry.py', 'world.py'];
+  assert.deepEqual(projectFiles(JSON.stringify(value)).files, ['aps-project.json', 'src/main.py', 'world.py', 'geometry.py']);
+  for (const dependencies of ['geometry.py', ['../geometry.py'], ['data.json'], [null], ['x.py', 'x.py']]) {
+    assert.throws(() => projectFiles(JSON.stringify({ ...value, dependencies })));
+  }
+});
+
+test('all declared generator sources are published with the project', () => {
+  const value = manifest();
+  value.generators = { left: { files: ['left.py', 'shared.py'] }, right: { files: ['right.py', 'shared.py'] } };
+  assert.deepEqual(projectFiles(JSON.stringify(value)).files,
+    ['aps-project.json', 'src/main.py', 'world.py', 'left.py', 'shared.py', 'right.py']);
+  value.generators.left.files = ['../outside.py'];
+  assert.throws(() => projectFiles(JSON.stringify(value)));
+});
+
+test('declared small data files travel with code without pretending to be Python', () => {
+  const value = manifest(); value.generators = { world: { files: ['world.py'], data_files: ['catalogue.csv', 'settings.json'] } };
+  assert.deepEqual(projectFiles(JSON.stringify(value)).files,
+    ['aps-project.json', 'src/main.py', 'world.py', 'catalogue.csv', 'settings.json']);
+  for (const data_files of [['../secret'], ['world.py'], ['aps-project.json'], ['x.csv', 'x.csv'], [null]]) {
+    value.generators.world.data_files = data_files;
+    assert.throws(() => projectFiles(JSON.stringify(value)));
+  }
+});
+
 for (const lostResponse of [false, true]) test('IDE publishes a whole project and protects drafts' + (lostResponse ? ' after a lost bundle response' : ''), async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'aps-ide-project-'));
   try {

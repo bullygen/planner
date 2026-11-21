@@ -10,10 +10,12 @@ MAX_BYTES = 4 * 1024**2
 SCHEMA = {'type': 'object', 'required': ['format_id', 'entities'], 'additionalProperties': False,
     'properties': {'format_id': {'const': FORMAT}, 'entities': {'type': 'array', 'minItems': 1, 'maxItems': 256,
         'items': {'type': 'object', 'required': ['type', 'name'],
-            'properties': {'type': {'type': 'string'}, 'name': {'type': 'string', 'minLength': 1}}}}}}
+            'properties': {'type': {'type': 'string'}, 'name': {'type': 'string', 'minLength': 1}}}},
+        'bindings': {'type': 'object', 'additionalProperties': {'type': 'string', 'minLength': 1}},
+        'collections': {'type': 'object'}}}
 
 
-def decode(raw):
+def document(raw):
     if len(raw) > MAX_BYTES:
         raise PlannerError('PREPARATION_LIMIT', 'Снимок превышает 4 MiB; большие данные передавайте ArtifactRef')
     def unique(pairs):
@@ -37,4 +39,10 @@ def decode(raw):
         if row['name'] in names:
             raise PlannerError('PREPARATION_DUPLICATE', 'Имена подготовленных конфигураций должны различаться')
         names.add(row['name'])
-    return value['entities']
+    if any(name not in names for name in value.get('bindings', {}).values()):
+        raise PlannerError('PREPARATION_BINDINGS', 'Логический выход должен указывать на объект этого снимка')
+    return value
+
+
+def decode(raw):
+    return document(raw)['entities']

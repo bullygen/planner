@@ -7,9 +7,11 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { ApiError, projectUrl, request } from './api.ts';
 import type { Catalogue } from './api.ts';
-import type { Branch } from './api.ts';
+import type { ArticleTarget, Branch } from './api.ts';
 import { ReferenceNavigation, ReferenceReader } from './reference.tsx';
 import type { ReferenceTarget } from './reference.tsx';
+import ArticleHistory from './article-history.tsx';
+import type { HistoricalArticle } from './article-history.tsx';
 import type { WorkingGraph } from './project-context-view.tsx';
 
 const MarkdownEditor = lazy(() => import('./markdown-editor.tsx'));
@@ -18,9 +20,13 @@ type Contract = { id: string; description: string; role: string; input_types: st
   provider_id: string; provider_version: string; contract_version: string; parameters_schema: unknown };
 type Index = { head: string | null; pages: string[]; can_edit: boolean; sync_status: string; sync_error: string | null;
   remote: { branch: string; synced_head: string | null } | null };
-type Article = { path: string; commit: string; markdown: string; subject: { id: string } | null;
+type Article = HistoricalArticle & {
   generated_contract: Contract | null; review_required: boolean };
 type Conflict = { draft_id: string; base: string; current: string; proposed: string; current_commit: string; path: string };
+
+type SaveBody = { base_commit: string | null; markdown: string; subject: string | null };
+type Pending = { path: string; body: SaveBody; key: string };
+type Draft = { path: string; markdown: string; baseCommit: string | null; subject: string; pending?: Pending | null };
 
 const groups = ['Объекты и приборы', 'Действия и время', 'Условия и ограничения', 'Данные и доставка', 'Научные оценки', 'Поиск и обучение'];
 const roleGroups: Record<string, string> = { inspection: groups[0], configuration: groups[0], simulation: groups[1],
@@ -29,22 +35,36 @@ const roleGroups: Record<string, string> = { inspection: groups[0], configuratio
 const syncNames: Record<string, string> = { NOT_CONFIGURED: 'Remote не подключён', PENDING: 'Ожидает синхронизации',
   SYNCED: 'Синхронизировано с Git', ERROR: 'Ошибка синхронизации — локальная версия сохранена', CONFLICT: 'Внешняя ветвь изменилась' };
 
-export default function Knowledge({ project, branch, graph, catalogue, user, initialSubject, onAdd }: {
-  project: string; branch: Branch; graph: WorkingGraph; catalogue: Catalogue; user: string; initialSubject?: string; onAdd: (operation: string) => void;
+export default function Knowledge({ project, branch, graph, catalogue, user, initialSubject, onAdd, onContext, target, onCloseTarget }: {
+  project: string; branch: Branch; graph: WorkingGraph; catalogue: Catalogue; user: string; initialSubject?: string; onAdd: (operation: string) => void; onContext: (selection: Record<string, unknown>) => void; target: ArticleTarget | null; onCloseTarget: () => void;
 }) {
   const base = projectUrl(project);
   const draftKey = `aps-doc-draft:${user}:${project}`;
   const restored = useMemo(() => {
-    try { return JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as {
-      path: string; markdown: string; baseCommit: string | null; subject: string } | null; }
+    if (!branch.access.read_paths.includes('')) return null;
+    try {
+      const saved: Draft | null = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+      if (!saved || typeof saved.path !== 'string' || typeof saved.markdown !== 'string' || typeof saved.subject !== 'string'
+          || !(saved.baseCommit === null || typeof saved.baseCommit === 'string')) return null;
+      const sent = saved.pending;
+      if (sent && (typeof sent.path !== 'string' || typeof sent.key !== 'string' || typeof sent.body?.markdown !== 'string'
+          || !(sent.body.subject === null || typeof sent.body.subject === 'string')
+          || !(sent.body.base_commit === null || typeof sent.body.base_commit === 'string'))) return { ...saved, pending: null };
+      return saved;
+    }
     catch { return null; }
-  }, [draftKey]);
+  }, [draftKey, branch.access.read_paths]);
   const [search, setSearch] = useState('');
   const [reference, setReference] = useState<ReferenceTarget | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   const [docSearch, setDocSearch] = useState('');
   useEffect(() => { const timer = setTimeout(() => setDocSearch(search), 250); return () => clearTimeout(timer); }, [search]);
-  const index = useQuery({ queryKey: ['docs', project, docSearch], queryFn: () => request<Index>(base + '/docs?query=' + encodeURIComponent(docSearch)), refetchInterval: 4000 });
+  const fullRead = branch.access.read_paths.includes('');
+  const index = useQuery({ queryKey: ['docs', project, docSearch, branch.access], enabled: fullRead, queryFn: () => request<Index>(base + '/docs?query=' + encodeURIComponent(docSearch)), refetchInterval: 4000 });
+  const readable = fullRead && !(index.error instanceof ApiError && [401, 403, 404].includes(index.error.status));
+  const writable = readable && branch.access.capabilities.includes('docs.edit') && !!index.data?.can_edit;
+  const pinned = useQuery({ queryKey: ['docs', project, 'pinned-article', target?.path, target?.commit, branch.access],
+    enabled: !!target && readable, queryFn: () => request<Article>(base + '/docs/' + target!.path + '?' + new URLSearchParams({ revision: target!.commit })) });
   const [group, setGroup] = useState<string | null>(null);
   const [subject, setSubject] = useState(restored?.subject ?? initialSubject ?? '');
   const [article, setArticle] = useState<Article | null>(null);
@@ -57,34 +77,54 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const pending = useRef<{ body: string; key: string } | null>(null);
   useEffect(() => {
-    if (editing) sessionStorage.setItem(draftKey, JSON.stringify({ path, markdown, baseCommit, subject }));
-  }, [editing, draftKey, path, markdown, baseCommit, subject]);
+    if (target && readable) onContext({ article: target.path, commit: target.commit });
+    else if (reference) onContext({ document_id: reference.id, fragment: reference.fragment });
+    else if (contextOpen) onContext({ view: 'project' });
+    else if (readable && editing) onContext({ article: path, base_commit: baseCommit, draft: true });
+    else if (readable && article) onContext({ article: article.path, commit: article.commit });
+    else onContext(subject ? { operation: subject } : {});
+  }, [target, reference, contextOpen, editing, path, baseCommit, article, subject, readable, onContext]);
+  const pending = useRef<Pending | null>(restored?.pending ?? null);
+  const live = useRef({ path, markdown, subject, baseCommit });
+  live.current = { path, markdown, subject, baseCommit };
+  const mounted = useRef(true), view = useRef(0);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (editing && readable) {
+      try { sessionStorage.setItem(draftKey, JSON.stringify({ ...live.current, pending: pending.current })); }
+      catch { setMessage('Черновик остался в памяти. Хранилище вкладки недоступно.'); }
+    }
+  }, [editing, readable, draftKey, path, markdown, baseCommit, subject]);
   const contracts = Object.values(catalogue.public_operations) as Contract[];
   const contract = article?.subject?.id === subject ? article.generated_contract : contracts.find(item => item.id === subject);
   const matches = contracts.filter(item => (!group || (roleGroups[item.role] ?? groups[1]) === group)
     && JSON.stringify(item).toLowerCase().includes(search.toLowerCase()));
   useEffect(() => {
-    if (editing || !article || !index.data?.head || article.commit === index.data.head) return;
+    if (!readable || editing || !article || !index.data?.head || article.commit === index.data.head) return;
     let stopped = false;
+    const selection = view.current;
     void request<Article>(base + '/docs/' + article.path).then(value => {
-      if (!stopped) { setArticle(value); setMarkdown(value.markdown); }
+      if (!stopped && view.current === selection) { setArticle(value); setMarkdown(value.markdown); setSubject(value.subject?.id ?? ''); }
     }).catch(error => { if (!stopped) setMessage(String(error)); });
     return () => { stopped = true; };
-  }, [base, editing, article?.path, article?.commit, index.data?.head]);
+  }, [base, editing, readable, article?.path, article?.commit, index.data?.head]);
 
   async function open(name: string) {
+    onCloseTarget();
+    const selection = ++view.current;
     setReference(null);
     setContextOpen(false);
     setMessage('');
     try {
       const value = await request<Article>(base + '/docs/' + name);
+      if (!mounted.current || view.current !== selection) return;
       setArticle(value); setPath(name); setMarkdown(value.markdown); setSubject(value.subject?.id ?? '');
       setEditing(false); setConflict(null);
-    } catch (error) { setMessage(String(error)); }
+    } catch (error) { if (mounted.current && view.current === selection) setMessage(String(error)); }
   }
   function edit(fresh: boolean) {
+    view.current++; onCloseTarget();
     setReference(null);
     setContextOpen(false);
     const value = fresh ? '# Новая статья\n\n' : article?.markdown ?? '';
@@ -93,47 +133,69 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
     if (fresh) { setArticle(null); setPath('notes.md'); }
   }
   async function save() {
-    const body = { base_commit: baseCommit, markdown, subject: subject || null };
-    const encoded = JSON.stringify({ path, ...body });
-    if (pending.current?.body !== encoded) pending.current = { body: encoded, key: crypto.randomUUID() };
-    setBusy(true); setMessage('');
+    if (!writable || busy) return;
+    const sent = pending.current ?? { path, key: crypto.randomUUID(),
+      body: { base_commit: baseCommit, markdown, subject: subject || null } };
+    if (!/^[a-z0-9][a-z0-9/_-]{0,180}\.md$/.test(sent.path) || sent.path.includes('//')) {
+      setMessage('Введите путь статьи вида instruments/antenna.md.'); return;
+    }
+    pending.current = sent; setBusy(true); setMessage('');
     try {
-      const receipt = await request<{ commit: string; sync_status: string }>(base + '/docs/' + path, body, pending.current.key);
-      pending.current = null; setBaseCommit(receipt.commit); setEditing(false);
+      sessionStorage.setItem(draftKey, JSON.stringify({ ...live.current, pending: sent }));
+      const receipt = await request<{ commit: string; sync_status: string }>(base + '/docs/' + sent.path, sent.body, sent.key);
+      if (!mounted.current) return;
+      pending.current = null;
+      const current = live.current;
+      if (current.path !== sent.path || current.markdown !== sent.body.markdown || (current.subject || null) !== sent.body.subject) {
+        setBaseCommit(receipt.commit);
+        sessionStorage.setItem(draftKey, JSON.stringify({ ...current, baseCommit: receipt.commit, pending: null }));
+        setMessage('Предыдущая правка сохранена в Git. Новый текст остался в редакторе.');
+        await index.refetch(); return;
+      }
+      setBaseCommit(receipt.commit); setEditing(false);
       sessionStorage.removeItem(draftKey);
-      await index.refetch(); await open(path); setMessage('Статья сохранена в Git. Синхронизация выполняется отдельно.');
+      await index.refetch();
+      if (mounted.current) { await open(sent.path); setMessage('Статья сохранена в Git. Синхронизация выполняется отдельно.'); }
     } catch (error) {
+      if (!mounted.current) return;
       setMessage(String(error));
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        pending.current = null;
+        try { sessionStorage.setItem(draftKey, JSON.stringify({ ...live.current, pending: null })); } catch {}
+      }
       if (error instanceof ApiError && error.body.draft_id && error.body.status === 'CONFLICT') {
-        const draft = await request<Conflict>(base + '/doc-drafts/' + error.body.draft_id);
-        setConflict(draft); setMessage('Версия изменилась. Ваш текст сохранён в личном черновике.');
+        try {
+          const draft = await request<Conflict>(base + '/doc-drafts/' + error.body.draft_id);
+          if (mounted.current) { setConflict(draft); setMessage('Версия изменилась. Ваш текст сохранён в личном черновике.'); }
+        } catch (lookupError) { if (mounted.current) setMessage('Не удалось прочитать сравнение. ' + String(lookupError)); }
       } else if (error instanceof ApiError && error.body.draft_id) {
         setMessage('Текст сохранён в личном черновике, но Git не подтвердил сохранение. Повторите отправку после восстановления службы.');
       }
-    } finally { setBusy(false); }
+    } finally { if (mounted.current) setBusy(false); }
   }
   return <main className="knowledge">
     <aside className="knowledge-navigation"><h2>Знания</h2>
-      <button aria-pressed={contextOpen && !reference} onClick={() => { setContextOpen(true); setReference(null); }}>Текущий проект</button>
+      <button aria-pressed={contextOpen && !reference} onClick={() => { view.current++; onCloseTarget(); setContextOpen(true); setReference(null); }}>Текущий проект</button>
       <label>Поиск по справке<input value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <ReferenceNavigation project={project} query={docSearch} onSelect={setReference} />
+      <ReferenceNavigation project={project} query={docSearch} onSelect={target => { view.current++; onCloseTarget(); setReference(target); }} />
       <div className="knowledge-groups">{groups.map(name => <button key={name} aria-pressed={group === name}
         onClick={() => setGroup(current => current === name ? null : name)}>{name}</button>)}</div>
-      {(group || search) && <ul>{matches.map(item => <li key={item.id}><button onClick={() => { setContextOpen(false); setReference(null); setSubject(item.id); setArticle(null); }}>
+      {(group || search) && <ul>{matches.map(item => <li key={item.id}><button disabled={editing || busy} onClick={() => { view.current++; onCloseTarget(); setContextOpen(false); setReference(null); setSubject(item.id); setArticle(null); }}>
         {item.id}</button></li>)}</ul>}
       <h3>Статьи проекта</h3><small>Общие для ветвей этого проекта</small>
+      {!fullRead && <p>Для общих статей нужно чтение всего проекта.</p>}
       {index.error && <p role="alert">{String(index.error)}</p>}
-      <ul>{index.data?.pages.map(name => <li key={name}><button disabled={editing} onClick={() => void open(name)}>{name}</button></li>)}</ul>
-      <button disabled={!index.data?.can_edit || editing} onClick={() => edit(true)}>Новая статья</button>
-      <p role="status">{syncNames[index.data?.sync_status ?? ''] ?? 'Проверка состояния Git…'}</p>
-      {index.data?.remote && <small>Ветка: {index.data.remote.branch}</small>}
+      <ul>{readable && index.data?.pages.map(name => <li key={name}><button disabled={editing || busy} onClick={() => void open(name)}>{name}</button></li>)}</ul>
+      <button disabled={!writable || editing || busy} onClick={() => edit(true)}>Новая статья</button>
+      <p role="status">{readable && (syncNames[index.data?.sync_status ?? ''] ?? 'Проверка состояния Git…')}</p>
+      {readable && index.data?.remote && <small>Ветка: {index.data.remote.branch}</small>}
     </aside>
-    <section className="knowledge-article" hidden={reference !== null || contextOpen}>
+    <section className="knowledge-article" hidden={!!target || reference !== null || contextOpen || (!readable && (!!article || editing))}>
       <h1>{editing ? 'Редактирование статьи' : article?.path ?? contract?.id ?? 'От описания к действию'}</h1>
       {!article && !contract && !editing && <p>Выберите предметную группу или найдите операцию. Контракт берётся из установленного окружения;
         статьи проекта объясняют его применение и сохраняют авторские уточнения.</p>}
       {message && <p role="status">{message}</p>}
-      {editing ? <>
+      {editing && readable ? <>
         <label>Путь статьи<input value={path} onChange={event => setPath(event.target.value)} disabled={!!article} /></label>
         <label htmlFor="article-subject">Связать с операцией</label><select id="article-subject" value={subject} onChange={event => setSubject(event.target.value)}>
           <option value="">Общая статья</option>{contracts.map(item => <option key={item.id}>{item.id}</option>)}</select>
@@ -149,12 +211,18 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           <button onClick={() => { setBaseCommit(conflict.current_commit); setConflict(null); pending.current = null;
             setMessage('Исходная версия обновлена. Проверьте итоговый текст и сохраните его.'); }}>Использовать текущую версию как основу</button>
         </section>}
-        <button disabled={busy || !!conflict} onClick={() => void save()}>Сохранить статью</button>
-      </> : article && <>
+        <button disabled={busy || !!conflict || !writable} onClick={() => void save()}>{pending.current && !busy ? 'Повторить отправку статьи' : 'Сохранить статью'}</button>
+      </> : readable && article && <>
         {article.review_required && <p role="alert">Контракт изменился. Объяснение требует проверки для текущей версии.</p>}
         <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
           rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{article.markdown}</Markdown></div>
-        <small>Git commit: {article.commit}</small><button disabled={!index.data?.can_edit} onClick={() => edit(false)}>Редактировать статью</button>
+        <small>Git commit: {article.commit}</small><button disabled={!writable || busy} onClick={() => edit(false)}>Редактировать статью</button>
+        <ArticleHistory key={article.path} project={project} path={article.path} head={article.commit} canEdit={writable && !busy}
+          onRestore={(previous, anchor) => {
+            view.current++; setPath(previous.path); setSubject(previous.subject?.id ?? ''); setMarkdown(previous.markdown);
+            setInitial(previous.markdown); setEditorVersion(v => v + 1); setBaseCommit(anchor); setConflict(null); setEditing(true);
+            setMessage('Выбранная версия открыта в черновике. Проверьте текст и сохраните новую версию.');
+          }} />
       </>}
       {contract && <section className="generated-contract"><h2>Контракт операции</h2><p>{contract.description || 'Описание области применимости в контракте не задано.'}</p>
         <dl><dt>Поставщик</dt><dd>{contract.provider_id} {contract.provider_version}</dd><dt>Версия контракта</dt><dd>{contract.contract_version}</dd>
@@ -164,8 +232,19 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
         <button onClick={() => onAdd(contract.id)}>Добавить операцию в граф</button>
       </section>}
     </section>
-    {reference && <ReferenceReader project={project} target={reference} onSelect={setReference} onClose={() => setReference(null)} />}
-    {contextOpen && !reference && <Suspense fallback={<p>Загрузка контекста проекта…</p>}><ProjectContextView
+    {target && <section className="knowledge-article" aria-label="Версия статьи из квитанции">
+      <button onClick={onCloseTarget}>Закрыть версию</button>
+      {!readable ? <p role="alert">Для статьи нужно полное чтение проекта.</p> : pinned.error ? <p role="alert">{String(pinned.error)}</p>
+        : pinned.data ? <>
+          <h1>{pinned.data.path}</h1>
+          <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
+            rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{pinned.data.markdown}</Markdown></div>
+          <small>Git commit {pinned.data.commit} · SHA-256 {pinned.data.sha256}</small>
+          {!editing && <button onClick={() => void open(target.path)}>Открыть текущую статью</button>}
+        </> : <p role="status">Чтение сохранённой версии…</p>}
+    </section>}
+    {!target && reference && <ReferenceReader project={project} target={reference} onSelect={setReference} onClose={() => setReference(null)} />}
+    {!target && contextOpen && !reference && <Suspense fallback={<p>Загрузка контекста проекта…</p>}><ProjectContextView
       project={project} branch={branch} graph={graph} onGuide={setReference} /></Suspense>}
   </main>;
 }

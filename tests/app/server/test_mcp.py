@@ -54,6 +54,24 @@ def test_initialize_tools_authentication_and_current_revocation(endpoint):
     assert rpc(client, token, 'tools/list').status_code == 401
 
 
+def test_copy_and_review_tools_use_separate_rights_and_target_scope(endpoint):
+    app, client, project, token = endpoint
+    source, base = project['project_id'], project['revision']
+    call(client, token, 'fork_project', branch_id='work', revision=base, request_key='branch')
+    accepted = call(client, token, 'propose_patch', branch_id='work', base_revision=base,
+                    entity={'name': 'input', 'type': 'DataProduct', 'format_id': 'mcp-copy', 'data': {'value': 7}}, request_key='input')
+    options = {'revision': accepted['revision'], 'title': 'Independent', 'request_key': 'independent'}
+    denied = rpc(client, token, 'tools/call', {'name': 'copy_project', 'arguments': options}).json()['result']
+    assert denied['isError']
+    issued = client.post('/api/v1/tokens', json={'project_id': source, 'scopes': ['read', 'fork.project'],
+        'audience': 'aps-mcp-v1'}).raise_for_status().json()
+    copy = call(client, issued, 'copy_project', **options)
+    assert copy == call(client, issued, 'copy_project', **options) and copy['project_id'] != source
+    proposed = call(client, token, 'propose_revision', branch='work', revision=accepted['revision'], title='Receive', request_key='review')
+    assert call(client, token, 'list_reviews')['reviews'][0]['id'] == proposed['id']
+    assert client.get('/api/v1/projects/' + copy['project_id'] + '/branches/main').json()['project']['items']['input']['data']['value'] == 7
+
+
 def test_revision_to_queue_worker_saved_result_and_shared_receipts(endpoint):
     from aps_app.jobs.worker import run_worker
     from planner.domain import EngineProfile, PipelineDefinition
@@ -64,6 +82,11 @@ def test_revision_to_queue_worker_saved_result_and_shared_receipts(endpoint):
     args = {'branch_id': 'agent', 'base_revision': branch['revision'], 'entity': data, 'request_key': 'input'}
     accepted = call(client, token, 'propose_patch', **args)
     assert call(client, token, 'propose_patch', **args) == accepted
+    history = call(client, token, 'revision_history', revision=accepted['revision'])
+    assert [row['id'] for row in history['revisions']] == [accepted['revision'], branch['revision']]
+    assert any(row['id'] == 'agent' for row in call(client, token, 'list_project_branches')['branches'])
+    comparison = call(client, token, 'compare_revisions', before=branch['revision'], after=accepted['revision'])
+    assert '/items/input' in [row['path'] for row in comparison['changes']]
     graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
     accepted = call(client, token, 'propose_patch', branch_id='agent', base_revision=accepted['revision'],
@@ -87,6 +110,15 @@ def test_revision_to_queue_worker_saved_result_and_shared_receipts(endpoint):
         text += result['content']
     saved = json.loads(text)
     assert saved['result']['data']['steps']['read']['output']['value'] == {'value': 17}
+    fields = {'job_id': submitted['job_id'], 'step': 'read', 'path': '/value'}
+    measured = call(client, token, 'read_run_value', **fields)
+    assert measured['value'] == 17 and measured['revision'] == accepted['revision']
+    http = client.get('/api/v1/projects/' + project['project_id'] + '/jobs/' + submitted['job_id'] + '/value',
+                      params={'step': 'read', 'path': '/value'})
+    assert http.status_code == 200 and http.json() == measured
+    for path, code in (('/absent', 'RUN_FIELD_NOT_FOUND'), ('', 'RUN_FIELD_LIMIT'), ('/a~3', 'RUN_PATH_INVALID')):
+        failure = rpc(client, token, 'tools/call', {'name': 'read_run_value', 'arguments': fields | {'path': path}}).json()['result']
+        assert failure['isError'] and code in json.dumps(failure)
     assert saved['manifest']['provenance']['experiment_revision']['agent_id'] == 'protocol-test'
     assert token['token'] not in json.dumps(saved)
     compared = call(client, token, 'compare_runs', left=submitted['job_id'], right=submitted['job_id'])

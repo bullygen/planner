@@ -6,7 +6,7 @@ import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import { useQuery } from '@tanstack/react-query';
 import type { RJSFSchema } from '@rjsf/utils';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
-import type { Branch, Catalogue, Entity, Job } from './api.ts';
+import type { ArticleTarget, Branch, Catalogue, Entity, Job } from './api.ts';
 import { editParameters, newPipeline, projection } from './graph.ts';
 import type { Pipeline, Positions, Step } from './graph.ts';
 import { useProjectEvents } from './project-events.ts';
@@ -15,6 +15,7 @@ import type { FormDescriptor } from './contract-forms.tsx';
 import { connectObject, operationFor, portLabel } from './typed-graph.ts';
 import type { ConnectionCheck, PortOperation } from './typed-graph.ts';
 import RunSettings from './run-settings.tsx';
+import SavedResult from './saved-result.tsx';
 import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions, Submission } from './submission.ts';
 import type { DomainContext } from './domain-fields.tsx';
@@ -30,6 +31,7 @@ import type { World, WorldSelection } from './world.ts';
 import GoalsTable from './goals-table.tsx';
 import { goalRows, hasGoalCollection } from './goals.ts';
 
+const AgentAccess = lazy(() => import('./agent-access.tsx'));
 const Knowledge = lazy(() => import('./knowledge.tsx'));
 const SourceView = lazy(() => import('./source-view.tsx'));
 type RuntimeCatalogue = { catalogue: { operations: Record<string, PortOperation>; engines: Record<string, any>[] };
@@ -256,7 +258,6 @@ function PipelineInspector() {
 function Execution() {
   const work = useWork();
   const saved = work.result as { revision?: string; result?: unknown; manifest?: unknown } | undefined;
-  const steps = (saved?.result as { data?: { steps?: Record<string, { status: string; output?: { value?: unknown } }> } } | undefined)?.data?.steps;
   return <section className="panel-content">
     {!!work.pending.length && <section className="pending-submissions"><h2>Нет подтверждения отправки</h2>
       <p>Эти заявки сохраняют исходные ревизию, окружение и бюджет. Сначала проверьте приём или повторите ту же заявку.</p>
@@ -272,10 +273,7 @@ function Execution() {
       {work.job?.resource_wait != null && <p>Ожидание ресурсов: {JSON.stringify(work.job.resource_wait)}</p>}
       {work.job?.compute_budget && <details><summary>Закреплённый бюджет задания</summary><pre data-testid="job-budget">{JSON.stringify(work.job.compute_budget, null, 2)}</pre></details>}
       {saved !== undefined && <><p className="subtle">Исходная ревизия: {saved.revision}</p>
-        <div data-testid="job-result">{steps ? <table className="result-table"><thead><tr><th>Шаг</th><th>Состояние</th><th>Результат</th></tr></thead>
-          <tbody>{Object.entries(steps).map(([id, row]) => <tr key={id}><td>{id}</td><td>{row.status}</td>
-            <td><pre>{JSON.stringify(row.output?.value ?? row.output ?? null, null, 2)}</pre></td></tr>)}</tbody></table>
-          : <pre>{JSON.stringify(saved.result, null, 2)}</pre>}</div>
+        <div data-testid="job-result"><SavedResult result={saved.result} /></div>
         <details><summary>Происхождение и окружение запуска</summary><pre>{JSON.stringify(saved.manifest, null, 2)}</pre></details></>}
     </>}
   </section>;
@@ -330,6 +328,9 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   }, []);
   const selectNode = (id: string | null) => { select(id); if (id) { setBoardMode('pipeline'); showPanel('inspector'); } };
   const [space, setSpace] = useState<'constructor' | 'knowledge' | 'code'>('constructor');
+  const [articleTarget, setArticleTarget] = useState<ArticleTarget | null>(null);
+  const [knowledgeContext, setKnowledgeContext] = useState<Record<string, unknown>>({});
+  const [codeContext, setCodeContext] = useState<Record<string, unknown>>({});
   const [baseRevision, setBaseRevision] = useState<string | null>(() => initial?.baseRevision ?? null);
   const [saved, setSaved] = useState<{ revision: string; name: string } | null>(null);
   const [sourceOrigin, setSourceOrigin] = useState<string | null>(initial?.sourceOrigin ?? null);
@@ -346,6 +347,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   const [proposed, setProposed] = useState<ProposedConnection | null>(null);
   const sending = useRef(false);
   const latest = useRef({ pipeline, bindings });
+  const openingGraph = useRef(0);
   latest.current = { pipeline, bindings };
   useEffect(() => {
     if (budget === null && options.data) setBudget(structuredClone(options.data.budget.limits.worker));
@@ -509,13 +511,23 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
     sessionStorage.setItem(value.key, JSON.stringify(value));
     setGraphDrafts(previous => [...previous, value]);
   }
-  function openPipeline(value: Pipeline) {
+  async function openPipeline(value: Pipeline) {
     if (!branch) return;
-    try { stashGraph(); } catch (error) { setMessage('Не удалось сохранить черновик: ' + String(error)); return; }
-    changePipeline(structuredClone(value)); changeBindings({}); setPositions({}); setProposed(null);
+    const version = ++openingGraph.current, previous = latest.current;
+    let pinned;
+    try {
+      pinned = await request<{ bindings: Record<string, string> }>(base + '/workflow-bindings?' + new URLSearchParams({
+        revision: branch.revision, object_name: value.name }));
+      if (version !== openingGraph.current) return;
+      if (latest.current.pipeline !== previous.pipeline || latest.current.bindings !== previous.bindings) {
+        setMessage('За время открытия граф был изменён. Выберите версию ещё раз.'); return;
+      }
+      stashGraph();
+    } catch (error) { if (version === openingGraph.current) setMessage(String(error)); return; }
+    changePipeline(structuredClone(value)); changeBindings(pinned.bindings); setPositions({}); setProposed(null);
     setBaseRevision(branch.revision); setSaved({ revision: branch.revision, name: value.name }); setDirty(false);
     setSourceOrigin(value.name);
-    setMessage('Открыт сохранённый граф. Укажите входы запуска; редактирование создаёт новую версию.');
+    setMessage(Object.keys(pinned.bindings).length ? 'Открыт граф с сохранёнными входами.' : 'Открыт граф. Укажите входы запуска.');
     setBoardMode('pipeline');
   }
   function restoreGraph(value: GraphDraft) {
@@ -612,12 +624,13 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   }
   if (branchQuery.error) return <section><p role="alert">{String(branchQuery.error)}</p><button onClick={onBack}>К проектам</button></section>;
   if (!branch || !catalogue.data) return <p role="status">Загрузка проекта и контрактов…{String(catalogue.error ?? '')}</p>;
-  const editable = !branch.protected && branch.access.capabilities.includes('edit');
+  const editable = !branch.protected && branch.is_branch_owner !== false && branch.access.capabilities.includes('edit');
   const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
   const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits.worker).length > 0 || !!environmentError(environment, options.data);
   const worldRunBlocked = boardMode === 'world' && (!world || worldDirty || !Object.values(bindings).includes(world.name));
   const conflict = baseRevision !== null && baseRevision !== branch.revision;
   const formContext: DomainContext | undefined = runtime.data ? { projectId: project, branchId: branchName, revision: branch.revision, project: branch.project, readPaths: branch.access.read_paths,
+    capabilities: branch.access.capabilities, protected: branch.protected,
     catalogue: { ...runtime.data.catalogue, input_forms: runtime.data.input_forms, system_inputs: runtime.data.system_inputs } as FormCatalogue, forms: runtime.data.form_schemas } : undefined;
   const worldActions: WorldActions = { world, selection: worldSelection, context: formContext, editable: editable && !busy,
     dirty: worldDirty, start: startWorld, open: openWorld, update: updateWorld, select: selectWorld, addComponent,
@@ -651,21 +664,26 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
     {!!graphDrafts.length && <details className="graph-drafts"><summary>Черновики этой вкладки ({graphDrafts.length})</summary>
       {graphDrafts.map(value => <button key={value.key} disabled={busy} onClick={() => restoreGraph(value)}>Вернуть черновик {value.pipeline.name}</button>)}
     </details>}
-    {space === 'constructor' ? <>
+    {space === 'constructor' && <>
       <nav className="board-modes" aria-label="Режим доски"><button aria-pressed={boardMode === 'world'} onClick={() => setBoardMode('world')}>Мир и модели</button>
         <button aria-pressed={boardMode === 'pipeline'} onClick={() => setBoardMode('pipeline')}>Вычисления</button>
         {boardMode === 'world' && world && <><span>{world.name} · {worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
           <button disabled={!editable || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
       </nav>
       {options.error && <p role="alert">{String(options.error)}</p>}
-      <div className="docking">
-        <EdgePanels active={activePanel} visited={visitedPanels} onChange={showPanel}
-          canvas={<DockviewReact components={components} onReady={ready} theme={themeLight} />} storageKey={draftKey + ':windows'}
-          status={pending.length ? `${pending.length} без подтверждения` : jobQuery.data?.phase}
-          panels={{ palette: <Palette />, inspector: <Inspector />, execution: <Execution />,
-            run: <RunSettings options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} /> }} />
-      </div></>
-      : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch} user={user}
+    </>}
+    <div className={'docking space-' + space}>
+      <EdgePanels active={space === 'constructor' || activePanel === 'agent' ? activePanel : null} visited={visitedPanels}
+        onChange={showPanel} storageKey={draftKey + ':windows'} status={pending.length ? `${pending.length} без подтверждения` : jobQuery.data?.phase}
+        panels={{ ...(space === 'constructor' ? { palette: <Palette />, inspector: <Inspector />,
+          run: <RunSettings options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} />,
+          execution: <Execution /> } : {}), agent: activePanel === 'agent' && <Suspense fallback={<p>Загрузка…</p>}>
+            <AgentAccess onArticle={target => { setArticleTarget(target); setSpace('knowledge'); showPanel(null); }}
+              project={project} user={user} branch={branch} space={space} selection={!branch.access.read_paths.includes('') ? undefined : space === 'constructor'
+              ? boardMode === 'world' ? { world: world?.name, selected: worldSelection } : { graph: pipeline.name, node: selected, draft: dirty }
+              : space === 'knowledge' ? knowledgeContext : codeContext} /></Suspense> }}
+        canvas={space === 'constructor' ? <DockviewReact components={components} onReady={ready} theme={themeLight} />
+          : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch} user={user} onContext={setCodeContext}
           initialGraph={sourceOrigin ?? saved?.name} selected={selected} onSelect={(name, id) => {
             const graph = branch.project.items?.[name];
             if (graph?.type === 'PipelineDefinition') {
@@ -673,9 +691,9 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
               selectNode(id); setSpace('constructor');
             }
           }} /></Suspense>
-      : <Suspense fallback={<p role="status">Загрузка пространства «Знания»…</p>}><Knowledge project={project} branch={branch}
+      : <Suspense fallback={<p role="status">Загрузка пространства «Знания»…</p>}><Knowledge key={JSON.stringify(branch.access)} project={project} branch={branch}
           graph={{ definition: pipeline, bindings, dirty, revision: baseRevision }}
-          catalogue={catalogue.data} user={user} initialSubject={selected ? pipeline.steps[selected]?.operation : undefined}
+          catalogue={catalogue.data} user={user} onContext={setKnowledgeContext} target={articleTarget} onCloseTarget={() => setArticleTarget(null)} initialSubject={selected ? pipeline.steps[selected]?.operation : undefined}
           onAdd={identifier => {
             const op = operations.find(value => value.id === identifier);
             if (!op || !editable) { setMessage('Операция недоступна в этой ветви или сохраняемом графе.'); return; }
@@ -685,6 +703,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
             setPipeline({ ...pipeline, steps: { ...pipeline.steps, [id]: { operation: op.operation,
               obj: input ? '@' + input : null, attributes: op.task ? { task: op.task } : {} } } });
             selectNode(id); setSpace('constructor');
-          }} /></Suspense>}
+          }} /></Suspense> } />
+    </div>
   </main></Context.Provider>;
 }

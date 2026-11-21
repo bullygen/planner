@@ -1,14 +1,21 @@
 // Actual code-server inside APS through the authenticated TLS/Unix-socket gateway.
 // The local runtime is a trusted fixture, not rootless container acceptance.
-import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile, rename, rm, chmod, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium, expect, request } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
 const [pythonArg, extensionsArg, destination, mode] = process.argv.slice(2);
-const sourceMerge = mode === '--source-merge';
-const projectV2 = mode === '--project-v2' || sourceMerge;
+const prepared = mode === '--prepared';
+const eop = mode === '--eop';
+const boardGraph = eop ? JSON.parse(await readFile(path.join(process.argv[6], 'board-job.json'), 'utf8')).graph ?? 'eop-seed-43' : '';
+const ideGraph = eop ? (process.argv[8] ?? 'eop-from-ide') : '';
+const navigate = mode === '--navigate';
+const sdkMerge = mode === '--sdk-merge';
+const sourceMerge = mode === '--source-merge' || sdkMerge;
+const projectV2 = mode === '--project-v2' || sourceMerge || navigate;
 const queueOnly = process.argv.includes('--queue-only');
 if (!pythonArg || !extensionsArg || !destination) throw new Error('usage: hosted-ide.mjs INSTALLED_PYTHON INSTALLED_EXTENSIONS FRESH_OUTPUT');
 const python = path.resolve(pythonArg), output = path.resolve(destination);
@@ -41,7 +48,9 @@ try {
   await chmod(cert, 0o644);
   const server = start('api', python, ['-I', 'tests/app/web/hosted_server.py', '--output', output, '--runtime', temporary,
     '--cert', cert, '--key', key, '--inputs', 'build/verification/planner/antenna-instruments/browser-inputs.json',
-    ...(projectV2 ? ['--project-v2'] : []), ...(sourceMerge ? ['--source-merge'] : [])]);
+    ...(prepared ? ['--prepared'] : []), ...(eop ? ['--existing-run', process.argv[6]] : []),
+    ...(eop && process.argv[7] ? ['--fixture-data', process.argv[7]] : []),
+    ...(navigate ? ['--accept-project'] : []), ...(projectV2 ? ['--project-v2'] : []), ...(sourceMerge ? ['--source-merge'] : [])]);
   let meta;
   for (let index = 0; index < 150; index++) {
     if (server.exitCode !== null) throw new Error('API exited');
@@ -93,8 +102,27 @@ try {
   await page.getByLabel('Имя пользователя').fill('route-owner');
   await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+  if (eop) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
+  await page.locator('.project-list li').filter({ has: page.getByText(meta.project_id, { exact: true }) })
+    .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+  if (navigate) {
+    await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+    await page.locator('.object-list').getByRole('button', { name: 'from_project_ide PipelineDefinition', exact: true }).click();
+    const objects = page.getByRole('tab', { name: 'Объекты', exact: true });
+    if (await objects.getAttribute('aria-selected') === 'true') await objects.click();
+    await page.locator('.react-flow__node[data-id="plan"]').click();
+  }
   await page.getByRole('button', { name: 'Код', exact: true }).click();
+  let requestedSelection;
+  if (navigate) {
+    await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();
+    await expect(page.locator('nav[aria-label="Шаги в исходнике"]').getByRole('button', { name: 'plan', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const share = page.waitForResponse(r => r.url().endsWith('/selection') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Передать участок в IDE', exact: true }).click();
+    const response = await share;
+    if (!response.ok()) throw new Error('Cannot share declared range: ' + await response.text());
+    requestedSelection = await response.json();
+  }
   await page.getByRole('button', { name: 'Открыть code-server', exact: true }).click();
   const frame = page.frameLocator('iframe[title="code-server проекта"]');
   await expect(frame.locator('.monaco-workbench')).toBeVisible({ timeout: 18000 });
@@ -103,7 +131,7 @@ try {
   await expect(frame.locator('.statusbar')).toContainText(/Restricted Mode|APS:/, { timeout: 15000 });
   const restricted = frame.getByRole('button', { name: /Restricted Mode:/ });
   if (await restricted.isVisible()) { await restricted.click(); await frame.getByRole('button', { name: 'Trust', exact: true }).click(); await page.keyboard.press('Escape'); }
-  await expect(frame.locator('.statusbar')).toContainText('APS: work', { timeout: 20000 });
+  await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch, { timeout: 20000 });
   await mark('embedded_connected_ms');
   async function openFile(name) {
     await frame.locator('.monaco-workbench').click({ position: { x: 500, y: 100 } });
@@ -121,124 +149,261 @@ try {
       await expect(frame.getByText(/Имя принятого графа для сравнения с личным кодом/)).toBeVisible();
       await frame.locator('.quick-input-widget .input').fill(answer); await page.keyboard.press('Enter');
     }
-    await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
+    if (title !== 'APS: Закрепить генератор объекта') await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
   }
-  await openFile('main.py');
-  const source = await readFile(path.join(meta.folder, 'main.py'), 'utf8');
-  if (!projectV2) {
-    await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
-    await page.keyboard.press('Control+Home'); await page.keyboard.insertText('# Личная правка в IDE APS\n'); await page.keyboard.press('Control+s');
+  if (eop) {
+    async function replaceInEditor(file, oldText, newText) {
+      await openFile(file);
+      await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 160, y: 30 } });
+      await page.keyboard.press('Control+f');
+      await frame.getByRole('textbox', { name: 'Find', exact: true }).fill(oldText);
+      await expect(frame.locator('.find-widget.visible .matchesCount:visible')).toHaveText('1 of 1');
+      await page.keyboard.press('Escape'); await page.keyboard.insertText(newText);
+      await page.keyboard.press('Control+s');
+      await expect.poll(async () => (await readFile(path.join(meta.folder, file), 'utf8')).includes(newText)).toBe(true);
+    }
+    const original = await readFile(path.join(meta.folder, 'main.py'), 'utf8');
+    const before = 'planner.synthesize(execution, seed=43)', after = 'planner.synthesize(execution, seed=44)';
+    if (!original.includes(before)) throw Error('IDE did not receive the board revision');
+    await replaceInEditor('main.py', before, after);
     await command('APS: Сохранить файл на сервере');
-    await expect(frame.locator('.statusbar')).toContainText('APS: work · v3', { timeout: 12000 });
-  }
-  const worldLine = source.split('\n').findIndex(line => line.startsWith('def build_world')) + (projectV2 ? 1 : 2);
-  if (!sourceMerge) {
-    await page.keyboard.press('Control+g'); await frame.locator('.quick-input-widget .input').fill(':' + worldLine);
-    await expect(frame.locator('.quick-input-widget .monaco-list-row.focused')).toContainText('Go to line ' + worldLine);
-    await page.keyboard.press('Enter');
-    await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
-    await expect(frame.locator('.statusbar')).toContainText('Ln ' + worldLine + ',');
-  }
-  await page.screenshot({ path: path.join(output, 'hosted-code.png'), fullPage: true });
-  inspectionToken = await page.evaluate(async ({ project, edit }) => {
-    const session = await (await fetch('/api/session')).json();
-    const answer = await fetch('/api/v1/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
-      body: JSON.stringify({ project_id: project, scopes: edit ? ['read', 'edit'] : ['read'], agent_id: 'hosted-fixture-inspector' }) });
-    return (await answer.json()).token;
-  }, { project: meta.project_id, edit: sourceMerge });
-  api = await request.newContext({ baseURL: meta.api_loopback, ignoreHTTPSErrors: true, extraHTTPHeaders: { Authorization: 'Bearer ' + inspectionToken } });
-  const base = '/api/v1/projects/' + meta.project_id, workspace = base + '/workspaces/' + meta.workspace_id;
-  if (!projectV2) {
-    const savedFile = await (await api.get(workspace + '/file?path=main.py')).json();
-    if (savedFile.text !== '# Личная правка в IDE APS\n' + source) throw new Error('Full user program was not saved from the IDE');
-  }
-  if (!projectV2) await openFile('workflow.py');
-  const workflow = await readFile(path.join(meta.folder, projectV2 ? 'main.py' : 'workflow.py'), 'utf8');
-  const edited = sourceMerge ? "# Личный комментарий вне графа\n" + workflow.replace("get='name'", "get='isactive'")
-    : projectV2 ? '# Личная правка в IDE APS\n' + workflow.replace('bound = planner.run_task', 'bound_world = planner.run_task').replace('planner.run_task(bound,', 'planner.run_task(bound_world,')
-    : workflow.replace("'name': 'instrument-workflow'", "'name': 'from_hosted_ide'").replace("'seed': 17", "'seed': 19");
-  if (edited === workflow) throw new Error('No graph edit');
-  await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
-  if (sourceMerge) {
-    await page.keyboard.press('Control+Home'); await page.keyboard.insertText('# Личный комментарий вне графа\n');
+    await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (meta.version + 1));
+    await replaceInEditor('aps-project.json', boardGraph, ideGraph);
+    await command('APS: Применить граф');
+    const base = '/api/v1/projects/' + meta.project_id;
+    let accepted;
+    await expect.poll(async () => {
+      accepted = await page.evaluate(async address => { const response = await fetch(address);
+        return response.ok ? response.json() : null; }, base + '/branches/' + meta.branch + '/workflow?object_name=' + encodeURIComponent(ideGraph));
+      return accepted?.source_text === original.replace(before, after);
+    }, { timeout: 10000 }).toBe(true);
+    assert.equal(accepted.region, 'observations'); assert.equal(Object.keys(accepted.source_map).length, 5);
+    await command('APS: Запустить принятый граф на worker');
+    let job;
+    await expect.poll(async () => {
+      const jobs = await page.evaluate(async address => (await (await fetch(address)).json()).jobs, base + '/workspaces/' + meta.workspace_id + '/jobs');
+      job = jobs.find(j => j.object_name === ideGraph);
+      return job?.status;
+    }).toBe('QUEUED');
+    await page.screenshot({ path: path.join(output, 'eop-ide.png') });
+    if (errors.length) throw Error(errors.join('\n'));
+    await writeFile(path.join(output, 'ide-job.json'), JSON.stringify({ status: 'QUEUED', project_id: meta.project_id,
+      source_revision: meta.revision, revision: accepted.revision, job_id: job.id, branch: meta.branch, graph: ideGraph, seed: 44,
+      source_sha256: accepted.source_hash, source_map: accepted.source_map, errors, times, isolated_container: false }, null, 2));
+  } else if (navigate) {
+    await frame.locator('.monaco-workbench').click({ position: { x: 500, y: 100 } });
+    await command('APS: Открыть переданное выделение');
+    await expect(frame.locator('.tabs-container')).toContainText('main.py');
+    const selected = requestedSelection.selection;
+    const lines = (await readFile(path.join(meta.folder, 'main.py'), 'utf8')).split(/\r\n|\r|\n/);
+    const line = lines[selected.range.start.line].slice(selected.range.start.character, selected.range.end.character);
+    if (selected.range.start.line !== selected.range.end.line || !line.includes('planner.schedule('))
+      throw new Error('Source map did not identify the schedule operation');
+    await command('APS: Передать выделение в APS');
+    const ws = '/api/v1/projects/' + meta.project_id + '/workspaces/' + meta.workspace_id;
+    await expect.poll(async () => (await page.evaluate(async path => (await (await fetch(path)).json()).selection_id, ws)))
+      .not.toBe(requestedSelection.request_id);
+    const echoed = await page.evaluate(async path => (await (await fetch(path)).json()), ws + '/selection');
+    assert.equal(echoed.current, true);
+    assert.equal(echoed.selection.sha256, selected.sha256);
+    assert.deepEqual(echoed.selection.range, selected.range);
+    assert.deepEqual(errors, []);
+    await page.screenshot({ path: path.join(output, 'schedule-source.png') });
+    await writeFile(path.join(output, 'navigation.json'), JSON.stringify({ status: 'PASS', selected, line, errors,
+      editor: 'code-server', projection: 'selected_function_region', times }, null, 2));
+  } else if (prepared) {
+    await openFile('tuning.json');
+    const before = JSON.parse(await readFile(path.join(meta.folder, 'tuning.json'), 'utf8'));
+    if (before.settle_s !== 3) throw new Error('IDE did not open the inspector data');
+    await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 150, y: 20 } });
     await page.keyboard.press('Control+f');
-    const find = frame.getByRole('textbox', { name: 'Find', exact: true });
-    await find.fill("get='name'");
+    await frame.getByRole('textbox', { name: 'Find', exact: true }).fill('3');
     await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
-    await page.keyboard.press('Escape'); await page.keyboard.insertText("get='isactive'");
-  } else { await page.keyboard.press('Control+a'); await page.keyboard.insertText(edited); }
-  if (!projectV2) await page.keyboard.press('Control+s');
-  if (sourceMerge) {
-    const original = await (await api.get(base + '/branches/work/workflow?object_name=from_project_ide')).json();
-    const graph = structuredClone(original.entity); graph.name = 'graph_edit';
-    graph.steps.inspect_model.attributes.get = 'provenance';
-    const changed = await api.post(base + '/branches/work/configure', { data: { base_revision: meta.revision, entity: graph, source_origin: 'from_project_ide' } });
-    if (!changed.ok()) throw new Error('Could not publish graph edit: ' + await changed.text());
-    await command('APS: Сравнить принятый граф с личным кодом', 'graph_edit');
-    await expect(frame.locator('.merge-editor')).toBeVisible({ timeout: 15000 });
-    await page.screenshot({ path: path.join(output, 'graph-code-conflict.png'), fullPage: true });
-    await command('Merge Editor: Go to Next Unhandled Conflict');
-    await command('Merge Editor: Toggle Current Conflict from Right');
-    await command('Merge Editor: Complete Merge');
-    await command('APS: Применить слияние графа и кода');
-    await expect(frame.locator('.statusbar')).toContainText('APS: work · v5', { timeout: 15000 });
-    const merged = await (await api.get(workspace + '/file?path=main.py')).json();
-    if (!merged.text.includes('# Личный комментарий вне графа') || !merged.text.includes("get='provenance'") || merged.text.includes("get='isactive'"))
-      throw new Error('Resolved graph edit lost the local comment or selected the wrong operation');
-    await openFile('aps-project.json');
+    await page.keyboard.press('Escape'); await page.keyboard.insertText('4');
+    await command('APS: Сохранить файл на сервере');
+    await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (meta.version + 1));
+    await expect.poll(async () => JSON.parse(await readFile(path.join(meta.folder, 'tuning.json'), 'utf8')).settle_s).toBe(4);
+    await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 150, y: 20 } });
+    await page.keyboard.press('Control+f');
+    await frame.getByRole('textbox', { name: 'Find', exact: true }).fill('4');
+    await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
+    await page.keyboard.press('Escape');
+    await command('APS: Передать выделение в APS');
+    const agent = page.getByRole('tab', { name: 'Агент', exact: true });
+    await agent.click();
+    const panel = page.getByRole('tabpanel', { name: 'Агент', exact: true });
+    await panel.getByText('Контекст проекта', { exact: true }).click();
+    await expect(panel.locator('pre')).toContainText('file_selection');
+    const selected = JSON.parse(await panel.locator('pre').innerText()).file_selection;
+    const text = await readFile(path.join(meta.folder, selected.file), 'utf8');
+    if (selected.file !== 'tuning.json' || selected.version !== meta.version + 1 || selected.workspace_id !== meta.workspace_id
+        || selected.range.start.line !== 0 || selected.range.end.line !== 0
+        || text.slice(selected.range.start.character, selected.range.end.character) !== '4') throw new Error('Incorrect IDE selection');
+    const issuedResponse = page.waitForResponse(r => r.url().endsWith('/api/v1/tokens') && r.request().method() === 'POST');
+    await panel.getByRole('button', { name: 'Создать токен клиента' }).click();
+    const issued = await (await issuedResponse).json();
+    if (!issued.token) throw new Error('No project MCP grant');
+    const mcp = await request.newContext({ baseURL: meta.api_loopback, ignoreHTTPSErrors: true,
+      extraHTTPHeaders: { Authorization: 'Bearer ' + issued.token, Accept: 'application/json, text/event-stream' } });
+    try {
+      const reply = await mcp.post('/mcp/', { data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name: 'read_workspace_selection', arguments: { workspace_id: meta.workspace_id } } } });
+      const read = (await reply.json()).result?.structuredContent;
+      if (!read?.current || read.selection.sha256 !== selected.sha256 || read.selection.code_commit !== selected.code_commit
+          || JSON.stringify(read.selection.range) !== JSON.stringify(selected.range)) throw new Error('MCP read a different selection');
+    } finally { await mcp.dispose(); }
+    await panel.getByRole('button', { name: 'Отозвать ' + issued.id.slice(0, 8) }).click();
+    await expect(panel.getByRole('status')).toContainText('отозван');
+    await writeFile(path.join(output, 'selection-evidence.json'), JSON.stringify({ selected, value: '4', mcp: true }, null, 2));
+    await agent.click();
+    await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 150, y: 20 } });
+    await command('APS: Закрепить генератор объекта');
+    for (const [prompt, value] of [['Имя подготовленного объекта проекта', 'carrier-and-instruments-v2'],
+      ['Имя новой версии программы', 'ide-preparation-v3']]) {
+      await expect(frame.getByText(prompt, { exact: false }).first()).toBeVisible();
+      await frame.locator('.quick-input-widget .input').fill(value); await page.keyboard.press('Enter');
+    }
+    await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (meta.version + 2));
+    await command('APS: Запустить принятую программу');
+    const prior = JSON.parse(await readFile(path.join(output, 'previous-queue.json'), 'utf8'));
+    const workspacePath = '/api/v1/projects/' + meta.project_id + '/workspaces/' + meta.workspace_id;
+    let submitted;
+    await expect.poll(async () => {
+      const jobs = await page.evaluate(async path => (await (await fetch(path)).json()).jobs, workspacePath + '/jobs');
+      submitted = jobs.find(job => job.object_name === 'ide-preparation-v3' && job.operation === 'run_script');
+      return submitted?.status;
+    }, { timeout: 10000 }).toBe('QUEUED');
+    if (errors.length) throw new Error(errors.join('\n'));
+    await page.screenshot({ path: path.join(output, 'ide-preparation.png'), fullPage: true });
+    await writeFile(path.join(output, 'queued.json'), JSON.stringify({ ...prior, phase: 'hosted_ide_submit',
+      job_id: submitted.id, input_job_id: prior.job_id, errors, browser: browser.version(), times,
+      isolation: 'TRUSTED_LOCAL_FIXTURE' }, null, 2));
+  } else {
+    await openFile('main.py');
+    const source = await readFile(path.join(meta.folder, 'main.py'), 'utf8');
+    if (!projectV2) {
+      await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
+      await page.keyboard.press('Control+Home'); await page.keyboard.insertText('# Личная правка в IDE APS\n'); await page.keyboard.press('Control+s');
+      await command('APS: Сохранить файл на сервере');
+      await expect(frame.locator('.statusbar')).toContainText('APS: work · v3', { timeout: 12000 });
+    }
+    const worldLine = source.split('\n').findIndex(line => line.startsWith('def build_world')) + (projectV2 ? 1 : 2);
+    if (!sourceMerge) {
+      await page.keyboard.press('Control+g'); await frame.locator('.quick-input-widget .input').fill(':' + worldLine);
+      await expect(frame.locator('.quick-input-widget .monaco-list-row.focused')).toContainText('Go to line ' + worldLine);
+      await page.keyboard.press('Enter');
+      await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
+      await expect(frame.locator('.statusbar')).toContainText('Ln ' + worldLine + ',');
+    }
+    await page.screenshot({ path: path.join(output, 'hosted-code.png'), fullPage: true });
+    inspectionToken = await page.evaluate(async ({ project, edit }) => {
+      const session = await (await fetch('/api/session')).json();
+      const answer = await fetch('/api/v1/tokens', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
+        body: JSON.stringify({ project_id: project, scopes: edit ? ['read', 'edit'] : ['read'], agent_id: 'hosted-fixture-inspector' }) });
+      return (await answer.json()).token;
+    }, { project: meta.project_id, edit: sourceMerge });
+    api = await request.newContext({ baseURL: meta.api_loopback, ignoreHTTPSErrors: true, extraHTTPHeaders: { Authorization: 'Bearer ' + inspectionToken } });
+    const base = '/api/v1/projects/' + meta.project_id, workspace = base + '/workspaces/' + meta.workspace_id;
+    if (!projectV2) {
+      const savedFile = await (await api.get(workspace + '/file?path=main.py')).json();
+      if (savedFile.text !== '# Личная правка в IDE APS\n' + source) throw new Error('Full user program was not saved from the IDE');
+    }
+    if (!projectV2) await openFile('workflow.py');
+    const workflow = await readFile(path.join(meta.folder, projectV2 ? 'main.py' : 'workflow.py'), 'utf8');
+    const edited = sourceMerge ? "# Личный комментарий вне графа\n" + workflow.replace("get='name'", "get='isactive'")
+      : projectV2 ? '# Личная правка в IDE APS\n' + workflow.replace('bound = planner.run_task', 'bound_world = planner.run_task').replace('planner.run_task(bound,', 'planner.run_task(bound_world,')
+      : workflow.replace("'name': 'instrument-workflow'", "'name': 'from_hosted_ide'").replace("'seed': 17", "'seed': 19");
+    if (edited === workflow) throw new Error('No graph edit');
     await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
-    await page.keyboard.press('Control+f');
-    await frame.getByRole('textbox', { name: 'Find', exact: true }).fill('graph_edit');
-    await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
-    await page.keyboard.press('Escape'); await page.keyboard.insertText('merged_from_ide');
-    await command('APS: Применить граф');
-    await expect(frame.locator('.statusbar')).toContainText('APS: work · v7', { timeout: 15000 });
-    await page.screenshot({ path: path.join(output, 'graph-code-merged.png'), fullPage: true });
-  } else {
-    await command('APS: Применить граф');
-    await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (projectV2 ? 4 : 5), { timeout: 20000 });
-  }
-  if (projectV2) {
-    const response = await api.get(base + '/branches/work/workflow?object_name=' + (sourceMerge ? 'merged_from_ide' : 'from_project_ide'));
-    if (!response.ok()) throw new Error('No accepted project source: ' + response.status());
-    const accepted = await response.json();
-    if (accepted.format_id !== 'aps-project-source-2.0' || (!sourceMerge && accepted.source_text !== edited) || accepted.region !== 'simulation'
-        || Object.keys(accepted.entity.steps).sort().join(',') !== (sourceMerge ? 'bind,compile,execute,inspect_model,plan' : 'bind,compile,execute,plan')
-        || Object.hasOwn(accepted.files, 'analysis.py')) throw new Error('The declared region or its owned files were not preserved');
-    await writeFile(path.join(output, 'accepted-source.json'), JSON.stringify(accepted, null, 2));
-  }
-  await command('APS: Запустить принятый граф на worker');
-  await expect.poll(async () => (await (await api.get(workspace + '/jobs')).json()).jobs.length, { timeout: 15000 }).toBe(1);
-  const jobs = (await (await api.get(workspace + '/jobs')).json()).jobs;
-  await mark('queued_ms');
-  await page.screenshot({ path: path.join(output, 'hosted-queued.png'), fullPage: true });
-  await browser.close(); browser = null; await finish(ide); await mark('editor_closed_ms');
-  record.state = 'STOPPED'; await writeFile(meta.record + '.new', JSON.stringify(record), { mode: 0o600 }); await rename(meta.record + '.new', meta.record);
-  if (queueOnly) {
-    if (jobs[0].status !== 'QUEUED' || errors.length) throw new Error('The control phase did not leave one clean queued job');
-    const report = { status: 'QUEUED', times, errors, workspace_id: meta.workspace_id, project_id: meta.project_id,
-      job_id: jobs[0].id, embedded: true, whole_program_saved: true, whole_program_executed: false,
-      projection: projectV2 ? 'selected_function_region' : 'literal_pipeline', source_merge: sourceMerge,
-      native_merge_editor: sourceMerge, editor_closed: true, worker_started: false,
-      isolation: 'TRUSTED_LOCAL_FIXTURE', scientific_acceptance: false, target_acceptance: false };
-    await writeFile(path.join(output, 'control-report.json'), JSON.stringify(report, null, 2));
-    await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
-  } else {
-  const worker = start('worker', python, ['-I', '-c', 'import sys; from aps_app.jobs.worker import run_worker; run_worker(sys.argv[1],once=True,job_id=sys.argv[2])', path.join(output, 'data'), jobs[0].id]);
-  if (await new Promise(resolve => worker.once('exit', resolve)) !== 0) throw new Error('Worker failed');
-  const response = await api.get(base + '/jobs/' + jobs[0].id + '/result');
-  if (!response.ok()) throw new Error('No saved result: ' + response.status());
-  const result = await response.json();
-  if (Object.values(result.result.data.steps).some(step => step.status !== 'COMPLETE')) throw new Error('A physical graph step failed');
-  await writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
-  await mark('result_ms');
-  if (errors.length) throw new Error(errors.join('\n'));
-  await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', times, errors,
-    workspace_id: meta.workspace_id, job_id: jobs[0].id, embedded: true, whole_program_saved: true,
-    projection: projectV2 ? 'selected_function_region' : 'literal_pipeline', whole_program_executed: false,
-    source_merge: sourceMerge, native_merge_editor: sourceMerge,
-    queue_survived_editor: true, isolation: 'TRUSTED_LOCAL_FIXTURE', certificate_trust: 'test CA ignored by browser; explicit CA for Node',
-    scientific_acceptance: false, target_acceptance: false }, null, 2));
+    if (sourceMerge) {
+      await page.keyboard.press('Control+Home'); await page.keyboard.insertText('# Личный комментарий вне графа\n');
+      await page.keyboard.press('Control+f');
+      const find = frame.getByRole('textbox', { name: 'Find', exact: true });
+      await find.fill("get='name'");
+      await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
+      await page.keyboard.press('Escape'); await page.keyboard.insertText("get='isactive'");
+    } else { await page.keyboard.press('Control+a'); await page.keyboard.insertText(edited); }
+    if (!projectV2) await page.keyboard.press('Control+s');
+    if (sourceMerge) {
+      if (sdkMerge) {
+        const result = spawnSync(python, ['-I', 'tests/app/web/sdk_graph_change.py'], { encoding: 'utf8', timeout: 12000,
+          input: JSON.stringify({ origin: meta.api_loopback, ca: cert, project: meta.project_id,
+            workspace: meta.workspace_id, revision: meta.revision, token: inspectionToken }) });
+        if (result.status !== 0) throw new Error('SDK graph edit: ' + (result.stderr || String(result.error)).replaceAll(inspectionToken, '[redacted]'));
+        await writeFile(path.join(output, 'sdk-edit.json'), JSON.stringify(JSON.parse(result.stdout), null, 2));
+      } else {
+        const original = await (await api.get(base + '/branches/work/workflow?object_name=from_project_ide')).json();
+        const graph = structuredClone(original.entity); graph.name = 'graph_edit';
+        graph.steps.inspect_model.attributes.get = 'provenance';
+        const changed = await api.post(base + '/branches/work/configure', { data: { base_revision: meta.revision, entity: graph, source_origin: 'from_project_ide' } });
+        if (!changed.ok()) throw new Error('Could not publish graph edit: ' + await changed.text());
+      }
+      await command('APS: Сравнить принятый граф с личным кодом', 'graph_edit');
+      await expect(frame.locator('.merge-editor')).toBeVisible({ timeout: 15000 });
+      await page.screenshot({ path: path.join(output, 'graph-code-conflict.png'), fullPage: true });
+      await command('Merge Editor: Go to Next Unhandled Conflict');
+      await command('Merge Editor: Toggle Current Conflict from Right');
+      await command('Merge Editor: Complete Merge');
+      await command('APS: Применить слияние графа и кода');
+      await expect(frame.locator('.statusbar')).toContainText('APS: work · v5', { timeout: 15000 });
+      const merged = await (await api.get(workspace + '/file?path=main.py')).json();
+      if (!merged.text.includes('# Личный комментарий вне графа') || !merged.text.includes("get='provenance'") || merged.text.includes("get='isactive'"))
+        throw new Error('Resolved graph edit lost the local comment or selected the wrong operation');
+      await openFile('aps-project.json');
+      await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
+      await page.keyboard.press('Control+f');
+      await frame.getByRole('textbox', { name: 'Find', exact: true }).fill('graph_edit');
+      await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
+      await page.keyboard.press('Escape'); await page.keyboard.insertText('merged_from_ide');
+      await command('APS: Применить граф');
+      await expect(frame.locator('.statusbar')).toContainText('APS: work · v7', { timeout: 15000 });
+      await page.screenshot({ path: path.join(output, 'graph-code-merged.png'), fullPage: true });
+    } else {
+      await command('APS: Применить граф');
+      await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (projectV2 ? 4 : 5), { timeout: 20000 });
+    }
+    if (projectV2) {
+      const response = await api.get(base + '/branches/work/workflow?object_name=' + (sourceMerge ? 'merged_from_ide' : 'from_project_ide'));
+      if (!response.ok()) throw new Error('No accepted project source: ' + response.status());
+      const accepted = await response.json();
+      if (accepted.format_id !== 'aps-project-source-2.0' || (!sourceMerge && accepted.source_text !== edited) || accepted.region !== 'simulation'
+          || Object.keys(accepted.entity.steps).sort().join(',') !== (sourceMerge ? 'bind,compile,execute,inspect_model,plan' : 'bind,compile,execute,plan')
+          || Object.hasOwn(accepted.files, 'analysis.py')) throw new Error('The declared region or its owned files were not preserved');
+      await writeFile(path.join(output, 'accepted-source.json'), JSON.stringify(accepted, null, 2));
+    }
+    await command('APS: Запустить принятый граф на worker');
+    await expect.poll(async () => (await (await api.get(workspace + '/jobs')).json()).jobs.length, { timeout: 15000 }).toBe(1);
+    const jobs = (await (await api.get(workspace + '/jobs')).json()).jobs;
+    await mark('queued_ms');
+    await page.screenshot({ path: path.join(output, 'hosted-queued.png'), fullPage: true });
+    await browser.close(); browser = null; await finish(ide); await mark('editor_closed_ms');
+    record.state = 'STOPPED'; await writeFile(meta.record + '.new', JSON.stringify(record), { mode: 0o600 }); await rename(meta.record + '.new', meta.record);
+    if (queueOnly) {
+      if (jobs[0].status !== 'QUEUED' || errors.length) throw new Error('The control phase did not leave one clean queued job');
+      const report = { status: 'QUEUED', times, errors, workspace_id: meta.workspace_id, project_id: meta.project_id,
+        job_id: jobs[0].id, embedded: true, whole_program_saved: true, whole_program_executed: false,
+        projection: projectV2 ? 'selected_function_region' : 'literal_pipeline', source_merge: sourceMerge,
+        native_merge_editor: sourceMerge, editor_closed: true, worker_started: false,
+        isolation: 'TRUSTED_LOCAL_FIXTURE', scientific_acceptance: false, target_acceptance: false };
+      await writeFile(path.join(output, 'control-report.json'), JSON.stringify(report, null, 2));
+      await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
+    } else {
+    const worker = start('worker', python, ['-I', '-c', 'import sys; from aps_app.jobs.worker import run_worker; run_worker(sys.argv[1],once=True,job_id=sys.argv[2])', path.join(output, 'data'), jobs[0].id]);
+    if (await new Promise(resolve => worker.once('exit', resolve)) !== 0) throw new Error('Worker failed');
+    const response = await api.get(base + '/jobs/' + jobs[0].id + '/result');
+    if (!response.ok()) throw new Error('No saved result: ' + response.status());
+    const result = await response.json();
+    if (Object.values(result.result.data.steps).some(step => step.status !== 'COMPLETE')) throw new Error('A physical graph step failed');
+    await writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
+    await mark('result_ms');
+    if (errors.length) throw new Error(errors.join('\n'));
+    await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', times, errors,
+      workspace_id: meta.workspace_id, job_id: jobs[0].id, embedded: true, whole_program_saved: true,
+      projection: projectV2 ? 'selected_function_region' : 'literal_pipeline', whole_program_executed: false,
+      source_merge: sourceMerge, native_merge_editor: sourceMerge,
+      queue_survived_editor: true, isolation: 'TRUSTED_LOCAL_FIXTURE', certificate_trust: 'test CA ignored by browser; explicit CA for Node',
+      scientific_acceptance: false, target_acceptance: false }, null, 2));
+    }
   }
 } catch (error) {
   if (page && browser) {

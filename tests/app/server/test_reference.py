@@ -15,7 +15,8 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
     book = ReferenceBook()
     expected = {path.as_posix() for path in Path('tutorials').rglob('*.py')}
     actual = {row['id'] for row in book.index(book='tutorials', limit=200)['entries'] if row['kind'] == 'tutorial'}
-    assert actual == expected and len(actual) == 65
+    assert actual == expected and len(actual) >= 66
+    assert 'tutorials/antenna/19_instruments.py' in actual
     for identifier in actual:
         value = book.read(identifier)
         original = Path(identifier).read_bytes()

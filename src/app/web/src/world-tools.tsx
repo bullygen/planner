@@ -6,6 +6,8 @@ import type { World, WorldSelection } from './world.ts';
 import { instrumentBinding } from './world.ts';
 import { inputContract } from './input-contracts.ts';
 import TwinConnectionHelp from './twin-connection-view.tsx';
+import PreparedOrigin from './prepared-origin.tsx';
+import SourceCollection from './source-collection.tsx';
 
 export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; select: (selection: WorldSelection) => void;
@@ -80,11 +82,13 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
     const model = context.project.items?.[selection.id];
     return <section className="panel-content"><h2>{selection.id}</h2><p>Сохранённый вход внешнего цифрового двойника.</p>
       <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
+      <PreparedOrigin context={context} name={selection.id} />
       <button disabled={!actions.editable || !model} onClick={() => actions.copyModel(model as Entity)}>Новая версия модели</button>
       <p>Перетащите выход модели на вход физического объекта, затем выберите его object_id. Один вход может описывать несколько объектов.</p>
     </section>;
   }
   if (selection.section === 'system') return <section className="panel-content"><h2>Состав и программа мира</h2>
+    <PreparedOrigin context={context} name={world.name} />
     <ContractForm id="input:experiment_system" descriptor={context.forms['input:experiment_system']} data={world} disabled={!actions.editable}
       context={context} onChange={value => actions.update(value as World)} onSubmit={() => void actions.save()} submitLabel="Сохранить мир" />
   </section>;
@@ -97,9 +101,12 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   const update = (next: Record<string, unknown>) => { const changed = structuredClone(world); changed.data[section][index] = next; actions.update(changed); };
   const bindingIndex = selection.section === 'component' ? (world.data.model_bindings ?? []).findIndex(item => item.component_id === value.id) : -1;
   return <section className="panel-content"><h2>{value.title ?? descriptor.title}</h2>
-    <ContractForm id={'part:experiment_system:' + section} idPrefix={'world_part_' + section + '_' + index} descriptor={descriptor}
+    <SourceCollection context={context} name={world.name} path={['data', section]} rowId={String(value.id ?? selection.id)}
+      formId={'part:experiment_system:' + section} editable={actions.editable}>
+      <ContractForm id={'part:experiment_system:' + section} idPrefix={'world_part_' + section + '_' + index} descriptor={descriptor}
       data={value} disabled={!actions.editable} context={context} onChange={update} readOnlyFields={selection.section === 'component' ? ['id'] : []}
       rootData={world} rootPath={['data', section, index]} onRootChange={actions.update} />
+    </SourceCollection>
     {selection.section === 'component' && <button disabled={!actions.editable} onClick={() => {
       if (bindingIndex >= 0) actions.select({ section: 'binding', id: String(bindingIndex) });
       else { const changed = structuredClone(world); changed.data.model_bindings ??= [];

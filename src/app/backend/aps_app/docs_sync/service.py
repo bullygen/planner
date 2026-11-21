@@ -1,5 +1,6 @@
 """Git-backed articles with durable drafts and explicit local/remote outcomes."""
 
+import hashlib
 import json
 import re
 import time
@@ -86,9 +87,33 @@ class Documentation:
             subject = subjects.get(path)
             contracts = self.projects.jobs.catalogue.describe()
             current = contracts.get(subject['id']) if subject else None
-            return {'path': path, 'commit': revision, 'head': head, 'markdown': book.read(filename, revision),
+            markdown = book.read(filename, revision)
+            return {'path': path, 'commit': revision, 'head': head, 'markdown': markdown,
+                'sha256': hashlib.sha256(markdown.encode()).hexdigest(),
                 'subject': subject, 'generated_contract': current,
                 'review_required': bool(subject and (current is None or digest(current) != subject['contract_digest']))}
+
+    def history(self, project, actor, path, *, revision=None, offset=0, limit=20):
+        article_path(path)
+        self.projects._page(limit, offset)
+        commit_id(revision)
+        with self._lock(project, actor), self.database.transaction(write=True) as connection:
+            self._access(connection, project, actor)
+            book = self.book(project)
+            head = self._recover(connection, project, book)
+            anchor = revision or head
+            if not book.contains(anchor, head):
+                raise PlannerError('DOC_NOT_FOUND', 'Версия книги не найдена')
+            rows = book.article_versions(path, anchor, offset=offset, limit=limit + 1)
+            page = rows[:limit]
+            if page:
+                statuses = dict(connection.execute(select(doc_requests.c.commit_sha, doc_requests.c.sync_status)
+                    .where(doc_requests.c.project_id == project, doc_requests.c.status == 'SAVED',
+                           doc_requests.c.commit_sha.in_([row['commit'] for row in page]))).all())
+                for row in page:
+                    row['sync_status'] = statuses.get(row['commit'])
+            return {'path': path, 'revision': anchor, 'head': head, 'versions': page,
+                    'next_offset': offset + len(page) if len(rows) > limit else None}
 
     def _subject(self, identifier):
         if identifier is None:

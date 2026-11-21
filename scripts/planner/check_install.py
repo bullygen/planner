@@ -30,7 +30,8 @@ def main():
         for module in ('fastapi', 'uvicorn', 'torch', 'astropy', 'gds', 'soap_adapter'):
             assert importlib.util.find_spec(module) is None, module
         assert importlib.util.find_spec('httpx') is None
-        from planner.client import RemotePlanner
+        from planner.client import RemotePlanner, WorkspaceHandle
+        assert callable(WorkspaceHandle.submit_script) and callable(WorkspaceHandle.apply_workflow)
         assert 'httpx' not in sys.modules and 'aps_app' not in sys.modules
         try:
             RemotePlanner('https://example.invalid', project_id='example', token='not-a-live-token')
@@ -87,7 +88,8 @@ def main():
                     'distributions': {d.metadata['Name']: d.version for d in importlib.metadata.distributions()},
                     'assertions': ['installed_location', 'no_app_or_scientific_extras', 'default_facade',
                                    'catalogue_availability', 'configure', 'pipeline', 'storage', 'replay',
-                                   'missing_provider_error', 'external_module_api', 'migration_copy', 'type_aliases'],
+                                   'missing_provider_error', 'external_module_api', 'migration_copy', 'type_aliases',
+                                   'remote_workspace_import_without_httpx'],
                     'physical_science': False}
     output.write_text(json.dumps(measured, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(measured, ensure_ascii=False))

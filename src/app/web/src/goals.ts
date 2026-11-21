@@ -47,7 +47,8 @@ export function goalRows(entity: Entity): GoalRow[] {
       const windows = Array.isArray(value.windows) ? value.windows.map((window: any) =>
         `${shown(window?.start_s)} … ${shown(window?.end_s)}`).join('; ') : Array.isArray(value.window_s)
         ? value.window_s.map(shown).join(' … ') : shown(value.window_s);
-      rows.push({ key: section + ':' + index, section, index, id: shown(value.id ?? value.name ?? keys?.[index]),
+      const identity = value.id ?? value.name ?? keys?.[index];
+      rows.push({ key: JSON.stringify([section, typeof identity === 'string' ? identity : index]), section, index, id: shown(identity),
         kind: section === 'observations' ? 'Наблюдение' : section === 'transfers' ? 'Передача' : shown(value.kind ?? value.type),
         target: shown(value.target_id ?? value.connection_id ?? value.component_id),
         participants: names(value.instrument_ids ?? value.resources), window: windows,

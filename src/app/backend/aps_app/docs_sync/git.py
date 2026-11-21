@@ -114,6 +114,23 @@ class GitBook:
         prefix = revision + ':articles/'
         return [line.removeprefix(prefix) for line in value.splitlines() if line.startswith(prefix)]
 
+    def article_versions(self, path, revision, *, offset, limit):
+        article_path(path)
+        if not revision:
+            return []
+        # Every local publication names its article in the commit title. This
+        # includes versions that changed only the link in .aps/subjects.json.
+        pattern = '^docs: ' + re.escape(path) + '$'
+        _, log = self.command('log', '--first-parent', '--extended-regexp', '--grep=' + pattern,
+            '--format=%H%x00%at%x00%an', '-z', '--skip=' + str(offset), '--max-count=' + str(limit),
+            commit_id(revision), '--')
+        fields = log.removesuffix('\0').split('\0') if log else []
+        versions = []
+        for index in range(0, len(fields), 3):
+            sha, timestamp, author = fields[index:index + 3]
+            versions.append({'commit': commit_id(sha), 'created_at': int(timestamp), 'author': author})
+        return versions
+
     def prepare(self, *, path, markdown, base, actor, request_id, subject):
         """Create immutable objects; moving the visible ref is a separate CAS."""
         self.initialize()

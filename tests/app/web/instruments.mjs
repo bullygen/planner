@@ -3,17 +3,25 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import { runPreparation } from './preparation-route.mjs';
 
 const [python, fixture, destination, galleryFlag] = process.argv.slice(2);
 const gallery = galleryFlag === '--gallery';
 const goalStudy = process.argv.includes('--goals');
-const twinStudy = process.argv.includes('--twins');
+const collectionStudy = process.argv.includes('--collections');
+const controlsStudy = process.argv.includes('--controls-submit');
+const dependencyStudy = process.argv.includes('--dependencies') || controlsStudy;
+const submittedOnly = Symbol('submitted preparation');
+const generatorStudy = process.argv.includes('--generators') || collectionStudy || dependencyStudy;
+const parameterStudy = process.argv.includes('--parameters') || generatorStudy;
+const preparedInputs = process.argv.includes('--prepare') || parameterStudy;
+const twinStudy = process.argv.includes('--twins') || preparedInputs;
 if (!python || !fixture || !destination) throw new Error('usage: instruments.mjs INSTALLED_PYTHON FIXTURE FRESH_OUTPUT');
 const output = path.resolve(destination), inputs = JSON.parse(await readFile(fixture, 'utf8'));
 await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output, '--run-options'],
+const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output, '--run-options', ...(preparedInputs ? ['--script-environment'] : [])],
   { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '', browser, resultPath;
+let serverLog = '', browser, resultPath, preparationJob, preparationInfo;
 child.stdout.on('data', data => { serverLog += data; });
 child.stderr.on('data', data => { serverLog += data; });
 const errors = [], requests = [], started = performance.now();
@@ -53,11 +61,72 @@ try {
     const fork = await context.request.post(projectURL + '/branches', { headers, data: { revision: initial.revision, branch_id: 'work' } });
     if (!fork.ok()) throw new Error(await fork.text());
     let revision = initial.revision;
+    if (preparedInputs) {
+      const workspaceResponse = await context.request.post(projectURL + '/workspaces', { headers, data: { branch_id: 'work', revision, graph_name: '' } });
+      if (!workspaceResponse.ok()) throw new Error(await workspaceResponse.text());
+      const workspace = await workspaceResponse.json(), wsURL = projectURL + '/workspaces/' + workspace.id;
+      let source = await readFile('tutorials/antenna/19_instruments.py', 'utf8');
+      const files = {};
+      if (parameterStudy) {
+        source = source.replace("    epoch = '2026-10-09T00:00:00Z'", "    # aps:parameter physical-name\n    physical_name = 'carrier-and-instruments'\n    # aps:parameter world-name\n    world_name = 'user-program'\n    # aps:parameter horizon\n    horizon_s = 180.  # preserve my horizon comment\n    epoch = '2026-10-09T00:00:00Z'")
+          .replaceAll('horizon_s=180.', 'horizon_s=horizon_s')
+          .replace("name='carrier-and-instruments'", 'name=physical_name')
+          .replace("compose_experiment('user-program',", 'compose_experiment(world_name,')
+          .replace("'entities': [item.to_dict() for item in project.get_items()]", "'entities': [item.to_dict() for item in project.get_items()], 'bindings': {'physical': project.get_items()[0].name, 'world': project.get_items()[1].name}");
+        const description = { format_id: 'aps-project-code-2.0', entrypoint: 'main.py:main', sections: {
+          world: { symbol: 'main.py:build_world', projection: 'snapshot' },
+          program: { symbol: 'main.py:run_experiment', projection: 'regions', region: 'simulation', planner_parameter: 'planner',
+            project_parameter: 'project', inputs: { system: { entity: 'user-program' } } } }, parameters: {
+          'physical-name': { symbol: 'main.py:build_world', title: 'Версия входа модели', targets: [{ binding: 'physical', path: ['name'] }] },
+          'world-name': { symbol: 'main.py:build_world', title: 'Версия мира', targets: [{ binding: 'world', path: ['name'] }] },
+          horizon: { symbol: 'main.py:build_world', title: 'Горизонт генератора', unit: 's', targets: [
+            { binding: 'physical', path: ['scenario', 'horizon_s'] }, { binding: 'world', path: ['data', 'horizon_s'] }] },
+        } };
+        if (collectionStudy) {
+          source = source.replace('from planner import MissionPlanner', 'from planner import MissionPlanner\nfrom planner.domain.collection_overrides import apply_record_overrides')
+            .replace('def build_inputs():', 'def goal_changes():\n    # aps:parameter goal-edits\n    changes = []  # Keep my row edits separate from the generator.\n    return changes\n\n\ndef build_inputs():')
+            .replace("system.data['observations'] = build_goals()", "system.data['observations'] = apply_record_overrides(build_goals(), goal_changes())")
+            .replace("'bindings': {'physical':", "'collections': {'goal-edits': build_goals()}, 'bindings': {'physical':");
+          description.parameters['goal-edits'] = { symbol: 'main.py:goal_changes', title: 'Переопределения заданий',
+            overrides: { binding: 'world', path: ['data', 'observations'], id_field: 'id' } };
+        }
+        if (generatorStudy) {
+          description.generators = { instruments: { entrypoint: 'main.py', files: ['main.py'], parameters: Object.keys(description.parameters) } };
+          description.sections.program.inputs.system.prepared = { generator: 'instruments', binding: 'world' };
+        }
+        if (dependencyStudy) {
+          source = source.replace('def build_world():', "def tuning():\n    import os\n    from pathlib import Path\n    context = json.loads(Path(os.environ['APS_SCRIPT_CONTEXT']).read_text())\n    return json.loads((Path(context['code_directory']) / 'tuning.json').read_text())\n\n\ndef build_world():")
+            .replace("'settle_s': 2.", "'settle_s': tuning()['settle_s']");
+          files['tuning.json'] = JSON.stringify({ settle_s: 2 });
+          const runtime = JSON.parse(await readFile(path.join(output, 'script-environment.json'), 'utf8'));
+          description.generators.instruments.data_files = ['tuning.json'];
+          description.generators.instruments.execution = { argv: ['--prepare-output', 'prepared-project.json'],
+            environment: {}, inputs: {}, seed: 42, runtime_digest: runtime.digest };
+        }
+        files['aps-project.json'] = JSON.stringify(description, null, 2);
+      }
+      files['main.py'] = source;
+      const saved = await context.request.post(wsURL + '/files', { headers: { ...headers, 'Idempotency-Key': 'prepare-code' },
+        data: { version: workspace.version, changes: files } });
+      if (!saved.ok()) throw new Error(await saved.text());
+      const schema = { type: 'object', required: ['format_id', 'entities'], additionalProperties: false,
+        properties: { format_id: { const: 'aps-prepared-configurations-1.0' }, entities: { type: 'array', minItems: 1,
+          items: { type: 'object', required: ['name', 'type'] } }, bindings: { type: 'object' }, collections: { type: 'object' } } };
+      const configuration = { files: Object.keys(files), entrypoint: 'main.py', argv: ['--prepare-output', 'prepared-project.json'],
+        environment: {}, inputs: {}, outputs: { project: { path: 'prepared-project.json', media_type: 'application/json',
+          max_bytes: 524288, json_schema: schema } }, seed: 42, network: 'none', disk_bytes: 33554432, log_bytes: 8192 };
+      preparationInfo = { request: context.request, python, output, workspaceURL: wsURL, projectURL, headers, configuration };
+      const adopted = await runPreparation({ ...preparationInfo, label: 'prepare-world' });
+      revision = adopted.revision; preparationJob = adopted.job_id;
+      const origin = await (await context.request.get(projectURL + '/branches/work/preparation?object_name=' + encodeURIComponent(inputs.world.name))).json();
+      if (origin.job_id !== preparationJob || origin.scientific_validation !== 'not_performed') throw new Error('Missing preparation provenance');
+      await writeFile(path.join(output, 'preparation-origin.json'), JSON.stringify(origin, null, 2));
+    }
     // The fixture is an open user program, loaded before the editor captures its base revision.
     const many = structuredClone(inputs.world);
     many.name = 'many-goals';
     many.data.observations = Array.from({ length: 1000 }, (_, index) => ({ ...structuredClone(inputs.world.data.observations[0]), id: 'goal-' + String(index).padStart(5, '0') }));
-    for (const entity of [inputs.source, inputs.world, inputs.pipeline, ...(goalStudy ? [many] : [])]) {
+    for (const entity of [...(preparedInputs ? [] : [inputs.source, inputs.world]), inputs.pipeline, ...(goalStudy ? [many] : [])]) {
       const saved = await context.request.post(projectURL + '/branches/work/configure', { headers, data: { base_revision: revision, entity } });
       if (!saved.ok()) throw new Error(await saved.text());
       revision = (await saved.json()).revision;
@@ -86,8 +155,159 @@ try {
       const connection = page.locator('#edge-inspector').getByRole('note', { name: 'Подключение цифрового двойника' });
       await expect(connection).toContainText('Внешний цифровой двойник динамики');
       await expect(connection).toContainText('общей кинематики planner');
+      if (preparedInputs) await expect(page.locator('#edge-inspector .prepared-origin')).toContainText('Подготовлено пользовательским Python');
+      if (generatorStudy) await expect(page.locator('#edge-inspector .prepared-origin')).toContainText('генератор instruments');
+      if (dependencyStudy) {
+        const origin = page.locator('#edge-inspector .prepared-origin');
+        await origin.getByText('Данные и окружение подготовки', { exact: true }).click();
+        await expect(origin).toContainText('Входы и окружение связаны с объявлением генератора.');
+        await expect(origin).toContainText('browser-script');
+      }
       await page.screenshot({ path: path.join(output, 'antenna-twin.png'), fullPage: true });
+      if (parameterStudy) {
+        const parameters = page.locator('#edge-inspector .source-parameters');
+        await parameters.getByRole('button', { name: 'Параметры генератора', exact: true }).click();
+        await parameters.getByLabel('Горизонт генератора', { exact: true }).fill('240');
+        await parameters.getByLabel('Версия входа модели', { exact: true }).fill('carrier-and-instruments-v2');
+        await parameters.getByLabel('Версия мира', { exact: true }).fill('user-program-v2');
+        let lost = false;
+        const writes = [];
+        await page.route('**/workspaces/*/parameters', async route => {
+          if (route.request().method() !== 'POST') return route.continue();
+          writes.push({ key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
+          if (!lost) { lost = true; const response = await route.fetch(); if (!response.ok()) throw new Error('Parameter patch failed'); await route.abort(); }
+          else await route.continue();
+        });
+        await parameters.getByRole('button', { name: 'Сохранить параметры в код', exact: true }).click();
+        await expect(parameters.getByRole('status')).toContainText(/Failed to fetch|fetch|Network/);
+        await parameters.getByLabel('Горизонт генератора', { exact: true }).fill('260');
+        await parameters.getByRole('button', { name: 'Сохранить параметры в код', exact: true }).click();
+        await expect(parameters.getByRole('status')).toContainText('Более новый текст оставлен черновиком');
+        if (JSON.stringify(writes[0]) !== JSON.stringify(writes[1])) throw new Error('Lost parameter response changed the request/key');
+        await expect(parameters.getByLabel('Горизонт генератора', { exact: true })).toHaveValue('260');
+        await parameters.getByRole('button', { name: 'Сохранить параметры в код', exact: true }).click();
+        await expect(parameters.getByRole('status')).toContainText('Параметры сохранены в личном коде');
+        await page.unroute('**/workspaces/*/parameters');
+        const source = await (await context.request.get(preparationInfo.workspaceURL + '/file?path=main.py')).json();
+        if (!source.text.includes('horizon_s = 260') || !source.text.includes('# preserve my horizon comment')
+            || !source.text.includes("project.get_item('user-program-v2')")) throw new Error('CST patch lost a comment or bound input name');
+        const old = await (await context.request.get(projectURL + '/branches/work')).json();
+        if (old.project.items['user-program'].data.horizon_s !== 180 || old.project.items['user-program-v2']) throw new Error('Source edit changed the accepted world');
+        await page.screenshot({ path: path.join(output, 'generator-parameters.png'), fullPage: true });
+        if (collectionStudy) {
+          await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
+          await page.getByRole('button', { name: 'Программа действий', exact: true }).click();
+          const table = page.getByRole('dialog', { name: 'Программа действий', exact: true });
+          await table.getByRole('button', { name: 'Источник target', exact: true }).click();
+          await expect(table.getByRole('tab', { name: 'Задания', exact: true })).toHaveAttribute('aria-selected', 'true');
+          await expect(table.getByRole('region', { name: 'Объект наблюдения', exact: true })).toContainText('source:target');
+          await table.getByRole('button', { name: 'Переопределить строку в коде', exact: true }).click();
+          await table.locator('input[id$="_duration_s"]').fill('25');
+          await table.getByRole('button', { name: 'Сохранить параметры в код', exact: true }).click();
+          await expect(table.getByRole('status')).toContainText('Параметры сохранены в личном коде');
+          const changed = await (await context.request.get(preparationInfo.workspaceURL + '/file?path=main.py')).json();
+          if (!changed.text.includes('# Keep my row edits separate') || !changed.text.includes('common-exposure')) throw new Error('Row edit lost source context');
+          await page.screenshot({ path: path.join(output, 'row-override.png'), fullPage: true });
+          await page.keyboard.press('Escape');
+        }
+        if (controlsStudy) {
+          const controls = page.locator('#edge-inspector .generator-controls');
+          await controls.getByRole('button', { name: 'Подготовить новую версию из кода', exact: true }).click();
+          await controls.getByText('Параметры и файлы подготовки', { exact: true }).click();
+          await controls.getByLabel('Seed подготовки', { exact: true }).fill('43');
+          // Another client saves an ordinary manifest in the same private Git workspace.
+          const fileReply = await context.request.get(preparationInfo.workspaceURL + '/file?path=aps-project.json');
+          if (!fileReply.ok()) throw new Error(await fileReply.text());
+          const { text, version } = await fileReply.json();
+          const edited = JSON.parse(text);
+          edited.generators.instruments.execution.seed = 41;
+          edited.generators.instruments.execution.environment = { APS_USER_MODE: 'shared-file-edit' };
+          const changed = await context.request.post(preparationInfo.workspaceURL + '/files', {
+            headers: { ...headers, 'Idempotency-Key': 'concurrent-settings' },
+            data: { version, changes: { 'aps-project.json': JSON.stringify(edited, null, 2) } } });
+          if (!changed.ok()) throw new Error(await changed.text());
+          await controls.getByRole('button', { name: 'Перечитать подготовку', exact: true }).click();
+          const conflict = controls.getByRole('alert').filter({ hasText: 'Настройки изменились' });
+          await expect(conflict).toContainText('В файле: 41');
+          await expect(conflict).toContainText('Ваш черновик: 43');
+          await expect(controls.getByRole('button', { name: 'Сохранить настройки подготовки', exact: true })).toBeDisabled();
+          await controls.getByRole('button', { name: 'Оставить значения черновика', exact: true }).click();
+          await expect(controls.getByRole('textbox', { name: 'Переменные APS_USER (JSON)', exact: true })).toHaveValue('{"APS_USER_MODE":"shared-file-edit"}');
+          let lost = false; const writes = [];
+          await page.route('**/workspaces/*/generator', async route => {
+            if (route.request().method() !== 'POST') return route.continue();
+            writes.push({ key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
+            if (!lost) { lost = true; const response = await route.fetch(); if (!response.ok()) throw new Error(await response.text()); await route.abort(); }
+            else await route.continue();
+          });
+          await controls.getByRole('button', { name: 'Сохранить настройки подготовки', exact: true }).click();
+          await expect(controls.getByRole('status')).toContainText(/fetch|Network/i);
+          await controls.getByLabel('Seed подготовки', { exact: true }).fill('44');
+          await controls.getByRole('button', { name: 'Повторить неподтверждённый запрос', exact: true }).click();
+          await expect(controls.getByRole('status')).toContainText('новый текст оставлен черновиком');
+          if (JSON.stringify(writes[0]) !== JSON.stringify(writes[1])) throw new Error('Generator retry changed body or key');
+          await expect(controls.getByLabel('Seed подготовки', { exact: true })).toHaveValue('44');
+          await controls.getByRole('button', { name: 'Сохранить настройки подготовки', exact: true }).click();
+          await expect(controls.getByRole('status')).toContainText('Настройки записаны');
+          await page.unroute('**/workspaces/*/generator');
+          await controls.getByLabel('Файл данных', { exact: true }).selectOption('tuning.json');
+          await controls.getByLabel('Содержимое файла данных', { exact: true }).fill('{"settle_s": 3}');
+          await expect(controls.getByRole('button', { name: 'Закрепить сохранённую программу', exact: true })).toBeDisabled();
+          await controls.getByRole('button', { name: 'Сохранить файл данных', exact: true }).click();
+          await expect(controls.getByRole('status')).toContainText('Файл сохранён');
+          await controls.getByText('Окружение и бюджет подготовки', { exact: true }).click();
+          await controls.getByLabel('Время задания, с', { exact: true }).fill('25');
+          await controls.getByLabel('Процессорное время, с', { exact: true }).fill('25');
+          await controls.getByRole('button', { name: 'Закрепить сохранённую программу', exact: true }).click();
+          await expect(controls.getByRole('button', { name: 'Запустить подготовку', exact: true })).toBeEnabled();
+          const submitted = page.waitForResponse(response => response.url().endsWith('/scripts/jobs') && response.request().method() === 'POST');
+          await controls.getByRole('button', { name: 'Запустить подготовку', exact: true }).click();
+          const reply = await submitted;
+          if (!reply.ok()) throw new Error(await reply.text());
+          const queued = await reply.json();
+          const pending = await (await context.request.get(preparationInfo.workspaceURL + '/jobs/' + queued.job_id)).json();
+          if (!['QUEUED', 'WAITING_RESOURCE'].includes(pending.status)) throw new Error('Expected an unclaimed job, got ' + pending.status);
+          if (errors.length) throw new Error(errors.join('\n'));
+          await page.screenshot({ path: path.join(output, 'preparation-queued.png'), fullPage: true });
+          await writeFile(path.join(output, 'queued.json'), JSON.stringify({ status: 'PASS', phase: 'browser_submit',
+            project_id: initial.project_id, workspace_id: preparationInfo.workspaceURL.split('/').pop(), job_id: queued.job_id,
+            inputs, errors, requests, browser: browser.version(), duration_ms: performance.now() - started,
+            container_transport: 'MOCKED_PROTOCOL_FIXTURE', scientific_acceptance: false, target_acceptance: false }, null, 2));
+          throw submittedOnly;
+        }
+        if (dependencyStudy) {
+          const ws = await (await context.request.get(preparationInfo.workspaceURL)).json();
+          const changed = await context.request.post(preparationInfo.workspaceURL + '/files', {
+            headers: { ...headers, 'Idempotency-Key': 'tuning-change' },
+            data: { version: ws.version, changes: { 'tuning.json': JSON.stringify({ settle_s: 3 }) } },
+          });
+          if (!changed.ok()) throw new Error(await changed.text());
+        }
+        const adopted = await runPreparation({ ...preparationInfo, label: 'prepare-world-v2' });
+        preparationJob = adopted.job_id;
+        const current = await (await context.request.get(projectURL + '/branches/work')).json();
+        if (current.project.items['user-program-v2'].data.horizon_s !== 260 || current.project.items['user-program'].data.horizon_s !== 180)
+          throw new Error('New generated world did not preserve the original version');
+        if (collectionStudy && (current.project.items['user-program-v2'].data.observations[0].duration_s !== 25
+            || current.project.items['user-program'].data.observations[0].duration_s !== 20)) throw new Error('Generated row edit changed original or was lost');
+        if (dependencyStudy && (current.project.items['carrier-and-instruments-v2'].scenario.config.stations[0].settle_s !== 3
+            || current.project.items['carrier-and-instruments'].scenario.config.stations[0].settle_s !== 2)) throw new Error('Data file did not reach the new physical input');
+        inputs.world.name = 'user-program-v2'; inputs.source.name = 'carrier-and-instruments-v2';
+        await page.getByRole('button', { name: 'Проекты', exact: true }).click();
+        await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+        await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+        await expect(page.locator('.object-list').getByRole('button', { name: inputs.world.name + ' DataProduct', exact: true })).toBeVisible();
+        await page.locator('.object-list').getByRole('button', { name: inputs.pipeline.name + ' PipelineDefinition', exact: true }).click();
+        await page.getByLabel('Объект', { exact: true }).selectOption(inputs.world.name);
+        await page.getByLabel('Имя входа', { exact: true }).fill('world');
+        await page.getByRole('button', { name: /^(Добавить|Изменить) вход$/ }).click();
+        await page.getByRole('button', { name: 'Мир и модели', exact: true }).click();
+        await page.getByLabel('Сохранённый состав', { exact: true }).selectOption(inputs.world.name);
+        await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+        await page.screenshot({ path: path.join(output, 'generated-world-v2.png'), fullPage: true });
+      } else {
       await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
+      }
     }
     await page.locator('.react-flow__node[data-id="instrument-model:receiver_a"]').click();
     await expect(page.locator('#edge-inspector')).toContainText('example-mounted-radiometer');
@@ -158,6 +378,9 @@ try {
       await expect(table.locator('tbody tr')).toHaveCount(50);
       await page.screenshot({ path: path.join(output, 'goals-table.png'), fullPage: true });
       await table.getByRole('button', { name: 'Источник target', exact: true }).first().click();
+      await expect(table.getByRole('tab', { name: 'Задания', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(table.getByRole('region', { name: 'Объект наблюдения', exact: true })).toContainText('source:target');
+      await table.getByRole('button', { name: 'Открыть в каталоге источников', exact: true }).click();
       await expect(table.getByRole('tab', { name: 'Источники', exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(table.locator('tbody tr')).toHaveCount(1);
       await expect(table.locator('tbody')).toContainText('source:target');
@@ -194,11 +417,14 @@ try {
     await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', browser: browser.version(),
       duration_ms: performance.now() - started, source_revision: revision, accepted_revision: accepted.revision,
       project_id: initial.project_id, errors, requests, viewport: page.viewportSize(), gallery, goalStudy, twinStudy,
+      preparedInputs, parameterStudy, generatorStudy, collectionStudy, dependencyStudy, preparationJob, container_transport: preparedInputs ? 'MOCKED_PROTOCOL_FIXTURE' : null,
       scientific_acceptance: false, target_acceptance: false }, null, 2));
   } finally {
     await page.screenshot({ path: path.join(output, 'last.png'), fullPage: true });
     await writeFile(path.join(output, 'page.txt'), await page.locator('body').innerText());
   }
+} catch (error) {
+  if (error !== submittedOnly) throw error;
 } finally {
   if (browser) await browser.close();
   try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }

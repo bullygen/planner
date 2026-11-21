@@ -1,0 +1,71 @@
+"""Owner-selected public revisions, separate from membership and private branch access."""
+
+import json
+
+from sqlalchemy import select, update
+
+from aps_app.code.storage import read_source
+from aps_app.db.schema import members, projects
+from aps_app.projects.access import policy, project_view, require
+from planner.errors import PlannerError
+from planner.storage.local_project_store import digest
+
+
+class ProjectSharing:
+    def public_catalogue(self, *, after='', limit=30):
+        self._page(limit, 0)
+        with self.database.transaction() as connection:
+            rows = connection.execute(select(projects.c.id, projects.c.title, projects.c.public_revision.label('revision'))
+                .where(projects.c.ready == 1, projects.c.public_revision.is_not(None), projects.c.id > after)
+                .order_by(projects.c.id).limit(limit + 1)).mappings().all()
+            return {'projects': [dict(row) for row in rows[:limit]],
+                    'next_after': rows[limit - 1]['id'] if len(rows) > limit else None}
+
+    def visibility(self, project_id, actor):
+        with self.database.transaction() as connection:
+            project, _ = self._access(connection, project_id, actor)
+            if actor != project['owner']:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Публикацией управляет владелец')
+            return {'revision': project['public_revision'], 'version': project['visibility_version']}
+
+    def set_visibility(self, project_id, actor, *, revision, version):
+        if type(version) is not int or version < 0 or revision is not None and not isinstance(revision, str):
+            raise PlannerError('INPUT_INVALID', 'Нужны версия видимости и ревизия или null')
+        with self.database.transaction(write=True) as connection:
+            project, _ = self._access(connection, project_id, actor, lock=True)
+            if project['owner'] != actor:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Публикацией управляет владелец')
+            current = project['visibility_version']
+            if project['public_revision'] == revision and version in (current, current - 1):
+                return {'revision': revision, 'version': current}
+            if version != current:
+                raise PlannerError('REVISION_CONFLICT', 'Условия публикации изменились. Обновите сведения.')
+            if revision is not None:
+                self._revision(connection, project_id, revision)
+            connection.execute(update(projects).where(projects.c.id == project_id).values(
+                public_revision=revision, visibility_version=current + 1))
+            self._event(connection, project_id, 'visibility.changed', revision=revision)
+            return {'revision': revision, 'version': current + 1}
+
+    def public_snapshot(self, project_id, actor, *, revision, graph=None, status_only=False):
+        with self.database.transaction() as connection:
+            project = connection.execute(select(projects.c.title).where(projects.c.id == project_id,
+                projects.c.ready == 1, projects.c.public_revision == revision)).first()
+            if project is None or not revision:
+                raise PlannerError('PROJECT_NOT_FOUND', 'Публикация недоступна')
+            own = connection.execute(select(members.c.policy).where(members.c.project_id == project_id,
+                members.c.user_id == actor)).scalar_one_or_none()
+            access = json.loads(own) if own is not None else policy('reader')
+            require(access, 'read')
+            if status_only:
+                return {'revision': revision, 'scope_key': digest(access['read_paths'])}
+            row = self._revision(connection, project_id, revision)
+            snapshot = self._snapshot(project_id, row)
+            if graph is not None:
+                require(access, 'read', path='')
+                source = read_source(self, project_id, row, snapshot, access, graph)
+                # Publish declared code only. Workspace receipts stay in the member API.
+                return {key: source[key] for key in ('source_text', 'source_hash', 'source_path', 'manifest',
+                        'files', 'bundle_hash', 'source_map') if key in source} | {'revision': revision, 'object_name': graph}
+            return {'project_id': project_id, 'title': project.title, 'revision': revision, 'full_read': '' in access['read_paths'],
+                    'project': project_view(snapshot.to_dict(), access['read_paths'])}

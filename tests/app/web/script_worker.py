@@ -25,6 +25,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--job', required=True)
+    parser.add_argument('--output-name', default='answer')
     args = parser.parse_args()
     os.environ.pop('APS_DATABASE_URL', None)
     store = ProjectStore(args.output / 'data')
@@ -42,9 +43,9 @@ def main():
         supervise_job(store, jobs, job, executor='podman', container_executor=executor)
     final = jobs.get(job['id'])
     if final['status'] != 'COMPLETE':
-        raise RuntimeError(str(final))
+        raise RuntimeError(f"Script job {job['id']} finished with {final['status']}: {final.get('error')}")
     result = store.open(job['project_id']).get_item(final['result_name'])
-    payload = json.loads(store.read_artifact(job['project_id'], result.artifacts['answer']))
+    payload = json.loads(store.read_artifact(job['project_id'], result.artifacts[args.output_name]))
     (args.output / 'script-worker.json').write_text(json.dumps({'status': 'PASS', 'output': payload,
         'starts': runtime.starts, 'container_acceptance': False}, indent=2))
 

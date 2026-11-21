@@ -1,6 +1,7 @@
 """Explicit HTTP execution against an APS project, using its existing MSB queue."""
 
 import base64
+import hashlib
 import json
 import math
 import os
@@ -8,6 +9,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from planner.errors import PlannerError
@@ -143,6 +145,15 @@ class JobHandle:
             raise RemoteError('REMOTE_REVISION_MISMATCH', 'Результат не принадлежит закреплённой ревизии')
         return value
 
+    def read_value(self, path, *, step=None):
+        """Read one recorded scalar and its publication identity without rerunning the model."""
+        value = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/value',
+                                     params={'path': path, **({'step': step} if step is not None else {})})
+        if (value.get('revision') != self.revision or value.get('job_id') != self.job_id
+                or value.get('path') != path or value.get('step') != step or 'value' not in value):
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Поле не принадлежит выбранному результату')
+        return value
+
     def to_dict(self):
         return {'project_id': self.client.project_id, 'job_id': self.job_id,
                 'revision': self.revision, 'request_key': self.request_key}
@@ -209,6 +220,10 @@ class RemotePlanner:
                 if attempt + 1 == attempts:
                     raise RemoteError('REMOTE_UNAVAILABLE', 'Ответ сервера не получен; повторите ту же команду с сохранённым ключом',
                                       request_key=request_key) from error
+        return self._response(response, request_key)
+
+    @staticmethod
+    def _response(response, request_key=None):
         try:
             value = response.json()
         except ValueError as error:
@@ -220,16 +235,81 @@ class RemotePlanner:
                               status_code=response.status_code, response=value, request_key=request_key)
         return value
 
+    def upload_file(self, path, *, media_type='application/octet-stream'):
+        """Stream a local scientific input into this project's CAS and verify its returned identity."""
+        from planner.storage.local_project_store import artifact_reference
+        with Path(path).open('rb') as source:
+            size = os.fstat(source.fileno()).st_size
+            checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+            ref = artifact_reference(checksum, size, role='project-input', media_type=media_type)
+            for attempt in range(2):
+                source.seek(0)
+                try:
+                    response = self._http.put(self.base_url + '/api/v1/projects/' + self.project_id + '/inputs/' + checksum,
+                        params={'size_bytes': size, 'filename': Path(path).name}, headers={'Content-Type': media_type, 'Content-Length': str(size)}, content=source)
+                    break
+                except self._httpx.TransportError as error:
+                    if attempt:
+                        raise RemoteError('REMOTE_UNAVAILABLE', 'Не получено подтверждение загрузки файла', sha256=checksum) from error
+        if self._response(response) != ref.to_dict():
+            raise RemoteError('REMOTE_RESPONSE_INVALID', 'Сервер вернул другую идентичность файла')
+        return ref
+
+    def inputs(self, *, after='', limit=25):
+        return self._request('GET', '/inputs', params={'after': after, 'limit': limit})
+
     def revision(self, branch_id='main', *, revision=None):
         return self._request('GET', '/branches/' + _identifier(branch_id),
                              params={'revision': revision} if revision is not None else None)
 
-    def fork(self, revision, branch_id):
-        return self._request('POST', '/branches', body={'revision': revision, 'branch_id': _identifier(branch_id)})
+    def branches(self, *, after='', limit=30):
+        return self._request('GET', '/branches', params={'after': after, 'limit': limit})
 
-    def configure(self, branch_id, base_revision, entity, *, source_text=None):
+    def history(self, revision, *, limit=20):
+        return self._request('GET', '/revisions/' + _identifier(revision) + '/history', params={'limit': limit})
+
+    def compare_revisions(self, before, after, *, offset=0, limit=25):
+        return self._request('GET', '/compare', params={'before': before, 'after': after, 'offset': offset, 'limit': limit})
+
+    def fork(self, revision, branch_id, *, request_key=None):
+        return self._request('POST', '/branches', body={'revision': revision, 'branch_id': _identifier(branch_id)},
+                             request_key=request_key)
+
+    def copy_project(self, revision, title, *, request_key=None):
+        """Create an independent private project from a permitted revision of this source."""
+        return self._request('POST', '/forks', body={'revision': revision, 'title': title},
+                             request_key=uuid.uuid4().hex if request_key is None else request_key)
+
+    def propose(self, branch, revision, title, *, request_key=None):
+        return self._request('POST', '/reviews', body={'branch': branch, 'revision': revision, 'title': title},
+                             request_key=uuid.uuid4().hex if request_key is None else request_key)
+
+    def reviews(self, *, offset=0, limit=25):
+        return self._request('GET', '/reviews', params={'offset': offset, 'limit': limit})
+
+    def review(self, identity):
+        return self._request('GET', '/reviews/' + _identifier(identity))
+
+    def configure(self, branch_id, base_revision, entity, *, source_text=None, source_origin=None, request_key=None):
         return self._request('POST', '/branches/' + _identifier(branch_id) + '/configure',
-                             body={'base_revision': base_revision, 'entity': entity, 'source_text': source_text})
+                             body={'base_revision': base_revision, 'entity': entity, 'source_text': source_text,
+                                   **({'source_origin': source_origin} if source_origin is not None else {})},
+                             request_key=request_key)
+
+    def workflow(self, branch_id, object_name, *, revision=None):
+        value = self._request('GET', '/branches/' + _identifier(branch_id) + '/workflow',
+            params={'object_name': object_name, **({'revision': revision} if revision is not None else {})})
+        if value.get('object_name') != object_name or revision is not None and value.get('revision') != revision:
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Исходник не соответствует выбранному графу или ревизии')
+        return value
+
+    def open_workspace(self, branch_id, revision, *, graph_name='', prepared_object=None):
+        from planner.client.workspace import WorkspaceHandle
+        value = self._request('POST', '/workspaces', body={'branch_id': _identifier(branch_id), 'revision': revision,
+            'graph_name': graph_name, **({'prepared_object': prepared_object} if prepared_object is not None else {})})
+        if value.get('project_id') != self.project_id or value.get('branch_id') != branch_id:
+            raise RemoteError('REMOTE_WORKSPACE_MISMATCH', 'Получена рабочая область другого проекта или ветви')
+        return WorkspaceHandle(self, _identifier(value['id']), branch_id)
 
     def submit(self, branch_id, revision, operation, object_name, *, attributes=None, request_key=None, environment=None):
         _outside_job()

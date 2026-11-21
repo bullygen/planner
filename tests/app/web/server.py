@@ -19,13 +19,29 @@ def main():
     parser.add_argument('--run-options', action='store_true')
     parser.add_argument('--no-worker', action='store_true')
     parser.add_argument('--script-environment', action='store_true')
+    parser.add_argument('--resume-chat', action='store_true', help='Reopen an existing real browser chat fixture')
+    parser.add_argument('--resume-hosted', action='store_true', help='Reopen the completed code-server/worker fixture')
+    parser.add_argument('--ready-file', type=Path, help='Write this invocation’s loopback URL to a private file')
+    parser.add_argument('--resume', action='store_true', help='Resume this fixture database without changing accounts, environments or policy')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.resume_chat:
+        if not (args.output / 'chat-answered.json').is_file():
+            raise RuntimeError('No persisted browser chat to restore')
+        args.resume = True
+    if args.resume_hosted:
+        report = json.loads((args.output / 'report.json').read_text())
+        if report.get('status') != 'PASS' or not report.get('queue_survived_editor'):
+            raise RuntimeError('Resume requires a completed hosted-IDE job')
+        args.resume = True
+    if args.resume and not (args.resume_chat or args.resume_hosted) and not (args.output / 'queued.json').is_file():
+        raise RuntimeError('Resume requires the completed browser-submit phase')
     os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str((args.output / 'data/system/jobs.sqlite').absolute())))
     app = create_app(args.output / 'data', allow_insecure_lan=True, allowed_hosts=['127.0.0.1'], authentication_mode='password')
-    app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
-    app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')
-    if args.script_environment:
+    if not args.resume:
+        app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
+        app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')
+    if args.script_environment and (not args.resume or args.resume_hosted and not (args.output / 'script-environment.json').exists()):
         from aps_app.catalogue.manifest import export_environment
         from aps_app.catalogue.store import EnvironmentStore
 
@@ -36,8 +52,11 @@ def main():
         EnvironmentStore(app.state.jobs.queue.database).publish('browser-script', manifest)
         app.state.jobs.queue.resources.configure_pool('scripts', executor='podman',
             capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
+        if not args.no_worker or args.resume_hosted:
+            app.state.jobs.queue.resources.configure_pool('browser-process', executor='process',
+                capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
         (args.output / 'script-environment.json').write_text(json.dumps(manifest))
-    if args.run_options:
+    if args.run_options and not args.resume:
         from copy import deepcopy
 
         from aps_app.catalogue.manifest import export_environment
@@ -66,12 +85,13 @@ def main():
                               'cpu_count': 1, 'simulator_calls': 20, 'cancel_grace_s': 2}
         update_policy(app.state.store.root, policies, status['revision'])
     worker = None if args.no_worker else subprocess.Popen([sys.executable, '-I', '-c',
-        'import sys; from aps_app.jobs.worker import run_worker; run_worker(sys.argv[1])', str(app.state.store.root)])
+        'import sys; from aps_app.jobs.worker import run_worker; run_worker(sys.argv[1], pool_id=sys.argv[2] or None)',
+        str(app.state.store.root), 'browser-process' if args.script_environment else ''])
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(128)
         url = 'http://127.0.0.1:' + str(listener.getsockname()[1])
-        (args.output / 'server.json').write_text(json.dumps({'url': url}) + '\n')
+        (args.ready_file or args.output / 'server.json').write_text(json.dumps({'url': url}) + '\n')
         server = uvicorn.Server(uvicorn.Config(app, log_level='warning'))
         try:
             server.run(sockets=[listener])

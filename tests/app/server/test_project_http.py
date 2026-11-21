@@ -64,6 +64,74 @@ def test_managed_http_revision_conflict_scope_and_legacy_bypass(clients):
     assert editor.get('/api/v1/projects').status_code == 401
 
 
+def test_project_history_compares_only_visible_fields_and_pins_ancestors(clients):
+    _, sessions = clients
+    owner, editor, stranger = (sessions[name] for name in ('owner', 'editor', 'stranger'))
+    created = owner.post('/api/v1/projects', json={'title': 'History'}).json()
+    url = '/api/v1/projects/' + created['project_id']
+    base = created['revision']
+    owner.post(url + '/branches', json={'branch_id': 'observations', 'revision': base}).raise_for_status()
+    owner.put(url + '/members/editor', json={'role': 'editor', 'read_paths': ['/items/receiver/data'],
+                                              'write_paths': ['/items/receiver/data']}).raise_for_status()
+    def publish(revision, name, value):
+        return owner.post(url + '/branches/observations/configure', json={'base_revision': revision,
+            'entity': {'type': 'DataProduct', 'name': name, 'format_id': 'history-test', 'data': value}}).raise_for_status().json()['revision']
+    visible = publish(base, 'receiver', {'value': 25, 'note': None})
+    head = publish(visible, 'private-config', {'private-value': 'calibration-file'})
+    route = url + '/revisions/' + head + '/history'
+    first = editor.get(route, params={'limit': 1}).raise_for_status().json()
+    assert first['next_revision'] == visible and first['revisions'][0]['author_name'] == 'owner'
+    newer = publish(head, 'later', {'v': 7})
+    second = editor.get(url + '/revisions/' + first['next_revision'] + '/history').json()
+    assert [row['id'] for row in second['revisions']] == [visible, base] and second['next_revision'] is None
+    branches = editor.get(url + '/branches', params={'limit': 1}).json()
+    assert branches['branches'][0]['id'] == 'main'
+    work, = editor.get(url + '/branches', params={'after': branches['next_after']}).json()['branches']
+    assert (work['head_revision'], work['base_revision']) == (newer, base)
+    assert editor.get(url + '/compare', params={'before': visible, 'after': head}).json()['changes'] == []
+    comparison = editor.get(url + '/compare', params={'before': base, 'after': head}).json()
+    assert comparison['changes'] == [{'path': '/items', 'kind': 'added', 'before': None,
+        'after': {'text': '{"receiver": {"data": {"note": null, "value": 25}}}', 'truncated': False}}]
+    assert stranger.get(route).status_code == stranger.get(url + '/branches').status_code == 404
+    other = owner.post('/api/v1/projects', json={'title':'Elsewhere'}).json()
+    assert owner.get(url + '/compare', params={'before': base, 'after': other['revision']}).status_code == 404
+    owner.delete(url + '/members/editor').raise_for_status()
+    assert editor.get(route).status_code == editor.get(url + '/compare', params={'before': base, 'after': head}).status_code == 404
+
+
+def test_project_owner_selects_accounts_and_stale_roster_edits_preserve_access(clients):
+    app, sessions = clients
+    app.state.auth.create_user('lead', 'bounded-http-test-password', 'planner')
+    with TestClient(app) as owner:
+        login = owner.post('/api/session/login', json={'username': 'lead', 'password': 'bounded-http-test-password'}).json()
+        owner.headers['x-csrf-token'] = login['csrf_token']
+        project = owner.post('/api/v1/projects', json={'title': 'Private experiment'}).json()['project_id']
+        root = '/api/v1/projects/' + project
+        assert owner.get('/api/admin/users').status_code == 403
+        assert owner.get('/api/v1/projects').json()[0]['is_owner']
+        first = owner.get(root + '/members').json()['users']
+        assert len(first) == 1 and first[0]['username'] == 'lead'
+        match, = owner.get(root + '/member-candidates', params={'search': 'EDIT'}).json()['users']
+        assert set(match) == {'id', 'username'} and match['username'] == 'editor'
+        assert owner.get(root + '/member-candidates', params={'search': '%'}).json()['users'] == []
+        url = root + '/members/' + match['id']
+        actor = sessions['editor']
+        assert sessions['stranger'].get(root + '/member-candidates').status_code == 404
+        body = {'role': 'reader', 'read_paths': ['/items/visible']}
+        owner.put(url, json=body, headers={'If-None-Match': '*'}).raise_for_status()
+        assert owner.put(url, json=body, headers={'If-None-Match': '*'}).status_code == 412
+        assert actor.get(root + '/members').status_code == actor.get(root + '/member-candidates').status_code == 403
+        assert owner.get(root + '/member-candidates', params={'search': 'editor'}).json()['users'] == []
+        roster = owner.get(root + '/members').json()['users']
+        old = next(row['etag'] for row in roster if row['id'] == match['id'])
+        owner.put(url, json={**body, 'role': 'operator'}, headers={'If-Match': '"' + old + '"'}).raise_for_status()
+        assert owner.delete(url, headers={'If-Match': '"' + old + '"'}).status_code == 412
+        assert actor.get(root + '/branches/main').json()['access']['capabilities'] == ['read', 'run']
+        updated = next(row for row in owner.get(root + '/members').json()['users'] if row['id'] == match['id'])
+        owner.delete(url, headers={'If-Match': '"' + updated['etag'] + '"'}).raise_for_status()
+        assert actor.get(root + '/branches/main').status_code == 404
+
+
 def test_legacy_ids_csrf_and_path_guards(clients):
     _, sessions = clients
     owner = sessions['owner']

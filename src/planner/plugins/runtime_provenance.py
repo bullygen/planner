@@ -13,11 +13,11 @@ def evaluation_inputs(intent):
     settings = intent.scenario.config.get('science', {}).get('delay_model')
     if not isinstance(settings, dict) or settings.get('engine') != 'ariadna':
         return {}
-    from pathlib import Path
     from planner.plugins.science.astrometry.ariadna import file_identity
-    catalogue = Path(settings['eop_path']).expanduser().resolve().parent
-    paths = {'ephemeris': settings['ephemeris_path'], 'eop': settings['eop_path'],
-             **{name: catalogue / name for name in ('VLBI_ocload_40.cat', 'VLBI_atmload4_12.cat', 'antenna-info.cat')}}
+    from planner.plugins.science.astrometry.ariadna_inputs import input_paths, references
+    if 'file_refs' in settings:
+        return {'delay_model': {key: {'sha256': ref.sha256, 'size_bytes': ref.size_bytes} for key, ref in references(settings).items()}}
+    paths = input_paths(settings)
     return {'delay_model': {key: file_identity(path) for key, path in paths.items()}}
 
 

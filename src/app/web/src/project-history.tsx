@@ -1,0 +1,134 @@
+import { useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { branchUrl, projectUrl, request } from './api.ts';
+import type { Branch } from './api.ts';
+import { useProjectEvents } from './project-events.ts';
+import { ForkForm, PublicationSettings, SnapshotSource } from './project-publication.tsx';
+import ProjectReviews from './project-reviews.tsx';
+import SavedResult from './saved-result.tsx';
+
+type BranchInfo = { id: string; head_revision: string; owner_name: string | null; owner: string; protected: boolean };
+type Revision = { id: string; parent_id: string | null; author: string; author_name: string | null; created_at: string };
+type Preview = { text: string; truncated: boolean };
+type Change = { path: string; kind: string; before: Preview | null; after: Preview | null };
+type Run = { id: string; operation: string; status: string; code_commit: string | null };
+
+function RevisionRuns({ project, branch, revision }: { project: string; branch: string; revision: string }) {
+  const [job, setJob] = useState('');
+  const listing = useInfiniteQuery({ queryKey: ['history-runs', project, branch, revision], initialPageParam: 0,
+    queryFn: ({ pageParam }) => request<{ runs: Run[] }>(branchUrl(project, branch) + '/runs?' + new URLSearchParams({
+      revision, offset: String(pageParam), limit: '20' })),
+    getNextPageParam: (page, _, offset) => page.runs.length === 20 ? offset + 20 : undefined });
+  const result = useQuery({ queryKey: ['history-job', project, revision, job], enabled: !!job,
+    queryFn: () => request<{ revision: string; result: unknown }>(projectUrl(project) + '/jobs/' + job + '/result') });
+  const runs = listing.data?.pages.flatMap(page => page.runs) ?? [];
+  if (listing.error) return <p role="alert">{String(listing.error)}</p>;
+  return <section aria-label="Задания этой ревизии"><h3>Задания этой ревизии в ветви</h3>
+    {listing.isPending ? <p>Загрузка…</p> : !runs.length && <p>Заданий нет.</p>}
+    {runs.map(run => <p key={run.id}>{run.operation} · {run.status} · <code>{run.id}</code>
+      {run.code_commit && <small>Git · {run.code_commit}</small>}
+      {run.status === 'COMPLETE' && <button onClick={() => setJob(run.id)}>Результат {run.id.slice(0, 8)}</button>}</p>)}
+    {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё задания</button>}
+    {result.error ? <p role="alert">{String(result.error)}</p> : result.data?.revision === revision &&
+      <SavedResult result={result.data.result} />}
+  </section>;
+}
+
+function Difference({ project, before, after }: { project: string; before: string; after: string }) {
+  const comparison = useInfiniteQuery({ queryKey: ['history-diff', project, before, after], initialPageParam: 0,
+    queryFn: ({ pageParam }) => request<{ changes: Change[]; next_offset: number | null }>(projectUrl(project) + '/compare?' +
+      new URLSearchParams({ before, after, offset: String(pageParam) })), getNextPageParam: page => page.next_offset });
+  if (comparison.error) return <p role="alert">{String(comparison.error)}</p>;
+  if (!comparison.data) return <p>Загрузка изменений…</p>;
+  const changes = comparison.data.pages.flatMap(page => page.changes);
+  const preview = (value: Preview | null) => value ? value.text + (value.truncated ? '…' : '') : '—';
+  return <section aria-label="Изменённые поля">{changes.length ? <table>
+    <thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead><tbody>
+      {changes.map(row => <tr key={row.path}><th scope="row"><code>{row.path}</code></th>
+        <td><code>{preview(row.before)}</code></td><td><code>{preview(row.after)}</code></td></tr>)}
+    </tbody></table> : <p>Доступные поля совпадают.</p>}
+    {comparison.hasNextPage && <button onClick={() => void comparison.fetchNextPage()}>Ещё изменения</button>}
+  </section>;
+}
+
+function BranchHistory({ project, branch, branches, canPublish, user, onOpen, onCopy }: {
+  project: string; branch: BranchInfo; branches: BranchInfo[]; canPublish: boolean; user: string; onOpen: (branch: string) => void; onCopy: (id: string) => void }) {
+  const [chosen, setChosen] = useState(''), [base, setBase] = useState('');
+  const [anchor, setAnchor] = useState(branch.head_revision);
+  const [name, setName] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [showRuns, setShowRuns] = useState(false);
+  const [showReviews, setShowReviews] = useState(false);
+  const history = useInfiniteQuery({ queryKey: ['project-history', project, anchor],
+    initialPageParam: anchor, queryFn: ({ pageParam }) =>
+      request<{ revisions: Revision[]; next_revision: string | null }>(projectUrl(project) + '/revisions/' + pageParam + '/history'),
+    getNextPageParam: page => page.next_revision });
+  const rows = history.data?.pages.flatMap(page => page.revisions) ?? [];
+  const revision = chosen || anchor, current = rows.find(row => row.id === revision);
+  const snapshot = useQuery({ queryKey: ['history-snapshot', project, branch.id, revision],
+    queryFn: () => request<Branch>(branchUrl(project, branch.id) + '?revision=' + encodeURIComponent(revision)) });
+  if (history.error || snapshot.error) return <p role="alert">{String(history.error ?? snapshot.error)}</p>;
+  if (!current || !snapshot.data) return <p>Загрузка истории…</p>;
+  const compareTo = base || current.parent_id;
+  const candidates = new Map(rows.map(row => [row.id, row.id.slice(0, 12)]));
+  for (const b of branches) candidates.set(b.head_revision, b.id + ' · ' + b.head_revision.slice(0, 12));
+  if (current.parent_id && !candidates.has(current.parent_id)) candidates.set(current.parent_id, current.parent_id);
+  async function fork() {
+    setBusy(true); setError('');
+    try {
+      await request(projectUrl(project) + '/branches', { revision, branch_id: name }, 'history-' + revision + '-' + name);
+      onOpen(name);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  }
+  return <section>
+    {anchor !== branch.head_revision && <button onClick={() => { setAnchor(branch.head_revision); setChosen(''); setBase(''); }}>Показать новую ревизию ветви</button>}
+    <label>Принятая ревизия<select value={revision} onChange={e => { setChosen(e.target.value); setBase(''); }}>
+      {rows.map(row => <option key={row.id} value={row.id}>{new Date(row.created_at).toLocaleString()} · {row.author_name ?? row.author} · {row.id.slice(0, 12)}</option>)}
+    </select></label>
+    {history.hasNextPage && <button onClick={() => void history.fetchNextPage()}>Более ранние версии</button>}
+    <p>Ревизия <code>{current.id}</code> · {current.author_name ?? current.author}</p>
+    {current.parent_id && <small>Родительская версия · {current.parent_id}</small>}
+    <details><summary>Снимок конфигурации</summary><pre>{JSON.stringify(snapshot.data.project, null, 2)}</pre></details>
+    {snapshot.data.access.read_paths.includes('') && <SnapshotSource key={revision} items={snapshot.data.project.items ?? {}}
+      endpoint={graph => branchUrl(project, branch.id) + '/workflow?' + new URLSearchParams({ revision, object_name: graph })} />}
+    <label>Сравнить с версией<select value={compareTo ?? ''} onChange={e => setBase(e.target.value)}>
+      {!current.parent_id && <option value="">Выберите версию</option>}
+      {Array.from(candidates, ([id, label]) => id !== revision && <option key={id} value={id}>{label}</option>)}
+    </select></label>
+    {compareTo && <Difference project={project} before={compareTo} after={revision} />}
+    {snapshot.data.access.read_paths.includes('') && <details open={showRuns} onToggle={e => setShowRuns(e.currentTarget.open)}>
+      <summary>Вычисления</summary>{showRuns && <RevisionRuns key={revision} project={project} branch={branch.id} revision={revision} />}
+    </details>}
+    {snapshot.data.access.capabilities.includes('fork') && <form onSubmit={e => { e.preventDefault(); void fork(); }}>
+      <label>Имя новой ветви<input value={name} required maxLength={80} pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" onChange={e => setName(e.target.value)} /></label>
+      <button disabled={busy}>Создать ветвь от выбранной версии</button></form>}
+    {error && <p role="alert">{error}</p>}
+    {snapshot.data.access.read_paths.includes('') && snapshot.data.access.capabilities.includes('fork.project') &&
+      <ForkForm key={revision} project={project} revision={revision} user={user} onCopy={onCopy} />}
+    {canPublish && <PublicationSettings project={project} revision={revision} />}
+    <details open={showReviews} onToggle={e => setShowReviews(e.currentTarget.open)}><summary>Совместные изменения</summary>
+      {showReviews && <ProjectReviews key={revision} project={project} branch={branch.id} revision={revision} user={user} owner={canPublish}
+        canPropose={branch.owner === user && !branch.protected && revision === branch.head_revision && snapshot.data.access.capabilities.includes('edit')}
+        difference={(before, after) => <Difference project={project} before={before} after={after} />} />}</details>
+  </section>;
+}
+
+export default function ProjectHistory({ project, title, canPublish, user, onBack, onOpen, onCopy }: {
+  project: string; title: string; canPublish: boolean; user: string; onBack: () => void; onOpen: (branch: string) => void; onCopy: (id: string) => void }) {
+  useProjectEvents(project);
+  const [branch, setBranch] = useState('main');
+  const listing = useInfiniteQuery({ queryKey: ['history-branches', project], initialPageParam: '',
+    queryFn: ({ pageParam }) => request<{ branches: BranchInfo[]; next_after: string | null }>(projectUrl(project) +
+      '/branches?after=' + encodeURIComponent(pageParam)), getNextPageParam: page => page.next_after });
+  const all = listing.data?.pages.flatMap(page => page.branches) ?? [];
+  const selected = all.find(row => row.id === branch) ?? all[0];
+  return <main className="projects project-history"><header><h1>{title} · История</h1><button onClick={onBack}>К проектам</button></header>
+    {listing.error ? <p role="alert">{String(listing.error)}</p> : selected && <>
+      <label>Ветвь проекта<select value={selected.id} onChange={e => setBranch(e.target.value)}>
+        {all.map(row => <option key={row.id} value={row.id}>{row.id} · {row.owner_name ?? row.owner}</option>)}
+      </select></label>
+      {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё ветви</button>}
+      <button onClick={() => onOpen(selected.id)}>Открыть текущую версию ветви</button>
+      <BranchHistory key={selected.id} project={project} branch={selected} branches={all} canPublish={canPublish} user={user} onOpen={onOpen} onCopy={onCopy} />
+    </>}
+  </main>;
+}

@@ -57,6 +57,10 @@ def test_whole_file_apply_and_graph_edit_share_the_existing_publication_boundary
     source = service.projects.read_source(project, 'work', 'owner', object_name='region-graph')
     assert source['source_text'] == files['main.py'] and source['files']['main.py'] == files['main.py']
     assert source['workspace']['source_hash'] == source['bundle_hash']
+    assert service.projects.read_bindings(project, 'work', 'owner', object_name='region-graph',
+        revision=accepted['revision'])['bindings'] == {'item': 'input'}
+    service.projects.set_member(project, 'owner', 'graph-reader', role='reader', read_paths=['/items/region-graph'])
+    assert service.projects.read_bindings(project, 'work', 'graph-reader', object_name='region-graph')['bindings'] == {}
     changed = deepcopy(source['entity']); changed['name'] = 'changed'; changed['steps']['label']['attributes']['get'] = 'type'
     edited = service.projects.configure(project, 'work', 'owner', base_revision=accepted['revision'],
         entity=changed, source_origin='region-graph')

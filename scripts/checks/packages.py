@@ -42,7 +42,8 @@ def check(wheel, prefix, source):
         assert not any(path.startswith(('scenarios/', 'adapters/', 'security/', 'ui/')) for path in observed)
     else:
         assert not extensions
-        assert 'ui/index.html' in observed
+        assert 'web_assets/index.html' in observed
+        assert not any(path.startswith(('ui/', 'legacy_views/')) for path in observed)
     return {'wheel': str(wheel), 'sha256': checksum(wheel), 'size_bytes': wheel.stat().st_size,
             'source': str(source), 'source_files_verified': len(observed), 'extensions': extensions,
             'files': observed}

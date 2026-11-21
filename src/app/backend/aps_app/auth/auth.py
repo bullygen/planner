@@ -31,7 +31,7 @@ from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_write, json_bytes
 
 ROLE_LEVEL = {'viewer': 0, 'planner': 1, 'admin': 2}
-TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'docs.edit'})
+TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'fork.project', 'docs.edit'})
 TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
 IDE_TICKET_AUDIENCE = 'aps-ide-ticket-v1'
 IDE_SESSION_AUDIENCE = 'aps-ide-session-v1'
@@ -439,12 +439,16 @@ class AuthStore:
                     'credential_id': row['id'], 'agent_id': row['agent_id'], 'project_id': row['project_id'],
                     'scopes': json.loads(row['scopes'])}
 
-    def tokens(self, user_id):
+    def tokens(self, user_id, *, project_id=None, audience=None):
+        query = select(auth_tokens).where(auth_tokens.c.account_id == user_id)
+        if project_id is not None:
+            query = query.where(auth_tokens.c.project_id == project_id)
+        if audience is not None:
+            query = query.where(auth_tokens.c.audience == audience)
         with self.database.transaction() as connection:
             return [{key: (json.loads(row[key]) if key == 'scopes' else row[key]) for key in
                      ('id', 'project_id', 'scopes', 'audience', 'agent_id', 'created', 'expires', 'revoked')}
-                    for row in connection.execute(select(auth_tokens).where(auth_tokens.c.account_id == user_id)
-                        .order_by(auth_tokens.c.created.desc()).limit(200)).mappings()]
+                    for row in connection.execute(query.order_by(auth_tokens.c.created.desc()).limit(200)).mappings()]
 
     def revoke_workspace_tokens(self, user_id, project_id, workspace_id):
         self._ide_identity(workspace_id, 1)

@@ -11,7 +11,7 @@ import TwinConnectionHelp from './twin-connection-view.tsx';
 import type { Choice, Choices, Description, Entry, FormCatalogue, FormProject, Path } from './input-contracts.ts';
 
 export type DomainContext = { projectId: string; branchId: string; revision: string; project: FormProject;
-  readPaths: string[]; catalogue: FormCatalogue; forms: Record<string, FormDescriptor> };
+  readPaths: string[]; capabilities?: string[]; protected?: boolean; catalogue: FormCatalogue; forms: Record<string, FormDescriptor> };
 export type FieldContext = Partial<DomainContext> & { rootData: any; rootPath?: Path; readOnlyFields?: string[]; updateRoot: (data: any) => void };
 const native = getDefaultRegistry().fields;
 const roles = [['outer', 'L1 · Оптимизация'], ['scheduler', 'L2 · Расписание'], ['twin', 'L3 · Двойник'],

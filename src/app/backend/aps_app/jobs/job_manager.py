@@ -112,6 +112,8 @@ class JobManager:
                         'provider_id': descriptor.provider_id, 'provider_version': descriptor.provider_version,
                         'descriptor_sha256': digest(descriptor.describe())}
             requirements = descriptor.execution_requirements(subject, attributes, context=planner)
+            from aps_app.jobs.execution_receipt import require_environment
+            require_environment(requirements, selected_environment[1]['digest'] if selected_environment is not None else None)
             requested = attributes.get("compute_budget")
             if operation == 'run_task':
                 from planner.storage.payloads import hydrate

@@ -44,6 +44,10 @@ class RunScript(PlannerOperation):
     def _run_script_dataproduct(self, obj, attributes):
         runtime = script_context()
         value = validate_spec(obj, self.planner)
+        from aps_app.jobs.execution_receipt import require_environment
+        environment = runtime['request'].get('provenance', {}).get('environment') or {}
+        require_environment(requirements(obj, attributes, self.planner),
+            environment.get('manifest_digest'))
         inputs_root = runtime['container']['input_root']
         manifest = load_bundle(self.planner.artifact_store, self.planner.project.name, value['code_ref'])
         for name, raw in manifest['files'].items():

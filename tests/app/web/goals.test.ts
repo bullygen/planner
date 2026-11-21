@@ -36,6 +36,18 @@ test('native Goals and non-observation actions retain explicit zero and unknown 
   assert.equal(goalRows({ type: 'DataProduct', name: 'unrelated', data: { observations: ['not goals'] } }).length, 0);
 });
 
+test('selection follows the goal ID when a generated collection changes order', () => {
+  const entity = { type: 'DataProduct', name: 'world', format_id: 'experiment-system-1.0', data: {
+    observations: [{ id: 'a', duration_s: 20 }, { id: 'b', duration_s: 30 }],
+  } };
+  const selected = goalRows(entity)[0].key;
+  entity.data.observations.reverse();
+  const row = goalRows(entity).find(row => row.key === selected);
+  assert.equal(row?.id, 'a');
+  assert.equal(row?.index, 1);
+  assert.equal(row?.value.duration_s, 20);
+});
+
 test('catalog targets stay in source tables and references, not individual graph nodes or model-only nodes', () => {
   const world: World = { type: 'DataProduct', name: 'world', format_id: 'experiment-system-1.0', data: {
     system_id: 'catalogue', components: Array.from({ length: 10000 }, (_, i) => ({

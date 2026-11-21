@@ -1,9 +1,10 @@
 """Project-scoped official MCP transport, sharing HTTP service boundaries."""
 
+import hashlib
 import json
 from contextlib import asynccontextmanager
 from functools import wraps
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -111,6 +112,21 @@ def build_server(app, *, check_paths):
         return await run_in_threadpool(method, who['project_id'], *args, who['user_id'], **kwargs)
 
     @tool()
+    async def list_project_branches(ctx: Context, after: str = '', limit: int = 30) -> dict[str, Any]:
+        """List project branches and their pinned head revisions."""
+        return await invoke(ctx, projects.list_branches, after=after, limit=limit)
+
+    @tool()
+    async def revision_history(ctx: Context, revision: str, limit: int = 20) -> dict[str, Any]:
+        """Read accepted ancestors starting at revision; continue at next_revision."""
+        return await invoke(ctx, projects.history, revision=revision, limit=limit)
+
+    @tool()
+    async def compare_revisions(ctx: Context, before: str, after: str, offset: int = 0, limit: int = 25) -> dict[str, Any]:
+        """Compare visible configuration fields in two immutable revisions of this project."""
+        return await invoke(ctx, projects.compare_revisions, before=before, after=after, offset=offset, limit=limit)
+
+    @tool()
     async def inspect_catalogue(ctx: Context, query: str = '', offset: int = 0, limit: int = 20) -> dict[str, Any]:
         """Read installed operation contracts; no physical computation or provider installation."""
         await principal(ctx)
@@ -134,7 +150,7 @@ def build_server(app, *, check_paths):
         if source != 'project':
             raise PlannerError('INPUT_INVALID', 'source: reference или project')
         result = await run_in_threadpool(docs.list, who['project_id'], who['user_id'], query=query)
-        return {**result, 'pages': result['pages'][offset:offset + limit], 'total': len(result['pages']), 'offset': offset}
+        return {**result, 'can_edit': result['can_edit'] and 'docs.edit' in who['scopes'], 'pages': result['pages'][offset:offset + limit], 'total': len(result['pages']), 'offset': offset}
 
     @tool()
     async def read_document(ctx: Context, identifier: str, source: str = 'reference',
@@ -149,6 +165,37 @@ def build_server(app, *, check_paths):
             raise PlannerError('INPUT_INVALID', 'source: reference или project')
         content = result.pop('content' if source == 'reference' else 'markdown')
         return {**result, **text_page(content, offset=offset, limit=limit)}
+
+    @tool()
+    async def article_history(ctx: Context, path: str, revision: str | None = None,
+                              offset: int = 0, limit: int = 20) -> dict[str, Any]:
+        """List this project article's published Git commits, authors and synchronization receipts.
+        Use revision and next_offset from the first page to keep pagination stable."""
+        return await invoke(ctx, docs.history, path=path, revision=revision, offset=offset, limit=limit)
+
+    @tool(write=True)
+    async def save_project_article(ctx: Context, path: str, base_commit: str | None, markdown: str,
+                                   subject: str | None, request_key: str) -> dict[str, Any]:
+        """Save full Markdown to the project's shared Git book with docs.edit. Use search_docs(source='project').head
+        as base_commit (null for an empty book). Pass the existing subject ID to keep its link or null for a
+        general article. SAVED confirms a local commit; check sync_status separately. CONFLICT retains a private draft."""
+        return await invoke(ctx, docs.save, capability='docs.edit', path=path, base_commit=base_commit,
+                            markdown=markdown, subject=subject, request_key=request_key)
+
+    @tool()
+    async def read_article_draft(ctx: Context, draft_id: str, part: Literal['base', 'current', 'proposed'],
+                                 offset: int = 0, limit: int = 16384,
+                                 expected_current_commit: str | None = None) -> dict[str, Any]:
+        """Read a page of the caller's own three-way article comparison. For current, pass the returned
+        current_commit on subsequent pages to detect another edit. The proposed text is immutable."""
+        who = await principal(ctx)
+        value = await run_in_threadpool(docs.draft, who['project_id'], who['user_id'], draft_id)
+        if part == 'current' and expected_current_commit is not None and expected_current_commit != value['current_commit']:
+            raise PlannerError('DOC_REVISION_CHANGED', 'Принята новая версия статьи. Перечитайте сравнение.')
+        content = value[part]
+        result = {key: value[key] for key in ('draft_id', 'path', 'status', 'base_commit', 'current_commit')}
+        return result | {'part': part, 'sha256': hashlib.sha256(content.encode()).hexdigest(),
+                         **text_page(content, offset=offset, limit=limit)}
 
     @tool(write=True)
     async def open_workspace(ctx: Context, branch_id: str, revision: str, graph_name: str = '') -> dict[str, Any]:
@@ -168,6 +215,12 @@ def build_server(app, *, check_paths):
             version=version, changes={path: document['content']}, request_key=request_key)
         return result | {'origin': {'id': identifier, 'snapshot': snapshot, 'sha256': document['sha256']},
                          'execution_status': 'NOT_EXECUTED'}
+
+    @tool()
+    async def read_workspace_selection(ctx: Context, workspace_id: str) -> dict[str, Any]:
+        """Read the caller's explicitly shared IDE file/hash/range. Check current before using it."""
+        who = await principal(ctx)
+        return await run_in_threadpool(app.state.workspaces.selection, who['project_id'], who['user_id'], workspace_id)
 
     @tool()
     async def read_workspace_file(ctx: Context, workspace_id: str, path: str,
@@ -237,14 +290,61 @@ def build_server(app, *, check_paths):
         return {'revision': revision, 'object_name': object_name, 'sha256': digest(entity),
                 **text_page(json_bytes(entity).decode(), offset=offset, limit=limit)}
 
+    @tool()
+    async def read_workflow_source(ctx: Context, branch_id: str, revision: str, object_name: str,
+                                   path: str | None = None, node_id: str | None = None,
+                                   offset: int = 0, limit: int = 16384) -> dict[str, Any]:
+        """Read one pinned file of an accepted workflow without executing it. Omit path for the program file.
+        The manifest is canonical JSON. Request node_id for its verified source range in the selected file."""
+        source = await invoke(ctx, projects.read_source, branch_id, revision=revision, object_name=object_name)
+        primary = source.get('source_path', 'workflow.py')
+        files = source.get('files', {primary: source['source_text']})
+        names = sorted(files)
+        selected = primary if path is None else path
+        if 'manifest' in source:
+            names.append('aps-project.json')
+        if selected == 'aps-project.json' and 'manifest' in source:
+            content = json_bytes(source['manifest']).decode()
+        elif selected in files:
+            content = files[selected]
+        else:
+            raise PlannerError('SOURCE_FILE_NOT_FOUND', 'Файл отсутствует в этой принятой версии')
+        span = None
+        if node_id is not None:
+            span = source['source_map'].get(node_id)
+            if span is None or span.get('path', primary) != selected:
+                raise PlannerError('SOURCE_NODE_NOT_FOUND', 'В выбранном файле нет такого узла')
+        return {'revision': source['revision'], 'object_name': object_name, 'format_id': source['format_id'],
+                'scope': source.get('scope', 'literal_pipeline'), 'region': source.get('region'),
+                'files': names, 'path': selected, 'node_id': node_id, 'source_range': span,
+                'sha256': hashlib.sha256(content.encode()).hexdigest(), 'bundle_hash': source.get('bundle_hash'),
+                **text_page(content, offset=offset, limit=limit)}
+
     @tool(write=True)
     async def fork_project(ctx: Context, revision: str, branch_id: str, request_key: str) -> dict[str, Any]:
         """Create a private editable branch from an immutable revision in the token project."""
         return await invoke(ctx, projects.fork, revision, branch_id, capability='fork', request_key=request_key)
 
     @tool(write=True)
+    async def copy_project(ctx: Context, revision: str, title: str, request_key: str) -> dict[str, Any]:
+        """Copy an authorized revision into a separate private project owned by the account."""
+        return await invoke(ctx, projects.copy_project, revision=revision, title=title,
+                            capability='fork.project', request_key=request_key)
+
+    @tool(write=True)
+    async def propose_revision(ctx: Context, branch: str, revision: str, title: str, request_key: str) -> dict[str, Any]:
+        """Submit the author's accepted working revision for review by the project owner."""
+        return await invoke(ctx, projects.propose, branch=branch, revision=revision, title=title, request_key=request_key, capability='edit')
+
+    @tool()
+    async def list_reviews(ctx: Context, offset: int = 0, limit: int = 25) -> dict[str, Any]:
+        """Read proposals visible to the current account and their recorded decisions."""
+        return await invoke(ctx, projects.list_reviews, offset=offset, limit=limit)
+
+    @tool(write=True)
     async def propose_patch(ctx: Context, branch_id: str, base_revision: str, entity: dict,
-                             request_key: str, source_text: str | None = None) -> dict[str, Any]:
+                             request_key: str, source_text: str | None = None,
+                             source_origin: str | None = None) -> dict[str, Any]:
         """Publish a new named configuration through MSB; retain rejected/conflicting drafts.
 
         entity is a complete declarative configuration, not executable Python or an in-place JSON patch.
@@ -252,7 +352,7 @@ def build_server(app, *, check_paths):
         await principal(ctx, 'edit')
         check_paths(entity)
         return await invoke(ctx, projects.configure, branch_id, capability='edit',
-            base_revision=base_revision, entity=entity, source_text=source_text, request_key=request_key)
+            base_revision=base_revision, entity=entity, source_text=source_text, source_origin=source_origin, request_key=request_key)
 
     @tool()
     async def validate_revision(ctx: Context, branch_id: str, revision: str, operation: str,
@@ -300,6 +400,11 @@ def build_server(app, *, check_paths):
             return value
         return {'job_id': job_id, 'revision': value['revision'], 'sha256': digest(value),
                 **text_page(json_bytes(value).decode(), offset=offset, limit=limit)}
+
+    @tool()
+    async def read_run_value(ctx: Context, job_id: str, path: str, step: str | None = None) -> dict[str, Any]:
+        """Read one recorded scalar by JSON Pointer, optionally relative to a completed graph step output."""
+        return await invoke(ctx, projects.read_job, job_id, field=path, step=step)
 
     @tool(write=True)
     async def cancel_run(ctx: Context, job_id: str, expected_version: int, request_key: str) -> dict[str, Any]:

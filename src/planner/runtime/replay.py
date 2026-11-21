@@ -51,6 +51,9 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
         def read_artifact(self, _project_id, reference):
             return store.read_artifact(target_id, reference)
 
+        def artifact_path(self, _project_id, reference):
+            return store.artifact_path(target_id, reference)
+
     planner = MissionPlanner(project, artifact_store=ReplayArtifacts(), run_directory=run_directory,
                              journal_path=run_directory / "journal.json")
     changed = manifest["versions"] != software_manifest(planner=planner)

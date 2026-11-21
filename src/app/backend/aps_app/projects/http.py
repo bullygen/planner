@@ -8,6 +8,68 @@ from planner.errors import PlannerError
 
 
 def install_routes(app, service, authorize, json_body, check_paths):
+    def signed_in(request, **options):
+        if not app.state.auth.requires_login:
+            raise PlannerError('AUTH_REQUIRED', 'Публикация проектов требует режима с учётными записями')
+        return authorize(request, **options)['user_id']
+
+    @app.get('/api/v1/public-projects')
+    def public_catalogue(request: Request, after: str = '', limit: int = 30):
+        signed_in(request, capability='read')
+        return service.public_catalogue(after=after, limit=limit)
+
+    @app.get('/api/v1/projects/{project_id}/published/{revision}')
+    def published(project_id: str, revision: str, request: Request, graph: str | None = None):
+        return service.public_snapshot(project_id, signed_in(request, capability='read'), revision=revision, graph=graph)
+
+    @app.get('/api/v1/projects/{project_id}/published/{revision}/status')
+    def published_status(project_id: str, revision: str, request: Request):
+        return service.public_snapshot(project_id, signed_in(request, capability='read'), revision=revision, status_only=True)
+
+    @app.get('/api/v1/projects/{project_id}/visibility')
+    def visibility(project_id: str, request: Request):
+        return service.visibility(project_id, signed_in(request, capability='members'))
+
+    @app.put('/api/v1/projects/{project_id}/visibility')
+    async def set_visibility(project_id: str, request: Request):
+        actor = signed_in(request, capability='members', mutation=True)
+        body = await json_body(request)
+        if set(body) != {'revision', 'version'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны revision и version')
+        return await run_in_threadpool(service.set_visibility, project_id, actor, **body)
+
+    @app.post('/api/v1/projects/{project_id}/forks')
+    async def copy_project(project_id: str, request: Request):
+        actor = signed_in(request, capability='fork.project', mutation=True)
+        body = await json_body(request)
+        if set(body) != {'revision', 'title'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны исходная ревизия и название форка')
+        return await run_in_threadpool(service.copy_project, project_id, actor, request_key=request.headers.get('idempotency-key'), **body)
+
+    @app.get('/api/v1/projects/{project_id}/reviews')
+    def reviews(project_id: str, request: Request, offset: int = 0, limit: int = 25):
+        return service.list_reviews(project_id, authorize(request, capability='read')['user_id'], offset=offset, limit=limit)
+
+    @app.post('/api/v1/projects/{project_id}/reviews')
+    async def propose(project_id: str, request: Request):
+        actor = authorize(request, capability='edit', mutation=True)['user_id']
+        body = await json_body(request)
+        if set(body) != {'branch', 'revision', 'title'}:
+            raise PlannerError('INPUT_INVALID', 'Укажите ветвь, ревизию и название предложения')
+        return await run_in_threadpool(service.propose, project_id, actor, request_key=request.headers.get('idempotency-key'), **body)
+
+    @app.get('/api/v1/projects/{project_id}/reviews/{identity}')
+    def preview_review(project_id: str, identity: str, request: Request):
+        return service.review_preview(project_id, authorize(request, capability='read')['user_id'], identity)
+
+    @app.post('/api/v1/projects/{project_id}/reviews/{identity}/decision')
+    async def decide_review(project_id: str, identity: str, request: Request):
+        actor = authorize(request, capability='members', mutation=True)['user_id']
+        body = await json_body(request)
+        if set(body) - {'action', 'expected_target', 'note'} or not {'action', 'expected_target'} <= set(body):
+            raise PlannerError('INPUT_INVALID', 'Укажите решение и ревизию общей ветви')
+        return await run_in_threadpool(service.decide_review, project_id, actor, identity, **body)
+
     @app.get('/api/v1/projects')
     def list_projects(request: Request, limit: int = 100, offset: int = 0):
         actor = authorize(request, capability='read')['user_id']
@@ -20,6 +82,46 @@ def install_routes(app, service, authorize, json_body, check_paths):
         if set(body) - {'title'}:
             raise PlannerError('INPUT_INVALID', 'Для нового проекта задаётся только название')
         return await run_in_threadpool(service.create, actor, **body)
+
+    @app.get('/api/v1/projects/{project_id}/branches')
+    def list_branches(project_id: str, request: Request, after: str = '', limit: int = 30):
+        return service.list_branches(project_id, authorize(request, capability='read')['user_id'], after=after, limit=limit)
+
+    @app.get('/api/v1/projects/{project_id}/inputs')
+    def inputs(project_id: str, request: Request, after: str = '', limit: int = 25):
+        from aps_app.projects.uploads import input_catalogue
+        who = authorize(request, capability='read')
+        page = input_catalogue(service, project_id, who['user_id'], after=after, limit=limit)
+        if 'scopes' in who and 'edit' not in who['scopes']:
+            page['can_upload'] = False
+        return page
+
+    @app.put('/api/v1/projects/{project_id}/inputs/{sha256}')
+    @app.post('/api/v1/projects/{project_id}/inputs')
+    async def upload(project_id: str, size_bytes: int, request: Request, filename: str, sha256: str | None = None):
+        from aps_app.projects.uploads import InputUpload
+        actor = authorize(request, capability='edit', mutation=True)['user_id']
+        if 'content-encoding' in request.headers or ('content-length' in request.headers and request.headers['content-length'] != str(size_bytes)):
+            raise PlannerError('INPUT_INVALID', 'Передайте точные байты заявленного размера')
+        value = InputUpload(service, project_id, actor, sha256, size_bytes, request.headers.get('content-type', 'application/octet-stream'), filename)
+        try:
+            await run_in_threadpool(value.begin)
+            async for block in request.stream():
+                if block:
+                    await run_in_threadpool(value.write, block)
+            authorize(request, capability='edit', mutation=True)
+            return await run_in_threadpool(value.finish)
+        finally:
+            await run_in_threadpool(value.close)
+
+    @app.get('/api/v1/projects/{project_id}/revisions/{revision}/history')
+    def history(project_id: str, revision: str, request: Request, limit: int = 20):
+        return service.history(project_id, authorize(request, capability='read')['user_id'], revision=revision, limit=limit)
+
+    @app.get('/api/v1/projects/{project_id}/compare')
+    def compare(project_id: str, request: Request, before: str, after: str, offset: int = 0, limit: int = 25):
+        return service.compare_revisions(project_id, authorize(request, capability='read')['user_id'],
+                                         before=before, after=after, offset=offset, limit=limit)
 
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}')
     def read_project(project_id: str, branch_id: str, request: Request, revision: str | None = None):
@@ -39,6 +141,15 @@ def install_routes(app, service, authorize, json_body, check_paths):
         return await run_in_threadpool(service.fork, project_id, body['revision'], body['branch_id'], actor,
                                       request_key=request.headers.get('idempotency-key'))
 
+    @app.get('/api/v1/projects/{project_id}/members')
+    def roster(project_id: str, request: Request, offset: int = 0, limit: int = 30):
+        return service.membership_page(project_id, authorize(request, capability='members')['user_id'], offset=offset, limit=limit)
+
+    @app.get('/api/v1/projects/{project_id}/member-candidates')
+    def candidates(project_id: str, request: Request, search: str = '', offset: int = 0, limit: int = 30):
+        return service.membership_page(project_id, authorize(request, capability='members')['user_id'],
+                                       candidates=True, search=search, offset=offset, limit=limit)
+
     @app.put('/api/v1/projects/{project_id}/members/{user_id}')
     async def member(project_id: str, user_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='members')['user_id']
@@ -47,7 +158,12 @@ def install_routes(app, service, authorize, json_body, check_paths):
             raise PlannerError('INPUT_INVALID', 'Неизвестные поля политики доступа')
         await run_in_threadpool(service.require_owner, project_id, actor)
         member = await run_in_threadpool(app.state.auth.resolve_user, user_id)
-        await run_in_threadpool(service.set_member, project_id, actor, member['user_id'], **body)
+        expected = request.headers.get('if-match')
+        if 'if-none-match' in request.headers:
+            if request.headers['if-none-match'] != '*' or expected is not None:
+                raise PlannerError('INPUT_INVALID', 'Некорректное условие изменения участника')
+            expected = 'absent'
+        await run_in_threadpool(service.set_member, project_id, actor, member['user_id'], expected=expected, **body)
         return {'ok': True}
 
     @app.delete('/api/v1/projects/{project_id}/members/{user_id}')
@@ -55,7 +171,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
         actor = authorize(request, mutation=True, capability='members')['user_id']
         service.require_owner(project_id, actor)
         member = app.state.auth.resolve_user(user_id, active_only=False)
-        service.remove_member(project_id, actor, member['user_id'])
+        service.remove_member(project_id, actor, member['user_id'], expected=request.headers.get('if-match'))
         return {'ok': True}
 
     @app.post('/api/v1/projects/{project_id}/branches/{branch_id}/configure')
@@ -69,6 +185,11 @@ def install_routes(app, service, authorize, json_body, check_paths):
                                         request_key=request.headers.get('idempotency-key'), **body)
         status = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']]
         return JSONResponse(result, status_code=status)
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/workflow-bindings')
+    def read_bindings(project_id: str, branch_id: str, object_name: str, request: Request, revision: str | None = None):
+        return service.read_bindings(project_id, branch_id, authorize(request, capability='read')['user_id'],
+                                     object_name=object_name, revision=revision)
 
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/workflow')
     def read_workflow(project_id: str, branch_id: str, request: Request, object_name: str, revision: str | None = None):
@@ -90,6 +211,11 @@ def install_routes(app, service, authorize, json_body, check_paths):
             request_key=request.headers.get('idempotency-key'))
         status = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']]
         return JSONResponse(result, status_code=status)
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/preparation')
+    def read_preparation(project_id: str, branch_id: str, request: Request, object_name: str, revision: str | None = None):
+        return service.read_preparation(project_id, branch_id, authorize(request, capability='read')['user_id'],
+            object_name=object_name, revision=revision)
 
     @app.get('/api/v1/projects/{project_id}/drafts/{draft_id}')
     def draft(project_id: str, draft_id: str, request: Request):
@@ -133,6 +259,10 @@ def install_routes(app, service, authorize, json_body, check_paths):
     @app.get('/api/v1/projects/{project_id}/submissions')
     def submission_receipt(project_id: str, request: Request, request_key: str):
         return service.submission_receipt(project_id, authorize(request, capability='read')['user_id'], request_key)
+
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/value')
+    def job_value(project_id: str, job_id: str, request: Request, path: str, step: str | None = None):
+        return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'], field=path, step=step)
 
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/commands')
     def command_receipt(project_id: str, job_id: str, request: Request, request_key: str):

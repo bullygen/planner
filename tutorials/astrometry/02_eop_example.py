@@ -1,4 +1,4 @@
-"""Один сетевой скан с полной ARIADNA и явно заданными учебными ошибками.
+"""Наземные сетевые сканы с полной ARIADNA и явно заданными учебными ошибками.
 
 make_intent создаёт только вход. Расчёт выполняется вызовом MissionPlanner.evaluate.
 Координаты и скорости взяты из примера CFX внешней ARIADNA; параметры привода,
@@ -70,15 +70,20 @@ def build_antenna_input(*, seed=42, scan_count=8):
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-def make_intent(ephemeris_path, eop_path=None, *, seed=42):
-    """Вернуть ExperimentIntent; требуются локальные JPL и EOP с каталогами ARIADNA."""
-    ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
-    if not ephemeris.is_file():
-        raise ValueError('ephemeris_path должен указывать на файл JPL')
-    if eop_path is None:
-        import ariadna_data
-        eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
-    eop = Path(eop_path).expanduser().resolve(strict=True)
+def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, file_refs=None):
+    """Вернуть ExperimentIntent с локальными файлами или пятью закреплёнными ArtifactRef."""
+    if file_refs is None:
+        ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
+        if not ephemeris.is_file():
+            raise ValueError('ephemeris_path должен указывать на файл JPL')
+        if eop_path is None:
+            import ariadna_data
+            eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+        inputs = {'ephemeris_path': str(ephemeris), 'eop_path': str(Path(eop_path).expanduser().resolve(strict=True))}
+    else:
+        if ephemeris_path is not None or eop_path is not None:
+            raise ValueError('Выберите один способ передачи файлов ARIADNA')
+        inputs = {'file_refs': file_refs}
     intent = build_antenna_input(seed=seed, scan_count=1)
     scene = intent.scenario
     scene.epoch_utc = '2014-04-23T13:00:00Z'
@@ -111,7 +116,7 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
         'prior_covariance_scaled': [[value if i == j else 0. for j in range(len(scales))]
                                     for i, value in enumerate(diagonal)],
         'delay_model': {
-            'engine': 'ariadna', 'ephemeris_path': str(ephemeris), 'eop_path': str(eop),
+            'engine': 'ariadna', **inputs,
             'stations': parameters, 'block_s': 30., 'degree': 5, 'sample_s': 6.,
             'derivative_steps': {'xp_rad': 1e-7, 'yp_rad': 1e-7, 'ut1_s': .1},
         },
@@ -123,24 +128,122 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
     return intent
 
 
+def run_experiment(planner, project):
+    """Сохранить каждую стадию и данные до применения априорной информации."""
+    intent = project.get_item('antenna-demo')
+    # aps:region observations v2
+    # aps:node schedule
+    schedule = planner.schedule(intent)
+    # aps:node check
+    checked = planner.check(schedule)
+    # aps:node execute
+    execution = planner.simulate(checked, seed=42)
+    # aps:node measure
+    measurements = planner.synthesize(execution, seed=42)
+    # aps:node estimate
+    estimate = planner.infer(measurements)
+    # aps:end observations
+    return checked, execution, measurements, estimate
+
+
+def catalogue_experiment(store, project, *, ephemeris, eop, catalogue_file, programme_file):
+    """Собрать выбранные пользователем сканы по координатам из таблицы ICRF3 S/X."""
+    from astropy.time import Time
+    from planner.physics.astrometry.icrf3 import ICRF3_SX_URL, parse_icrf3_sx
+    from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent
+    from planner.plugins.science.astrometry.ariadna_cfx import eop_window
+    from planner.plugins.science.astrometry.ariadna_inputs import pin_files
+    from planner.plugins.science.data_products import antenna_catalogue
+    from planner.domain import ArtifactRef
+
+    refs = pin_files(store, project.name, ephemeris=ephemeris, eop=eop)
+    template = make_intent(file_refs=refs)
+    programme_ref = store.put_artifact_file(project.name, programme_file, role='project-input', media_type='application/json')
+    programme = json.loads(store.read_artifact(project.name, programme_ref))
+    horizon = programme['horizon_s']
+    if type(horizon) not in (float, int) or not math.isfinite(horizon) or horizon <= 0:
+        raise ValueError('Горизонт программы должен быть положительным числом секунд')
+    template.scenario.horizon_s = horizon
+    # Короткий опыт: L2/L3 используют ПВЗ в начале сеанса. L4 читает полную таблицу.
+    epoch = Time(template.scenario.epoch_utc, scale='utc')
+    day = math.floor(epoch.mjd)
+    day_length = (Time(day + 1, format='mjd', scale='utc') - Time(day, format='mjd', scale='utc')).to_value('s')
+    if not math.isclose(day_length, 86400., rel_tol=0, abs_tol=1e-7):
+        raise ValueError('Для суток со вставной секундой нужна явная модель интерполяции UT1')
+    _, _, rows = eop_window(store.artifact_path(project.name, ArtifactRef.from_dict(refs['eop'])), [day])
+    pair = sorted((row for row in rows if float(row[3]) in (day, day + 1)), key=lambda row: float(row[3]))
+    if len(pair) != 2:
+        raise ValueError('Нужны соседние суточные значения C04')
+    dt = epoch.mjd - day
+    xp, yp, dut1 = ((1 - dt) * float(pair[0][k]) + dt * float(pair[1][k]) for k in (4, 5, 6))
+    template.scenario.config['eop'] = {'xp_rad': math.radians(xp / 3600.), 'yp_rad': math.radians(yp / 3600.), 'dut1_s': dut1}
+    template.provenance['station_geometry_eop'] = {'source_sha256': refs['eop']['sha256'], 'epoch_utc': template.scenario.epoch_utc,
+        'mjd': [day, day + 1], 'method': 'linear C04 snapshot held over the short session'}
+    table = store.put_artifact_file(project.name, catalogue_file, role='project-input', media_type='text/plain')
+    if table.size_bytes > 8_000_000:
+        raise ValueError('Таблица ICRF3 S/X превышает допустимый размер 8 MB')
+    sources = parse_icrf3_sx(store.read_artifact(project.name, table))
+    ids = {entry['source_id'] for entry in programme['scan_intents']}
+    catalogue = antenna_catalogue(name='selected-ICRF3', artifact=table, sources=[s for s in sources if s['source_id'] in ids],
+        provenance={'url': ICRF3_SX_URL, 'sha256': table.sha256, 'source_count_in_table': len(sources)})
+    intent = candidate_intent(template, catalogue, programme['scan_intents'])
+    intent.name = template.name
+    intent.provenance.update(catalogue_file=table.to_dict(), user_programme=programme_ref.to_dict())
+    project.add_item(catalogue)
+    project.add_item(intent)
+    return intent
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ephemeris', type=Path, required=True)
     parser.add_argument('--eop', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--run', action='store_true', help='Выполнить L2/L3 и полную ARIADNA через Python API')
+    parser.add_argument('--icrf3', type=Path, help='Таблица небесных источников ICRF3 S/X для собственной программы')
+    parser.add_argument('--programme', type=Path, help='JSON с horizon_s и явным списком scan_intents')
+    parser.add_argument('--data-root', type=Path, help='Хранилище проекта и файлов программы. По умолчанию eop-data рядом с выходом.')
+    run = parser.add_mutually_exclusive_group()
+    run.add_argument('--run', action='store_true', help='Выполнить L2/L3 и полную ARIADNA через Python API')
+    run.add_argument('--stages', action='store_true', help='Сохранить план, исполнение, задержки и оценку отдельных операций')
     args = parser.parse_args()
-    intent = make_intent(args.ephemeris, args.eop)
+    if bool(args.icrf3) != bool(args.programme) or (args.data_root and not args.programme):
+        parser.error('--icrf3 и --programme задаются вместе; --data-root относится к этому режиму')
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    store = project = None
+    if args.programme:
+        import uuid
+        from planner.storage.local_project_store import ProjectStore
+        if args.eop is None:
+            import ariadna_data
+            args.eop = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+        store = ProjectStore(args.data_root or args.output.parent / 'eop-data')
+        project = store.create('eop-' + uuid.uuid4().hex)
+        intent = catalogue_experiment(store, project, ephemeris=args.ephemeris,
+            eop=args.eop, catalogue_file=args.icrf3, programme_file=args.programme)
+        store.save(project.name, project)
+        args.output.with_suffix('.inputs.json').write_text(json.dumps({'project_id': project.name,
+            'catalogue': intent.provenance['catalogue_file'], 'programme': intent.provenance['user_programme'],
+            'file_refs': intent.scenario.config['science']['delay_model']['file_refs']}, indent=2))
+    else:
+        intent = make_intent(args.ephemeris, args.eop)
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + '\n')
-    if args.run:
+    if args.run or args.stages:
         from planner import MissionPlanner
         from planner.domain import MissionProject
-        project = MissionProject(name='eop-example')
-        project.add_item(intent)
-        result = MissionPlanner(project).evaluate(intent)
-        args.output.with_suffix('.result.json').write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
-        assert result.feasible and result.science is not None
+        if project is None:
+            project = MissionProject(name='eop-example')
+            project.add_item(intent)
+        with MissionPlanner(project, artifact_store=store) as planner:
+            if args.stages:
+                values = run_experiment(planner, project)
+                result = {name: value.to_dict() for name, value in zip(('plan', 'execution', 'measurements', 'estimate'), values, strict=True)}
+                args.output.with_suffix('.stages.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
+            else:
+                result = planner.evaluate(intent)
+                args.output.with_suffix('.result.json').write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+                assert result.feasible and result.science is not None
+        if store is not None:
+            store.save(project.name, project)
     print(args.output)
 
 

@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 
-export type EdgePanel = 'palette' | 'inspector' | 'run' | 'execution';
-const labels: Record<EdgePanel, string> = { palette: 'Объекты', inspector: 'Настройки', run: 'Запуск', execution: 'Выполнение' };
+export type EdgePanel = 'palette' | 'inspector' | 'run' | 'execution' | 'agent';
+const labels: Record<EdgePanel, string> = { palette: 'Объекты', inspector: 'Настройки', run: 'Запуск', execution: 'Выполнение', agent: 'Агент' };
 const paths: Record<EdgePanel, string> = {
   palette: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   inspector: 'M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6',
+  agent: 'M3 4h18v12H11l-5 4v-4H3zM7 8h10M7 12h6',
   run: 'M7 3l14 9-14 9z', execution: 'M3 4h18v16H3zM7 8l3 4-3 4M13 16h5',
 };
 type Preferences = Record<EdgePanel, { size: number; pinned: boolean }>;
 const defaults: Preferences = { palette: { size: 640, pinned: false }, inspector: { size: 520, pinned: false },
-  run: { size: 520, pinned: false }, execution: { size: 320, pinned: false } };
+  run: { size: 520, pinned: false }, execution: { size: 320, pinned: false }, agent: { size: 450, pinned: false } };
 
 export default function EdgePanels({ active, visited, onChange, panels, canvas, status, storageKey }:
   { active: EdgePanel | null; visited: EdgePanel[]; onChange: (panel: EdgePanel | null) => void;
-    panels: Record<EdgePanel, ReactNode>; canvas: ReactNode; status?: string; storageKey: string }) {
+    panels: Partial<Record<EdgePanel, ReactNode>>; canvas: ReactNode; status?: string; storageKey: string }) {
   const host = useRef<HTMLDivElement>(null);
   const launchers = useRef<Partial<Record<EdgePanel, HTMLButtonElement | null>>>({});
   const drawers = useRef<Partial<Record<EdgePanel, HTMLElement | null>>>({});
@@ -51,7 +52,7 @@ export default function EdgePanels({ active, visited, onChange, panels, canvas, 
   return <div ref={host} className="workbench-windows" data-side={active ? side : 'none'} data-pinned={!!active && current.pinned}
     style={{ '--window-size': current.size + 'px' } as CSSProperties}>
     <nav className="activity-strip" role="tablist" aria-label="Панели рабочей области" aria-orientation="vertical">
-      {(Object.keys(labels) as EdgePanel[]).map(id => <button key={id} ref={element => { launchers.current[id] = element; }}
+      {(Object.keys(panels) as EdgePanel[]).map(id => <button key={id} ref={element => { launchers.current[id] = element; }}
         className="activity-tab" role="tab" title={labels[id]} aria-label={labels[id]} aria-controls={'edge-' + id} aria-selected={active === id}
         onClick={() => onChange(active === id ? null : id)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[id]} /></svg>
@@ -59,7 +60,7 @@ export default function EdgePanels({ active, visited, onChange, panels, canvas, 
       </button>)}
     </nav>
     <div className="window-editor">{canvas}</div>
-    {visited.map(id => <aside key={id} ref={element => { drawers.current[id] = element; }} id={'edge-' + id}
+    {visited.filter(id => Object.hasOwn(panels, id)).map(id => <aside key={id} ref={element => { drawers.current[id] = element; }} id={'edge-' + id}
       className={'window-panel window-panel-' + id} hidden={active !== id} role="tabpanel" aria-labelledby={'window-title-' + id}>
       <header className="window-tab-strip"><h2 id={'window-title-' + id}>{labels[id]}</h2><div className="window-actions">
         <button aria-label={preferences[id].pinned ? 'Открепить панель' : 'Закрепить панель'} aria-pressed={preferences[id].pinned}

@@ -92,6 +92,7 @@ def install_routes(app, projects, authorize, json_body):
             compatible = expected['digest'] == manifest['digest'] and not (
                 manifest['image_ref'] is not None and current['delivery'] != 'installed')
             environments.append(row | {'available': row['enabled'] and compatible,
+                'container_image': manifest['image_ref'] is not None,
                 'reason': 'disabled' if not row['enabled'] else 'different_runtime' if not compatible else None,
                 'catalog_digest': manifest['catalog_digest'], 'engine_digest': manifest['engine_digest'],
                 'scientific_readiness': manifest['scientific_readiness']})

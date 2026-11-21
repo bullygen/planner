@@ -55,6 +55,32 @@ ID компонента и локальный ID источника связан
 
 ## Несколько объектов, приборы и линии передачи
 
+Для ручной правки нескольких строк поверх пользовательского генератора есть
+`planner.domain.collection_overrides.apply_record_overrides`. Это чистое
+преобразование JSON-данных, без физического расчёта или публикации:
+
+<!-- example: runnable generated_record_override -->
+```python
+from planner.domain.collection_overrides import apply_record_overrides, record_fingerprint
+
+generated = [{'id': 'scan-a', 'duration_s': 20.0, 'target_id': 'source-a'}]
+edits = [{'id': 'scan-a', 'base': record_fingerprint(generated[0]),
+          'value': {**generated[0], 'duration_s': 25.0}}]
+rows = apply_record_overrides(generated, edits)
+assert rows[0]['duration_s'] == 25.0
+assert generated[0]['duration_s'] == 20.0
+```
+
+`base` — отпечаток всей исходной строки, включая дополнительные поля и типы
+чисел. Сохраните его при создании правки; не пересчитывайте автоматически при
+каждом запуске генератора, иначе исчезнет проверка конфликта. Перестановка строк
+не меняет ID. Исчезновение или изменение исходной строки даёт
+`COLLECTION_OVERRIDE_CONFLICT` с перечнем конфликтов. Входные данные не меняются.
+`base=None` добавляет отсутствующий ID; `value=None` удаляет существующую строку.
+Для словаря ключи задают идентичность; `id_field` по умолчанию равен `id`.
+Результат нужно передать прежним конфигурациям/операциям planner: функция
+не проверяет физическую допустимость и не заменяет MSB configure.
+
 Для нескольких приёмников на одной антенне используйте
 [явные приборы и общую динамику](../L3_simulator/antenna/instruments.md).
 Их [открытая программа](../../../tutorials/antenna/19_instruments.py) отдельно

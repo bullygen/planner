@@ -145,7 +145,7 @@ function activate(context) {
     state = { ...state, version: result.version, head_commit: result.code_commit };
     validation = undefined; setStatus(); await retain('aps.pendingEdit', undefined);
     output.appendLine('Сохранён файл ' + pending.path + ' · v' + state.version);
-    if (pending.path !== path || pending.text !== text) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
+    if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
     if (editor.document.isDirty && !(await editor.document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
   }
   function register(id, command) {
@@ -159,13 +159,16 @@ function activate(context) {
           if (id === 'aps.validate' || id === 'aps.apply') await retain('aps.pendingProjection', undefined);
           if (id === 'aps.apply') await retain('aps.pendingApply', undefined);
           if (id === 'aps.mergeGraph') await retain('aps.pendingMergeApply', undefined);
+          if (id === 'aps.adoptPreparation') await retain('aps.pendingPreparationApply', undefined);
         }
         if (id === 'aps.runGraph' && ['WORKSPACE_UNAPPLIED', 'WORKSPACE_CONFLICT'].includes(error.receipt?.code)) {
           await retain('aps.pendingRun', undefined);
         }
         if (error.status >= 400 && error.status < 500) {
+          if (id === 'aps.shareSelection') await retain('aps.pendingSelection', undefined);
           if (id === 'aps.compareGraph') await retain('aps.pendingMergePreview', undefined);
-          if (id === 'aps.applyScript') await retain('aps.pendingScriptApply', undefined);
+          if (id === 'aps.previewPreparation') await retain('aps.pendingPreparationPreview', undefined);
+          if (id === 'aps.applyScript' || id === 'aps.applyGenerator') await retain('aps.pendingScriptApply', undefined);
           if (id === 'aps.runScript') await retain('aps.pendingScriptRun', undefined);
         }
         // Tokens, request headers and source text never go into the output log.
@@ -197,6 +200,39 @@ function activate(context) {
     await vscode.window.showTextDocument(document);
   });
   register('aps.save', saveDocument);
+  register('aps.openSelection', async () => {
+    await connected();
+    const { selection, current } = await client.request('/selection');
+    if (!selection) throw new Error('Выберите блок в проекции исходника и передайте его участок в IDE.');
+    if (!current) throw new Error('Файл или ревизия изменились после передачи выделения. Передайте выделение повторно.');
+    const checked = await filesMatch([selection.file]);
+    if (checked.head_commit !== selection.code_commit || checked.current_project_revision !== selection.revision)
+      throw new Error('Версия рабочей области изменилась.');
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder().uri, selection.file));
+    if (document.isDirty || require('node:crypto').createHash('sha256').update(document.getText()).digest('hex') !== selection.sha256)
+      throw new Error('Текст в редакторе отличается от переданной версии.');
+    const point = value => new vscode.Position(value.line, value.character);
+    await vscode.window.showTextDocument(document, { selection: new vscode.Selection(point(selection.range.start), point(selection.range.end)) });
+  });
+  register('aps.shareSelection', async () => {
+    await connected();
+    let pending = retained('aps.pendingSelection');
+    if (!pending) {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) throw new Error('Выберите файл в рабочей области.');
+      const path = documentPath(editor.document), selection = editor.selection;
+      const point = value => ({ line: value.line, character: value.character });
+      const range = { start: point(selection.start), end: point(selection.end) };
+      const sha256 = require('node:crypto').createHash('sha256').update(editor.document.getText()).digest('hex');
+      const current = await filesMatch([path]);
+      pending = { body: { version: current.version, base_revision: current.current_project_revision, path, sha256, range }, key: randomUUID() };
+      await retain('aps.pendingSelection', pending);
+    }
+    const receipt = await client.shareSelection(pending.body, pending.key);
+    await retain('aps.pendingSelection', undefined);
+    output.appendLine('Выделение передано в APS: ' + receipt.selection.file + ' · ' + receipt.selection.sha256.slice(0, 12));
+    void vscode.window.showInformationMessage('Файл и диапазон доступны в панели «Агент».');
+  });
   const merging = require('./merge.cjs').createMergeWorkflow({ vscode, context, connected, saveProjection,
     getState: () => state, setState: value => { state = value; validation = undefined; setStatus(); }, retained, retain, output,
     comparison: (path, text) => {
@@ -207,7 +243,7 @@ function activate(context) {
   register('aps.mergeGraph', merging.apply);
   register('aps.refresh', async () => {
     await connected();
-    if (retained('aps.pendingRun') || retained('aps.pendingApply') || retained('aps.pendingEdit') || retained('aps.pendingProjection') || retained('aps.pendingScriptApply') || retained('aps.pendingScriptRun') || retained('aps.pendingMergePreview') || retained('aps.pendingMergeApply'))
+    if (retained('aps.pendingRun') || retained('aps.pendingApply') || retained('aps.pendingEdit') || retained('aps.pendingProjection') || retained('aps.pendingScriptApply') || retained('aps.pendingScriptRun') || retained('aps.pendingMergePreview') || retained('aps.pendingMergeApply') || retained('aps.pendingPreparationPreview') || retained('aps.pendingPreparationApply'))
       throw new Error('Сначала повторите неподтверждённую команду с сохранённым ключом.');
     const current = await client.read();
     const selected = current.project_manifest ? require('./project.cjs').projectFiles((await client.file(current.project_manifest)).text).files : ['workflow.py'];
@@ -258,32 +294,52 @@ function activate(context) {
     await retain('aps.pendingRun', undefined);
     output.appendLine('Задание принято: ' + result.job_id); output.show(true);
   });
-  register('aps.applyScript', async () => {
+  async function applyProgram(fromObject) {
     await connected();
     let pending = retained('aps.pendingScriptApply');
     if (!pending) {
-      await saveDocument();
-      const manifest = await configuration('script.json');
-      const current = await filesMatch(manifest.files);
+      let configurationValue;
+      if (fromObject) {
+        const generatorObject = await vscode.window.showInputBox({ prompt: 'Имя подготовленного объекта проекта', ignoreFocusOut: true });
+        if (!generatorObject) return;
+        const workspace = await client.read();
+        const recipe = await client.generator(generatorObject, workspace.current_project_revision);
+        configurationValue = recipe.configuration;
+        const current = await filesMatch(configurationValue.files);
+        if (recipe.version !== current.version || recipe.base_revision !== current.current_project_revision)
+          throw new Error('Файлы или ветвь изменились при чтении генератора. Перечитайте настройки.');
+        pending = { state: { version: current.version, base_revision: recipe.base_revision }, generatorObject };
+      } else {
+        await saveDocument();
+        configurationValue = await configuration('script.json');
+        const current = await filesMatch(configurationValue.files);
+        pending = { state: { version: current.version, base_revision: state.base_revision } };
+      }
       const name = await vscode.window.showInputBox({ prompt: 'Имя новой версии программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
       if (!name) return;
-      pending = { state: { ...current, base_revision: state.base_revision }, name, configuration: manifest, key: randomUUID() };
+      pending = { ...pending, name, configuration: configurationValue, key: randomUUID() };
       await retain('aps.pendingScriptApply', pending);
+    } else if (Boolean(pending.generatorObject) !== fromObject) {
+      throw new Error('Сначала повторите прежнюю команду закрепления программы.');
     }
     const result = await client.applyScript(pending.state, pending.name, pending.configuration, pending.key);
-    await retain('aps.acceptedScript', { ...result, configuration: pending.configuration });
+    await retain('aps.acceptedScript', { ...result, configuration: pending.configuration, generatorObject: pending.generatorObject });
     state = { ...state, version: result.workspace_version, base_revision: result.revision };
     await retain('aps.pendingScriptApply', undefined);
     setStatus(); output.appendLine('Принята программа ' + result.definition_name); output.show(true);
-  });
+  }
+  register('aps.applyScript', () => applyProgram(false));
+  register('aps.applyGenerator', () => applyProgram(true));
   register('aps.runScript', async () => {
     await connected();
     let pending = retained('aps.pendingScriptRun');
     if (!pending) {
       const accepted = retained('aps.acceptedScript');
       if (!accepted) throw new Error('Сначала примените программу.');
-      const manifest = await configuration('script.json');
-      if (JSON.stringify(manifest) !== JSON.stringify(accepted.configuration)) throw new Error('Примените изменения script.json перед новым запуском.');
+      if (!accepted.generatorObject) {
+        const manifest = await configuration('script.json');
+        if (JSON.stringify(manifest) !== JSON.stringify(accepted.configuration)) throw new Error('Примените изменения script.json перед новым запуском.');
+      }
       const current = await filesMatch(Object.keys(accepted.code_files)), options = await configuration('run.json');
       if (!options.environment?.id || !Number.isInteger(options.environment.revision)) throw new Error('В run.json выберите утверждённое окружение с образом.');
       pending = { version: current.version, script: accepted.script_request, budget: options.budget ?? null,
@@ -308,6 +364,56 @@ function activate(context) {
     const value = job.status === 'COMPLETE' ? await client.job(id, true) : job;
     const document = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(value, null, 2) });
     await vscode.window.showTextDocument(document);
+  });
+  register('aps.previewPreparation', async () => {
+    await connected();
+    let pending = retained('aps.pendingPreparationPreview');
+    if (!pending) {
+      const job = await vscode.window.showInputBox({ prompt: 'ID завершённого задания подготовки', value: retained('aps.lastJob') ?? '', ignoreFocusOut: true });
+      if (!job) return;
+      const result = await client.job(job, true);
+      const declared = result.result?.data?.outputs;
+      const outputs = (Array.isArray(declared) ? declared : []).filter(name => result.result.artifacts?.[name]?.media_type === 'application/json');
+      if (!outputs.length) throw new Error('У задания нет объявленного JSON-выхода.');
+      const outputName = outputs.length === 1 ? outputs[0] : await vscode.window.showQuickPick(outputs, { placeHolder: 'Выход со снимком конфигураций' });
+      if (!outputName) return;
+      pending = { state: await client.read(), job, outputName, key: randomUUID() };
+      await retain('aps.pendingPreparationPreview', pending);
+    }
+    const preview = await client.preparationPreview(pending.state, pending.job, pending.outputName, pending.key);
+    const snapshot = await client.preparation(preview.request_id);
+    const current = await filesMatch(Object.keys(snapshot.files));
+    if (current.version !== preview.version) {
+      await retain('aps.pendingPreparationPreview', undefined);
+      throw new Error('Рабочая область изменилась; повторите проверку снимка.');
+    }
+    await retain('aps.preparedSnapshot', { preview, files: Object.keys(snapshot.files) });
+    await retain('aps.pendingPreparationPreview', undefined);
+    const document = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify({
+      producer: preview.producer, changes: preview.entities, configurations: snapshot.entities,
+    }, null, 2) });
+    await vscode.window.showTextDocument(document);
+    output.appendLine(preview.status === 'conflicted' ? 'Есть конфликт имён. Задайте новые имена в генераторе и подготовьте новый снимок.'
+      : 'Снимок открыт для просмотра. Команда «Принять подготовленные мир и цели» проверит все конфигурации и создаст одну ревизию.');
+    output.show(true);
+  });
+  register('aps.adoptPreparation', async () => {
+    await connected();
+    let pending = retained('aps.pendingPreparationApply');
+    if (!pending) {
+      const selected = retained('aps.preparedSnapshot');
+      if (!selected) throw new Error('Сначала проверьте подготовленный снимок.');
+      if (selected.preview.status === 'conflicted') throw new Error('Исправьте конфликты имён в генераторе и подготовьте новый снимок.');
+      const current = await filesMatch(selected.files);
+      if (current.version !== selected.preview.version) throw new Error('Рабочая область изменилась; повторите проверку снимка.');
+      pending = { preview: selected.preview.request_id, version: selected.preview.version, key: randomUUID() };
+      await retain('aps.pendingPreparationApply', pending);
+    }
+    const accepted = await client.adoptPreparation(pending.preview, pending.version, pending.key);
+    state = await client.read(); validation = undefined;
+    await retain('aps.pendingPreparationApply', undefined); await retain('aps.preparedSnapshot', undefined);
+    setStatus(); output.appendLine('Подготовленные конфигурации приняты: ' + accepted.objects.join(', ') + ' · ревизия ' + accepted.revision);
+    output.appendLine('Принятие снимка не переписывает генератор и не является научной проверкой.'); output.show(true);
   });
   register('aps.selectNode', async () => {
     await connected();

@@ -7,12 +7,14 @@ Use an installed app/planner consumer through scripts/local_check.py.
 
 import argparse
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 import os
 from pathlib import Path
 import secrets
 import socket
+import subprocess
 import time
 
 import httpx2
@@ -21,7 +23,6 @@ from aps_app.adapters.web.api import create_app
 from fastapi.testclient import TestClient
 from mcp.client import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from starlette.concurrency import run_in_threadpool
 
 
 def prepare(root):
@@ -48,15 +49,42 @@ def prepare(root):
     return app, value
 
 
+@asynccontextmanager
+async def sdk_client(endpoint, token):
+    async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + token}, timeout=30) as http:
+        async with streamable_http_client(endpoint, http_client=http) as streams:
+            async with ClientSession(*streams) as session:
+                initialized = await session.initialize()
+
+                async def call(request):
+                    if request['method'] == 'tools/list':
+                        answer = await session.list_tools()
+                    elif request['method'] == 'tools/call':
+                        answer = await session.call_tool(request['name'], request.get('arguments', {}))
+                    elif request['method'] == 'resources/read':
+                        answer = await session.read_resource(request['uri'])
+                    else:
+                        raise ValueError('Only MCP list/call/read requests are supported')
+                    return answer.model_dump(mode='json', by_alias=True, exclude_none=True)
+                yield {'server': initialized.server_info.model_dump(), 'protocol': initialized.protocol_version}, call
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True, type=Path)
+    parser.add_argument('--codex', type=Path, help='Use the installed native Codex MCP transport')
     parser.add_argument('--worker', help='Operator starts one accepted queue job using the normal worker')
     args = parser.parse_args()
     import sys
     requests = json.load(sys.stdin)
     assert isinstance(requests, list) and len(requests) <= 20
     logging.disable(logging.WARNING)
+    if args.worker:
+        if not (args.root / 'connection.json').is_file():
+            parser.error('--worker requires an existing fixture project')
+        subprocess.run([sys.executable, '-I', '-c',
+            'import sys; from aps_app.jobs.worker import run_worker; run_worker(sys.argv[1], once=True, job_id=sys.argv[2])',
+            str(args.root / 'data'), args.worker], check=True)
     app, connection = prepare(args.root)
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))
@@ -72,31 +100,28 @@ async def main():
                 await task
             await asyncio.sleep(.01)
         assert server.started, 'ASGI startup failed'
-        if args.worker:
-            from aps_app.jobs.worker import run_worker
-            await run_in_threadpool(run_worker, app.state.store.root, once=True, job_id=args.worker)
-        async with httpx2.AsyncClient(headers={'Authorization': 'Bearer ' + connection['token']}, timeout=30) as http:
-            async with streamable_http_client(endpoint, http_client=http) as streams:
-                async with ClientSession(*streams) as session:
-                    initialized = await session.initialize()
-                    print(json.dumps({'connection': {'server': initialized.server_info.model_dump(),
-                        'protocol': initialized.protocol_version}, 'project': connection['project']}, ensure_ascii=False))
-                    for request in requests:
-                        started = time.monotonic()
-                        if request['method'] == 'tools/list':
-                            answer = await session.list_tools()
-                        elif request['method'] == 'tools/call':
-                            answer = await session.call_tool(request['name'], request.get('arguments', {}))
-                        elif request['method'] == 'resources/read':
-                            answer = await session.read_resource(request['uri'])
-                        else:
-                            raise ValueError('Only MCP list/call/read requests are supported')
-                        result = answer.model_dump(mode='json', by_alias=True, exclude_none=True)
-                        row = {'request': request, 'response': result, 'elapsed_s': time.monotonic() - started,
-                               'timestamp': time.time(), 'protocol': initialized.protocol_version}
-                        with (args.root / 'transcript.jsonl').open('a') as log:
-                            log.write(json.dumps(row, ensure_ascii=False) + '\n')
-                        print(json.dumps(row, ensure_ascii=False), flush=True)
+        if args.codex:
+            # Only this fixture module is imported alongside installed APS packages.
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from codex_client import native_client
+            client = native_client(args.codex.resolve(), endpoint, connection['token'])
+        else:
+            client = sdk_client(endpoint, connection['token'])
+        async with client as (identity, call):
+            print(json.dumps({'connection': identity, 'project': connection['project']}, ensure_ascii=False))
+            for request in requests:
+                started = time.monotonic()
+                result = await call(request)
+                row = {'request': request, 'response': result, 'elapsed_s': time.monotonic() - started,
+                       'timestamp': time.time(), 'connection': identity}
+                if 'protocol' in identity:
+                    row['protocol'] = identity['protocol']
+                text = json.dumps(row, ensure_ascii=False)
+                if connection['token'] in text:
+                    raise RuntimeError('Credential in fixture response')
+                with (args.root / 'transcript.jsonl').open('a') as log:
+                    log.write(text + '\n')
+                print(text, flush=True)
     finally:
         server.should_exit = True
         await task

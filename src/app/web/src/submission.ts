@@ -3,6 +3,7 @@ export type Budget = { wall_time_s: number; cpu_time_s: number; rss_bytes: numbe
 export type EnvironmentChoice = { id: string; revision: number; manifest_digest: string } | null;
 export type RunOptions = { budget: { limits: { worker: Budget; trainer: Budget }; revision: string; enforcement: Record<string, string> };
   environments: { id: string; revision: number; label: string; enabled: boolean; manifest_digest: string;
+    container_image?: boolean;
     available: boolean; reason: string | null; engine_digest: string; catalog_digest: string; scientific_readiness: string }[];
   current: { engine_digest: string; catalog_digest: string; delivery: string; scientific_readiness: string }; execution: string };
 export type Submission = { key: string; createdAt: number; body: { revision: string; operation: 'run_pipeline'; object_name: string;

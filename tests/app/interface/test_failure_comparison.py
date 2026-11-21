@@ -39,8 +39,13 @@ def test_http_reader_and_externalized_samples_never_load_blobs_or_start_engines(
         response=client.get(url+'?metric=delay&limit=1')
         assert response.status_code==200 and response.json()['rows'][0]['science']['signed_loss_mean']==2.5
         assert 'must_not_read' not in response.text
-        fragment=client.get('/api/extensions/failure_comparison/failure-comparison.html')
-        assert fragment.status_code==200 and 'Сравнение отказов' in fragment.text
-        module=client.get('/api/extensions/failure_comparison/failure-comparison.js')
-        assert module.status_code==200
+        catalogue = client.get('/api/catalogue')
+        assert catalogue.status_code == 200
+        assert catalogue.json()['tasks']['failure_comparison']['read_only']
+        # The constructor reads the installed contract. Removed legacy fragments
+        # must not become an alternate view or cause a calculation.
+        for asset in ('failure-comparison.html', 'failure-comparison.js'):
+            answer = client.get('/api/extensions/failure_comparison/' + asset)
+            assert answer.json()['code'] == 'ARTIFACT_FORBIDDEN'
+        assert client.get('/api/jobs').json() == []
     assert store.open(project.name).fingerprint()==before

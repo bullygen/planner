@@ -61,3 +61,44 @@ Node-проверки транспорта находятся в `tests/app/web/
 manifest содержит OCI identity, поэтому проверка установленного app/planner
 не отключается ради source-теста. Транспорт контейнера в этой группе заменён
 управляемым fixture; вызов реального Podman внутри local_check отклоняется.
+
+## Офлайн-проверка настоящей Ollama на одном CPU
+
+Для локального теста используются rootless OCI runtime, CPU-пакет Alpine
+и небольшой набор весов Qwen2.5. Системная установка Ollama не требуется.
+Подготовка образа и модели — два независимых шага. Каждый запускается через
+обычный guard. Нужны rootlesskit, runc, unshare, ip, tar и gzip. Перед запуском
+модели проверяются SHA-256 базовой системы и всех модельных blobs. Alpine apk
+проверяет подписи индексов и пакетов. Веса хранятся отдельно от OCI-архива.
+
+```bash
+test_dir=build/verification/local-ollama-check
+python3 scripts/local_check.py -- python3 scripts/app/build_ollama_fixture.py image --output "$test_dir"
+python3 scripts/local_check.py -- python3 scripts/app/build_ollama_fixture.py model --output "$test_dir"
+```
+
+Передайте путь к Python с установленными wheel приложения и planner. Для
+каждого запуска нужен новый выходной каталог. Следующий пример использует
+обычный app consumer из раздела выше.
+
+```bash
+python3 scripts/local_check.py -- env GOMAXPROCS=1 rootlesskit --net=host unshare --net \
+  build/checks/app/venv/bin/python -I tests/app/mcp/local_ollama.py \
+  --rootfs "$test_dir/installed-rootfs" --models "$test_dir/models" \
+  --model qwen2.5:0.5b --mode check --mmap --output "$test_dir/check"
+```
+
+Внутри отдельного сетевого namespace доступен только loopback. Программа
+проверяет по /proc, что процесс OCI находится в cgroup guard или её потомке.
+Ответ /api/version этой сборки Alpine равен 0.0.0. Идентичность сохранена
+также по версии пакета, хешам CPU-бинарника, OCI-образа и весов. Команды
+latency-tool и latency-text задаются через --mode и записывают сравнение
+нового и прогретого процесса при повторе того же промпта. Время до первого
+видимого текста имеет значение только при наличии текстового события.
+Проверка check требует реального вызова MCP и точного SHA-256 из второго ответа.
+
+Для приёмки LAN-профиля на сервере используйте его фактическую модель,
+версию, квантование и нагрузку. В браузере «Скачать протокол проверки»
+сохраняет результат вызовов и наблюдаемые длительности. Локальный контейнер
+проверяет провайдер модели. Образы API, IDE и научных workers имеют свои
+проверки поставки и изоляции. [Профили Ollama и диалоги](../architecture/MCP.md).

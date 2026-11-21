@@ -11,6 +11,30 @@ from tests.planner.fixtures.antenna import demo_intent
 from tests.planner.runtime.test_provenance import fake_evaluation
 
 
+def test_pinned_delay_files_are_project_scoped_and_use_the_same_content_identity(tmp_path):
+    from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths, pin_files
+    from planner.plugins.runtime_provenance import evaluation_inputs
+    from planner.storage.local_project_store import ProjectStore
+    store = ProjectStore(tmp_path / 'projects')
+    store.create('a')
+    store.create('b')
+    for name in ('binary', 'c04', *CATALOGUES):
+        (tmp_path / name).write_bytes(name.encode() + b' input bytes')
+    refs = pin_files(store, 'a', ephemeris=tmp_path / 'binary', eop=tmp_path / 'c04')
+    intent = demo_intent(scan_count=1)
+    intent.scenario.profile.observation = 'eop'
+    config = {'engine': 'ariadna', 'file_refs': refs}
+    intent.scenario.config['science'] = {'delay_model': config}
+    assert evaluation_inputs(intent)['delay_model']['ephemeris']['sha256'] == refs['ephemeris']['sha256']
+    assert input_paths(config, store=store, project_id='a')['eop'].read_bytes() == b'c04 input bytes'
+    with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_INVALID'):
+        input_paths(config, store=store, project_id='b')
+    with pytest.raises(PlannerError, match='DELAY_MODEL_CONFIG_INVALID'):
+        input_paths(config | {'ephemeris_path': str(tmp_path / 'binary')}, store=store, project_id='a')
+    with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_INVALID'):
+        input_paths({'file_refs': refs | {'eop': refs['eop'] | {'relative_path': 'files/private'}}}, store=store, project_id='a')
+
+
 def configured(tmp_path):
     for name in ('ephemeris', 'eop', 'VLBI_ocload_40.cat', 'VLBI_atmload4_12.cat', 'antenna-info.cat'):
         (tmp_path / name).write_bytes(b'identity fixture before')

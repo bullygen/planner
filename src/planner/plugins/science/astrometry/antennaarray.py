@@ -50,7 +50,7 @@ class EopObservationEngine:
     """Генератор измерений; фоновые ошибки не влияют на механический success flag."""
 
     SCENARIOS = ('antennaarray',)
-    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution_measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution_measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
     def configuration_unit(self, path, scenario):
@@ -58,7 +58,8 @@ class EopObservationEngine:
         from planner.plugins.science.astrometry.eop_units import configuration_unit
         return configuration_unit(path, scenario)
 
-    def __init__(self):
+    def __init__(self, *, artifact_store=None, project_id=None):
+        self.artifact_store, self.project_id = artifact_store, project_id
         self.spec = engine_spec(type(self), "observation", "eop", configuration_units=True, covariance=True,
                                 scan_observation_masks=True,
                                 fault_models=['scan_failure', 'rfi_degradation', 'clock_degradation', 'atmosphere_bad'])
@@ -116,7 +117,8 @@ class EopObservationEngine:
         eop = eop_values(config)
         native_program = None
         if baseline_count:
-            native_program = AriadnaEopProgram(scenario, [a for a in execution.executed_actions if a.name in usable_exposure_ids])
+            native_program = AriadnaEopProgram(scenario, [a for a in execution.executed_actions if a.name in usable_exposure_ids],
+                                               artifact_store=self.artifact_store, project_id=self.project_id)
             reference_model = native_program.calculate()
             positive_models, negative_models = [], []
             for index, step in enumerate(native_program.steps):

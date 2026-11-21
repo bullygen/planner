@@ -50,7 +50,8 @@ compute_environments = Table('compute_environments', metadata,
 projects = Table('service_projects', metadata,
     Column('id', Text, primary_key=True), Column('title', Text, nullable=False),
     Column('owner', Text, nullable=False), Column('event_cursor', BigInteger, nullable=False),
-    Column('ready', Integer, nullable=False))
+    Column('ready', Integer, nullable=False), Column('public_revision', Text),
+    Column('visibility_version', BigInteger, nullable=False, server_default='0'))
 members = Table('project_members', metadata,
     Column('project_id', Text, primary_key=True), Column('user_id', Text, primary_key=True),
     Column('policy', Text, nullable=False))
@@ -59,6 +60,20 @@ branches = Table('project_branches', metadata,
     Column('head_revision', Text, nullable=False), Column('owner', Text, nullable=False),
     Column('protected', Integer, nullable=False), Column('base_revision', Text), Column('request_key', Text))
 Index('ix_branch_request_key', branches.c.project_id, branches.c.owner, branches.c.request_key, unique=True)
+project_forks = Table('project_forks', metadata,
+    Column('source', Text, primary_key=True), Column('actor', Text, primary_key=True), Column('request_key', Text, primary_key=True),
+    Column('source_revision', Text, nullable=False), Column('target', Text, nullable=False, unique=True), Column('revision', Text))
+reviews = Table('project_reviews', metadata,
+    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('author', Text, nullable=False), Column('source_branch', Text, nullable=False),
+    Column('source_revision', Text, nullable=False), Column('base_revision', Text, nullable=False),
+    Column('title', Text, nullable=False), Column('created_at', Text, nullable=False),
+    Column('status', Text, nullable=False), Column('reviewer', Text), Column('decided_at', Text),
+    Column('decision_note', Text), Column('decision_hash', Text), Column('target_revision', Text), Column('result_revision', Text))
+Index('ix_review_project', reviews.c.project_id, reviews.c.created_at)
+project_inputs = Table('project_inputs', metadata,
+    Column('project_id', Text, primary_key=True), Column('sha256', Text, primary_key=True),
+    Column('filename', Text, nullable=False), Column('reference', Text, nullable=False), Column('created_by', Text, nullable=False))
 revisions = Table('experiment_revisions', metadata,
     Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
     Column('parent_id', Text), Column('author', Text, nullable=False),
@@ -139,6 +154,7 @@ workspaces = Table('code_workspaces', metadata,
     Column('base_revision', Text, nullable=False), Column('head_commit', Text, nullable=False),
     Column('version', BigInteger, nullable=False), Column('graph_name', Text, nullable=False),
     Column('applied_revision', Text, nullable=False), Column('applied_source_hash', Text, nullable=False),
+    Column('selection_id', Text),
     Column('created_at', Float, nullable=False), Column('updated_at', Float, nullable=False))
 workspace_requests = Table('workspace_requests', metadata,
     Column('id', Text, primary_key=True), Column('workspace_id', Text, nullable=False),
@@ -148,3 +164,11 @@ workspace_requests = Table('workspace_requests', metadata,
 workspace_runs = Table('workspace_runs', metadata,
     Column('job_id', Text, primary_key=True), Column('workspace_id', Text, nullable=False),
     Column('code_commit', Text, nullable=False), Column('source_ref', Text, nullable=False))
+
+agent_chats = Table('agent_chats', metadata,
+    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('user_id', Text, nullable=False), Column('branch_id', Text, nullable=False),
+    Column('settings', Text, nullable=False), Column('turns', Text, nullable=False),
+    Column('version', Integer, nullable=False), Column('created_at', Float, nullable=False),
+    Column('expires', Float, nullable=False))
+Index('ix_agent_chat_owner', agent_chats.c.project_id, agent_chats.c.user_id, agent_chats.c.branch_id)

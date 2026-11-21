@@ -6,7 +6,7 @@ type Connection = { workspace_id: string; generation: number; origin: string; ur
 type Handoff = Connection & { ticket: string; ticket_expires: number };
 
 export default function HostedIDE({ project, branch, graph, onVisible }: {
-  project: string; branch: Branch; graph: string; onVisible: (value: boolean) => void;
+  project: string; branch: Branch; graph: string; onVisible: (workspace: string | null) => void;
 }) {
   const [opened, setOpened] = useState<Connection | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const alive = useRef(true);
@@ -42,7 +42,7 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
       if (alive.current) {
         setOpened({ workspace_id: workspace.id, generation: handoff.generation,
           origin: base.origin, url: url.toString(), isolation: handoff.isolation });
-        onVisible(true);
+        onVisible(workspace.id);
       }
     } catch (error) { if (alive.current) setError(String(error)); }
     finally { connecting.current = false; if (alive.current) setBusy(false); }
@@ -52,7 +52,7 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     <div className="hosted-ide-toolbar"><button disabled={busy || !branch.access.capabilities.includes('edit')} onClick={() => void connect()}>
       {busy ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть code-server'}</button>
       {opened && <><span>{branch.branch_id} · code-server{opened.isolation === 'TRUSTED_LOCAL_FIXTURE' ? ' · локальная проверка' : ''}</span>
-        <button onClick={() => { setOpened(null); onVisible(false); }}>Закрыть панель IDE</button></>}
+        <button onClick={() => { setOpened(null); onVisible(null); }}>Закрыть панель IDE</button></>}
     </div>
     {error && <p role="alert">{error}</p>}
     {!opened && <p>Редактор открывается в личной рабочей области. Команды запуска APS отправляют расчёт в общую очередь.</p>}

@@ -3,6 +3,7 @@ import type { Entity } from './api.ts';
 import type { WorldActions } from './world-tools.tsx';
 import { filterGoals, goalRows, sourceRows } from './goals.ts';
 import ContractForm from './contract-forms.tsx';
+import SourceCollection from './source-collection.tsx';
 
 export default function GoalsTable({ entity, close, actions }: { entity: Entity; close: () => void; actions?: WorldActions }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -53,16 +54,24 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
         <td><button onClick={() => setSelected(row.key)} aria-label={'Открыть цель ' + row.id}>{row.id}</button>
           {row.description !== '—' && <small>{row.description}</small>}</td>
         <td>{row.kind}</td><td>{typeof row.value.target_id === 'string' ? <button aria-label={'Источник ' + row.value.target_id}
-          onClick={() => { setSourceId(row.value.target_id); setSourceQuery(row.value.target_id); setTab('sources'); setPage(0); }}>
+          onClick={() => { setSelected(row.key); setSourceId(row.value.target_id); }}>
             {bySource.get(row.value.target_id)?.title ?? row.target}</button> : row.target}</td><td>{row.participants}</td><td>{row.window}</td><td>{row.duration}</td>
       </tr>)}</tbody></table>{!matches.length && <p>Нет целей, соответствующих фильтру.</p>}</div>
       {chosen && <aside className="goal-details window-content"><header><h3>{chosen.id}</h3><button onClick={() => setSelected(null)}>Скрыть описание</button></header>
-        {descriptor && actions?.world && actions.context ? <><ContractForm id={'part:experiment_system:' + chosen.section}
+        {chosenSource && chosen.value.target_id === chosenSource.id && <section aria-label="Объект наблюдения">
+          <h4>{chosenSource.title} · {chosenSource.id}</h4>
+          {chosenSource.component ? <pre>{JSON.stringify(chosenSource.component, null, 2)}</pre> : <p>Описание объекта недоступно.</p>}
+          {chosenSource.bindings.map((binding, index) => <p key={index}>Вход модели: {binding.input_ref} · {binding.object_id}</p>)}
+          <button onClick={() => { setSourceQuery(chosenSource.id); setTab('sources'); setPage(0); }}>Открыть в каталоге источников</button>
+        </section>}
+        {descriptor && actions?.world && actions.context ? <SourceCollection context={actions.context} name={entity.name}
+          path={['data', chosen.section]} rowId={chosen.id} formId={'part:experiment_system:' + chosen.section} editable={actions.editable}>
+          <ContractForm id={'part:experiment_system:' + chosen.section}
           idPrefix={'goal_' + chosen.section + '_' + chosen.index} descriptor={descriptor} data={chosen.value}
           context={actions.context} disabled={!actions.editable} readOnlyFields={['id']}
           rootData={actions.world} rootPath={['data', chosen.section, chosen.index]} onRootChange={actions.update}
           onChange={value => { const next = structuredClone(actions.world!); next.data[chosen.section][chosen.index] = value; actions.update(next); }} />
-          <p>Правки остаются в черновике. Закройте таблицу и сохраните новую версию мира.</p></>
+          <p>Правки остаются в черновике. Закройте таблицу и сохраните новую версию мира.</p></SourceCollection>
           : <pre>{JSON.stringify(chosen.value, null, 2)}</pre>}
       </aside>}
     </div></> : <div className="goals-body"><div className="goals-table-scroll"><table><caption>Каталог объектов · найдено {sourceMatches.length}</caption>

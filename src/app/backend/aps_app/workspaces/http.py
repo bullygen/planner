@@ -31,14 +31,29 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     async def create(project_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='read')['user_id']
         body = await json_body(request)
-        if set(body) != {'branch_id', 'revision', 'graph_name'}:
+        if set(body) - {'branch_id', 'revision', 'graph_name', 'prepared_object'} or not {'branch_id', 'revision', 'graph_name'} <= set(body):
             raise PlannerError('INPUT_INVALID', 'Нужны branch_id, revision и graph_name')
         return await run_in_threadpool(service.create, project_id, body['branch_id'], actor,
-                                      revision=body['revision'], graph_name=body['graph_name'])
+                                      revision=body['revision'], graph_name=body['graph_name'], prepared_object=body.get('prepared_object'))
 
     @app.get(prefix + '/{workspace_id}')
     def read(project_id: str, workspace_id: str, request: Request):
         return service.read(project_id, authorize(request, capability='read')['user_id'], workspace_id)
+
+    @app.get(prefix + '/{workspace_id}/selection')
+    def selection(project_id: str, workspace_id: str, request: Request):
+        return service.selection(project_id, authorize(request, capability='read')['user_id'], workspace_id)
+
+    @app.post(prefix + '/{workspace_id}/selection')
+    async def share_selection(project_id: str, workspace_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) != {'version', 'base_revision', 'path', 'sha256', 'range'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны версия, ревизия, файл, SHA-256 и диапазон')
+        result = await run_in_threadpool(service.share_selection, project_id, actor, workspace_id,
+            version=body['version'], base_revision=body['base_revision'], path=body['path'], sha256=body['sha256'],
+            selection_range=body['range'], request_key=request.headers.get('idempotency-key'))
+        return JSONResponse(result, status_code={'shared': 200, 'invalid': 400, 'conflict': 409}[result['status']])
 
     @app.get(prefix + '/{workspace_id}/file')
     def read_file(project_id: str, workspace_id: str, request: Request, path: str):
@@ -129,6 +144,60 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         return await run_in_threadpool(service.submit_script, project_id, principal['user_id'], workspace_id,
             request_key=request.headers.get('idempotency-key'),
             attribution={key: principal[key] for key in ('credential_id', 'agent_id') if key in principal}, **body)
+
+    @app.post(prefix + '/{workspace_id}/preparations')
+    async def preparation_preview(project_id: str, workspace_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) != {'version', 'base_revision', 'job_id', 'output_name'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны version, base_revision, job_id и output_name')
+        return await run_in_threadpool(service.preparation_preview, project_id, actor, workspace_id,
+            request_key=request.headers.get('idempotency-key'), source_guard=check_paths, **body)
+
+    @app.post(prefix + '/{workspace_id}/parameters')
+    async def source_parameters(project_id: str, workspace_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) != {'version', 'base_revision', 'object_name', 'values'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны version, base_revision, object_name и values')
+        result = await run_in_threadpool(service.patch_parameters, project_id, actor, workspace_id,
+            request_key=request.headers.get('idempotency-key'), **body)
+        return JSONResponse(result, status_code={'saved': 200, 'conflict': 409, 'invalid': 400}[result['status']])
+
+    @app.get(prefix + '/{workspace_id}/parameters')
+    def source_parameter_state(project_id: str, workspace_id: str, request: Request, base_revision: str, object_name: str,
+                               collection_id: str | None = None, row_id: str | None = None):
+        return service.parameter_state(project_id, authorize(request, capability='read')['user_id'], workspace_id,
+            base_revision=base_revision, object_name=object_name, collection_id=collection_id, row_id=row_id)
+
+    @app.get(prefix + '/{workspace_id}/generator')
+    def generator(project_id: str, workspace_id: str, request: Request, base_revision: str, object_name: str):
+        return service.generator_state(project_id, authorize(request, capability='read')['user_id'], workspace_id,
+            base_revision=base_revision, object_name=object_name)
+
+    @app.post(prefix + '/{workspace_id}/generator')
+    async def save_generator(project_id: str, workspace_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) != {'version', 'base_revision', 'object_name', 'execution'}:
+            raise PlannerError('INPUT_INVALID', 'Нужны версия, ревизия, объект и параметры подготовки')
+        result = await run_in_threadpool(service.patch_generator, project_id, actor, workspace_id,
+            request_key=request.headers.get('idempotency-key'), **body)
+        return JSONResponse(result, status_code={'saved': 200, 'conflict': 409, 'invalid': 400}[result['status']])
+
+    @app.get(prefix + '/{workspace_id}/preparations/{request_id}')
+    def preparation_document(project_id: str, workspace_id: str, request_id: str, request: Request):
+        return service.preparation_document(project_id, authorize(request, capability='read')['user_id'], workspace_id, request_id)
+
+    @app.post(prefix + '/{workspace_id}/preparations/{preview_id}/apply')
+    async def preparation_apply(project_id: str, workspace_id: str, preview_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) != {'version'}:
+            raise PlannerError('INPUT_INVALID', 'Нужна version рабочей области')
+        result = await run_in_threadpool(service.preparation_apply, project_id, actor, workspace_id, preview_id,
+            request_key=request.headers.get('idempotency-key'), source_guard=check_paths, **body)
+        return JSONResponse(result, status_code={'accepted': 200, 'conflict': 409, 'invalid': 400}[result['status']])
 
     @app.get(prefix + '/{workspace_id}/jobs')
     def runs(project_id: str, workspace_id: str, request: Request):

@@ -28,6 +28,9 @@ def entries():
             'yp_rad': ('Положительный шаг центральной производной по yp: две полные оценки ARIADNA.', 'rad'),
             'ut1_s': ('Положительный шаг центральной производной по UT1: две полные оценки ARIADNA.', 's'),
         }),
+        *section(**{**common, 'scenarios': ('antennaarray',)}, prefix='config.science.delay_model', fields={
+            'file_refs': ('Закреплённые ArtifactRef пяти файлов: ephemeris, eop, VLBI_ocload_40.cat, VLBI_atmload4_12.cat и antenna-info.cat.', None),
+        }),
         *section(**{**common, 'scenarios': ('svlbi',)}, prefix='config.science.delay_model', fields={
             'orbit_frame': ('GCRS: геоцентрические небесные положения L3 передаются в API ARIADNA непосредственно.', None),
             'orbit_max_gap_s': ('Максимально допустимый промежуток между отсчётами орбиты. Экстраполяция запрещена.', 's'),

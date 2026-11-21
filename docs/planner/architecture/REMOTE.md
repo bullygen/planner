@@ -40,12 +40,35 @@ URL, токен, project ID и имена входов задаёт пользо
 
 ## Запуск и восстановление связи
 
+`remote.upload_file(path, media_type='application/octet-stream')` передаёт
+выбранный локальный файл порциями и возвращает проверенный ArtifactRef.
+В конфигурации модели используйте `ref.to_dict()`. Указатель закрепляет
+байты по SHA-256. `remote.inputs()` перечисляет зарегистрированные входные
+файлы проекта; следующая страница читается с `after=next_after`.
+
+`remote.branches()` перечисляет ветви проекта. `remote.history(revision)`
+возвращает авторов и время принятых ревизий по цепочке родителей. Для следующей
+страницы передайте `next_revision`. `remote.compare_revisions(before, after)`
+читает изменённые пути и значения в пределах ваших прав. При большом числе
+изменений продолжайте с `offset=next_offset`.
+
+`remote.fork(revision, branch_id)` создаёт рабочую ветвь. Для независимого
+проекта используйте `remote.copy_project(revision, title, request_key=key)`
+с отдельным правом `fork.project`. Квитанция содержит новый project_id,
+ревизию и исходную ревизию. Для следующих действий в копии нужен её собственный
+токен.
+
+`remote.propose(branch, revision, title)` передаёт закреплённую версию
+владельцу на рассмотрение. `remote.reviews()` показывает свои предложения
+или все предложения владельцу, `remote.review(identity)` открывает сравнение.
+Решение о protected main владелец принимает в приложении.
+
 `submit_pipeline` вызывает зарегистрированную операцию `run_pipeline`.
 Для другой операции используйте `submit(branch_id, revision, operation,
 object_name, attributes=...)`, например для графа обучения —
 `run_training_pipeline`. Типы, providers и бюджет проверяет общий серверный
-контракт. `RunScript` ещё не зарегистрирован; передача Python-файла этим
-клиентом пока не поддерживается.
+контракт. Произвольный скрипт можно передать через рабочую область и поставить
+отдельным заданием с закреплёнными файлами, бюджетом и окружением.
 
 Заявка закрепляет выбранную ревизию. Последующие правки ветви не меняют
 этот расчёт. Каждый новый submit по умолчанию получает отдельный ключ и
@@ -76,6 +99,7 @@ object_name, attributes=...)`, например для графа обучени
 | `logs(offset=..., limit=...)` | Страница точных байтов worker.log, максимум 64 KiB |
 | `result_ref` | Адрес результата и manifest в проекте; до COMPLETE — None |
 | `result()` | Сохранённые MSB-результат и RunManifest |
+| `read_value(path, step=...)` | Значение поля сохранённого результата по JSON Pointer, идентификаторы задания и ревизии, отпечаток объекта |
 | `to_dict()` | Переносимые project/job/revision/request IDs без credentials |
 
 Таймаут `wait` прекращает только ожидание клиента. Задание продолжает работу.
@@ -97,6 +121,43 @@ object_name, attributes=...)`, например для графа обучени
 `events(after=..., limit=...)` читает страницу серверных событий с cursor.
 Браузер может использовать [SSE сервера](../../app/architecture/PROJECTS.md).
 Progress читается через status; события состояния не передают большие массивы.
+
+## Файлы, граф и IDE одного проекта
+
+`remote.workflow('work', 'graph', revision=revision)` возвращает принятую
+декларацию, её текст, карту шагов и хеш. Для проекта v2 ответ также содержит
+manifest и файлы. Чтобы опубликовать производный граф с сохранением комментариев
+и свободного Python, передайте прежнее имя в
+`remote.configure('work', revision, entity, source_origin='graph', request_key=key)`.
+
+Под проектным токеном автора Python открывает ту же личную рабочую область, что
+и IDE. Для изменения файлов и применения графа нужно право edit. Например,
+если автор уже отредактировал локальную копию `main.py`:
+
+```python
+from pathlib import Path
+
+ws = remote.open_workspace('work', revision, graph_name='graph')
+base = ws.state()
+saved = ws.save_files(base['version'], {'main.py': Path('main.py').read_text()})
+ws.validate(saved['version'], revision)
+receipt = ws.apply_workflow(saved['version'], revision, 'graph')
+job = ws.submit_pipeline(receipt['workspace_version'], bindings={'system': 'world'})
+```
+
+`read_file(path)` читает частную версию. При конфликте версий `draft(request_id)`
+возвращает автору отклонённый текст. Для слияния с принятой ревизией используйте
+`preview_merge`, `merge_file` и `apply_merge`. После разрешения конфликта автор
+отдельно публикует граф. Повтор запроса после потери ответа использует сохранённые
+версию, тело и `request_key`.
+
+`apply_script(version, base_revision, name, configuration)` сохраняет явный
+контракт RunScript. В нём перечисляются файлы, entrypoint, аргументы, входы
+и ожидаемые выходы. В `submit_script` передайте полученные `workspace_version`
+и `script_request`, закреплённые `environment={'id': ..., 'revision': ...}`
+и `compute_budget`. Задания возвращают обычный JobHandle. Для результата
+подготовки конфигураций `preview_preparation` показывает изменения,
+`accept_preparation` публикует их, `generator` читает происхождение.
 
 ## Окружение клиента
 

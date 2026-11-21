@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from planner.errors import PlannerError
 
-CAPABILITIES = frozenset({'read', 'edit', 'run', 'fork', 'members', 'docs.edit'})
+CAPABILITIES = frozenset({'read', 'edit', 'run', 'fork', 'fork.project', 'members', 'docs.edit'})
 ROLES = {'reader': {'read'}, 'operator': {'read', 'run'},
          'editor': {'read', 'edit', 'fork'}, 'owner': CAPABILITIES}
 

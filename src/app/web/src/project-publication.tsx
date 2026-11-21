@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Branch, Entity } from './api.ts';
+import { projectUrl, request } from './api.ts';
+import { keyForTitle, restoredTitle } from './project-intent.ts';
+
+type Visibility = { revision: string | null; version: number };
+type Source = { source_text: string; source_hash: string; source_path?: string; files?: Record<string, string>;
+  manifest?: unknown; workspace?: { code_commit?: string } };
+export function SnapshotSource({ endpoint, items }: { endpoint: (graph: string) => string; items: Record<string, Entity> }) {
+  const [graph, setGraph] = useState(''), [file, setFile] = useState('');
+  const url = graph ? endpoint(graph) : '';
+  const source = useQuery({ queryKey: ['snapshot-source', url], enabled: !!url, queryFn: () => request<Source>(url),
+    staleTime: 0, gcTime: 0 });
+  const graphs = Object.entries(items).filter(([, row]) => row.type === 'PipelineDefinition');
+  if (!graphs.length) return null;
+  const value = source.error ? undefined : source.data;
+  const files = value?.files ?? (value ? { [value.source_path ?? 'workflow.py']: value.source_text } : {});
+  const selected = file || value?.source_path || Object.keys(files)[0];
+  return <section><label>Исходный код графа<select aria-label="Исходный код графа" value={graph} onChange={e => { setGraph(e.target.value); setFile(''); }}>
+    <option value="">Выберите граф</option>{graphs.map(([id]) => <option key={id}>{id}</option>)}</select></label>
+    {source.error && <p role="alert">{String(source.error)}</p>}
+    {value && <><label>Файл<select value={selected} onChange={e => setFile(e.target.value)}>
+      {Object.keys(files).map(name => <option key={name}>{name}</option>)}</select></label>
+      <pre>{files[selected]}</pre><small>SHA-256 основного файла · {value.source_hash}</small>
+      {value.workspace?.code_commit && <small>Git · {value.workspace.code_commit}</small>}
+      {value.manifest != null && <details><summary>aps-project.json</summary><pre>{JSON.stringify(value.manifest, null, 2)}</pre></details>}</>}
+  </section>;
+}
+
+export function PublicationSettings({ project, revision }: { project: string; revision: string }) {
+  const queries = useQueryClient(), root = projectUrl(project) + '/visibility';
+  const state = useQuery({ queryKey: ['visibility', project], queryFn: () => request<Visibility>(root) });
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function change(next: string | null) {
+    if (!state.data || busy) return;
+    setBusy(true); setError('');
+    try {
+      const result = await request<Visibility>(root, { revision: next, version: state.data.version }, undefined, 'PUT');
+      queries.setQueryData(['visibility', project], result);
+      await queries.invalidateQueries({ queryKey: ['public-projects'] });
+    } catch (reason) { setError(String(reason)); await state.refetch(); } finally { setBusy(false); }
+  }
+  if (state.error) return <p role="alert">{String(state.error)}</p>;
+  return <section aria-label="Публикация проекта"><h3>Публикация проекта</h3>
+    <p>{state.data?.revision ? 'Опубликована ревизия ' + state.data.revision : 'Приватный проект'}</p>
+    <p>Пользователи этой установки APS смогут открыть выбранный снимок и исходники его графов.</p>
+    <button disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}>Опубликовать выбранную ревизию</button>
+    {state.data?.revision && <button disabled={busy} onClick={() => void change(null)}>Снять публикацию</button>}
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
+export type Published = { id: string; title: string; revision: string };
+export function ForkForm({ project, revision, user, onCopy }: { project: string; revision: string; user: string; onCopy: (id: string) => void }) {
+  const slot = ['aps-copy', user, project, revision].join('/');
+  const [title, setTitle] = useState(() => restoredTitle(slot)), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const queries = useQueryClient();
+  async function submit() {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      const result = await request<{ project_id: string }>(projectUrl(project) + '/forks', { revision, title }, keyForTitle(sessionStorage, slot, title));
+      sessionStorage.removeItem(slot);
+      await queries.invalidateQueries({ queryKey: ['projects'] });
+      onCopy(result.project_id);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  }
+  return <details><summary>Форк в мой проект</summary><p>Копия выбранной ревизии будет приватной. Вы станете владельцем.</p>
+    <form onSubmit={e => { e.preventDefault(); void submit(); }}><label>Название копии<input required maxLength={256} value={title}
+      disabled={busy} onChange={e => setTitle(e.target.value)} /></label><button disabled={busy}>Создать независимый проект</button></form>
+    {error && <p role="alert">{error}</p>}</details>;
+}
+export function PublicCatalogue({ onOpen }: { onOpen: (project: Published) => void }) {
+  const listing = useInfiniteQuery({ queryKey: ['public-projects'], initialPageParam: '', refetchOnMount: 'always',
+    queryFn: ({ pageParam }) => request<{ projects: Published[]; next_after: string | null }>(
+      '/api/v1/public-projects?after=' + encodeURIComponent(pageParam)), getNextPageParam: page => page.next_after });
+  return <section aria-label="Публичные проекты"><h2>Публичные проекты</h2>
+    {listing.error ? <p role="alert">{String(listing.error)}</p> : <>
+      <ul className="project-list">{listing.data?.pages.flatMap(p => p.projects).map(row => <li key={row.id}>
+        <div><strong>{row.title}</strong><small>{row.revision}</small></div>
+        <button onClick={() => onOpen(row)}>Открыть публикацию</button></li>)}</ul>
+      {listing.data && !listing.data.pages[0].projects.length && <p>Опубликованных проектов нет.</p>}
+      {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё публикации</button>}
+    </>}
+  </section>;
+}
+
+export function PublishedProject({ info, user, onBack, onCopy }: { info: Published; user: string; onBack: () => void; onCopy: (id: string) => void }) {
+  const root = projectUrl(info.id) + '/published/' + encodeURIComponent(info.revision);
+  const access = useQuery({ queryKey: ['published-access', info.id, info.revision],
+    queryFn: () => request<{ scope_key: string }>(root + '/status'), refetchInterval: 4000, refetchIntervalInBackground: true, gcTime: 0 });
+  const view = useQuery({ queryKey: ['published', info.id, info.revision, access.data?.scope_key], enabled: !!access.data && !access.error,
+    queryFn: () => request<{ project: Branch['project']; title: string; revision: string; full_read: boolean }>(root), gcTime: 0 });
+  return <main className="projects project-history"><header><h1>Публичная версия</h1><button onClick={onBack}>К проектам</button></header>
+    {access.error || view.error ? <p role="alert">{String(access.error ?? view.error)}</p> : view.data && <><h2>{view.data.title}</h2>
+      <p>Опубликованная ревизия · <code>{view.data.revision}</code></p>
+      <details><summary>Снимок конфигурации</summary><pre>{JSON.stringify(view.data.project, null, 2)}</pre></details>
+      {view.data.full_read && <SnapshotSource items={view.data.project.items ?? {}} endpoint={g => root + '?graph=' + encodeURIComponent(g)} />}
+      {view.data.full_read && <ForkForm project={info.id} revision={info.revision} user={user} onCopy={onCopy} />}
+    </>}
+  </main>;
+}

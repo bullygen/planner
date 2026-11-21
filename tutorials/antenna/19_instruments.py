@@ -226,4 +226,14 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--installed-provider', action='store_true', help='Использовать установленный wheel моделей')
-    print(json.dumps(main(installed_provider=parser.parse_args().installed_provider), ensure_ascii=False, indent=2))
+    parser.add_argument('--prepare-output', help='Сохранить только конфигурации мира/целей; планирование и L3/L4 не запускаются')
+    options = parser.parse_args()
+    if options.prepare_output:
+        from pathlib import Path
+        project = build_project()
+        # Открытый транспорт для обычных MSB configure, не новый исполнитель опыта.
+        # Порядок явный: вход динамики/приборов перед составом, который на него ссылается.
+        Path(options.prepare_output).write_text(json.dumps({'format_id': 'aps-prepared-configurations-1.0',
+            'entities': [item.to_dict() for item in project.get_items()]}, ensure_ascii=False, indent=2))
+    else:
+        print(json.dumps(main(installed_provider=options.installed_provider), ensure_ascii=False, indent=2))

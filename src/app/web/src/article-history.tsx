@@ -1,0 +1,46 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { projectUrl, request } from './api.ts';
+
+type Version = { commit: string; author: string; created_at: number; sync_status: string | null };
+export type HistoricalArticle = { path: string; commit: string; markdown: string; sha256: string; subject: { id: string } | null };
+const status: Record<string, string> = { SYNCED: 'Доставлена', PENDING: 'Ожидает синхронизации',
+  ERROR: 'Ошибка доставки', CONFLICT: 'Конфликт с remote' };
+
+export default function ArticleHistory({ project, path, head, canEdit, onRestore }: {
+  project: string; path: string; head: string; canEdit: boolean;
+  onRestore: (article: HistoricalArticle, baseCommit: string) => void;
+}) {
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [offset, setOffset] = useState(0), [commit, setCommit] = useState('');
+  const base = projectUrl(project), limit = 10;
+  const history = useQuery({ queryKey: ['docs', project, 'history', path, anchor, offset],
+    enabled: !!anchor, queryFn: () => request<{ versions: Version[]; next_offset: number | null }>(base + '/doc-history?' +
+      new URLSearchParams({ path, revision: anchor!, offset: String(offset), limit: String(limit) })) });
+  const selected = useQuery({ queryKey: ['docs', project, 'historical-article', path, commit], enabled: !!anchor && !!commit,
+    queryFn: () => request<HistoricalArticle>(base + '/docs/' + path + '?' + new URLSearchParams({ revision: commit })) });
+  function selectPage(n: number) { setOffset(n); setCommit(''); }
+  return <details onToggle={event => {
+    if (event.currentTarget.open) setAnchor(head);
+    else { setAnchor(null); selectPage(0); }
+  }}><summary>История статьи</summary>
+    {anchor && <>
+      {anchor !== head && <button onClick={() => { setAnchor(head); selectPage(0); }}>Показать новые версии</button>}
+      {history.isPending && <p role="status">Загрузка версий…</p>}
+      {history.error && <p role="alert">{String(history.error)}</p>}
+      <ul>{history.data?.versions.map(row => <li key={row.commit}>
+        <button aria-pressed={commit === row.commit} aria-label={'Версия ' + row.commit} onClick={() => setCommit(row.commit)}>
+          {row.commit.slice(0, 10)} · {new Date(row.created_at * 1000).toLocaleString()}</button>
+        <small>{row.author} · {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
+      </li>)}</ul>
+      {offset > 0 && <button onClick={() => selectPage(Math.max(0, offset - limit))}>Предыдущие версии в списке</button>}
+      {history.data?.next_offset != null && <button onClick={() => selectPage(history.data!.next_offset!)}>Более ранние версии</button>}
+      {commit && selected.data && !selected.error && <section>
+        <label>Markdown выбранной версии<textarea readOnly value={selected.data.markdown} rows={7} /></label>
+        <small>Операция {selected.data.subject?.id ?? 'не указана'} · SHA-256 {selected.data.sha256}</small>
+        {canEdit && <button onClick={() => onRestore(selected.data!, anchor)}>Создать черновик из этой версии</button>}
+      </section>}
+      {selected.error && <p role="alert">{String(selected.error)}</p>}
+    </>}
+  </details>;
+}

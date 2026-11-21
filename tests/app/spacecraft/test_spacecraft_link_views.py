@@ -124,6 +124,8 @@ def test_authenticated_archived_plot_reads_twin_without_science_or_engines(tmp_p
         client.post('/api/session/login',json={'username':'operator','password':'fixture-password'})
         response=client.get(url)
         assert response.status_code==200 and response.content.startswith(b'\x89PNG')
-        assert client.get('/api/extensions/downlink/downlink.js').status_code==200
-        assert client.get('/api/extensions/downlink/downlink-plot-help.html').status_code==200
+        assert response.headers['content-type'] == 'image/png'
+        for asset in ('downlink.js', 'downlink-plot-help.html'):
+            assert client.get('/api/extensions/downlink/' + asset).json()['code'] == 'ARTIFACT_FORBIDDEN'
+        assert client.get('/api/jobs').json() == []
     assert read and store.open(project.name).fingerprint()==before

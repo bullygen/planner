@@ -60,7 +60,8 @@ def manifest(value):
             value = json.loads(text_file(value), object_pairs_hook=unique)
         except (ValueError, TypeError, RecursionError):
             fail('Некорректный JSON manifest')
-    if not isinstance(value, dict) or set(value) != {'format_id', 'entrypoint', 'sections'} or value['format_id'] != FORMAT:
+    if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators'}
+            or not {'format_id', 'entrypoint', 'sections'} <= set(value) or value['format_id'] != FORMAT):
         fail('Нужен aps-project-code-2.0 manifest')
     symbol(value['entrypoint'])
     sections = value['sections']
@@ -79,7 +80,8 @@ def manifest(value):
             if not isinstance(row.get('inputs'), dict): fail('Нужны явные привязки inputs')
             for alias, binding in row['inputs'].items():
                 identifier(alias)
-                if alias in {planner, project} or not isinstance(binding, dict) or set(binding) != {'entity'} or not isinstance(binding['entity'], str) or not binding['entity']:
+                if (alias in {planner, project} or not isinstance(binding, dict) or set(binding) - {'entity', 'prepared'}
+                        or not isinstance(binding.get('entity'), str) or not binding['entity']):
                     fail('Вход связывает имя Python с именем объекта проекта')
             if 'region' in row and (not isinstance(row['region'], str) or not re.fullmatch(IDENTITY, row['region'])):
                 fail('Некорректный ID region')
@@ -96,12 +98,28 @@ def manifest(value):
                         or any(not isinstance(target[key], str) or not target[key] for key in target)
                         or not target['path'].startswith('/')):
                     fail('Для коллекции нужны entity/path/id_field')
+    from aps_app.code.generators import validate as validate_generators
+    owners = validate_generators(value)
+    if 'parameters' in value:
+        from aps_app.code.parameters import validate
+        validate(value['parameters'], owners=owners)
+    dependencies = value.get('dependencies', [])
+    if not isinstance(dependencies, list) or len(dependencies) > 64:
+        fail('dependencies — список не более 64 Python-файлов')
+    for path in dependencies:
+        file_path(path)
+        if not path.endswith('.py'):
+            fail('Исходные dependencies должны быть Python-файлами; данные закрепляются как ArtifactRef')
+    if len(set(dependencies)) != len(dependencies):
+        fail('В dependencies повторяется файл')
     return deepcopy(value)
 
 
 def source_paths(value):
     value = manifest(value)
-    return sorted({symbol(value['entrypoint'])[0], *(symbol(row['symbol'])[0] for row in value['sections'].values())})
+    return sorted({symbol(value['entrypoint'])[0], *(symbol(row['symbol'])[0] for row in value['sections'].values()),
+                   *(symbol(row['symbol'])[0] for row in value.get('parameters', {}).values()), *value.get('dependencies', []),
+                   *(path for row in value.get('generators', {}).values() for path in [*row['files'], *row.get('data_files', [])])})
 
 
 def module(text):
@@ -226,7 +244,7 @@ def parse(value, files, *, graph_name=None):
     if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
     selected = {path: text_file(files[path]) for path in paths}
     if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', 'SOURCE_LIMIT')
-    modules = {path: module(text) for path, text in selected.items()}
+    modules = {path: module(text) for path, text in selected.items() if path.endswith('.py')}
     for row in [*description['sections'].values(), {'symbol': description['entrypoint']}]:
         path, name = symbol(row['symbol']); function(modules[path], name)
     program = description['sections']['program']; path, name = symbol(program['symbol'])
@@ -426,17 +444,21 @@ def patch(value, files, entity):
         obj = _expression(definition.get('obj'), names)
         old = previous.get(identity)
         if old:
-            old_keywords = {arg.keyword.value: arg for arg in old.call.args if arg.keyword}
-            old_obj = next(arg for arg in old.call.args if arg.keyword is None or arg.keyword.value == 'obj')
-            args = [old_obj.with_changes(value=old_obj.value if definition.get('obj') == parsed.entity['steps'][identity]['obj'] else obj)]
-            for key, item in params.items():
-                argument = old_keywords.get(key)
-                replacement_value = _expression(item, names)
-                # Keep the old spelling/comments when its value is unchanged.
-                if key in arguments(parsed.entity['steps'][identity]) and digest(arguments(parsed.entity['steps'][identity])[key]) == digest(item):
-                    replacement_value = argument.value if argument else replacement_value
-                args.append(argument.with_changes(value=replacement_value) if argument else cst.Arg(value=replacement_value, keyword=cst.Name(key)))
-            args = [arg.with_changes(comma=cst.Comma()) if isinstance(arg.comma, cst.MaybeSentinel) and i < len(args) - 1 else arg for i, arg in enumerate(args)]
+            # JSON objects can arrive sorted. Keyword order and trivia belong to the author's file.
+            prior = parsed.entity['steps'][identity]
+            previous_params = arguments(prior)
+            args = []
+            for argument in old.call.args:
+                key = argument.keyword.value if argument.keyword else 'obj'
+                if key == 'obj':
+                    args.append(argument if prior['obj'] == definition.get('obj') else argument.with_changes(value=obj))
+                elif key in params:
+                    if digest(previous_params[key]) != digest(params[key]):
+                        argument = argument.with_changes(value=_expression(params[key], names))
+                    args.append(argument)
+            for key in params:
+                if key not in previous_params:
+                    args.append(cst.Arg(value=_expression(params[key], names), keyword=cst.Name(key)))
             call = old.call.with_changes(func=old.call.func.with_changes(attr=cst.Name(operation)), args=args)
             statement = old.statement.with_changes(body=[old.statement.body[0].with_changes(value=call)])
             if old.statement is first: statement = statement.with_changes(leading_lines=leading[mark + 1:])

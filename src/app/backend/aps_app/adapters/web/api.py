@@ -132,11 +132,15 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         status = {"AUTH_REQUIRED": 401, "LOGIN_INVALID": 401, "ROLE_FORBIDDEN": 403, "CSRF_INVALID": 403,
                   "LOGIN_THROTTLED": 429, "REVISION_CONFLICT": 409, "REQUEST_TOO_LARGE": 413,
                   "PROJECT_FORBIDDEN": 403, "BRANCH_PROTECTED": 403, "IDEMPOTENCY_CONFLICT": 409,
+                  "REVIEW_NOT_FOUND": 404, "REVIEW_CONFLICT": 409, "REVIEW_CLOSED": 409,
                   "TOKEN_SCOPE": 403, "TOKEN_AUDIENCE": 401, "TOKEN_NOT_FOUND": 404,
-                  "JOB_VERSION_CONFLICT": 409, "LOG_CURSOR_INVALID": 409, "EVENT_CURSOR_INVALID": 409,
+                  "JOB_VERSION_CONFLICT": 409, "LOG_CURSOR_INVALID": 409, "EVENT_CURSOR_INVALID": 409, "MEMBERSHIP_CONFLICT": 412,
                   "SUBMISSION_NOT_FOUND": 404, "COMMAND_NOT_FOUND": 404,
                   "ENVIRONMENT_REVISION_CONFLICT": 409, "ENVIRONMENT_NOT_FOUND": 404,
-                  'RESOURCE_REVISION_CONFLICT': 409, 'RESOURCE_CAPACITY_IN_USE': 409,
+                  'AGENT_CONFLICT': 409, 'AGENT_CONTEXT_STALE': 409, 'AGENT_SESSION_LIMIT': 409,
+                  'AGENT_CHAT_NOT_FOUND': 404, 'AGENT_TURN_NOT_FOUND': 404, 'OLLAMA_PROFILE_NOT_FOUND': 404, 'OLLAMA_UNREACHABLE': 503, 'OLLAMA_TIMEOUT': 504,
+                  'OLLAMA_PROVIDER_ERROR': 502, 'OLLAMA_PROTOCOL_ERROR': 502, 'OLLAMA_MODEL_CHANGED': 409,
+                  'OLLAMA_PROBE_ACTIVE': 409, 'RESOURCE_REVISION_CONFLICT': 409, 'RESOURCE_CAPACITY_IN_USE': 409,
                   'RESOURCE_MIGRATION_REQUIRED': 409, 'RESOURCE_POOL_NOT_FOUND': 404,
                   'DOC_NOT_FOUND': 404, 'DOC_FULL_READ_REQUIRED': 403,
                   'REFERENCE_NOT_FOUND': 404, 'REFERENCE_UNAVAILABLE': 503, 'REFERENCE_VERSION_CHANGED': 409,
@@ -234,6 +238,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     install_mcp(app, allowed_hosts=hosts,
         check_paths=partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
 
+    from aps_app.agents.http import install as install_agent_profiles
+    install_agent_profiles(app, project_service, authorize, json_body)
+
     @app.post('/api/v1/tokens')
     async def issue_token(request: Request):
         principal = authorize(request, mutation=True)
@@ -244,8 +251,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         return await run_in_threadpool(auth.issue_token, principal, **body)
 
     @app.get('/api/v1/tokens')
-    def list_tokens(request: Request):
-        return auth.tokens(authorize(request)['user_id'])
+    def list_tokens(request: Request, project_id: str | None = None, audience: str | None = None):
+        return auth.tokens(authorize(request)['user_id'], project_id=project_id, audience=audience)
 
     @app.delete('/api/v1/tokens/{token_id}')
     def revoke_token(token_id: str, request: Request):

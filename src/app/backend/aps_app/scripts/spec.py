@@ -70,6 +70,24 @@ def output_schema(value):
         raise PlannerError('SCRIPT_SCHEMA_INVALID', 'Некорректная JSON Schema выхода') from error
 
 
+def validate_inputs(value):
+    """Shared contract for a script's explicit arguments, variables, data and seed."""
+    if (not isinstance(value['argv'], list) or len(value['argv']) > 64
+            or any(not isinstance(arg, str) or '\0' in arg or len(arg.encode()) > 4096 for arg in value['argv'])):
+        raise PlannerError('SCRIPT_ARGUMENTS_INVALID', 'Нужен ограниченный список строк argv без NUL')
+    env = value['environment']
+    if (not isinstance(env, dict) or len(env) > 32 or any(not isinstance(key, str) or not re.fullmatch('APS_USER_[A-Z0-9_]{1,64}', key)
+            or not isinstance(item, str) or '\0' in item or len(item.encode()) > 4096 for key, item in env.items())):
+        raise PlannerError('SCRIPT_ENVIRONMENT_INVALID', 'Разрешены только явные переменные APS_USER_*')
+    if type(value['seed']) is not int or not 0 <= value['seed'] < 2**32:
+        raise PlannerError('SCRIPT_POLICY_INVALID', 'Нужен целочисленный seed от 0 до 2**32 - 1')
+    if not isinstance(value['inputs'], dict) or len(value['inputs']) > 64:
+        raise PlannerError('SCRIPT_INPUT_INVALID', 'Нужно не более 64 именованных входов')
+    for name, ref in value['inputs'].items():
+        file_path(name)
+        reference(ref)
+
+
 def validate_spec(subject, context):
     if not isinstance(subject, DataProduct) or subject.format_id != FORMAT:
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Нужен DataProduct с объявлением скрипта')
@@ -80,23 +98,14 @@ def validate_spec(subject, context):
     reference(value['code_ref'])
     if not isinstance(value['entrypoint'], str) or not file_path(value['entrypoint']).endswith('.py'):
         raise PlannerError('SCRIPT_ENTRYPOINT_INVALID', 'Entry point должен быть .py файлом внутри code bundle')
-    if (not isinstance(value['argv'], list) or len(value['argv']) > 64
-            or any(not isinstance(arg, str) or '\0' in arg or len(arg.encode()) > 4096 for arg in value['argv'])):
-        raise PlannerError('SCRIPT_ARGUMENTS_INVALID', 'Нужен ограниченный список строк argv без NUL')
-    env = value['environment']
-    if (not isinstance(env, dict) or len(env) > 32 or any(not isinstance(key, str) or not re.fullmatch('APS_USER_[A-Z0-9_]{1,64}', key)
-            or not isinstance(item, str) or '\0' in item or len(item.encode()) > 4096 for key, item in env.items())):
-        raise PlannerError('SCRIPT_ENVIRONMENT_INVALID', 'Разрешены только явные переменные APS_USER_*')
-    if (type(value['seed']) is not int or not 0 <= value['seed'] < 2**32 or value['network'] != 'none'
+    validate_inputs(value)
+    if (value['network'] != 'none'
             or type(value['disk_bytes']) is not int or not 1024**2 <= value['disk_bytes'] <= MAX_DISK
             or type(value['log_bytes']) is not int or not 1024 <= value['log_bytes'] <= MAX_LOG):
         raise PlannerError('SCRIPT_POLICY_INVALID', 'Нужны seed, network=none и ограниченные disk/log budgets')
-    inputs, outputs = value['inputs'], value['outputs']
-    if (not isinstance(inputs, dict) or len(inputs) > 64 or not isinstance(outputs, dict) or not 1 <= len(outputs) <= 64):
+    outputs = value['outputs']
+    if not isinstance(outputs, dict) or not 1 <= len(outputs) <= 64:
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Нужны именованные входы и непустой манифест выходов')
-    for name, ref in inputs.items():
-        file_path(name)
-        reference(ref)
     for name, row in outputs.items():
         file_path(name)
         if name in {'log/stdout', 'log/stderr'}:
@@ -154,11 +163,19 @@ def validate_program(subject, attributes, context):
         ast.parse(text)
     except (UnicodeError, SyntaxError, RecursionError, ValueError) as error:
         raise PlannerError('SCRIPT_SYNTAX', 'Entry point содержит некорректный Python/UTF-8') from error
+    from aps_app.code.generator_inputs import verify
+    verify(store, project, value, bundle=bundle)
 
 
 def requirements(subject, attributes, context):
     value = validate_spec(subject, context)
-    return {'disk_bytes': value['disk_bytes'], 'disk_policy': 'monitored'}
+    result = {'disk_bytes': value['disk_bytes'], 'disk_policy': 'monitored'}
+    if context is not None and context.artifact_store is not None:
+        from aps_app.code.generator_inputs import verify
+        execution = verify(context.artifact_store, context.project.name, value)
+        if execution is not None:
+            result['environment_digest'] = execution['runtime_digest']
+    return result
 
 
 def validate_json_output(value, schema):

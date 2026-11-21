@@ -88,7 +88,75 @@ $$
 опирается на явно заданное априорное распределение. Она не доказывает, что
 одного скана достаточно для определения ПВЗ.
 
+## Программа нескольких сканов
+
+Аргументы `--icrf3` и `--programme` открывают собственную программу с
+табличными координатами. Пользователь задаёт источники, станции, длительность
+и окна; GDS и механика сети проверяют фактическую исполнимость. Пример ниже
+записывает программу для эпохи открытого туториала. Для другого сеанса
+задайте собственные источники и окна.
+
+```python
+import json
+from pathlib import Path
+
+slots = [
+    ('ICRF J073019.1-114112', 60),
+    ('ICRF J080248.0+180949', 220),
+    ('ICRF J083155.0+084743', 380),
+    ('ICRF J070001.5+170921', 540),
+    ('ICRF J083740.2+245423', 700),
+    ('ICRF J080512.8-011113', 860),
+    ('ICRF J075052.0+123104', 1020),
+    ('ICRF J074640.4+273459', 1180),
+]
+programme = {
+    'horizon_s': 1280,
+    'scan_intents': [
+        {'candidate_id': 'scan-' + letter, 'source_id': source, 'preferred_start_s': start,
+         'duration_s': 25, 'flexibility_s': 10, 'optional': False,
+         'station_ids': ['synthetic-0', 'synthetic-1', 'synthetic-2']}
+        for letter, (source, start) in zip('abcdefgh', slots, strict=True)
+    ],
+}
+Path('programme.json').write_text(json.dumps(programme, indent=2))
+```
+
+Загрузите официальную [таблицу ICRF3 S/X](https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt).
+В качестве JPL используйте локальную эфемериду, совместимую с ARIADNA. Команда
+ниже создаёт проект, закрепляет входные файлы в CAS, выполняет пять операций и
+записывает ссылки на входы в `network.inputs.json`, результаты — в
+`network.stages.json`.
+
+```sh
+python tutorials/astrometry/02_eop_example.py --ephemeris /path/to/linux_p1550p2650.440t \
+  --icrf3 icrf3sx.txt --programme programme.json --data-root build/eop-data \
+  --output build/network.json --stages
+```
+
+Координаты берутся из выбранных строк ICRF3. Для короткой сессии L2/L3
+используют координаты полюса и UT1–UTC в начале наблюдений, полученные
+линейной интерполяцией соседних дат C04. L4 использует таблицу C04
+и каталоги океанической и атмосферной нагрузки и сведения об антеннах. Ошибки измерений и характеристики
+приводов задаются в открытом примере. Время научной готовности требует
+отдельно заданной доставки и обработки данных.
+
 ## `EopObservationEngine.generate(execution, seed=42)`
+
+Для очереди `science.delay_model.file_refs` принимает пять сохранённых
+ArtifactRef: `ephemeris`, `eop`, `VLBI_ocload_40.cat`, `VLBI_atmload4_12.cat`
+и `antenna-info.cat`. Вариант с `file_refs` использует ProjectStore конкретного
+проекта. Каждый файл проверяется по размеру и SHA-256 перед передачей
+внешнему движку. В происхождении сохраняются хеши исходных файлов и
+параметры отдельных вызовов ARIADNA. Прежний локальный ввод через
+`ephemeris_path` и `eop_path` сохраняется.
+
+В установленной библиотеке `pin_files(store, project_id, ephemeris=…, eop=…)`
+из `planner.plugins.science.astrometry.ariadna_inputs` закрепляет файлы
+пользователя. Серверный Python-клиент загружает их через `upload_file`.
+Функция `make_intent(file_refs=refs)` в открытом примере использует эти же
+привязки. Ключ `--stages` примера сохраняет результаты отдельных операций
+schedule, check, simulate, synthesize и infer.
 
 `execution` — результат L3 с расписанием и списком `executed_actions`.
 Метод выбирает выполненные `science_scan`, исключает сканы с зарегистрированным

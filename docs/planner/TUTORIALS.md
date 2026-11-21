@@ -37,7 +37,7 @@
 | [16. Внешний L4: радиометрические измерения и спектральный индекс через SciPy](../../tutorials/antenna/16_external_spectrum.py) | `--science` |
 | [17. Выбор источника и состава сети без генерации научных данных](../../tutorials/antenna/17_network_search_example.py) | `--output` |
 | [18. Расширение приложения: показатель расписания и сохранённый отчёт](../../tutorials/antenna/18_plugin_example.py) | `--output` |
-| [19. Одна динамическая антенна и отдельные модели нескольких приборов](../../tutorials/antenna/19_instruments.py) | `--installed-provider` |
+| [19. Одна динамическая антенна и отдельные модели нескольких приборов](../../tutorials/antenna/19_instruments.py) | `--installed-provider`, `--prepare-output` |
 
 ## Космический аппарат
 
@@ -78,7 +78,7 @@
 | Пример | Аргументы командной строки |
 | --- | --- |
 | [01. Получение и сохранение данных ALMA](../../tutorials/astrometry/01_alma_flux_snapshot.py) | `--source`, `--date`, `--frequency-hz`, `--output`, другие — в файле |
-| [02. Один скан с полной ARIADNA и явной моделью ошибок](../../tutorials/astrometry/02_eop_example.py) | `--ephemeris`, `--eop`, `--output`, `--run` |
+| [02. Один скан с полной ARIADNA и явной моделью ошибок](../../tutorials/astrometry/02_eop_example.py) | `--ephemeris`, `--eop`, `--output`, `--icrf3`, другие — в файле |
 
 ## Оптимизация и ограничения
 

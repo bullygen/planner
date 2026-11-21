@@ -452,6 +452,43 @@ source создаёт доверенный worker. Перед активацие
         finally:
             Path(path).unlink(missing_ok=True)
 
+    def link_artifacts(self, source_id, target_id, references):
+        """Share exactly the declared immutable CAS blobs with an existing target project."""
+        source = self.project_path(source_id)
+        with self.lock(target_id) as target:
+            links = {}
+            for ref in references:
+                name = f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}'
+                if not re.fullmatch('[a-f0-9]{64}', ref.sha256) or ref.relative_path != name:
+                    raise PlannerError('ARTIFACT_PATH_INVALID', 'Для копирования нужен неизменяемый CAS ArtifactRef')
+                src, dst = safe_path(source, name), safe_path(target, name)
+                if not src.is_file() or src.stat().st_size != ref.size_bytes:
+                    raise PlannerError('ARTIFACT_CORRUPTED', 'Источник не содержит объявленный артефакт')
+                if dst.exists():
+                    if not src.samefile(dst) and (dst.stat().st_size != ref.size_bytes or file_digest(dst) != ref.sha256):
+                        raise PlannerError('ARTIFACT_CORRUPTED', 'Конфликт артефакта в новом проекте')
+                else:
+                    links[name] = (src, dst, ref.size_bytes)
+            self.check_quota(target, sum(item[2] for item in links.values()))
+            for src, dst, _ in links.values():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                os.link(src, dst, follow_symlinks=False)
+                fsync_directory(dst.parent)
+
+    def materialize_fork(self, source_id, project, references):
+        """Finish a reserved target, resuming a partial filesystem publication after a crash."""
+        if source_id == project.name:
+            raise PlannerError('PROJECT_EXISTS', 'Для форка нужен отдельный проект')
+        root = self.project_path(project.name)
+        root.mkdir(exist_ok=True)
+        with self.lock(project.name):
+            for directory in PROJECT_DIRECTORIES:
+                safe_path(root, directory).mkdir(parents=True, exist_ok=True)
+            if (root / 'project.json').exists() and self.open(project.name).fingerprint() != project.fingerprint():
+                raise PlannerError('PROJECT_EXISTS', 'Целевой проект уже содержит другую конфигурацию')
+            self.link_artifacts(source_id, project.name, references)
+            self.save(project.name, project)
+
     def verify(self, project_id: str) -> dict:
         """Проверить MSB project и все content-addressed blobs без их загрузки в RAM."""
         project = self.open(project_id)

@@ -87,6 +87,24 @@ def test_parameter_edit_keeps_full_builders_free_analysis_comments_and_input_bin
     assert result.bindings == parsed.bindings and result.entity == changed
 
 
+def test_wrapped_calls_inline_comments_and_an_independent_script_survive_graph_edits():
+    import json
+    text = tutorial().replace("bound = planner.run_task(system, task='bind_experiment_system')", """bound = planner.run_task(
+        task='bind_experiment_system',
+        obj=system,  # the selected world
+        seed=17,  # user's seed comment
+    )""")
+    declaration = manifest(); declaration['dependencies'] = ['own_analysis.py']
+    independent = '# My independent program\nraise RuntimeError("must not execute on graph edit")\n'
+    parsed = parse(declaration, {'main.py': text, 'own_analysis.py': independent})
+    changed = json.loads(json.dumps(parsed.entity, sort_keys=True))
+    changed['steps']['bind']['attributes']['seed'] = 19
+    result = patch(declaration, parsed.files, changed)
+    assert result.files['own_analysis.py'] == independent
+    assert result.text == text.replace('seed=17,', 'seed=19,')
+    assert parse(result.manifest, result.files).entity == changed
+
+
 def test_control_edges_survive_sorted_json_and_new_steps_without_rewriting_other_functions():
     import json
     parsed = parse(manifest(), {'main.py': tutorial()})
