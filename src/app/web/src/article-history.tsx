@@ -1,3 +1,4 @@
+import { when } from './presentation.ts';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { projectUrl, request } from './api.ts';
@@ -29,15 +30,15 @@ export default function ArticleHistory({ project, path, head, canEdit, onRestore
       {history.isPending && <p role="status">Загрузка версий…</p>}
       {history.error && <p role="alert">{String(history.error)}</p>}
       <ul>{history.data?.versions.map(row => <li key={row.commit}>
-        <button aria-pressed={commit === row.commit} aria-label={'Версия ' + row.commit} onClick={() => setCommit(row.commit)}>
-          {row.commit.slice(0, 10)} · {new Date(row.created_at * 1000).toLocaleString()}</button>
+        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Версия от ' + when(row.created_at) + ' · ' + row.author} onClick={() => setCommit(row.commit)}>
+          {when(row.created_at)}</button>
         <small>{row.author} · {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
       </li>)}</ul>
       {offset > 0 && <button onClick={() => selectPage(Math.max(0, offset - limit))}>Предыдущие версии в списке</button>}
       {history.data?.next_offset != null && <button onClick={() => selectPage(history.data!.next_offset!)}>Более ранние версии</button>}
       {commit && selected.data && !selected.error && <section>
         <label>Markdown выбранной версии<textarea readOnly value={selected.data.markdown} rows={7} /></label>
-        <small>Операция {selected.data.subject?.id ?? 'не указана'} · SHA-256 {selected.data.sha256}</small>
+        <small>Операция {selected.data.subject?.id ?? 'не указана'}</small>
         {canEdit && <button onClick={() => onRestore(selected.data!, anchor)}>Создать черновик из этой версии</button>}
       </section>}
       {selected.error && <p role="alert">{String(selected.error)}</p>}

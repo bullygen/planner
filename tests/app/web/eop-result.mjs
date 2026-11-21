@@ -17,7 +17,7 @@ try {
   await page.getByLabel('Ветвь проекта').selectOption('coverage-control');
   await expect(page.getByLabel('Принятая ревизия')).toHaveValue(control.job.revision);
   await page.getByText('Вычисления', { exact: true }).click();
-  await page.getByRole('button', { name: 'Результат ' + control.job.job_id.slice(0, 8), exact: true }).click();
+  await page.locator('[data-run="'+control.job.job_id+'"]').getByRole('button',{name:'Открыть результат',exact:true}).click();
   const result = page.getByRole('region', { name: 'Результат графа' });
   await expect(result).toContainText('Состояние графа · FAILED');
   await expect(result.getByRole('row').filter({ hasText: control.diagnostic })).toContainText('measure');

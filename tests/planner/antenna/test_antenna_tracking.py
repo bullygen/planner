@@ -152,6 +152,7 @@ def test_acquisition_and_settle_keep_nonzero_velocity_continuous(monkeypatch):
 
 def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     import gds
+    from planner.domain import ObservationGoal
     from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
     from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
     class Providers:
@@ -166,7 +167,7 @@ def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     sources = {'fixed': {'source_id': 'fixed', 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.}}
     config = {'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}}
     scenario = SimpleNamespace(config=config, time_quantum_s=1., epoch_utc='unused')
-    goal = SimpleNamespace(duration_s=1., target_id='fixed', resources=['A'])
+    goal = ObservationGoal(name='scan', kind='science_scan', duration_s=1., target_id='fixed', resources=['A'])
     problem = Providers()
     install_callbacks(problem, scenario, [goal], sources, [dish])
     state = scheduler_state_vector([dish], sources)

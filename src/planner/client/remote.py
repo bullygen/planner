@@ -145,6 +145,23 @@ class JobHandle:
             raise RemoteError('REMOTE_REVISION_MISMATCH', 'Результат не принадлежит закреплённой ревизии')
         return value
 
+    def calendar_outputs(self, *, offset=0, limit=50):
+        page = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/calendar/outputs',
+                                    params={'offset': offset, 'limit': limit})
+        if page.get('revision') != self.revision:
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Список расписаний принадлежит другой ревизии')
+        return page
+
+    def calendar(self, *, step=None, variant=None, start_s=None, end_s=None, offset=0, limit=100):
+        params = {'step': step, 'variant': variant, 'start_s': start_s, 'end_s': end_s, 'offset': offset, 'limit': limit}
+        page = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/calendar',
+                                    params={k:v for k,v in params.items() if v is not None})
+        source = page.get('source', {})
+        if (source.get('revision') != self.revision or source.get('job') != self.job_id
+                or source.get('step') != step or source.get('variant') != variant):
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Расписание не совпадает с выбранным выходом')
+        return page
+
     def read_value(self, path, *, step=None):
         """Read one recorded scalar and its publication identity without rerunning the model."""
         value = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/value',
@@ -295,6 +312,11 @@ class RemotePlanner:
                              body={'base_revision': base_revision, 'entity': entity, 'source_text': source_text,
                                    **({'source_origin': source_origin} if source_origin is not None else {})},
                              request_key=request_key)
+
+    def revise_calendar(self, branch_id, base_revision, job_id, name, changes, *, step=None, variant=None, request_key=None):
+        return self._request('POST', '/branches/' + _identifier(branch_id) + '/calendar',
+                             body={'base_revision': base_revision, 'job': job_id, 'step': step, 'variant': variant,
+                                   'name': name, 'changes': changes}, request_key=request_key)
 
     def workflow(self, branch_id, object_name, *, revision=None):
         value = self._request('GET', '/branches/' + _identifier(branch_id) + '/workflow',

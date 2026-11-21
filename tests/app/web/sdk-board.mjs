@@ -15,7 +15,7 @@ try {
   await page.getByLabel('Имя пользователя').fill('route-owner');
   await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await page.locator('.project-list li').filter({ hasText: submitted.job.project_id })
+  await page.locator('[data-project-id="'+submitted.job.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
   const objects = page.getByRole('tab', { name: 'Объекты', exact: true });
   await objects.click();

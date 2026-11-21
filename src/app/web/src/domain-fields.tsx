@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { getDefaultRegistry } from '@rjsf/core';
@@ -119,8 +120,8 @@ function ChoiceField(props: FieldProps) {
     <select ref={input} id={fieldPathId.$id} data-form-path={JSON.stringify(path)} value={serialized}
       required={required} disabled={disabled || readonly || offered.pending} onChange={event => choose(event.target.value ? JSON.parse(event.target.value) : undefined)}>
       <option value="">{offered.pending ? 'Чтение описания…' : schema['x-empty-label'] ?? 'Выберите значение'}</option>
-      {!selected && serialized !== '' && <option value={serialized} disabled={!incomplete}>{String(formData)} · {offered.pending ? 'чтение…' : incomplete ? 'вне загруженной части' : 'недоступно'}</option>}
-      {offered.options.map((item: Choice) => <option key={JSON.stringify(item.value)} value={JSON.stringify(item.value)}>{item.label}</option>)}
+      {!selected && serialized !== '' && <option value={serialized} disabled={!incomplete}>{readableName(formData,'Сохранённый выбор')} · {offered.pending ? 'чтение…' : incomplete ? 'вне загруженной части' : 'недоступно'}</option>}
+      {offered.options.map((item: Choice) => <option key={JSON.stringify(item.value)} value={JSON.stringify(item.value)}>{readableName(item.label,'Объект')}</option>)}
     </select>{schema.description && <small>{schema.description}</small>}
     {selected?.hint && <small>{selected.hint}</small>}
     {selected?.current !== undefined && <small>Сейчас: {String(selected.current)} {selected.unit ?? '(единица не описана)'}</small>}
@@ -240,7 +241,7 @@ export function ModulePanel({ data, context, disabled, onChange, idPrefix }: { d
       return <fieldset key={kind} disabled={disabled}><legend>{title}</legend>
         <label>{kind === 'twin' ? 'Внешний цифровой двойник динамики (L3)' : title + ': модуль'}<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
           <option value="" disabled={!['observation', 'science', 'training'].includes(kind)}>Выключено / не выбрано</option>
-          {selected && !available.some(engine => engine.plugin_id === selected) && <option value={selected} disabled>{selected} · недоступно</option>}
+          {selected && !available.some(engine => engine.plugin_id === selected) && <option value={selected} disabled>{readableName(selected,'Модель')} · недоступно</option>}
           {available.map(engine => <option key={engine.plugin_id} value={engine.plugin_id}>{engine.capabilities?.title ?? engine.plugin_id}</option>)}
         </select></label>
         {kind === 'twin' && <TwinConnectionHelp scene={scene} catalogue={context.catalogue} />}

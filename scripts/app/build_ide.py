@@ -23,7 +23,10 @@ def main():
     args = parser.parse_args()
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
         raise SystemExit('Run through scripts/local_check.py')
-    output = args.output.resolve()
+    package_extension(args.output.resolve())
+
+
+def package_extension(output):
     output.mkdir(parents=True, exist_ok=True)
     package = json.loads((SOURCE / 'package.json').read_text())
     lock = json.loads((SOURCE / 'package-lock.json').read_text())
@@ -42,7 +45,7 @@ def main():
         '--allow-missing-repository', '--out', artifact], cwd=SOURCE, env=env, check=True)
     with zipfile.ZipFile(artifact) as archive:
         members = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist() if not name.endswith('/')}
-        for name in ('extension.cjs', 'client.cjs', 'project.cjs', 'merge.cjs', 'bootstrap.cjs', 'tls.cjs', 'package.json', 'README.md', 'LICENSE.txt'):
+        for name in ('extension.cjs', 'scm.cjs', 'client.cjs', 'project.cjs', 'merge.cjs', 'bootstrap.cjs', 'tls.cjs', 'package.json', 'README.md', 'LICENSE.txt'):
             target = 'readme.md' if name == 'README.md' else name
             assert members['extension/' + target] == sha(SOURCE / name), name
         assert not any('/node_modules/' in name for name in members), 'Build dependencies leaked into VSIX'

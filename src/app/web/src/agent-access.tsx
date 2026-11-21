@@ -1,3 +1,4 @@
+import { shownJson } from './presentation.ts';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { projectUrl, request } from './api.ts';
@@ -14,7 +15,8 @@ type PanelProps = {
   project: string; user: string; branch: Branch; space: string; selection?: Record<string, unknown>; onArticle: (target: ArticleTarget) => void };
 
 export default function AgentAccess(props: PanelProps) {
-  const [mode, setMode] = useState('external');
+  const compact = props.space === 'code';
+  const [mode, setMode] = useState(compact ? 'ollama' : 'external');
   const { project, branch, space, selection } = props;
   const [copyStatus, setCopyStatus] = useState('');
   const workspaceId = space === 'code' && selection?.view === 'code-server' && typeof selection.workspace_id === 'string'
@@ -28,14 +30,15 @@ export default function AgentAccess(props: PanelProps) {
     ...selection, ...(workspaceId && ide.data?.current && ide.data.selection?.revision === branch.revision
       ? { file_selection: ide.data.selection } : {}) };
   return <div className="panel-content agent-access"><label>Способ подключения<select value={mode} onChange={e => setMode(e.target.value)}>
-    <option value="external">Внешний MCP-клиент</option><option value="ollama">Ollama в LAN</option></select></label>
+    <option value="ollama">Чат в APS</option><option value="external">Внешний клиент</option></select></label>
     <details><summary>Контекст проекта</summary>
       {workspaceId && <p>{ide.error ? 'Выделение недоступно.' : ide.data?.selection && !ide.data.current
         ? 'Файл или ветвь изменились. Передайте выделение из IDE повторно.' : !ide.data?.selection
         ? 'В редакторе выполните «APS: Передать выделение в APS».' : 'Выделение из сохранённого файла IDE.'}</p>}
-      <pre>{JSON.stringify(context, null, 2)}</pre>
+      <pre>{shownJson(context)}</pre>
       <button onClick={() => void navigator.clipboard.writeText(JSON.stringify(context, null, 2)).then(() => setCopyStatus('Контекст скопирован.'), () => setCopyStatus('Выделите и скопируйте контекст вручную.'))}>Скопировать контекст</button>{copyStatus && <p>{copyStatus}</p>}</details>
-    {mode === 'ollama' ? <OllamaAccess project={project} user={props.user} branch={branch} context={context} onArticle={props.onArticle} /> : <ExternalAccess {...props} />}
+    {mode === 'ollama' ? <OllamaAccess project={project} user={props.user} branch={branch} context={context} compact={compact} onArticle={props.onArticle} /> : compact
+      ? <details><summary>Настроить внешний клиент</summary><ExternalAccess {...props} /></details> : <ExternalAccess {...props} />}
   </div>;
 }
 
@@ -109,7 +112,7 @@ function ExternalAccess({ project, branch }: PanelProps) {
     </div>}
     {listing.data?.length ? <ul>{listing.data.map(row => <li key={row.id}>{row.agent_id ?? 'MCP'} · {row.scopes.join(', ')} · {
       row.revoked ? 'отозван' : row.expires <= Date.now() / 1000 ? 'истёк' : 'до ' + new Date(row.expires * 1000).toLocaleString()}
-      {!row.revoked && row.expires > Date.now() / 1000 && <button disabled={busy} onClick={() => void revoke(row.id)}>Отозвать {row.id.slice(0, 8)}</button>}</li>)}</ul> : null}
+      {!row.revoked && row.expires > Date.now() / 1000 && <button disabled={busy} onClick={() => void revoke(row.id)}>Отозвать доступ</button>}</li>)}</ul> : null}
     {listing.error && <p role="alert">{String(listing.error)}</p>}
     {message && <p role="status">{message}</p>}
   </section>;

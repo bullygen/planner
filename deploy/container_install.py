@@ -78,6 +78,9 @@ def install(state, data, *, soap=True, build_jobs=2):
     run(python, '-m', 'pip', 'wheel', '--wheel-dir', wheels, '-r', pypi)
     run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels,
         '-r', manifests / 'requirements.lock')
+    app_lock = manifests / 'requirements-app.lock'
+    run(python, '-m', 'pip', 'wheel', '--no-deps', '--wheel-dir', wheels, '-r', app_lock)
+    run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels, '-r', app_lock)
     training = manifests / 'requirements-training-cpu.lock'
     run(python, '-m', 'pip', 'wheel', '--wheel-dir', wheels, '-r', training)
     run(python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels, '-r', training)
@@ -88,6 +91,7 @@ def install(state, data, *, soap=True, build_jobs=2):
     if len(packages) != 1:
         raise RuntimeError('Сборка должна создать ровно один APS wheel')
     run(python, '-m', 'pip', 'install', '--no-deps', packages[0])
+    run(python, 'scripts/app/build_image_web.py', '--manual', release / 'manual')
     run(python, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels,
         REPOSITORY / 'src/app')
     app_packages = list(wheels.glob('aps_app-*.whl'))
@@ -95,9 +99,9 @@ def install(state, data, *, soap=True, build_jobs=2):
         raise RuntimeError('Сборка должна создать ровно один wheel приложения APS')
     run(python, '-m', 'pip', 'install', '--no-deps', app_packages[0])
     run(python, '-m', 'pip', 'check')
-    # Сохраняем написанное руководство; автогенерация HTML API не входит в поставку.
+    # Keep the original Markdown alongside the portable HTML edition.
     shutil.copytree(REPOSITORY / 'docs', release / 'docs')
-    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', capture=True))
+    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', '--docs-root', release / 'manual', capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
         raise RuntimeError('Установленный runtime не прошёл проверку')
     soap_status = None

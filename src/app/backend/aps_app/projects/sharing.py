@@ -2,7 +2,7 @@
 
 import json
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 
 from aps_app.code.storage import read_source
 from aps_app.db.schema import members, projects
@@ -12,11 +12,22 @@ from planner.storage.local_project_store import digest
 
 
 class ProjectSharing:
-    def public_catalogue(self, *, after='', limit=30):
+    def search_projects(self, query, search):
+        if len(search) > 256:
+            raise PlannerError('INPUT_INVALID', 'Строка поиска длиннее 256 символов')
+        term = search.strip()
+        if not term:
+            return query
+        term = term.casefold()
+        return query.where(or_(projects.c.title_folded.contains(term, autoescape=True),
+                               projects.c.id.contains(term, autoescape=True)))
+
+    def public_catalogue(self, *, after='', limit=30, search=''):
         self._page(limit, 0)
         with self.database.transaction() as connection:
-            rows = connection.execute(select(projects.c.id, projects.c.title, projects.c.public_revision.label('revision'))
-                .where(projects.c.ready == 1, projects.c.public_revision.is_not(None), projects.c.id > after)
+            query = select(projects.c.id, projects.c.title, projects.c.public_revision.label('revision')).where(
+                projects.c.ready == 1, projects.c.public_revision.is_not(None), projects.c.id > after)
+            rows = connection.execute(self.search_projects(query, search)
                 .order_by(projects.c.id).limit(limit + 1)).mappings().all()
             return {'projects': [dict(row) for row in rows[:limit]],
                     'next_after': rows[limit - 1]['id'] if len(rows) > limit else None}

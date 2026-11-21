@@ -39,9 +39,9 @@ class Configure(PlannerOperation):
     @staticmethod
     def configurable_types():
         """Одна декларация типов для самой операции и её публикации в catalogue."""
-        from planner.domain import ConstraintSpec, ExperimentIntent, PipelineDefinition, PlanNode, RoutineDefinition, ScenarioGeneratorConfig
+        from planner.domain import ConstraintSpec, ExperimentIntent, PipelineDefinition, PlanNode, RoutineDefinition, ScenarioGeneratorConfig, ScheduleCandidate
         from planner.domain.data import DataProduct
-        return {cls.__name__: cls for cls in (ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode, PipelineDefinition, ScenarioGeneratorConfig, DataProduct)}
+        return {cls.__name__: cls for cls in (ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode, PipelineDefinition, ScenarioGeneratorConfig, DataProduct, ScheduleCandidate)}
 
     def _configure_missionproject(self, obj, attributes):
         """JSON восстанавливает только перечисленные доменные типы, без загрузки кода."""
@@ -59,7 +59,11 @@ class Configure(PlannerOperation):
             data['provenance'] = {**data.get('provenance', {}), 'input_form': form}
         if data.get("type") not in allowed:
             raise PlannerError("CONFIG_TYPE_FORBIDDEN", "Этот тип создаётся только вычислительной операцией")
-        entity = allowed[data["type"]].from_dict(data)
+        if data["type"] == 'ScheduleCandidate':
+            from planner.domain.run_outputs import configure_recorded_schedule
+            entity = configure_recorded_schedule(self.planner, data)
+        else:
+            entity = allowed[data["type"]].from_dict(data)
         from planner.domain import ExperimentIntent
         if isinstance(entity, ExperimentIntent):
             from planner.domain.program_origin import validate_program_origin
@@ -103,8 +107,9 @@ class Schedule(PlannerOperation):
         obj, rejected = prepare_block_candidate(obj)
         if rejected is not None:
             return self.keep(rejected)
-        from planner.runtime.scheduling import planning_engine, run_scheduler
-        return self.keep(run_scheduler(planning_engine(self.planner, obj.scenario), 'plan', obj))
+        from planner.runtime.scheduling import planning_engine, run_scheduler, solver_for_request
+        engine = solver_for_request(planning_engine(self.planner, obj.scenario), attributes)
+        return self.keep(run_scheduler(engine, 'plan', obj))
 
 
 class Check(PlannerOperation):
@@ -129,6 +134,9 @@ class Check(PlannerOperation):
         check_inputs(inputs,identities)
         if inputs:
             result.diagnostics['runtime_inputs']=input_provenance(inputs,identities)
+        if 'calendar_overlay' in obj.provenance:
+            from copy import deepcopy
+            result.provenance['calendar_overlay'] = deepcopy(obj.provenance['calendar_overlay'])
         return self.keep(result)
 
 
@@ -157,8 +165,8 @@ class Repair(PlannerOperation):
                 feedback = DynamicConstraintFeedback(name="manual", violations=obj.violations)
         elif isinstance(feedback, dict):
             feedback = DynamicConstraintFeedback.from_dict(feedback)
-        from planner.runtime.scheduling import planning_engine, run_scheduler
-        engine = planning_engine(self.planner, obj.scenario)
+        from planner.runtime.scheduling import planning_engine, run_scheduler, solver_for_request
+        engine = solver_for_request(planning_engine(self.planner, obj.scenario), attributes)
         options = {}
         if "window_s" in attributes:
             if not engine.spec.capabilities.get("local_window", False):
@@ -170,7 +178,11 @@ class Repair(PlannerOperation):
                 options["quantum_s"] = attributes["quantum_s"]
         elif "goal_ids" in attributes:
             raise PlannerError("PLANNING_WINDOW_INVALID", "Для выбора целей задайте window_s")
-        return self.keep(run_scheduler(engine, 'repair', obj, feedback.clone(), **options))
+        result = run_scheduler(engine, 'repair', obj, feedback.clone(), **options)
+        if 'calendar_overlay' in obj.provenance:
+            from copy import deepcopy
+            result.provenance['calendar_overlay'] = deepcopy(obj.provenance['calendar_overlay'])
+        return self.keep(result)
 
 
 class Simulate(PlannerOperation):

@@ -3,7 +3,7 @@
 import json
 
 from aps_app.code.managed import generate, parse, source_hash
-from aps_app.projects.access import encode, require
+from aps_app.projects.access import contains, encode, require
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest
@@ -13,7 +13,36 @@ def source_identity(source):
     return {key: source.get(key) for key in ('format_id', 'source_hash', 'bundle_hash', 'entity_hash')}
 
 
-def read_source(service, project_id, row, project, access, object_name):
+def pinned_bindings(connection, project_id, row, name, ref, document):
+    """Recover early v1 source bindings only from the exact accepted workspace request."""
+    if 'bindings' in document:
+        return document['bindings']
+    workspace = document.get('workspace') or {}
+    if connection is None or not workspace.get('workspace_id') or not workspace.get('code_commit'):
+        return {}
+    from sqlalchemy import select
+    from aps_app.db.schema import revisions, workspace_requests
+    candidates = {}
+    query = select(workspace_requests.c.payload, workspace_requests.c.response).where(
+        workspace_requests.c.workspace_id == workspace['workspace_id'], workspace_requests.c.status == 'accepted')
+    for payload, reply in connection.execute(query):
+        record = json.loads(payload)
+        client, context = record.get('client', {}), record.get('prepared', {}).get('context', {})
+        result = json.loads(reply) if reply else {}
+        if (client.get('kind') == 'apply' and client.get('graph_name') == name
+                and context.get('code_commit') == workspace['code_commit'] and result.get('project_id') == project_id
+                and result.get('status') == 'accepted'):
+            candidates[result['revision']] = client.get('bindings') or {}
+    current = row
+    while candidates and current is not None and json.loads(current['source_refs']).get(name) == ref:
+        if current['id'] in candidates:
+            return candidates[current['id']]
+        current = connection.execute(select(revisions.c.id, revisions.c.parent_id, revisions.c.source_refs).where(
+            revisions.c.project_id == project_id, revisions.c.id == current['parent_id'])).mappings().first()
+    return {}
+
+
+def read_source(service, project_id, row, project, access, object_name, *, connection=None):
     require(access, 'read', path=encode(('items', object_name)))
     entity = project.to_dict().get('items', {}).get(object_name)
     if entity is None or entity.get('type') != 'PipelineDefinition':
@@ -40,4 +69,6 @@ def read_source(service, project_id, row, project, access, object_name):
         raise PlannerError('SOURCE_INTEGRITY', 'Неизвестный формат исходника')
     if parsed.entity != entity or parsed.source_map != document['source_map']:
         raise PlannerError('SOURCE_INTEGRITY', 'Повреждена проекция исходника')
-    return document | {'generated': False}
+    bindings = pinned_bindings(connection, project_id, row, object_name, reference, document)
+    return document | {'generated': False, 'bindings': {k:v for k,v in bindings.items()
+                       if contains(access['read_paths'], encode(('items', v)))}}

@@ -31,7 +31,7 @@ export default function ProjectInputs({ project, csrf, onBack }: { project: stri
       <ul>{files.data.pages.flatMap(p => p.inputs).map(v => <li key={v.reference.sha256}>
         <button onClick={() => setSelected(v)}>{v.filename}</button> · {v.reference.size_bytes} байт</li>)}</ul>
       {files.hasNextPage && <button onClick={() => void files.fetchNextPage()}>Ещё файлы</button>}
-      {selected && <section><h2>{selected.filename}</h2><label>ArtifactRef<textarea readOnly value={JSON.stringify(selected.reference, null, 2)} /></label></section>}
+      {selected && <section data-file-hash={selected.reference.sha256}><h2>{selected.filename}</h2><p>{selected.reference.size_bytes} байт</p><button onClick={()=>void navigator.clipboard.writeText(JSON.stringify(selected.reference))}>Скопировать ссылку на файл</button></section>}
       {error && <p role="alert">{error}</p>}
     </>}
   </main>;

@@ -143,20 +143,22 @@ def preference_report(preferences, actions):
         rule, count, penalized, loss = preference.expression, 0, 0, 0.
         if rule['kind'] == 'precedence':
             before, after = (by_goal.get(key) for key in preference.goal_ids)
-            values = (() if before is None or after is None else (pair_suitability(preference,
-                      before_start_s=before.start_s, before_duration_s=before.duration_s, after_start_s=after.start_s),))
+            values = (() if before is None or after is None else ((after, pair_suitability(preference,
+                      before_start_s=before.start_s, before_duration_s=before.duration_s, after_start_s=after.start_s)),))
             applicable = 1
         else:
-            values = (action_suitability(preference, start_s=by_goal[key].start_s, duration_s=by_goal[key].duration_s,
-                                         parameters=by_goal[key].parameters)
+            values = ((by_goal[key], action_suitability(preference, start_s=by_goal[key].start_s, duration_s=by_goal[key].duration_s,
+                                         parameters=by_goal[key].parameters))
                       for key in preference.goal_ids if key in by_goal)
             applicable = len(preference.goal_ids)
-        for value in values:
+        samples = []
+        for action, value in values:
+            samples.append({'time_s':action.start_s,'action_id':action.name,'value':value})
             count += 1
             penalized += value < 1
             loss = math.fsum((loss, -math.log(value)))
         rows.append({'constraint_ref': preference.reference, 'constraint_name': preference.name,
-                     'kind': rule['kind'], 'evaluated_count': count,
+                     'kind': rule['kind'], 'samples':samples, 'evaluated_count': count,
                      'penalized_count': penalized, 'not_applicable_count': applicable - count,
                      'negative_log_suitability': loss, 'unit': '1'})
     return {'schema_version': 'soft-preferences-1.0', 'rules': rows,

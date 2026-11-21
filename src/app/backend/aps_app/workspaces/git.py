@@ -27,6 +27,33 @@ def text_file(value):
 
 
 class CodeRepository(GitBook):
+    def revision(self, head, revision):
+        sha = commit_id(revision)
+        if not sha or not self.contains(sha, head):
+            raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Версия отсутствует в истории рабочей области')
+        _, parents = self.command('show', '-s', '--format=%P', sha)
+        parent = parents.strip().split()[0] if parents.strip() else None
+        files, before = self.files(sha), self.files(parent)
+        return {'commit': sha, 'parent': parent, 'files': files, 'changes': [
+            {'path': path, 'before': path in before, 'after': path in files}
+            for path in sorted(files.keys() | before.keys()) if files.get(path) != before.get(path)]}
+
+    def history(self, head, revision, limit):
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise PlannerError('PAGE_INVALID', 'Страница истории содержит от 1 до 50 коммитов')
+        anchor = commit_id(revision or head)
+        if not self.contains(anchor, head):
+            raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Версия отсутствует в истории рабочей области')
+        _, raw = self.command('log', '--first-parent', '-z', '--format=%H%x00%P%x00%an%x00%at%x00%s',
+                              '-n', str(limit), anchor)
+        fields = raw.rstrip('\0').split('\0')
+        rows = []
+        for index in range(0, len(fields), 5):
+            sha, parents, author, stamp, subject = fields[index:index + 5]
+            rows.append({'commit': sha, 'parent': parents.split()[0] if parents else None,
+                         'author': author, 'timestamp': int(stamp), 'message': subject})
+        return {'commits': rows, 'next': rows[-1]['parent']}
+
     def files(self, commit):
         if commit is None:
             return {}
@@ -50,7 +77,10 @@ class CodeRepository(GitBook):
             raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Файл не найден')
         return text_file(self.read(path, commit))
 
-    def prepare_files(self, changes, *, base, actor, request_id):
+    def prepare_files(self, changes, *, base, actor, request_id, message=None):
+        if message is not None and (not isinstance(message, str) or not message.strip()
+                                    or len(message) > 200 or not message.isprintable()):
+            raise PlannerError('WORKSPACE_MESSAGE_INVALID', 'Введите однострочное сообщение до 200 символов')
         if not isinstance(changes, dict) or not 1 <= len(changes) <= 32:
             raise PlannerError('WORKSPACE_CHANGE_INVALID', 'Одна правка содержит от 1 до 32 файлов')
         for name, value in changes.items():
@@ -83,8 +113,9 @@ class CodeRepository(GitBook):
                     _, blob = self.command('hash-object', '-w', '--stdin', input=value.encode())
                     self.command('update-index', '--add', '--cacheinfo', '100644', blob.strip(), name, env=environment)
             _, tree = self.command('write-tree', env=environment)
-            message = f'workspace: {request_id}\n\nAPS-User: {actor}\n'
-            _, commit = self.command('commit-tree', tree.strip(), *(['-p', base] if base else []), input=message.encode(), env=environment)
+            subject = message.strip() if message is not None else f'workspace: {request_id}'
+            body = f'{subject}\n\nAPS-User: {actor}\nAPS-Request: {request_id}\n'
+            _, commit = self.command('commit-tree', tree.strip(), *(['-p', base] if base else []), input=body.encode(), env=environment)
             commit = commit_id(commit.strip())
             # SQL is the visible head. These refs only retain immutable objects.
             self.command('update-ref', 'refs/aps/commits/' + commit, commit)

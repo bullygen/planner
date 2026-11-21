@@ -13,18 +13,20 @@ def _number(value):
     return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def trace_context(entity, *, plugins=None):
+def trace_context(entity, *, plugins=None, rows=None):
     """Выбрать trace текущего результата; пустой неуспешный twin не заменять старым."""
     twin = getattr(entity, "twin", None)
     if twin is None and hasattr(entity, "telemetry"):
         twin = entity
     schedule = getattr(entity, "schedule", entity)
     if twin is not None:
-        rows = twin.telemetry
+        if rows is None:
+            rows = twin.telemetry
         violations = twin.feedback.violations
         success = twin.success
     else:
-        rows = getattr(schedule, "state_trace", [])
+        if rows is None:
+            rows = getattr(schedule, "state_trace", [])
         violations = getattr(schedule, "violations", [])
         success = None  # state_trace сам по себе не является успешным TwinRunResult.
     scenario = getattr(schedule, "scenario", None)
@@ -122,30 +124,59 @@ def telemetry_summary(entity, *, plugins=None):
             "violations": [v.to_dict() for v in violations[:100]]}
 
 
+def telemetry_fields(entity, *, plugins=None, rows=None):
+    """Discover displayable fields in a row stream without retaining samples or groups."""
+    rows, scenario, _, _ = trace_context(entity, plugins=plugins, rows=rows)
+    view = telemetry_view(scenario, plugins)
+    excluded = set(view.excluded_fields) if view else _COORDINATES
+    fields = {}
+    for row in rows:
+        if not _number(row.get('time_s')):
+            continue
+        for field in row.keys() - excluded - fields.keys():
+            description = _description(field, scenario, view)
+            if _number(row.get(description['time_field'])) and next(_samples(row, field), None) is not None:
+                fields[field] = description
+    return [fields[key] for key in sorted(fields)]
+
+
+def telemetry_points(entity, field, *, plugins=None, rows=None, include_gaps=False):
+    """Yield the same recorded points, labels and physical clocks used by telemetry_series."""
+    rows, scenario, _, _ = trace_context(entity, plugins=plugins, rows=rows)
+    view = telemetry_view(scenario, plugins)
+    if field in (view.excluded_fields if view else _COORDINATES):
+        raise PlannerError('PLOT_EMPTY', 'Поле не является числовым каналом', field=field)
+    description = _description(field, scenario, view)
+    def points():
+        for row in rows:
+            if not _number(row.get('time_s')):
+                continue
+            time = row.get(description['time_field'])
+            if not _number(time):
+                continue
+            if include_gaps and field in row:
+                raw = row[field]
+                samples = enumerate(raw) if isinstance(raw, (list,tuple)) else [(None,raw)]
+                for component, item in samples:
+                    key, metadata = _group(row, component, view)
+                    yield key, metadata, float(time), float(item) if _number(item) else None
+            else:
+                for component, value in _samples(row, field):
+                    key, metadata = _group(row, component, view)
+                    yield key, metadata, float(time), value
+    return description, points()
+
+
 def telemetry_series(entity, field=None, *, plugins=None):
     """Отдельные ряды для графика: конечные отсчёты без сглаживания и интерполяции."""
-    rows, scenario, _, _ = trace_context(entity, plugins=plugins)
-    view = telemetry_view(scenario, plugins)
     if not field:
-        available = telemetry_summary(entity, plugins=plugins)["fields"]
-        if available:
-            field = next((key for key in (view.preferred_fields if view else ())
-                          if any(item["field"] == key for item in available)), available[0]["field"])
+        field = telemetry_summary(entity, plugins=plugins)['default_field']
     if not field:
-        raise PlannerError("PLOT_EMPTY", "Нет числового ряда для выбранного поля", field=field)
+        raise PlannerError('PLOT_EMPTY', 'Нет числового ряда для выбранного поля')
+    description, points = telemetry_points(entity, field, plugins=plugins)
     groups = {}
-    description = _description(field, scenario, view)
-    for row in rows:
-        if not _number(row.get("time_s")):
-            continue
-        time = row.get(description["time_field"])
-        if not _number(time):
-            continue
-        for component, value in _samples(row, field):
-            key, metadata = _group(row, component, view)
-            groups.setdefault(key, {"label": metadata["label"], "points": []})["points"].append((float(time), value))
-    if not groups or field in (view.excluded_fields if view else _COORDINATES):
-        raise PlannerError("PLOT_EMPTY", "Нет числового ряда для выбранного поля", field=field)
-    return description, [
-        {"label": group["label"], "points": sorted(group["points"])} for group in groups.values()
-    ]
+    for key, metadata, time, value in points:
+        groups.setdefault(key, {'label':metadata['label'], 'points':[]})['points'].append((time, value))
+    if not groups:
+        raise PlannerError('PLOT_EMPTY','Нет числового ряда для выбранного поля', field=field)
+    return description, [{'label':g['label'], 'points':sorted(g['points'])} for g in groups.values()]

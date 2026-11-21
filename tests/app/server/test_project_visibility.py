@@ -59,13 +59,13 @@ def test_existing_project_migrates_private_and_accountless_view_cannot_publish(t
     with db.transaction(write=True) as connection:
         config.attributes['connection'] = connection
         command.upgrade(config, '0016_agent_chats')
-        connection.execute(text("INSERT INTO service_projects(id,title,owner,event_cursor,ready) VALUES ('old','kept','u',5,1)"))
+        connection.execute(text("INSERT INTO service_projects(id,title,owner,event_cursor,ready) VALUES ('old','Старая антенна','u',5,1)"))
         for actor, role, rights in [('u', 'owner', ['read', 'edit', 'fork', 'members']), ('v', 'editor', ['read', 'edit', 'fork'])]:
             connection.execute(text("INSERT INTO project_members(project_id,user_id,policy) VALUES ('old',:id,:policy)"),
                 {'id': actor, 'policy': json.dumps({'role': role, 'capabilities': rights, 'read_paths': [''], 'write_paths': ['']})})
     db.migrate()
     with db.transaction() as connection:
-        assert connection.execute(text("SELECT title,public_revision,visibility_version FROM service_projects WHERE id='old'")).one() == ('kept', None, 0)
+        assert connection.execute(text("SELECT title,title_folded,public_revision,visibility_version FROM service_projects WHERE id='old'")).one() == ('Старая антенна', 'старая антенна', None, 0)
         policies = {actor: json.loads(raw) for actor, raw in connection.execute(text("SELECT user_id,policy FROM project_members WHERE project_id='old'"))}
         assert 'fork.project' in policies['u']['capabilities'] and 'fork.project' not in policies['v']['capabilities']
     db.close()

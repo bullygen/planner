@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { projectUrl, request } from './api.ts';
@@ -40,7 +41,7 @@ function EditMember({ person, existing, roles, root, onSaved }: {
       onSaved();
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
-  return <section aria-label="Права участника"><h2>{person.username ?? person.id}</h2>
+  return <section aria-label="Права участника"><h2>{person.username ?? readableName(person.id,'Участник')}</h2>
     <label>Роль<select value={policy.role} onChange={e => { const role = e.target.value;
       setPolicy({ ...policy, role, capabilities: roles[role],
         write_paths: roles[role].includes('edit') ? policy.read_paths : [] }); }}>
@@ -76,8 +77,8 @@ export default function ProjectMembers({ project, title, onBack }: { project: st
   return <main className="projects project-members"><header><h1>{title} · Доступ</h1><button onClick={onBack}>К проектам</button></header>
     {roster.error || candidates.error ? <p role="alert">{String(roster.error ?? candidates.error)}</p> : <>
       <h2>Участники проекта</h2>
-      <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{row.username ?? row.id} · {roleNames[row.policy.role]}
-        {row.policy.role !== 'owner' && <button onClick={() => { setEditing(row); setPerson(row); setMessage(''); }}>Изменить права {row.username ?? row.id}</button>}
+      <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{row.username ?? readableName(row.id,'Участник')} · {roleNames[row.policy.role]}
+        {row.policy.role !== 'owner' && <button onClick={() => { setEditing(row); setPerson(row); setMessage(''); }}>Изменить права {row.username ?? readableName(row.id,'Участник')}</button>}
       </li>)}</ul>
       {roster.hasNextPage && <button onClick={() => void roster.fetchNextPage()}>Ещё участники</button>}
       <label>Поиск пользователей APS<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>

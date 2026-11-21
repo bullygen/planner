@@ -52,7 +52,7 @@ try {
       outer: 'nsga', scheduler: 'gds', twin: 'soap', observation: 'ariadna_nominal', science: 'workflow_science' }, steps });
     await page.getByRole('button', { name: 'Знания', exact: true }).click();
     await page.getByRole('button', { name: 'Текущий проект', exact: true }).click();
-    await expect(page.getByTestId('context-revision')).toHaveText(revision);
+    await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toHaveAttribute('data-revision',revision);
     await expect(page.getByTestId('selected-engines')).toContainText('gds');
     for (const level of ['L1', 'L2', 'L3', 'L4', 'L5']) await expect(page.getByTestId('project-blocks')).toContainText(level);
     await page.getByRole('button', { name: /^project-engines/ }).click();
@@ -61,7 +61,7 @@ try {
     await page.screenshot({ path: path.join(output, 'engines-fields.png'), fullPage: true });
     const before = revision;
     await configure({ type: 'DataProduct', name: 'new_signal', format_id: 'context-input', data: { value: 9 } });
-    await expect(page.getByTestId('context-revision')).toHaveText(revision);
+    await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toHaveAttribute('data-revision',revision);
     if (revision === before) throw new Error('Revision did not change');
     await page.getByRole('button', { name: /^new_signal/ }).click();
     await page.getByTestId('object-inspector').locator('[data-path="data"] > div > details > summary').click();

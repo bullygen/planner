@@ -89,7 +89,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 raise PlannerError('REVISION_CONFLICT', 'Ветка изменилась до создания рабочей области')
             original = self.projects._revision(connection, project, revision)
             snapshot = self.projects._snapshot(project, original)
-            source = (read_source(self.projects, project, original, snapshot, access, graph_name) if graph_name else
+            source = (read_source(self.projects, project, original, snapshot, access, graph_name, connection=connection) if graph_name else
                       {'source_text': '# Пользовательская программа APS\n', 'source_hash': ''})
             if prepared_object is not None:
                 from aps_app.scripts.spec import load_bundle
@@ -122,12 +122,26 @@ class Workspaces(SourceMerges, PreparedInputs):
             current = self.projects._branch(connection, project, row['branch_id'])
             return self.describe(row) | {'current_project_revision': current['head_revision']}
 
-    def read_file(self, project, actor, workspace, path):
+    def history(self, project, actor, workspace, *, revision=None, limit=25):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            text = self.repository(workspace).content(row['head_commit'], file_path(path))
+            return self.repository(workspace).history(row['head_commit'], revision, limit)
+
+    def git_revision(self, project, actor, workspace, commit):
+        with self.database.transaction() as connection:
+            row = self._access(connection, project, actor, workspace)
+            return self.repository(workspace).revision(row['head_commit'], commit)
+
+    def read_file(self, project, actor, workspace, path, *, revision=None):
+        with self.database.transaction() as connection:
+            row = self._access(connection, project, actor, workspace)
+            repository = self.repository(workspace)
+            selected = row['head_commit'] if revision is None else revision
+            if not repository.contains(selected, row['head_commit']):
+                raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Версия отсутствует в истории рабочей области')
+            text = repository.content(selected, file_path(path))
             return {'path': path, 'text': text, 'sha256': source_hash(text),
-                    'version': row['version'], 'code_commit': row['head_commit']}
+                    'version': row['version'], 'code_commit': selected}
 
     def selection(self, project, actor, workspace):
         with self.database.transaction() as connection:
@@ -205,9 +219,9 @@ class Workspaces(SourceMerges, PreparedInputs):
             status=response['status'], response=wire(response)))
         return response
 
-    def save(self, project, actor, workspace, *, version, changes, request_key):
+    def save(self, project, actor, workspace, *, version, changes, request_key, message=None):
         record, _ = self._request(project, actor, workspace, request_key,
-            {'kind': 'save', 'version': version, 'changes': changes})
+            {'kind': 'save', 'version': version, 'changes': changes, **({'message': message} if message is not None else {})})
         if record['response']:
             return json.loads(record['response'])
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
@@ -218,7 +232,8 @@ class Workspaces(SourceMerges, PreparedInputs):
                 return json.loads(current)
             try:
                 self.version(row, version)
-                commit = self.repository(workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'])
+                commit = self.repository(workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'],
+                                                                 **({'message': message} if message is not None else {}))
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code == 'WORKSPACE_CONFLICT' else 'invalid',
                     'code': error.code, 'request_id': record['id'], 'current_version': row['version']})

@@ -72,8 +72,8 @@ export function ReferenceReader({ project, target, onSelect, onClose }: {
       <pre className="reference-code" data-testid="reference-code"><code>{value.content}</code></pre>
     </>}
     <details className="reference-version"><summary>Версия и происхождение</summary>
-      <p>SHA-256 файла: <code>{value.sha256}</code></p><p>Снимок руководства: <code>{value.snapshot}</code></p>
-      {value.source_commit && <p>Исходный commit: <code>{value.source_commit}</code></p>}
+
+
       <p>Эта страница не является протоколом исполнения примера или научной приёмкой.</p>
     </details>
   </section>;

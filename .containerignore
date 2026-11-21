@@ -26,3 +26,8 @@ docs/app/sources/project
 src/planner/data/build-source.json
 
 external/astrometry/interferometer_delay_model
+**/node_modules
+src/app/web/dist
+src/app/web/generated
+src/app/backend/aps_app/web_assets
+src/app/backend/aps_app/reference_data

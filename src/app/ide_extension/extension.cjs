@@ -30,7 +30,15 @@ function activate(context) {
     if (!base || document.uri.scheme !== 'file' || !document.uri.fsPath.startsWith(base.uri.fsPath + '/')) throw new Error('Откройте файл этой рабочей области.');
     return vscode.workspace.asRelativePath(document.uri, false);
   };
-  const setStatus = () => { status.text = (state ? 'APS: ' + state.branch_id + ' · v' + state.version : 'APS: подключить') + (busy ? ' · команда…' : ''); };
+  let refreshScm, shownHead;
+  const setStatus = () => {
+    if (!refreshScm && state && vscode.scm && folder()) {
+      refreshScm = require('./scm.cjs').install(vscode, context, folder(), connected, () => state, receipt => {
+        state = { ...state, version: receipt.version, head_commit: receipt.code_commit }; validation = undefined; setStatus();
+      }, retained, retain, register);
+    }
+    if (shownHead !== state?.head_commit) { shownHead = state?.head_commit; refreshScm?.(); }
+    status.text = (state ? 'APS: ' + state.branch_id + ' · v' + state.version : 'APS: подключить') + (busy ? ' · команда…' : ''); };
   async function connected() {
     if (!folder()) throw new Error('Сначала откройте папку проекта.');
     if (bootstrap) {
@@ -149,10 +157,10 @@ function activate(context) {
     if (editor.document.isDirty && !(await editor.document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
   }
   function register(id, command) {
-    context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
+    context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
       if (busy) { void vscode.window.showInformationMessage('Дождитесь завершения текущей команды APS.'); return; }
       busy = true; setStatus();
-      try { await command(); }
+      try { await command(...args); }
       catch (error) {
         if (['invalid', 'conflict', 'rejected'].includes(error.receipt?.status)) {
           if (id === 'aps.save' || id === 'aps.validate' || id === 'aps.apply') await retain('aps.pendingEdit', undefined);
@@ -230,7 +238,7 @@ function activate(context) {
     }
     const receipt = await client.shareSelection(pending.body, pending.key);
     await retain('aps.pendingSelection', undefined);
-    output.appendLine('Выделение передано в APS: ' + receipt.selection.file + ' · ' + receipt.selection.sha256.slice(0, 12));
+    output.appendLine('Выделение передано в APS: ' + receipt.selection.file);
     void vscode.window.showInformationMessage('Файл и диапазон доступны в панели «Агент».');
   });
   const merging = require('./merge.cjs').createMergeWorkflow({ vscode, context, connected, saveProjection,
@@ -274,7 +282,7 @@ function activate(context) {
     state = { ...state, version: result.workspace_version, base_revision: result.revision,
       applied_revision: result.revision, graph_name: pending.graphName, applied_source_hash: pending.source_hash };
     await retain('aps.pendingApply', undefined);
-    setStatus(); output.appendLine('Принята ревизия ' + result.revision); output.show(true);
+    setStatus(); output.appendLine('Версия сохранена'); output.show(true);
     if (pending.scope === 'selected_function_region') output.appendLine('Запуск графа выполнит только выбранный участок. Функции подготовки мира, целей и анализа сохранены; они не выполняются этой командой.');
   });
   register('aps.runGraph', async () => {
@@ -292,7 +300,7 @@ function activate(context) {
     const result = await client.run({ version: pending.version }, pending.bindings, pending.budget, pending.environment, pending.key);
     await retain('aps.lastJob', result.job_id);
     await retain('aps.pendingRun', undefined);
-    output.appendLine('Задание принято: ' + result.job_id); output.show(true);
+    output.appendLine('Задание принято в очередь'); output.show(true);
   });
   async function applyProgram(fromObject) {
     await connected();
@@ -349,15 +357,15 @@ function activate(context) {
     const result = await client.runScript(pending.version, pending.script, pending.budget, pending.environment, pending.key);
     await retain('aps.lastJob', result.job_id);
     await retain('aps.pendingScriptRun', undefined);
-    output.appendLine('RunScript принят: ' + result.job_id); output.show(true);
+    output.appendLine('Скрипт принят в очередь'); output.show(true);
   });
   register('aps.result', async () => {
     await connected();
     let id = retained('aps.lastJob');
     if (!id) {
       const jobs = (await client.jobs()).jobs;
-      const chosen = await vscode.window.showQuickPick(jobs.map(job => ({ label: job.id, description: job.status })), { placeHolder: 'Задание рабочей области' });
-      id = chosen?.label;
+      const chosen = await vscode.window.showQuickPick(jobs.map((job, i) => ({ label: 'Задание ' + (i + 1), description: job.status, id: job.id })), { placeHolder: 'Задание рабочей области' });
+      id = chosen?.id;
     }
     if (!id) return;
     const job = await client.job(id);
@@ -412,7 +420,7 @@ function activate(context) {
     const accepted = await client.adoptPreparation(pending.preview, pending.version, pending.key);
     state = await client.read(); validation = undefined;
     await retain('aps.pendingPreparationApply', undefined); await retain('aps.preparedSnapshot', undefined);
-    setStatus(); output.appendLine('Подготовленные конфигурации приняты: ' + accepted.objects.join(', ') + ' · ревизия ' + accepted.revision);
+    setStatus(); output.appendLine('Подготовленные конфигурации приняты: ' + accepted.objects.join(', '));
     output.appendLine('Принятие снимка не переписывает генератор и не является научной проверкой.'); output.show(true);
   });
   register('aps.selectNode', async () => {

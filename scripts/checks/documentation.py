@@ -18,7 +18,7 @@ OPTIONAL_ROOT_FILES = {'PROGRESS.md'}  # Requested entrypoint; detailed status s
 BOOK_SECTIONS = {
     'planner': {'L1_optimizer', 'L2_scheduler', 'L3_simulator', 'L4_science', 'L5_training',
                 'architecture', 'deployment', 'experiment', 'external_modules', 'physics', 'sources'},
-    'app': {'architecture', 'deployment', 'sources'},
+    'app': {'architecture', 'deployment', 'guide', 'sources'},
 }
 BOOK_FILES = {'planner': {'README.md', 'TUTORIALS.md'}, 'app': {'README.md', 'PROGRESS.md'}}
 SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Космический аппарат',

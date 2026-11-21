@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { projectUrl, request } from './api.ts';
 import { keyForTitle, restoredTitle } from './project-intent.ts';
 
-type Review = { id: string; author: string; source_branch: string; source_revision: string; base_revision: string;
+type Review = { id: string; author: string; author_name?: string; reviewer_name?: string; source_branch: string; source_revision: string; base_revision: string;
   title: string; status: string; reviewer: string | null; decision_note: string | null; result_revision: string | null };
 type Preview = { review: Review; target: string; additions: string[]; changed: string[]; conflicts: string[] };
 const status: Record<string, string> = { OPEN: 'На рассмотрении', ACCEPTED: 'Принято', RETURNED: 'Возвращено автору' };
@@ -51,8 +51,8 @@ export default function ProjectReviews({ project, branch, revision, user, canPro
       </select></label>}
       {list.hasNextPage && <button onClick={() => void list.fetchNextPage()}>Ещё предложения</button>}
       {row && <><p>{status[row.status]} · {row.source_branch} → main</p>
-        <small>Автор · {row.author} · {row.source_revision}</small>
-        {row.reviewer && <small>Решение · {row.reviewer}{row.result_revision && ' · ' + row.result_revision}</small>}
+        <small>Автор · {row.author_name ?? 'Участник проекта'}</small>
+        {row.reviewer && <small>Решение · {row.reviewer_name ?? 'Владелец проекта'}</small>}
         {row.decision_note && <p>{row.decision_note}</p>}
         {row.status === 'OPEN' && <>
           {preview.error ? <p role="alert">{String(preview.error)}</p> : preview.data && <>

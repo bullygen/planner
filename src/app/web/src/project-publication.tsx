@@ -1,3 +1,4 @@
+import { readableName, shownJson } from './presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Branch, Entity } from './api.ts';
@@ -22,9 +23,9 @@ export function SnapshotSource({ endpoint, items }: { endpoint: (graph: string) 
     {source.error && <p role="alert">{String(source.error)}</p>}
     {value && <><label>Файл<select value={selected} onChange={e => setFile(e.target.value)}>
       {Object.keys(files).map(name => <option key={name}>{name}</option>)}</select></label>
-      <pre>{files[selected]}</pre><small>SHA-256 основного файла · {value.source_hash}</small>
-      {value.workspace?.code_commit && <small>Git · {value.workspace.code_commit}</small>}
-      {value.manifest != null && <details><summary>aps-project.json</summary><pre>{JSON.stringify(value.manifest, null, 2)}</pre></details>}</>}
+      <pre>{files[selected]}</pre>
+
+      {value.manifest != null && <details><summary>aps-project.json</summary><pre>{shownJson(value.manifest)}</pre></details>}</>}
   </section>;
 }
 
@@ -42,8 +43,8 @@ export function PublicationSettings({ project, revision }: { project: string; re
     } catch (reason) { setError(String(reason)); await state.refetch(); } finally { setBusy(false); }
   }
   if (state.error) return <p role="alert">{String(state.error)}</p>;
-  return <section aria-label="Публикация проекта"><h3>Публикация проекта</h3>
-    <p>{state.data?.revision ? 'Опубликована ревизия ' + state.data.revision : 'Приватный проект'}</p>
+  return <section aria-label="Публикация проекта" data-revision={state.data?.revision}><h3>Публикация проекта</h3>
+    <p>{state.data?.revision ? (state.data.revision === revision ? 'Выбранная версия опубликована' : 'Опубликована другая версия') : 'Приватный проект'}</p>
     <p>Пользователи этой установки APS смогут открыть выбранный снимок и исходники его графов.</p>
     <button disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}>Опубликовать выбранную ревизию</button>
     {state.data?.revision && <button disabled={busy} onClick={() => void change(null)}>Снять публикацию</button>}
@@ -71,16 +72,16 @@ export function ForkForm({ project, revision, user, onCopy }: { project: string;
       disabled={busy} onChange={e => setTitle(e.target.value)} /></label><button disabled={busy}>Создать независимый проект</button></form>
     {error && <p role="alert">{error}</p>}</details>;
 }
-export function PublicCatalogue({ onOpen }: { onOpen: (project: Published) => void }) {
-  const listing = useInfiniteQuery({ queryKey: ['public-projects'], initialPageParam: '', refetchOnMount: 'always',
+export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (project: Published) => void }) {
+  const listing = useInfiniteQuery({ queryKey: ['public-projects', search], initialPageParam: '', refetchOnMount: 'always',
     queryFn: ({ pageParam }) => request<{ projects: Published[]; next_after: string | null }>(
-      '/api/v1/public-projects?after=' + encodeURIComponent(pageParam)), getNextPageParam: page => page.next_after });
+      '/api/v1/public-projects?' + new URLSearchParams({ after: pageParam, search })), getNextPageParam: page => page.next_after });
   return <section aria-label="Публичные проекты"><h2>Публичные проекты</h2>
     {listing.error ? <p role="alert">{String(listing.error)}</p> : <>
       <ul className="project-list">{listing.data?.pages.flatMap(p => p.projects).map(row => <li key={row.id}>
-        <div><strong>{row.title}</strong><small>{row.revision}</small></div>
+        <div><strong>{readableName(row.title)}</strong></div>
         <button onClick={() => onOpen(row)}>Открыть публикацию</button></li>)}</ul>
-      {listing.data && !listing.data.pages[0].projects.length && <p>Опубликованных проектов нет.</p>}
+      {listing.data && !listing.data.pages[0].projects.length && <p>{search ? 'По этому запросу публикаций нет.' : 'Опубликованных проектов нет.'}</p>}
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё публикации</button>}
     </>}
   </section>;
@@ -94,8 +95,8 @@ export function PublishedProject({ info, user, onBack, onCopy }: { info: Publish
     queryFn: () => request<{ project: Branch['project']; title: string; revision: string; full_read: boolean }>(root), gcTime: 0 });
   return <main className="projects project-history"><header><h1>Публичная версия</h1><button onClick={onBack}>К проектам</button></header>
     {access.error || view.error ? <p role="alert">{String(access.error ?? view.error)}</p> : view.data && <><h2>{view.data.title}</h2>
-      <p>Опубликованная ревизия · <code>{view.data.revision}</code></p>
-      <details><summary>Снимок конфигурации</summary><pre>{JSON.stringify(view.data.project, null, 2)}</pre></details>
+
+      <details><summary>Снимок конфигурации</summary><pre>{shownJson(view.data.project)}</pre></details>
       {view.data.full_read && <SnapshotSource items={view.data.project.items ?? {}} endpoint={g => root + '?graph=' + encodeURIComponent(g)} />}
       {view.data.full_read && <ForkForm project={info.id} revision={info.revision} user={user} onCopy={onCopy} />}
     </>}

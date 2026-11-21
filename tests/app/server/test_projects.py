@@ -208,3 +208,16 @@ def test_revision_job_network_idempotency_and_separate_worker(service, monkeypat
         service.submit(project, 'work', 'limited', **kwargs, request_key='forbidden')
     with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
         service.read_job(project, job_id, 'limited', result=True)
+
+
+def test_catalogue_search_is_literal_case_insensitive_and_scoped(service):
+    owned = service.create('owner', title='Антенна А_7%')['project_id']
+    invited = service.create('colleague', title='Антенна Б_7%')['project_id']
+    private = service.create('stranger', title='Антенна В_7%')['project_id']
+    service.set_member(invited, 'colleague', 'owner', role='reader', write_paths=[])
+    matches = service.list('owner', search='антенна')
+    assert {row['id'] for row in matches} == {owned, invited}
+    assert [row['id'] for row in service.list('owner', search='_7%', group='invited')] == [invited]
+    assert [row['id'] for row in service.list('owner', search=owned.upper(), group='own')] == [owned]
+    assert service.list('owner', search=private) == []
+    assert service.list('owner', search='_8%') == []

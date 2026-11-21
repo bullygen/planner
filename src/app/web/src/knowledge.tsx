@@ -190,7 +190,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
       <p role="status">{readable && (syncNames[index.data?.sync_status ?? ''] ?? 'Проверка состояния Git…')}</p>
       {readable && index.data?.remote && <small>Ветка: {index.data.remote.branch}</small>}
     </aside>
-    <section className="knowledge-article" hidden={!!target || reference !== null || contextOpen || (!readable && (!!article || editing))}>
+    <section className="knowledge-article" data-commit={article?.commit} hidden={!!target || reference !== null || contextOpen || (!readable && (!!article || editing))}>
       <h1>{editing ? 'Редактирование статьи' : article?.path ?? contract?.id ?? 'От описания к действию'}</h1>
       {!article && !contract && !editing && <p>Выберите предметную группу или найдите операцию. Контракт берётся из установленного окружения;
         статьи проекта объясняют его применение и сохраняют авторские уточнения.</p>}
@@ -216,7 +216,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
         {article.review_required && <p role="alert">Контракт изменился. Объяснение требует проверки для текущей версии.</p>}
         <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
           rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{article.markdown}</Markdown></div>
-        <small>Git commit: {article.commit}</small><button disabled={!writable || busy} onClick={() => edit(false)}>Редактировать статью</button>
+        <button disabled={!writable || busy} onClick={() => edit(false)}>Редактировать статью</button>
         <ArticleHistory key={article.path} project={project} path={article.path} head={article.commit} canEdit={writable && !busy}
           onRestore={(previous, anchor) => {
             view.current++; setPath(previous.path); setSubject(previous.subject?.id ?? ''); setMarkdown(previous.markdown);
@@ -232,14 +232,14 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
         <button onClick={() => onAdd(contract.id)}>Добавить операцию в граф</button>
       </section>}
     </section>
-    {target && <section className="knowledge-article" aria-label="Версия статьи из квитанции">
+    {target && <section className="knowledge-article" data-commit={pinned.data?.commit} aria-label="Версия статьи из квитанции">
       <button onClick={onCloseTarget}>Закрыть версию</button>
       {!readable ? <p role="alert">Для статьи нужно полное чтение проекта.</p> : pinned.error ? <p role="alert">{String(pinned.error)}</p>
         : pinned.data ? <>
           <h1>{pinned.data.path}</h1>
           <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{pinned.data.markdown}</Markdown></div>
-          <small>Git commit {pinned.data.commit} · SHA-256 {pinned.data.sha256}</small>
+
           {!editing && <button onClick={() => void open(target.path)}>Открыть текущую статью</button>}
         </> : <p role="status">Чтение сохранённой версии…</p>}
     </section>}

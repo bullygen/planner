@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -70,9 +71,13 @@ def build():
             'payload': checksum + '.txt', 'links': {match.group(1): resolve_link(identifier, match.group(1), known)
                 for match in LINKS.finditer(content)} if not tutorial else {}})
         payloads[checksum + '.txt'] = raw
+    checkout = (ROOT / '.git').exists()
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() if checkout else os.environ.get('APS_BUILD_GIT_COMMIT')
+    if not checkout and commit is not None and not re.fullmatch(r'[a-f0-9]{40}', commit):
+        raise RuntimeError('Invalid APS_BUILD_GIT_COMMIT in the reference snapshot')
     manifest = {'format_id': 'aps-reference-book-1.0',
-        'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs/planner', 'docs/app', 'tutorials'], cwd=ROOT)),
+        'source_commit': commit,
+        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs/planner', 'docs/app', 'tutorials'], cwd=ROOT)) if checkout else None,
         'entries': records, 'excluded': ['temporary work notes', 'research archives and external scientific input files'],
         'tutorial_execution': 'not_run_by_packaging'}
     manifest['digest'] = hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

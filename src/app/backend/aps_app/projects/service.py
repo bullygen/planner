@@ -10,6 +10,7 @@ import json
 import os
 import re
 import stat
+import threading
 import uuid
 from datetime import UTC, datetime
 
@@ -49,6 +50,8 @@ def wire(value):
 class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReviews):
     def __init__(self, database, store, *, plugins=None, jobs=None):
         self.database, self.store, self.plugins, self.jobs = database, store, plugins, jobs
+        self._published_lock = threading.Lock()
+        self._published_view = None
         if jobs is not None and jobs.queue.database is not database:
             raise ValueError('Project metadata and queue must use the same Database')
 
@@ -121,7 +124,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         with self.database.transaction(write=True) as connection:
             # Reserve access control before creating any files. A crash leaves
             # a hidden, denied reservation; old endpoints cannot expose it.
-            connection.execute(insert(projects).values(id=project_id, title=title, owner=actor, event_cursor=0, ready=0))
+            connection.execute(insert(projects).values(id=project_id, title=title, title_folded=title.casefold(), owner=actor, event_cursor=0, ready=0))
             connection.execute(insert(members).values(project_id=project_id, user_id=actor, policy=wire(policy('owner'))))
         project = self.store.create(project_id, title)
         with self.store.lock(project_id), self.database.transaction(write=True) as connection:
@@ -143,14 +146,18 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if project['owner'] != actor:
                 raise PlannerError('PROJECT_FORBIDDEN', 'Только владелец назначает права участников')
 
-    def list(self, actor, *, limit=100, offset=0):
+    def list(self, actor, *, limit=100, offset=0, search='', group='all'):
         self._page(limit, offset)
+        if group not in ('all', 'own', 'invited'):
+            raise PlannerError('INPUT_INVALID', 'Неизвестная группа проектов')
         with self.database.transaction() as connection:
-            rows = connection.execute(select(projects.c.id, projects.c.title, (projects.c.owner == actor).label('is_owner'),
+            query = select(projects.c.id, projects.c.title, (projects.c.owner == actor).label('is_owner'),
                 project_forks.c.source.label('source_project'), project_forks.c.source_revision, members.c.policy).join_from(
-                projects, members, projects.c.id == members.c.project_id).outerjoin(project_forks, project_forks.c.target == projects.c.id)
-                .where(members.c.user_id == actor, projects.c.ready == 1)
-                .order_by(projects.c.id).limit(limit).offset(offset)).mappings()
+                projects, members, projects.c.id == members.c.project_id).outerjoin(project_forks, project_forks.c.target == projects.c.id).where(
+                members.c.user_id == actor, projects.c.ready == 1)
+            if group != 'all':
+                query = query.where(projects.c.owner == actor if group == 'own' else projects.c.owner != actor)
+            rows = connection.execute(self.search_projects(query, search).order_by(projects.c.id).limit(limit).offset(offset)).mappings()
             result = []
             for row in rows:
                 item = dict(row)
@@ -259,7 +266,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
     def configure(self, project_id, branch_id, actor, *, base_revision, entity, source_text=None,
                   code_edit=False, source_origin=None, bindings=None, source_guard=None, publication=None, request_key=None,
-                  source_project=None):
+                  source_project=None, full_source_read=False):
         """Keep the submitted draft, then invoke the existing MSB configure operation.
 
         Graph/code projection uses the same publication boundary and MSB journal.
@@ -274,7 +281,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 or set(source_project) != {'manifest', 'files'}):
             raise PlannerError('INPUT_INVALID', 'Полный исходник принимается только из личной рабочей области')
         payload = wire({'entity': entity, 'source_text': source_text,
-                        **({'code_edit': True, 'bindings': bindings} if code_edit else {}),
+                        **({'code_edit': True} if code_edit else {}), **({'bindings': bindings} if bindings is not None or code_edit else {}),
                         **({'source_origin': source_origin} if source_origin else {}),
                         **({'source_project': source_project} if source_project is not None else {})})
         if len(payload.encode()) > 4 * 1024**2:
@@ -292,7 +299,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         with self.database.transaction(write=True) as connection:
             _, access = self._access(connection, project_id, actor, lock=True)
             require(access, 'edit', path=path)
-            if code_edit:
+            if full_source_read or code_edit or entity.get('type') == 'ScheduleCandidate':
                 require(access, 'read', path='')
             if source_origin:
                 require(access, 'read', path=encode(('items', source_origin)))
@@ -314,7 +321,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         with self.store.lock(project_id), self.database.transaction(write=True) as connection:
             _, access = self._access(connection, project_id, actor, lock=True)
             require(access, 'edit', path=path)
-            if code_edit:
+            if full_source_read or code_edit or entity.get('type') == 'ScheduleCandidate':
                 require(access, 'read', path='')
             if request_key is not None:
                 previous = connection.execute(select(drafts.c.response).where(drafts.c.id == draft_id)).scalar_one()
@@ -373,7 +380,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     from aps_app.code.storage import read_source
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     if origin:
-                        source = read_source(self, project_id, row, project, access, origin)
+                        source = read_source(self, project_id, row, project, access, origin, connection=connection)
                         if source.get('format_id') == 'aps-project-source-2.0':
                             from aps_app.code.project_source import patch as patch_project
                             source_document = patch_project(source['manifest'], source['files'], entity).document()
@@ -381,11 +388,35 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                             source_document = patch(source['source_text'], entity).document()
                     else:
                         source_document = generate(entity).document()
+                if bindings is not None:
+                    if (source_document is None or not isinstance(bindings, dict)
+                            or any(not isinstance(k,str) or not k or not isinstance(v,str) or not v for k,v in bindings.items())):
+                        raise PlannerError('SOURCE_BINDINGS_INVALID', 'Для привязок нужен граф и именованные входы')
+                    for target in bindings.values():
+                        require(access, 'read', path=encode(('items', target)))
+                        if target not in before.get('items', {}):
+                            raise PlannerError('SOURCE_BINDINGS_INVALID', 'Вход отсутствует в выбранной ревизии')
+                    if source_document.get('format_id') == 'aps-project-source-2.0' and source_document.get('bindings') != bindings:
+                        raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Входы не совпадают с манифестом исходного проекта')
+                    source_document['bindings'] = dict(bindings)
                 if source_document is not None:
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     if origin:
                         from aps_app.code.storage import read_source, source_identity
-                        parent = read_source(self, project_id, row, project, access, origin)
+                        parent = read_source(self, project_id, row, project, access, origin, connection=connection)
+                        if source_document.get('format_id') == 'aps-workflow-source-1.0':
+                            from aps_app.code.storage import pinned_bindings
+                            ref = json.loads(row['source_refs']).get(origin)
+                            if ref:
+                                prior = json.loads(self.store.read_artifact(project_id, ArtifactRef.from_dict(ref)))
+                                old = pinned_bindings(connection, project_id, row, origin, ref, prior)
+                                if bindings is None:
+                                    source_document['bindings'] = old
+                                else:
+                                    hidden = {k:v for k,v in old.items() if not contains(access['read_paths'], encode(('items',v)))}
+                                    if hidden.keys() & bindings.keys():
+                                        raise PlannerError('PROJECT_FORBIDDEN', 'Привязка относится к недоступной части конфигурации')
+                                    source_document['bindings'] = hidden | bindings
                         source_document['source_parent'] = {'revision': base_revision, 'object_name': origin, 'identity': source_identity(parent)}
             except PlannerError as error:
                 connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
@@ -443,7 +474,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             bindings = {}
             if raw is not None:
                 source = json.loads(self.store.read_artifact(project_id, ArtifactRef.from_dict(raw)))
-                bindings = {key: target for key, target in source.get('bindings', {}).items()
+                from aps_app.code.storage import pinned_bindings
+                saved = pinned_bindings(connection, project_id, row, object_name, raw, source)
+                bindings = {key: target for key, target in saved.items()
                             if contains(access['read_paths'], encode(('items', target)))}
             else:
                 item = self._snapshot(project_id, row).to_dict().get('items', {}).get(object_name)
@@ -457,7 +490,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             _, access = self._access(connection, project_id, actor)
             branch = self._branch(connection, project_id, branch_id)
             row = self._revision(connection, project_id, revision or branch['head_revision'])
-            source = read_source(self, project_id, row, self._snapshot(project_id, row), access, object_name)
+            source = read_source(self, project_id, row, self._snapshot(project_id, row), access, object_name, connection=connection)
             # Lineage is service metadata. A graph-scoped reader must not learn
             # names of other configurations through a source sidecar.
             source.pop('source_parent', None)
@@ -588,7 +621,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             source_ref = json.loads(row['source_refs']).get(object_name)
             if source_ref and operation in {'run_pipeline', 'run_training_pipeline'}:
                 from aps_app.code.storage import read_source
-                source = read_source(self, project_id, row, snapshot, access, object_name)
+                source = read_source(self, project_id, row, snapshot, access, object_name, connection=connection)
                 if source.get('format_id') == 'aps-project-source-2.0' and attributes.get('bindings') != source['bindings']:
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Inputs запуска должны совпадать с принятым исходным проектом')
                 if source.get('format_id') == 'aps-project-source-2.0':
@@ -606,7 +639,27 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                          payload={'status': 'QUEUED', 'requested': None, 'version': job['version']})
             return {'job_id': job['id'], 'revision': revision, 'reused': False, **published}
 
-    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None):
+    def _published_calendar_view(self, project_id):
+        """Share a verified read-only MSB snapshot across concurrent chart/window requests."""
+        from planner.domain.publications import validate_publications
+        from planner.storage.local_project_store import safe_path
+        path = safe_path(self.store.project_path(project_id), 'project.json')
+        def identity():
+            info = path.stat()
+            return (project_id, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+        with self._published_lock:
+            key = identity()
+            if self._published_view is not None and self._published_view[0] == key:
+                return self._published_view[1]
+            # Never keep an old or oversized project alive as a side effect of plotting.
+            self._published_view = None
+            project = self.store.open(project_id)
+            data = project, validate_publications(project)
+            if key[-1] <= 8 * 1024**2 and identity() == key:
+                self._published_view = key, data
+            return data
+
+    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8):
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
@@ -615,20 +668,60 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if submission is None:
                 raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
             job = self.jobs.queue.get(job_id, connection=connection)
-            if not result and field is None:
+            if not result and field is None and not calendar:
                 return self._job_state(job, submission)
             if job['status'] != 'COMPLETE':
                 raise PlannerError('JOB_NOT_COMPLETE', 'Результат ещё не опубликован')
-            project = self.store.open(project_id)
-            from planner.domain.publications import validate_publications
-            publications = validate_publications(project)
+            if calendar:
+                project, publications = self._published_calendar_view(project_id)
+            else:
+                from planner.domain.publications import validate_publications
+                project = self.store.open(project_id)
+                publications = validate_publications(project)
             output = project.get_item(job['result_name']) if job['result_name'] else None
+            if calendar == 'outputs':
+                from aps_app.projects.calendar import outputs
+                from itertools import islice
+                self._page(limit, offset)
+                rows = list(islice(outputs(project, publications, output, job['operation']), offset, offset+limit+1))
+                return {'revision': submission['revision'], 'outputs': rows[:limit],
+                        'next_offset': offset+limit if len(rows)>limit else None}
+            if calendar:
+                from planner.domain.run_outputs import selected_plan
+                plan, source = selected_plan(project, publications, output, job['operation'], step, variant)
+                if calendar == 'series':
+                    from aps_app.projects.calendar_series import project_series
+                    return project_series(project, publications, job, output, plan, step, plot_field, start_s, end_s, store=self.store, group_offset=group_offset, group_limit=group_limit)
+                return plan, {**source, 'job': job_id, 'step': step, 'revision': submission['revision']}
             if field is not None:
                 from aps_app.projects.run_value import recorded_value
                 return {'revision': submission['revision'], 'job_id': job_id,
                         **recorded_value(project, publications, output, operation=job['operation'], step=step, path=field)}
             return {'revision': submission['revision'], 'manifest': project.get_item(job_id).to_dict(),
                     'result': output.to_dict() if output is not None else None}
+
+    def calendar_window(self, project_id, job_id, actor, *, step=None, variant=None, start_s=None, end_s=None, offset=0, limit=100):
+        from aps_app.projects.calendar import window
+        plan, source = self.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
+        return window(plan, source, start_s=start_s, end_s=end_s, offset=offset, limit=limit)
+
+    def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes, request_key,
+                         variant=None, expected_source=None, source_guard):
+        if not isinstance(job, str) or step is not None and not isinstance(step, str):
+            raise PlannerError('INPUT_INVALID', 'Нужны ID задания и выбранный шаг')
+        plan, source = self.read_job(project_id, job, actor, calendar=True, step=step, variant=variant)
+        if expected_source is not None and source != expected_source:
+            raise PlannerError('CALENDAR_SOURCE_INVALID', 'Результат не совпадает с выбранным входом')
+        program = bool(changes) and 'system_program' in plan.scenario.provenance
+        if program:
+            from aps_app.projects.calendar import revised_program
+            value = revised_program(self, project_id, branch_id, actor, plan, source, name, changes).to_dict()
+        else:
+            value = {'type': 'ScheduleCandidate', 'name': name, 'from_run': source, 'changes': changes}
+        source_guard(value)
+        saved = self.configure(project_id, branch_id, actor, base_revision=base_revision, entity=value,
+                               full_source_read=True, request_key=request_key)
+        return {**saved, 'kind': 'program' if program else 'schedule'}
 
     def submission_receipt(self, project_id, actor, request_key):
         with self.database.transaction() as connection:

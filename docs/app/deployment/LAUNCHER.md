@@ -31,6 +31,20 @@ filesystem read-only; сеть отключена, namespaces отдельные
 Образы не загружаются автоматически. Контейнеру нужен Python и установленный
 app/planner в `/opt/venv`; builder/installer такого образа ещё предстоит принять.
 
+## Соединение coordinator с launcher
+
+На узле rootless Podman выполните `aps-launcher --policy POLICY --key-file KEY
+--state STATE --listen /run/user/UID/aps-launcher/control.sock`. Каталог сокета
+принадлежит пользователю и имеет режим 0700, сокет — 0600. В конфигурации
+coordinator укажите поле `socket` вместо `state`. Политика, ключ и ID профиля
+остаются прежними. Оба процесса видят разрешённый каталог staging по одному
+абсолютному пути. Coordinator получает подписанную квитанцию, API и процессы
+IDE/job не получают ни сокет Podman, ни управляющий сокет APS.
+
+После потери соединения coordinator сверяет состояние прежней попытки.
+Состояние попыток, защита nonce и доказательство остановки остаются в launcher.
+Одноразовый режим с `--packet` доступен для того же протокола.
+
 ## Связь с общей очередью
 
 На доверенном узле coordinator задайте JSON-конфигурацию:
@@ -141,7 +155,7 @@ JSON Podman и отрицательных kernel probes находятся в
 Actuator отказывается вызывать Podman внутри `scripts/local_check.py`, поскольку
 Podman может создать scope вне cgroup этой проверки. Лимиты не обходятся.
 Реальные hard-limit/namespace probes, образ, контейнерная приёмка worker/collector,
-disk/GPU, сервисный транспорт и целевой стенд остаются обязательными.
+disk/GPU, целевой стенд и проверка контейнеров через Unix-транспорт остаются обязательными.
 
 Поля и поведение CLI сверены с официальной документацией
 [Podman info](https://docs.podman.io/en/latest/markdown/podman-info.1.html),

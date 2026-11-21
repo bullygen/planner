@@ -26,10 +26,17 @@ def main():
     parser.add_argument('--policy', required=True, type=Path)
     parser.add_argument('--key-file', required=True, type=Path)
     parser.add_argument('--state', required=True, type=Path)
-    parser.add_argument('--packet', required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--packet', type=Path, help='Обработать один подписанный пакет')
+    mode.add_argument('--listen', type=Path, help='Обслуживать coordinator через личный Unix-сокет')
     args = parser.parse_args()
     try:
         launcher = Launcher(LaunchPolicy(bounded_json(args.policy, 1024**2)), LaunchStore(args.state), PodmanDriver(), load_key(args.key_file))
+        if args.listen is not None:
+            from aps_app.launcher.socket_transport import listening
+            with listening(args.listen, launcher) as server:
+                server.serve_forever()
+            return 0
         print(json.dumps(launcher.handle(bounded_json(args.packet, 65536)), ensure_ascii=False))
     except (PlannerError, OSError, ValueError, KeyError) as error:
         print(json.dumps({'error': getattr(error, 'code', 'LAUNCH_INVALID'), 'message': str(error)}, ensure_ascii=False), file=sys.stderr)

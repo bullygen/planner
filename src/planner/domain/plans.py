@@ -23,7 +23,8 @@ def schedule_hash(schedule: ScheduleCandidate) -> str:
 def invalidate(schedule, *, name, parent):
     """Любое изменение плана требует нового causal forward pass, включая L3."""
     schedule.set({"name": name, "status": "DRAFT", "checked_hash": None, "parent_ref": parent,
-                  "violations": [], "state_trace": [], "diagnostics": {}})
+                  "violations": [], "state_trace": [], "diagnostics": {},
+                  "payload_refs": {k: v for k, v in schedule.payload_refs.items() if k != "state_trace"}})
     return schedule
 
 
@@ -89,6 +90,8 @@ def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str
             raise PlannerError("LOCKED_PLAN", "Зафиксированное действие или прошлое менять нельзя")
         patch = change["patch"]
         allowed = {"start_s", "duration_s", "target_id", "resources", "parameters", "kind"}
+        if patch.get('locked') is True:
+            allowed.add('locked')
         if set(patch) - allowed:
             raise PlannerError("EDIT_FIELD_FORBIDDEN", "Это поле не редактируется вручную")
         # Сначала построение полного кандидата, затем замена — много полей атомарны.

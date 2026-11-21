@@ -350,6 +350,14 @@ def build_server(app, *, check_paths):
         entity is a complete declarative configuration, not executable Python or an in-place JSON patch.
         """
         await principal(ctx, 'edit')
+        if entity.get('type') == 'ScheduleCandidate' and 'from_run' in entity:
+            source = entity['from_run']
+            if (not isinstance(source, dict) or set(entity) != {'type', 'name', 'from_run', 'changes'}
+                    or source_text is not None or source_origin is not None):
+                raise PlannerError('INPUT_INVALID', 'Нужны исходный выход, имя версии и правки расписания')
+            return await invoke(ctx, projects.calendar_version, branch_id, capability='edit', base_revision=base_revision,
+                job=source.get('job'), step=source.get('step'), variant=source.get('variant'), expected_source=source, source_guard=check_paths,
+                name=entity['name'], changes=entity['changes'], request_key=request_key)
         check_paths(entity)
         return await invoke(ctx, projects.configure, branch_id, capability='edit',
             base_revision=base_revision, entity=entity, source_text=source_text, source_origin=source_origin, request_key=request_key)
@@ -393,8 +401,17 @@ def build_server(app, *, check_paths):
             attribution={key: who[key] for key in ('credential_id', 'agent_id') if key in who})
 
     @tool()
-    async def get_run(ctx: Context, job_id: str, result: bool = False, offset: int = 0, limit: int = 16384) -> dict[str, Any]:
-        """Read status, or a bounded page of the saved result and RunManifest."""
+    async def get_run(ctx: Context, job_id: str, result: bool = False, offset: int = 0, limit: int = 16384,
+                      calendar: str | None = None, step: str | None = None, variant: str | None = None,
+                      start_s: float | None = None, end_s: float | None = None) -> dict[str, Any]:
+        """Read status or saved result. For schedules use calendar='outputs', then 'window' with the selected step/variant."""
+        if calendar == 'outputs':
+            return await invoke(ctx, projects.read_job, job_id, calendar='outputs', offset=offset, limit=min(limit, 100))
+        if calendar == 'window':
+            return await invoke(ctx, projects.calendar_window, job_id, step=step, variant=variant, start_s=start_s,
+                                end_s=end_s, offset=offset, limit=min(limit, 100))
+        if calendar is not None:
+            raise PlannerError('INPUT_INVALID', 'Выберите outputs или window')
         value = await invoke(ctx, projects.read_job, job_id, result=result)
         if not result:
             return value

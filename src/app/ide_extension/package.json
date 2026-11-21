@@ -102,8 +102,91 @@
       {
         "command": "aps.disconnect",
         "title": "APS: Удалить подключение"
+      },
+      {
+        "command": "aps.gitCommit",
+        "title": "Создать коммит",
+        "icon": "$(check)",
+        "category": "APS Git"
+      },
+      {
+        "command": "aps.gitStage",
+        "title": "Подготовить файл",
+        "icon": "$(add)",
+        "category": "APS Git"
+      },
+      {
+        "command": "aps.gitUnstage",
+        "title": "Убрать из коммита",
+        "icon": "$(remove)",
+        "category": "APS Git"
+      },
+      {
+        "command": "aps.gitRefresh",
+        "title": "Обновить изменения",
+        "icon": "$(refresh)",
+        "category": "APS Git"
+      },
+      {
+        "command": "aps.gitHistory",
+        "title": "История Git",
+        "icon": "$(history)",
+        "category": "APS Git"
       }
-    ]
+    ],
+    "menus": {
+      "scm/title": [
+        {
+          "command": "aps.gitCommit",
+          "when": "scmProvider == apsGit",
+          "group": "navigation@0"
+        },
+        {
+          "command": "aps.gitHistory",
+          "when": "scmProvider == apsGit",
+          "group": "navigation@1"
+        },
+        {
+          "command": "aps.gitRefresh",
+          "when": "scmProvider == apsGit",
+          "group": "navigation@2"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "aps.gitStage",
+          "when": "scmProvider == apsGit && scmResourceState == apsWorking",
+          "group": "inline"
+        },
+        {
+          "command": "aps.gitUnstage",
+          "when": "scmProvider == apsGit && scmResourceState == apsStaged",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "aps.gitCommit",
+          "when": "scmProvider == apsGit"
+        },
+        {
+          "command": "aps.gitStage",
+          "when": "false"
+        },
+        {
+          "command": "aps.gitUnstage",
+          "when": "false"
+        },
+        {
+          "command": "aps.gitRefresh",
+          "when": "scmProvider == apsGit"
+        },
+        {
+          "command": "aps.gitHistory",
+          "when": "scmProvider == apsGit"
+        }
+      ]
+    }
   },
   "devDependencies": {
     "@vscode/vsce": "4.1.1"

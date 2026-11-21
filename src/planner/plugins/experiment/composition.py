@@ -67,22 +67,28 @@ def revise_program_time(product, *, name, request_id, start_s, duration_s=None):
     Результат следует сохранить через planner.configure: там проверяется сетка
     и перевод в нативные цели относительно текущего проекта.
     """
+    return revise_program_times(product, name=name, timings={request_id: (start_s, duration_s)})
+
+
+def revise_program_times(product, *, name, timings):
+    """Revise the source requests together, retaining their original allowed windows."""
     from planner.errors import PlannerError
     from planner.plugins.experiment.experiment_system import read_system
     from planner.storage.local_project_store import digest
     value = read_system(product)
-    rows = [row for row in [*value['observations'], *value['transfers']] if row['id'] == request_id]
-    if len(rows) != 1:
-        raise PlannerError('SYSTEM_REQUEST_UNKNOWN', 'Задание отсутствует в общей программе', request_id=request_id)
     if not name or name == product.name:
         raise PlannerError('CONFIG_NAME_EXISTS', 'Изменению программы нужно новое имя версии')
-    row = rows[0]
-    if duration_s is not None:
-        row['duration_s'] = duration_s
-    if start_s is None:
-        row.pop('start_s', None)
-    else:
-        row['start_s'] = start_s
+    rows = {row['id']: row for row in [*value['observations'], *value['transfers']]}
+    for request_id, (start_s, duration_s) in timings.items():
+        if request_id not in rows:
+            raise PlannerError('SYSTEM_REQUEST_UNKNOWN', 'Задание отсутствует в общей программе', request_id=request_id)
+        row = rows[request_id]
+        if duration_s is not None:
+            row['duration_s'] = duration_s
+        if start_s is None:
+            row.pop('start_s', None)
+        else:
+            row['start_s'] = start_s
     result = system_product(name, value)
     result.provenance['program_revision'] = {'source_name': product.name, 'source_hash': digest(product.data)}
     return result

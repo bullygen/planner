@@ -5,6 +5,29 @@ Planner для них является внешней установленной
 готовый файл wheel через `--planner-wheel`; сборщик приложения не собирает
 planner из соседнего checkout.
 
+## Локальный каталог build
+
+Откройте `build/index.html` с диска. В разделах «Приложение» и «Библиотека
+planner» находятся разные книги. Туториалы содержат скачиваемые исходные Python.
+В «Сценариях» каждый набор снимков привязан к проекту, ветви и ревизии.
+«Сборки и проверки» ссылаются на исходные пакеты и квитанции.
+
+Для пересборки используйте закреплённые Node и зависимости веб-интерфейса.
+Из корня репозитория выполните последовательно:
+
+```sh
+python3 scripts/local_check.py -- python3 scripts/app/build_reference.py
+python3 scripts/local_check.py -- build/tools/node-v26.13.1-linux-x64/bin/node src/app/web/build-guide.mjs
+```
+
+Галерея читает `build/reports/scenarios/<направление>/<вариант>/receipt.json`
+и сверяет SHA-256 изображений. Для существующего браузерного проекта используйте
+`tests/app/web/constructor-evidence.py --help` в окружении установленного приложения.
+Реестр локальной поставки `build/reports/catalogue.json` содержит разделы
+с полями `title` и `items`. Элемент задаёт подпись `title` и путь `file`
+относительно build. При отсутствии артефакта сборка каталога сообщает об ошибке.
+
+
 Перед первой сборкой форм выполните `scripts/app/check_web.py schemas --planner-python "$PLANNER_PYTHON"`, где `PLANNER_PYTHON` — consumer с установленным
 planner wheel. Затем выполните `scripts/app/check_web.py build` через тот же
 guard; подготовка закреплённых Node/npm зависимостей описана в

@@ -1,0 +1,15 @@
+# Server runtime additions to requirements.lock (CPython 3.12, Linux).
+cryptography==50.0.2
+httpcore2==2.16.2
+httpx2==2.16.2
+ijson==3.6.0
+libcst==1.8.6
+markupsafe==3.0.3
+mcp==2.3.0
+mcp-types==2.3.0
+opentelemetry-api==1.45.2
+pyjwt==2.15.1
+python-multipart==0.0.34
+sse-starlette==3.0.3
+truststore==0.10.5
+websockets==17.4

@@ -103,7 +103,7 @@ try {
   await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   if (eop) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
-  await page.locator('.project-list li').filter({ has: page.getByText(meta.project_id, { exact: true }) })
+  await page.locator('[data-project-id="'+meta.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
   if (navigate) {
     await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
@@ -151,7 +151,41 @@ try {
     }
     if (title !== 'APS: Закрепить генератор объекта') await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
   }
-  if (eop) {
+  if (mode === '--scm') {
+    const base = '/api/v1/projects/' + meta.project_id + '/workspaces/' + meta.workspace_id;
+    const get = suffix => page.evaluate(async address => (await (await fetch(address)).json()), base + suffix);
+    const before = await get('');
+    await openFile('main.py');
+    await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 190, y: 42 } });
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('# SCM browser verification\n');
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await readFile(path.join(meta.folder, 'main.py'), 'utf8')).includes('# SCM browser verification')).toBe(true);
+    await frame.getByRole('tab', { name: /Source Control/ }).click();
+    const sidebar = frame.locator('.part.sidebar');
+    const file = sidebar.getByRole('treeitem').filter({ hasText: 'main.py' });
+    await expect(file).toBeVisible();
+    await file.hover();
+    await file.getByRole('button', { name: /Подготовить файл/ }).click();
+    await expect(sidebar.getByText('Подготовленные изменения', { exact: true })).toBeVisible();
+    const message = sidebar.getByRole('textbox').first();
+    await message.focus();
+    await page.keyboard.insertText('Проверка истории из IDE');
+    await page.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await get('/history')).commits[0].message).toBe('Проверка истории из IDE');
+    const latest = await get(''), commit = latest.head_commit;
+    assert.equal(latest.version, before.version + 1);
+    const previous = await get('/file?path=main.py&revision=' + before.head_commit);
+    const saved = await get('/file?path=main.py&revision=' + commit);
+    assert.equal(saved.text, '# SCM browser verification\n' + previous.text);
+    await sidebar.getByRole('button', { name: /История Git/ }).first().click();
+    await frame.getByRole('option', { name: /Проверка истории из IDE/ }).click();
+    await frame.getByRole('option', { name: /main.py/ }).click();
+    await expect(frame.locator('.monaco-diff-editor:visible').first()).toBeVisible();
+    await page.screenshot({ path: path.join(output, 'git-history.png') });
+    await writeFile(path.join(output, 'git.json'), JSON.stringify({ status: 'PASS', workspace: meta.workspace_id,
+      project: meta.project_id, parent: before.head_commit, commit, message: 'Проверка истории из IDE', diff: true, browser: browser.version() }, null, 2));
+  } else if (eop) {
     async function replaceInEditor(file, oldText, newText) {
       await openFile(file);
       await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 160, y: 30 } });

@@ -39,6 +39,13 @@ RUNTIME_INPUTS = {'type': ['object', 'null'], 'propertyNames': {'minLength': 1},
                   'x-error-code': 'RUNTIME_INPUTS_INVALID'}
 
 
+SOLVER_METHOD = {'type': 'string', 'title': 'Алгоритм планировщика', 'oneOf': [
+    {'const':'auto','title':'Автоматически'},
+    {'const':'solve_gds','title':'Сетевой поиск GDS'},
+    {'const':'greedy','title':'Жадный поиск'},
+    {'const':'min_conflicts','title':'Минимизация конфликтов'}]}
+
+
 def declare(name, input_type, result_type, properties=None, *, required=(), role='project',
             execution_kind='interactive', side_effect_class='publish', **options):
     """A compact declaration, with schema defaults added only when part of the contract."""
@@ -58,6 +65,9 @@ def _engines(*kinds):
         scenario = subject.schedule.scenario if isinstance(subject, TwinRunResult) else subject.scenario
         for kind in kinds:
             engine = context.registry.resolve(kind, scenario)
+            if kind == 'scheduler' and attributes.get('solver_method') not in (None, 'auto'):
+                if attributes['solver_method'] not in engine.spec.capabilities.get('solver_methods', ()):
+                    raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Выбранный L2 не поддерживает этот алгоритм')
             schema = engine.spec.capabilities.get('parameters_schema')
             if schema is not None:
                 from planner.runtime.functional_modules import _parameters
@@ -135,7 +145,7 @@ def planning_contracts():
         declare('freeze', ScheduleCandidate, PlanNode,
                 {'contract': OBJECT, 'action_ids': STRINGS, 'name': TEXT},
                 required=('contract', 'action_ids', 'name')),
-        declare('schedule', ExperimentIntent, ScheduleCandidate, role='L2', execution_kind='worker',
+        declare('schedule', ExperimentIntent, ScheduleCandidate, {'solver_method': SOLVER_METHOD}, role='L2', execution_kind='worker',
                 request_validator=_engines('scheduler')),
         declare('check', ScheduleCandidate, ScheduleCandidate,
                 {'inputs': RUNTIME_INPUTS, 'revalidate_block_configuration': BOOLEAN}, role='L2',
@@ -143,7 +153,7 @@ def planning_contracts():
         declare('edit', ScheduleCandidate, ScheduleCandidate,
                 {'changes': ARRAY}, required=('changes',)),
         declare('repair', ScheduleCandidate, ScheduleCandidate,
-                {'feedback': OPTIONAL_OBJECT, 'window_s': {'type': 'array', 'items': SECONDS,
+                {'feedback': OPTIONAL_OBJECT, 'solver_method': SOLVER_METHOD, 'window_s': {'type': 'array', 'items': SECONDS,
                                                           'minItems': 2, 'maxItems': 2},
                  'goal_ids': {'type': ['array', 'null'], 'items': TEXT}, 'quantum_s': SECONDS},
                 role='L2', execution_kind='worker', request_validator=_engines('scheduler')),

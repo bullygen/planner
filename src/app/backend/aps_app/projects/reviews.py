@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import and_, insert, literal, select, update
 
-from aps_app.db.schema import branches, reviews, revisions
+from aps_app.db.schema import accounts, branches, reviews, revisions
 from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
@@ -57,7 +57,10 @@ class ProjectReviews:
             if record['owner'] != actor:
                 query = query.where(reviews.c.author == actor)
             rows = connection.execute(query.order_by(reviews.c.created_at.desc(), reviews.c.id).offset(offset).limit(limit + 1)).mappings().all()
-            return {'reviews': [_visible(row) for row in rows[:limit]], 'next_offset': offset + limit if len(rows) > limit else None}
+            actors = {actor_id for row in rows[:limit] for actor_id in (row['author'], row['reviewer']) if actor_id}
+            names = dict(connection.execute(select(accounts.c.id, accounts.c.username).where(accounts.c.id.in_(actors))).all())
+            return {'reviews': [_visible(row) | {'author_name':names.get(row['author']), 'reviewer_name':names.get(row['reviewer'])}
+                                for row in rows[:limit]], 'next_offset': offset + limit if len(rows) > limit else None}
 
     def _review_changes(self, connection, record, author_access, target):
         project = record['project_id']

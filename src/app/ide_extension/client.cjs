@@ -39,9 +39,11 @@ class WorkspaceClient {
   generator(objectName, revision) {
     return this.request('/generator?' + new URLSearchParams({ object_name: objectName, base_revision: revision }));
   }
-  file(path) { return this.request('/file?' + new URLSearchParams({ path })); }
+  file(path, revision) { return this.request('/file?' + new URLSearchParams({ path, ...(revision ? { revision } : {}) })); }
+  history(revision) { return this.request('/history' + (revision ? '?' + new URLSearchParams({ revision }) : '')); }
+  revision(commit) { return this.request('/history/' + encodeURIComponent(commit)); }
   save(version, path, text, key = randomUUID()) { return this.request('/files', { version, changes: { [path]: text } }, key); }
-  saveFiles(version, changes, key = randomUUID()) { return this.request('/files', { version, changes }, key); }
+  saveFiles(version, changes, key = randomUUID(), message) { return this.request('/files', { version, changes, message }, key); }
   mergePreview(state, targetGraph, revision, key = randomUUID()) {
     return this.request('/merges', { version: state.version, target_graph: targetGraph, target_revision: revision }, key);
   }

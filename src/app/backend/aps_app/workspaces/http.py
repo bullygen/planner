@@ -56,14 +56,22 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         return JSONResponse(result, status_code={'shared': 200, 'invalid': 400, 'conflict': 409}[result['status']])
 
     @app.get(prefix + '/{workspace_id}/file')
-    def read_file(project_id: str, workspace_id: str, request: Request, path: str):
-        return service.read_file(project_id, authorize(request, capability='read')['user_id'], workspace_id, path)
+    def read_file(project_id: str, workspace_id: str, request: Request, path: str, revision: str | None = None):
+        return service.read_file(project_id, authorize(request, capability='read')['user_id'], workspace_id, path, revision=revision)
+
+    @app.get(prefix + '/{workspace_id}/history')
+    def history(project_id: str, workspace_id: str, request: Request, revision: str | None = None, limit: int = 25):
+        return service.history(project_id, authorize(request, capability='read')['user_id'], workspace_id, revision=revision, limit=limit)
+
+    @app.get(prefix + '/{workspace_id}/history/{commit}')
+    def git_revision(project_id: str, workspace_id: str, commit: str, request: Request):
+        return service.git_revision(project_id, authorize(request, capability='read')['user_id'], workspace_id, commit)
 
     @app.post(prefix + '/{workspace_id}/files')
     async def save(project_id: str, workspace_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
         body = await json_body(request)
-        if set(body) != {'version', 'changes'}:
+        if not {'version', 'changes'} <= set(body) or set(body) - {'version', 'changes', 'message'}:
             raise PlannerError('INPUT_INVALID', 'Нужны version и changes')
         result = await run_in_threadpool(service.save, project_id, actor, workspace_id,
             request_key=request.headers.get('idempotency-key'), **body)

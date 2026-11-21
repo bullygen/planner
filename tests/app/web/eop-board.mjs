@@ -16,11 +16,11 @@ try {
   await page.getByLabel('Имя пользователя').fill('route-owner');
   await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
   await button('Войти').click();
-  const card = page.locator('.project-list li').filter({ hasText: initial.project_id }).filter({ has: page.getByText(initial.project_id, { exact: true }) });
+  const card = page.locator('[data-project-id="' + initial.project_id + '"]');
   await card.getByRole('button', { name: 'Входные файлы', exact: true }).click();
   await button('linux_p1550p2650.440t').click();
   const refs = JSON.parse(await readFile(path.join(directory, 'local-inputs.json'), 'utf8'));
-  await expect(page.getByLabel('ArtifactRef')).toHaveValue(new RegExp(refs.ephemeris.sha256));
+  await expect(page.locator('[data-file-hash]')).toHaveAttribute('data-file-hash',refs.ephemeris.sha256);
   await page.getByLabel('Научный файл').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Control exposure: 25 s\n') });
   await button('Загрузить файл').click();
   await expect(button('notes.txt')).toBeVisible();

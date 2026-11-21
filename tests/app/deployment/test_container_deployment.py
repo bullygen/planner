@@ -95,8 +95,9 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
         assert (active / 'docs' / book / 'README.md').read_text() == '# ' + book + '\n'
     args = [c[0] for c in calls]
     assert not any('podman' in a or 'systemctl' in a or 'pytest' in a for a in args)
-    assert not any('scripts/build_docs.py' in a or '--docs-root' in a
-                   or any('requirements-docs' in argument for argument in a) for a in args)
+    assert not any('scripts/build_docs.py' in a or any('requirements-docs' in argument for argument in a) for a in args)
+    assert any(a[1:] == ['scripts/app/build_image_web.py', '--manual', str(active / 'manual')] for a in args)
+    assert any('scripts/app/check_runtime.py' in a and a[-2:] == ['--docs-root', str(active / 'manual')] for a in args)
     assert any('3.12.12' in a and 'install' in a for a in args)
     assert any('--managed-python' in a for a in args)
     assert any('-I' in a and 'scripts/app/check_runtime.py' in a for a in args)

@@ -1,3 +1,4 @@
+import { readableName, shownJson } from './presentation.ts';
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';
 import type { DockviewReadyEvent } from 'dockview-react';
@@ -33,6 +34,7 @@ import { goalRows, hasGoalCollection } from './goals.ts';
 
 const AgentAccess = lazy(() => import('./agent-access.tsx'));
 const Knowledge = lazy(() => import('./knowledge.tsx'));
+const Calendar = lazy(() => import('./calendar.tsx'));
 const SourceView = lazy(() => import('./source-view.tsx'));
 type RuntimeCatalogue = { catalogue: { operations: Record<string, PortOperation>; engines: Record<string, any>[] };
   input_forms: Record<string, any>; system_inputs: Record<string, any>; form_schemas: Record<string, FormDescriptor> };
@@ -84,12 +86,18 @@ function Canvas() {
       const step = work.pipeline.steps[node.id];
       const op = step && operationFor(step, work.runtime?.catalogue.operations ?? {});
       const input = work.branch.project.items?.[work.bindings[node.id]];
-      return { ...node, type: 'contract', data: { ...node.data,
+      return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n').map(line=>readableName(line,'Объект')).join('\n'),
         ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
         input: step ? portLabel(op?.input_port) : null,
         output: step ? portLabel(op?.output_port) : [input?.type, input?.format_id].filter(Boolean).join(' · ') } };
     });
-    result.edges = result.edges.map(edge => ({ ...edge, sourceHandle: 'result', targetHandle: 'obj' }));
+    const edgeIds = new Set(result.edges.map(edge => edge.id));
+    result.edges = result.edges.map(edge => {
+      const pair = edge.source + ':' + edge.target;
+      const combined = edgeIds.has('data:' + pair) && edgeIds.has('order:' + pair);
+      return { ...edge, sourceHandle: 'result', targetHandle: 'obj', label: combined
+        ? (edge.id === 'order:' + pair ? 'данные и порядок' : undefined) : edge.label };
+    });
     return result;
   }, [work.pipeline, work.bindings, work.positions, work.runtime, work.branch]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
@@ -142,7 +150,7 @@ function Palette() {
           work.select(null);
         } else if (item.format_id === 'experiment-system-1.0') work.worldActions.open(item);
         else setObject(item.name);
-      }}>{item.name}<small>{item.type}</small></button>
+      }}>{readableName(item.name,'Объект')}<small>{item.type}</small></button>
       {item.type !== 'PipelineDefinition' && work.runtime?.form_schemas['type:' + item.type] && <button className="text-button"
         disabled={!work.editable || work.busy} onClick={() => { if (work.copyConfiguration(item)) setConfigurationOpen(true); }}>
         Новая версия {item.name}</button>}
@@ -219,14 +227,14 @@ function PipelineInspector() {
   const [source, setSource] = useState('');
   useEffect(() => { setRaw(JSON.stringify(step ?? {}, null, 2)); setSource(step?.obj?.replace(/^@/, '') ?? ''); setError(''); }, [step]);
   if (!step || !work.selected) return <section className="panel-content"><h2>Параметры</h2><p>Выберите операцию на схеме.</p>
-    {work.selected && <p>Вход: {work.bindings[work.selected]}</p>}</section>;
+    {work.selected && <p>Вход: {readableName(work.bindings[work.selected],'Вход')}</p>}</section>;
   const descriptor = work.operations.find(item => item.operation === step.operation && item.task === (step.attributes?.task ?? step.task ?? null));
   const update = (value: Step) => work.setPipeline({ ...work.pipeline, steps: { ...work.pipeline.steps, [work.selected!]: value } });
   const parameters = { ...step.attributes, ...Object.fromEntries(Object.entries(step).filter(([key]) => !['operation', 'obj', 'after', 'attributes'].includes(key))) };
   const formId = 'operation:' + descriptor?.id;
   const form = work.runtime?.form_schemas[formId];
   return <section className="panel-content">
-    <h2>{work.selected}: {step.operation}</h2><p>{descriptor?.description}</p>
+    <h2>{readableName(work.selected,'Шаг')}: {step.operation}</h2><p>{descriptor?.description}</p>
     <p className="subtle">{descriptor?.provider_id} · контракт {descriptor?.contract_version}</p>
     <fieldset disabled={!work.editable || work.busy}>
       <label htmlFor="step-source">Источник объекта</label><select id="step-source" value={source} onChange={event => setSource(event.target.value)}>
@@ -262,32 +270,32 @@ function Execution() {
     {!!work.pending.length && <section className="pending-submissions"><h2>Нет подтверждения отправки</h2>
       <p>Эти заявки сохраняют исходные ревизию, окружение и бюджет. Сначала проверьте приём или повторите ту же заявку.</p>
       {work.pending.map(item => <div key={item.key} className="pending-submission">
-        <strong>{item.body.object_name}</strong><small>Ревизия: {item.body.revision}</small>
+        <strong>{readableName(item.body.object_name)}</strong>
         <button disabled={work.busy} onClick={() => void work.reconcile(item)}>Проверить приём</button>
         <button disabled={work.busy || !work.canRun} onClick={() => void work.retry(item)}>Повторить исходную заявку</button>
       </div>)}
     </section>}
     {!work.jobId ? <p>Сохраните граф и отправьте его в очередь.</p> : <>
-      <p role="status"><strong>{work.job?.phase ?? 'Получение состояния…'}</strong> · <code>{work.jobId}</code></p>
+      <p role="status"><strong>{work.job?.phase ?? 'Получение состояния…'}</strong></p>
       {work.job?.error != null && <pre role="alert">{typeof work.job.error === 'string' ? work.job.error : JSON.stringify(work.job.error, null, 2)}</pre>}
       {work.job?.resource_wait != null && <p>Ожидание ресурсов: {JSON.stringify(work.job.resource_wait)}</p>}
       {work.job?.compute_budget && <details><summary>Закреплённый бюджет задания</summary><pre data-testid="job-budget">{JSON.stringify(work.job.compute_budget, null, 2)}</pre></details>}
-      {saved !== undefined && <><p className="subtle">Исходная ревизия: {saved.revision}</p>
+      {saved !== undefined && <>
         <div data-testid="job-result"><SavedResult result={saved.result} /></div>
-        <details><summary>Происхождение и окружение запуска</summary><pre>{JSON.stringify(saved.manifest, null, 2)}</pre></details></>}
+        <details><summary>Происхождение и окружение запуска</summary><pre>{shownJson(saved.manifest)}</pre></details></>}
     </>}
   </section>;
 }
 
 const components = { canvas: MainBoard, palette: Palette, inspector: Inspector, execution: Execution };
 
-export function Workbench({ project, branchName, user, onBack }: { project: string; branchName: string; user: string; onBack: () => void }) {
+export function Workbench({ project, projectTitle, branchName, user, onBack }: { project: string; projectTitle?: string; branchName: string; user: string; onBack: () => void }) {
   const connected = useProjectEvents(project);
   const base = branchUrl(project, branchName);
   const branchQuery = useQuery({ queryKey: ['branch', project, branchName], queryFn: () => request<Branch>(base), refetchInterval: 5000 });
-  const catalogue = useQuery({ queryKey: ['catalogue'], queryFn: () => request<Catalogue>('/api/catalogue') });
-  const runtime = useQuery({ queryKey: ['runtime-catalogue', project], queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
-  const options = useQuery({ queryKey: ['run-options', project], queryFn: () => request<RunOptions>(projectUrl(project) + '/run-options'), refetchInterval: 10000 });
+  const catalogue = useQuery({ queryKey: ['catalogue'], enabled: branchQuery.isSuccess, staleTime:60000, queryFn: () => request<Catalogue>('/api/catalogue') });
+  const runtime = useQuery({ queryKey: ['runtime-catalogue', project], enabled:branchQuery.isSuccess, staleTime:60000, queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
+  const options = useQuery({ queryKey: ['run-options', project], enabled:branchQuery.isSuccess, queryFn: () => request<RunOptions>(projectUrl(project) + '/run-options'), refetchInterval: 10000 });
   const draftKey = `aps-draft:${user}:${project}:${branchName}`;
   const receiptPrefix = submissionPrefix(user, project, branchName);
   const jobKey = draftKey + ':job';
@@ -321,6 +329,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   const [worldPositions, setWorldPositions] = useState<Positions>(initial?.worldPositions ?? {});
   const [visibleModels, setVisibleModels] = useState<string[]>(initial?.visibleModels ?? []);
   const [activePanel, setActivePanel] = useState<EdgePanel | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [visitedPanels, setVisitedPanels] = useState<EdgePanel[]>([]);
   const showPanel = useCallback((panel: EdgePanel | null) => {
     if (panel) setVisitedPanels(previous => previous.includes(panel) ? previous : [...previous, panel]);
@@ -446,8 +455,11 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   }
   function addComponent(kind: string, roles: string[], title: string) {
     if (!world) return;
-    const value = structuredClone(world), id = kind + '_' + crypto.randomUUID().slice(0, 8);
-    value.data.components.push({ id, kind, roles, title }); updateWorld(value); selectWorld({ section: 'component', id });
+    const value = structuredClone(world);
+    let n=1;
+    while (value.data.components.some(c=>c.id===kind+'_'+n)) n++;
+    const id=kind+'_'+n;
+    value.data.components.push({ id, kind, roles, title: n===1 ? title : title+' '+n }); updateWorld(value); selectWorld({ section: 'component', id });
   }
   function worldConnect(source: string, target: string, kind: string) {
     if (!world) return;
@@ -461,7 +473,10 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
       } else if (kind === 'link-out' && source.startsWith('component:') && target.startsWith('component:')) {
         const sender = world.data.components.find(row => row.id === source.slice(10)), receiver = world.data.components.find(row => row.id === target.slice(10));
         if (!sender?.roles.includes('transmitter') || !receiver?.roles.includes('receiver')) throw new Error('Линия связывает передатчик с приёмником.');
-        const next = structuredClone(world), id = 'link_' + crypto.randomUUID().slice(0, 8);
+        const next=structuredClone(world);
+        let number=1;
+        while(next.data.connections.some(connection=>connection.id==='link_'+number)) number++;
+        const id='link_'+number;
         next.data.connections.push({ id, transmitter_id: sender.id, receiver_id: receiver.id }); updateWorld(next); selectWorld({ section: 'connection', id });
       } else setMessage('Выберите совместимые порты: модель → объект, прибор → носитель или передатчик → приёмник.');
     } catch (error) { setMessage(String(error)); }
@@ -573,13 +588,13 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
   async function saveGraph() {
     setBusy(true); setMessage('');
     try {
-      const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity: pipeline,
+      const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity: pipeline, bindings,
         ...(sourceOrigin ? { source_origin: sourceOrigin } : {}) });
       setBaseRevision(answer.revision); setSaved({ revision: answer.revision, name: pipeline.name }); setDirty(false);
       setSourceOrigin(pipeline.name);
       sessionStorage.removeItem(draftKey); await branchQuery.refetch(); setMessage('Граф сохранён в новой ревизии.');
     } catch (error) {
-      const detail = error instanceof ApiError && error.body.draft_id ? ` Серверный черновик: ${error.body.draft_id}.` : '';
+      const detail = error instanceof ApiError && error.body.draft_id ? ' Черновик сохранён.' : '';
       setMessage(String(error) + detail);
     } finally { setBusy(false); }
   }
@@ -623,7 +638,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
     event.api.addPanel({ id: 'canvas', component: 'canvas', title: 'Схема вычислений' });
   }
   if (branchQuery.error) return <section><p role="alert">{String(branchQuery.error)}</p><button onClick={onBack}>К проектам</button></section>;
-  if (!branch || !catalogue.data) return <p role="status">Загрузка проекта и контрактов…{String(catalogue.error ?? '')}</p>;
+  if (!branch) return <p role="status">Загрузка проекта…</p>;
   const editable = !branch.protected && branch.is_branch_owner !== false && branch.access.capabilities.includes('edit');
   const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
   const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits.worker).length > 0 || !!environmentError(environment, options.data);
@@ -642,7 +657,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
     runtime: runtime.data, formDraft, setFormDraft, checkConnection, proposed, acceptConnection,
     pending, retry: send, reconcile, canRun, openPipeline, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,
     formContext, boardMode, worldActions, worldPositions, setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
-    <header className="work-header"><button onClick={onBack}>Проекты</button>
+    <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack}>Сменить проект</button></div>
       <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')}>Знания</button>
         <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')}>Конструктор</button>
         <button aria-pressed={space === 'code'} onClick={() => setSpace('code')}>Код</button></nav><span>{branchName}</span>
@@ -667,9 +682,14 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
     {space === 'constructor' && <>
       <nav className="board-modes" aria-label="Режим доски"><button aria-pressed={boardMode === 'world'} onClick={() => setBoardMode('world')}>Мир и модели</button>
         <button aria-pressed={boardMode === 'pipeline'} onClick={() => setBoardMode('pipeline')}>Вычисления</button>
+        {branch.access.read_paths.includes('') && <button onClick={() => setCalendarOpen(true)}>Календарь</button>}
         {boardMode === 'world' && world && <><span>{world.name} · {worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
           <button disabled={!editable || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
       </nav>
+        {calendarOpen && <Suspense fallback={<span>Загрузка календаря…</span>}><Calendar project={project} branch={branch} user={user}
+          editable={editable} budget={budget} options={options.data} environment={environment}
+          schedulerMethods={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities?.solver_methods ?? []]))} onClose={() => setCalendarOpen(false)}
+          onRevision={() => { void branchQuery.refetch(); }} /></Suspense>}
       {options.error && <p role="alert">{String(options.error)}</p>}
     </>}
     <div className={'docking space-' + space}>
@@ -691,6 +711,7 @@ export function Workbench({ project, branchName, user, onBack }: { project: stri
               selectNode(id); setSpace('constructor');
             }
           }} /></Suspense>
+      : !catalogue.data ? <p role={catalogue.error ? 'alert' : 'status'}>{catalogue.error ? String(catalogue.error) : 'Загрузка справки…'}</p>
       : <Suspense fallback={<p role="status">Загрузка пространства «Знания»…</p>}><Knowledge key={JSON.stringify(branch.access)} project={project} branch={branch}
           graph={{ definition: pipeline, bindings, dirty, revision: baseRevision }}
           catalogue={catalogue.data} user={user} onContext={setKnowledgeContext} target={articleTarget} onCloseTarget={() => setArticleTarget(null)} initialSubject={selected ? pipeline.steps[selected]?.operation : undefined}

@@ -40,6 +40,9 @@ class SearchCounters:
 
     def result(self):
         values = {key: self.counts[key] for key in FIELDS}
+        if "greedy_search_statistics" in self.unavailable:
+            for field in NATIVE_FIELDS:
+                values[field] = None
         if "compiled_cache_statistics" in self.unavailable:
             values["model_calls"] = values["model_cache_hits"] = None
         for key in ("model_calls", "model_cache_hits"):
@@ -134,6 +137,10 @@ class ProblemAudit:
                 counters.restart_limits[str(arguments[-1].restarts)] += 1
         try:
             result = function(*arguments)
+            if name == 'greedy' and not getattr(result, 'search_statistics', None):
+                unavailable('native_search_statistics')
+                unavailable('greedy_search_statistics')
+                return result
             statistics = getattr(result, "search_statistics", None)
             if (not isinstance(statistics, dict) or not required <= set(statistics)
                     or any(type(value) is not int or value < 0 for value in statistics.values())):

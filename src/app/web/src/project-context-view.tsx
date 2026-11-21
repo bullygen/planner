@@ -1,3 +1,5 @@
+import {shownJson} from './presentation.ts';
+import { readableName } from './presentation.ts';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from './api.ts';
@@ -53,21 +55,21 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
       input_project?: Branch['project']; measurement_reference?: unknown }>(projectUrl(project) + '/jobs/' + runId + '/context') });
   if (runtime.error) return <section className="knowledge-article"><p role="alert">{String(runtime.error)}</p></section>;
   if (!catalogue) return <section className="knowledge-article"><p role="status">Загрузка структуры проекта…</p></section>;
-  return <section className="knowledge-article project-context" aria-label="Контекст текущего проекта">
-    <h1>Текущий проект</h1><p>Ветвь: <strong>{branch.branch_id}</strong> · ревизия <code data-testid="context-revision">{branch.revision}</code></p>
+  return <section className="knowledge-article project-context" aria-label="Контекст текущего проекта" data-revision={branch.revision}>
+    <h1>Текущий проект</h1><p>Ветвь: <strong>{branch.branch_id}</strong></p>
     <p>Объекты и значения взяты из принятого снимка с учётом ваших прав. Несохранённый граф остаётся отдельным черновиком.</p>
     <h2>Объекты конфигурации</h2>
     <label>Найти объект<input value={search} onChange={event => setSearch(event.target.value)} /></label>
     <div className="context-object-list">{context.objects.filter(row => (row.name + row.type + row.path).toLowerCase().includes(search.toLowerCase())).map(row =>
       <button key={row.path} aria-pressed={row.path === object?.path} onClick={() => setSelected(row.path)}>
-        {row.name}<small>{row.type ?? 'Тип не открыт правами'} · {row.path}</small></button>)}</div>
+        {readableName(row.name)}<small>{row.type ?? 'Тип не открыт правами'}</small></button>)}</div>
     {context.truncated && <p>Индекс ограничен первыми 1000 объектами; данные не удалены.</p>}
-    {object && <section data-testid="object-inspector"><h3>{object.name}: {object.type ?? 'частичная проекция'}</h3>
+    {object && <section data-testid="object-inspector"><h3>{readableName(object.name,'Объект')}: {object.type ?? 'частичная проекция'}</h3>
       <p>{object.type && catalogue.types[object.type]?.description}</p>
       {Object.entries(object.value).map(([key, value]) => <Field key={object.path + '/' + key} record={object} path={[key]}
         value={value} catalogue={catalogue} onGuide={onGuide} />)}</section>}
     <h2>Блоки вычислений L1–L5</h2>
-    {activeBlocks.length > 0 && <section><h3>Рабочий граф: {graph.definition.name} · {graph.dirty ? 'черновик' : 'сохранённая версия'}</h3>
+    {activeBlocks.length > 0 && <section><h3>Рабочий граф: {readableName(graph.definition.name,'Граф')} · {graph.dirty ? 'черновик' : 'сохранённая версия'}</h3>
       <table data-testid="working-blocks"><thead><tr><th>Узел / уровень</th><th>Вход</th><th>Выбор из профиля входа</th></tr></thead>
         <tbody>{activeBlocks.map(block => {
           const alias = typeof block.step.obj === 'string' && block.step.obj.startsWith('@') ? block.step.obj.slice(1) : null;
@@ -76,7 +78,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
           const selected = prefix ? engines.filter(engine => engine.path.startsWith(prefix) && (block.level === engine.level || !/^L[1-5]$/.test(block.level))) : [];
           const module = block.step.module ?? block.step.attributes?.module;
           const override = block.step.operation === 'train' && typeof module === 'string' && !module.startsWith('@') ? module : null;
-          return <tr key={block.id}><td>{block.id} · {block.level}<small>{block.step.operation}</small></td>
+          return <tr key={block.id}><td>{readableName(block.id,'Шаг')} · {block.level}<small>{block.step.operation}</small></td>
             <td>{input ?? block.step.obj ?? 'контекст MSB'}</td><td>{override ? 'training: ' + override + ' (параметр шага)' : selected.length ? selected.map(engine => engine.kind + ': ' + engine.id).join(', ')
               : 'Нет однозначной привязки профиля; результат шага требует данных запуска'}</td></tr>;
         })}</tbody></table><p className="subtle">Привязки взяты из рабочего графа. Они не являются поимённой трассой вызовов.</p></section>}
@@ -96,18 +98,18 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
     {!fullRead ? <p>Результаты запусков требуют чтения всех их входов; частичный доступ к конфигурации не открывает эти данные.</p> : <>
       {runs.error && <p role="alert">{String(runs.error)}</p>}
       <label htmlFor="context-run">Запуск</label><select id="context-run" value={runId} onChange={event => setRunId(event.target.value)}>
-        <option value="">Выберите запуск</option>{runs.data?.runs.map(item => <option key={item.id} value={item.id}>{item.object_name} · {item.operation} · {item.status} · {item.id.slice(0, 8)}</option>)}</select>
+        <option value="">Выберите запуск</option>{runs.data?.runs.map(item => <option key={item.id} value={item.id}>{readableName(item.object_name)} · {item.operation} · {item.status}</option>)}</select>
       {run.error && <p role="alert">{String(run.error)}</p>}
-      {run.data && <section><p>Состояние: {run.data.job.status} · исходная ревизия: {run.data.job.revision}</p>
+      {run.data && <section><p>Состояние: {run.data.job.status}</p>
         <p>Поимённый журнал вызовов движков в этом формате не записан. Наличие движка в окружении не подтверждает его вызов.</p>
-        {run.data.outputs?.length ? <><h3>Опубликованные объекты</h3><ul>{run.data.outputs.map(item => <li key={item.name}>{item.name}<small>{item.fingerprint}</small></li>)}</ul></> : null}
-        {run.data.result && <details><summary>Значения основного результата</summary><pre>{JSON.stringify(run.data.result, null, 2)}</pre></details>}
+        {run.data.outputs?.length ? <><h3>Опубликованные объекты</h3><ul>{run.data.outputs.map(item => <li key={item.name}>{readableName(item.name)}</li>)}</ul></> : null}
+        {run.data.result && <details><summary>Значения основного результата</summary><pre>{shownJson(run.data.result)}</pre></details>}
         {run.data.registry && <details><summary>Зафиксированный состав окружения запуска</summary><ul>{run.data.registry.map(item =>
           <li key={item.kind + item.plugin_id}>{engineLevels[item.kind] ?? '—'} · {item.kind}/{item.plugin_id} · {item.plugin_version}</li>)}</ul></details>}
         {run.data.input_project && <details><summary>Профили из закреплённых входов запуска</summary><ul>{selectedEngines(projectObjects({ ...branch,
           project: run.data.input_project }, catalogue).objects, catalogue).map(engine => <li key={engine.path + engine.kind}>
-            {engine.level} · {engine.path} · {engine.kind}: {engine.id}</li>)}</ul></details>}
-        {!!run.data.measurement_reference && <details><summary>Ссылка на измерения evaluate</summary><pre>{JSON.stringify(run.data.measurement_reference, null, 2)}</pre>
+            {engine.level} · {readableName(engine.path)} · {engine.kind}: {engine.id}</li>)}</ul></details>}
+        {!!run.data.measurement_reference && <details><summary>Ссылка на измерения evaluate</summary><pre>{shownJson(run.data.measurement_reference)}</pre>
           <p>Счётчики этапов относятся к записанному scope evaluate; они не являются поимённым журналом всех движков.</p></details>}
       </section>}
     </>}

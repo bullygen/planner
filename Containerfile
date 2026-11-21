@@ -14,19 +14,22 @@ ENV PATH=/opt/venv/bin:$PATH
 WORKDIR /opt/aps
 COPY . .
 RUN python -m pip install -r external/dependency_manifests/requirements-build.lock \
-    && python scripts/dependencies.py sync \
-    && python scripts/dependencies.py wheel \
-    && python scripts/dependencies.py soap-adapter-wheel
+    && python scripts/planner/dependencies.py sync \
+    && python scripts/planner/dependencies.py wheel \
+    && python scripts/planner/dependencies.py soap-adapter-wheel
 # GDS берётся исключительно из собранного wheel с receipt, не из одноимённого PyPI release.
 RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
     && python -c "from pathlib import Path; Path('/tmp/pypi.lock').write_text('\n'.join(x for x in Path('external/dependency_manifests/requirements.lock').read_text().splitlines() if not x.startswith(('asc-gds==', 'asc-soap-adapter=='))))" \
     && python -m pip wheel --wheel-dir /opt/wheels -r /tmp/pypi.lock \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements.lock \
+    && python -m pip wheel --no-deps --wheel-dir /opt/wheels -r external/dependency_manifests/requirements-app.lock \
+    && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements-app.lock \
     && python -m pip wheel --wheel-dir /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
     && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels . \
-    && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels ./src/app \
     && python -m pip install --no-deps /opt/wheels/asc_mission_planner-*.whl \
+    && python scripts/app/build_image_web.py --manual /opt/aps/build/manual \
+    && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels ./src/app \
     && python -m pip install --no-deps /opt/wheels/aps_app-*.whl \
     && python -m pip check \
     && python -m pip freeze > /opt/aps/build/installed-python.lock \
@@ -36,10 +39,13 @@ RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
 ENV MISSION_PLANNER_DATA=/data MPLCONFIGDIR=/tmp/matplotlib
 ENTRYPOINT ["python"]
 
-FROM ${PYTHON_IMAGE} AS runtime
+FROM builder AS workspace-builder
+RUN python scripts/app/build_workspace_image.py --output /opt/aps/workspace-payload
+
+FROM ${PYTHON_IMAGE} AS app-runtime
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libstdc++6 libgomp1 libjsoncpp25 fonts-dejavu-core ca-certificates \
+    libstdc++6 libgomp1 libjsoncpp25 fonts-dejavu-core ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 planner \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /data planner
@@ -48,8 +54,10 @@ COPY --from=builder /opt/aps/external/dependency_manifests /opt/aps/external/dep
 COPY --from=builder /opt/aps/build/installed-python.lock /opt/aps/build/installed-python.lock
 COPY --from=builder /opt/aps/build/installed-os.lock /opt/aps/build/installed-os.lock
 COPY --from=builder /opt/aps/build/wheels/receipts.json /opt/aps/build/wheels/receipts.json
-COPY --from=builder /opt/aps/docs /opt/aps/docs
-COPY --from=builder /opt/aps/scripts/check_runtime.py /opt/aps/check_runtime.py
+COPY --from=builder /opt/aps/build/manual /opt/aps/docs
+COPY --from=builder /opt/aps/scripts/app/check_runtime.py /opt/aps/scripts/app/check_runtime.py
+COPY --from=builder /opt/aps/scripts/checks/installed.py /opt/aps/scripts/checks/installed.py
+RUN ln -s scripts/app/check_runtime.py /opt/aps/check_runtime.py
 ENV PATH=/opt/venv/bin:$PATH MISSION_PLANNER_DATA=/data PYTHONUNBUFFERED=1 \
     MISSION_PLANNER_DOCS_ROOT=/opt/aps/docs \
     MISSION_PLANNER_SOAP_ROOT=/opt/aps/external/spacecraft/soap_runtime \
@@ -59,3 +67,11 @@ USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["mission-planner"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+
+FROM app-runtime AS workspace
+COPY --from=workspace-builder /opt/aps/workspace-payload /opt/aps/ide
+WORKDIR /workspace
+ENTRYPOINT ["/opt/aps/ide/code-server/bin/code-server"]
+CMD ["--auth", "none", "--socket", "/run/aps-ide/ide.sock", "--socket-mode", "0600", "--disable-telemetry", "--disable-update-check", "--user-data-dir", "/workspace/.aps/ide", "--extensions-dir", "/opt/aps/ide/extensions", "/workspace"]
+
+FROM app-runtime AS runtime

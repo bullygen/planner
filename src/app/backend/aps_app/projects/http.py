@@ -14,9 +14,9 @@ def install_routes(app, service, authorize, json_body, check_paths):
         return authorize(request, **options)['user_id']
 
     @app.get('/api/v1/public-projects')
-    def public_catalogue(request: Request, after: str = '', limit: int = 30):
+    def public_catalogue(request: Request, after: str = '', limit: int = 30, search: str = ''):
         signed_in(request, capability='read')
-        return service.public_catalogue(after=after, limit=limit)
+        return service.public_catalogue(after=after, limit=limit, search=search)
 
     @app.get('/api/v1/projects/{project_id}/published/{revision}')
     def published(project_id: str, revision: str, request: Request, graph: str | None = None):
@@ -71,9 +71,9 @@ def install_routes(app, service, authorize, json_body, check_paths):
         return await run_in_threadpool(service.decide_review, project_id, actor, identity, **body)
 
     @app.get('/api/v1/projects')
-    def list_projects(request: Request, limit: int = 100, offset: int = 0):
+    def list_projects(request: Request, limit: int = 100, offset: int = 0, search: str = '', group: str = 'all'):
         actor = authorize(request, capability='read')['user_id']
-        return service.list(actor, limit=limit, offset=offset)
+        return service.list(actor, limit=limit, offset=offset, search=search, group=group)
 
     @app.post('/api/v1/projects')
     async def create_project(request: Request):
@@ -178,7 +178,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def configure(project_id: str, branch_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
         body = await json_body(request)
-        if set(body) - {'base_revision', 'entity', 'source_text', 'source_origin'} or not {'base_revision', 'entity'} <= set(body):
+        if set(body) - {'base_revision', 'entity', 'source_text', 'source_origin', 'bindings'} or not {'base_revision', 'entity'} <= set(body):
             raise PlannerError('INPUT_INVALID', 'Нужны base_revision и entity')
         check_paths(body['entity'])
         result = await run_in_threadpool(service.configure, project_id, branch_id, actor,
@@ -259,6 +259,34 @@ def install_routes(app, service, authorize, json_body, check_paths):
     @app.get('/api/v1/projects/{project_id}/submissions')
     def submission_receipt(project_id: str, request: Request, request_key: str):
         return service.submission_receipt(project_id, authorize(request, capability='read')['user_id'], request_key)
+
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/series')
+    def calendar_series(project_id: str, job_id: str, request: Request, step: str | None = None,
+                        variant: str | None = None, field: str | None = None, start_s: float | None = None, end_s: float | None = None,
+                        group_offset: int = 0, group_limit: int = 8):
+        return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'], calendar='series',
+                                step=step, variant=variant, plot_field=field, start_s=start_s, end_s=end_s, group_offset=group_offset, group_limit=group_limit)
+
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/outputs')
+    def calendar_outputs(project_id: str, job_id: str, request: Request, offset: int = 0, limit: int = 50):
+        return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'], calendar='outputs', offset=offset, limit=limit)
+
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar')
+    def calendar_window(project_id: str, job_id: str, request: Request, step: str | None = None,
+                        start_s: float | None = None, end_s: float | None = None, offset: int = 0, limit: int = 100, variant: str | None = None):
+        return service.calendar_window(project_id, job_id, authorize(request, capability='read')['user_id'],
+                                       step=step, variant=variant, start_s=start_s, end_s=end_s, offset=offset, limit=limit)
+
+    @app.post('/api/v1/projects/{project_id}/branches/{branch_id}/calendar')
+    async def calendar_version(project_id: str, branch_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='edit')['user_id']
+        body = await json_body(request)
+        if set(body) - {'variant'} != {'base_revision', 'job', 'step', 'name', 'changes'} or not isinstance(body['job'], str) or (
+                body['step'] is not None and not isinstance(body['step'], str)):
+            raise PlannerError('INPUT_INVALID', 'Нужны версия, исходное задание, шаг и правки календаря')
+        value = await run_in_threadpool(service.calendar_version, project_id, branch_id, actor, source_guard=check_paths,
+                                        request_key=request.headers.get('idempotency-key'), **body)
+        return JSONResponse(value, status_code={'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[value['status']])
 
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/value')
     def job_value(project_id: str, job_id: str, request: Request, path: str, step: str | None = None):

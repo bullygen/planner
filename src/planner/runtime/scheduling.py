@@ -31,6 +31,15 @@ def scheduler_contract(engine):
             raise PlannerError('SCHEDULER_CONTRACT_INVALID', 'Метод не принимает общий интерфейс', method=name) from error
 
 
+def solver_for_request(engine, attributes):
+    method = attributes.get('solver_method')
+    if method is None or method == 'auto':
+        return engine
+    if method not in engine.spec.capabilities.get('solver_methods', ()):
+        raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Этот планировщик не предоставляет выбранный алгоритм', method=method)
+    return engine.with_solver_method(method)
+
+
 def run_scheduler(engine, operation, source, *args, **options):
     """Вызывать L2 на копии и проверять ответ до включения в проект.
 

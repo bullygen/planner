@@ -1,3 +1,5 @@
+import {shownJson} from './presentation.ts';
+import { readableName } from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, projectUrl, request } from './api.ts';
@@ -171,7 +173,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
         <p>Настройки меняют личный код. Конфигурации мира публикуются только после выполнения и принятия снимка.</p>
         {!!conflicts.length && <div role="alert"><p>Настройки изменились в рабочей области. Выберите значения для совпавших правок.</p>
           <dl>{conflicts.map(key => <div key={key}><dt>{fieldNames[key]}</dt>
-            <dd>В файле: <code>{key === 'runtime_digest' ? recipe.execution.runtime_digest : fields(recipe.execution)[key]}</code></dd>
+            <dd>В файле: <code>{key === 'runtime_digest' ? 'Вычислительное окружение' : fields(recipe.execution)[key]}</code></dd>
             <dd>Ваш черновик: <code>{values[key]}</code></dd></div>)}</dl>
           <button disabled={busy || !!local.pending} onClick={() => resolveSettings(true)}>Взять значения из файла</button>
           <button disabled={busy || !!local.pending} onClick={() => resolveSettings(false)}>Оставить значения черновика</button></div>}
@@ -204,14 +206,14 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       {local.applied && local.applied.workspace_version === recipe.version && local.applied.revision === recipe.base_revision && <button disabled={busy || !runnable || !!local.pending || invalidRun || settingsDirty || filesDirty}
         onClick={() => void perform(() => send('submit', '/scripts/jobs', { version: recipe.version, script_request: local.applied!.script_request,
           budget, environment: { id: environment!.id, revision: environment!.revision } }))}>Запустить подготовку</button>}
-      {local.job && <p role="status">Задание <code title={local.job}>{local.job.slice(0, 12)}</code> · {job.data?.status ?? 'Загрузка состояния'} {job.data?.phase ?? ''}</p>}
+      {local.job && <p role="status">Задание · {job.data?.status ?? 'Загрузка состояния'} {job.data?.phase ?? ''}</p>}
       {!!jobs.data?.jobs.some(row => row.operation === 'run_script') && <label>Сохранённое задание подготовки<select aria-label="Сохранённое задание подготовки" value={local.job ?? ''} disabled={busy || !!local.pending}
         onChange={event => edit({ job: event.target.value || undefined, preview: undefined, accepted: undefined })}>
         <option value="">Выберите задание этой рабочей области</option>{jobs.data.jobs.filter(row => row.operation === 'run_script').map(row =>
-          <option key={row.id} value={row.id}>{row.object_name} · {row.status} · {row.id.slice(0, 12)}</option>)}
+          <option key={row.id} value={row.id}>{readableName(row.object_name)} · {row.status}</option>)}
       </select></label>}
       {job.error && <p role="alert">{String(job.error)}</p>}
-      {job.data?.error != null && <pre>{JSON.stringify(job.data.error, null, 2)}</pre>}
+      {job.data?.error != null && <pre>{shownJson(job.data.error)}</pre>}
       {job.data?.status === 'COMPLETE' && <button disabled={busy || !editable || !!local.pending}
         onClick={() => void perform(async () => { const current = await refresh(); await send('preview', '/preparations', {
           version: current.version, base_revision: current.base_revision, job_id: local.job, output_name: current.output_name }); })}>Проверить подготовленный снимок</button>}

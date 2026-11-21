@@ -60,7 +60,8 @@ def notices():
             continue
         package = json.loads((directory / 'package.json').read_text())
         license_id = package.get('license')
-        selected_license = {'(MPL-2.0 OR Apache-2.0)': 'Apache-2.0'}.get(license_id, license_id)
+        selected_license = {'(MPL-2.0 OR Apache-2.0)': 'Apache-2.0',
+                            '(Apache-2.0 OR MIT)': 'MIT'}.get(license_id, license_id)
         if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0', 'OFL-1.1'}
                 and not (selected_license == 'MPL-2.0' and metadata.get('dev'))):
             raise RuntimeError(f'License needs review: {relative}: {license_id}')
@@ -81,9 +82,14 @@ def main():
     args = parser.parse_args()
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
         raise SystemExit('Run through python3 scripts/local_check.py -- ...')
+    run_action(args.action, planner_python=args.planner_python)
+
+
+def run_action(action, *, planner_python=None):
+    """Build steps shared by the bounded checkout CLI and the image builder."""
     toolchain = json.loads((WEB / 'toolchain.json').read_text())
     node_root = ROOT / 'build/tools' / ('node-' + toolchain['version'] + '-linux-x64')
-    if args.action == 'bootstrap':
+    if action == 'bootstrap':
         archive = node_root.parent / (node_root.name + '.tar.xz')
         archive.parent.mkdir(parents=True, exist_ok=True)
         if not archive.exists():
@@ -100,27 +106,27 @@ def main():
     observed = subprocess.check_output([node_root / 'bin/node', '--version'], text=True).strip()
     if observed != toolchain['version']:
         raise RuntimeError('Unexpected Node runtime')
-    if args.action == 'schemas':
-        if not args.planner_python:
-            parser.error('schemas requires --planner-python from a planner wheel consumer')
+    if action == 'schemas':
+        if not planner_python:
+            raise ValueError('schemas requires an installed planner wheel interpreter')
         if (WEB / 'generated').exists():
             shutil.rmtree(WEB / 'generated')
-        subprocess.run([args.planner_python.absolute(), '-I', ROOT / 'scripts/app/export_form_schemas.py',
+        subprocess.run([planner_python.absolute(), '-I', ROOT / 'scripts/app/export_form_schemas.py',
             '--output', WEB / 'generated/schemas.json'], check=True)
         subprocess.run([node_root / 'bin/node', 'compile-forms.mjs'], cwd=WEB, env=env, check=True)
         (WEB / 'generated/receipt.json').write_text(json.dumps({'sources': schema_sources(),
             'schemas_sha256': checksum(WEB / 'generated/schemas.json')}, indent=2) + '\n')
         return
-    if args.action in ('build', 'check'):
+    if action in ('build', 'check'):
         verify_schemas()
-    if args.action == 'install':
+    if action == 'install':
         command = ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0']
-    elif args.action == 'browser-install':
+    elif action == 'browser-install':
         command = [str(node_root / 'bin/node'), 'node_modules/playwright/cli.js', 'install', 'chromium']
     else:
-        command = ['npm', 'run', args.action]
+        command = ['npm', 'run', action]
     subprocess.run(command, cwd=WEB, env=env, check=True)
-    if args.action == 'build':
+    if action == 'build':
         sbom, licenses = notices()
         (WEB / 'dist/dependencies.json').write_text(json.dumps(sbom, indent=2) + '\n')
         (WEB / 'dist/THIRD_PARTY_NOTICES.txt').write_text(licenses)

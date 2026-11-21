@@ -153,7 +153,7 @@ try {
     await expect(page.getByText('Синхронизировано с Git', { exact: true })).toBeVisible();
     if (codex) {
       await page.getByText('История статьи', { exact: true }).click();
-      await page.getByRole('button', { name: 'Версия ' + article.commit, exact: true }).click();
+      await page.locator('button[data-commit="'+article.commit+'"]').click();
       await expect(page.getByLabel('Markdown выбранной версии')).toHaveValue(article.markdown);
       await page.getByRole('button', { name: 'Создать черновик из этой версии' }).click();
       await expect(page.getByLabel('Связать с операцией')).toHaveValue('inspect');

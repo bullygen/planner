@@ -146,6 +146,7 @@ def test_intercept_time_matches_analytic_uniformly_moving_target(monkeypatch):
 def test_l3_rejects_start_that_requires_ignoring_initial_velocity(monkeypatch):
     """Один искусственный scan с постоянной координатой; никаких ephemeris/EOP solve."""
     from types import SimpleNamespace
+    from planner.domain import Action
     import planner.physics.antenna.antenna as antenna
     from planner.plugins.twin.antenna.antennaarray import antenna_trace
     monkeypatch.setattr(antenna, 'az_el', lambda *args: (.5, 0.))
@@ -157,8 +158,8 @@ def test_l3_rejects_start_that_requires_ignoring_initial_velocity(monkeypatch):
     config = {'sources': [{'source_id': 'fixed', 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.}], 'stations': stations,
               'minimum_stations_per_science_scan': 3, 'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}}
     scenario = SimpleNamespace(config=config, epoch_utc='unused', time_quantum_s=1.)
-    action = SimpleNamespace(name='one', kind='science_scan', target_id='fixed', resources=['A', 'B', 'C'],
-                             start_s=2., get_end_s=lambda: 3.)
+    action = Action(name='one', goal_id='one', kind='science_scan', target_id='fixed', resources=['A', 'B', 'C'],
+                    start_s=2., duration_s=1.)
     errors, trace, states, executed = antenna_trace(SimpleNamespace(scenario=scenario, actions=[action]))
     assert len(errors) == 3 and {error.code for error in errors} == {'SLEW_TOO_LONG'}
     assert trace == [] and executed == []

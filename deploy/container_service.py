@@ -192,7 +192,9 @@ def main(argv=None):
         data = Path(receipt['data_root'])
         check_port(args.host, args.port)
         public_host = f'[{args.public_host}]' if ':' in args.public_host else args.public_host
-        environment = service_environment(data, active / 'docs', public_host, uuid.uuid4().hex)
+        manual = active / 'manual'
+        environment = service_environment(data, manual if (manual / 'index.html').is_file() else active / 'docs',
+                                          public_host, uuid.uuid4().hex)
         commands = role_commands(sys.executable, data, args.host, args.port)
         supervise(commands, environment, state / 'logs', host=args.host, port=args.port,
                   public_host=public_host, public_port=args.public_port, shutdown_timeout=args.shutdown_timeout)

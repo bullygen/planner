@@ -72,12 +72,14 @@ try {
   await expect(panel.locator('pre')).toContainText('docs/planner/TUTORIALS.md');
   await page.getByRole('button', { name: 'Код', exact: true }).click();
   await expect(panel.locator('pre')).toContainText('"space": "code"');
-  await panel.getByLabel('Внешний клиент').selectOption('Claude Code');
+  await panel.getByLabel('Способ подключения').selectOption('external');
+  await panel.getByText('Настроить внешний клиент', { exact: true }).click();
+  await panel.getByRole('combobox', { name: /^Внешний клиент/ }).selectOption('Claude Code');
   await expect(panel.getByLabel('APS_MCP_TOKEN', { exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: 'Скопировать настройку Claude Code' }).click();
   const claude = await page.evaluate(async () => JSON.parse(await navigator.clipboard.readText()));
   if (claude.mcpServers.aps.headers.Authorization !== 'Bearer ${APS_MCP_TOKEN}' || claude.mcpServers.aps.url !== url + '/mcp/') throw new Error('Unexpected Claude configuration');
-  await panel.getByRole('button', { name: 'Отозвать ' + granted.id.slice(0, 8) }).click();
+  await panel.getByRole('button', { name: 'Отозвать доступ', exact:true }).click();
   await expect(panel.getByRole('status')).toHaveText('Токен отозван.');
   const probe = await fetch(url + '/mcp/', { method: 'POST', headers: { Authorization: 'Bearer ' + secret,
     'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
@@ -87,13 +89,14 @@ try {
   await panel.getByLabel('Способ подключения').selectOption('ollama');
   let toolReport, chatReport;
   if (fixtureMode) {
-    await panel.getByLabel('Сервер Ollama').selectOption('lab');
+    if (await panel.getByLabel('Сервер Ollama').isVisible()) await panel.getByLabel('Сервер Ollama').selectOption('lab');
     await panel.getByLabel('Модель Ollama').selectOption('test:small');
     const completed = page.waitForResponse(r => r.url().endsWith('/agents/ollama/lab/check'));
+    await panel.getByText('Проверка подключения', { exact: true }).click();
     await panel.getByRole('button', { name: 'Проверить вызов инструмента' }).click();
     toolReport = await (await completed).json();
     if (toolReport.status !== 'VERIFIED_TOOL_ROUNDTRIP' || toolReport.calls.length !== 2) throw new Error('Provider probe failed');
-    await expect(panel.getByRole('status')).toContainText(toolReport.tool.sha256);
+    await expect(panel.getByRole('status')).toContainText('Содержимое проверено');
     const download = page.waitForEvent('download');
     await panel.getByRole('button', { name: 'Скачать протокол проверки' }).click();
     await (await download).saveAs(path.join(output, 'ollama-check.json'));
@@ -112,7 +115,7 @@ try {
       if (!reply.ok()) throw new Error('Initial chat question failed');
       await route.abort();
     });
-    await panel.getByRole('button', { name: 'Отправить вопрос с контекстом' }).click();
+    await panel.getByRole('button', { name: 'Отправить', exact: true }).click();
     const retry = panel.getByRole('button', { name: 'Повторить неподтверждённый запрос' });
     await expect(retry).toBeVisible();
     await panel.getByLabel('Вопрос модели').fill('Следующий вопрос');

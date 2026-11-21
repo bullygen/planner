@@ -37,13 +37,18 @@ class ContainerExecutor:
         from aps_app.launcher.protocol import load_key
         from aps_app.launcher.store import LaunchStore
         value = bounded_json(Path(path), 65536)
-        if (not isinstance(value, dict) or set(value) != {'format_id', 'policy', 'key_file', 'state', 'profile_id'}
+        common = {'format_id', 'policy', 'key_file', 'profile_id'}
+        if (not isinstance(value, dict) or set(value) not in (common | {'state'}, common | {'socket'})
                 or value['format_id'] != 'aps-coordinator-launcher-1.0'
                 or any(not isinstance(value[key], str) or not Path(value[key]).is_absolute()
-                       for key in ('policy', 'key_file', 'state'))):
+                       for key in ('policy', 'key_file', 'socket' if 'socket' in value else 'state'))):
             raise PlannerError('LAUNCH_CONFIG_INVALID', 'Нужна серверная конфигурация launcher с абсолютными путями')
-        launcher = Launcher(LaunchPolicy(bounded_json(Path(value['policy']), 1024**2)),
-            LaunchStore(value['state']), PodmanDriver(), load_key(value['key_file']))
+        policy, key = LaunchPolicy(bounded_json(Path(value['policy']), 1024**2)), load_key(value['key_file'])
+        if 'socket' in value:
+            from aps_app.launcher.socket_transport import SocketLauncher
+            launcher = SocketLauncher(policy, key, value['socket'])
+        else:
+            launcher = Launcher(policy, LaunchStore(value['state']), PodmanDriver(), key)
         return cls(launcher, profile_id=value['profile_id'])
 
     def call(self, binding, action):

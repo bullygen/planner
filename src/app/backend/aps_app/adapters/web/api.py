@@ -100,7 +100,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     mode = authentication_mode if authentication_mode is not None else os.environ.get('MISSION_PLANNER_AUTH_MODE', 'password')
     if mode not in ('password', 'none'):
         raise PlannerError('AUTH_MODE_INVALID', 'Режим доступа должен быть password или none')
-    from functools import partial
+    from functools import lru_cache, partial
 
     from planner.runtime.extensions import installed_plugins, validate_plugins, web_descriptors
     extensions = installed_plugins() if plugins is None else validate_plugins(plugins)
@@ -299,14 +299,21 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         response.delete_cookie(session_cookie, secure=not insecure, httponly=True, samesite="strict")
         return response
 
+    @lru_cache(maxsize=1)
+    def installed_catalogue():
+        # Plugins are fixed when this app is created. Sessions still authorize each request.
+        with planner_factory(MissionProject(name='catalogue')) as catalogue_planner:
+            return catalogue_planner.get_catalogue()
+
     @app.get("/api/catalogue")
     def catalogue(request: Request):
         """Model/operations берутся из MSB introspection, не дублируются в HTTP dispatch."""
         authorize(request)
-        return planner_factory(MissionProject(name="catalogue")).get_catalogue() | {
+        return installed_catalogue() | {
             "web_extensions": web_descriptors(extensions),
             "reference_url": "/reference/index.html" if (reference_root / "index.html").is_file() else None,
-            "manual_url": "/reference/manual/docs/README.html" if (reference_root / "manual/docs/README.html").is_file() else None}
+            "manual_url": "/reference/guide/docs/app/index.html" if (reference_root / "guide/docs/app/index.html").is_file() else
+                          "/reference/manual/docs/README.html" if (reference_root / "manual/docs/README.html").is_file() else None}
 
     @app.get("/api/extensions/{extension}/{asset}")
     def extension_asset(extension: str, asset: str, request: Request):

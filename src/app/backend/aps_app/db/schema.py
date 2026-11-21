@@ -49,6 +49,7 @@ compute_environments = Table('compute_environments', metadata,
 
 projects = Table('service_projects', metadata,
     Column('id', Text, primary_key=True), Column('title', Text, nullable=False),
+    Column('title_folded', Text, nullable=False, server_default=''),
     Column('owner', Text, nullable=False), Column('event_cursor', BigInteger, nullable=False),
     Column('ready', Integer, nullable=False), Column('public_revision', Text),
     Column('visibility_version', BigInteger, nullable=False, server_default='0'))

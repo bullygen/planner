@@ -5,6 +5,8 @@ import type { Entity } from './api.ts';
 import type { World, WorldSelection } from './world.ts';
 import { instrumentBinding } from './world.ts';
 import { inputContract } from './input-contracts.ts';
+import { readableName } from './presentation.ts';
+import { twinConnection } from './twin-connection.ts';
 import TwinConnectionHelp from './twin-connection-view.tsx';
 import PreparedOrigin from './prepared-origin.tsx';
 import SourceCollection from './source-collection.tsx';
@@ -25,6 +27,26 @@ const kinds = [
   { kind: 'processor', roles: ['processor'], title: 'Обработчик' },
 ];
 
+function ConnectedModels({actions}:{actions:WorldActions}){
+  const {world,context}=actions;
+  if(!world || !context) return null;
+  const bindings=world.data.model_bindings ?? [];
+  const carriers=world.data.components.filter(c=>c.roles?.includes('carrier'));
+  return <details className="world-connections"><summary>Подключения L2 и L3</summary>
+    {carriers.map(carrier=><section key={carrier.id}><h4>{readableName(carrier.title ?? carrier.id,'Носитель')}</h4>
+      {bindings.filter(row=>row.component_id===carrier.id).length===0 && <p>Модель не подключена.</p>}
+      {bindings.map((row,i)=>{
+        if(row.component_id!==carrier.id) return null;
+        const input=context.project.items?.[row.input_ref], scene=input?.scenario as Record<string,any>|undefined;
+        const link=twinConnection(scene,context.catalogue);
+        return <div key={i}><p>Вход · {readableName(row.input_ref,'Не выбран')} · {readableName(row.object_id,'Объект не выбран')}</p>
+          <p>Исполнение L3 · {link.model}</p><p>{link.oracle}</p>
+          <button onClick={()=>actions.select({section:'binding',id:String(i)})}>Настроить привязку</button></div>;
+      })}</section>)}
+    {new Set(bindings.map(row=>row.input_ref).filter(Boolean)).size>1 && <p>При компиляции совместной программы общий планировщик проверяет предложенное расписание через составной L3. Строки выше описывают также источник длительностей для собственного планировщика каждого входа. Фактические вызовы зависят от запущенной программы.</p>}
+  </details>;
+}
+
 export function WorldPalette({ actions }: { actions: WorldActions }) {
   const [model, setModel] = useState('');
   const [relation, setRelation] = useState('mount');
@@ -39,7 +61,7 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
     <button disabled={!actions.editable} onClick={actions.start}>Создать мир</button>
     {actions.world && <>
       <p>{actions.world.name || 'Новый состав'} · {actions.dirty ? 'черновик' : 'сохранённая версия'}</p>
-      <div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
+      <ConnectedModels actions={actions}/><div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
         onClick={() => actions.addComponent(item.kind, item.roles, item.title)}>+ {item.title}</button>)}</div>
       <label htmlFor="world-model">Вход внешнего цифрового двойника</label><select id="world-model" value={model} onChange={event => setModel(event.target.value)}>
         <option value="">Выберите вход модели</option>{models.map(item => <option key={String(item.value)} value={String(item.value)}>{item.label}</option>)}
@@ -87,7 +109,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
       <p>Перетащите выход модели на вход физического объекта, затем выберите его object_id. Один вход может описывать несколько объектов.</p>
     </section>;
   }
-  if (selection.section === 'system') return <section className="panel-content"><h2>Состав и программа мира</h2>
+  if (selection.section === 'system') return <section className="panel-content"><ConnectedModels actions={actions}/><h2>Состав и программа мира</h2>
     <PreparedOrigin context={context} name={world.name} />
     <ContractForm id="input:experiment_system" descriptor={context.forms['input:experiment_system']} data={world} disabled={!actions.editable}
       context={context} onChange={value => actions.update(value as World)} onSubmit={() => void actions.save()} submitLabel="Сохранить мир" />

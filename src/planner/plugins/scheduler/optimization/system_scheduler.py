@@ -54,12 +54,20 @@ class SystemScheduler:
             "scheduler",
             "system_gds",
             physical_checks=True,
+            solver_methods=["solve_gds", "greedy", "min_conflicts"],
             hard_formula_constraints=True,
             soft_constraints=["formula", "suitability", "precedence"],
             local_window=False,
             local_quantum=False,
             block_configuration_revalidation=False,
         )
+
+    def with_solver_method(self, method):
+        if method not in self.spec.capabilities['solver_methods']:
+            raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Метод должен возвращать одно расписание')
+        bound = copy(self)
+        bound.solver_method = method
+        return bound
 
     def with_twin(self, twin):
         result = copy(self)
@@ -176,7 +184,9 @@ class SystemScheduler:
             action.windows = windows_by_goal[goal.name]
             problem.add_action(action)
         install_formula_constraints(problem, formulas, goals, origin_s=0.0, quantum_s=quantum)
-        install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum)
+        from planner.plugins.scheduler.preferences import SuitabilityTrace
+        trace = SuitabilityTrace(problem.horizon, 0.0, quantum)
+        install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
         indices = {goal.name: index for index, goal in enumerate(goals)}
         for rule in precedences:
             expression = rule["expression"]
@@ -275,9 +285,23 @@ class SystemScheduler:
         options.repair_steps = settings.get("repair_steps", 20)
         audit = ProblemAudit()
         stopped = False
+        method = getattr(self, 'solver_method', 'solve_gds')
         try:
             compiled = audit.compile(problem)
-            solved = audit.solve("solve_gds", gds.solve_gds, compiled, options)
+            if method == 'min_conflicts':
+                initial = []
+                if intent.initial_schedule:
+                    starts = {a.goal_id:a.start_s for a in intent.initial_schedule.actions}
+                    for n,goal in enumerate(goals):
+                        columns = compiled.domain_columns(n)
+                        positions = zip(memoryview(columns['start']),memoryview(columns['omitted']))
+                        initial.append(min(((abs(slot*quantum-starts.get(goal.name,0.)),i)
+                                            for i,(slot,omitted) in enumerate(positions) if not omitted), default=(0.,0))[1])
+                solved = audit.solve(method, gds.min_conflicts, compiled, initial, options)
+            elif method == 'greedy':
+                solved = audit.solve(method, gds.greedy, compiled, options)
+            else:
+                solved = audit.solve(method, gds.solve_gds, compiled, options)
             chosen = candidate(solved.placements)
             if not solved.feasible and best is not None:
                 chosen = best
@@ -317,6 +341,7 @@ class SystemScheduler:
             )
         result = self.check(chosen)
         result.diagnostics.update(
+            solver_calls=[method], engine=self.spec.to_dict(), gds_suitability=trace.report(),
             physical_checks=checks,
             cache_hits=hits,
             stop_reason="physical_check_budget" if stopped else "gds_finished",

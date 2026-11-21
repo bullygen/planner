@@ -46,31 +46,33 @@ try {
     await panel.getByLabel('Личный диалог').selectOption(receipt.chat_id);
     await expect(panel.locator('.chat-reply')).toHaveText(receipt.turn.answer);
     await expect(panel.locator('.agent-chat')).toContainText(receipt.turn.prompt);
+    await page.screenshot({ path: path.join(output, 'conversation-in-code.png') });
     await panel.locator('article summary').first().click();
     await expect(panel.locator('article pre')).toContainText('"space": "code"');
     await page.screenshot({ path: path.join(output, 'history-in-code.png') });
     if (articleTask) {
       const write = receipt.turn.tools.find(t => t.tool === 'save_project_article' && t.receipt?.status === 'SAVED');
       if (!write) throw new Error('Model did not publish an article');
-      await expect(panel.locator('.article-receipt')).toContainText(write.receipt.commit.slice(0, 10));
-      await panel.getByRole('button', { name: 'Открыть antenna.md в «Знаниях»', exact: true }).click();
+      await expect(panel.locator('.article-receipt')).toHaveAttribute('data-commit',write.receipt.commit);
+      await panel.getByRole('button', { name: /^Открыть (antenna\.md|статью) в «Знаниях»$/ }).click();
       const pinned = page.getByRole('region', { name: 'Версия статьи из квитанции' });
-      await expect(pinned).toContainText(write.receipt.commit);
+      await expect(pinned).toHaveAttribute('data-commit',write.receipt.commit);
       await expect(pinned).toContainText('Integration time is measured in seconds.');
       await pinned.getByRole('button', { name: 'Открыть текущую статью' }).click();
       await expect(page.locator('.knowledge-article .markdown-preview')).toContainText('Integration time is measured in seconds.');
-      await expect(page.locator('.knowledge-article')).toContainText(write.receipt.commit);
+      await expect(page.locator('.knowledge-article:visible')).toHaveAttribute('data-commit',write.receipt.commit);
       await page.getByText('История статьи', { exact: true }).click();
-      await page.getByRole('button', { name: 'Версия ' + write.receipt.commit, exact: true }).click();
+      await page.locator('button[data-commit="'+write.receipt.commit+'"]').click();
       await expect(page.getByLabel('Markdown выбранной версии')).toContainText('Integration time is measured in seconds.');
       await page.screenshot({ path: path.join(output, 'article-in-knowledge.png') });
     }
     await writeFile(path.join(output, 'restored.json'), JSON.stringify({ status: 'PASS', chat_id: receipt.chat_id,
       turn_id: receipt.turn.id, provider_configured: false, errors }, null, 2));
   } else {
-    await panel.getByLabel('Сервер Ollama').selectOption('local-test');
+    if (await panel.getByLabel('Сервер Ollama').isVisible()) await panel.getByLabel('Сервер Ollama').selectOption('local-test');
     await panel.getByLabel('Модель Ollama').selectOption(model);
     await panel.getByText('Новый диалог', { exact: true }).click();
+    if (articleTask || mode === 'read') await panel.getByText('Права инструментов', { exact: true }).click();
     if (articleTask) await panel.getByLabel('Правка статей', { exact: true }).check();
     if (articleTask || mode === 'read') {
       await panel.getByRole('combobox', { name: /^Инструменты диалога/ }).selectOption('selected');
@@ -88,7 +90,7 @@ try {
       ? 'Create the first article in the project Git book. Call save_project_article once with these arguments: {"path":"antenna.md","base_commit":null,"markdown":"Integration time is measured in seconds.","subject":null}. Then report the commit from its result.'
       : 'Call read_document with identifier docs/planner/TUTORIALS.md, limit 1, offset 0. Return the SHA-256 from the result.';
     await panel.getByLabel('Вопрос модели').fill(prompt);
-    await panel.getByRole('button', { name: 'Отправить вопрос с контекстом' }).click();
+    await panel.getByRole('button', { name: 'Отправить', exact: true }).click();
     await expect.poll(async () => (await (await backend.get(target)).json()).turns.length).toBe(1);
     const accepted = await (await backend.get(target)).json();
     await writeFile(path.join(output, 'browser-submitted.json'), JSON.stringify({ project_id: chat.project_id,

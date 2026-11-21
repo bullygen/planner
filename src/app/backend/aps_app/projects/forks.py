@@ -89,7 +89,7 @@ class ProjectForks:
             if not previous:
                 if self.store.project_path(target).exists():
                     raise PlannerError('PROJECT_EXISTS', 'Каталог проекта уже существует')
-                connection.execute(insert(projects).values(id=target, title=title, owner=actor, ready=0, event_cursor=0))
+                connection.execute(insert(projects).values(id=target, title=title, title_folded=title.casefold(), owner=actor, ready=0, event_cursor=0))
                 connection.execute(insert(members).values(project_id=target, user_id=actor, policy=json.dumps(policy('owner'))))
                 connection.execute(insert(project_forks).values(source=source, actor=actor, request_key=request_key,
                     source_revision=revision, target=target))
@@ -104,7 +104,7 @@ class ProjectForks:
             snapshot = self._snapshot(source, row)
             source_documents = []
             for name in json.loads(row['source_refs']):
-                doc = read_source(self, source, row, snapshot, access, name)
+                doc = read_source(self, source, row, snapshot, access, name, connection=connection)
                 workspace = doc.pop('workspace', {})
                 if workspace.get('code_commit'):
                     doc['origin_git_commit'] = workspace['code_commit']

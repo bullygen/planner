@@ -1,3 +1,4 @@
+import { when, readableName, shownJson } from './presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from './api.ts';
@@ -11,7 +12,7 @@ type BranchInfo = { id: string; head_revision: string; owner_name: string | null
 type Revision = { id: string; parent_id: string | null; author: string; author_name: string | null; created_at: string };
 type Preview = { text: string; truncated: boolean };
 type Change = { path: string; kind: string; before: Preview | null; after: Preview | null };
-type Run = { id: string; operation: string; status: string; code_commit: string | null };
+type Run = { created_at: string; object_name: string; id: string; operation: string; status: string; code_commit: string | null };
 
 function RevisionRuns({ project, branch, revision }: { project: string; branch: string; revision: string }) {
   const [job, setJob] = useState('');
@@ -25,9 +26,9 @@ function RevisionRuns({ project, branch, revision }: { project: string; branch: 
   if (listing.error) return <p role="alert">{String(listing.error)}</p>;
   return <section aria-label="Задания этой ревизии"><h3>Задания этой ревизии в ветви</h3>
     {listing.isPending ? <p>Загрузка…</p> : !runs.length && <p>Заданий нет.</p>}
-    {runs.map(run => <p key={run.id}>{run.operation} · {run.status} · <code>{run.id}</code>
-      {run.code_commit && <small>Git · {run.code_commit}</small>}
-      {run.status === 'COMPLETE' && <button onClick={() => setJob(run.id)}>Результат {run.id.slice(0, 8)}</button>}</p>)}
+    {runs.map(run => <p key={run.id} data-run={run.id}>{run.operation} · {run.status} · {readableName(run.object_name)} · {when(run.created_at)}
+
+      {run.status === 'COMPLETE' && <button onClick={() => setJob(run.id)}>Открыть результат</button>}</p>)}
     {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё задания</button>}
     {result.error ? <p role="alert">{String(result.error)}</p> : result.data?.revision === revision &&
       <SavedResult result={result.data.result} />}
@@ -40,11 +41,16 @@ function Difference({ project, before, after }: { project: string; before: strin
       new URLSearchParams({ before, after, offset: String(pageParam) })), getNextPageParam: page => page.next_offset });
   if (comparison.error) return <p role="alert">{String(comparison.error)}</p>;
   if (!comparison.data) return <p>Загрузка изменений…</p>;
-  const changes = comparison.data.pages.flatMap(page => page.changes);
-  const preview = (value: Preview | null) => value ? value.text + (value.truncated ? '…' : '') : '—';
+  const changes = comparison.data.pages.flatMap(page => page.changes)
+    .filter(change=>!change.path.startsWith('/items/metadata/provenance/published_versions'));
+  const preview = (value: Preview | null) => {
+    if (!value) return '—';
+    try { return shownJson(JSON.parse(value.text)); }
+    catch { return readableName(value.text, 'Изменено') + (value.truncated ? '…' : ''); }
+  };
   return <section aria-label="Изменённые поля">{changes.length ? <table>
     <thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead><tbody>
-      {changes.map(row => <tr key={row.path}><th scope="row"><code>{row.path}</code></th>
+      {changes.map(row => <tr key={row.path}><th scope="row"><code>{readableName(row.path)}</code></th>
         <td><code>{preview(row.before)}</code></td><td><code>{preview(row.after)}</code></td></tr>)}
     </tbody></table> : <p>Доступные поля совпадают.</p>}
     {comparison.hasNextPage && <button onClick={() => void comparison.fetchNextPage()}>Ещё изменения</button>}
@@ -69,9 +75,9 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
   if (history.error || snapshot.error) return <p role="alert">{String(history.error ?? snapshot.error)}</p>;
   if (!current || !snapshot.data) return <p>Загрузка истории…</p>;
   const compareTo = base || current.parent_id;
-  const candidates = new Map(rows.map(row => [row.id, row.id.slice(0, 12)]));
-  for (const b of branches) candidates.set(b.head_revision, b.id + ' · ' + b.head_revision.slice(0, 12));
-  if (current.parent_id && !candidates.has(current.parent_id)) candidates.set(current.parent_id, current.parent_id);
+  const candidates = new Map(rows.map(row => [row.id, when(row.created_at)]));
+  for (const b of branches) candidates.set(b.head_revision, 'Текущая версия · ' + readableName(b.id));
+  if (current.parent_id && !candidates.has(current.parent_id)) candidates.set(current.parent_id, 'Предыдущая версия');
   async function fork() {
     setBusy(true); setError('');
     try {
@@ -82,12 +88,12 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
   return <section>
     {anchor !== branch.head_revision && <button onClick={() => { setAnchor(branch.head_revision); setChosen(''); setBase(''); }}>Показать новую ревизию ветви</button>}
     <label>Принятая ревизия<select value={revision} onChange={e => { setChosen(e.target.value); setBase(''); }}>
-      {rows.map(row => <option key={row.id} value={row.id}>{new Date(row.created_at).toLocaleString()} · {row.author_name ?? row.author} · {row.id.slice(0, 12)}</option>)}
+      {rows.map(row => <option key={row.id} value={row.id}>{when(row.created_at)} · {row.author_name ?? 'Участник проекта'}</option>)}
     </select></label>
     {history.hasNextPage && <button onClick={() => void history.fetchNextPage()}>Более ранние версии</button>}
-    <p>Ревизия <code>{current.id}</code> · {current.author_name ?? current.author}</p>
-    {current.parent_id && <small>Родительская версия · {current.parent_id}</small>}
-    <details><summary>Снимок конфигурации</summary><pre>{JSON.stringify(snapshot.data.project, null, 2)}</pre></details>
+    <p>Сохранено {when(current.created_at)} · {current.author_name ?? 'Участник проекта'}</p>
+
+    <details><summary>Снимок конфигурации</summary><pre>{shownJson(snapshot.data.project)}</pre></details>
     {snapshot.data.access.read_paths.includes('') && <SnapshotSource key={revision} items={snapshot.data.project.items ?? {}}
       endpoint={graph => branchUrl(project, branch.id) + '/workflow?' + new URLSearchParams({ revision, object_name: graph })} />}
     <label>Сравнить с версией<select value={compareTo ?? ''} onChange={e => setBase(e.target.value)}>

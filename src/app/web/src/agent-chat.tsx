@@ -1,3 +1,4 @@
+import { shownJson } from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import ModelTimingRow from './model-timing.tsx';
 import type { ModelTiming } from './model-timing.tsx';
@@ -13,19 +14,32 @@ type Local = { chat: string; prompt: string; pending?: Pending };
 const states: Record<string, string> = { RUNNING: 'Модель обрабатывает вопрос', COMPLETE: 'Ответ получен',
   FAILED: 'Ошибка', CANCELLED: 'Вопрос отменён', INTERRUPTED: 'Обработка прервана' };
 
-function ArticleReceipt({ tool, onArticle }: { tool: Receipt; onArticle: (target: ArticleTarget) => void }) {
+function ArticleReceipt({ tool, project, onArticle }: { tool: Receipt; project: string; onArticle: (target: ArticleTarget) => void }) {
+  const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const receipt = tool.receipt;
   if (tool.tool !== 'save_project_article' || !receipt) return null;
-  if (receipt.status !== 'SAVED') return <p>Статья осталась в личном черновике · {String(receipt.status)} · {String(receipt.draft_id)}</p>;
+  if (receipt.status !== 'SAVED') return <p>Статья осталась в личном черновике · {String(receipt.status)}</p>;
   const { path, commit } = receipt;
   if (typeof commit !== 'string') return null;
-  return <div className="article-receipt"><strong>Сохранено в Git проекта</strong> · <code>{commit.slice(0, 10)}</code>
+  async function open(sha: string) {
+    if (typeof path === 'string') { onArticle({ path, commit: sha }); return; }
+    setLoading(true); setError('');
+    try {
+      // Older tool receipts record the author's private draft ID and Git commit.
+      const draft = await request<{ path: string }>(projectUrl(project) + '/doc-drafts/' + encodeURIComponent(String(receipt?.draft_id)));
+      onArticle({ path: draft.path, commit: sha });
+    } catch (reason) { setError(String(reason)); }
+    finally { setLoading(false); }
+  }
+  return <div className="article-receipt" data-commit={commit}><strong>Сохранено в Git проекта</strong>
     <p>Доставка в момент квитанции: {receipt.sync_status === 'SYNCED' ? 'подтверждена' : 'без подтверждения'}</p>
-    {typeof path === 'string' && <button onClick={() => onArticle({ path, commit })}>Открыть {path} в «Знаниях»</button>}
+    {(typeof path === 'string' || typeof receipt.draft_id === 'string') &&
+      <button disabled={loading} onClick={() => void open(commit)}>Открыть {typeof path === 'string' ? path : 'статью'} в «Знаниях»</button>}
+    {error && <p role="alert">{error}</p>}
   </div>;
 }
 
-export default function AgentChat({ project, user, branch, context, profile, model, onArticle }: { project: string; user: string; branch: Branch;
+export default function AgentChat({ project, user, branch, context, profile, model, onArticle, compact = false }: { compact?: boolean; project: string; user: string; branch: Branch;
   context: Record<string, unknown>; onArticle: (target: ArticleTarget) => void; profile: string; model?: { name: string; digest: string | null } }) {
   const storage = 'aps-chat:' + user + ':' + project + ':' + branch.branch_id;
   const [local, setLocal] = useState<Local>(() => {
@@ -94,7 +108,7 @@ export default function AgentChat({ project, user, branch, context, profile, mod
   }
   return <section className="agent-chat" aria-label="Диалог с моделью">
     {model && <details><summary>Новый диалог</summary><fieldset disabled={busy || !!local.pending}>
-      <legend>Права инструментов</legend>{[['read', 'Чтение'], ['fork', 'Создание ветви'], ['fork.project', 'Копирование проекта'],
+      <legend>Новый разговор</legend><details open={compact ? undefined : true}><summary>Права инструментов</summary>{[['read', 'Чтение'], ['fork', 'Создание ветви'], ['fork.project', 'Копирование проекта'],
         ['edit', 'Редактирование'], ['run', 'Запуск заданий'], ['docs.edit', 'Правка статей']].filter(
         ([scope]) => canGrant(scope)).map(([scope, name]) =>
         <label key={scope}><input type="checkbox" disabled={scope === 'read'} checked={scopes.includes(scope)}
@@ -105,28 +119,28 @@ export default function AgentChat({ project, user, branch, context, profile, mod
       {toolsMode === 'selected' && <fieldset><legend>Передавать модели</legend>{availableTools.map(name =>
         <label key={name}><input type="checkbox" checked={toolsForSession.includes(name)}
           onChange={event => setChosenTools(current => event.target.checked ? [...current, name] : current.filter(tool => tool !== name))} /> {name}</label>)}</fieldset>}
-      <p>Один час, до 16 вопросов. На вопрос — 45 с и до четырёх вызовов MCP.</p>
+      <p>Один час, до 16 вопросов. На вопрос — 45 с и до четырёх вызовов MCP.</p></details>
       <button disabled={toolsMode === 'selected' && !toolsForSession.length} onClick={() => void submit({ action: 'open', chat: '', key: crypto.randomUUID(), body: { branch_id: branch.branch_id,
         profile, model: model.name, digest: model.digest, scopes: toolsMode === 'text' ? ['read'] : granted,
         ...(toolsMode === 'all' ? {} : { tool_names: toolsForSession }) } })}>Начать диалог</button>
     </fieldset></details>}
     {!!listing.data?.chats.length && <label>Личный диалог<select value={local.chat} disabled={busy || !!local.pending} onChange={e => {
       retain({ ...live.current, chat: e.target.value }); setError('');
-    }}><option value="">Выберите диалог</option>{listing.data.chats.map(row => <option key={row.id} value={row.id}>{row.profile} · {row.model} · {row.id.slice(0, 8)}</option>)}</select></label>}
-    {chat && <><p>{chat.settings.model.name} · {chat.settings.scopes.join(', ')} · {expired ? 'закрыт' : 'до ' + new Date(chat.expires * 1000).toLocaleTimeString()}</p>
+    }}><option value="">Выберите диалог</option>{listing.data.chats.map(row => <option key={row.id} value={row.id}>{row.model} · {new Date(row.expires * 1000).toLocaleString()}</option>)}</select></label>}
+    {chat && <><p>{chat.settings.model.name}{!compact && ' · ' + chat.settings.scopes.join(', ')} · {expired ? 'закрыт' : 'до ' + new Date(chat.expires * 1000).toLocaleTimeString()}</p>
       {chat.settings.tool_names && <details><summary>Инструменты диалога ({chat.settings.tool_names.length})</summary>
         <p>{chat.settings.tool_names.join(', ') || 'Только текст'}</p></details>}
       {chat.turns.map(turn => <article key={turn.id}><p><strong>Вы</strong> · {turn.prompt}</p>
         <small>{states[turn.status] ?? turn.status}{turn.error ? ' · ' + turn.error : ''}</small>
         {turn.answer && <p className="chat-reply">{turn.answer}</p>}
-        {turn.tools.map((tool, i) => <ArticleReceipt key={i} tool={tool} onArticle={onArticle} />)}
+        {turn.tools.map((tool, i) => <ArticleReceipt key={i} project={project} tool={tool} onArticle={onArticle} />)}
         <details><summary>Контекст и вызовы ({turn.tools.length})</summary>
-          {turn.usage.map((call, i) => <ModelTimingRow key={i} call={call} index={i} />)}<pre>{JSON.stringify(turn.context, null, 2)}</pre>
-          {turn.tools.map((tool, i) => <p key={i}>{tool.tool} · {tool.status} {tool.receipt && <><small> Квитанция MCP </small><code>{JSON.stringify(tool.receipt)}</code></>}</p>)}</details>
+          {turn.usage.map((call, i) => <ModelTimingRow key={i} call={call} index={i} />)}<pre>{shownJson(turn.context)}</pre>
+          {turn.tools.map((tool, i) => <p key={i}>{tool.tool} · {tool.status} {tool.receipt && <><small> Квитанция MCP </small><code>{shownJson(tool.receipt)}</code></>}</p>)}</details>
       </article>)}
       {!expired && <><label>Вопрос модели<textarea value={local.prompt} onChange={e => retain({ ...live.current, prompt: e.target.value })} /></label>
         <button disabled={busy || !!local.pending || !local.prompt.trim() || last?.status === 'RUNNING'} onClick={() => void submit({ action: 'ask',
-          chat: chat.id, key: crypto.randomUUID(), body: { version: chat.version, context, prompt: local.prompt } })}>Отправить вопрос с контекстом</button>
+          chat: chat.id, key: crypto.randomUUID(), body: { version: chat.version, context, prompt: local.prompt } })}>{compact ? 'Отправить' : 'Отправить вопрос с контекстом'}</button>
         {last?.status === 'RUNNING' && <button onClick={() => void control('/turns/' + last.id + '/cancel')}>Отменить обработку вопроса</button>}
         <button onClick={() => void control('/close')}>Закрыть диалог</button></>}
     </>}

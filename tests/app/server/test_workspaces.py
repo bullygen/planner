@@ -58,6 +58,30 @@ def test_files_are_private_and_invalid_python_does_not_replace_project(workspace
         service.create(project, 'work', 'limited', revision=ws['base_revision'], graph_name='graph')
 
 
+def test_named_git_history_is_private_paged_and_replayable(workspace):
+    service, project, ws = workspace
+    identity = (project, 'owner', ws['id'])
+    request = dict(version=1, changes={'readme.md': 'Первая версия'}, request_key='commit', message='Добавить описание')
+    saved = service.save(*identity, **request)
+    assert service.save(*identity, **request) == saved
+    with pytest.raises(PlannerError, match='IDEMPOTENCY_CONFLICT'):
+        service.save(*identity, **(request | {'message': 'Другое сообщение'}))
+    commit = saved['code_commit']
+    removed = service.save(*identity, version=2, changes={'readme.md': None}, request_key='remove', message='Удалить описание')
+    head = removed['code_commit']
+    page = service.history(*identity, limit=1)
+    assert page['commits'][0]['message'] == 'Удалить описание' and page['next'] == commit
+    page = service.history(*identity, revision=page['next'], limit=1)
+    assert page['commits'][0]['message'] == 'Добавить описание' and page['next'] == ws['head_commit']
+    assert service.git_revision(*identity, head)['changes'] == [{'path': 'readme.md', 'before': True, 'after': False}]
+    assert service.read_file(*identity, 'readme.md', revision=commit)['text'] == 'Первая версия'
+    service.projects.set_member(project, 'owner', 'other', role='editor')
+    with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
+        service.history(project, 'other', ws['id'])
+    with pytest.raises(PlannerError, match='WORKSPACE_FILE_NOT_FOUND'):
+        service.git_revision(*identity, '0' * 40)
+
+
 def test_concurrent_saves_keep_losing_text_and_same_key_is_idempotent(workspace):
     service, project, ws = workspace
     def save(number):
@@ -81,6 +105,37 @@ def test_unsafe_paths_are_durable_rejections(workspace, path):
     result = service.save(project, 'owner', ws['id'], version=1, changes={path: 'never executed'}, request_key='bad-path')
     assert result['status'] == 'invalid' and result['code'] == 'WORKSPACE_PATH_INVALID'
     assert service.read(project, 'owner', ws['id'])['version'] == 1
+
+
+def test_legacy_workspace_bindings_survive_graph_copy_and_respect_input_acl(workspace):
+    import json
+    from aps_app.db.schema import revisions
+    from sqlalchemy import update
+
+    service, project, ws = workspace
+    _, version = edit(service, project, ws)
+    saved = service.apply(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
+                         graph_name='graph_copy', bindings={'input':'input'}, request_key='publish-graph',
+                         source_guard=check_server_input_paths)
+    projects = service.projects
+    rev = saved['revision']
+    bindings = {'input':'input'}
+    assert projects.read_bindings(project,'work','owner',object_name='graph_copy')['bindings'] == bindings
+    with projects.database.transaction(write=True) as conn:
+        row = projects._revision(conn, project, rev)
+        refs = json.loads(row['source_refs'])
+        doc = json.loads(projects.store.read_artifact(project,ArtifactRef.from_dict(refs['graph_copy'])))
+        assert doc.pop('bindings') == bindings
+        refs['graph_copy'] = projects.store.put_artifact(project,json.dumps(doc).encode(),role='workflow-source').to_dict()
+        conn.execute(update(revisions).where(revisions.c.project_id==project,revisions.c.id==rev).values(source_refs=json.dumps(refs)))
+    assert projects.read_bindings(project,'work','owner',object_name='graph_copy')['bindings'] == bindings
+    projects.set_member(project,'owner','reader',role='reader',read_paths=['/items/graph_copy'],write_paths=[])
+    assert projects.read_bindings(project,'work','reader',object_name='graph_copy')['bindings'] == {}
+    src = projects.read_source(project,'work','owner',object_name='graph_copy')
+    child = projects.configure(project,'work','owner',base_revision=rev,source_origin='graph_copy',
+                               entity=src['entity'] | {'name':'next-graph'},request_key='copy-graph')
+    assert child['status'] == 'accepted'
+    assert projects.read_source(project,'work','owner',object_name='next-graph')['bindings'] == bindings
 
 
 def test_apply_uses_existing_revision_and_retains_git_identity(workspace):

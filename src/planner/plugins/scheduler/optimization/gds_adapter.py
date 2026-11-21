@@ -87,7 +87,7 @@ class GdsScheduler:
         self.physical_checks = physical_checks
         supported = tuple(scenarios) if scenarios is not None else self.SCENARIOS
         self.spec = engine_spec(type(self), "scheduler", plugin_id or ("gds" if physical_checks else "gds_structure_teacher"),
-                                scenarios=supported, repair=True, selected_twin=True,
+                                scenarios=supported, repair=True, selected_twin=True, solver_methods=['solve_gds', 'greedy', 'min_conflicts'],
                                 external_dynamics_adapter=dynamics_adapter is not None,
                                 soft_constraints=["formula", "suitability", "precedence"], soft_scopes=["scenario", "plan_node"],
                                 hard_formula_constraints=True, formula_scopes=["scenario", "plan_node"],
@@ -101,6 +101,14 @@ class GdsScheduler:
                                 automatic_momentum_scenarios=[name for name in ('spacecraft', 'svlbi') if name in supported]
                                     if physical_checks else [],
                                 gds_version=gds.__version__, gds_api_version=gds.API_VERSION)
+
+    def with_solver_method(self, method):
+        from copy import copy
+        if method not in self.spec.capabilities['solver_methods']:
+            raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Метод не поддерживает выдачу одного расписания', method=method)
+        bound = copy(self)
+        bound.solver_method = method
+        return bound
 
     def with_twin(self, twin):
         """Привязать модель только к этому запросу; реестр и другие проекты сохраняются."""
@@ -200,6 +208,10 @@ class GdsScheduler:
         end = window.end_s if window else scenario.horizon_s
         selected_goals = window.local_goals() if window else None
         horizon = math.floor((end - origin) / quantum)
+        from planner.plugins.scheduler.preferences import SuitabilityTrace
+        trace = SuitabilityTrace(horizon, origin, quantum) if _callback_report is not None else None
+        if trace is not None:
+            _callback_report['suitability_trace'] = trace
         goals = [goal.clone() for goal in intent.goals.get_items() if selected_goals is None or goal.name in selected_goals]
         cells = horizon * len(goals)
         if cells > config.get("max_gds_grid_cells", 2_000_000):
@@ -352,6 +364,9 @@ class GdsScheduler:
                 if not action.optional or saved:
                     raise PlannerError("GOAL_OMISSION_FORBIDDEN", "Можно пропустить только свободную optional цель")
                 action.suitability = [0.] * horizon
+            if trace is not None:
+                for slot, score in enumerate(action.suitability):
+                    trace.observe('slot_weight', 'Пригодность слота', goal.name, slot, score)
             problem.add_action(action)
         concurrency.install(problem, goals, origin_s=origin, quantum_s=quantum)
         if scenario.scenario in {'spacecraft', 'svlbi'}:
@@ -360,7 +375,7 @@ class GdsScheduler:
         from planner.plugins.scheduler.formulas import install_formula_constraints, install_precedence
         install_formula_constraints(problem, formulas, goals, origin_s=origin, quantum_s=quantum)
         from planner.plugins.scheduler.preferences import install_preferences
-        install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window)
+        install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window, trace=trace)
         ids = {goal.name: i for i, goal in enumerate(goals)}
         all_ids = {goal.name for goal in intent.goals.get_items()}
         for constraint in constraints:
@@ -476,23 +491,34 @@ class GdsScheduler:
             if not hasattr(options, key):
                 raise PlannerError("ENGINE_OPTION_UNKNOWN", "Неизвестный параметр GDS", option=key)
             setattr(options, key, value)
+        method = getattr(self, 'solver_method', None)
+        initial = []
         if intent.initial_schedule:
             starts = {a.goal_id: a.start_s for a in intent.initial_schedule.actions}
-            initial = []
             for action_index, goal in enumerate(goals):
                 columns = compiled.domain_columns(action_index)
                 domain_starts, omitted = memoryview(columns['start']), memoryview(columns['omitted'])
                 candidates = ((abs(origin + start * problem.slot_seconds - starts.get(goal.name, origin)), index)
                               for index, start in enumerate(domain_starts) if not omitted[index])
                 initial.append(min(candidates, default=(0., 0))[1])
-            if report.get('network_preferences') is not None:
-                solved = audit.solve('solve_gds', lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
-            else:
-                solved = audit.solve("min_conflicts", gds.min_conflicts, compiled, initial, options)
+        if method in {'greedy', 'min_conflicts'} and report.get('network_preferences') is not None:
+            raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Для выбранных сетевых весов требуется сетевой поиск GDS')
+        calls = []
+        def solve(name, function, *args):
+            calls.append(name)
+            return audit.solve(name, function, *args)
+        if method == 'greedy':
+            solved = solve('greedy', gds.greedy, compiled, options)
+        elif method == 'min_conflicts':
+            solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
+        elif method == 'solve_gds' or intent.initial_schedule and report.get('network_preferences') is not None:
+            solved = solve('solve_gds', lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
+        elif intent.initial_schedule:
+            solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
             if not solved.feasible:
-                solved = audit.solve("solve_gds", gds.solve_gds, compiled, options)
+                solved = solve('solve_gds', gds.solve_gds, compiled, options)
         else:
-            solved = audit.solve("solve_gds", gds.solve_gds, compiled, options)
+            solved = solve('solve_gds', gds.solve_gds, compiled, options)
         actions = [a.clone() for a in window.preserved if a.goal_id not in window.local_goals()] if window else []
         fixed = {item["goal_id"]: item for item in intent.scenario.config.get("locked_actions", [])}
         if window:
@@ -552,7 +578,8 @@ class GdsScheduler:
                                       blocks=[b.clone() for b in intent.blocks],
                                       actions=actions, repaired_decisions={**deepcopy(intent.decisions),
                                           "preferred_starts_s": {a.goal_id: a.start_s for a in actions}},
-                                      diagnostics={"engine": self.spec.to_dict(), "gds_feasible": solved.feasible,
+                                      diagnostics={"engine": self.spec.to_dict(), "gds_feasible": solved.feasible, "solver_calls": calls,
+                                                   **({"gds_suitability": report["suitability_trace"].report()} if "suitability_trace" in report else {}),
                                                    "stop_reason": solved.stop_reason, "iterations": solved.iterations,
                                                    "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s],
                                                    "planning_quantum_s": problem.slot_seconds,

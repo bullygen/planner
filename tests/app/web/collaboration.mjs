@@ -21,6 +21,16 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 try {
   const owner = await login('route-owner'), editor = await login('route-other');
   await expect(editor.locator('.project-list li')).toHaveCount(0);
+  await button(owner, 'По приглашению').click();
+  await expect(owner.getByText('В этой группе пока нет проектов.')).toBeVisible();
+  await button(owner, 'Мои').click();
+  await owner.getByLabel('Найти проект').fill('СОВМЕСТНОЕ');
+  await expect(owner.locator('.project-list li')).toHaveCount(1);
+  await button(owner, 'Открыть проект').click();
+  await button(owner, 'Сменить проект').click();
+  await owner.getByLabel('Найти проект').fill(project.project_id);
+  await expect(owner.locator('.project-list li')).toHaveCount(1);
+  await owner.screenshot({ path: path.join(directory, 'projects.png') });
   await button(owner, 'Участники и доступ').click();
   await owner.getByLabel('Поиск пользователей APS').fill('route-other');
   await button(owner, 'Выбрать route-other').click();
@@ -35,6 +45,8 @@ try {
   await expect(button(owner, 'Изменить права route-other')).toBeVisible();
   await owner.screenshot({ path: path.join(directory, 'members.png') });
   await editor.reload();
+  await button(editor, 'По приглашению').click();
+  await expect(editor.locator('.project-list li')).toHaveCount(1);
   await button(editor, 'История проекта').click();
   await editor.getByLabel('Ветвь проекта').selectOption('laboratory');
   await expect(editor.getByLabel('Принятая ревизия')).toHaveValue(project.head);
@@ -45,7 +57,8 @@ try {
   await expect(editor.locator('pre')).toContainText('visible');
   await expect(editor.locator('body')).not.toContainText('private-receiver');
   await editor.getByLabel('Принятая ревизия').selectOption(project.visible);
-  await expect(editor.getByText(project.visible, { exact: true })).toBeVisible();
+  await expect(editor.getByLabel('Принятая ревизия')).toHaveValue(project.visible);
+  await expect(editor.getByText(project.visible, {exact:true})).toHaveCount(0);
   await editor.screenshot({ path: path.join(directory, 'visible-history.png') });
   await editor.getByLabel('Имя новой ветви').fill('receiver-work');
   await button(editor, 'Создать ветвь от выбранной версии').click();
@@ -109,9 +122,14 @@ try {
     await owner.getByLabel('Ветвь проекта').selectOption('laboratory');
     await owner.getByLabel('Принятая ревизия').selectOption(project.visible);
     await button(owner, 'Опубликовать выбранную ревизию').click();
-    await expect(owner.getByRole('region', { name: 'Публикация проекта' })).toContainText('Опубликована ревизия ' + project.visible);
+    await expect(owner.getByRole('region', { name: 'Публикация проекта' })).toHaveAttribute('data-revision', project.visible);
     await editor.goto(url + '/workbench/');
-    await button(editor, 'Каталог публичных проектов').click();
+    await button(editor, 'Публичные').click();
+    await editor.getByLabel('Найти проект').fill('отсутствует');
+    await expect(button(editor, 'Открыть публикацию')).toHaveCount(0);
+    await editor.getByLabel('Найти проект').fill('СОВМЕСТНОЕ');
+    await expect(button(editor, 'Открыть публикацию')).toBeVisible();
+    await editor.screenshot({ path: path.join(directory, 'public-catalogue.png') });
     await button(editor, 'Открыть публикацию').click();
     await editor.getByText('Снимок конфигурации', { exact: true }).click();
     await expect(editor.locator('pre')).toContainText('visible');
@@ -132,7 +150,7 @@ try {
         await button(editor, 'Создать независимый проект').click();
         await expect(editor.getByRole('alert')).toBeVisible();
         await editor.reload();
-        await button(editor, 'Каталог публичных проектов').click();
+        await button(editor, 'Публичные').click();
         await button(editor, 'Открыть публикацию').click();
         await editor.getByText('Форк в мой проект', { exact: true }).click();
         await expect(editor.getByLabel('Название копии')).toHaveValue('Моя независимая антенна');
@@ -150,11 +168,11 @@ try {
       await expect(fork).toHaveCount(1);
       if (lost) await writeFile(path.join(directory, 'fork-recovery.json'), JSON.stringify({ status: 'PASS',
         project_id: copy.project_id, same_body_and_key_after_reload: true, copies: 1 }, null, 2));
-      await expect(fork).toContainText(project.visible);
+      await expect(fork).toHaveAttribute('data-source-revision',project.visible);
       await fork.getByRole('button', { name: 'Участники и доступ' }).click();
       await expect(editor.getByText('route-other · Владелец')).toBeVisible();
       await button(editor, 'К проектам').click();
-      await button(editor, 'Каталог публичных проектов').click();
+      await button(editor, 'Публичные').click();
       await button(editor, 'Открыть публикацию').click();
     }
     await button(owner, 'Снять публикацию').click();

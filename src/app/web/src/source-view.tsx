@@ -89,10 +89,9 @@ export default function SourceView({ project, branch, user, initialGraph, select
         onClick={() => void shareRange()}>{pendingRange.current ? 'Повторить передачу участка' : 'Передать участок в IDE'}</button></nav>
       {rangeStatus && <p role="status">{rangeStatus}</p>}
       <textarea ref={text} aria-label={source.data.source_path ?? 'workflow.py'} readOnly spellCheck={false} value={source.data.source_text} />
-      <small>Ревизия {source.data.revision} · SHA-256 {source.data.source_hash}</small>
+
       {!!source.data.opaque_ranges.length && <p>Соседний пользовательский код сохранён отдельно от проекции графа и при просмотре не выполняется.</p>}</>}
     </details>
-    {!ideVisible && <WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} />}
-    <p>Расширение APS отдельно применяет граф или целую программу. RunScript требует настроенный контейнерный пул и выбранное окружение.</p>
+    {!ideVisible && <details><summary>Файлы и задания</summary><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></details>}
   </section>;
 }

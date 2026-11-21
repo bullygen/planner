@@ -31,8 +31,8 @@ export default function WorkspaceControls({ project, branch, graph }: { project:
       <p>Автоматическое открытие IDE пока недоступно. Скачайте файлы и откройте их в своём редакторе с расширением APS.</p></>}
     {token && workspace && <div className="workspace-connection"><p>В расширении APS выполните «Подключить рабочую область»:</p>
       <label>Origin APS<input readOnly value={location.origin} /></label>
-      <label>project_id<input readOnly value={project} /></label>
-      <label>workspace_id<input readOnly value={workspace.id} /></label>
+      <button onClick={()=>void navigator.clipboard.writeText(project).catch(reason=>setError(String(reason)))}>Копировать идентификатор проекта</button>
+      <button onClick={()=>void navigator.clipboard.writeText(workspace.id).catch(reason=>setError(String(reason)))}>Копировать идентификатор рабочей области</button>
       <label>Scoped token<input type="password" readOnly value={token.token} /></label>
       <button onClick={() => { void navigator.clipboard.writeText(token.token).catch(() => setError('Не удалось скопировать: выделите поле токена и скопируйте вручную.')); }}>Копировать токен</button>
       <button onClick={() => setToken(null)}>Скрыть данные подключения</button>

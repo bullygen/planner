@@ -4,7 +4,7 @@ import re
 
 from aps_app.projects.access import pointer
 from planner.errors import PlannerError
-from planner.runtime.pipelines import FORMAT as PIPELINE_RESULT
+from planner.domain.run_outputs import recorded_output
 
 
 def recorded_value(project, publications, result, *, operation, step, path):
@@ -16,30 +16,8 @@ def recorded_value(project, publications, result, *, operation, step, path):
         raise PlannerError('RUN_PATH_INVALID', 'Некорректный JSON Pointer поля результата') from error
     if len(parts) > 64:
         raise PlannerError('RUN_PATH_INVALID', 'Путь результата глубже 64 полей')
-    if result is None or result.name not in publications:
-        raise PlannerError('RUN_OUTPUT_UNAVAILABLE', 'У задания нет опубликованного объекта результата')
-    owner = result
-    if step is None:
-        value = result.to_dict()
-    else:
-        if operation not in {'run_pipeline', 'run_training_pipeline'} or getattr(result, 'format_id', None) != PIPELINE_RESULT:
-            raise PlannerError('RUN_STEP_UNAVAILABLE', 'Задание не содержит записанного результата графа')
-        if 'data' in (result.payload_refs or {}):
-            raise PlannerError('RUN_FIELD_EXTERNAL', 'Запись шагов находится во внешнем артефакте результата')
-        row = result.data.get('steps', {}).get(step)
-        if not row or row.get('status') != 'COMPLETE' or 'output' not in row:
-            raise PlannerError('RUN_STEP_UNAVAILABLE', 'У этого шага нет завершённого выхода')
-        output = row['output']
-        if 'value' in output:
-            value = output['value']
-        else:
-            name = output.get('name')
-            if name not in publications:
-                raise PlannerError('RUN_OUTPUT_UNAVAILABLE', 'Отсутствует опубликованная версия выхода шага')
-            owner = project.get_item(name)
-            if type(owner).__name__ != output.get('type') or owner.fingerprint() != output.get('fingerprint'):
-                raise PlannerError('RUN_OUTPUT_MISMATCH', 'Опубликованный объект не совпал с записанным выходом шага')
-            value = owner.to_dict()
+    owner, selected = recorded_output(project, publications, result, operation=operation, step=step)
+    value = selected.to_dict() if hasattr(selected, 'to_dict') else selected
     for key in parts:
         if isinstance(value, dict) and key in value:
             references = value.get('payload_refs')

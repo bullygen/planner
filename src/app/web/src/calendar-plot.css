@@ -1,0 +1,2 @@
+/* The engine installs its registered rules into this same-origin stylesheet. */
+.aps-calendar-figure { min-width: 0; width: 100%; }
