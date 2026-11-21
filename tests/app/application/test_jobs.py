@@ -97,6 +97,8 @@ def test_finished_run_replay_preserves_source_project(tmp_path):
     report = replay_run(store, "original", job["id"], "reproduced")
     assert not report["versions_changed"] and not report["failed_steps"], report
     assert report["same_output"], report
+    journal = json.loads((store.project_path("original") / "runs" / job["id"] / "journal.json").read_bytes())
+    assert report["verified_nested_dispatches"] == len(journal) > 1
     assert store.open("original").fingerprint() == source_hash
 
 

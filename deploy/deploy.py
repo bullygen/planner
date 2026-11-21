@@ -15,6 +15,7 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -181,11 +182,25 @@ def validate(config):
     return config
 
 
+def has_accounts(data):
+    if (data/'system/auth.sqlite').is_file():
+        return True
+    for path in (data/'aps.sqlite', data/'system/jobs.sqlite'):
+        if path.is_file():
+            db = sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)
+            try:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accounts'").fetchone():
+                    return db.execute('SELECT 1 FROM accounts LIMIT 1').fetchone() is not None
+            finally:
+                db.close()
+    return False
+
+
 def check_input_files(config):
     """Проверить доступность входов up до fetch/build, не печатая содержимое secrets."""
     keys = ['deploy_key', 'known_hosts']
     keys += [key for key in ('tls_certificate', 'tls_key') if config.get(key)]
-    if not (Path(config['install_root']) / 'data/system/auth.sqlite').is_file():
+    if not has_accounts(Path(config['install_root'])/'data'):
         keys.append('bootstrap_password_file')
     for key in keys:
         if not config.get(key) or not Path(config[key]).is_file():
@@ -374,7 +389,7 @@ def initialize(config, images, root):
         command([*common, images["builder"], "scripts/planner/dependencies.py", "soap", "--data-root", "/data",
                  '--soap-root', '/opt/aps/external/spacecraft/soap_runtime', "--rebuild"])
     password = config.get("bootstrap_password_file")
-    if not (data / "system" / "auth.sqlite").exists():
+    if not has_accounts(data):
         if not password or not Path(password).is_file():
             raise ValueError("Для первой установки укажите bootstrap_password_file с паролем ≥12 символов")
         with secret_file(password, prefix="aps-bootstrap") as name:

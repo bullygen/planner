@@ -182,3 +182,58 @@ def test_ground_delivery_does_not_relax_all_or_nothing_goal():
     data, _ = infer(twin)
     assert not data.records
     assert data.arrays["excluded"][0]["reason"] == "partial_data_disallowed_at_declared_location"
+
+
+def on_off_fixture():
+    twin = twin_fixture()
+    config = twin.schedule.scenario.config['science']['radiometer']
+    records = config['parameter_registry']['parameters']
+    flux = next(r for r in records if r['parameter_id'] == 'flux')
+    records.append({**flux, 'parameter_id': 'reference_flux', 'value': 2.})
+    config['sources'].append({'target_id':'reference','band':'test-band','flux_parameter':'reference_flux'})
+    config['on_off_pairs'] = [{'on_goal':g,'off_goal':'g2','band':'test-band'} for g in ('g0','g1')]
+    for goal in twin.schedule.goals.get_items():
+        if goal.name == 'g2':
+            goal.target_id = 'reference'
+    for a in [*twin.schedule.actions, *twin.executed_actions]:
+        if a.goal_id == 'g2':
+            a.target_id = 'reference'
+            a.duration_s = 4.
+    return twin
+
+
+def test_shared_off_reuses_one_draw_and_propagates_joint_covariance():
+    twin = on_off_fixture()
+    config = twin.schedule.scenario.config['science']['radiometer']
+    # A common additive calibration fluctuation cancels in each difference.
+    config['noise'] = {'type':'additive_covariance','source_ref':'common offset','unit':'Jy2',
+        'observation_keys':[{'action_id':g,'band':'test-band'} for g in ('g0','g1','g2')], 'covariance':[[4.]*3 for _ in range(3)]}
+    data, result = infer(twin)
+    raw = data.arrays['raw_observations']
+    matrix = np.array([[1., 0., -1.], [0., 1., -1.]])
+    samples = np.array([r['flux_measurement_jy'] for r in raw['records']])
+    np.testing.assert_allclose(data.arrays['measurements'], matrix @ samples, atol=1e-14)
+    np.testing.assert_allclose(data.arrays['covariance'], matrix @ raw['covariance'] @ matrix.T)
+    np.testing.assert_allclose(data.arrays['covariance'], [[.5,.25],[.25,.75]])
+    expected = (4*samples[0]+2*samples[1])/6-samples[2]
+    assert result.inference['estimate'] == pytest.approx([expected])
+    assert result.inference['formal_sigma_jy'] == pytest.approx([np.sqrt(1/6+1/4)])
+    assert result.inference['truth'] == [3.] and result.inference['observable'] == 'on_minus_off_flux_density'
+    assert all(r['reference_observation_id']=='g2' and r['reference_exposure_s']==4. for r in data.records)
+
+
+def test_missing_reference_excludes_both_differences():
+    twin = on_off_fixture()
+    twin.executed_actions = [a for a in twin.executed_actions if a.goal_id != 'g2']
+    data, result = infer(twin)
+    assert data.records == [] and len(data.arrays['raw_observations']['records']) == 2
+    assert [p['reason'] for p in data.arrays['excluded']] == ['off_unavailable']*2
+    assert result.metrics['rank'] == 0 and result.metrics['worst_flux_sigma_jy'] is None
+
+
+@pytest.mark.parametrize('other', ['g0', 'g1', 'missing-goal'])
+def test_reference_must_be_declared_and_separate_from_on(other):
+    twin = on_off_fixture()
+    twin.schedule.scenario.config['science']['radiometer']['on_off_pairs'][0]['off_goal'] = other
+    with pytest.raises(PlannerError, match='RADIOMETER_CONFIG_INVALID'):
+        infer(twin)

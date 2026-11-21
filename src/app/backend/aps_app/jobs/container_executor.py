@@ -147,4 +147,4 @@ class ContainerExecutor:
         if bundle['request_sha256'] != claim['binding']['request_sha256']:
             raise PlannerError('LAUNCH_INPUT_CHANGED', 'Закреплённый bundle изменился')
         from aps_app.jobs.output_collector import collect_bundle
-        return collect_bundle(store, jobs, job, paths['input'], paths['workspace'] / 'work', executor_stopped=True)
+        return collect_bundle(store, jobs, job, paths['input'], paths['workspace'] / 'work', executor_stopped=True, release_inputs=True)

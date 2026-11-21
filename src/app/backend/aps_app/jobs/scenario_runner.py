@@ -10,6 +10,7 @@ from pathlib import Path
 
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.worker import run_worker
+from planner.storage.layout import default_root
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, atomic_json, digest
 
@@ -87,7 +88,7 @@ def main(scenario, *, argv=None, plugins=None):
 
     parser = argparse.ArgumentParser(prog=f'mission-planner scenario {scenario}',
                                      description='Вход и сохраняемый граф MSB → очередь → результаты')
-    parser.add_argument('--data-root', type=Path, default=Path(os.environ.get('MISSION_PLANNER_DATA', 'data')))
+    parser.add_argument('--data-root', type=Path, default=default_root())
     parser.add_argument('--project', default=scenario + '-example')
     parser.add_argument('--intent', type=Path, required=True, help='Явный JSON публичной MSB сущности из вашего опыта')
     parser.add_argument('--pipeline', type=Path, help='JSON PipelineDefinition с любыми установленными операциями')

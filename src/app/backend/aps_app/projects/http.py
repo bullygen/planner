@@ -1,6 +1,7 @@
 """Versioned transport for project revisions; MSB owns configuration semantics."""
 
 from fastapi import Request
+from typing import Literal
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -260,12 +261,26 @@ def install_routes(app, service, authorize, json_body, check_paths):
     def submission_receipt(project_id: str, request: Request, request_key: str):
         return service.submission_receipt(project_id, authorize(request, capability='read')['user_id'], request_key)
 
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/spatial')
+    def calendar_spatial(project_id:str, job_id:str, request:Request, layer:Literal['map','orbit'],
+                         step:str|None=None, variant:str|None=None, time_s:float|None=None,
+                         start_s:float|None=None, end_s:float|None=None, resource_id:str|None=None):
+        return service.read_job(project_id,job_id,authorize(request,capability='read')['user_id'],calendar=layer,
+                                step=step,variant=variant,cursor_s=time_s,start_s=start_s,end_s=end_s,resource_id=resource_id)
+
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/solver')
+    def calendar_solver(project_id: str, job_id: str, request: Request, step: str | None = None, variant: str | None = None,
+                        section: Literal['rules','network','both']='both', constraint_goal: str | None = None):
+        return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'], calendar='solver',
+                                step=step, variant=variant, solver_section=section, constraint_goal=constraint_goal)
+
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/series')
     def calendar_series(project_id: str, job_id: str, request: Request, step: str | None = None,
                         variant: str | None = None, field: str | None = None, start_s: float | None = None, end_s: float | None = None,
-                        group_offset: int = 0, group_limit: int = 8):
+                        group_offset: int = 0, group_limit: int = 8, line_context: bool = False, constraint_goal: str | None = None, constraint_action: str | None = None):
         return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'], calendar='series',
-                                step=step, variant=variant, plot_field=field, start_s=start_s, end_s=end_s, group_offset=group_offset, group_limit=group_limit)
+                                step=step, variant=variant, plot_field=field, start_s=start_s, end_s=end_s,
+                                group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
 
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/outputs')
     def calendar_outputs(project_id: str, job_id: str, request: Request, offset: int = 0, limit: int = 50):

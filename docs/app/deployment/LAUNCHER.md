@@ -146,7 +146,6 @@ Disk bytes без явной поддержанной policy отклоняет�
 JSON Podman и отрицательных kernel probes находятся в
 `tests/app/deployment`. Они используют установленный planner. Fault injection
 подменяет транспорт Podman; такие результаты не являются контейнерной приёмкой.
-Исходные ошибки и новые JUnit сохраняются в `build/verification/app/g2/launcher`.
 Связь очереди, reservation, launcher и collector проверяется в
 `tests/app/server/test_container_worker.py` с установленными app/planner wheels.
 Подмена касается контейнерного транспорта; чтение входов, MSB и публикация

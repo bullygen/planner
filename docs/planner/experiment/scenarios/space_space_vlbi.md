@@ -66,7 +66,7 @@ import ariadna_data
 
 execution, polynomials, baseline = example['calculate_delays'](
     planner, system,
-    ephemeris_path=Path('data/system/science/ariadna/linux_p1550p2650.440t'),
+    ephemeris_path=Path('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t'),
     eop_path=ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat',
 )
 assert execution.success
@@ -95,7 +95,7 @@ from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 
 configuration = {
     'engine': 'ariadna', 'stations': {},
-    'ephemeris_path': 'data/system/science/ariadna/linux_p1550p2650.440t',
+    'ephemeris_path': 'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t',
     'eop_path': str(ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'),
     'orbit_frame': 'GCRS', 'orbit_max_gap_s': 5.,
     'block_s': .2, 'sample_s': .1, 'degree': 3, 'tropo': False,

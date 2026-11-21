@@ -264,3 +264,29 @@ def test_bundle_directories_do_not_admit_links_or_path_aliases(tmp_path, kind):
     with pytest.raises(Exception, match='BUNDLE_UNSAFE|PATH_UNSAFE'):
         store.import_bundle('imported', bundle)
     assert not store.project_path('imported').exists() and not (tmp_path / 'outside').exists()
+
+
+def test_quota_accounts_for_checkpoint_published_during_scan(tmp_path, monkeypatch):
+    from planner.errors import PlannerError
+    from planner.storage.local_project_store import ProjectStore
+
+    store = ProjectStore(tmp_path / 'store')
+    store.create('training')
+    root = store.project_path('training')
+    pending = root / 'runs' / '.writing-episode'
+    final = pending.with_name('episode.json')
+    pending.write_bytes(b'{"completed":true}')
+    store.quota_bytes = sum(path.stat().st_size for path in root.rglob('*') if path.is_file())
+    enumerate_paths = Path.rglob
+
+    def publish_during_scan(directory, pattern):
+        for item in list(enumerate_paths(directory, pattern)):
+            if item == pending:
+                pending.replace(final)
+            yield item
+
+    monkeypatch.setattr(Path, 'rglob', publish_during_scan)
+    with pytest.raises(PlannerError, match='QUOTA_EXCEEDED'):
+        store.check_quota(root, additional_bytes=1)
+    assert final.is_file()
+    store.check_quota(root, additional_bytes=0)

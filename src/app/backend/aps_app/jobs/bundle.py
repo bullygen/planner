@@ -182,3 +182,27 @@ def materialize_inputs(workspace, input_root, request, project):
             media_type=reference.media_type, expected_reference=reference)
     store.save(project.name, project)
     return store
+
+
+def release_input_copies(store, request, input_root, work_root):
+    """Release duplicate staging blobs only after stop and durable publication.
+
+    The owner keeps the envelope, canonical CAS, native history and run outputs.
+    A modified private file or an unverified central blob is retained.
+    """
+    import logging
+    project = request['project_id']
+    log = logging.getLogger(__name__)
+    for ref in input_references(request):
+        try:
+            canonical = store.artifact_path(project, ref)
+            for base, prefix in ((Path(input_root), 'artifacts'), (Path(work_root), f'data/projects/{project}')):
+                relative = f'{prefix}/{ref.relative_path}'
+                if base.is_symlink() or not (base/relative).exists():
+                    continue
+                staged = regular_path(base, relative)
+                if (staged.resolve() != canonical.resolve() and staged.stat().st_size == ref.size_bytes
+                        and file_digest(staged) == ref.sha256):
+                    staged.unlink()
+        except (OSError, PlannerError) as error:
+            log.warning('Оставлена рабочая копия входа задания %s: %s', request['job_id'], error)

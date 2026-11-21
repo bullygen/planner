@@ -18,7 +18,8 @@ from tests.planner.optimization.test_soft_preferences import intent
 def test_plugin_provider_reaches_native_solver_and_counters():
     with measure_gds() as counts:
         value = problem()
-        install_network_weights(value, lambda domains, state: weights([-2., 2.]), version='literal-v1')
+        capture = {}
+        install_network_weights(value, lambda domains, state: weights([-2., 2.]), version='literal-v1', capture=capture)
         audit = ProblemAudit()
         compiled = audit.compile(value)
         options = gds.SolverOptions()
@@ -27,6 +28,8 @@ def test_plugin_provider_reaches_native_solver_and_counters():
     assert result.feasible and result.placements[0].start == 1
     assert counts.result()['network_weight_provider_calls'] == counts.result()['network_weight_updates'] == 2
     assert counts.result()['complete']
+    assert capture['calls'] == 2 and len(capture['frames']) == 2
+    assert all(f['biases']==[-2.,2.] and len(f['state'][0])==2 for f in capture['frames'])
 
 
 def test_provider_exception_records_attempt_and_measured_partial_native_cost():

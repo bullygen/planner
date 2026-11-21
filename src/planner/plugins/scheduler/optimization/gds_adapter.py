@@ -36,6 +36,7 @@ class GdsScheduler:
                             "dump_requirements": '../../twin/spacecraft/spacecraft_dump_failures.py',
                             "soft_preferences": '../preferences.py', "preference_contract": '../../../domain/preferences.py',
                             "network_preferences": 'network_preferences.py',
+                            "search_evidence": 'search_view.py',
                             "spacecraft_preferences": '../spacecraft/spacecraft_preferences.py',
                             "spacecraft_preference_metrics": '../spacecraft/spacecraft_preference_metrics.py',
                             "spacecraft_preference_policy": '../spacecraft/preference_contract.py',
@@ -373,7 +374,7 @@ class GdsScheduler:
             from planner.plugins.scheduler.spacecraft.spacecraft_parallel import install_duplicate_streams
             install_duplicate_streams(problem, goals)
         from planner.plugins.scheduler.formulas import install_formula_constraints, install_precedence
-        install_formula_constraints(problem, formulas, goals, origin_s=origin, quantum_s=quantum)
+        install_formula_constraints(problem, formulas, goals, origin_s=origin, quantum_s=quantum, trace=trace)
         from planner.plugins.scheduler.preferences import install_preferences
         install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window, trace=trace)
         ids = {goal.name: i for i, goal in enumerate(goals)}
@@ -404,7 +405,11 @@ class GdsScheduler:
                 _callback_report['counters'] = getattr(dynamics_context, 'counters', {})
         elif self.physical_checks and scenario.scenario == "antennaarray":
             from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-            counters = install_callbacks(problem, scenario, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper)
+            visibility_trace = SuitabilityTrace(horizon,origin,quantum) if _callback_report is not None else None
+            if visibility_trace is not None:
+                _callback_report['visibility_trace']=visibility_trace
+            counters = install_callbacks(problem, scenario, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper,
+                                         visibility_trace=visibility_trace)
             if _callback_report is not None:
                 _callback_report["counters"] = counters
         elif self.physical_checks and scenario.scenario in {'spacecraft', 'svlbi'}:
@@ -426,7 +431,8 @@ class GdsScheduler:
         from planner.plugins.scheduler.optimization.network_preferences import install_network_weights
         provider = self.network_weight_provider(intent=intent, goals=tuple(goals), window=window,
             origin_s=origin, quantum_s=quantum, physical_callbacks=physical_callbacks)
-        install_network_weights(problem, provider, version=self.spec.implementation_digest)
+        capture = _callback_report.setdefault('weight_sample',{}) if _callback_report is not None and provider is not None else None
+        install_network_weights(problem, provider, version=self.spec.implementation_digest, capture=capture)
         if _callback_report is not None:
             _callback_report['network_preferences'] = provider
         return problem, goals
@@ -479,6 +485,8 @@ class GdsScheduler:
                 status="INFEASIBLE", violations=[Violation(name="empty-domain", code="GDS_DOMAIN_EMPTY",
                     message=str(error))],
                 diagnostics={"engine": self.spec.to_dict(), "gds_feasible": False,
+                    **({"gds_suitability": report["suitability_trace"].report()} if "suitability_trace" in report else {}),
+                    **({"gds_visibility": {**report["visibility_trace"].report(),"unit":"°","limit":0.0}} if "visibility_trace" in report else {}),
                     "empty_domain": {"code": error.code, "reason": error.reason,
                                      "action_indices": error.action_indices, "action_ids": error.action_ids},
                     "stop_reason": "empty_required_domain", "gds_grid_cells": problem.horizon * len(goals),
@@ -573,12 +581,16 @@ class GdsScheduler:
                                           end_s=window.end_s if window else intent.scenario.horizon_s):
                 actions.append(hold)
                 candidate_goals.add(goal_for_transition(hold))
+        from planner.plugins.scheduler.optimization.search_view import search_view
+        recorded = search_view(problem, compiled, goals, solved, calls, origin, intent.seed, report.get('weight_sample'))
         actions.sort(key=lambda action: action.start_s)
         candidate = ScheduleCandidate(name=f"plan-{intent.name}", scenario=intent.scenario.clone(), goals=candidate_goals,
                                       blocks=[b.clone() for b in intent.blocks],
                                       actions=actions, repaired_decisions={**deepcopy(intent.decisions),
                                           "preferred_starts_s": {a.goal_id: a.start_s for a in actions}},
                                       diagnostics={"engine": self.spec.to_dict(), "gds_feasible": solved.feasible, "solver_calls": calls,
+                                                   "gds_search_view": recorded,
+                                                   **({"gds_visibility": {**report["visibility_trace"].report(),"unit":"°","limit":0.0}} if "visibility_trace" in report else {}),
                                                    **({"gds_suitability": report["suitability_trace"].report()} if "suitability_trace" in report else {}),
                                                    "stop_reason": solved.stop_reason, "iterations": solved.iterations,
                                                    "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s],

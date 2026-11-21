@@ -23,7 +23,7 @@ python tutorials/antenna/18_plugin_example.py
 Для очереди передайте свой сохранённый вход:
 
 ```bash
-mission-planner scenario my-experiment --intent input.json --operation evaluate --data-root data
+mission-planner scenario my-experiment --intent input.json --operation evaluate --data-root build/aps
 ```
 
 Подпись опыта не выбирает скрытый сценарий внутри библиотеки.

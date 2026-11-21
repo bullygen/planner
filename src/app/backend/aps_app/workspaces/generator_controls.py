@@ -35,7 +35,7 @@ class GeneratorControls:
             definition = self.projects._snapshot(project, revision).get_item(definition_name)
         if definition.data['code_ref'] != origin['code_ref']:
             raise PlannerError('PREPARATION_INTEGRITY', 'Программа подготовки не совпала с происхождением')
-        repository = self.repository(row['id']); available = repository.files(row['head_commit'])
+        repository = self.repository(row['project_id'], row['id']); available = repository.files(row['head_commit'])
         description = manifest(repository.content(row['head_commit'], MANIFEST)) if MANIFEST in available else None
         identity = origin.get('generator_id')
         if identity is not None and (description is None or identity not in description.get('generators', {})):
@@ -112,7 +112,7 @@ class GeneratorControls:
                     raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Вход должен принадлежать разрешённой ревизии')
                 description['generators'][identity]['execution'] = deepcopy(execution)
                 manifest(description)
-                commit = self.repository(workspace).prepare_files({MANIFEST: json.dumps(description, ensure_ascii=False, indent=2) + '\n'},
+                commit = self.repository(project, workspace).prepare_files({MANIFEST: json.dumps(description, ensure_ascii=False, indent=2) + '\n'},
                     base=row['head_commit'], actor=actor, request_id=record['id'])
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT'} else 'invalid',

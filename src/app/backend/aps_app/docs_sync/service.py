@@ -33,7 +33,8 @@ class Documentation:
         # Call only after looking up the server-generated project ID.
         if not re.fullmatch('aps_[a-f0-9]{32}', project):
             raise PlannerError('PROJECT_NOT_FOUND', 'Проект недоступен')
-        return GitBook(self.root / (project + '.git'))
+        from aps_app.projects.git_storage import git_path
+        return GitBook(git_path(self.projects.store, project, 'docs.git', self.root / (project + '.git')))
 
     @contextmanager
     def _lock(self, project, actor, *, edit=False):

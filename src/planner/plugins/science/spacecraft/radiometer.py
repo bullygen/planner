@@ -17,6 +17,7 @@ from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 from planner.physics.statistics.statistics import gaussian_sample
 from planner.plugins.science.spacecraft import radiometer_model as model
+from planner.plugins.science.spacecraft.reference_subtraction import subtract
 from planner.plugins.science.label_sources import declare
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
@@ -26,7 +27,7 @@ from planner.plugins.science.spacecraft.spacecraft_masks import intersect
 from planner.ports.execution_measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
-FILES = {"configuration": "radiometer_model.py", "schema": "schemas/single-dish-radiometry-1.0.json",
+FILES = {"configuration": "radiometer_model.py", "reference_subtraction": "reference_subtraction.py", "schema": "schemas/single-dish-radiometry-1.0.json",
          "exposure": "spacecraft.py", "masks": "spacecraft_masks.py", "delivery": "spacecraft_delivery.py",
          "radiometry": '../../../physics/instrumentation/radiometry.py', "estimator": '../../../physics/statistics/linear_gaussian.py',
          "statistics": '../../../physics/statistics/statistics.py', "parameters": '../../parameters.py',
@@ -102,7 +103,8 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
                 sigma = radiometer_sigma(**receiver, integration_s=seconds)
                 rows.append(entry | {"exposure_s": seconds, "usable_intervals_s": intervals,
                     "thermal_sigma_jy": sigma, "parameter_index": parameters.index(key), "data_location": config["data_location"]})
-        memory = model.require_memory(len(rows), len(parameters), config)
+        pairs = config.get("on_off_pairs", [])
+        memory = model.require_memory(len(rows), max(len(parameters), len(pairs)), config)
         design = np.zeros((len(rows), len(parameters)))
         for index, row in enumerate(rows):
             design[index, row["parameter_index"]] = 1.
@@ -117,13 +119,22 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
             "truth": truth, "parameter_names": [{"target_id": target, "band": band} for target, band in parameters],
             "parameter_scales": [1.] * len(parameters), "units": {"measurement": "Jy", "parameter": "Jy", "covariance": "Jy2"},
             "excluded": excluded, "unknown_parameters": unknown_parameters, "memory": memory}
+        selected_ids = self.exposure_actions(twin.schedule)
+        bands_by_goal = {}
+        if pairs:
+            rows, arrays = subtract(pairs, goals, rows, arrays, covariance)
+            for pair in pairs:
+                bands_by_goal.setdefault(pair["on_goal"], []).append(pair["band"])
+            selected_ids = [a.name for a in twin.schedule.actions if a.goal_id in bands_by_goal]
         by_action = {}
         for action in twin.executed_actions:
-            bands = action.parameters.get("bands") or [None]
+            bands = bands_by_goal.get(action.goal_id) or action.parameters.get("bands") or [None]
             by_action[action.name] = intersect(
                 [interval for row in rows if row["observation_id"] == action.name and row["band"] == band
                  for interval in row["usable_intervals_s"]] for band in bands)
-        usable = assessment(twin.schedule, self.exposure_actions(twin.schedule), by_action)
+        usable = assessment(twin.schedule, selected_ids, by_action)
+        if pairs:
+            usable["exposure_definition"] = "on_exposure_with_usable_reference_in_all_paired_bands"
         if any(row["reason"] in {"source_or_receiver_not_declared", "source_parameter_unknown", "delivery_lineage_unavailable",
                                  "PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"} for row in excluded):
             usable.update(success=None, availability="incomplete_model_or_delivery_evidence")
@@ -165,7 +176,7 @@ class RadiometerScienceEngine:
             errors = np.asarray(result["estimate"]) - np.asarray(arrays["truth"])
             with np.errstate(over="raise", divide="raise", invalid="raise"):
                 try:
-                    snr = np.asarray(arrays["truth"]) / uncertainty
+                    snr = np.abs(np.asarray(arrays["truth"])) / uncertainty
                 except FloatingPointError as error:
                     raise PlannerError("SCIENCE_NUMERIC_INVALID", "SNR вне конечного численного диапазона") from error
         error_rms = math.hypot(*(float(value) / math.sqrt(len(errors)) for value in errors)) if errors is not None else None
@@ -181,6 +192,8 @@ class RadiometerScienceEngine:
             "parameter_units": ["Jy"] * parameters, "covariance_unit": "Jy2", "fisher_unit": "1/Jy2",
             "flux_errors_jy": errors.tolist() if errors is not None else None,
             "formal_sigma_jy": uncertainty.tolist() if uncertainty is not None else None}
+        if "observable" in arrays:
+            inference["observable"] = arrays["observable"]
         value = ScienceEvaluation(name="science-" + dataset.name, metrics=metrics, metric_units=units,
             inference=inference, fidelity=dataset.fidelity,
             applicability=[config["measurement_assumptions"], "Full declared additive covariance; no implicit prior",

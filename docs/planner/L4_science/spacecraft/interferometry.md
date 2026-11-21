@@ -549,7 +549,7 @@ from planner import MissionPlanner
 from planner.domain import MissionProject
 
 make_intent = run_path('tutorials/scenarios/11_svlbi_image_example.py')['make_intent']
-intent = make_intent('data/system/science/ariadna/linux_p1550p2650.440t')
+intent = make_intent('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='space-ground-image')
 project.add_item(intent)
 planner = MissionPlanner(project)

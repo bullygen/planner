@@ -35,7 +35,7 @@ def checksum(path):
 
 def source_hashes():
     paths = list((WEB / 'src').rglob('*')) + list((WEB / 'generated').glob('*')) + [WEB / name for name in
-        ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json', 'compile-forms.mjs')]
+        ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json', 'compile-forms.mjs','build-orbit.mjs','orbit-runtime.mjs')]
     return {os.path.relpath(path, WEB): checksum(path) for path in sorted(paths) if path.is_file()}
 
 
@@ -61,8 +61,8 @@ def notices():
         package = json.loads((directory / 'package.json').read_text())
         license_id = package.get('license')
         selected_license = {'(MPL-2.0 OR Apache-2.0)': 'Apache-2.0',
-                            '(Apache-2.0 OR MIT)': 'MIT'}.get(license_id, license_id)
-        if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0', 'OFL-1.1'}
+                            '(MIT OR Apache-2.0)': 'MIT', '(Apache-2.0 OR MIT)': 'MIT'}.get(license_id, license_id)
+        if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0', 'OFL-1.1', '(MIT AND Zlib)'}
                 and not (selected_license == 'MPL-2.0' and metadata.get('dev'))):
             raise RuntimeError(f'License needs review: {relative}: {license_id}')
         found = [path for path in directory.iterdir() if path.is_file() and path.name.lower().startswith(('license', 'licence', 'copying'))]
@@ -127,6 +127,15 @@ def run_action(action, *, planner_python=None):
         command = ['npm', 'run', action]
     subprocess.run(command, cwd=WEB, env=env, check=True)
     if action == 'build':
+        # Ship Cesium's prebuilt worker modules beside the lazy runtime, from the pinned npm package.
+        cesium = WEB/'node_modules/cesium/Build/Cesium'
+        destination = WEB/'dist/cesium'
+        destination.mkdir(exist_ok=True)
+        subprocess.run([node_root/'bin/node', 'build-orbit.mjs'], cwd=WEB, env=env, check=True)
+        for notice in ('LICENSE.md','ThirdParty.json','ThirdParty.extra.json'):
+            shutil.copy2(cesium.parents[1]/notice,destination/notice)
+        for directory in ('Workers','Assets','ThirdParty'):
+            shutil.copytree(cesium/directory,destination/directory)
         sbom, licenses = notices()
         (WEB / 'dist/dependencies.json').write_text(json.dumps(sbom, indent=2) + '\n')
         (WEB / 'dist/THIRD_PARTY_NOTICES.txt').write_text(licenses)

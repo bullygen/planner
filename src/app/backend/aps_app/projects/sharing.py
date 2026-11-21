@@ -78,5 +78,7 @@ class ProjectSharing:
                 # Publish declared code only. Workspace receipts stay in the member API.
                 return {key: source[key] for key in ('source_text', 'source_hash', 'source_path', 'manifest',
                         'files', 'bundle_hash', 'source_map') if key in source} | {'revision': revision, 'object_name': graph}
-            return {'project_id': project_id, 'title': project.title, 'revision': revision, 'full_read': '' in access['read_paths'],
-                    'project': project_view(snapshot.to_dict(), access['read_paths'])}
+            document = snapshot.to_dict()
+            return {**self._input_preview(project_id, row, access, document),
+                    'project_id': project_id, 'title': project.title, 'revision': revision, 'full_read': '' in access['read_paths'],
+                    'project': project_view(document, access['read_paths'])}

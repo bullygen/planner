@@ -71,7 +71,7 @@ def execute_bundle(input_root, work_root):
             def progress(value):
                 atomic_json(directory / 'progress.json', value)
 
-            planner = MissionPlanner(project, plugins=plugins, artifact_store=store, run_directory=directory,
+            planner = MissionPlanner(project, plugins=plugins, artifact_store=store, run_directory=directory, model_inputs=request.get("provenance", {}).get("model_inputs"),
                 journal_path=directory / 'journal.json', control=control, progress=progress)
             cleanup.callback(planner.close)
             planner.add_interceptor(ControlInterceptor(control))

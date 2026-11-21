@@ -57,7 +57,7 @@
 | [12. Прибор на аппарате: общая программа и исполнение через SoapAdapter](../../tutorials/spacecraft/12_system_instrument.py) | `--run` |
 | [13. Допуск наземного приёмника к бортовому потоку данных](../../tutorials/spacecraft/13_receiver_admission.py) | `--run` |
 | [14. Общий опыт двух КА и полные задержки космос–космос](../../tutorials/spacecraft/14_space_space_delays.py) | `--run`, `--nominal`, `--ephemeris`, `--eop`, другие — в файле |
-| [15. Короткая экспозиция SOAP с учебной радиометрией](../../tutorials/spacecraft/15_radiometer_example.py) | `--output` |
+| [15. Короткая экспозиция SOAP с учебной радиометрией](../../tutorials/spacecraft/15_radiometer_example.py) | `--output`, `--stages`, `--on-off` |
 | [16. Пороговое обнаружение событий и задержка результата](../../tutorials/spacecraft/16_solar_event_example.py) | См. функции в файле |
 
 ### SoapAdapter

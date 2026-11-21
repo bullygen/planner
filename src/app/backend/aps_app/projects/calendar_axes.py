@@ -52,20 +52,40 @@ def axis_ticks(low, high, *, pad=False, count=5, locations=None):
 
 def clock_ticks(epoch, low, high):
     """Use natural second/minute/hour/day boundaries for the calendar's clock axis."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timezone
+    from astropy.time import Time, TimeDelta
     from matplotlib.dates import AutoDateLocator, MINUTELY, SECONDLY, num2date
+    from matplotlib.ticker import MaxNLocator
+    from planner.physics.astrometry.time import utc_time
 
-    if high-low < 0.01:
+    if high-low < 0.01 or max(abs(low), abs(high)) > 366 * 10000 * 86400:
         return []
-    try:
-        base = datetime.fromisoformat(epoch.replace('Z', '+00:00'))
-        if base.tzinfo is None:
-            base = base.replace(tzinfo=timezone.utc)
-        start, end = base+timedelta(seconds=low), base+timedelta(seconds=high)
-        locator = AutoDateLocator(tz=timezone.utc, minticks=3, maxticks=7)
-        locator.intervald[SECONDLY] = locator.intervald[MINUTELY] = [1,2,5,10,15,30]
-        ticks = locator.tick_values(start,end)
-        seconds = [(num2date(value,tz=timezone.utc)-base).total_seconds() for value in ticks]
-        return [t for t in seconds if low <= t <= high]
-    except (OverflowError, ValueError):
+    origin = utc_time(epoch)
+    bounds = origin + TimeDelta([low, high], format='sec')
+    if high-low < 180:
+        # An offset axis stays uniform through 23:59:60, including windows
+        # that begin inside that second. Align to the first visible UTC minute.
+        second = float(bounds[0].utc.ymdhms.second)
+        values = MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]).tick_values(second, second + (high-low))
+        offsets = [round(low + (float(value)-second), 9) for value in values]
+    else:
+        try:
+            start, end = bounds.utc.to_datetime(timezone=timezone.utc, leap_second_strict='silent')
+            locator = AutoDateLocator(tz=timezone.utc, minticks=3, maxticks=7)
+            locator.intervald[SECONDLY] = locator.intervald[MINUTELY] = [1, 2, 5, 10, 15, 30]
+            dates = num2date(locator.tick_values(start, end), tz=timezone.utc)
+            offsets = [round(float(t), 9) for t in (Time(dates, scale='utc') - origin).sec] if dates else []
+        except (ValueError, OverflowError):
+            return []
+    return [t for t in offsets if low <= t <= high]
+
+
+def utc_labels(epoch, offsets):
+    """UTC instants for just the visible ticks and action starts, from planner's epoch."""
+    from astropy.time import TimeDelta
+    from planner.physics.astrometry.time import utc_time
+
+    if not offsets:
         return []
+    times = utc_time(epoch) + TimeDelta(offsets, format='sec')
+    return [instant + 'Z' for instant in times.utc.isot]

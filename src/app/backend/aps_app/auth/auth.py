@@ -71,8 +71,6 @@ class AuthStore:
     def __init__(self, data_root, *, database=None, session_seconds=28800, idle_seconds=3600,
                  key=None, clock=time.time):
         self.root = Path(data_root) / 'system'
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.root.chmod(0o700)
         self.database = database or service_database(data_root)
         self.clock, self.session_seconds, self.idle_seconds = clock, session_seconds, idle_seconds
         with self.database.transaction() as connection:
@@ -80,13 +78,22 @@ class AuthStore:
             legacy = self.root / 'auth.sqlite'
             if (legacy.exists() or legacy.is_symlink()) and migrated is None:
                 raise PlannerError('AUTH_MIGRATION_REQUIRED', 'Сначала выполните auth-migrate с проверкой и резервной копией')
-        self.key = load_session_key(self.root, key=key)
         with self.database.transaction(write=True) as connection:
             control = self._control(connection)
+            external_key = key is not None or SESSION_KEY_SECRET.is_file()
+            if external_key:
+                self.key = load_session_key(self.root, key=key, create=False)
+            elif control['local_key'] is not None:
+                self.key = bytes(control['local_key'])
+            elif (self.root/'session.key').exists():
+                self.key = load_session_key(self.root, create=False)
+            else:
+                self.key = secrets.token_bytes(64)
             digest = hashlib.sha256(self.key).hexdigest()
             if control['key_digest'] not in (None, digest):
                 raise PlannerError('AUTH_KEY_MISMATCH', 'Службы этой базы должны использовать один сохранённый session key')
-            connection.execute(update(auth_control).where(auth_control.c.id == 1).values(key_digest=digest))
+            connection.execute(update(auth_control).where(auth_control.c.id == 1).values(
+                key_digest=digest, local_key=control['local_key'] if external_key else self.key))
         self.hasher = PasswordHasher(type=Type.ID, time_cost=3, memory_cost=65536, parallelism=4)
         self.dummy_hash = self.hasher.hash(secrets.token_urlsafe(32))
 

@@ -12,7 +12,8 @@ try{
   await page.getByLabel('Рабочая ветвь').fill(src.branch);await button('Открыть рабочую ветвь').click();await button('Календарь').click();
   const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(src.job_id);
-  await expect(dialog).toContainText('Исходная программа · '+src.name);
+  await dialog.getByText('Правка и проверка',{exact:true}).click();
+  await expect(dialog).toContainText(src.name);
   await dialog.getByRole('combobox',{name:/^Действие/}).selectOption({label:'common-first'});
   await dialog.getByLabel('Начало, с',{exact:true}).fill('65');await dialog.getByLabel('Длительность, с',{exact:true}).fill('25');
   await button('Применить к черновику').click();

@@ -86,7 +86,9 @@ class SoapTwin:
         goals = {g.name for g in schedule.goals.get_items() if g.parameters.get('produces_observations')}
         return [a.name for a in schedule.actions if a.goal_id in goals]
 
-    IMPLEMENTATION_FILES = {"units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
+    IMPLEMENTATION_FILES = {
+        'project_files': 'soap_storage.py',
+        "units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
                             "svlbi_sequence": '../../scheduler/spacecraft/observation_sequence.py',
                             "svlbi_receivers": 'receiver_modes.py',
                             "transition_measurements": 'spacecraft_transition.py',
@@ -143,9 +145,11 @@ class SoapTwin:
         from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
         return SpacecraftResourceLedger(**configuration)
 
-    def __init__(self, simulator=None, *, artifact_store=None, project_id=None):
+    def __init__(self, simulator=None, *, artifact_store=None, project_id=None, run_directory=None, pinned_inputs=None):
         self._simulator = simulator
         self._owns_simulator = simulator is None
+        self._temporary_data = self._files_view = self._runtime_owner = None
+        self.run_directory, self.pinned_inputs = run_directory, pinned_inputs
         self.artifact_store, self.project_id = artifact_store, project_id
         self.cancelled = None
         self.resource_control_check = None
@@ -166,6 +170,8 @@ class SoapTwin:
             if read_receiver_admission(value)['station_id'] != key:
                 raise PlannerError("RECEIVER_STATION_MISMATCH", "ID входа отличается от станции допуска")
         result = copy(self)
+        result._runtime_owner = self
+        result._owns_simulator = False
         result.receiver_admissions = {key: value.clone() for key, value in inputs.items()}
         return result
 
@@ -177,11 +183,38 @@ class SoapTwin:
     @property
     def simulator(self):
         """Регистрация engine не создаёт runtime и не требует установленного SOAP."""
+        if self._runtime_owner is not None:
+            return self._runtime_owner.simulator
         if self._simulator is None:
-            from soap_adapter.paths import soap_installation_root, soap_data_root
-            self._simulator = SoapSimulator(auto_update=False, root=soap_installation_root(getattr(self.artifact_store, "root", None)),
-                data_root=soap_data_root(getattr(self.artifact_store, "root", None)))
+            import tempfile
+            from soap_adapter.paths import soap_installation_root
+            from planner.plugins.twin.spacecraft.soap_storage import prepare_files, pin_inputs
+            if self.artifact_store is None or not self.project_id:
+                self._temporary_data = tempfile.TemporaryDirectory(prefix='aps-soap-')
+                data_root = Path(self._temporary_data.name)
+                refs = {}
+            else:
+                parent = (Path(self.run_directory) if self.run_directory is not None else
+                          self.artifact_store.project_path(self.project_id)/'models')/'soap'
+                parent.mkdir(parents=True, exist_ok=True)
+                data_root = Path(tempfile.mkdtemp(prefix='execution-', dir=parent))
+                refs = self.pinned_inputs if self.pinned_inputs is not None else pin_inputs(self.artifact_store, self.project_id)
+            self._files_view = data_root/'Files'
+            prepare_files(self.artifact_store, self.project_id, self._files_view, refs)
+            self._simulator = SoapSimulator(auto_update=False, root=soap_installation_root(), data_root=data_root)
         return self._simulator
+
+    def close(self):
+        if not self._owns_simulator:
+            return
+        if self._files_view is not None and self._files_view.is_dir():
+            import shutil
+            shutil.rmtree(self._files_view)
+            self._files_view = None
+        if self._temporary_data is not None:
+            self._temporary_data.cleanup()
+            self._temporary_data = None
+        self._simulator = None
 
     @property
     def adapter(self):
@@ -190,7 +223,8 @@ class SoapTwin:
 
     def provenance_inputs(self):
         """Установка этого twin, включая явно переданный simulator; без запуска SOAP."""
-        from soap_adapter.provenance import soap_installation_root, soap_data_root, soap_manifest
+        from soap_adapter.provenance import soap_installation_root, soap_manifest
+        from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, recorded_inputs
         from planner.runtime.registry import implementation_manifest
         simulator = self._simulator
         result = {"simulator": implementation_manifest(type(simulator) if simulator is not None else SoapSimulator)}
@@ -205,8 +239,11 @@ class SoapTwin:
                 data_root = getattr(getattr(simulator, 'simulator', None), 'data_root', None)
         else:
             root = soap_installation_root(getattr(self.artifact_store, "root", None))
-            data_root = soap_data_root(getattr(self.artifact_store, "root", None))
+            data_root = catalogue_root(getattr(self.artifact_store, "root", None))
         result["installation"] = soap_manifest(root, data_root=data_root) if root is not None else None
+        refs = self.pinned_inputs if self.pinned_inputs is not None else recorded_inputs(self.artifact_store, self.project_id)
+        if simulator is None and refs is not None and result['installation'] is not None:
+            result['installation']['actual_assets_sha256'] = {name: raw['sha256'] for name,raw in refs.items()}
         if self.receiver_admissions is not None:
             result['receiver_admissions'] = {key: digest(value.to_dict()) for key, value in self.receiver_admissions.items()}
         return result
@@ -265,7 +302,19 @@ class SoapTwin:
             root = simulator.simulator.root
         data_root = getattr(simulator, 'data_root', None) or getattr(getattr(simulator, 'simulator', None), 'data_root', root / 'data')
         prepared, _ = prepare_payload(payload, source_dir=Path.cwd(), run_dir=data_root / 'history', files_dir=data_root / 'Files')
-        return external_data_manifest(prepared)
+        manifest = external_data_manifest(prepared)
+        # File hashes, sizes and names identify the input table. A fresh native
+        # working directory for identical CAS bytes must not change an L2 certificate.
+        files = (data_root/'Files').absolute()
+        objects = (self.artifact_store.project_path(self.project_id)/'objects'
+                   if self.artifact_store is not None and self.project_id else None)
+        for entry in manifest.values():
+            path = Path(entry['path'])
+            if path.is_relative_to(files):
+                entry['path'] = 'Files/' + path.relative_to(files).as_posix()
+            elif objects is not None and path.is_relative_to(objects):
+                entry['path'] = 'objects/' + path.relative_to(objects).as_posix()
+        return manifest
 
     def simulate_nominal(self, schedule, seed=42):
         """Непрерывный rollout: вывод SOAP и hard resource violations определяют execution masks."""
@@ -445,7 +494,7 @@ class SoapTwin:
                              feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=resource_trace,
                                                                 realized_durations=realized_durations),
                              fidelity="F1", provenance={"engine": self.spec.clone(), "seed": seed,
-                                                        "soap_result": self.adapter.capture_result(result),
+                                                        "soap_result": self.adapter.capture_result(result, store=self.artifact_store, project_id=self.project_id),
                                                         "native_action_durations": native_durations,
                                                         'failed_downlinks': sorted(failed_links)},
                              applicability=["SOAP certified console; wheel dynamics из native telemetry",
@@ -472,8 +521,11 @@ class SoapTransitionOracle:
     """
 
     def __init__(self, simulator=None):
-        self.simulator = simulator or SoapSimulator(auto_update=False)
-        self.adapter = SoapAdapter(self.simulator)
+        self.adapter = SoapAdapter(simulator)
+        self.simulator = self.adapter.simulator
+
+    def close(self):
+        self.adapter.close()
 
     def probe(self, payload, prefix, quaternion_wxyz, *, start_s, duration_grid_s,
               tolerance_rad, timeout_s, cancelled=None):

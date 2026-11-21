@@ -61,8 +61,10 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     def add(instance, create):
         registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id, create), _instance=instance)
 
-    spacecraft_twin = SoapTwin(artifact_store=context.artifact_store, project_id=context.project_id)
-    add(spacecraft_twin, lambda ctx: SoapTwin(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
+    spacecraft_twin = SoapTwin(artifact_store=context.artifact_store, project_id=context.project_id,
+                             run_directory=context.run_directory, pinned_inputs=context.model_inputs.get("soap"))
+    add(spacecraft_twin, lambda ctx: SoapTwin(artifact_store=ctx.artifact_store, project_id=ctx.project_id,
+                             run_directory=ctx.run_directory, pinned_inputs=ctx.model_inputs.get("soap")))
     add(EopObservationEngine(artifact_store=context.artifact_store, project_id=context.project_id),
         lambda ctx: EopObservationEngine(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
     add(SystemTwin(registry, context), lambda ctx: SystemTwin(ctx.registry, ctx))

@@ -1,6 +1,6 @@
 """Service tables; no parallel ORM for the physical MSB ontology."""
 
-from sqlalchemy import BigInteger, Column, Float, Index, Integer, MetaData, Table, Text
+from sqlalchemy import BigInteger, Column, Float, Index, Integer, LargeBinary, MetaData, Table, Text
 
 metadata = MetaData()
 jobs = Table('jobs', metadata,
@@ -81,6 +81,7 @@ revisions = Table('experiment_revisions', metadata,
     Column('snapshot_ref', Text, nullable=False), Column('journal_ref', Text),
     Column('source_refs', Text, nullable=False, server_default='{}'),
     Column('prepared_refs', Text, nullable=False, server_default='{}'),
+    Column('model_inputs_ref', Text),
     Column('fingerprint', Text, nullable=False), Column('created_at', Text, nullable=False))
 drafts = Table('project_drafts', metadata,
     Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
@@ -109,7 +110,8 @@ job_commands = Table('job_commands', metadata,
     Column('job_id', Text, nullable=False), Column('response', Text, nullable=False))
 
 auth_control = Table('auth_control', metadata,
-    Column('id', Integer, primary_key=True), Column('key_digest', Text))
+    Column('id', Integer, primary_key=True), Column('key_digest', Text), Column('local_key', LargeBinary))
+installation_settings = Table('installation_settings', metadata, Column('name', Text, primary_key=True), Column('value', Text))
 accounts = Table('accounts', metadata,
     Column('id', Text, primary_key=True), Column('username', Text, nullable=False, unique=True),
     Column('password_hash', Text, nullable=False), Column('role', Text, nullable=False),

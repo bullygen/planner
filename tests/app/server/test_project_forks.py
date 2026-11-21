@@ -101,3 +101,55 @@ def test_copied_prepared_world_opens_its_own_files_after_publication_is_removed(
     program = ws.generator_state(target, 'colleague', local['id'], base_revision=revision, object_name='world')
     assert program['source_job'] == job and program['configuration']['entrypoint'] == 'prepare.py'
     assert "Path(" in ws.read_file(target, 'colleague', local['id'], 'prepare.py')['text']
+
+
+def test_fork_reuses_tables_from_selected_revision_after_installation_replacement(service):
+    from planner.plugins.twin.spacecraft.soap_storage import pin_inputs, recorded_inputs
+    source, base = workspace(service)
+    store = service.store
+    catalogue = store.projects/'model-inputs/models/soap/Files'
+    catalogue.mkdir(parents=True)
+    table = catalogue/'eop.txt'
+    table.write_bytes(b'first scientific table')
+    old = pin_inputs(store, source)
+    rev = service.configure(source, 'work', 'owner', base_revision=base,
+        entity=entity('world') | {'data': {'soap_payload': {'filenames': {'eop_path': table.name}}}})['revision']
+    old_listing = [{'name': 'eop.txt', 'size_bytes': len(b'first scientific table')}]
+    assert service.read(source, 'work', 'owner')['soap_tables'] == old_listing
+    service.set_visibility(source, 'owner', revision=rev, version=0)
+    table.write_bytes(b'second scientific table')
+    (catalogue/'new.dat').write_bytes(b'new revision only')
+    # The operator explicitly selects a new set for subsequent revisions.
+    (store.project_path(source)/'models/soap/inputs.json').unlink()
+    newer = service.configure(source, 'work', 'owner', base_revision=rev, entity=entity('next'))['revision']
+    assert len(service.read(source, 'work', 'owner', revision=newer)['soap_tables']) == 2
+    diff = service.compare_revisions(source, 'owner', before=rev, after=newer)['changes']
+    assert '/model_inputs/soap/eop.txt/sha256' in {c['path'] for c in diff}
+    assert service.public_snapshot(source, 'other', revision=rev)['soap_tables'] == old_listing
+    service.set_member(source, 'owner', 'limited', role='reader', read_paths=['/items/world/name'])
+    assert 'soap_tables' not in service.public_snapshot(source, 'limited', revision=rev)
+    assert service.compare_revisions(source, 'limited', before=rev, after=newer)['changes'] == []
+    fork = service.copy_project(source, 'other', revision=rev, title='Independent tables', request_key='fork-inputs')
+    target = fork['project_id']
+    assert recorded_inputs(store, target) == old
+    assert service.read(target, 'main', 'other')['soap_tables'] == old_listing
+    private_file = recorded_inputs(store, source)['new.dat']['relative_path']
+    assert not (store.project_path(target)/private_file).exists()
+    ref = old['eop.txt']['relative_path']
+    assert (store.project_path(target)/ref).read_bytes() == b'first scientific table'
+    assert (store.project_path(target)/ref).samefile(store.project_path(source)/ref)
+
+
+def test_fork_of_unbound_revision_keeps_later_inputs_in_the_source(service):
+    source, base = workspace(service)
+    rev = service.configure(source, 'work', 'owner', base_revision=base,
+        entity=entity('world') | {'data': {'soap_payload': {}}})['revision']
+    service.set_visibility(source, 'owner', revision=rev, version=0)
+    private = service.store.project_path(source)/'models/soap/Files'
+    private.mkdir(parents=True)
+    (private/'eop.txt').write_bytes(b'added after publication')
+    service.configure(source, 'work', 'owner', base_revision=rev, entity=entity('next'))
+    fork = service.copy_project(source, 'other', revision=rev, title='Empty inputs', request_key='unbound')
+    assert service.public_snapshot(source, 'other', revision=rev)['soap_tables'] == []
+    assert service.read(fork['project_id'], 'main', 'other')['soap_tables'] == []
+    assert not (service.store.project_path(fork['project_id'])/'models/soap/inputs.json').exists()

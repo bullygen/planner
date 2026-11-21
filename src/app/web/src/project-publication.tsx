@@ -8,6 +8,14 @@ import { keyForTitle, restoredTitle } from './project-intent.ts';
 type Visibility = { revision: string | null; version: number };
 type Source = { source_text: string; source_hash: string; source_path?: string; files?: Record<string, string>;
   manifest?: unknown; workspace?: { code_commit?: string } };
+export function SoapTables({tables}: {tables: Branch['soap_tables']}) {
+  if (!tables) return null;
+  if (!tables.length) return <p>В этой ревизии нет закреплённых таблиц SOAP. Для запуска потребуются входы модели.</p>;
+  return <details><summary>Таблицы SOAP в ревизии ({tables.length})</summary>
+    <ul>{tables.map(table => <li key={table.name}>{table.name} · {table.size_bytes.toLocaleString('ru-RU')} байт</li>)}</ul>
+  </details>;
+}
+
 export function SnapshotSource({ endpoint, items }: { endpoint: (graph: string) => string; items: Record<string, Entity> }) {
   const [graph, setGraph] = useState(''), [file, setFile] = useState('');
   const url = graph ? endpoint(graph) : '';
@@ -92,11 +100,12 @@ export function PublishedProject({ info, user, onBack, onCopy }: { info: Publish
   const access = useQuery({ queryKey: ['published-access', info.id, info.revision],
     queryFn: () => request<{ scope_key: string }>(root + '/status'), refetchInterval: 4000, refetchIntervalInBackground: true, gcTime: 0 });
   const view = useQuery({ queryKey: ['published', info.id, info.revision, access.data?.scope_key], enabled: !!access.data && !access.error,
-    queryFn: () => request<{ project: Branch['project']; title: string; revision: string; full_read: boolean }>(root), gcTime: 0 });
+    queryFn: () => request<{ project: Branch['project']; soap_tables?: Branch['soap_tables']; title: string; revision: string; full_read: boolean }>(root), gcTime: 0 });
   return <main className="projects project-history"><header><h1>Публичная версия</h1><button onClick={onBack}>К проектам</button></header>
     {access.error || view.error ? <p role="alert">{String(access.error ?? view.error)}</p> : view.data && <><h2>{view.data.title}</h2>
 
       <details><summary>Снимок конфигурации</summary><pre>{shownJson(view.data.project)}</pre></details>
+      <SoapTables tables={view.data.soap_tables} />
       {view.data.full_read && <SnapshotSource items={view.data.project.items ?? {}} endpoint={g => root + '?graph=' + encodeURIComponent(g)} />}
       {view.data.full_read && <ForkForm project={info.id} revision={info.revision} user={user} onCopy={onCopy} />}
     </>}

@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+from planner.storage.layout import default_root
 from planner.errors import PlannerError
 
 
@@ -19,7 +20,7 @@ def output(value):
 def parser():
     """Аргументы path являются локальными параметрами оператора, не входом browser config."""
     root = argparse.ArgumentParser(description="Планировщик научных экспериментов")
-    root.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", "data")))
+    root.add_argument("--data-root", type=Path, default=default_root())
     sub = root.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="Веб-сервер; вычисления выполняют отдельные workers")
     serve.add_argument("--host", default="127.0.0.1")
@@ -34,6 +35,8 @@ def parser():
     worker.add_argument('--executor', choices=('connected', 'offline-process', 'podman'), default='connected',
         help='offline-process: установленный локальный job без БД; только доверенный код, не sandbox')
     worker.add_argument('--launcher-config', help='Серверный JSON profile/key/policy для podman executor')
+    layout = sub.add_parser('storage-migrate', help='Перенести остановленное локальное хранилище в каталог --data-root')
+    layout.add_argument('--source', required=True, type=Path)
     bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
@@ -115,6 +118,10 @@ def main(argv=None):
 
 def dispatch(args):
     """CLI адаптирует транспорт, а не реализует вторую копию вычислительного workflow."""
+    if args.command == 'storage-migrate':
+        from aps_app.deploy.storage import migrate
+        output(migrate(args.source, args.data_root))
+        return
     if args.command == 'scenario':
         from aps_app.jobs.scenario_runner import main as run_workflow
         return run_workflow(args.workflow_name, argv=['--data-root', str(args.data_root), *args.workflow_arguments])

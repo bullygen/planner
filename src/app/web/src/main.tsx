@@ -1,8 +1,7 @@
-import { useDeferredValue, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { request, setCsrf, projectUrl } from './api.ts';
-import { Workbench } from './workbench.tsx';
 import ProjectHistory from './project-history.tsx';
 import ProjectMembers from './project-members.tsx';
 import ProjectInputs from './project-inputs.tsx';
@@ -10,10 +9,9 @@ import { PublicCatalogue, PublishedProject } from './project-publication.tsx';
 import type { Published } from './project-publication.tsx';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/inter/wght-italic.css';
-import '@xyflow/react/dist/style.css';
-import 'dockview/dist/styles/dockview.css';
 import './style.css';
 
+const Workbench = lazy(() => import('./workbench.tsx').then(module => ({default: module.Workbench})));
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 type Session = { user: { user_id: string; username: string; role: string }; csrf_token: string; auth_required?: boolean };
 
@@ -57,8 +55,10 @@ function Application() {
   if (!session.data || session.error) return <Login onLogin={() => { queries.clear(); void session.refetch(); }} />;
   const user = session.data.user;
   function openCopy(id: string) { setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] }); setPublication(null); setHistory(null); setOpened({ id, branch: 'main' }); }
-  if (opened) return <Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
-    user={user.user_id} onBack={() => setOpened(null)} />;
+  if (opened) return <Suspense fallback={<p role="status">Открывается проект…</p>}>
+    <Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
+      user={user.user_id} onBack={() => setOpened(null)} />
+  </Suspense>;
   if (history) return <ProjectHistory key={user.user_id + history.id} project={history.id} title={history.title} user={user.user_id}
     canPublish={history.is_owner && session.data.auth_required !== false} onCopy={openCopy}
     onBack={() => setHistory(null)} onOpen={branch => { setOpened({ id: history.id, branch }); setHistory(null); }} />;

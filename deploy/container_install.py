@@ -120,7 +120,7 @@ def install(state, data, *, soap=True, build_jobs=2):
     link.replace(state / 'active')
     print('Установка завершена.', flush=True)
     if soap_status and soap_status['state'] == 'AWAITING_INPUTS':
-        print(f'SOAP собран. Скопируйте данные в {data / "system/simulators/soap/Files"}, затем выполните '
+        print(f'SOAP собран. Скопируйте данные в {data / "projects/model-inputs/models/soap/Files"}, затем выполните '
               'bash deploy/container-install.sh --finalize-soap', flush=True)
     else:
         print('Запуск: bash deploy/container-start.sh', flush=True)
@@ -176,7 +176,7 @@ def main():
             raise SystemExit(f'Проверка SOAP не завершена (код {exc.returncode}); причина указана выше. '
                              'После исправления входов повторите --finalize-soap.') from None
     else:
-        install(state, Path(os.environ.get('APS_DATA_ROOT', REPOSITORY / 'data')),
+        install(state, Path(os.environ.get('APS_DATA_ROOT', REPOSITORY / 'build/aps')),
                 soap=not args.without_soap, build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')))
 
 

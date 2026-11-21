@@ -1,3 +1,4 @@
+import {openSelection,markField,applySelection} from './calendar-selection.mjs';
 import path from 'node:path';
 import {readFile,writeFile} from 'node:fs/promises';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -27,8 +28,9 @@ try{
   await pane.getByText('Период отображения',{exact:true}).click();
   await pane.getByLabel('От, с',{exact:true}).fill('0');await pane.getByLabel('До, с',{exact:true}).fill(String(end));
   await button('Показать период').click();await pane.getByText('Период отображения',{exact:true}).click();
-  await button('Графики').click();const add=pane.getByLabel('Добавить график',{exact:true});
-  for(const selected of [battery,storage]) await add.selectOption(selected.id);
+  const picker=await openSelection(pane);
+  for(const selected of [battery,storage])await markField(picker,selected.id);
+  await applySelection(picker);
   const fig=pane.locator('.aps-calendar-figure');
   await expect.poll(()=>fig.locator('.scatterlayer path.js-line').count(),{timeout:16000}).toBeGreaterThanOrEqual(2);
   const geometry=await fig.evaluate(el=>{

@@ -26,7 +26,13 @@ if [[ ${ID:-} != ubuntu && ${ID:-} != debian ]]; then
     exit 2
 fi
 export APS_CONTAINER_STATE=${APS_CONTAINER_STATE:-"$APS_REPOSITORY/build/container"}
-export APS_DATA_ROOT=${APS_DATA_ROOT:-"$APS_REPOSITORY/data"}
+if [[ -z "${APS_DATA_ROOT:-}" ]]; then
+    APS_DATA_ROOT="$APS_REPOSITORY/build/aps"
+    if [[ ! -e "$APS_DATA_ROOT" && -d "$APS_REPOSITORY/data/projects" ]]; then
+        APS_DATA_ROOT="$APS_REPOSITORY/data"
+    fi
+fi
+export APS_DATA_ROOT
 export APS_BUILD_JOBS=${APS_BUILD_JOBS:-2}
 if [[ ! $APS_BUILD_JOBS =~ ^[1-9][0-9]*$ ]]; then
     echo 'APS_BUILD_JOBS должен быть положительным целым числом.' >&2

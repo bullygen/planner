@@ -36,8 +36,7 @@ class JobManager:
         self.HEAVY_OPERATIONS = {item['operation'] for item in descriptors if item['execution_kind'] in {'worker', 'trainer'}}
         self.TRAINING_OPERATIONS = {item['operation'] for item in descriptors
                                     if item['task'] is None and item['execution_kind'] == 'trainer'}
-        self.path = store.root / "system" / "jobs.sqlite"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = store.root / "aps.sqlite"
         from aps_app.db.database import Database
         from aps_app.jobs.queue_store import SQLQueueStore
         if queue_store is None:
@@ -79,7 +78,7 @@ class JobManager:
             connection.close()
 
     def enqueue(self, project_id, operation, object_name, attributes, owner, expected_fingerprint, *,
-                project_snapshot=None, revision_context=None, connection=None, selected_environment=None):
+                project_snapshot=None, revision_context=None, connection=None, selected_environment=None, model_inputs=None):
         """Зафиксировать полную исходную MSB graph под project lock до постановки в очередь."""
         if operation not in self.HEAVY_OPERATIONS:
             raise PlannerError("OPERATION_NOT_HEAVY", "Эта операция не является worker job")
@@ -100,7 +99,8 @@ class JobManager:
             subject = job_subject(project, object_name)
             from planner import MissionPlanner
             from planner.ports.operation import portable
-            planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store)
+            planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store,
+                                     model_inputs=model_inputs)
             cleanup.callback(planner.close)
             attributes = portable(planner.validate_request(operation, subject, attributes))
             # The request must be portable before any run directory or database row is created.
@@ -145,7 +145,11 @@ class JobManager:
                                            attributes['compute_budget'] | {'requirements': requirements})
             from planner.domain.jobs import JobEnvelope, artifact_references
             from planner.runtime.provenance import software_manifest
-            inputs = artifact_references(project.to_dict())
+            from planner.plugins.twin.spacecraft.soap_storage import requires_soap, pin_inputs
+            raw_project = project.to_dict()
+            if model_inputs is None:
+                model_inputs = {'soap': pin_inputs(self.store, project_id)} if requires_soap(raw_project) else {}
+            inputs = artifact_references([raw_project, model_inputs])
             for reference in inputs:
                 self.store.artifact_path(project_id, reference)
             from aps_app.jobs.environment import environment_digest, executor_manifest
@@ -163,14 +167,14 @@ class JobManager:
                     'manifest_ref': reference.to_dict()}
             directory = root / "runs" / job_id
             directory.mkdir()
-            atomic_json(directory / "input-project.json", project.to_dict())
+            atomic_json(directory / "input-project.json", raw_project)
             snapshot = self.store.put_artifact_file(project_id, directory / 'input-project.json',
                 role='job-input-project', media_type='application/json')
             envelope = JobEnvelope.create(name=job_id, job_id=job_id, project_id=project_id,
                 operation=operation, object_name=object_name, attributes=attributes, owner=owner,
                 execution_kind=kind, execution_requirements=requirements, operation_contract=contract,
                 project_fingerprint=expected_fingerprint, input_project=snapshot, input_artifacts=inputs,
-                engine_digest=versions, provenance={'executor': executor, **({'environment': environment} if environment else {}), **(
+                engine_digest=versions, provenance={'executor': executor, **({'model_inputs': model_inputs} if model_inputs else {}), **({'environment': environment} if environment else {}), **(
                     {'experiment_revision': revision_context} if revision_context is not None else {})},
                 retry_policy='manual' if descriptor.side_effect_class == 'external' else 'recompute')
             atomic_json(directory / "request.json", envelope.to_dict())

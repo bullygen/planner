@@ -11,6 +11,7 @@ from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
 from planner.domain.publications import KEY, validate_publications
+from planner.plugins.twin.spacecraft.soap_storage import requires_soap
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest
 
@@ -72,7 +73,7 @@ class ProjectReviews:
             return row, snapshot, doc, (doc['items'], json.loads(row['source_refs']), json.loads(row['prepared_refs']))
         _, _, base_doc, base = read(record['base_revision'])
         source_row, _, source_doc, source = read(record['source_revision'])
-        _, target_snapshot, target_doc, current = read(target)
+        target_row, target_snapshot, target_doc, current = read(target)
         if _header(source_doc) != _header(base_doc):
             raise PlannerError('REVIEW_CONFLICT', 'Метаданные корня требуют отдельного согласования')
         changed, additions, conflicts = [], [], []
@@ -89,6 +90,11 @@ class ProjectReviews:
                 additions.append(name)
             else:
                 conflicts.append(name)
+        incoming_inputs = source_row['model_inputs_ref']
+        target_inputs = target_row['model_inputs_ref']
+        if (target != record['base_revision'] and incoming_inputs and target_inputs and incoming_inputs != target_inputs
+                and any(requires_soap(source_doc['items'][name]) for name in additions)):
+            conflicts.append('Таблицы SOAP')
         return changed, additions, conflicts, source_row, source_doc, target_snapshot
 
     def propose(self, project, actor, *, branch, revision, title, request_key):
@@ -190,5 +196,9 @@ class ProjectReviews:
             return {name: json.loads(self.store.read_artifact(project, ArtifactRef.from_dict(refs[name])))
                     for name in additions if name in refs}
         journal = self.store.put_artifact_file(project, path, role='revision-journal')
+        inputs = self._revision_inputs(project, self._revision(connection, project, parent_id))
+        if any(requires_soap(source_doc['items'][name]) for name in additions):
+            inputs = self._revision_inputs(project, source_row) or inputs
         return self._publish(connection, target, review['author'], parent_id=parent_id, journal_ref=journal,
-            source_documents=inherited('source_refs').values(), prepared_documents=inherited('prepared_refs'))
+            source_documents=inherited('source_refs').values(), prepared_documents=inherited('prepared_refs'),
+            model_inputs=inputs or {})

@@ -1,6 +1,5 @@
 """Настраиваемые GUI бюджеты worker/trainer; физические пределы не подменяются."""
 
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -9,7 +8,7 @@ import psutil
 
 from aps_app.jobs.compute_budget import DEFAULT_LIMITS, default_limits, validate_limits
 from planner.errors import PlannerError
-from planner.storage.local_project_store import atomic_json, digest
+from planner.storage.local_project_store import digest
 
 
 def resource_ceilings():
@@ -54,13 +53,21 @@ def resource_ceilings():
     return caps
 
 
-def policy_status(data_root):
-    """GUI получает текущие значения, доступные потолки и версию настроек."""
+def _database(data_root):
+    from sqlalchemy import inspect
+    from aps_app.db.database import Database
+    database = Database.for_root(data_root, migrate=False)
+    if not inspect(database.engine).has_table('installation_settings'):
+        database.migrate()
+    return database
+
+
+def _status(data_root, encoded):
     path = Path(data_root) / 'system' / 'resource-policy.json'
     caps = resource_ceilings()
-    if path.exists():
+    if encoded is not None or path.is_file():
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(encoded if encoded is not None else path.read_text())
         except (OSError, ValueError):
             raise PlannerError("COMPUTE_BUDGET_INVALID", "Не удалось прочитать сохранённую политику ресурсов") from None
         policies = record.get('policies') if isinstance(record, dict) else None
@@ -85,13 +92,23 @@ def policy_status(data_root):
                             "applies_to": "new_jobs; existing_job_snapshot_is_preserved"}}
 
 
+def policy_status(data_root):
+    from contextlib import closing
+    from sqlalchemy import select
+    from aps_app.db.schema import installation_settings as settings
+    with closing(_database(data_root)) as database, database.transaction() as connection:
+        encoded = connection.scalar(select(settings.c.value).where(settings.c.name == 'resource-policy'))
+    return _status(data_root, encoded)
+
+
 def update_policy(data_root, policies, revision):
-    """Вызов разрешён только admin API; записать атомарно под блокировкой."""
-    root = Path(data_root) / 'system'
-    root.mkdir(parents=True, exist_ok=True)
-    with (root / 'resource-policy.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        current = policy_status(data_root)
+    """Apply the expected revision and both role limits in one database transaction."""
+    from contextlib import closing
+    from sqlalchemy import select, update
+    from aps_app.db.schema import installation_settings as settings
+    with closing(_database(data_root)) as database, database.transaction(write=True) as connection:
+        row = settings.c.name == 'resource-policy'
+        current = _status(data_root, connection.scalar(select(settings.c.value).where(row).with_for_update()))
         if revision != current['revision']:
             raise PlannerError("REVISION_CONFLICT", "Настройки ресурсов уже изменены; обновите форму")
         if not isinstance(policies, dict) or set(policies) != {"worker", "trainer"}:
@@ -102,5 +119,6 @@ def update_policy(data_root, policies, revision):
                 raise PlannerError("COMPUTE_BUDGET_INVALID", "Укажите все поля бюджета роли")
             if any(values[key] > limit for key, limit in current['ceilings'][kind].items()):
                 raise PlannerError("RESOURCE_CAPACITY_EXCEEDED", "Запрос превышает доступные серверные RAM/CPU", role=kind)
-        atomic_json(root / 'resource-policy.json', {"policies": policies})
-        return policy_status(data_root)
+        encoded = json.dumps({'policies': policies})
+        connection.execute(update(settings).where(row).values(value=encoded))
+        return _status(data_root, encoded)

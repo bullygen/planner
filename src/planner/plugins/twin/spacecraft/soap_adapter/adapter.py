@@ -54,11 +54,19 @@ class SoapAdapter:
             raise PlannerError('SIMULATOR_OPTIONS_INVALID', 'Выберите backend либо корень установки')
         self._simulator, self._root = simulator, root
         self._data_root = data_root
+        self._scratch = None
 
     @property
     def simulator(self):
         if self._simulator is None:
-            self._simulator = SoapSimulator(root=self._root, data_root=self._data_root, before_native_call=consume_simulator_call)
+            data = self._data_root
+            if data is None:
+                from tempfile import TemporaryDirectory
+                from planner.plugins.twin.spacecraft.soap_storage import prepare_files
+                self._scratch = TemporaryDirectory(prefix='aps-soap-adapter-')
+                data = Path(self._scratch.name)
+                prepare_files(None, None, data/'Files', {})
+            self._simulator = SoapSimulator(root=self._root, data_root=data, before_native_call=consume_simulator_call)
         backend = self._simulator
         # Cache delegates calls to its original backend; count actual launches only.
         from soap_adapter.cache import CachedSoapSimulator
@@ -67,6 +75,11 @@ class SoapAdapter:
         if isinstance(backend, SoapSimulator):
             backend.before_native_call = consume_simulator_call
         return self._simulator
+
+    def close(self):
+        if self._scratch is not None:
+            self._scratch.cleanup()
+            self._simulator = self._scratch = None
 
     def _call(self, method, *args, **kwargs):
         try:

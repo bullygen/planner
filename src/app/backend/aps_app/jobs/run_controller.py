@@ -77,7 +77,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
         """Durable progress переживает перезапуск web процесса."""
         jobs.update(job_id, token, progress=value)
 
-    planner = MissionPlanner(project, artifact_store=store, run_directory=directory, job_reader=jobs.get,
+    planner = MissionPlanner(project, artifact_store=store, run_directory=directory, model_inputs=request.get("provenance", {}).get("model_inputs"), job_reader=jobs.get,
                              journal_path=directory / "journal.json", control=control, progress=progress)
     cleanup.callback(planner.close)
     fixed_environment = request.get('provenance', {}).get('environment')

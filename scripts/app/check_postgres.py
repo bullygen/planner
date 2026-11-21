@@ -21,20 +21,20 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--output', type=Path, help='Optionally retain the PostgreSQL logs and test results')
     parser.add_argument('--test-mode', choices=('source', 'installed'), default='source')
     parser.add_argument('tests', nargs='*', default=['tests/app/server/test_queue_store.py'])
     args = parser.parse_args()
     prefix = args.distribution.resolve()
     binary = prefix / 'usr/lib/postgresql/16/bin'
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
     group = Path('/proc/self/cgroup').read_text()
     assert 'aps-local-check-' in group, 'Run through scripts/local_check.py'
     env = dict(os.environ, LD_LIBRARY_PATH=str(prefix / 'usr/lib/x86_64-linux-gnu'),
                PYTHONPATH=str(ROOT / 'src/app/backend') if args.test_mode == 'source' else '')
     with tempfile.TemporaryDirectory(prefix='aps-postgres-') as temporary:
         temporary = Path(temporary)
+        output = args.output.resolve() if args.output else temporary
+        output.mkdir(parents=True, exist_ok=True)
         data, socket = temporary / 'data', temporary / 'socket'
         socket.mkdir(mode=0o700)
         with (output / 'initdb.log').open('w') as log:
@@ -56,15 +56,18 @@ def main():
             assert Path(f'/proc/{pid}/cgroup').read_text() == group, 'PostgreSQL escaped the bounded check'
             version = subprocess.check_output([str(binary / 'postgres'), '--version'], env=env, text=True).strip()
             env['APS_TEST_DATABASE_URL'] = 'postgresql+psycopg://' + getpass.getuser() + '@/postgres?' + urlencode({'host': str(socket)})
+            print(version, flush=True)
+            recording = ['--junitxml=' + str(output/'tests.xml')] if args.output else []
             result = subprocess.run([sys.executable, '-I', '-m', 'pytest', '-c', 'pytest-app.ini', '-o',
-                                    'pythonpath=. src/app/backend' if args.test_mode == 'source' else 'pythonpath=.', '-q', *args.tests,
-                                    '--junitxml=' + str(output / 'tests.xml')], cwd=ROOT, env=env, check=False)
-            with (binary / 'postgres').open('rb') as stream:
-                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-            report = {'postgres': version, 'binary_sha256': digest, 'same_cgroup': True,
-                      'tcp_listener': False, 'tests': args.tests, 'exit_code': result.returncode,
-                      'scope': 'local repository contract; not target-server acceptance'}
-            (output / 'receipt.json').write_text(json.dumps(report, indent=2) + '\n')
+                                    'pythonpath=. src/app/backend' if args.test_mode == 'source' else 'pythonpath=.', '-q', '-p', 'no:cacheprovider',
+                                    '--basetemp', str(temporary/'pytest'), *args.tests, *recording], cwd=ROOT, env=env, check=False)
+            if args.output:
+                with (binary / 'postgres').open('rb') as stream:
+                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+                report = {'postgres': version, 'binary_sha256': digest, 'same_cgroup': True,
+                          'tcp_listener': False, 'tests': args.tests, 'exit_code': result.returncode,
+                          'scope': 'local repository contract; not target-server acceptance'}
+                (output / 'receipt.json').write_text(json.dumps(report, indent=2) + '\n')
             raise SystemExit(result.returncode)
         finally:
             if (data / 'postmaster.pid').exists():

@@ -26,7 +26,7 @@ class PreparedInputs(GeneratorControls):
         origin = self.projects.read_preparation(project, row['branch_id'], actor, object_name=object_name, revision=base_revision)
         if origin['status'] != 'prepared_snapshot' or not origin.get('parameters'):
             raise PlannerError('SOURCE_PARAMETER_UNDECLARED', 'У этого снимка нет объявленных параметров кода')
-        repository = self.repository(row['id'])
+        repository = self.repository(row['project_id'], row['id'])
         declaration = manifest(repository.content(row['head_commit'], 'aps-project.json'))
         declared = {key: {field: value for field, value in spec.items() if field in {'symbol', 'title', 'unit', 'targets', 'overrides'}}
                     for key, spec in origin['parameters'].items()}
@@ -87,7 +87,7 @@ class PreparedInputs(GeneratorControls):
                         require(access, 'edit', path='')
                     for target in targets:
                         require(access, 'edit', path=encode(('items', origin['bindings'][target['binding']], *map(str, target['path']))))
-                repository = self.repository(workspace)
+                repository = self.repository(project, workspace)
                 updated, updated_files, parameters = patch(declaration, files, values, origin['bindings'])
                 parameters = {key: parameters[key] for key in origin['parameters']}
                 from aps_app.code.collection_overrides import load_bases, validate_values
@@ -171,7 +171,7 @@ class PreparedInputs(GeneratorControls):
         return {'entities': entities, 'producer': producer, 'files': bundle['files']}
 
     def _preparation_current(self, row, document):
-        repository = self.repository(row['id']); files = repository.files(row['head_commit'])
+        repository = self.repository(row['project_id'], row['id']); files = repository.files(row['head_commit'])
         changed = [name for name, ref in document['files'].items() if name not in files
             or source_hash(repository.content(row['head_commit'], name)) != ref['sha256']]
         if changed:

@@ -26,7 +26,7 @@ def isolated_soap(tmp_path, monkeypatch):
     atomic_json(root / "status.json", {"active": {"commit": "fixture", "installed_at": "old"}})
     monkeypatch.setenv("MISSION_PLANNER_SOAP_ROOT", str(root))
     monkeypatch.setenv("MISSION_PLANNER_DATA", str(tmp_path / "app-data"))
-    monkeypatch.setattr("planner.plugins.runtime_provenance.soap_data_root", lambda *_: root / "data")
+    monkeypatch.setattr("planner.plugins.twin.spacecraft.soap_storage.catalogue_root", lambda *_: root / "data")
     return root
 
 
@@ -210,14 +210,17 @@ def test_soap_context_stable_after_lazy_creation_and_rebound_between_projects(tm
     before = twin.provenance_inputs()
     assert twin._simulator is None
     simulator = twin.simulator  # Создаёт только пустой history каталог; native не запускается.
-    assert simulator.data_root == (tmp_path / "one/system/simulators/soap").resolve()
+    assert simulator.data_root.parent == (tmp_path / "one/projects/one/models/soap").resolve()
     assert not simulator.root.is_relative_to(simulator.data_root)
     assert twin.provenance_inputs() == before
     two = MissionPlanner(MissionProject(name="two"), artifact_store=ProjectStore(tmp_path / "two"), registry=one.registry)
     second = two.registry.get("twin", "soap").simulator
-    assert second.data_root == (tmp_path / "two/system/simulators/soap").resolve()
+    assert second.data_root.parent == (tmp_path / "two/projects/two/models/soap").resolve()
     assert second.root == simulator.root
     assert twin.simulator is simulator
+    one.close()
+    two.close()
+    assert not (simulator.data_root/"Files").exists() and simulator.history_dir.is_dir()
 
 
 def test_replay_version_gate_before_clone_and_empty_journal_roundtrip(tmp_path, isolated_soap):

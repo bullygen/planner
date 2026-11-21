@@ -37,6 +37,7 @@ from aps_app.projects.sharing import ProjectSharing
 from aps_app.projects.reviews import ProjectReviews
 from planner import MissionPlanner
 from planner.domain import ArtifactRef, MissionProject
+from planner.plugins.twin.spacecraft.soap_storage import pin_inputs, requires_soap
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest, json_bytes
 
@@ -91,9 +92,30 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             raise PlannerError('REVISION_INTEGRITY', 'Не совпала идентичность сохранённой ревизии')
         return result
 
+    def _revision_inputs(self, project_id, row):
+        raw = row['model_inputs_ref']
+        if raw is None:
+            return None
+        ref = ArtifactRef.from_dict(json.loads(raw))
+        return json.loads(self.store.read_artifact(project_id, ref))
+
+    def _input_preview(self, project_id, row, access, document):
+        if '' not in access['read_paths']:
+            return {}
+        inputs = self._revision_inputs(project_id, row)
+        if inputs is None:
+            return {'soap_tables': []} if requires_soap(document) else {}
+        return {'soap_tables': [{'name': name, 'size_bytes': ref['size_bytes']}
+                                for name, ref in sorted(inputs['soap'].items())]}
+
     def _publish(self, connection, project, actor, *, parent_id=None, journal_ref=None, source_document=None,
-                 prepared_documents=None, source_documents=()):
-        reference = self.store.put_artifact(project.name, json_bytes(project.to_dict()), role='experiment-revision')
+                 prepared_documents=None, source_documents=(), model_inputs=None):
+        document = project.to_dict()
+        if model_inputs is None and requires_soap(document):
+            model_inputs = {'soap': pin_inputs(self.store, project.name)}
+        model_ref = (self.store.put_artifact(project.name, json_bytes(model_inputs), role='revision-model-inputs')
+                     if model_inputs else None)
+        reference = self.store.put_artifact(project.name, json_bytes(document), role='experiment-revision')
         parent = self._revision(connection, project.name, parent_id) if parent_id else None
         source_refs = json.loads(parent['source_refs']) if parent is not None else {}
         prepared_refs = json.loads(parent['prepared_refs']) if parent is not None else {}
@@ -107,7 +129,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             parent_id=parent_id, author=actor, snapshot_ref=wire(reference.to_dict()),
             journal_ref=wire(journal_ref.to_dict()) if journal_ref else None,
             source_refs=wire(source_refs),
-            prepared_refs=wire(prepared_refs),
+            prepared_refs=wire(prepared_refs), model_inputs_ref=wire(model_ref.to_dict()) if model_ref else None,
             fingerprint=project.fingerprint(), created_at=datetime.now(UTC).isoformat()))
         return revision_id
 
@@ -172,10 +194,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             branch = self._branch(connection, project_id, branch_id)
             row = self._revision(connection, project_id, revision or branch['head_revision'])
             project = self._snapshot(project_id, row)
-            return {'project_id': project_id, 'branch_id': branch_id, 'revision': row['id'],
+            document = project.to_dict()
+            return {**self._input_preview(project_id, row, access, document),
+                    'project_id': project_id, 'branch_id': branch_id, 'revision': row['id'],
                     'head_revision': branch['head_revision'], 'protected': bool(branch['protected']),
                     'is_branch_owner': branch['owner'] == actor,
-                    'project': project_view(project.to_dict(), access['read_paths']), 'access': access}
+                    'project': project_view(document, access['read_paths']), 'access': access}
 
     def membership_page(self, project_id, actor, *, candidates=False, search='', offset=0, limit=30):
         self._page(limit, offset)
@@ -629,9 +653,10 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'])
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
                                                'format_id': source['format_id']}
+            pinned_inputs = self._revision_inputs(project_id, row)
             job = self.jobs.enqueue(project_id, operation, object_name, attributes, actor, row['fingerprint'],
                 project_snapshot=snapshot, revision_context=context, connection=connection,
-                selected_environment=selected_environment)
+                selected_environment=selected_environment, model_inputs=pinned_inputs if pinned_inputs and pinned_inputs.get('soap') else None)
             connection.execute(insert(submissions).values(project_id=project_id, user_id=actor,
                 request_key=request_key, request_hash=request_hash, job_id=job['id'], branch_id=branch_id, revision=revision))
             published = publication.submitted(connection, job['id'], revision) if publication is not None else {}
@@ -659,7 +684,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 self._published_view = key, data
             return data
 
-    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8):
+    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8, line_context=False, solver_section='both', constraint_goal=None, constraint_action=None, cursor_s=None, resource_id=None):
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
@@ -689,9 +714,18 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if calendar:
                 from planner.domain.run_outputs import selected_plan
                 plan, source = selected_plan(project, publications, output, job['operation'], step, variant)
+                if calendar in ('map','orbit'):
+                    from aps_app.projects.calendar_spatial import spatial_view
+                    return spatial_view(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
+                        layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,project=project,
+                        publications=publications,job=job,output=output,step=step,store=self.store)
+                if calendar == 'solver':
+                    from aps_app.projects.calendar_solver import inspector
+                    return inspector(plan,section=solver_section,goal=constraint_goal)
                 if calendar == 'series':
                     from aps_app.projects.calendar_series import project_series
-                    return project_series(project, publications, job, output, plan, step, plot_field, start_s, end_s, store=self.store, group_offset=group_offset, group_limit=group_limit)
+                    return project_series(project, publications, job, output, plan, step, plot_field, start_s, end_s,
+                                          store=self.store, group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
                 return plan, {**source, 'job': job_id, 'step': step, 'revision': submission['revision']}
             if field is not None:
                 from aps_app.projects.run_value import recorded_value

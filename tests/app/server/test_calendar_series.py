@@ -37,6 +37,18 @@ def test_empty_range_has_no_synthetic_endpoints():
     assert window_groups([(1,{'label':'resource'},1.,0.), (1,{'label':'resource'},13.,6.)],2.,12.) == {'groups':[], 'axis':None, 'next_offset':None}
 
 
+def test_line_window_retains_original_brackets_and_scales_to_visible_segment():
+    def render(pairs):
+        return window_groups(((1,{'label':'power'},t,v) for t,v in pairs),4,6,line_context=True)
+    page = render([(10.,100.),(0.,0.)])
+    assert page['groups'][0]['points'] == [(0.,0.),(10.,100.)]
+    assert 0 < page['axis']['range'][0] <= 40 < 60 <= page['axis']['range'][1] < 100
+    assert render([(0.,1.),(2.,None),(10.,9.)])['groups'] == []
+    assert render([(0.,1.),(3.,2.)])['groups'] == []
+    assert render([(4.,2.),(6.,3.),(7.,5.)])['groups'][0]['points'] == [(4.,2.),(6.,3.)]
+    assert render([(0.,1.),(5.,None),(10.,9.)])['groups'][0]['points'] == [(0.,1.),(5.,None),(10.,9.)]
+
+
 def test_schedule_overview_covers_the_last_action_and_half_open_boundaries():
     from aps_app.projects.calendar import window
     actions = [SimpleNamespace(name=f'scan-{i}', goal_id='target', start_s=float(i), duration_s=1., resources=['station'],
@@ -73,3 +85,89 @@ def test_matplotlib_labels_distinguish_small_changes_at_a_large_baseline():
     storage=axis_ticks(369599999999600.,369600000000000.,pad=True,count=4)
     assert storage['note'] == '+ 3,696×10¹⁴'
     assert clock_ticks('2014-04-23T13:00:00Z',0,1280)==[0,300,600,900,1200]
+
+
+def test_external_twin_fields_keep_sensor_identity_clock_units_and_discrete_states():
+    from aps_app.projects import calendar_channels as channels
+    rows=[{'time_s':t,'station_id':'A','entry_state':{'ready_s':t-1,'sensor':[
+        {'id':sensor,'voltage':voltage,'mode':mode,'enabled':mode=='on'} for sensor,voltage in pair]}}
+        for t,mode,pair in [(3.,'off',[('red',4.),('blue',5.)]),(6.,'on',[('blue',7.),('red',None)])]]
+    fields={}
+    list(channels.discover(rows,'custom:','Двойник','Исполнение',{'/entry_state/sensor/*/voltage':'V'},fields))
+    voltage=('entry_state','sensor',None,'voltage')
+    assert channels.parse_path(channels.identifier(voltage))==voltage
+    assert fields[voltage,'number']['unit']=='V' and fields[voltage,'number']['kind']=='number'
+    def get(key):
+        return channels.sample_channel(rows,('entry_state','sensor',None,key),kind={'voltage':'number','enabled':'switch','mode':'category'}[key],
+               reduce=lambda stream:window_groups(stream,0,9,line_context=True))
+    assert [g['points'] for g in get('voltage')['groups']]==[[(2.,4.),(5.,None)],[(2.,5.),(5.,7.)]]
+    assert get('mode')['axis']['labels']==['off','on']
+    assert get('enabled')['axis']['labels']==['Нет','Да']
+    rows.append({'other':{'sensor':2}})
+    assert list(channels.observations(rows[-1]))==[]
+
+
+def test_rule_panel_does_not_send_neuron_payload():
+    from aps_app.projects.calendar_solver import inspector
+    view={'schema':'gds-search-view-1','goals':[],'network':{'nodes':[1]},'weight_callback':{'calls':2}}
+    plan=SimpleNamespace(diagnostics={'gds_search_view':view},scenario=SimpleNamespace(config={}),violations=[],provenance={})
+    rules=inspector(plan,section='rules')
+    assert 'network' not in rules['search'] and 'weight_callback' not in rules['search']
+    assert inspector(plan,section='network')['search']['network']['nodes']==[1]
+    assert view['weight_callback']=={'calls':2}
+
+
+def test_external_terminal_state_uses_its_recorded_clock(tmp_path):
+    from aps_app.projects.calendar_channels import observations
+    store=ProjectStore(tmp_path/'store')
+    store.create('terminal')
+    file=tmp_path/'final.json'
+    file.write_text('{"servo":{"temperature":293.2},"voltage":4.5,"time_s":31}')
+    ref=store.put_artifact_file('terminal',file,role='structured-payload',media_type='application/json')
+    model=SimpleNamespace(payload_refs={'final_state':ref})
+    rows=saved_rows(store,'terminal',model,'final_state')
+    assert [(p,t,v) for row in rows for p,t,_,v in observations(row)]==[
+        (('servo','temperature'),31,293.2),(('voltage',),31,4.5)]
+
+
+def test_constraint_scope_keeps_other_scans_in_the_network():
+    from aps_app.projects.calendar_solver import inspector
+    goals={k:SimpleNamespace(name=k,resources=['dish'],windows=[],duration_s=1.) for k in ('A','B')}
+    view={'schema':'gds-search-view-1','goals':[{'goal':k,'values':[],'selected':-1} for k in goals],
+          'network':{'nodes':[]},'weight_callback':None}
+    trace={'series':[{'source':'placement_callback','constraint':'availability','goal':k,'points':[]} for k in goals]}
+    plan=SimpleNamespace(diagnostics={'gds_search_view':view,'gds_suitability':trace},
+                         goals=SimpleNamespace(items=goals),scenario=SimpleNamespace(config={}),provenance={},violations=[])
+    both=inspector(plan,section='both',goal='A')
+    assert [r['goal'] for r in both['rules']]==['A']
+    assert [r['goal'] for r in both['input_goals']]==['A']
+    assert [r['goal'] for r in both['search']['goals']]==['A','B']
+    assert len(inspector(plan,section='rules',goal='A')['search']['goals'])==1
+    assert len(view['goals'])==2
+
+
+def test_scientific_exposure_uses_published_clock_and_units_without_changing_records():
+    from aps_app.projects.calendar_channels import measurement_rows, published_units
+    dataset=SimpleNamespace(arrays={'units':{'flux_jy':'Jy','start_s':'s'}})
+    units=published_units(dataset)
+    records=[{'start_s':25.,'flux_jy':1.8},{'time_s':48.,'start_s':40.,'flux_jy':2.0},
+             {'time_s':None,'start_s':70.,'flux_jy':2.2}]
+    observed=list(measurement_rows(iter(records),units))
+    assert [r['time_s'] for r in observed]==[25.,48.,None] and units['flux_jy']=='Jy'
+    assert 'time_s' not in records[0]
+    assert list(measurement_rows(records,{'start_s':'ms'}))==records
+
+
+def test_calendar_ticks_and_action_starts_retain_utc_leap_seconds():
+    from aps_app.projects.calendar_axes import clock_ticks, utc_labels
+    epoch = '2016-12-31T23:59:60.250000000+00:00'
+    ticks = clock_ticks(epoch, 0., 3.)
+    assert .75 in ticks
+    assert utc_labels(epoch, [0, .5, .75]) == [
+        '2016-12-31T23:59:60.250000000Z', '2016-12-31T23:59:60.750000000Z',
+        '2017-01-01T00:00:00.000000000Z']
+    # Civil minute ticks after midnight are one SI second later than POSIX subtraction.
+    epoch = '2016-12-31T23:50:00Z'
+    ticks = clock_ticks(epoch, 0., 1280.)
+    assert 601 in ticks and 600 not in ticks
+    assert utc_labels(epoch, [601]) == ['2017-01-01T00:00:00.000000000Z']

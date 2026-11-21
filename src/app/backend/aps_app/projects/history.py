@@ -71,7 +71,13 @@ class ProjectHistory:
             require(access, 'read')
             def view(identity):
                 row = self._revision(connection, project_id, identity)
-                return project_view(self._snapshot(project_id, row).to_dict(), access['read_paths'])
+                view = project_view(self._snapshot(project_id, row).to_dict(), access['read_paths'])
+                if '' in access['read_paths']:
+                    inputs = self._revision_inputs(project_id, row) or {}
+                    view['model_inputs'] = {'soap': {
+                        name: {'size_bytes': ref['size_bytes'], 'sha256': ref['sha256']}
+                        for name, ref in inputs.get('soap', {}).items()}}
+                return view
             page = list(islice(_changes(view(before), view(after)), offset, offset + limit + 1))
         changes = [{'path': encode(path), 'kind': kind,
                     'before': _preview(old) if kind != 'added' else None,

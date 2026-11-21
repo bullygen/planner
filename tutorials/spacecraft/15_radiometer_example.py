@@ -1,8 +1,8 @@
 """Короткий SOAP-сценарий с явно заданным учебным радиометром.
 
 make_configuration создаёт только научные входы, make_intent — задачу аппарата.
-Запуск файла сохраняет входной JSON и не вызывает симулятор. Для исполнения
-через MissionPlanner нужен установленный SoapAdapter и готовый SOAP runtime.
+Запуск файла сохраняет входной JSON. С ключом --stages он также выполняет
+открытую программу через MissionPlanner, установленный SoapAdapter и SOAP runtime.
 Поток и характеристики приёмника синтетические, не паспорт аппаратуры.
 """
 
@@ -347,7 +347,7 @@ def resource_inputs(horizon_s):
     }
 
 
-def make_configuration(target_id, *, band="GP3"):
+def make_configuration(target_id, *, band="GP3", reference_target=None):
     """Вернуть science.radiometer для указанной пары ID источника и диапазона.
 
     Поток постоянен: 5 Jy; SEFD 1000 Jy, полоса 1 MHz, одна поляризация.
@@ -360,6 +360,10 @@ def make_configuration(target_id, *, band="GP3"):
         ("efficiency", "dimensionless", "1", 1.0),
         ("flux", "flux_density", "Jy", 5.0),
     ]
+    sources = [{"target_id": target_id, "band": band, "flux_parameter": "flux"}]
+    if reference_target is not None:
+        definitions.append(("reference_flux", "flux_density", "Jy", 2.0))
+        sources.append({"target_id": reference_target, "band": band, "flux_parameter": "reference_flux"})
     records = [
         ParameterRecord(
             parameter_id=key,
@@ -382,7 +386,7 @@ def make_configuration(target_id, *, band="GP3"):
         "schema_version": "single-dish-radiometry-1.0",
         "parameter_registry": registry.to_dict(),
         "receivers": {band: {key: key for key in ("sefd", "bandwidth", "polarizations", "efficiency")}},
-        "sources": [{"target_id": target_id, "band": band, "flux_parameter": "flux"}],
+        "sources": sources,
         "data_location": "acquired",
         "noise": {"type": "independent", "source_ref": "declared-independent-thermal-noise"},
         "rank_rtol": 1e-12,
@@ -390,28 +394,57 @@ def make_configuration(target_id, *, band="GP3"):
     }
 
 
-def make_intent(*, seed=42):
-    """Вернуть ExperimentIntent с одной экспозицией 4 s и записью 0.5 MB/s.
+def set_reference_pointing(scene, off):
+    """Вариант программы с отдельным наведением для общего опорного измерения."""
+    import math
+    from planner.domain import TimeWindow
+    from planner.physics.spacecraft.orientation import attitude_for_target
+
+    scene.horizon_s = 88.
+    config = scene.config
+    config["soap_payload"]["simulation"]["interval"] = scene.horizon_s
+    config["resources"]["base_power_w"][0]["end_s"] = scene.horizon_s
+    source = config["sources"][0]
+    # Оба источника имеют заданные синтетические потоки. Разные направления
+    # требуют проверки фактического манёвра SOAP между экспозициями.
+    ra, dec = source["ra_rad"] + math.radians(.25), source["dec_rad"]
+    reference = {**source, "source_id": "reference-direction", "ra_rad": ra}
+    config["sources"].append(reference)
+    off.target_id = reference["source_id"]
+    off.windows = [TimeWindow(name="reference-window", start_s=77., end_s=81.)]
+    direction = [math.cos(dec)*math.cos(ra), math.cos(dec)*math.sin(ra), math.sin(dec)]
+    off.parameters["target_quaternion_wxyz"] = attitude_for_target(direction, [1., 0., 0.], [0., 0., 1.], 0.)
+    return off.target_id
+
+
+def make_intent(*, seed=42, on_off=False):
+    """Задать экспозиции по 4 s и запись 0,5 MB/s. Вариант ON/OFF содержит два ON и общий OFF.
 
     seed сохраняется в задаче. Динамика исполняется внешней SOAP только при
     последующем вызове планирования или моделирования, а не этой фабрикой.
     """
-    intent = build_spacecraft_input(seed=seed, exposure_s=4.0, scan_count=1)
+    intent = build_spacecraft_input(seed=seed, exposure_s=4.0, scan_count=3 if on_off else 1)
     scene = intent.scenario
     scene.profile.observation, scene.profile.science = ("radiometer_observation", "radiometer_gls")
-    goal = intent.goals.get_items()[0]
-    goal.parameters["bands"] = ["GP3"]
-    goal.parameters["recording_streams"] = [
-        {
-            "band": "GP3",
-            "representation": "real",
-            "sample_rate_hz": 2000000.0,
-            "bits_per_sample": 2,
-            "streams": 1,
-            "group_fractions": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        }
-    ]
-    scene.config["science"] = {"radiometer": make_configuration(goal.target_id)}
+    goals = list(intent.goals.get_items())
+    for goal in goals:
+        goal.parameters["bands"] = ["GP3"]
+        goal.parameters["recording_streams"] = [
+            {
+                "band": "GP3",
+                "representation": "real",
+                "sample_rate_hz": 2000000.0,
+                "bits_per_sample": 2,
+                "streams": 1,
+                "group_fractions": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            }
+        ]
+    reference = set_reference_pointing(scene, goals[-1]) if on_off else None
+    instrument = make_configuration(goals[0].target_id, reference_target=reference)
+    if on_off:
+        instrument["on_off_pairs"] = [{"on_goal": goal.name, "off_goal": goals[-1].name, "band": "GP3"}
+                                       for goal in goals[:-1]]
+    scene.config["science"] = {"radiometer": instrument}
     scene.config["soap_timeout_s"] = 15.0
     scene.config["transition"]["max_native_evaluations"] = 12
     intent.provenance.update(
@@ -422,14 +455,45 @@ def make_intent(*, seed=42):
     return intent
 
 
+def run_experiment(planner, project):
+    """Связать отсчёт потока с выполненной экспозицией и оценкой его ошибки."""
+    intent = project.get_item("spacecraft-demo")
+    # aps:region radiometry v2
+    # aps:node schedule
+    schedule = planner.schedule(intent)
+    # aps:node check
+    checked = planner.check(schedule)
+    # aps:node execute
+    execution = planner.simulate(checked, seed=42)
+    # aps:node measure
+    measurements = planner.synthesize(execution, seed=42)
+    # aps:node estimate
+    estimate = planner.infer(measurements)
+    # aps:end radiometry
+    return checked, execution, measurements, estimate
+
+
 def main():
-    """Записать вход задачи в --output без запуска её физического исполнения."""
+    """Сохранить постановку и, по выбору, результаты её пяти операций."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--stages", action="store_true", help="Выполнить L2–L4 и записать результаты рядом с входом")
+    parser.add_argument("--on-off", action="store_true", help="Два измерения источника и одна общая опорная экспозиция")
     args = parser.parse_args()
-    intent = make_intent()
+    intent = make_intent(on_off=args.on_off)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + "\n")
+    if args.stages:
+        from planner import MissionPlanner
+        from planner.domain import MissionProject
+
+        project = MissionProject(name="radiometer-example")
+        project.add_item(intent)
+        with MissionPlanner(project) as planner:
+            values = run_experiment(planner, project)
+            result = {key: value.to_dict() for key, value in
+                      zip(("plan", "execution", "measurements", "estimate"), values, strict=True)}
+        args.output.with_suffix(".stages.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(args.output)
 
 

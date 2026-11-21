@@ -54,7 +54,7 @@ from planner import MissionPlanner
 from planner.domain import MissionProject
 
 make_intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent']
-intent = make_intent('data/system/science/ariadna/linux_p1550p2650.440t')
+intent = make_intent('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='eop-one-scan')
 project.add_item(intent)
 planner = MissionPlanner(project)
@@ -398,7 +398,7 @@ from planner.domain import MissionProject
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 
 intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
-    'data/system/science/ariadna/linux_p1550p2650.440t')
+    'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='eop-prior-comparison')
 project.add_item(intent)
 planner = MissionPlanner(project)

@@ -14,7 +14,7 @@ output_port и render_hints. Единицы, frame и time_scale объявля�
 input_types/result_types или допустимые форматы контракта. Общие виды:
 json, table, series, map, orbit, constraint_graph.
 
-Серверный [manifest окружения](../../app/architecture/ENVIRONMENTS.md)
+Серверный [manifest окружения](../../app/architecture/JOBS.md)
 собирает эти сведения и аннотации зарегистрированных типов. Presentation
 schema помогает общей форме; проверку MSB и provider predicates она не заменяет.
 

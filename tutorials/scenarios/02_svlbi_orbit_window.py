@@ -9,6 +9,8 @@
 import argparse
 import json
 from pathlib import Path
+from planner.storage.layout import default_root
+from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
 import warnings
 
 import astropy.units as u
@@ -276,7 +278,7 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--orbit", type=Path, default=Path("data/system/simulators/soap/Files/final_orbit370.txt")
+        "--orbit", type=Path, default=catalogue_root(default_root()) / "Files/final_orbit370.txt"
     )
     parser.add_argument("--target", choices=tuple(TARGETS), default="M87")
     parser.add_argument("--search-start-utc", required=True)

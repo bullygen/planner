@@ -14,7 +14,8 @@ class EngineContext:
     """One project's execution services; no numerical policy and no owning Manipulator reference."""
 
     def __init__(self, *, project=None, project_id=None, run_directory=None, artifact_store=None,
-                 control=None, progress=None):
+                 control=None, progress=None, model_inputs=None):
+        self.model_inputs = model_inputs or {}
         self.project = project
         self.project_id = project.name if project is not None else project_id
         self.run_directory = Path(run_directory) if run_directory is not None else None

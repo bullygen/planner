@@ -80,7 +80,7 @@ object_name, attributes=...)`, например для графа обучени
 среды. В submit/submit_pipeline можно передать
 `environment={'id': 'cpu', 'revision': 1}`. Выбор закрепляется в запросе;
 несовпадение runtime вызывает отказ. Порядок утверждения и текущие границы
-запуска образов описаны в [приложении](../../app/architecture/ENVIRONMENTS.md).
+запуска образов описаны в [приложении](../../app/architecture/JOBS.md).
 
 Если связь не восстановилась, `RemoteError.details['request_key']` содержит
 ключ для `remote.recover_submission(key)`. Этот вызов только ищет принятую

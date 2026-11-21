@@ -22,7 +22,7 @@ def isolated_soap(tmp_path, monkeypatch):
     atomic_json(root / "status.json", {"active": {"commit": "fixture", "installed_at": "old"}})
     monkeypatch.setenv("MISSION_PLANNER_SOAP_ROOT", str(root))
     monkeypatch.setenv("MISSION_PLANNER_DATA", str(tmp_path / "app-data"))
-    monkeypatch.setattr("planner.plugins.runtime_provenance.soap_data_root", lambda *_: root / "data")
+    monkeypatch.setattr("planner.plugins.twin.spacecraft.soap_storage.catalogue_root", lambda *_: root / "data")
     return root
 
 

@@ -76,3 +76,31 @@ def test_review_rechecks_authors_grant_before_advancing_shared_branch(service):
     with pytest.raises(PlannerError, match='PROJECT_NOT_FOUND'):
         service.decide_review(project, 'owner', row['id'], action='accept', expected_target=base)
     assert service.read(project, 'main', 'owner')['revision'] == base
+
+
+def test_merge_uses_reviewed_native_inputs_and_checks_conflicting_sets(service):
+    from planner.plugins.twin.spacecraft.soap_storage import pin_inputs
+    project = service.create('owner')['project_id']
+    base = service.read(project, 'main', 'owner')['revision']
+    tables = service.store.project_path(project)/'models/soap/Files'
+    tables.mkdir(parents=True)
+    table = tables/'eop.txt'
+    table.write_bytes(b'first')
+    for who in ('alice', 'bob', 'carol'):
+        service.set_member(project,'owner',who,role='editor')
+        service.fork(project,base,who,who)
+    def propose(actor, raw):
+        revision = service.configure(project,actor,actor,base_revision=base,entity=raw)['revision']
+        return service.propose(project,actor,branch=actor,revision=revision,title=actor,request_key='propose')['id']
+    plain = propose('alice',entity('notes'))
+    first = propose('bob',entity('first') | {'data': {'soap_payload': {}}})
+    (tables.parent/'inputs.json').unlink()
+    table.write_bytes(b'second inputs')
+    pin_inputs(service.store,project)
+    second = propose('carol',entity('other') | {'data': {'soap_payload': {}}})
+    main = service.decide_review(project,'owner',plain,action='accept',expected_target=base)['result_revision']
+    merged = service.decide_review(project,'owner',first,action='accept',expected_target=main)['result_revision']
+    assert service.read(project,'main','owner')['soap_tables'] == [{'name':'eop.txt','size_bytes':5}]
+    assert service.review_preview(project,'owner',second)['conflicts'] == ['Таблицы SOAP']
+    with pytest.raises(PlannerError, match='REVIEW_CONFLICT'):
+        service.decide_review(project,'owner',second,action='accept',expected_target=merged)

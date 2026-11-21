@@ -26,6 +26,7 @@ try {
   await dialog.getByLabel('ID задания',{exact:true}).fill(job);
   await button('Открыть задание').click();
   if(phase==='edit') await dialog.getByLabel('Выход расписания').selectOption('check');
+  await dialog.getByText('Правка и проверка',{exact:true}).click();
   await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveValue('scan-a');
   await expect(dialog.locator('.aps-calendar-figure .barlayer').first()).toBeVisible();
   if(phase==='edit'){

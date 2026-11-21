@@ -243,7 +243,9 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           {!editing && <button onClick={() => void open(target.path)}>Открыть текущую статью</button>}
         </> : <p role="status">Чтение сохранённой версии…</p>}
     </section>}
-    {!target && reference && <ReferenceReader project={project} target={reference} onSelect={setReference} onClose={() => setReference(null)} />}
+    {!target && reference && <ReferenceReader project={project} branch={branch}
+      graph={branch.project.items?.[graph.definition.name]?.type==='PipelineDefinition' ? graph.definition.name : ''}
+      target={reference} onSelect={setReference} onClose={() => setReference(null)} />}
     {!target && contextOpen && !reference && <Suspense fallback={<p>Загрузка контекста проекта…</p>}><ProjectContextView
       project={project} branch={branch} graph={graph} onGuide={setReference} /></Suspense>}
   </main>;

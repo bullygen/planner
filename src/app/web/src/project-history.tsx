@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from './api.ts';
 import type { Branch } from './api.ts';
 import { useProjectEvents } from './project-events.ts';
-import { ForkForm, PublicationSettings, SnapshotSource } from './project-publication.tsx';
+import { SoapTables, ForkForm, PublicationSettings, SnapshotSource } from './project-publication.tsx';
 import ProjectReviews from './project-reviews.tsx';
 import SavedResult from './saved-result.tsx';
 
@@ -50,8 +50,14 @@ function Difference({ project, before, after }: { project: string; before: strin
   };
   return <section aria-label="Изменённые поля">{changes.length ? <table>
     <thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead><tbody>
-      {changes.map(row => <tr key={row.path}><th scope="row"><code>{readableName(row.path)}</code></th>
-        <td><code>{preview(row.before)}</code></td><td><code>{preview(row.after)}</code></td></tr>)}
+      {changes.map(row => {
+        const table = row.path.startsWith('/model_inputs/soap/') ? row.path.split('/')[3].replaceAll('~0', '~') : null;
+        const changedBytes = table && row.path.endsWith('/sha256');
+        return <tr key={row.path}><th scope="row">{table ? 'Таблица SOAP · ' + table : <code>{readableName(row.path)}</code>}</th>
+          {changedBytes ? <td colSpan={2}>Изменилось содержимое файла</td> : <>
+            <td><code>{preview(row.before)}</code></td><td><code>{preview(row.after)}</code></td></>}
+        </tr>;
+      })}
     </tbody></table> : <p>Доступные поля совпадают.</p>}
     {comparison.hasNextPage && <button onClick={() => void comparison.fetchNextPage()}>Ещё изменения</button>}
   </section>;
@@ -94,6 +100,7 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
     <p>Сохранено {when(current.created_at)} · {current.author_name ?? 'Участник проекта'}</p>
 
     <details><summary>Снимок конфигурации</summary><pre>{shownJson(snapshot.data.project)}</pre></details>
+    <SoapTables tables={snapshot.data.soap_tables} />
     {snapshot.data.access.read_paths.includes('') && <SnapshotSource key={revision} items={snapshot.data.project.items ?? {}}
       endpoint={graph => branchUrl(project, branch.id) + '/workflow?' + new URLSearchParams({ revision, object_name: graph })} />}
     <label>Сравнить с версией<select value={compareTo ?? ''} onChange={e => setBase(e.target.value)}>

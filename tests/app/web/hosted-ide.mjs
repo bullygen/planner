@@ -9,9 +9,9 @@ import { chromium, expect, request } from '../../../src/app/web/node_modules/@pl
 
 const [pythonArg, extensionsArg, destination, mode] = process.argv.slice(2);
 const prepared = mode === '--prepared';
-const eop = mode === '--eop';
-const boardGraph = eop ? JSON.parse(await readFile(path.join(process.argv[6], 'board-job.json'), 'utf8')).graph ?? 'eop-seed-43' : '';
-const ideGraph = eop ? (process.argv[8] ?? 'eop-from-ide') : '';
+const editRegion = mode === '--eop' || mode === '--region-edit';
+const boardGraph = editRegion ? JSON.parse(await readFile(path.join(process.argv[6], 'board-job.json'), 'utf8')).graph ?? 'eop-seed-43' : '';
+const ideGraph = editRegion ? (process.argv[8] ?? 'eop-from-ide') : '';
 const navigate = mode === '--navigate';
 const sdkMerge = mode === '--sdk-merge';
 const sourceMerge = mode === '--source-merge' || sdkMerge;
@@ -48,8 +48,8 @@ try {
   await chmod(cert, 0o644);
   const server = start('api', python, ['-I', 'tests/app/web/hosted_server.py', '--output', output, '--runtime', temporary,
     '--cert', cert, '--key', key, '--inputs', 'build/verification/planner/antenna-instruments/browser-inputs.json',
-    ...(prepared ? ['--prepared'] : []), ...(eop ? ['--existing-run', process.argv[6]] : []),
-    ...(eop && process.argv[7] ? ['--fixture-data', process.argv[7]] : []),
+    ...(prepared ? ['--prepared'] : []), ...(editRegion ? ['--existing-run', process.argv[6]] : []),
+    ...(editRegion && process.argv[7] ? ['--fixture-data', process.argv[7]] : []),
     ...(navigate ? ['--accept-project'] : []), ...(projectV2 ? ['--project-v2'] : []), ...(sourceMerge ? ['--source-merge'] : [])]);
   let meta;
   for (let index = 0; index < 150; index++) {
@@ -102,7 +102,7 @@ try {
   await page.getByLabel('Имя пользователя').fill('route-owner');
   await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  if (eop) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
+  if (editRegion) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
   await page.locator('[data-project-id="'+meta.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
   if (navigate) {
@@ -185,7 +185,7 @@ try {
     await page.screenshot({ path: path.join(output, 'git-history.png') });
     await writeFile(path.join(output, 'git.json'), JSON.stringify({ status: 'PASS', workspace: meta.workspace_id,
       project: meta.project_id, parent: before.head_commit, commit, message: 'Проверка истории из IDE', diff: true, browser: browser.version() }, null, 2));
-  } else if (eop) {
+  } else if (editRegion) {
     async function replaceInEditor(file, oldText, newText) {
       await openFile(file);
       await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 160, y: 30 } });
@@ -211,7 +211,9 @@ try {
         return response.ok ? response.json() : null; }, base + '/branches/' + meta.branch + '/workflow?object_name=' + encodeURIComponent(ideGraph));
       return accepted?.source_text === original.replace(before, after);
     }, { timeout: 10000 }).toBe(true);
-    assert.equal(accepted.region, 'observations'); assert.equal(Object.keys(accepted.source_map).length, 5);
+    const program = JSON.parse(await readFile(path.join(meta.folder, 'aps-project.json'), 'utf8')).sections.program;
+    assert.equal(accepted.region, program.region);
+    assert.deepEqual(Object.keys(accepted.source_map).sort(), ['check', 'estimate', 'execute', 'measure', 'schedule']);
     await command('APS: Запустить принятый граф на worker');
     let job;
     await expect.poll(async () => {
@@ -219,7 +221,7 @@ try {
       job = jobs.find(j => j.object_name === ideGraph);
       return job?.status;
     }).toBe('QUEUED');
-    await page.screenshot({ path: path.join(output, 'eop-ide.png') });
+    await page.screenshot({ path: path.join(output, mode === '--eop' ? 'eop-ide.png' : 'region-ide.png') });
     if (errors.length) throw Error(errors.join('\n'));
     await writeFile(path.join(output, 'ide-job.json'), JSON.stringify({ status: 'QUEUED', project_id: meta.project_id,
       source_revision: meta.revision, revision: accepted.revision, job_id: job.id, branch: meta.branch, graph: ideGraph, seed: 44,

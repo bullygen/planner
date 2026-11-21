@@ -1,3 +1,4 @@
+import './workbench-vendors.css';
 import { readableName, shownJson } from './presentation.ts';
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';

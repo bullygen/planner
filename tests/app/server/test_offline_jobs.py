@@ -227,3 +227,21 @@ def test_process_requires_installed_wheels_and_scrubs_environment(attempt, monke
         'assert not any(n == "sqlalchemy" or n.startswith("aps_app.db") for n in sys.modules)')],
         capture_output=True, text=True, timeout=15, check=False)
     assert child.returncode == 0, child.stderr
+
+
+def test_owner_releases_only_published_staging_duplicates(attempt):
+    store, jobs, job, bundle, work, ref = attempt
+    run(attempt)
+    # Keep the native workspace and unique data from this execution.
+    scratch = work/'run'/'instrument.txt'
+    scratch.write_text('measurement from this attempt')
+    receipt = collect(attempt, executor_stopped=True, release_inputs=True)
+    assert receipt['state'] == 'COMPLETE'
+    canonical = store.project_path(job['project_id'])
+    directory = canonical/'runs'/job['id']
+    assert file_digest(directory/'journal.json') == json.loads((directory/'manifest.json').read_text())['journal_sha256']
+    assert file_digest(directory/'output-project.json') == receipt['project_sha256']
+    assert not (bundle/'artifacts'/ref.relative_path).exists()
+    assert not (work/'data/projects'/job['project_id']/ref.relative_path).exists()
+    assert (canonical/ref.relative_path).read_bytes() == b'fixture input'
+    assert scratch.read_text() == 'measurement from this attempt'

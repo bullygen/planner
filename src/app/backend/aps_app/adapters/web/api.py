@@ -20,6 +20,7 @@ from aps_app.adapters.web.hosts import AllowedHostMiddleware, allowed_host_names
 from aps_app.auth.auth import AuthStore
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
+from planner.storage.layout import default_root
 from planner.domain import MissionProject
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, safe_path
@@ -91,7 +92,7 @@ def check_server_input_paths(value, *, allowed_files=(), file_keys=()):
 def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, auth_store=None, plugins=None,
                authentication_mode=None, workspace_runtime=None):
     """Настройки принадлежат серверу; проект не ослабляет HTTPS, роли или path guards."""
-    data_root = Path(data_root or os.environ.get("MISSION_PLANNER_DATA", "data"))
+    data_root = Path(data_root) if data_root is not None else default_root()
     insecure = os.environ.get("ALLOW_INSECURE_LAN", "false").lower() == "true" if allow_insecure_lan is None else allow_insecure_lan
     session_cookie = 'planner_session' if insecure else '__Host-planner_session'
     hosts = (os.environ.get("MISSION_PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
@@ -178,8 +179,11 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         response = await call_next(request)
         gateway = getattr(app.state, 'workspace_gateway', None)
         ide_origin = ' ' + gateway.registry.csp_origin if gateway is not None else ''
+        immutable_asset = response.status_code in (200, 304) and re.fullmatch(
+            r'/workbench/assets/[\w.-]+-[\w-]{8}\.(?:js|mjs|css|woff2?)', request.url.path)
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-                                 "Referrer-Policy": "same-origin", "Cache-Control": "no-store",
+                                 "Referrer-Policy": "same-origin",
+                                 "Cache-Control": "private, max-age=31536000, immutable" if immutable_asset else "no-store",
                                  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'" + ide_origin + "; frame-src 'self'" + ide_origin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 

@@ -1,3 +1,4 @@
+import {openSelection,markField,applySelection} from './calendar-selection.mjs';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -6,7 +7,13 @@ const [url,out,project,branch,job] = process.argv.slice(2);
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:1560,height:1050}});
 const button=name=>page.getByRole('button',{name,exact:true});
-const errors=[],violations=[],fetches=[];
+const errors=[],violations=[],fetches=[],readings=[];
+page.on('requestfinished',r=>{
+  const u=new URL(r.url());
+  if(!u.pathname.endsWith('/calendar/series') || !u.searchParams.has('field'))return;
+  readings.push({field:u.searchParams.get('field'),start_s:Number(u.searchParams.get('start_s')),
+    end_s:Number(u.searchParams.get('end_s')),request_to_last_byte_ms:r.timing().responseEnd});
+});
 page.on('pageerror',e=>errors.push(String(e)));
 await page.exposeFunction('apsCsp', (directive,uri)=>violations.push([directive,uri]));
 await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.apsCsp(e.effectiveDirective,e.blockedURI)));
@@ -54,8 +61,9 @@ try{
   await dialog.getByLabel('ID задания',{exact:true}).fill(job);await button('Открыть задание').click();
   await dialog.getByLabel('Выход расписания',{exact:true}).selectOption('check');
   await expect(figure.locator('.barlayer')).toBeVisible({timeout:15000});
-  await button('Графики').click();const add=dialog.getByLabel('Добавить график',{exact:true});
-  await add.selectOption('plan:el_deg',{timeout:20000});await add.selectOption('plan:az_deg');
+  const picker=await openSelection(dialog);
+  for(const id of ['plan:el_deg','plan:az_deg'])await markField(picker,id);
+  await applySelection(picker);
   await expect.poll(()=>figure.locator('.scatterlayer .js-line').count(),{timeout:15000}).toBeGreaterThanOrEqual(6);
   await aligned(([a,b])=>a===0 && b===1280);
   const geometry=await figure.evaluate(el=>{
@@ -67,8 +75,23 @@ try{
   });
   if(!geometry.engine || geometry.coords.some(t=>t.mode!=='lines+markers'||t.breaks!==false||t.count<2) || geometry.outside.length)throw Error(JSON.stringify(geometry));
   await page.screenshot({path:path.join(out,'native-schedule-lines.png')});
+  let unblock;
+  const waiting=new Promise(resolve=>{unblock=resolve;});
+  let held=0;
+  await page.route(url=>url.pathname.endsWith('/calendar/series') && url.searchParams.has('field') &&
+    Math.abs(Number(url.searchParams.get('start_s'))-320)<3,async route=>{
+    held++;await waiting;await route.continue();
+  });
   await drag('x2y2',.25,.75,true,'native-selection.png');
   const zoom=await aligned(([a,b])=>Math.abs(a-320)<3 && Math.abs(b-960)<3);
+  // Keep both range requests in flight and check that the existing polylines are still drawable.
+  try{
+    await expect.poll(()=>held).toBe(2);
+    await expect.poll(()=>figure.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers' && t.x.length===8).length)).toBe(6);
+  }finally{unblock();}
+  await expect.poll(()=>figure.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers' && t.x.length===6).length),
+    {timeout:15000}).toBe(6);
+  await expect(dialog.getByText(/Загрузка действий выбранного интервала/)).toHaveCount(0);
   await page.screenshot({path:path.join(out,'native-zoom.png')});
   await drag('xy',.6,.4);
   const pan=await aligned(([a,b])=>a>zoom[0]+30 && Math.abs((b-a)-(zoom[1]-zoom[0]))<1);
@@ -81,6 +104,7 @@ try{
   await aligned(([a,b])=>Math.abs(a)<.001 && Math.abs(b-1280)<.001);
   await expect(figure.locator('.barlayer .bartext')).toHaveCount(0);
   if(errors.length || violations.length)throw Error(JSON.stringify({errors,violations}));
-  await writeFile(path.join(out,'native-gestures.json'),JSON.stringify({engine:'Plotly.js',geometry,zoom,pan,wheel,reset:[0,1280],fetches,errors,violations},null,2));
+  await writeFile(path.join(out,'native-gestures.json'),JSON.stringify({engine:'Plotly.js',geometry,zoom,pan,wheel,reset:[0,1280],
+    curves_retained_while_zoom_requests_held:6,zoom_traces_with_original_brackets:6,readings,fetches,errors,violations},null,2));
 }catch(e){await writeFile(path.join(out,'figure-failure.txt'),await page.locator('body').innerText());await writeFile(path.join(out,'figure-errors.json'),JSON.stringify({errors,violations,axes:await axes(),fetches}));await page.screenshot({path:path.join(out,'figure-failure.png')});throw e;}
 finally{await browser.close();}

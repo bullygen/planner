@@ -49,6 +49,16 @@ def test_hard_filter_runs_before_numeric_soft_preference():
         soft_rule(goal_ids=['scan-0'], source='1/(1+sqrt(start-4))')]
     result = GdsScheduler(physical_checks=False).plan(value)
     assert result.status == 'FEASIBLE' and result.actions[0].start_s == 4.
+    record=result.diagnostics['gds_search_view']
+    row=record['goals'][0]
+    compiled=GdsScheduler(physical_checks=False).compile(value)[0].compile()
+    assert row['size']==compiled.domain_sizes[0]
+    assert [v['start_s'] for v in row['values']]==[compiled.placement(0,i).start for i in range(row['size'])]
+    assert row['values'][row['selected']]['start_s']==4
+    if record['network']['nodes']:
+        native=compiled.make_network(value.seed)
+        for edge in record['network']['edges']:
+            assert edge['weight']==native.get_weight(*edge['a'],*edge['b'])
 
 
 def test_goal_selector_and_physical_duration_are_shared_with_checker():

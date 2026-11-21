@@ -39,9 +39,14 @@ class Database:
     @classmethod
     def for_root(cls, data_root, *, url=None, migrate=True):
         """Use one metadata backend without converting a legacy credential source."""
-        root = Path(data_root) / 'system'
+        base = Path(data_root)
+        root = base / 'system'
+        legacy = root / 'jobs.sqlite'
+        local = base / 'aps.sqlite'
+        if legacy.exists() and local.exists() and not (url or os.environ.get('APS_DATABASE_URL')):
+            raise PlannerError('DATABASE_PATH_INVALID', 'Найдены две базы APS. Укажите нужную через APS_DATABASE_URL.')
         selected = url or os.environ.get('APS_DATABASE_URL')
-        parsed = make_url(selected) if selected else URL.create('sqlite', database=str((root / 'jobs.sqlite').absolute()))
+        parsed = make_url(selected) if selected else URL.create('sqlite', database=str((legacy if legacy.exists() else local).absolute()))
         if parsed.get_backend_name() == 'sqlite':
             if not parsed.database or parsed.database == ':memory:' or parsed.database.startswith('file:') or 'uri' in parsed.query:
                 raise PlannerError('DATABASE_PATH_INVALID', 'Для службы нужна обычная локальная SQLite база в файле')
@@ -49,7 +54,16 @@ class Database:
             if (path.resolve() == source.resolve() or path.resolve().is_relative_to((root / 'auth-backups').resolve())
                     or path.exists() and source.exists() and path.samefile(source)):
                 raise PlannerError('DATABASE_PATH_INVALID', 'Прежняя база credentials и её backup не являются целевой базой службы')
-            path.absolute().parent.mkdir(parents=True, exist_ok=True)
+            if not selected and path.is_symlink():
+                raise PlannerError('DATABASE_PATH_INVALID', 'Для локального хранилища нужен обычный файл SQLite')
+            path.absolute().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not path.exists():
+                try:
+                    path.touch(mode=0o600, exist_ok=False)
+                except FileExistsError:
+                    pass
+            if not selected and path == local.absolute():
+                path.chmod(0o600)
         return cls(parsed, migrate=migrate)
 
     @contextmanager

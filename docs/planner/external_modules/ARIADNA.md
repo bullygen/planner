@@ -221,7 +221,7 @@ from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
 
 intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
-    'data/system/science/ariadna/linux_p1550p2650.440t')
+    'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='ariadna-earth-baseline')
 project.add_item(intent)
 planner = MissionPlanner(project)
@@ -263,7 +263,7 @@ from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant
 from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 
 intent = run_path('tutorials/astrometry/02_eop_example.py')['make_intent'](
-    'data/system/science/ariadna/linux_p1550p2650.440t')
+    'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t')
 project = MissionProject(name='ariadna-file-api')
 project.add_item(intent)
 planner = MissionPlanner(project)

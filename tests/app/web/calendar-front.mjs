@@ -25,6 +25,7 @@ try {
   await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveCount(0);
   const selected=experiment.choices[1];
   await variants.selectOption(JSON.stringify([selected.step,selected.variant]));
+  await dialog.getByText('Правка и проверка',{exact:true}).click();
   const duration=dialog.getByLabel('Длительность, с',{exact:true});
   await expect.poll(async()=>Number(await duration.inputValue())).toBeCloseTo(selected.objectives.exposure,5);
   await page.screenshot({path:path.join(directory,'front.png')});

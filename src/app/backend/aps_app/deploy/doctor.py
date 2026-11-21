@@ -10,6 +10,7 @@ import getpass
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,12 +35,12 @@ def _ranges(path, username, uid):
     return result
 
 
-def _probe(command):
+def _probe(command, timeout=5):
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=5, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
         return {'exit_code': result.returncode, 'message': (result.stdout or result.stderr).strip()[:512]}
-    except (OSError, subprocess.TimeoutExpired):
-        return {'exit_code': None, 'message': 'not_available'}
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {'exit_code': None, 'message': str(error)[:512]}
 
 
 def _mapping(command, name, host_id):
@@ -72,7 +73,40 @@ def storage_probe(directory):
         return {'ok': False, 'reason': str(exc)}
 
 
-def inspect_host(profile='local', *, runtime=False, data_dir=None):
+def probe_limits(podman, image):
+    """Read kernel-enforced limits in a disposable container of a locally pinned image."""
+    if not re.fullmatch(r'(?:sha256:)?[0-9a-f]{64}', image):
+        raise ValueError('Укажите полный локальный ID образа из podman image inspect')
+    command = [podman]
+    parent = next((line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines()
+                   if line.startswith('0::')), '')
+    control = []
+    if '/aps-local-check-' in parent:
+        command.append('--cgroup-manager=cgroupfs')
+        control.append('--cgroup-parent=' + parent)
+    files = ('memory.max', 'memory.swap.max', 'cpu.max', 'pids.max')
+    with tempfile.TemporaryDirectory(prefix='aps-probe-') as work:
+        cidfile = Path(work) / 'container-id'
+        try:
+            result = _probe([*command, 'run', '--rm', '--pull=never', '--network=none', '--read-only',
+                '--cap-drop=all', '--security-opt=no-new-privileges', '--cgroupns=private', *control,
+                '--memory=64m', '--memory-swap=64m', '--cpus=0.5', '--pids-limit=16', '--timeout=8',
+                '--user=65534:65534', '--cidfile', str(cidfile), '--entrypoint=/bin/cat', image,
+                *['/sys/fs/cgroup/' + name for name in files]], timeout=15)
+        finally:
+            if cidfile.is_file():
+                cid = cidfile.read_text().strip()
+                if re.fullmatch('[0-9a-f]{64}', cid):
+                    _probe([*command, 'rm', '--force', '--ignore', cid])
+    values = dict(zip(files, result['message'].splitlines())) if result['exit_code'] == 0 else {}
+    cpu = values.get('cpu.max', '').split()
+    ok = (values.get('memory.max') == str(64 * 1024**2) and values.get('memory.swap.max') == '0'
+          and values.get('pids.max') == '16' and len(cpu) == 2 and all(n.isdecimal() for n in cpu)
+          and int(cpu[0]) > 0 and 2 * int(cpu[0]) == int(cpu[1]))
+    return {'ok': ok, 'image': image, 'probe': result, 'kernel': values}
+
+
+def inspect_host(profile='local', *, runtime=False, data_dir=None, probe_image=None):
     uid, username = os.geteuid(), getpass.getuser()
     commands = {name: shutil.which(name) for name in ('podman', 'newuidmap', 'newgidmap', 'unshare', 'systemctl')}
     namespaces = _probe([commands['unshare'], '--user', '--map-root-user', 'true']) if commands['unshare'] else {'exit_code': None}
@@ -101,6 +135,15 @@ def inspect_host(profile='local', *, runtime=False, data_dir=None):
         missing.append('generic_user_namespace_probe')
     untested = ['delegated hard CPU/RAM/PID limits', 'rootless networking', 'images and scientific inputs',
                 'GPU/CDI', 'TLS/ports', 'logout/reboot']
+    started = False
+    if probe_image and not missing and runtime:
+        probe = probe_limits(commands['podman'], probe_image)
+        observed['container_limits'] = probe
+        checks['container_limits'] = probe['ok']
+        started = True if probe['probe']['exit_code'] == 0 else None
+        untested.remove('delegated hard CPU/RAM/PID limits')
+        if not probe['ok']:
+            missing.append('container_limits')
     if not runtime or not commands['podman']:
         untested.append('Podman-specific namespace mapping')
     if data_dir is None:
@@ -111,7 +154,7 @@ def inspect_host(profile='local', *, runtime=False, data_dir=None):
         'versions': {'podman': _probe([commands['podman'], '--version']) if commands['podman'] else None},
         'user_namespace_probe': namespaces, 'user_systemd_probe': systemd,
         'runtime_probes': observed, 'not_probed': untested,
-        'host_policy_changed': False, 'containers_started': False}
+        'host_policy_changed': False, 'containers_started': started}
 
 
 def main():
@@ -119,9 +162,13 @@ def main():
     parser.add_argument('--profile', choices=('local', 'server'), default='local')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--runtime', action='store_true', help='Read actual Podman rootless mode and both namespace maps')
+    parser.add_argument('--probe-image', help='Read hard limits inside this locally installed immutable image (requires /bin/cat)')
     parser.add_argument('--data-dir', type=Path, help='Existing storage directory for a transient lock/rename probe')
     args = parser.parse_args()
-    report = inspect_host(args.profile, runtime=args.runtime, data_dir=args.data_dir)
+    if args.probe_image and not re.fullmatch(r'(?:sha256:)?[0-9a-f]{64}', args.probe_image):
+        parser.error('--probe-image requires a full local image ID')
+    report = inspect_host(args.profile, runtime=args.runtime or bool(args.probe_image),
+                          data_dir=args.data_dir, probe_image=args.probe_image)
     encoded = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

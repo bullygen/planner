@@ -92,7 +92,7 @@ def main():
         listener.listen(128)
         url = 'http://127.0.0.1:' + str(listener.getsockname()[1])
         (args.ready_file or args.output / 'server.json').write_text(json.dumps({'url': url}) + '\n')
-        server = uvicorn.Server(uvicorn.Config(app, log_level='warning'))
+        server = uvicorn.Server(uvicorn.Config(app, log_level='warning', timeout_graceful_shutdown=2))
         try:
             server.run(sockets=[listener])
         finally:

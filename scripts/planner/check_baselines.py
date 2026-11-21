@@ -68,7 +68,7 @@ def capture(case, directory):
     if case == 'ariadna':
         from planner import MissionPlanner
         from planner.domain import MissionProject
-        intent = module['make_intent'](ROOT / 'data/system/science/ariadna/linux_p1550p2650.440t')
+        intent = module['make_intent'](ROOT / 'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t')
         project = MissionProject(name='ariadna-baseline')
         project.add_item(intent)
         result = MissionPlanner(project).evaluate(intent)

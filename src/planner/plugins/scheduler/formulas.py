@@ -4,7 +4,7 @@ from planner.domain.formula_constraints import formula_satisfied
 from planner.domain.precedence import precedence_satisfied
 
 
-def install_formula_constraints(problem, rules, goals, *, origin_s, quantum_s):
+def install_formula_constraints(problem, rules, goals, *, origin_s, quantum_s, trace=None):
     """False исключает конкретное размещение; omitted не является действием."""
     if not rules:
         return
@@ -15,8 +15,11 @@ def install_formula_constraints(problem, rules, goals, *, origin_s, quantum_s):
                 continue  # Immutable соседи проверяются независимым полным checker.
             goal = goals[indices[key]]
             def allowed(placement, rule=rule, goal=goal):
-                return float(formula_satisfied(rule, start_s=origin_s + placement.start * quantum_s,
+                value = float(formula_satisfied(rule, start_s=origin_s + placement.start * quantum_s,
                                                 duration_s=goal.duration_s, parameters=goal.parameters))
+                if trace is not None:
+                    trace.observe('hard_predicate', rule.reference, goal.name, placement.start, value)
+                return value
             problem.add_placement_suitability(indices[key], allowed)
 
 

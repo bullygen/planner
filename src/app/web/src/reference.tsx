@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeSlug from 'rehype-slug';
-import { projectUrl, request } from './api.ts';
+import { ApiError, projectUrl, request, type Branch } from './api.ts';
 
 export type ReferenceTarget = { id: string; fragment?: string };
 type ReferenceEntry = { id: string; title: string; kind: string; book: string; sha256: string; size_bytes: number };
@@ -31,8 +31,44 @@ export function ReferenceNavigation({ project, query, onSelect }: {
   </section>;
 }
 
-export function ReferenceReader({ project, target, onSelect, onClose }: {
-  project: string; target: ReferenceTarget; onSelect: (target: ReferenceTarget) => void; onClose: () => void;
+function TutorialCopy({project, branch, graph, tutorial}: {
+  project:string; branch:Branch; graph:string; tutorial:ReferenceDocument;
+}) {
+  const [path, setPath] = useState(tutorial.id);
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
+  async function copy() {
+    if (busy) return;
+    setBusy(true); setMessage(''); setError('');
+    try {
+      const base = projectUrl(project)+'/workspaces';
+      const ws = await request<{id:string; version:number; head_commit:string; files:Record<string,unknown>}>(base, {
+        branch_id:branch.branch_id, revision:branch.revision, graph_name:graph,
+      });
+      const workspace = base+'/'+ws.id;
+      if (Object.hasOwn(ws.files, path)) {
+        const saved = await request<{sha256:string}>(workspace+'/file?'+new URLSearchParams({path, revision:ws.head_commit}));
+        if (saved.sha256 !== tutorial.sha256) throw Error('В рабочей области уже есть файл с этим именем. Выберите другое имя копии.');
+        setMessage('Эта версия уже сохранена в «Коде» под именем '+path+'.');
+      } else {
+        await request(workspace+'/files', {version:ws.version, changes:{[path]:tutorial.content},
+          message:'Копия туториала '+tutorial.id.split('/').at(-1)}, crypto.randomUUID());
+        setMessage('В «Коде» сохранён файл '+path+'.');
+      }
+    } catch (reason) {
+      setError(reason instanceof ApiError && reason.status===409
+        ? 'Рабочая область изменилась. Повторите копирование в её текущую версию.' : String(reason));
+    } finally { setBusy(false); }
+  }
+  return <div className="reference-toolbar">
+    <label>Путь копии в рабочей области<input value={path} disabled={busy}
+      onChange={e=>{setPath(e.target.value); setMessage(''); setError('');}} /></label>
+    <button disabled={busy || !path.trim()} onClick={()=>void copy()}>Копировать в «Код»</button>
+    {message && <span role="status">{message}</span>}{error && <span role="alert">{error}</span>}
+  </div>;
+}
+
+export function ReferenceReader({ project, branch, graph, target, onSelect, onClose }: {
+  project: string; branch:Branch; graph:string; target: ReferenceTarget; onSelect: (target: ReferenceTarget) => void; onClose: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const document = useQuery({ queryKey: ['reference-document', project, target.id],
@@ -66,7 +102,8 @@ export function ReferenceReader({ project, target, onSelect, onClose }: {
         return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
       } }}>{value.content}</Markdown></div> : <>
       <h1>{value.title}</h1>
-      {value.kind === 'tutorial' && <><p>Полный исходник пользовательской программы. Чтение и скачивание не выполняют расчёт.</p>
+      {value.kind === 'tutorial' && <>{branch.access.capabilities.includes('edit') && branch.access.read_paths.includes('') &&
+        <TutorialCopy key={JSON.stringify([project, branch.branch_id, value.id, value.snapshot])} project={project} branch={branch} graph={graph} tutorial={value}/>}
         <details><summary>Зависимости, указанные в исходнике</summary><p>{value.imports.join(', ')}</p>
           <p>Наличие пакетов, внешних данных и научная готовность проверяются для выбранного окружения запуска.</p></details></>}
       <pre className="reference-code" data-testid="reference-code"><code>{value.content}</code></pre>

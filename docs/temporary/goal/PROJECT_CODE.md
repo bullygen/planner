@@ -151,7 +151,7 @@ build_world/build_goals не обретают такую возможность 
 список конфигураций одной ревизией через MSB. Это не вызов функции API-сервером
 и не обратная трансляция генератора. Code bundle, job/RunManifest и выходной
 ArtifactRef закреплены; изменившиеся файлы требуют новой подготовки.
-Порядок/пределы и конфликт имён — в [PREPARED_INPUTS](../../app/architecture/PREPARED_INPUTS.md).
+Порядок/пределы и конфликт имён — в [PREPARED_INPUTS](../../app/architecture/SOURCE_PARAMETERS.md).
 
 ### Объявленные параметры генератора
 

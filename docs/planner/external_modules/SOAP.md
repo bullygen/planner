@@ -101,8 +101,8 @@ SoapAdapter(simulator=None, *, root=None, data_root=None)
 | `external/spacecraft/soap` | Исходный C++ SOAP |
 | `external/spacecraft/soap_adapter` | Самостоятельная Python-библиотека |
 | `external/spacecraft/soap_runtime` | Подготовленные исходники установки, библиотеки и исполняемый файл |
-| `data/system/simulators/soap/Files` | Научные входные файлы |
-| `data/system/simulators/soap/history` | Входы и результаты отдельных запусков |
+| `build/aps/projects/model-inputs/models/soap/Files` | Научные входные файлы |
+| `projects/<id>/runs/<job>/soap/execution-*/history` | Входы и результаты отдельных запусков |
 
 `root` указывает на каталог установки, а не на файл `soap`.
 `data_root` содержит `Files` и `history`. Исполняемая установка не должна

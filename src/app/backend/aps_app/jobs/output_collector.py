@@ -11,14 +11,14 @@ from planner.domain import MissionProject, RunManifest
 from planner.domain.jobs import artifact_references
 from planner.domain.publications import validate_publications
 from planner.errors import PlannerError
-from planner.storage.local_project_store import atomic_json, digest, file_digest
+from planner.storage.local_project_store import atomic_json, atomic_write_chunks, digest, file_digest
 
 
 def _reject(message):
     raise PlannerError('JOB_OUTPUT_INVALID', message)
 
 
-def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=False):
+def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=False, release_inputs=False):
     """Validate the request, generation, schemas and bytes before an atomic MSB commit.
 
     executor_stopped is supplied by the trusted launcher after stopping the entire
@@ -134,8 +134,16 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
             result_name=result_name)
 
     with store.lock(job['project_id']), jobs.publication_guard(job['id'], job['token'], generation=job['fencing_token']):
+        # Keep the public replay entry point identical for connected and offline jobs.
+        # Writing before the project commit also covers a lost acknowledgement.
+        with store.artifact_path(job['project_id'], journal[0]).open('rb') as stream:
+            atomic_write_chunks(directory/'journal.json', iter(lambda: stream.read(1024**2), b''))
+        atomic_json(directory/'output-project.json', project_data)
         store.mutate(job['project_id'], merge)
         atomic_json(directory / 'manifest.json', manifest.to_dict())
         atomic_json(directory / 'offline-output.json', receipt)
     jobs.acknowledge_publication(job['id'], job['token'], result_name=result_name)
+    if release_inputs:
+        from aps_app.jobs.bundle import release_input_copies
+        release_input_copies(store, request, input_root, work_root)
     return receipt

@@ -63,7 +63,7 @@ class SourceMerges:
                     raise PlannerError('SOURCE_MERGE_LIMIT', 'Цепочка исходников превышает 64 ревизии')
             document = {'version': version, 'code_commit': row['head_commit'], 'base_revision': row['applied_revision'],
                 'base_graph': row['graph_name'], 'target_revision': target_revision, 'target_graph': target_graph,
-                'target_hash': projection_hash(incoming), 'files': compare(self.repository(workspace), row['head_commit'], base, incoming)}
+                'target_hash': projection_hash(incoming), 'files': compare(self.repository(project, workspace), row['head_commit'], base, incoming)}
             reference = self.projects.store.put_artifact(project, json_bytes(document), role='workspace-source-merge')
             return {'merge_ref': reference.to_dict(), 'summary': summary(document)}
         record, _ = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
@@ -111,7 +111,7 @@ class SourceMerges:
                 for value in changes.values():
                     if value is not None:
                         text_file(value)
-                commit = self.repository(workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'])
+                commit = self.repository(project, workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'])
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT'} else 'invalid',
                     'code': error.code, 'request_id': record['id']})

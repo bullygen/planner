@@ -45,10 +45,12 @@ class Workspaces(SourceMerges, PreparedInputs):
             raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена или недоступна')
         return dict(row)
 
-    def repository(self, identifier):
+    def repository(self, project, identifier):
         if not re.fullmatch('[a-f0-9]{32}', identifier):
             raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена')
-        return CodeRepository(self.root / (identifier + '.git'))
+        from aps_app.projects.git_storage import git_path
+        return CodeRepository(git_path(self.projects.store, project, 'workspaces/' + identifier + '.git',
+                                       self.root / (identifier + '.git')))
 
     @staticmethod
     def version(row, expected):
@@ -68,7 +70,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 runtime = endpoint.public()
             except PlannerError as error:
                 runtime = {'state': 'NOT_READY', 'code': error.code}
-        files = self.repository(row['id']).files(row['head_commit'])
+        files = self.repository(row['project_id'], row['id']).files(row['head_commit'])
         return {**row, 'files': files, 'runtime': runtime, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
 
     def create(self, project, branch, actor, *, revision, graph_name, prepared_object=None):
@@ -107,7 +109,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 files = {'workflow.py' if graph_name else 'main.py': source['source_text']}
                 applied_hash = source['source_hash']
             identifier, now = uuid.uuid4().hex, time.time()
-            commit = self.repository(identifier).prepare_files(files,
+            commit = self.repository(project, identifier).prepare_files(files,
                 base=None, actor=actor, request_id='initial')
             row = {'id': identifier, 'project_id': project, 'branch_id': branch, 'user_id': actor,
                 'base_revision': revision, 'head_commit': commit, 'version': 1, 'graph_name': graph_name,
@@ -125,17 +127,17 @@ class Workspaces(SourceMerges, PreparedInputs):
     def history(self, project, actor, workspace, *, revision=None, limit=25):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            return self.repository(workspace).history(row['head_commit'], revision, limit)
+            return self.repository(project, workspace).history(row['head_commit'], revision, limit)
 
     def git_revision(self, project, actor, workspace, commit):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            return self.repository(workspace).revision(row['head_commit'], commit)
+            return self.repository(project, workspace).revision(row['head_commit'], commit)
 
     def read_file(self, project, actor, workspace, path, *, revision=None):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            repository = self.repository(workspace)
+            repository = self.repository(project, workspace)
             selected = row['head_commit'] if revision is None else revision
             if not repository.contains(selected, row['head_commit']):
                 raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Версия отсутствует в истории рабочей области')
@@ -174,7 +176,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 branch = self.projects._branch(connection, project, row['branch_id'])
                 if base_revision != branch['head_revision']:
                     raise PlannerError('REVISION_CONFLICT', 'Принятая ветвь изменилась')
-                text = self.repository(workspace).content(row['head_commit'], file_path(path))
+                text = self.repository(project, workspace).content(row['head_commit'], file_path(path))
                 if source_hash(text) != sha256:
                     raise PlannerError('SELECTION_STALE', 'Текст редактора отличается от сохранённого файла')
                 selected = {'workspace_id': workspace, 'version': version, 'revision': base_revision,
@@ -232,7 +234,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 return json.loads(current)
             try:
                 self.version(row, version)
-                commit = self.repository(workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'],
+                commit = self.repository(project, workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'],
                                                                  **({'message': message} if message is not None else {}))
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code == 'WORKSPACE_CONFLICT' else 'invalid',
@@ -253,7 +255,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     'response': json.loads(row['response']) if row['response'] else None}
 
     def projection(self, row, *, graph_name=None):
-        repository = self.repository(row['id'])
+        repository = self.repository(row['project_id'], row['id'])
         if 'aps-project.json' in repository.files(row['head_commit']):
             from aps_app.code.project_source import manifest, parse as parse_project, source_paths
             description = manifest(repository.content(row['head_commit'], 'aps-project.json'))
@@ -262,8 +264,8 @@ class Workspaces(SourceMerges, PreparedInputs):
         return parse(repository.content(row['head_commit'], 'workflow.py'))
 
     def code_context(self, project, row, *, parsed=None):
-        if parsed is None and 'aps-project.json' not in self.repository(row['id']).files(row['head_commit']):
-            text = self.repository(row['id']).content(row['head_commit'], 'workflow.py')
+        if parsed is None and 'aps-project.json' not in self.repository(row['project_id'], row['id']).files(row['head_commit']):
+            text = self.repository(row['project_id'], row['id']).content(row['head_commit'], 'workflow.py')
             reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
             return {'workspace_id': row['id'], 'code_commit': row['head_commit'], 'path': 'workflow.py',
                     'source_hash': source_hash(text), 'source_ref': reference.to_dict()}
@@ -310,7 +312,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             self.version(row, version)
             # Keep invalid v1 text in the durable request as before. V2 source
             # files are already immutable in this user's Git commit.
-            repository = self.repository(workspace)
+            repository = self.repository(project, workspace)
             if 'aps-project.json' not in repository.files(row['head_commit']):
                 text = repository.content(row['head_commit'], 'workflow.py')
                 reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
@@ -352,7 +354,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         def prepare(row):
             self.version(row, version)
             parsed = None
-            if 'aps-project.json' in self.repository(workspace).files(row['head_commit']):
+            if 'aps-project.json' in self.repository(project, workspace).files(row['head_commit']):
                 try:
                     parsed = self.projection(row, graph_name=row['graph_name'])
                 except PlannerError as error:
@@ -394,7 +396,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         payload = {'kind': 'apply_script', 'version': version, 'base_revision': base_revision, 'name': name, 'configuration': configuration}
         def prepare(row):
             self.version(row, version)
-            repository = self.repository(workspace)
+            repository = self.repository(project, workspace)
             selected = configuration['files']
             if (not isinstance(selected, list) or not 1 <= len(selected) <= 128
                     or any(not isinstance(path, str) for path in selected) or len(set(selected)) != len(selected)):
@@ -453,7 +455,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             saved = json.loads(applied['payload'])
             if saved['client']['kind'] != 'apply_script':
                 raise PlannerError('WORKSPACE_UNAPPLIED', 'Нужна принятая программа')
-            repository = self.repository(workspace)
+            repository = self.repository(project, workspace)
             code = saved['prepared']['entity']['artifacts']
             if any(source_hash(repository.content(row['head_commit'], path.removeprefix('code/'))) != ref['sha256'] for path, ref in code.items()):
                 raise PlannerError('WORKSPACE_UNAPPLIED', 'Файлы изменились после применения программы')
@@ -482,7 +484,7 @@ class Workspaces(SourceMerges, PreparedInputs):
     def export(self, project, actor, workspace):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            repository = self.repository(workspace)
+            repository = self.repository(project, workspace)
             buffer = io.BytesIO()
             with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for path in repository.files(row['head_commit']):

@@ -6,11 +6,13 @@ import { budgetErrors, environmentError } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from './submission.ts';
 import { readableName, when, shownJson } from './presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
-import type { AxisTicks, CalendarAction, DensityBin, Interval } from './calendar-figure.tsx';
+import type { AxisTicks, CalendarAction, DensityBin, DomainBand, Interval } from './calendar-figure.tsx';
+import {SlotOrigin} from './calendar-solver.tsx';
+import type {SolverOrigin} from './calendar-solver.tsx';
 
-type Plan = { time_axis:AxisTicks; clock_ticks_s:number[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
+type Plan = { solver_origin:SolverOrigin; domain_bands:DomainBand[]; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
   time_scale: string; scheduler_id?:string; program_source?: string; horizon_s: number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
-  diagnostics: {engine?:{name:string;plugin_version?:string};gds_grid_cells?:number;search_window_s?:number[];
+  diagnostics: {engine?:{name:string;plugin_version?:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
     stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
@@ -31,9 +33,10 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     try { const raw = sessionStorage.getItem(storage); if (raw) return JSON.parse(raw); } catch { /* no saved draft */ }
     return { name: 'План ' + new Date().toLocaleString('ru-RU').replaceAll(':','-'), edits: {}, base: branch.revision };
   });
+  const [detailsOpen,setDetailsOpen]=useState(false);
   const [selected, select] = useState(''), [zone, setZone] = useState('UTC');
+  const [station,setStation]=useState('');
   const [cursor,setCursor]=useState<number|null>(null);
-  const [showCharts,setShowCharts] = useState(false);
   const [range, setRange] = useState<[number, number] | null>(null), [offset, setOffset] = useState(0);
   const [left, setLeft] = useState(''), [right, setRight] = useState('');
   const [method, setMethod] = useState('');
@@ -56,7 +59,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     if(matches.length===1)select(matches[0].id);
   }
   function pickAction(key:string){
-    select(key);
+    select(key);setDetailsOpen(true);
     const placement=draft.edits[key] ?? plan?.actions.find(a=>a.id===key);
     if(placement) setCursor(placement.start_s);
   }
@@ -125,7 +128,8 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     const b=a+length;
     setRange([a,b]);setLeft(String(a));setRight(String(b));setOffset(0);
   }
-  return <><p><strong>{plan.status}</strong> · эпоха {plan.epoch_utc} · шкала {plan.time_scale}</p>
+  return <><p><strong>{plan.status}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
+    <SlotOrigin origin={plan.solver_origin} draft={Object.keys(draft.edits).length>0}/>
     <div className="calendar-options"><details><summary>Источник плана</summary><p>{readableName(plan.source.plan,'Расписание')}</p></details>
     <details><summary>Период отображения</summary><label>Часовой пояс<select value={zone} onChange={e => setZone(e.target.value)}>
       <option>UTC</option><option>Местное время</option></select></label>
@@ -133,19 +137,26 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       <label>До, с<input type="number" value={right} onChange={e => setRight(e.target.value)} /></label>
       <button onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
         visit([a,b]); } else setError('Проверьте границы периода.'); }}>Показать период</button></details></div>
-    <p className="calendar-key"><span>План</span><span>Допустимое окно</span><span>Черновик</span></p>
+    <p className="calendar-key"><span>План</span><span>Окно цели</span>{plan.solver_origin.compiled && <span className="gds-starts">Старты GDS, шаг {plan.diagnostics.planning_quantum_s} с</span>}
+      {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
     <div className="calendar-controls" role="group" aria-label="Масштаб расписания">
-      <span id="calendar-gestures">Тяните для сдвига, Shift + протягивание приближает интервал. Колесо меняет масштаб, двойной щелчок возвращает весь план.</span>
-      <button aria-pressed={showCharts} onClick={()=>setShowCharts(v=>!v)}>Графики</button></div>
+      <span id="calendar-gestures">Сдвиг — перетащить, масштаб — колесо, выделение — Shift и мышь.</span>
+    </div>
     {query.isPlaceholderData && <small role="status">Загрузка действий выбранного интервала…</small>}
-    <CalendarFigure address={address} step={step} variant={variant} showCharts={showCharts}
-      actions={plan.actions} density={plan.density} edits={draft.edits} epoch={plan.epoch_utc} ticks={plan.time_axis} clockTicks={plan.clock_ticks_s}
+    <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation} onScan={(key,t)=>{
+        select(key);setCursor(t);if(!plan.actions.some(a=>a.id===key))visit([t,t+(visible[1]-visible[0])]);
+      }} networkAvailable={plan.solver_origin.network_available} selectedGoal={action?.goal ?? ''}
+      actions={plan.actions} density={plan.density} domains={plan.domain_bands} quantum={plan.diagnostics.planning_quantum_s ?? 0}
+      edits={draft.edits} clockUtc={plan.clock_ticks_utc} ticks={plan.time_axis} clockTicks={plan.clock_ticks_s}
       range={visible} horizon={plan.horizon_s} zone={zone} editable={canEdit} selected={id} cursor={cursor}
       onWindow={visit} onSelect={pickAction} onEdit={edit} onPickTime={pickTime}/>
     {(offset>0 || plan.next_offset !== null) && <p>Действия {offset+1}–{offset+plan.actions.length} из {plan.matched}. Выделите участок для подробностей. <button disabled={!offset} onClick={() => setOffset(Math.max(0,offset-100))}>Предыдущие действия</button>
       <button disabled={plan.next_offset === null} onClick={() => setOffset(plan.next_offset ?? offset)}>Следующие действия</button></p>}
+    {plan.violation_count>0 && <section aria-label="Нарушения расписания"><h3>Нарушения ({plan.violation_count})</h3>
+      {plan.violations.map((v,i)=><p key={i}><strong>{v.code}</strong> {v.activity_ids.join(', ')} — {v.message}</p>)}</section>}
+    <details open={detailsOpen} onToggle={e=>{if(e.target===e.currentTarget)setDetailsOpen(e.currentTarget.open);}}><summary>{editable?'Правка и проверка':'Сведения о скане'}</summary>
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
-      {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{action.kind} · {action.target ?? action.goal}</span>
+      {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{action.target ?? action.goal}</span>
       <label>Начало, с<input type="number" step="any" value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>Длительность, с<input type="number" step="any" value={duration} onChange={e => setDuration(e.target.value)} /></label>
       <button disabled={!canEdit || action.locked} onClick={() => edit(id, { start_s:number(start), duration_s:number(duration) })}>{action.locked ? 'Закреплено' : 'Применить к черновику'}</button>
@@ -157,21 +168,19 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       }} />Закрепить в новой версии</label>}</div>}
     {Object.keys(draft.edits).length>0 && <p>Изменено действий: {Object.keys(draft.edits).length}. Требуется новый расчёт L2 и зависимых результатов L3–L5.
       <button disabled={!canEdit} onClick={() => retain({...draft, edits:{}})}>Сбросить правки</button></p>}
-    {!!plan.recalculate?.length && <details><summary>Требуют пересчёта · {plan.recalculate.length}</summary>
-      <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{row.step} · {row.operation} · {row.name ?? 'значение шага'}</li>)}</ul></details>}
-    {plan.violation_count>0 && <section aria-label="Нарушения расписания"><h3>Нарушения · {plan.violation_count}</h3>
-      {plan.violations.map((v,i) => <p key={i}><strong>{v.code}</strong> · {v.activity_ids.join(', ')} · {v.message}</p>)}</section>}
+    {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
+      <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{row.step} — {row.operation} — {row.name ?? 'значение шага'}</li>)}</ul></details>}
     {Object.keys(plan.diagnostics).length>0 && <details><summary>Диагностика L2</summary>
-      {plan.diagnostics.engine && <p>Планировщик · {plan.diagnostics.engine.name} {plan.diagnostics.engine.plugin_version}</p>}
-      {plan.diagnostics.search_window_s && <p>Область поиска, с · {plan.diagnostics.search_window_s.join(' … ')}</p>}
-      {plan.diagnostics.gds_grid_cells !== undefined && <p>Ячеек GDS · {plan.diagnostics.gds_grid_cells}</p>}
-      {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы · {plan.diagnostics.solver_calls.map(key=>methodNames[key] ?? key).join(' → ')}</p>}
+      {plan.diagnostics.engine && <p>Планировщик — {plan.diagnostics.engine.name} {plan.diagnostics.engine.plugin_version}</p>}
+      {plan.diagnostics.search_window_s && <p>Область поиска, с — {plan.diagnostics.search_window_s.join(' … ')}</p>}
+      {plan.diagnostics.gds_grid_cells !== undefined && <p>Ячеек GDS — {plan.diagnostics.gds_grid_cells}</p>}
+      {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы — {plan.diagnostics.solver_calls.map(key=>methodNames[key] ?? key).join(' → ')}</p>}
       {plan.diagnostics.stop_reason && <p>{plan.diagnostics.stop_reason}</p>}
       {plan.diagnostics.gds_counters && <details><summary>Счётчики GDS</summary><pre>{shownJson(plan.diagnostics.gds_counters)}</pre></details>}
-      {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние · {row.station_id ?? row.action_id}</summary>
+      {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние — {row.station_id ?? row.action_id}</summary>
         <pre>{shownJson(row.entry_state)}</pre></details>)}</details>}
     {plan.repair_receipt != null && <details><summary>Квитанция ремонта</summary><pre>{'Результат связан с проверенной исходной версией.'}</pre></details>}
-    {plan.program_source && <p>Исходная программа · {plan.program_source}. При правке времени будут пересобраны цели наблюдений и передач.</p>}
+    {plan.program_source && <p>Исходная программа — {plan.program_source}. При правке времени будут пересобраны цели наблюдений и передач.</p>}
     {editable && <><div className="calendar-controls"><label>Имя версии плана<input value={draft.name} disabled={!canEdit}
       onChange={e => retain({...draft,name:e.target.value})} /></label>
       <button disabled={!canEdit || !draft.name.trim()} onClick={() => void submit('save')}>Сохранить версию</button>
@@ -186,7 +195,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         <button disabled={!canEdit || !canRun || !draft.name.trim() || !!plan.program_source && Object.keys(draft.edits).length > 0} onClick={() => void submit('repair')}>Ремонт в очереди</button></div></details>
       {draft.base !== branch.revision && !draft.pending && <button onClick={() => retain({...draft,base:branch.revision})}>Использовать текущую ревизию ветви</button>}
       {draft.pending && <button disabled={busy} onClick={() => void submit(draft.pending!.mode)}>Повторить неподтверждённое действие</button>}</>}
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}</>;
+    </details>{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}</>;
 }
 
 export default function Calendar(props: Props) {
@@ -214,15 +223,15 @@ export default function Calendar(props: Props) {
     <header><h2 id="calendar-title">Календарь расписания</h2><button onClick={props.onClose}>Закрыть календарь</button></header>
     <div className="calendar-controls"><label>Задание ветви<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
-      {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} · {r.operation} · {when(r.created_at)}</option>)}</select></label>
+      {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)})</option>)}</select></label>
       {jobs.hasNextPage && <button onClick={()=>void jobs.fetchNextPage()}>Ещё задания</button>}
       {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Выход расписания<select aria-label="Выход расписания"
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
-          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' · план недоступен' : '') : readableName(row.step ?? row.name,'Расписание')}</option>)}</select></label>}
+          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : row.step==='check'?'После проверки':row.step==='schedule'?'После планирования':row.step==='repair'?'После ремонта':readableName(row.step ?? row.name,'Расписание')}</option>)}</select></label>}
       {outputs.hasNextPage && <button onClick={()=>void outputs.fetchNextPage()}>Ещё варианты</button>}</div>
-    {chosen?.objectives && <p>Исходный вариант L1 · {Object.entries(chosen.objectives).map(([k,v])=>k+' '+v+' '+(chosen.units?.[k] ?? '')).join(' · ')}</p>}
+    {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>k+' '+v+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
     <details><summary>Задание из другой ветви</summary><label>ID задания<input value={other} onChange={e=>setOther(e.target.value)} /></label>
       <button disabled={!/^[a-f0-9]{32}$/.test(other)} onClick={e=>{ openJob(other); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Открыть задание</button></details>
     {job && state.data && state.data.status!=='COMPLETE' && <p role="status">{state.data.status}</p>}

@@ -1,3 +1,4 @@
+import {openSelection,markField,applySelection} from './calendar-selection.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -46,12 +47,19 @@ try{
     await button('Календарь').click();const pane=page.getByRole('dialog',{name:'Календарь расписания'});
     await pane.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
     await pane.getByLabel('Выход расписания').selectOption('schedule');
-    await button('Графики').click();const add=pane.getByLabel('Добавить график',{exact:true});
-    const choice=add.locator('option').filter({hasText:/Пригодность в поиске GDS.*Время наблюдения/}).first();
-    const id=await choice.getAttribute('value');await add.selectOption(id);
-    await add.selectOption('plan:el_deg');
+    const picker=await openSelection(pane);
+    await picker.getByLabel('Найти величину').fill('Время наблюдения');
+    await picker.getByRole('checkbox',{name:/Время наблюдения, scan-0/}).first().check();
+    await picker.getByLabel('Найти величину').fill('');
+    await markField(picker,'plan:el_deg');await applySelection(picker);
     const figure=pane.locator('.aps-calendar-figure');
-    await expect.poll(()=>figure.evaluate(el=>el.data?.filter(t=>t.mode==='lines+markers' && t.x?.length).length ?? 0)).toBeGreaterThanOrEqual(2);
+    await expect.poll(()=>figure.evaluate(el=>[...new Set((el.data ?? [])
+      .filter(t=>t.mode==='lines+markers' && t.y?.some(Number.isFinite)).map(t=>t.xaxis))].sort()),
+      {timeout:18000}).toEqual(['x2','x3']);
+    await writeFile(path.join(out,'suitability-figure.json'),JSON.stringify(await figure.evaluate(el=>({
+      traces:el.data.filter(t=>t.mode==='lines+markers').map(t=>({name:t.name,x:t.x,y:t.y,axis:t.xaxis})),
+      ranges:[el._fullLayout.xaxis,el._fullLayout.xaxis2,el._fullLayout.xaxis3].map(axis=>axis.range)
+    })),null,2));
     await figure.scrollIntoViewIfNeeded();
     await page.screenshot({path:path.join(out,'suitability-and-state.png')});
   }

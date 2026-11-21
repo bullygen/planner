@@ -91,8 +91,13 @@ def software_manifest(*, data_root=None, registry=None, planner=None):
     if registry is None:
         from planner.runtime.registry import default_registry
         registry = default_registry()
-    inputs = {plugin.name: plugin.provenance_inputs(data_root=data_root)
-              for plugin in registry.application_plugins() if plugin.provenance_inputs is not None}
+    from inspect import signature
+    inputs = {}
+    for plugin in registry.application_plugins():
+        callback = plugin.provenance_inputs
+        if callback is not None:
+            options = {'context': getattr(registry, 'context', None)} if 'context' in signature(callback).parameters else {}
+            inputs[plugin.name] = callback(data_root=data_root, **options)
     from planner.runtime.registry import implementation_manifest
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
         'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},

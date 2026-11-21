@@ -44,7 +44,7 @@ def scheduler_state_vector(stations, sources, states=None, *, physical=False):
     return [*result, float(physical)]
 
 
-def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None):
+def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None):
     """Зарегистрировать физические providers наземной сети в общей задаче GDS."""
     config, quantum = scenario.config, scenario.time_quantum_s
     from planner.plugins.experiment.antenna.instruments import (
@@ -110,6 +110,8 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                     raise PlannerError("STATION_OBSERVATION_UNAVAILABLE", "Наблюдения станции недоступны")
                 view = visibility(source, station, scenario.epoch_utc, start, end, eop,
                                   step_s=config.get("geometry_step_s", quantum), retain_samples=False)
+                if visibility_trace is not None:
+                    visibility_trace.observe('elevation_margin_deg',key,goal.name,request.start_seconds/quantum,view['elevation_margin_deg'])
                 if not view["visible"]:
                     raise PlannerError("VISIBILITY", "Источник ниже допустимого горизонта")
                 # GDS вызывает provider также с initial_state для построения

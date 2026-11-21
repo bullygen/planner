@@ -11,7 +11,8 @@ def finite(value):
 
 
 def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100):
-    from aps_app.projects.calendar_axes import axis_ticks, clock_ticks
+    from aps_app.projects.calendar_axes import axis_ticks, clock_ticks, utc_labels
+    from aps_app.projects.calendar_solver import domain_bands, origins
     horizon = plan.scenario.horizon_s
     start = 0. if start_s is None else start_s
     end = horizon if end_s is None else end_s
@@ -57,8 +58,13 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100):
         diagnostics['solver_methods'] = engine.get('capabilities',{}).get('solver_methods',[])
         diagnostics['engine'] = {k:engine[k] for k in ('name','plugin_id','plugin_version','implementation_digest') if k in engine}
     clock = clock_ticks(plan.scenario.epoch_utc,start,end)
-    return {'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
-            'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None), 'clock_ticks_s':clock, 'horizon_s': horizon, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),
+    instants = utc_labels(plan.scenario.epoch_utc, clock + [row['start_s'] for row in rows])
+    for row, instant in zip(rows, instants[len(clock):], strict=True):
+        row['start_utc'] = instant
+    return {'solver_origin':origins(plan),'domain_bands':domain_bands(plan.diagnostics.get('gds_search_view'),start,end),
+            'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
+            'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
+            'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),
             'status': plan.status, 'recalculate': plan.provenance.get('calendar_overlay', {}).get('recalculate', []),
             'checked_hash': plan.checked_hash, 'actions': rows,
             'next_offset': offset + limit if matched > offset + limit else None,

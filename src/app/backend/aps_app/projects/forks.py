@@ -15,7 +15,7 @@ from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
 from planner.domain.publications import validate_publications
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.storage.local_project_store import atomic_json, digest, safe_path
 
 
 class ProjectForks:
@@ -117,15 +117,20 @@ class ProjectForks:
             if any(item.name == 'metadata' for item in snapshot.get_items()):
                 snapshot.get_item('metadata').title = title
             validate_publications(snapshot)
+            model_inputs = self._revision_inputs(source, row)
             references = artifact_references([snapshot.to_dict(), prepared, bundle_files, source_documents])
-            self.store.materialize_fork(source, snapshot, references)
+            self.store.materialize_fork(source, snapshot, [*references, *artifact_references(model_inputs)])
+            if model_inputs and model_inputs.get('soap'):
+                index = safe_path(self.store.project_path(target), 'models/soap/inputs.json')
+                atomic_json(index, model_inputs['soap'])
             hashes = sorted({ref.sha256 for ref in references})
             for offset in range(0, len(hashes), 200):
                 copied = connection.execute(select(project_inputs).where(project_inputs.c.project_id == source,
                     project_inputs.c.sha256.in_(hashes[offset:offset + 200]))).mappings().all()
                 if copied:
                     connection.execute(insert(project_inputs), [dict(item) | {'project_id': target, 'created_by': actor} for item in copied])
-            accepted = self._publish(connection, snapshot, actor, source_documents=source_documents, prepared_documents=prepared)
+            accepted = self._publish(connection, snapshot, actor, source_documents=source_documents, prepared_documents=prepared,
+                                     model_inputs=model_inputs or {})
             connection.execute(insert(branches).values(project_id=target, id='main', owner=actor, protected=1, head_revision=accepted))
             self._event(connection, target, 'project.created', 'main', accepted)
             connection.execute(update(project_forks).where(*match).values(revision=accepted))

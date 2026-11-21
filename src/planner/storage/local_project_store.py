@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tarfile
 import tempfile
 import threading
@@ -332,7 +333,20 @@ source создаёт доверенный worker. Перед активацие
 
     def check_quota(self, root: Path, additional_bytes: int):
         """Учитывать все обычные файлы проекта и новую запись."""
-        used = sum(p.stat().st_size for p in root.rglob("*") if p.is_file() and not p.is_symlink())
+        # Run checkpoints can be published with rename while CAS holds its
+        # own writer lock. Re-enumerate after a vanished name so the renamed
+        # file is included. Inspect type and size from the same lstat.
+        for attempt in range(3):
+            try:
+                used = 0
+                for path in root.rglob("*"):
+                    info = path.lstat()
+                    if stat.S_ISREG(info.st_mode):
+                        used += info.st_size
+                break
+            except FileNotFoundError:
+                if attempt == 2:
+                    raise PlannerError("STORAGE_BUSY", "Файлы проекта меняются во время подсчёта квоты")
         if used + additional_bytes > self.quota_bytes:
             raise PlannerError("QUOTA_EXCEEDED", "Превышен размер хранилища проекта")
 
@@ -375,7 +389,7 @@ source создаёт доверенный worker. Перед активацие
         """Потоковый tar.gz проекта, включая пустые каталоги и hashes файлов."""
         with self.lock(project_id) as root:
             paths = sorted(p for p in root.rglob("*") if (p.is_file() or p.is_dir()) and not p.is_symlink()
-                     and p.relative_to(root).parts[0] not in ("tmp", "exports", "trash")
+                     and p.relative_to(root).parts[0] not in ("tmp", "exports", "trash", ".aps")
                      and p.name != ".writer.lock")
             files = [p for p in paths if p.is_file()]
             hashes = {p.relative_to(root).as_posix(): file_digest(p) for p in files}
@@ -400,7 +414,7 @@ source создаёт доверенный worker. Перед активацие
             with tarfile.open(source, "r:gz") as archive:
                 for member in archive:
                     name = PurePosixPath(member.name).as_posix()
-                    if (not (member.isfile() or member.isdir()) or name in names
+                    if (PurePosixPath(name).parts[:1] == (".aps",) or not (member.isfile() or member.isdir()) or name in names
                             or (member.isdir() and member.size != 0)):
                         raise PlannerError("BUNDLE_UNSAFE", "Bundle должен содержать уникальные обычные файлы и каталоги")
                     names.add(name)
@@ -442,8 +456,36 @@ source создаёт доверенный worker. Перед активацие
             if staging.exists():
                 shutil.rmtree(staging)
 
-    def clone(self, source_id: str, target_id: str, *, initial_project: MissionProject | None = None) -> MissionProject:
-        """Клонировать тот же переносимый bundle; происхождение runs сохраняется."""
+    def clone(self, source_id: str, target_id: str, *, initial_project: MissionProject | None = None,
+              references=None) -> MissionProject:
+        """Clone a complete bundle, or just the verified inputs of a self-contained job."""
+        if references is not None:
+            if initial_project is None or initial_project.name != source_id:
+                raise PlannerError('JOB_INPUT_CHANGED', 'Нужен исходный снимок проекта replay')
+            destination = self.project_path(target_id)
+            if destination.exists():
+                raise PlannerError('PROJECT_EXISTS', 'Для replay нужно новое имя проекта')
+            with tempfile.TemporaryDirectory(prefix='replay-', dir=self.root) as temporary:
+                staged = Path(temporary)/'project'
+                for folder in PROJECT_DIRECTORIES:
+                    (staged/folder).mkdir(parents=True, exist_ok=True)
+                with self.lock(source_id) as source:
+                    for ref in references:
+                        self.artifact_path(source_id, ref)
+                    self._link_artifacts(source, staged, references)
+                copy = MissionProject.from_dict(initial_project.to_dict())
+                copy.name = target_id
+                self._save_unlocked(staged, copy)
+                try:
+                    destination.mkdir(mode=0o700)
+                except FileExistsError as error:
+                    raise PlannerError('PROJECT_EXISTS', 'Проект назначения уже существует') from error
+                try:
+                    staged.replace(destination)
+                except OSError:
+                    destination.rmdir()
+                    raise
+            return copy
         descriptor, path = tempfile.mkstemp(suffix=".tar.gz", dir=self.root)
         os.close(descriptor)
         try:
@@ -456,24 +498,27 @@ source создаёт доверенный worker. Перед активацие
         """Share exactly the declared immutable CAS blobs with an existing target project."""
         source = self.project_path(source_id)
         with self.lock(target_id) as target:
-            links = {}
-            for ref in references:
-                name = f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}'
-                if not re.fullmatch('[a-f0-9]{64}', ref.sha256) or ref.relative_path != name:
-                    raise PlannerError('ARTIFACT_PATH_INVALID', 'Для копирования нужен неизменяемый CAS ArtifactRef')
-                src, dst = safe_path(source, name), safe_path(target, name)
-                if not src.is_file() or src.stat().st_size != ref.size_bytes:
-                    raise PlannerError('ARTIFACT_CORRUPTED', 'Источник не содержит объявленный артефакт')
-                if dst.exists():
-                    if not src.samefile(dst) and (dst.stat().st_size != ref.size_bytes or file_digest(dst) != ref.sha256):
-                        raise PlannerError('ARTIFACT_CORRUPTED', 'Конфликт артефакта в новом проекте')
-                else:
-                    links[name] = (src, dst, ref.size_bytes)
-            self.check_quota(target, sum(item[2] for item in links.values()))
-            for src, dst, _ in links.values():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                os.link(src, dst, follow_symlinks=False)
-                fsync_directory(dst.parent)
+            self._link_artifacts(source, target, references)
+
+    def _link_artifacts(self, source, target, references):
+        links = {}
+        for ref in references:
+            name = f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}'
+            if not re.fullmatch('[a-f0-9]{64}', ref.sha256) or ref.relative_path != name:
+                raise PlannerError('ARTIFACT_PATH_INVALID', 'Для копирования нужен неизменяемый CAS ArtifactRef')
+            src, dst = safe_path(source, name), safe_path(target, name)
+            if not src.is_file() or src.stat().st_size != ref.size_bytes:
+                raise PlannerError('ARTIFACT_CORRUPTED', 'Источник не содержит объявленный артефакт')
+            if dst.exists():
+                if not src.samefile(dst) and (dst.stat().st_size != ref.size_bytes or file_digest(dst) != ref.sha256):
+                    raise PlannerError('ARTIFACT_CORRUPTED', 'Конфликт артефакта в новом проекте')
+            else:
+                links[name] = (src, dst, ref.size_bytes)
+        self.check_quota(target, sum(item[2] for item in links.values()))
+        for src, dst, _ in links.values():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.link(src, dst, follow_symlinks=False)
+            fsync_directory(dst.parent)
 
     def materialize_fork(self, source_id, project, references):
         """Finish a reserved target, resuming a partial filesystem publication after a crash."""

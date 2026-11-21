@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from soap_adapter import SoapAdapter
-from soap_adapter.paths import soap_data_root, soap_installation_root
+from soap_adapter.paths import soap_installation_root
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -152,7 +152,9 @@ def temporary_adapter(*, with_inputs=False):
     возвращённые пути результатов действительны только внутри блока with.
     """
     runtime = soap_installation_root()
-    inputs = soap_data_root() / "Files"
+    from planner.storage.layout import default_root
+    from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
+    inputs = catalogue_root(default_root()) / "Files"
     if with_inputs and not inputs.is_dir():
         raise FileNotFoundError(f"Отсутствуют научные входы SOAP: {inputs}")
     with TemporaryDirectory(prefix="soap-api-example-") as temporary:

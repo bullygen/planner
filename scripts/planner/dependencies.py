@@ -164,7 +164,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("status", "sync", "wheel", "soap-adapter-wheel", "ariadna-wheel", "soap", "relocate-soap", "verify-assets"))
     parser.add_argument("--with-science", action="store_true", help="включить необязательные научные исходники в sync/status")
-    parser.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", REPOSITORY / "data")))
+    default_data = REPOSITORY / 'build/aps'
+    if not default_data.exists() and (REPOSITORY/'data/projects').is_dir():
+        default_data = REPOSITORY / 'data'
+    parser.add_argument("--data-root", type=Path, default=Path(os.environ.get("MISSION_PLANNER_DATA", default_data)))
     parser.add_argument('--soap-root', type=Path,
                         default=Path(os.environ.get('MISSION_PLANNER_SOAP_ROOT', REPOSITORY / 'external/spacecraft/soap_runtime')),
                         help='Установка SOAP с исходниками/бинарником, вне каталога данных')
@@ -180,7 +183,9 @@ def main():
             parser.error("--with-science используется только с sync/status")
         lock = {**lock, "repositories": {**lock["repositories"], **lock.get("optional_repositories", {})}}
     runtime = arguments.soap_root.resolve()
-    data_root = arguments.data_root.resolve() / 'system/simulators/soap'
+    model_root = arguments.data_root.resolve() / 'projects/model-inputs/models/soap'
+    legacy_root = arguments.data_root.resolve() / 'system/simulators/soap'
+    data_root = legacy_root if legacy_root.exists() and not model_root.exists() else model_root
     if arguments.action in {'soap', 'relocate-soap', 'verify-assets'} and runtime.is_relative_to(arguments.data_root.resolve()):
         parser.error('--soap-root должен находиться вне --data-root')
     if arguments.action == "status":

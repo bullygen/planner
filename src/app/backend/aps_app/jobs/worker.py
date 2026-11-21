@@ -134,7 +134,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
                            MISSION_PLANNER_EXPECTED_PACKAGE_ROOT=str(Path(__file__).resolve().parents[1]),
                            APS_EXPECTED_PLANNER_ROOT=str(Path(planner.__file__).resolve().parent),
                            MISSION_PLANNER_PROCESS_CPUS=str(int(limits["cpu_count"])),
-                           MPLCONFIGDIR=str(store.root / "system" / "matplotlib"))
+                           MPLCONFIGDIR=str(directory / "tmp" / "matplotlib"))
         environment.update({key: str(requirements.get('blas_threads', int(limits["cpu_count"]))) for key in
             ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "CMAKE_BUILD_PARALLEL_LEVEL")})
         if requirements.get('gpu_count') == 0:
@@ -207,7 +207,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
             copy_evidence(work, directory)
             if not forced and (work / 'output.json').exists():
                 from aps_app.jobs.output_collector import collect_bundle
-                collect_bundle(store, jobs, current, inputs, work, executor_stopped=True)
+                collect_bundle(store, jobs, current, inputs, work, executor_stopped=True, release_inputs=True)
         final = jobs.get(current["id"])
         completed = reconcile_completion(store, jobs, final, request=request) if final['status'] != 'COMPLETE' else True
         if not completed and (forced or final["status"] == "RUNNING"):
