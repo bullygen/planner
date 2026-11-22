@@ -1,6 +1,4 @@
 # Предоставленные исходные задания и научные материалы сохраняются локально.
-/articles/
-/misc_texts/
 /docs/planner/sources/project/
 /docs/app/sources/project/
 /docs/planner/sources/articles/
@@ -24,7 +22,6 @@
 /external/astrometry/interferometer_delay_model/
 /external/spacecraft/soap/
 /external/spacecraft/soap_runtime/
-/results/
 /.venv/
 __pycache__/
 *.py[cod]
@@ -32,7 +29,6 @@ __pycache__/
 *.egg-info/
 /build/
 /external/*/*/build/
-/dist/
 /src/app/web/node_modules/
 /src/app/ide_extension/node_modules/
 /src/app/web/dist/
