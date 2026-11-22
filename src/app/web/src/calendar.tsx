@@ -10,6 +10,7 @@ import type { AxisTicks, CalendarAction, DensityBin, DomainBand, Interval, Picke
 import {activityStyle,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
+import BenchmarkResult from './benchmark-result.tsx';
 
 type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; domain_bands:DomainBand[]; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
   time_scale: string; scheduler_id?:string; program_source?: string; horizon_s: number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
@@ -228,7 +229,7 @@ export default function Calendar(props: Props) {
   const state = useQuery({ queryKey:['calendar-job',project,job], enabled:!!job, queryFn:()=>request<Job>(root+'/jobs/'+job),
     refetchInterval:q=>['COMPLETE','FAILED','CANCELLED','INTERRUPTED'].includes(q.state.data?.status ?? '') ? false : 1200 });
   const outputs = useInfiniteQuery({ queryKey:['calendar-outputs',project,job], enabled:state.data?.status==='COMPLETE',
-    initialPageParam: 0, queryFn:({pageParam})=>request<{outputs:Choice[]; next_offset:number | null}>(root+'/jobs/'+job+'/calendar/outputs?offset='+pageParam),
+    initialPageParam: 0, queryFn:({pageParam})=>request<{outputs:Choice[]; benchmark_steps?:(string|null)[]; next_offset:number | null}>(root+'/jobs/'+job+'/calendar/outputs?offset='+pageParam),
     getNextPageParam:page=>page.next_offset ?? undefined });
   const choices=outputs.data?.pages.flatMap(page=>page.outputs) ?? [];
   const chosen=choices.find(row=>choiceKey(row)===selection) ?? choices.find(row=>row.variant===undefined);
@@ -253,5 +254,6 @@ export default function Calendar(props: Props) {
     {(jobs.error || state.error || outputs.error) && <p role="alert">{String(jobs.error ?? state.error ?? outputs.error)}</p>}
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
     {chosen && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} />}
+    {outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
   </dialog>;
 }

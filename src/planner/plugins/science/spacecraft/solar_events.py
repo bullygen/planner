@@ -76,7 +76,8 @@ def solar_dataset(scenario, *, context, measurements, schedule_hash, source_ref,
     return SyntheticDataset(name='solar-event-observations', scenario=scenario.clone(), schedule_hash=schedule_hash,
         records=deepcopy(measurements), arrays=deepcopy(context), fidelity='calibrated_scalar_threshold_model',
         provenance={'data_hash': digest({'context': context, 'measurements': measurements}),
-                    'source_ref': source_ref, 'source_kind': source_kind, 'hardware_certified': False})
+                    'source_ref': source_ref, 'source_kind': source_kind, 'hardware_certified': False,
+                    'record_units':{'intervals_s':'s','signal':context['measurement_unit'],'received_at_s':'s'}})
 
 
 def _response(context, registry):
@@ -251,7 +252,32 @@ def solar_summary(context, measurements, *, control_check=None):
         'mean_first_delivered_detection_delay_s': math.fsum(value / len(delays) for value in delays) if complete and delays and not timing_unknown else None,
         'maximum_first_delivered_detection_delay_s': max(delays) if complete and delays and not timing_unknown else None,
         'censored_events': len(censored), 'unknown_measurements': len(unknown)}
-    return {'metrics': metrics, 'detections': detections, 'receiver_detections': receiver_detections, 'event_delivery_times': event_times,
+    age = {}
+    if 'freshness' in context:
+        from planner.physics.data_transport.freshness import age_of_information
+        usable = [m for m in measurements if m['executed'] and m['usable'] and m['signal'] is not None]
+        arrivals = sorted((m['received_at_s'],max(t for _,t in m['intervals_s'])) for m in usable
+                          if m['delivery_status']=='DELIVERED' and m['received_at_s'] is not None)
+        known = age_of_information(((generated,received) for received,generated in arrivals),start_s=context['start_s'],
+            end_s=context['end_s'],initial_generated_at_s=context['freshness']['initial_generated_at_s'],control_check=control_check)
+        uncertain = not context['observation_history_complete'] or any(m['executed'] and (
+            m['usable'] is None or m['usable'] and (m['signal'] is None or m['delivery_status']=='UNKNOWN' or m['delivery_status']=='DELIVERED' and m['received_at_s'] is None)) for m in measurements)
+        age['receiver_age'] = {'receiver_id':context['freshness']['receiver_id'],'generation_clock':'last_exposure_end',
+            'status':'UNKNOWN' if uncertain else known['status'],'known_receipts':known}
+        for key in ('final_age_s','mean_age_s','maximum_age_s'):
+            metrics['receiver_'+key] = None if uncertain else known[key]
+        coverage = union(span for m in usable for span in m['intervals_s'])
+        left = context['start_s']
+        gaps = []
+        for begin,end in coverage:
+            gaps.append(begin-left)
+            left = end
+        gaps.append(context['end_s']-left)
+        history_known = context['observation_history_complete'] and not any(
+            m['executed'] and (m['usable'] is None or m['usable'] and m['signal'] is None) for m in measurements)
+        metrics['usable_monitoring_fraction'] = duration(coverage)/(context['end_s']-context['start_s']) if history_known else None
+        metrics['maximum_monitoring_gap_s'] = max(gaps) if history_known else None
+    return {'metrics': metrics, **age, 'detections': detections, 'receiver_detections': receiver_detections, 'event_delivery_times': event_times,
         'receiver_matches': [{'detection_id': receiver_detections[i]['detection_id'], 'event_id': events[j]['event_id']} for i, j in receiver_pairs], 'matches': [
         {'detection_id': detections[i]['detection_id'], 'event_id': events[j]['event_id']} for i, j in pairs],
         'response_unavailable': unavailable, 'censored_event_ids': censored, 'unknown_measurement_ids': unknown,
@@ -267,7 +293,7 @@ class SolarEventScienceEngine:
 
     SCENARIOS = ('spacecraft',)
     IMPLEMENTATION_FILES = {'schema': 'schemas/solar-event-observations-1.0.json',
-        'intervals': 'spacecraft_masks.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py'}
+        'intervals': 'spacecraft_masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py'}
     IMPLEMENTATION_PACKAGES = ('scipy', 'numpy', 'jsonschema')
 
     def __init__(self, *, scenarios=None):
@@ -286,7 +312,9 @@ class SolarEventScienceEngine:
         if not isinstance(dataset.provenance.get('source_ref'), str) or not dataset.provenance['source_ref'].strip():
             raise PlannerError('SOLAR_SOURCE_UNKNOWN', 'Нужно происхождение измерений')
         report = solar_summary(dataset.arrays, dataset.records, control_check=self.control_check)
-        value = ScienceEvaluation(name='science-' + dataset.name, metrics=report['metrics'], metric_units=dict(UNITS),
+        value = ScienceEvaluation(name='science-' + dataset.name, metrics=report['metrics'], metric_units={**UNITS,
+                **{key:'s' for key in report['metrics'] if key.startswith('receiver_') and key.endswith('_age_s')},
+                **({'usable_monitoring_fraction':'1','maximum_monitoring_gap_s':'s'} if 'receiver_age' in report else {})},
             inference={key: value for key, value in report.items() if key != 'metrics'}, fidelity=dataset.fidelity,
             applicability=['Scalar threshold detector; не модель классификации изображений вспышки',
                 'Отклик/экспозиция/threshold заданы явно; геометрическое покрытие не является обнаружением',

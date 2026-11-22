@@ -24,7 +24,7 @@ class AriadnaSpaceProgram:
     """One immutable native calculation for selected executed spacecraft scans."""
 
     def __init__(self, execution, actions, *, station_members=None, sources=None, configuration=None,
-                 artifact_store=None, project_id=None):
+                 artifact_store=None, project_id=None, ground_stations=None):
         scenario = execution.schedule.scenario
         configuration = deepcopy(scenario.config.get('science', {}).get('delay_model')
                                  if configuration is None else configuration)
@@ -44,7 +44,7 @@ class AriadnaSpaceProgram:
         if station_members is None:
             station_members = {action.name: [s['station_id'] for s in scenario.config.get('stations', [])] for action in actions}
         self.program = CfxProgram(scenario, actions, configuration, station_members=station_members,
-                                  space=True, sources=sources)
+                                  space=True, sources=sources, ground_stations=ground_stations)
         if any(abs(start - action.start_s) > 1e-7
                for action, (start, duration) in zip(actions, self.program.scan_intervals, strict=True)):
             raise PlannerError('DELAY_MODEL_TIME_UNSUPPORTED',

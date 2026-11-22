@@ -10,6 +10,7 @@ import GoalsTable from './goals-table.tsx';
 
 function WorldNode({ data, isConnectable }: NodeProps) {
   const roles = (data.roles ?? []) as string[];
+  const incoming = (data.incomingLinks ?? []) as string[];
   return <div className={'world-node world-node-' + (data.kind==='ground_drive'?'model':data.kind==='science_profile'?'instrument_model':data.kind)}>
     <small>{String(data.subtitle ?? '')}</small><strong>{String(data.label)}</strong>
     <small>{String(data.description ?? '')}</small>
@@ -25,7 +26,9 @@ function WorldNode({ data, isConnectable }: NodeProps) {
       {roles.includes('carrier') && <Handle id="carrier" type="target" position={Position.Bottom} isConnectable={isConnectable} />}
       {roles.some(role => ['instrument', 'transmitter', 'receiver'].includes(role)) && <Handle id="mount" type="source" position={Position.Top} isConnectable={isConnectable} />}
       {roles.includes('transmitter') && <Handle id="link-out" type="source" position={Position.Bottom} isConnectable={isConnectable} />}
-      {roles.includes('receiver') && <Handle id="link-in" type="target" position={Position.Top} isConnectable={isConnectable} />}
+      {roles.includes('receiver') && (incoming.length ? incoming : ['']).map((id,i)=>
+        <Handle key={id} id={i===0?'link-in':'link-in:'+id} type="target" position={Position.Top}
+          style={{left:(100*(i+1)/(Math.max(1,incoming.length)+1))+'%'}} isConnectable={isConnectable} />)}
     </>}
     {data.kind === 'system' && <><Handle id="member" type="target" position={Position.Left} isConnectable={false} />
       <Handle id="goals" type="target" position={Position.Bottom} isConnectable={false} />
@@ -33,8 +36,8 @@ function WorldNode({ data, isConnectable }: NodeProps) {
     {data.kind === 'goals' && <Handle id="goals" type="source" position={Position.Top} isConnectable={false} />}
     {['operation', 'input'].includes(String(data.kind)) && <>
       {data.profilePort===true && <Handle id="profile-in" type="target" position={Position.Left} isConnectable={false}/>}
-      {data.kind === 'operation' && <Handle id="data-in" type="target" position={Position.Top} isConnectable={false} />}
-      <Handle id="data-out" type="source" position={Position.Bottom} isConnectable={false} />
+      {data.kind === 'operation' && <Handle id="data-in" type="target" position={data.reversePorts?Position.Bottom:Position.Top} isConnectable={false} />}
+      <Handle id="data-out" type="source" position={data.reversePorts?Position.Top:Position.Bottom} isConnectable={false} />
     </>}
   </div>;
 }
@@ -56,7 +59,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
     editable: boolean; select: (value: WorldSelection) => void; connect: (source: string, target: string, kind: string) => void;
     move: (value: Positions) => void; visibleModels: string[]; actions: WorldActions }) {
   const [goalsOpen, setGoalsOpen] = useState(false);
-  const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels]);
+  const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
   useEffect(() => setNodes(graph.nodes), [graph]);
   return <div className="canvas world-canvas" aria-label="Мир, модели и вычисления">
@@ -74,7 +77,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
       <FitWorld identity={(world?.name ?? '') + ':' + graph.nodes.map(node => node.id).join('|')} />
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
-    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Связь</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
+    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Передача данных → приёмник</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
     {world && <button className="goals-open" onClick={() => setGoalsOpen(true)}>Программа действий</button>}
     {world && goalsOpen && <GoalsTable entity={world} close={() => setGoalsOpen(false)} actions={actions} />}
     {!world && <p className="canvas-hint">Откройте состав проекта или создайте мир в панели «Объекты».</p>}

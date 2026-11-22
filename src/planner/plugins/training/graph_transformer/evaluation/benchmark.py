@@ -74,16 +74,26 @@ def evaluate_plan(planner, plan, seed, twin, *, requested_goal_ids=None):
               "execution_summary": execution_summary(plan, None, requested_goal_ids=requested_goal_ids)}
     if plan.status != "FEASIBLE":
         return output
-    observation, scientific = configured_science(planner.registry, plan.scenario)
-    execution = twin.simulate_nominal(plan, seed)
+    try:
+        execution = twin.simulate_nominal(plan, seed)
+    except Exception as error:
+        if planner.control is not None:
+            planner.control()
+        return {**output,'error_stage':'L3','error':str(error)}
     output["simulation_success"] = execution.success
     output["execution_summary"] = execution_summary(plan, execution, requested_goal_ids=requested_goal_ids)
     output["violations"] += [v.to_dict() for v in execution.feedback.violations]
     output["execution_ref"] = publish_json(planner, "benchmark-execution", execution.to_dict()).to_dict()
     if execution.success:
         from planner.runtime.science import run_science
-        science = (run_science(scientific, 'infer', run_science(observation, 'generate', execution, seed=seed))
-                   if scientific is not None else None)
+        try:
+            observation, scientific = configured_science(planner.registry, plan.scenario)
+            science = (run_science(scientific, 'infer', run_science(observation, 'generate', execution, seed=seed))
+                       if scientific is not None else None)
+        except Exception as error:
+            if planner.control is not None:
+                planner.control()
+            return {**output,'error_stage':'L4','error':str(error)}
         if science is not None:
             output["science_metrics"] = science.metrics
             output['science_ref'] = publish_json(planner, 'benchmark-science', science.to_dict()).to_dict()
@@ -200,7 +210,9 @@ def benchmark_model(planner, entry, dataset, configuration):
                                                                     if not goal.parameters.get("generated_transition")])
                         outcome["search"] = plan.diagnostics.get("learned")
                     except Exception as error:
-                        outcome = {"structural_feasible": False, "simulation_success": None, "objectives": None, "error": str(error),
+                        if planner.control is not None:
+                            planner.control()
+                        outcome = {"structural_feasible": None, "simulation_success": None, "objectives": None, "error": str(error),
                                    "execution_summary": execution_summary(intent, None)}
                 outcome["gds"] = counters.result()
                 outcome["wall_s"] = time.monotonic() - started
@@ -331,7 +343,8 @@ def benchmark_metrics(records, ranking, definitions, configuration):
         values = [row[method] for row in test]
         algorithms[method] = {"instances": len(values),
             "structural_feasible_count": sum(value.get('structural_feasible') is True for value in values),
-            "structural_feasible_fraction": float(np.mean([value.get("structural_feasible", False) for value in values])) if values else None,
+            "structural_feasible_fraction": sum(v.get('structural_feasible') is True for v in values)/len(values) if values else None,
+            "structural_unknown_count": sum(v.get('structural_feasible') is None for v in values),
             "physical_success_fraction": float(np.mean([value.get("simulation_success") is True for value in values])) if values else None,
             "wall_time_p50_s": float(np.median([value["wall_s"] for value in values])) if values else None,
             "wall_time_p95_s": float(np.percentile([value["wall_s"] for value in values], 95)) if values else None,

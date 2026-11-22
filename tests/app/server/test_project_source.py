@@ -128,3 +128,87 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
     desired = deepcopy(parsed.entity); desired['steps']['execute']['after'] = []
     with pytest.raises(PlannerError, match='SOURCE_ORDER_UNSUPPORTED'):
         patch(parsed.manifest, parsed.files, desired)
+
+
+@pytest.mark.parametrize('filename', [
+    '11_svlbi_image_example.py', '13_single_dish_program.py', '14_ground_eop_session.py', '09_system_downlink.py', '15_space_space_visibility.py', '16_solar_monitor.py', '17_sunshade_geometry.py', '18_graph_schedule.py', '19_decision_transformer.py',
+])
+def test_tutorial_source_board_source_roundtrip(filename):
+    from aps_app.code.embedded import check, declaration
+
+    source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios' / filename).read_text()
+    description = declaration(source)[3]
+    # Code -> board. Only edit a public argument inside the declared program.
+    original = parse(description, {'main.py': source.replace('planner.simulate(checked, seed=42)', 'planner.simulate(checked, seed=17)')})
+    assert original.entity['steps']['execute']['attributes']['seed'] == 17
+    reverse = deepcopy(original.entity)
+    reverse['name'] += '_v2'
+    reverse['steps']['execute']['attributes']['seed'] = 23
+    bound = {**original.bindings, 'world': original.bindings['world'] + '_v2'}
+    changed = patch(original.manifest, original.files, reverse, bindings=bound)
+    check(changed.manifest, changed.files)
+    restored = parse(declaration(changed.text)[3], {'main.py': changed.text})
+    assert restored.entity == reverse and restored.bindings == bound
+    assert list(restored.source_map) == list(original.source_map)
+    assert source.split('PROJECT_CODE =')[0] == restored.text.split('PROJECT_CODE =')[0]
+
+
+def test_changed_transmitter_drive_survives_copy_and_native_compilation():
+    import runpy
+    from aps_app.code.embedded import declaration
+    from aps_app.code.input_versions import export, verify
+    from planner import MissionPlanner
+
+    path = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/09_system_downlink.py'
+    example = runpy.run_path(str(path))
+    project = example['make_project']()
+    world = project.get_item('two-spacecraft').clone()
+    craft = project.get_item('transmitting-spacecraft').clone()
+    craft.name = 'changed-craft'
+    craft.scenario.config['system_transmitters']['radio']['mount']['axis_drive']['max_speed_deg_s'][0] = .16
+    for row in world.data['model_bindings']:
+        if row['input_ref'] == 'transmitting-spacecraft':
+            row['input_ref'] = craft.name
+    world.name = 'changed-world'
+    project.add_item(craft)
+    project.add_item(world)
+    description = example['PROJECT_CODE']
+    before = parse(description, {'main.py':path.read_text()})
+    bindings = {'world':world.name}
+    files = export(description, before.files, before.bindings, bindings, lambda name:project.get_item(name).to_dict())
+    changed = patch(description, files, before.entity, bindings=bindings)
+    restored = {'__name__':'copied_tutorial'}
+    exec(changed.text, restored)
+    reopened = restored['make_project']()
+    verify(declaration(changed.text)[3], changed.files, reopened)
+    with MissionPlanner(reopened) as planner:
+        bound = planner.run_task(reopened.get_item(changed.bindings['world']), task='bind_experiment_system')
+        intent = planner.run_task(bound, task='compile_experiment_system')
+        native = intent.scenario.config['system_programs'][craft.name]['intent']['scenario']
+        assert native['config']['system_transmitters']['radio']['mount']['axis_drive']['max_speed_deg_s'] == [.16,.12]
+
+
+def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(tmp_path):
+    import runpy
+    from aps_app.code import parameters
+    from aps_app.code.embedded import declaration
+    path=Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py'
+    source=path.read_text()
+    bindings={'world':'screen-trial','telescope':'telescope-trial','reference':'screen-reference',
+              'reference_telescope':'telescope-reference'}
+    original=runpy.run_path(str(path))['make_project'](compact=True)
+    description,files,entries=parameters.patch(declaration(source)[3],{'main.py':source},
+        {'right_y_m':3.5,'world_version':'new-world','telescope_version':'new-telescope'},bindings)
+    copied=tmp_path/'main.py'
+    copied.write_text(files['main.py'])
+    functions=runpy.run_path(str(copied))
+    changed=functions['make_project'](compact=True)
+    inputs=[item.to_dict() for item in changed.get_items()]
+    mapping={**bindings,'world':'new-world','telescope':'new-telescope'}
+    parameters.verify_snapshot(entries,inputs,mapping)
+    assert changed.get_item('telescope-reference').fingerprint()==original.get_item('telescope-reference').fingerprint()
+    assert changed.get_item('new-telescope').scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]==3.5
+    assert description['sections']['program']['inputs']['world']['entity']=='new-world'
+    assert 'Координата центра правой секции' in files['main.py']
+    with pytest.raises(ValueError,match='центральную полосу'):
+        functions['make_project'](right_y_m=0.,compact=True)

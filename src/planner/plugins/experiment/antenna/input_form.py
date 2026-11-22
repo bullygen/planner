@@ -4,13 +4,7 @@ from planner.plugins.experiment.input_forms import intent_form, number, object_f
 
 def instrument_form():
     """Explicit mounting, availability and installed measurement model parameters."""
-    from planner.plugins.experiment.input_forms import vector_fields
-    model = object_fields('Установленная модель измерения', {
-        'observation': {'type': 'string', 'title': 'ID генератора L4.generate', 'minLength': 1},
-        'parameters': {'type': 'object', 'title': 'Параметры модели', 'x-json': True},
-        'science': {'type': 'string', 'title': 'ID обработчика L4.infer', 'minLength': 1},
-        'science_config': {'type': 'object', 'title': 'Научные входы модели', 'x-json': True},
-    }, ('observation', 'parameters'))
+    from planner.plugins.experiment.input_forms import measurement_model_field, vector_fields
     return object_fields('Прибор на антенне', {
         'title': {'type': 'string', 'title': 'Название прибора', 'minLength': 1},
         'carrier_id': {'type': 'string', 'title': 'Антенна-носитель', 'minLength': 1,
@@ -28,8 +22,7 @@ def instrument_form():
                                     'description': 'Имена локальны носителю; одинаковое имя на разных антеннах не объединяет оборудование.',
                                     'items': {'type': 'string', 'minLength': 1}},
         }, ('available', 'unavailable', 'exclusive_resources')),
-        'measurement_model': {'title': 'Цифровой двойник прибора для измерений',
-                              'anyOf': [{'type': 'null', 'title': 'Не задан'}, model]},
+        'measurement_model': measurement_model_field(),
     }, ('title', 'carrier_id', 'mount', 'observation_contract', 'measurement_model'))
 
 

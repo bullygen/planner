@@ -32,13 +32,15 @@ def compile_composed_system(planner, materialized, bound):
     from planner.plugins.experiment.data_transport.system_links import transfer_links
     links = transfer_links(bound)
     objectives = system.get("objectives")
-    if not objectives or any(item.get("source") != "planning" for item in objectives):
+    allowed_sources = {"planning","science"} if "joint_science" in system else {"planning"}
+    if not objectives or any(item.get("source") not in allowed_sources for item in objectives):
         raise PlannerError(
             "SYSTEM_OBJECTIVES_REQUIRED",
             "Задайте общие критерии расписания; объединение физических/научных показателей требует своего оценивателя",
         )
     inputs = bound["stateful_inputs"]
     records = {}
+    support_goals = {}
     quantum = None
     sandbox = False
     execution_owners = {
@@ -85,7 +87,7 @@ def compile_composed_system(planner, materialized, bound):
         mapping = native.provenance["system_program"]["observation_goals"]
         transfer_mapping = native.provenance['system_program']['transfer_goals']
         goals = {goal.name: goal for goal in native.goals.get_items()}
-        if native.provenance["system_program"]["support_goals"] or any(
+        if any(
             len(names) != 1 for names in [*mapping.values(), *transfer_mapping.values()]
         ):
             raise PlannerError(
@@ -100,6 +102,26 @@ def compile_composed_system(planner, materialized, bound):
                 )
         records[name] = {"intent": native.to_dict(), "observation_goals": deepcopy(mapping),
                          'transfer_goals': deepcopy(transfer_mapping)}
+        local_support = {}
+        for key in native.provenance['system_program']['support_goals']:
+            goal = goals[key]
+            common_id = f'{name}/{key}'
+            if common_id in support_goals or any(common_id == row['id'] for row in [*system['observations'], *system['transfers']]):
+                raise PlannerError('SYSTEM_PROGRAM_PROJECTION', 'Повторяется имя служебной цели', goal=common_id)
+            actors = []
+            for resource in goal.resources:
+                matches = [r['component_id'] for r in bound['assignments'] if r['input_ref'] == name
+                           and r['object_id'] in (resource, 'station:'+resource) and r['stateful']]
+                if len(matches) != 1:
+                    raise PlannerError('SYSTEM_PROGRAM_PROJECTION', 'Ресурсу служебной цели нужен однозначный носитель',
+                                       input_ref=name, goal=key, resource=resource)
+                actors.append(matches[0])
+            common = goal.clone()
+            common.name, common.resources = common_id, actors
+            support_goals[common_id] = common
+            local_support[common_id] = [key]
+        if local_support:
+            records[name]['support_goals'] = local_support
     goals = Goals(name="common-observations")
     for observation in system["observations"]:
         occupied = set(observation['instrument_ids'])
@@ -143,6 +165,8 @@ def compile_composed_system(planner, materialized, bound):
         goals.add(ObservationGoal(name=request['id'], kind='system_transfer', target_id=link['receiver_component_id'],
             resources=[link['transmitter_component_id'], link['receiver_component_id']], duration_s=request['duration_s'],
             windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
+    for support in support_goals.values():
+        goals.add(support)
     resources = {key for goal in goals.get_items() for key in goal.resources}
     from planner.domain.program_origin import constraint_identities, goal_identities
     conditions = native_requirements(system, {goal.name: [goal.name] for goal in goals.get_items()}, sandbox=sandbox)
@@ -152,7 +176,7 @@ def compile_composed_system(planner, materialized, bound):
         "binding_hash": materialized.provenance["binding_hash"],
         "observation_goals": {row["id"]: [row["id"]] for row in system["observations"]},
         "transfer_goals": {row['id']: [row['id']] for row in system['transfers']},
-        "support_goals": [],
+        "support_goals": list(support_goals),
         "input_refs": list(inputs),
         "goal_identities": goal_identities(goals),
     }
@@ -183,6 +207,18 @@ def compile_composed_system(planner, materialized, bound):
             },
         },
     )
+    if 'joint_science' in system:
+        joint = system['joint_science']
+        scene.config['science'] = deepcopy(joint['config'])
+        scene.profile.observation = joint['observation']
+        scene.profile.science = joint['science']
+        for kind in ('observation', 'science'):
+            planner.registry.resolve(kind, scene)
+    if support_goals:
+        kinds = sorted({g.kind for g in goals.get_items()})
+        from itertools import combinations_with_replacement
+        # Different native carriers may move concurrently; native L2/L3 still check each projected plan.
+        scene.config['concurrent_actions']['compatible_pairs'] = [list(pair) for pair in combinations_with_replacement(kinds, 2)]
     state_conditions = [deepcopy(item) for record in records.values()
                         for goal in record['intent']['goals']['items'].values()
                         for item in goal.get('provenance', {}).get('system_state_conditions', [])]

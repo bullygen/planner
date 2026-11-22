@@ -6,7 +6,7 @@ export type RunOptions = { budget: { limits: { worker: Budget; trainer: Budget }
     container_image?: boolean;
     available: boolean; reason: string | null; engine_digest: string; catalog_digest: string; scientific_readiness: string }[];
   current: { engine_digest: string; catalog_digest: string; delivery: string; scientific_readiness: string }; execution: string };
-export type Submission = { key: string; createdAt: number; body: { revision: string; operation: 'run_pipeline'; object_name: string;
+export type Submission = { key: string; createdAt: number; body: { revision: string; operation: 'run_pipeline'|'run_training_pipeline'; object_name: string;
   attributes: { bindings: Record<string, string>; compute_budget: Budget }; environment?: { id: string; revision: number } } };
 
 export const budgetFields = [
@@ -37,8 +37,8 @@ export function environmentError(choice: EnvironmentChoice, options: RunOptions)
 }
 
 export function snapshotSubmission(key: string, saved: { revision: string; name: string }, bindings: Record<string, string>,
-  budget: Budget, environment: EnvironmentChoice): Submission {
-  return structuredClone({ key, createdAt: Date.now(), body: { revision: saved.revision, operation: 'run_pipeline', object_name: saved.name,
+  budget: Budget, environment: EnvironmentChoice, queue:'worker'|'trainer'='worker'): Submission {
+  return structuredClone({ key, createdAt: Date.now(), body: { revision: saved.revision, operation: queue==='trainer'?'run_training_pipeline':'run_pipeline', object_name: saved.name,
     attributes: { bindings, compute_budget: budget }, ...(environment ? { environment: { id: environment.id, revision: environment.revision } } : {}) } });
 }
 
@@ -55,7 +55,7 @@ export function pendingSubmissions(storage: Storage, prefix: string): Submission
     try {
       const value = JSON.parse(storage.getItem(key)!);
       if (typeof value.key === 'string' && key === prefix + value.key && Number.isFinite(value.createdAt)
-          && typeof value.body?.revision === 'string' && value.body.operation === 'run_pipeline'
+          && typeof value.body?.revision === 'string' && ['run_pipeline','run_training_pipeline'].includes(value.body.operation)
           && typeof value.body.object_name === 'string' && value.body.attributes?.bindings && value.body.attributes.compute_budget) result.push(value);
     } catch { /* Malformed local storage must never submit code or execute a request. */ }
   }

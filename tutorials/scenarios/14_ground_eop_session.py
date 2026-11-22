@@ -5,6 +5,7 @@
 Координаты каталожные. Ошибки, механика приводов и prior в этом опыте учебные.
 """
 import argparse
+from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 import json
 import math
 from pathlib import Path
@@ -127,7 +128,22 @@ def make_world(intent):
         horizon_s=scene.horizon_s,components=components,mounts=mounts,model_bindings=bindings,observations=observations)
 
 
+# Новые версии мира и физических входов из конструктора; исходные модели строятся ниже по своим параметрам.
+INPUT_VERSIONS = {}
+
+
+def make_project(*, intent=None, **options):
+    from planner.domain import MissionProject
+    if intent is None:
+        intent = make_intent(**options)
+    project = MissionProject(name="experiment")
+    project.add_item(intent)
+    project.add_item(make_world(intent))
+    return apply_input_versions(project, INPUT_VERSIONS)
+
+
 PROJECT_CODE = {'format_id':'aps-project-code-2.0','entrypoint':'main.py:main','sections':{
+    'project':{'symbol':'main.py:make_project','projection':'snapshot','versions':'INPUT_VERSIONS'},
     'world':{'symbol':'main.py:make_world','projection':'snapshot'},
     'program':{'symbol':'main.py:run_experiment','projection':'regions','region':'observations',
                'planner_parameter':'planner','project_parameter':'project','graph_name':'network-delays',
@@ -169,14 +185,22 @@ def main():
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(intent.to_dict(),ensure_ascii=False))
     if args.stages:
-        project=MissionProject(name='eop-session')
-        project.add_item(intent)
-        project.add_item(make_world(intent))
+        project=make_project(intent=intent)
         with MissionPlanner(project) as planner:
             values=run_experiment(planner,project)
         args.output.with_suffix('.stages.json').write_text(json.dumps({key:obj.to_dict() for key,obj in zip(
             ('plan','execution','measurements','estimate'),values,strict=True)},ensure_ascii=False))
 
 
-if __name__=='__main__':
-    main()
+if __name__ == "__main__":
+    if (context := preparation_context()) is not None:
+        # Подготовка отдельным заданием. В снимок входят переносимые ссылки на научные файлы проекта.
+        options = json.loads(context["argv"][1]) if len(context["argv"]) == 2 else {}
+        if context.get("input_refs"):
+            options["file_refs"] = context["input_refs"]
+            options["eop_path"] = Path(context["inputs"]["eop"])
+        project = make_project(**options)
+        bindings = {alias: row["entity"] for alias, row in PROJECT_CODE["sections"]["program"]["inputs"].items()}
+        write_prepared_inputs(project, context, bindings)
+    else:
+        main()

@@ -39,9 +39,21 @@ def signature(description, files):
     except PlannerError:
         pass
     else:
-        start, end = parsed.bounds
-        lines = selected[parsed.path].splitlines(keepends=True)
-        selected[parsed.path] = ''.join(lines[:start - 1]) + '# aps:execution-region\n' + ''.join(lines[end:])
+        from aps_app.code.embedded import declaration
+        from aps_app.code.project_source import symbol
+        from libcst.metadata import MetadataWrapper, PositionProvider
+        entry = symbol(description['entrypoint'])[0]
+        ranges = {parsed.path: [(*parsed.bounds, '# aps:execution-region\n')]}
+        found = declaration(selected[entry])
+        if found:
+            module, line, _, _ = found
+            span = MetadataWrapper(module, unsafe_skip_copy=True).resolve(PositionProvider)[line]
+            ranges.setdefault(entry, []).append((span.start.line, span.end.line, '# aps:project-manifest\n'))
+        for path, owned in ranges.items():
+            lines = selected[path].splitlines(keepends=True)
+            for start, end, marker in sorted(owned, reverse=True):
+                lines[start - 1:end] = [marker]
+            selected[path] = ''.join(lines)
         mode = 'selected_region'
     # Graph names, profiles and metadata change execution, not the builder.
     # Input lookups outside the region remain in the source hash.

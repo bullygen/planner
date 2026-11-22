@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { Annotations, Data, Layout, LayoutAxis, PlotlyHTMLElement, PlotRelayoutEvent, Shape } from 'plotly.js';
 import { request } from './api.ts';
-import {ChartPicker, cleanField, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
+import {ChartPicker, cleanField, baselinePanel, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
+import BaselineInspector from './calendar-baselines.tsx';
 import {SolverInspector} from './calendar-solver.tsx';
 import { plotEngine } from './plot-engine.ts';
 import { readableName } from './presentation.ts';
@@ -54,28 +55,41 @@ function wrapAxisHeading(text:string, width:number, context:CanvasRenderingConte
 
 function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:number) {
   const traceResources=new Map<number,string>();
-  const scheduled=p.actions.map(action=>({...action,resources:action.activities?.map(a=>a.actor) ?? action.resources}));
+  const scheduled = p.actions.map(action=>{
+    const parts = action.activities ?? (action.resources.length ? action.resources : ['Без ресурса'])
+      .map(actor=>({actor,mode:action.kind,role:'resource',basis:'plan'}));
+    return {action, interval:p.edits[action.id] ?? action,
+      parts:parts.map((part,i)=>({...part, key:'action:'+i+':'+action.id}))};
+  });
   // A recorded axis movement has its own time span. Dragging a scan cannot move an old drive trace.
-  const drives=p.driveIntervals.filter(move=>!p.edits[move.action_id]).map((move,i)=>({
-    ...move,id:'drive:'+i,resources:[move.actor],
+  const originalTimes = new Map(p.actions.map(action => [action.id, action]));
+  const drives=p.driveIntervals.filter(move => {
+    const edit = p.edits[move.action_id];
+    if (!edit) return true;
+    const original = originalTimes.get(move.action_id);
+    return original?.start_s === edit.start_s && original.duration_s === edit.duration_s;
+  }).map((move,i)=>({
+    ...move,id:'drive:'+i,resources:[move.actor],motion:true,
   }));
   // Synthetic layout keys are private to the figure. Action IDs in clicks stay those from MSB.
-  const layoutRows=[...scheduled.map(a=>({...a,...p.edits[a.id],id:'action:'+a.id})),...drives];
-  const {rows,first,assigned}=calendarLanes(layoutRows,p.domains,{},!!p.density.length);
+  const layoutRows = [...scheduled.flatMap(({parts,interval})=>
+    parts.map(part=>({id:part.key, resources:[part.actor], mode:part.mode, start_s:interval.start_s,duration_s:interval.duration_s}))), ...drives];
+  const {rows,first,assigned,motionRows,contactLabels}=calendarLanes(layoutRows,p.domains,{},!!p.density.length);
   const resourceLabel=(id:string)=>p.resourceLabels[id] ?? readableName(id,'Ресурс');
   const data:Data[] = [], shapes:EditableShape[] = [], annotations:Partial<Annotations>[] = [];
-  const editable = new Map<number,{id:string; interval:Interval; row:number}>();
+  const editable = new Map<number,{id:string; interval:Interval; row:number; activity:PickedActivity}>();
   const xSuffix = (i:number) => i===0 ? '' : String(i+1);
   const span=p.range[1]-p.range[0];
   const timeLabel=calendarClock(span, p.zone==='UTC' ? 'UTC' : undefined);
   const clockLabels=p.clockUtc.map(timeLabel);
   const hasClock=clockLabels.length>1 && new Set(clockLabels).size===clockLabels.length;
-  const laneHeight=Math.max(86,Math.min(460,rows.length*46));
+  const resourceRows = first.size + (p.density.length ? 1 : 0);
+  const laneHeight = Math.max(86,32*resourceRows,Math.min(460,resourceRows*46)) + (rows.length-resourceRows)*32;
   const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=24;
   const ctx=document.createElement('canvas').getContext('2d')!;
   ctx.font='13px Inter, sans-serif';
   const headings=curves.map(({field,axis})=>wrapAxisHeading(
-    [cleanField(field.label),field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
+    [cleanField(field.label),curves.some(c=>c.field.id!==field.id && c.field.label===field.label && c.field.source!==field.source) ? '· '+field.source : '',field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
     Math.max(45,figureWidth-leftMargin-rightMargin-12), ctx));
   const heights=[laneHeight,...curves.map(()=>121)];
   const gaps=headings.map((lines,i)=>42+Math.max(0,lines.length-1)*18+(i===0?toolbarHeight:0));
@@ -114,7 +128,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     if(i===0) {
       axes.yaxis={domain,anchor:'x',type:'linear',fixedrange:true,
         range:[Math.max(.5,rows.length-.5),-.5],tickmode:'array',tickvals:rows.map((_,n)=>n),
-        ticktext:rows.map(name=>escape(resourceLabel(name))),automargin:true,zeroline:false,showgrid:false};
+        ticktext:rows.map((name,i)=>motionRows.has(i) ? '↳ Привод' :
+          [escape(resourceLabel(name)),contactLabels.get(i)].filter(Boolean).join('<br>')),automargin:true,zeroline:false,showgrid:false};
       annotations.push({xref:'paper',yref:'paper',x:0,y:1,xanchor:'left',yanchor:'bottom',yshift:21,
         text:(hasClock ? p.zone : ['Секунды от эпохи',p.ticks?.note].filter(Boolean).join(' ')),showarrow:false,font:{size:13,color:'#233f53'}});
     }else{
@@ -133,20 +148,19 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const bars:{id:string;kind:string; y:number; start:number; duration:number; title:string; draft:boolean}[]=[];
   const activityInfo:PickedActivity[]=[];
   const windows:{y:number; start:number; duration:number}[]=[];
-  for(const action of p.actions){
-    const interval=p.edits[action.id] ?? action;
-    const activities=action.activities ?? (action.resources.length ? action.resources : ['Без ресурса']).map(actor=>({actor,mode:action.kind,role:'resource',basis:'plan'}));
-    for(const part of activities){
-      const resource=part.actor,y=assigned.get(resource)!.get('action:'+action.id)!;
+  for(const {action,interval,parts} of scheduled){
+    for(const part of parts){
+      const resource=part.actor,y=assigned.get(resource)!.get(part.key)!;
       const title=escape([resourceLabel(resource),activityStyle(part.mode).label,action.target_label ?? readableName(action.target ?? action.goal),
         basisLabels[p.edits[action.id]?'draft':part.basis] ?? part.basis,
         interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(' · '));
-      activityInfo.push({...interval,parent:action.id,actor:resource,mode:part.mode,basis:p.edits[action.id]?'draft':part.basis,
-        target:action.target_label ?? action.target ?? action.goal,derived:false});
+      const activity={start_s:interval.start_s,duration_s:interval.duration_s,parent:action.id,actor:resource,mode:part.mode,basis:p.edits[action.id]?'draft':part.basis,
+        target:action.target_label ?? action.target ?? action.goal,derived:false};
+      activityInfo.push(activity);
       bars.push({id:action.id,kind:part.mode,y,start:interval.start_s,duration:interval.duration_s,title,draft:!!p.edits[action.id]});
       for(const [a,b] of action.windows) windows.push({y:y-.35,start:a,duration:b-a});
       if(p.editable && !action.locked && p.selected===action.id){
-        editable.set(shapes.length,{id:action.id,interval,row:y});
+        editable.set(shapes.length,{id:action.id,interval,row:y,activity});
         shapes.push({type:'rect',xref:'x',yref:'y',x0:interval.start_s,x1:interval.start_s+interval.duration_s,
           y0:y-.21,y1:y+.21,editable:true,layer:'above',fillcolor:'rgba(26,106,142,0.14)',
           line:{width:2,color:'#175e7d'},name:title});
@@ -169,28 +183,43 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   data.push({type:'bar',name:'Разрешённые старты GDS',showlegend:false,orientation:'h',width:.11,
     y:domains.map(d=>d.y+.35),x:domains.map(d=>d.b-d.a),...{base:domains.map(d=>d.a)},
     marker:{color:'#97cfa5'},hovertext:domains.map(d=>d.title),hovertemplate:'%{hovertext}<extra></extra>'});
-  // Place a short operation's label just after its true endpoint when the lane is free.
-  // A four-second exposure remains four seconds wide at every zoom.
+  // Label only the visible part of a slot, without changing its clock or its click target.
   const pixelsPerSecond=(figureWidth-leftMargin-rightMargin)/span;
   const laneBars=new Map<number,typeof bars>();
   for(const bar of bars){const list=laneBars.get(bar.y) ?? [];list.push(bar);laneBars.set(bar.y,list);}
   for(const list of laneBars.values()){
     list.sort((a,b)=>a.start-b.start);
+    let occupiedUntil=p.range[0];
     for(let i=0;i<list.length;i++){
       const bar=list[i],end=bar.start+bar.duration,style=activityStyle(bar.kind);
-      const needed=4+6*style.short.length;
+      const needed=4+ctx.measureText(style.short).width;
       const next=Math.min(list[i+1]?.start ?? p.range[1],p.range[1]);
-      if(end>p.range[0] && bar.start<p.range[1] && bar.duration*pixelsPerSecond<=needed && (next-end)*pixelsPerSecond>=needed+5)
-        annotations.push({xref:'x',yref:'y',x:end,y:bar.y,xanchor:'left',xshift:2,
-          text:escape(style.short),font:{size:11,color:style.color},showarrow:false,captureevents:false});
+      const left=Math.max(bar.start,p.range[0]),right=Math.min(end,p.range[1]);
+      if(right<=left)continue;
+      if((right-left)*pixelsPerSecond>needed){
+        if(left!==bar.start || right!==end)
+          annotations.push({xref:'x',yref:'y',x:(left+right)/2,y:bar.y,text:escape(style.short),
+            font:{size:11,color:'#fff'},showarrow:false,captureevents:false});
+      }else{
+        const room=(needed+5)/pixelsPerSecond;
+        const after=next-end>=room;
+        if(after || bar.start-occupiedUntil>=room){
+          annotations.push({xref:'x',yref:'y',x:after?end:bar.start,y:bar.y,xanchor:after?'left':'right',xshift:after?2:-2,
+            text:escape(style.short),font:{size:11,color:style.color},showarrow:false,captureevents:false});
+          if(after)occupiedUntil=end+room;
+        }
+      }
+      occupiedUntil=Math.max(occupiedUntil,end);
     }
   }
-  data.push({type:'bar',name:'Действия',showlegend:false,orientation:'h',y:bars.map(r=>r.y),x:bars.map(r=>r.duration),
+  const activityTrace:Data & {meta:PickedActivity[]} = {type:'bar',name:'Действия',meta:activityInfo,showlegend:false,orientation:'h',y:bars.map(r=>r.y),x:bars.map(r=>r.duration),
     ...{base:bars.map(r=>r.start)},width:.42,customdata:bars.map(r=>r.id),hovertext:bars.map(r=>r.title),
-    text:bars.map(r=>r.duration/span*(figureWidth-leftMargin-rightMargin)>4+6*activityStyle(r.kind).short.length ? activityStyle(r.kind).short : ''),
+    text:bars.map(r=>r.start>=p.range[0] && r.start+r.duration<=p.range[1] &&
+      r.duration*pixelsPerSecond>4+ctx.measureText(activityStyle(r.kind).short).width ? activityStyle(r.kind).short : ''),
     textposition:'inside',insidetextanchor:'middle',textfont:{color:'#fff',size:11},
     hovertemplate:'%{hovertext}<extra></extra>',marker:{color:bars.map(r=>activityStyle(r.kind).color),
-      line:{width:bars.map(r=>r.draft || p.station===rows[r.y]?2:1),color:bars.map(r=>r.draft?'#b66b0f':'#334e60')}}});
+      line:{width:bars.map(r=>r.draft || p.station===rows[r.y]?2:1),color:bars.map(r=>r.draft?'#b66b0f':'#334e60')}}};
+  data.push(activityTrace);
   if(p.density.length){
     const max=Math.max(...p.density.map(r=>r.actions));
     data.push({type:'bar',orientation:'h',name:'Обзор',showlegend:false,width:.68,y:p.density.map(()=>0),x:p.density.map(r=>r.end_s-r.start_s),
@@ -232,7 +261,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
         line:{width:1,color:'#ab641b',dash:'dot'}});
     }
   }
-  return {data,layout,editable,rows,traceResources,activityInfo};
+  return {data,layout,editable,traceResources};
 }
 
 type Engine = Awaited<ReturnType<typeof plotEngine>>;
@@ -253,6 +282,35 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
     const el=host.current!;
     let alive=true, ready=false;
     let drawn=latest.current.scene;
+    function selectActivity(activity:PickedActivity){
+      latest.current.props.onStation(activity.actor);
+      latest.current.props.onActivity(activity);
+    }
+    // Plotly handles dragging the editable rectangle itself. A tap on that same
+    // rectangle should inspect the operation beneath it, just like a tap on a bar.
+    let press:{pointer:number;x:number;y:number;activity:PickedActivity}|null=null;
+    function shapeDown(event:PointerEvent){
+      press=null;
+      if(event.button!==0 || !event.isPrimary || !(event.target instanceof Element))return;
+      const shape=event.target.closest<SVGElement>('.shapelayer path[data-index]');
+      const record=shape && drawn.editable.get(Number(shape.dataset.index));
+      if(record)press={pointer:event.pointerId,x:event.clientX,y:event.clientY,activity:record.activity};
+    }
+    function shapeMove(event:PointerEvent){
+      if(press?.pointer===event.pointerId && Math.hypot(event.clientX-press.x,event.clientY-press.y)>3)press=null;
+    }
+    function shapeUp(event:PointerEvent){
+      shapeMove(event);
+      if(press?.pointer!==event.pointerId)return;
+      const {activity}=press;
+      press=null;
+      selectActivity(activity);
+    }
+    function shapeCancel(){press=null;}
+    el.addEventListener('pointerdown',shapeDown,true);
+    window.addEventListener('pointermove',shapeMove,true);
+    window.addEventListener('pointerup',shapeUp,true);
+    window.addEventListener('pointercancel',shapeCancel,true);
     function inspectAxes(){
       if(!el._fullLayout)return;
       const yAxis=el._fullLayout.yaxis;
@@ -266,7 +324,7 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
           path.dataset.actionId=record.id;
           let title=path.querySelector<SVGTitleElement>('title');
           if(!title){title=document.createElementNS('http://www.w3.org/2000/svg','title');path.append(title);}
-          title.textContent=readableName(record.id,'Действие')+', '+record.interval.start_s+' с · '+record.interval.duration_s+' с';
+          title.textContent=[activityStyle(record.activity.mode).label,record.activity.target,record.interval.start_s+' с · '+record.interval.duration_s+' с'].join(' · ');
         }
     }
     function relayout(update:PlotRelayoutEvent){
@@ -313,10 +371,9 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
             const point=event.points?.[0];
             if(!point)return;
             if(point.data.name==='Действия' && typeof point.customdata==='string'){
-              const resource=typeof point.y==='number'?drawn.rows[point.y]:undefined;
-              if(typeof resource==='string')latest.current.props.onStation(resource);
-              const activity=drawn.activityInfo[point.pointNumber];
-              if(activity)latest.current.props.onActivity(activity);
+              const trace=point.data as Data & {meta:PickedActivity[]};
+              const activity=trace.meta[point.pointNumber];
+              if(activity)selectActivity(activity);
             }
             else if(point.data.type==='scatter' && typeof point.x==='number'){
               const resource=drawn.traceResources.get(point.curveNumber);if(resource)latest.current.props.onStation(resource);
@@ -343,7 +400,14 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
     observer.observe(el);
     const toolsObserver=new ResizeObserver(([entry])=>setToolsHeight(Math.ceil(entry.contentRect.height)+8));
     if(toolsRef.current)toolsObserver.observe(toolsRef.current);
-    return ()=>{alive=false;observer.disconnect();toolsObserver.disconnect();redraw.current=null;if(api.current)api.current.purge(el);api.current=null;applied.current=null;};
+    return ()=>{
+      alive=false;observer.disconnect();toolsObserver.disconnect();redraw.current=null;
+      el.removeEventListener('pointerdown',shapeDown,true);
+      window.removeEventListener('pointermove',shapeMove,true);
+      window.removeEventListener('pointerup',shapeUp,true);
+      window.removeEventListener('pointercancel',shapeCancel,true);
+      if(api.current)api.current.purge(el);api.current=null;applied.current=null;
+    };
   },[]);
   const redraw = useRef<(()=>void)|null>(null);
   useEffect(()=>{redraw.current?.();},[scene]);
@@ -378,8 +442,8 @@ export default function CalendarFigure(props:Props){
   const [choosing,setChoosing]=useState(false),[expanded,setExpanded]=useState(false);
   const [opened,setOpened]=useState<string[]>([]);
   const [pages,setPages]=useState<Record<string,number>>({});
-  const fields=useQuery({queryKey:['calendar-fields',url],enabled:choosing || selected.includes(mapPanel) || selected.includes(orbitPanel) || (expanded && selected.some(id=>!id.startsWith('panel:'))),
-    queryFn:()=>request<{fields:Field[];spatial?:string[]}>(url),staleTime:Infinity});
+  const fields=useQuery({queryKey:['calendar-fields',url],enabled:choosing || selected.includes(baselinePanel) || selected.includes(mapPanel) || selected.includes(orbitPanel) || (expanded && selected.some(id=>!id.startsWith('panel:'))),
+    queryFn:()=>request<{fields:Field[];spatial?:string[];baseline_datasets?:string[]}>(url),staleTime:Infinity});
   const visibleFields=useMemo(()=>expanded ? selected.flatMap(id=>fields.data?.fields.filter(f=>f.id===id) ?? []) : [],
     [expanded,selected,fields.data]);
   const requests=useMemo(()=>visibleFields.flatMap(field=>Array.from({length:pages[field.id] ?? 1},(_,i)=>({field,offset:i*pageSize}))),
@@ -411,7 +475,8 @@ export default function CalendarFigure(props:Props){
   }
   const plotCount=selected.filter(id=>!id.startsWith('panel:')).length;
   const spatial=fields.data?.spatial ?? [];
-  const panels=[{id:rulePanel,name:'Граф ограничений'},{id:tablePanel,name:'Таблица условий'},{id:networkPanel,name:'Сеть и веса'},
+  const datasets=fields.data?.baseline_datasets ?? [];
+  const panels=[...(datasets.length?[{id:baselinePanel,name:'Базы РСДБ'}]:[]),{id:rulePanel,name:'Граф ограничений'},{id:tablePanel,name:'Таблица условий'},{id:networkPanel,name:'Сеть и веса'},
     ...(spatial.includes('map')?[{id:mapPanel,name:'Карта станций'}]:[]),...(spatial.includes('orbit')?[{id:orbitPanel,name:'Орбита аппарата'}]:[])]
     .filter(x=>selected.includes(x.id) && (x.id!==networkPanel||props.networkAvailable));
   const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);
@@ -420,10 +485,12 @@ export default function CalendarFigure(props:Props){
     {plotCount>0 && <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>Графики ({plotCount})</button>}
     {panels.map(x=><button key={x.id} aria-expanded={opened.includes(x.id)} onClick={()=>toggle(x.id)}>{x.name}</button>)}
   </div>{choosing && <ChartPicker fields={fields.data?.fields ?? []} selected={selected} scope={scope} scans={props.actions} loading={fields.isPending}
-    network={props.networkAvailable} spatial={spatial} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
+    network={props.networkAvailable} spatial={spatial} baselines={datasets.length>0} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
       setOpened(old=>old.filter(id=>ids.includes(id)));if(!ids.some(id=>!id.startsWith('panel:')))setExpanded(false);}}/>}</>;
   return <section aria-label="Интерактивный календарь">
     <Figure props={props} curves={curves} toolbar={toolbar}/>
+    {opened.includes(baselinePanel) && !!datasets.length && <BaselineInspector key={url}
+      url={url.replace('/series?','/baselines?')} datasets={datasets}/>}
     {[rulePanel,tablePanel,networkPanel].some(id=>opened.includes(id)) && <SolverInspector address={props.address} step={props.step} variant={props.variant}
       selected={props.selectedGoal} scope={scope} rules={opened.includes(rulePanel)} table={opened.includes(tablePanel)} network={opened.includes(networkPanel)}/>}
     {(opened.includes(mapPanel)||opened.includes(orbitPanel)) && <SpatialPanels url={url.replace('/series?','?')}

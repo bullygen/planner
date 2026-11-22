@@ -78,3 +78,29 @@ def prepare_transfers(source, context, goals):
                 windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
             )
         )
+
+
+def install_contact_settling(problem, scenario, goal_indices):
+    """Expose the native antenna's settling lower bound to GDS in either contact order."""
+    from itertools import combinations
+    records = scenario.config.get('system_programs', {})
+    stations = {}
+    for identity, link in scenario.config.get('system_transfers', {}).items():
+        stations.setdefault((link['receiver'], link['station_id']), []).append((identity, link))
+    for (receiver, station_id), contacts in stations.items():
+        scene = records[receiver]['intent']['scenario']
+        if scene['scenario'] != 'antennaarray' or scene['profile']['twin'] != 'antenna':
+            continue
+        station = next(s for s in scene['config']['stations'] if s['station_id'] == station_id)
+        gap = math.ceil(station['settle_s'] / scenario.time_quantum_s)
+        if not gap:
+            continue
+        for (a, first), (b, second) in combinations(contacts, 2):
+            if first['target_id'] == second['target_id']:
+                continue
+            aw, bw = first['request']['window_s'], second['request']['window_s']
+            if aw[1] + station['settle_s'] <= bw[0] or bw[1] + station['settle_s'] <= aw[0]:
+                continue
+            def separated(left, right, slots=gap):
+                return float(left.omitted or right.omitted or left.end + slots <= right.start or right.end + slots <= left.start)
+            problem.add_pair_suitability(goal_indices[a], goal_indices[b], separated)

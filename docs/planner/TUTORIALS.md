@@ -105,12 +105,17 @@
 | [06. Создание задачи по орбитальному окну](../../tutorials/scenarios/06_orbit_window_workflow.py) | `--data-root`, `--project`, `--orbit`, `--search-start-utc`, другие — в файле |
 | [07. Подготовка вариантов приёмников и записи](../../tutorials/scenarios/07_svlbi_receiver_modes.py) | `--output` |
 | [08. Геометрическое покрытие и диаграмма РСДБ](../../tutorials/scenarios/08_svlbi_geometry.py) | `--execution`, `--source-id`, `--output` |
-| [09. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/09_system_downlink.py) | `--run`, `--two-spacecraft` |
+| [09. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/09_system_downlink.py) | `--run`, `--two-spacecraft`, `--rounds`, `--stages` |
 | [10. Две станции: общий пункт сборки и независимые получатели](../../tutorials/scenarios/10_multistation_delivery.py) | `--run`, `--separate-receivers` |
 | [11. Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением](../../tutorials/scenarios/11_svlbi_image_example.py) | `--ephemeris`, `--eop`, `--output`, `--run`, другие — в файле |
 | [12. Конструктор и повторные pipeline через номинальный L4](../../tutorials/scenarios/12_science_workflow.py) | `--output` |
 | [13. Спектральная линия, общий опорный скан и две разгрузки аппарата](../../tutorials/scenarios/13_single_dish_program.py) | `--output`, `--stages`, `--short` |
 | [14. Три станции, четыре источника ICRF3 и оценка параметров вращения Земли](../../tutorials/scenarios/14_ground_eop_session.py) | `--ephemeris`, `--eop`, `--scans`, `--output`, другие — в файле |
+| [15. Совместные межбортовые видности и поток источника](../../tutorials/scenarios/15_space_space_visibility.py) | `--ephemeris`, `--eop`, `--rounds`, `--output`, другие — в файле |
+| [16. Два солнечных радиометра и доставка событий](../../tutorials/scenarios/16_solar_monitor.py) | `--rounds`, `--output` |
+| [17. Две формы экрана, момент солнечного давления и нагрузка маховиков](../../tutorials/scenarios/17_sunshade_geometry.py) | `--right-y-m`, `--short`, `--check-optics`, `--wheel-dumps`, другие — в файле |
+| [18. Графовый Transformer и GDS на отдельных семействах сеансов РСДБ](../../tutorials/scenarios/18_graph_schedule.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
+| [19. Перенос внешнего Decision Transformer между программами наблюдений](../../tutorials/scenarios/19_decision_transformer.py) | `--data-root`, `--project`, `--source-root`, `--source-project`, другие — в файле |
 
 ## Обучение
 

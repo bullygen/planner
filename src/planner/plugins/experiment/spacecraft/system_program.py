@@ -46,12 +46,16 @@ def instrument_definitions(intent):
             not isinstance(name, str)
             or not name.strip()
             or not isinstance(item, dict)
-            or set(item) != {"title", "mount", "observation_contract"}
+            or set(item) - {"measurement_model", "pointing_frame"} != {"title", "mount", "observation_contract"}
+            or item.get("pointing_frame","primary") not in ("primary","mounted")
             or not isinstance(item["title"], str)
             or not item["title"].strip()
             or not isinstance(item["observation_contract"], dict)
         ):
             raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Нужны имя, размещение и контракт наблюдения")
+        if item.get("measurement_model") is not None:
+            from planner.plugins.science.instruments import validate_measurement_model
+            validate_measurement_model(item["measurement_model"])
         mount = item["mount"]
         if not isinstance(mount, dict) or set(mount) != {"position_m", "quaternion_wxyz"}:
             raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Задайте положение и поворот прибора")
@@ -71,7 +75,7 @@ def instrument_definitions(intent):
 
 
 def attach_observing_instrument(
-    intent, *, instrument_id, title, position_m, quaternion_wxyz, observation_contract
+    intent, *, instrument_id, title, position_m, quaternion_wxyz, observation_contract, measurement_model=None, pointing_frame="primary"
 ):
     """Вернуть новый вход с явным прибором; не изменять массу, геометрию или модель SOAP.
 
@@ -89,6 +93,8 @@ def attach_observing_instrument(
         "title": title,
         "mount": {"position_m": deepcopy(position_m), "quaternion_wxyz": deepcopy(quaternion_wxyz)},
         "observation_contract": deepcopy(observation_contract),
+        **({"measurement_model":deepcopy(measurement_model)} if measurement_model is not None else {}),
+        **({"pointing_frame":pointing_frame} if pointing_frame!="primary" else {}),
     }
     result.scenario.config["system_instruments"] = values
     instrument_definitions(result)
@@ -111,6 +117,11 @@ def _mounted_orientation(source, item, mount):
             "Этот путь использует опорную точку аппарата; смещённому центру прибора нужна модель его положения",
         )
     axis, reference = rotation.apply([1.0, 0.0, 0.0]), rotation.apply([0.0, 0.0, 1.0])
+    axes = {"telescope_axis_body": axis.tolist(), "reference_axis_body": reference.tolist()}
+    if item.get("pointing_frame") == "mounted":
+        # These axes constrain pointing of this instrument. The SOAP input still owns the
+        # spacecraft orientation limits, telescope/shield geometry and body dynamics.
+        return axes
     orientation = source.scenario.config.get("orientation", {})
     for key, vector in (("telescope_axis_body", axis), ("reference_axis_body", reference)):
         if key == "reference_axis_body" and key not in orientation:
@@ -125,7 +136,7 @@ def _mounted_orientation(source, item, mount):
             raise PlannerError(
                 "SYSTEM_INSTRUMENT_AXIS_MISMATCH", "Оси прибора расходятся с входом модели аппарата", axis=key
             )
-    return {"telescope_axis_body": axis.tolist(), "reference_axis_body": reference.tolist()}
+    return axes
 
 
 def prepare_spacecraft_program(source, context):
@@ -243,6 +254,8 @@ def prepare_spacecraft_program(source, context):
             sandbox=scene.sandbox,
         )
         goal.name = request["id"]
+        if instruments[native[11:]].get("measurement_model") is not None:
+            goal.parameters["instrument_ids"] = [native[11:]]
         goals.add(goal)
     from planner.plugins.experiment.spacecraft.system_transfers import prepare_transfers
     prepare_transfers(source, context, goals)

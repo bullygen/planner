@@ -19,8 +19,11 @@ from aps_app.workspaces.preparation import PreparedInputs
 from planner import MissionPlanner
 from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
-from planner.runtime.pipelines import validate_pipeline
+from planner.runtime.pipelines import pipeline_operation, validate_pipeline
 from planner.storage.local_project_store import digest, json_bytes
+
+
+EMPTY_PROGRAM = '# Пользовательская программа APS\n'
 
 
 def wire(value):
@@ -71,7 +74,9 @@ class Workspaces(SourceMerges, PreparedInputs):
             except PlannerError as error:
                 runtime = {'state': 'NOT_READY', 'code': error.code}
         files = self.repository(row['project_id'], row['id']).files(row['head_commit'])
-        return {**row, 'files': files, 'runtime': runtime, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
+        empty_program = (row['version'] == 1 and set(files) == {'main.py'}
+                         and self.repository(row['project_id'], row['id']).content(row['head_commit'], 'main.py') == EMPTY_PROGRAM)
+        return {**row, 'files': files, 'runtime': runtime, 'empty_program': empty_program, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
 
     def create(self, project, branch, actor, *, revision, graph_name, prepared_object=None):
         if any(not isinstance(value, str) or not value for value in (branch, revision)) or not isinstance(graph_name, str):
@@ -92,7 +97,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             original = self.projects._revision(connection, project, revision)
             snapshot = self.projects._snapshot(project, original)
             source = (read_source(self.projects, project, original, snapshot, access, graph_name, connection=connection) if graph_name else
-                      {'source_text': '# Пользовательская программа APS\n', 'source_hash': ''})
+                      {'source_text': EMPTY_PROGRAM, 'source_hash': ''})
             if prepared_object is not None:
                 from aps_app.scripts.spec import load_bundle
                 from planner.domain import ArtifactRef
@@ -104,7 +109,11 @@ class Workspaces(SourceMerges, PreparedInputs):
                 applied_hash = ''
             elif source.get('format_id') == 'aps-project-source-2.0':
                 files = {**source['files'], 'aps-project.json': wire(source['manifest'])}
-                applied_hash = source['bundle_hash']
+                from aps_app.code.embedded import replace
+                from aps_app.code.project_source import symbol
+                entry = symbol(source['manifest']['entrypoint'])[0]
+                files[entry] = replace(files[entry], source['manifest'])
+                applied_hash = source['bundle_hash'] if files[entry] == source['files'][entry] else ''
             else:
                 files = {'workflow.py' if graph_name else 'main.py': source['source_text']}
                 applied_hash = source['source_hash']
@@ -234,7 +243,10 @@ class Workspaces(SourceMerges, PreparedInputs):
                 return json.loads(current)
             try:
                 self.version(row, version)
-                commit = self.repository(project, workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'],
+                from aps_app.code.embedded import synchronized_changes
+                repository = self.repository(project,workspace)
+                changes = synchronized_changes(repository,row['head_commit'],changes)
+                commit = repository.prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'],
                                                                  **({'message': message} if message is not None else {}))
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code == 'WORKSPACE_CONFLICT' else 'invalid',
@@ -260,6 +272,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             from aps_app.code.project_source import manifest, parse as parse_project, source_paths
             description = manifest(repository.content(row['head_commit'], 'aps-project.json'))
             files = {path: repository.content(row['head_commit'], path) for path in source_paths(description)}
+            from aps_app.code.embedded import check
+            check(description,files)
             return parse_project(description, files, graph_name=graph_name)
         return parse(repository.content(row['head_commit'], 'workflow.py'))
 
@@ -296,7 +310,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 from aps_app.code.parameters import verify_bound_inputs
                 verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings)
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
-                validate_pipeline(planner, PipelineDefinition.from_dict(parsed.entity), bindings=effective_bindings)
+                validate_pipeline(planner, PipelineDefinition.from_dict(parsed.entity), bindings=effective_bindings, execution_kind='trainer')
             return {'status': 'valid', 'version': version, 'source_hash': source_hash(parsed.text),
                 'projection_hash': parsed.bundle_hash if hasattr(parsed, 'bundle_hash') else source_hash(parsed.text),
                 'source_path': parsed.path if hasattr(parsed, 'path') else 'workflow.py',
@@ -320,6 +334,16 @@ class Workspaces(SourceMerges, PreparedInputs):
                     'source_hash': source_hash(text), 'source_ref': reference.to_dict()}}
             try:
                 parsed = self.projection(row, graph_name=graph_name)
+                from aps_app.code.embedded import replace
+                from aps_app.code.project_source import MANIFEST, parse as parse_project, symbol
+                entry = symbol(parsed.manifest['entrypoint'])[0]
+                canonical = replace(parsed.files[entry], parsed.manifest)
+                if canonical != parsed.files[entry]:
+                    edits = {entry: canonical, MANIFEST: wire(parsed.manifest)}
+                    commit = repository.prepare_files(edits, base=row['head_commit'], actor=actor,
+                                                      request_id=request_key, message='Версия графа ' + graph_name[:140])
+                    parsed = parse_project(parsed.manifest, {**parsed.files, entry: canonical})
+                    row = {**row, 'head_commit': commit}
                 if bindings and bindings != parsed.bindings:
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
             except PlannerError as error:
@@ -350,21 +374,22 @@ class Workspaces(SourceMerges, PreparedInputs):
         return response
 
     def submit(self, project, actor, workspace, *, version, bindings, budget, environment, request_key, attribution=None):
+        if self.projects.jobs is None:
+            raise PlannerError('QUEUE_UNAVAILABLE','Очередь не подключена')
         payload = {'kind': 'run', 'version': version, 'bindings': bindings, 'budget': budget, 'environment': environment}
         def prepare(row):
             self.version(row, version)
-            parsed = None
-            if 'aps-project.json' in self.repository(project, workspace).files(row['head_commit']):
-                try:
-                    parsed = self.projection(row, graph_name=row['graph_name'])
-                except PlannerError as error:
-                    raise PlannerError('WORKSPACE_UNAPPLIED', 'Изменённый проект сначала нужно проверить и применить', validation_code=error.code) from error
+            try:
+                parsed = self.projection(row, graph_name=row['graph_name'])
+            except PlannerError as error:
+                raise PlannerError('WORKSPACE_UNAPPLIED', 'Изменённый проект сначала нужно проверить и применить', validation_code=error.code) from error
             context = self.code_context(project, row, parsed=parsed)
             if hasattr(parsed, 'bindings') and bindings and bindings != parsed.bindings:
                 raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
             if context['source_hash'] != row['applied_source_hash']:
                 raise PlannerError('WORKSPACE_UNAPPLIED', 'Сначала примените изменённый граф; произвольный Python требует RunScript')
             return {'context': context, 'revision': row['applied_revision'], 'graph_name': row['graph_name'], 'branch': row['branch_id'],
+                    'operation':pipeline_operation(self.projects.jobs.catalogue,parsed.entity['steps']),
                     'bindings': parsed.bindings if hasattr(parsed, 'bindings') else bindings}
         record, _ = self._request(project, actor, workspace, request_key, payload, capability='run', prepare=prepare)
         if record['response']:
@@ -372,7 +397,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         fixed = json.loads(record['payload'])['prepared']
         hook = WorkspacePublication(self, project, actor, workspace, version, record, fixed['context'], fixed['graph_name'])
         return self.projects.submit(project, fixed['branch'], actor, revision=fixed['revision'],
-            operation='run_pipeline', object_name=fixed['graph_name'],
+            operation=fixed.get('operation','run_pipeline'), object_name=fixed['graph_name'],
             attributes={'bindings': fixed['bindings'], **({'compute_budget': budget} if budget is not None else {})},
             environment=environment, request_key='ws:' + workspace + ':' + request_key,
             attribution=attribution, publication=hook)
@@ -515,6 +540,7 @@ class WorkspacePublication:
                     'branch_id': branch, 'draft_id': draft_id, 'workspace_version': self.version + 1}
         connection.execute(update(workspaces).where(workspaces.c.id == self.workspace).values(
             base_revision=revision, applied_revision=revision, applied_source_hash=self.context['source_hash'],
+            head_commit=self.context['code_commit'],
             graph_name=self.graph_name, version=self.version + 1, updated_at=time.time()))
         self.service._finish(connection, self.record, response)
         return {'workspace_version': self.version + 1}

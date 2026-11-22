@@ -48,6 +48,31 @@ def wire(value):
     return json_bytes(value).decode()
 
 
+def preserve_json_numbers(original, edited):
+    """Recover the native JSON number type of unchanged fields after a browser round-trip."""
+    if type(original) in (int,float) and type(edited) in (int,float):
+        if original == edited:
+            return original
+        if type(original) is int and abs(original)>2**53-1:
+            try:
+                if float(original) == edited:
+                    return original
+            except OverflowError:
+                pass
+        return edited
+    if isinstance(original,dict) and isinstance(edited,dict):
+        return {key: preserve_json_numbers(original[key],value) if key in original else value
+                for key,value in edited.items()}
+    if isinstance(original,list) and isinstance(edited,list):
+        if all(isinstance(row,dict) and isinstance(row.get('id'),str) for row in original+edited):
+            by_id = {row['id']:row for row in original}
+            if len(by_id)==len(original) and len({row['id'] for row in edited})==len(edited):
+                return [preserve_json_numbers(by_id[row['id']],row) if row['id'] in by_id else row for row in edited]
+        if len(original)==len(edited):
+            return [preserve_json_numbers(a,b) for a,b in zip(original,edited)]
+    return edited
+
+
 class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReviews):
     def __init__(self, database, store, *, plugins=None, jobs=None):
         self.database, self.store, self.plugins, self.jobs = database, store, plugins, jobs
@@ -290,7 +315,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
     def configure(self, project_id, branch_id, actor, *, base_revision, entity, source_text=None,
                   code_edit=False, source_origin=None, bindings=None, source_guard=None, publication=None, request_key=None,
-                  source_project=None, full_source_read=False):
+                  source_project=None, full_source_read=False, json_origin=None):
         """Keep the submitted draft, then invoke the existing MSB configure operation.
 
         Graph/code projection uses the same publication boundary and MSB journal.
@@ -304,9 +329,13 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if source_project is not None and (not code_edit or publication is None or not isinstance(source_project, dict)
                 or set(source_project) != {'manifest', 'files'}):
             raise PlannerError('INPUT_INVALID', 'Полный исходник принимается только из личной рабочей области')
+        if json_origin is not None and (not isinstance(json_origin,str) or not json_origin or code_edit
+                                        or entity.get('type')=='PipelineDefinition'):
+            raise PlannerError('INPUT_INVALID','Укажите исходную конфигурацию для JSON-правки')
         payload = wire({'entity': entity, 'source_text': source_text,
                         **({'code_edit': True} if code_edit else {}), **({'bindings': bindings} if bindings is not None or code_edit else {}),
                         **({'source_origin': source_origin} if source_origin else {}),
+                        **({'json_origin': json_origin} if json_origin is not None else {}),
                         **({'source_project': source_project} if source_project is not None else {})})
         if len(payload.encode()) > 4 * 1024**2:
             raise PlannerError('REQUEST_TOO_LARGE', 'Черновик превышает 4 MiB')
@@ -379,12 +408,20 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             before = project.to_dict()
             source_document = None
             try:
+                if json_origin is not None:
+                    require(access, 'read', path=encode(('items',json_origin)))
+                    origin = before.get('items',{}).get(json_origin)
+                    if origin is None or origin.get('type')!=entity.get('type'):
+                        raise PlannerError('CONFIG_SOURCE_INVALID','Исходная версия должна иметь тот же тип в выбранной ревизии')
+                    entity = preserve_json_numbers(origin,entity)
                 if code_edit:
                     if source_project is None:
                         from aps_app.code.managed import parse
                         parsed = parse(source_text)
                     else:
                         from aps_app.code.project_source import parse
+                        from aps_app.code.embedded import check
+                        check(source_project['manifest'], source_project['files'])
                         parsed = parse(source_project['manifest'], source_project['files'], graph_name=entity['name'])
                         if parsed.text != source_text or bindings != parsed.bindings:
                             raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Исходник и inputs должны совпадать с manifest')
@@ -396,9 +433,6 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     if source_guard is not None:
                         source_guard(entity)
                     source_document = parsed.document()
-                    if source_project is not None:
-                        from aps_app.code.parameters import verify_bound_inputs
-                        verify_bound_inputs(self, project_id, row, project, parsed.manifest, parsed.files, bindings)
                 elif entity.get('type') == 'PipelineDefinition':
                     from aps_app.code.managed import generate, patch
                     from aps_app.code.storage import read_source
@@ -407,7 +441,17 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                         source = read_source(self, project_id, row, project, access, origin, connection=connection)
                         if source.get('format_id') == 'aps-project-source-2.0':
                             from aps_app.code.project_source import patch as patch_project
-                            source_document = patch_project(source['manifest'], source['files'], entity).document()
+                            files = source['files']
+                            if isinstance(bindings, dict) and set(bindings) == set(source['bindings']):
+                                from aps_app.code.input_versions import export
+                                def read_input(name):
+                                    require(access, 'read', path=encode(('items', name)))
+                                    item = project.get_item(name)
+                                    if item is None:
+                                        raise PlannerError('SOURCE_BINDINGS_INVALID', 'Вход отсутствует в выбранной ревизии')
+                                    return item.to_dict()
+                                files = export(source['manifest'], files, source['bindings'], bindings, read_input)
+                            source_document = patch_project(source['manifest'], files, entity, bindings=bindings).document()
                         else:
                             source_document = patch(source['source_text'], entity).document()
                     else:
@@ -423,6 +467,10 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     if source_document.get('format_id') == 'aps-project-source-2.0' and source_document.get('bindings') != bindings:
                         raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Входы не совпадают с манифестом исходного проекта')
                     source_document['bindings'] = dict(bindings)
+                if source_document and source_document['format_id'] == 'aps-project-source-2.0':
+                    from aps_app.code.parameters import verify_bound_inputs
+                    verify_bound_inputs(self, project_id, row, project, source_document['manifest'],
+                                        source_document['files'], source_document['bindings'])
                 if source_document is not None:
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     if origin:
@@ -452,7 +500,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     from planner.domain import PipelineDefinition
                     from planner.runtime.pipelines import validate_pipeline
                     try:
-                        validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings)
+                        validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings, execution_kind='trainer')
                     except PlannerError as error:
                         connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
                         return finish(connection, {'status': 'invalid', 'code': error.code, 'draft_id': draft_id})
@@ -506,7 +554,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 item = self._snapshot(project_id, row).to_dict().get('items', {}).get(object_name)
                 if item is None or item.get('type') != 'PipelineDefinition':
                     raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Вычислительный граф не найден')
-            return {'revision': row['id'], 'object_name': object_name, 'bindings': bindings}
+            return {'revision': row['id'], 'object_name': object_name, 'bindings': bindings,
+                    'pinned_inputs': raw is not None and source.get('format_id') == 'aps-project-source-2.0'}
 
     def read_source(self, project_id, branch_id, actor, *, object_name, revision=None):
         from aps_app.code.storage import read_source
@@ -684,7 +733,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 self._published_view = key, data
             return data
 
-    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8, line_context=False, solver_section='both', constraint_goal=None, constraint_action=None, cursor_s=None, resource_id=None):
+    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8, line_context=False, solver_section='both', constraint_goal=None, constraint_action=None, cursor_s=None, resource_id=None, dataset=None, station_a=None, station_b=None):
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
@@ -706,11 +755,17 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             output = project.get_item(job['result_name']) if job['result_name'] else None
             if calendar == 'outputs':
                 from aps_app.projects.calendar import outputs
+                from aps_app.projects.benchmark_view import benchmark_steps
                 from itertools import islice
                 self._page(limit, offset)
                 rows = list(islice(outputs(project, publications, output, job['operation']), offset, offset+limit+1))
-                return {'revision': submission['revision'], 'outputs': rows[:limit],
+                steps=benchmark_steps(output) if offset==0 else []
+                return {'revision': submission['revision'], 'outputs': rows[:limit], **({'benchmark_steps':steps} if steps else {}),
                         'next_offset': offset+limit if len(rows)>limit else None}
+            if calendar=='benchmark':
+                from aps_app.projects.benchmark_view import benchmark_page
+                self._page(limit,offset)
+                return benchmark_page(self.store,project,publications,output,job['operation'],step,offset,limit)
             if calendar:
                 from planner.domain.run_outputs import selected_plan
                 plan, source = selected_plan(project, publications, output, job['operation'], step, variant)
@@ -735,8 +790,25 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                              if field_name=='telemetry']
                     executed = saved_rows(self.store, project_id, twins[0], 'executed_actions') if len(twins)==1 else ()
                     trace = saved_rows(self.store, project_id, plan, 'state_trace') if plan.scenario.scenario=='antennaarray' or plan.scenario.config.get('ground_drive') else None
+                    participants = []
+                    if len(twins) == 1 and plan.scenario.config.get('system_programs'):
+                        receipts = twins[0].provenance.get('model_results') or {}
+                        models = {ref['name']: model for model, ref in receipts.items()}
+                        for _, _, _, owner, field_name in channels(project, publications, job, output, plan, step, participants=True):
+                            if field_name == 'telemetry' and owner.name in models:
+                                participants.append((models[owner.name], saved_rows(self.store, project_id, owner, 'telemetry')))
+                    elif len(twins) == 1 and plan.scenario.scenario in ('spacecraft','svlbi') and any(
+                        'axis_drive' in link.get('mount', {}) for action in plan.actions
+                        if action.kind.startswith('downlink') for link in action.parameters.get('ground_links', [])
+                    ):
+                        participants.append((None, saved_rows(self.store, project_id, twins[0], 'telemetry')))
                     return window(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
-                        start_s=start_s,end_s=end_s,offset=offset,limit=limit,world=world,executed=executed,trace=trace)
+                        start_s=start_s,end_s=end_s,offset=offset,limit=limit,world=world,executed=executed,trace=trace,participants=participants)
+                if calendar == 'baselines':
+                    from aps_app.projects.calendar_baselines import baseline_page
+                    self._page(limit,offset)
+                    return baseline_page(project,publications,job,output,plan,step,self.store,
+                                         dataset=dataset,a=station_a,b=station_b,offset=offset,limit=limit)
                 if calendar == 'solver':
                     from aps_app.projects.calendar_solver import inspector
                     return inspector(plan,section=solver_section,goal=constraint_goal)

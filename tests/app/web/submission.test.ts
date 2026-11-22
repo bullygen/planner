@@ -50,3 +50,11 @@ test('lost responses retain distinct immutable requests across tabs, actors and 
   storage.setItem(prefix + 'broken', '{');
   assert.equal(pendingSubmissions(storage, prefix).length, 1);
 });
+
+test('a trainer submission retains its route during recovery',()=>{
+  const job=snapshotSubmission('training',{revision:'revision',name:'experiment'},{},budget,null,'trainer');
+  assert.equal(job.body.operation,'run_training_pipeline');
+  const storage=new MemoryStorage() as unknown as Storage;
+  persistSubmission(storage,'local:',job);
+  assert.equal(pendingSubmissions(storage,'local:')[0].body.operation,'run_training_pipeline');
+});

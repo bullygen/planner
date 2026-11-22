@@ -193,3 +193,26 @@ def test_radiometer_channels_break_between_the_actual_usable_exposures():
                           reduce=lambda stream:window_groups(stream,0,55,line_context=True))
     for group, flux in zip(data['groups'],(3.,5.),strict=True):
         assert group['points'] == [(10.,flux),(14.,None),(50.,flux)]
+
+
+def test_interval_integrated_signal_is_plotted_at_last_contributing_exposure_end():
+    from aps_app.projects.calendar_channels import measurement_rows, sample_channel
+    row={'intervals_s':[[2.,3.],[8.,9.]],'signal':4.,'received_at_s':14.}
+    assert list(measurement_rows([row],{'intervals_s':'s'}))==[{**row,'time_s':9.,'start_s':8.,'end_s':9.}]
+    rows=measurement_rows([row,{**row,'intervals_s':[[12.,14.]]}],{'intervals_s':'s'})
+    data=sample_channel(rows,('signal',),kind='number',timed_exposures=True,
+                        reduce=lambda stream:window_groups(stream,0,15,line_context=True))
+    assert data['groups'][0]['points']==[(9.,4.),(9.,None),(14.,4.)]
+    assert 'time_s' not in row
+    assert list(measurement_rows([row],{}))==[row]
+
+
+def test_recorded_baseline_delays_have_gaps_between_scan_clocks():
+    from aps_app.projects.calendar_channels import measurement_rows,sample_channel
+    samples=[{'scan_id':'scan-'+str(t),'scan_start_s':t,'scan_end_s':t+4,'time_s':t+2,
+              'station_a':'A','station_b':'B','observed_delay_s':1e-5} for t in (10.,80.)]
+    rows=measurement_rows(samples,{'scan_start_s':'s','scan_end_s':'s'})
+    data=sample_channel(rows,('observed_delay_s',),kind='number',timed_exposures=True,
+                        reduce=lambda stream:window_groups(stream,0,90,line_context=True))
+    assert data['groups'][0]['points']==[(12.,1e-5),(14.,None),(82.,1e-5)]
+    assert 'start_s' not in samples[0]

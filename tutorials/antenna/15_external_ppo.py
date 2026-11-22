@@ -230,7 +230,8 @@ def run_example(directory, *, steps=4):
             'resumed_without_training': True}
 
 
-if __name__ == '__main__':
+def main():
+    """Обучить, восстановить и проверить учебную политику через установленный planner."""
     import argparse
     import json
     from pathlib import Path
@@ -244,3 +245,7 @@ if __name__ == '__main__':
     else:
         with TemporaryDirectory(prefix='ppo-example-') as directory:
             print(json.dumps(run_example(directory, steps=args.steps), ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

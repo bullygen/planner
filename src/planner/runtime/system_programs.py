@@ -93,6 +93,8 @@ def compile_system_program(planner, product):
         raise PlannerError('SYSTEM_PROGRAM_EMPTY', 'Задайте наблюдения или передачи общего эксперимента')
     if not bound['stateful_inputs']:
         raise PlannerError('SYSTEM_PROGRAM_COORDINATION_REQUIRED', 'Нет входа модели для исполнения программы')
+    if 'joint_science' in system and len(bound['stateful_inputs']) < 2:
+        raise PlannerError('SYSTEM_JOINT_SCIENCE_REQUIRED', 'Совместный профиль требует исполнения нескольких физических входов')
     from planner.runtime.system_workflow import read_workflow, validate_workflow
     workflow = read_workflow(planner, bound)
     if len(bound['stateful_inputs']) > 1:

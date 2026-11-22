@@ -8,8 +8,10 @@ from planner.errors import PlannerError
 CLOCKS={'time_s','start_s','end_s','ready_s','slew_start_s'}
 IDENTITY=('table','station_id','resource_id','spacecraft_id','instrument_id','sensor_id','channel_id','station_a','station_b','device_id','baseline_id')
 METADATA={'provenance','payload_refs','units','telemetry_units','artifacts','type','name','id','drive_model'}
-LABELS={'entry_state':'Состояние на входе','movement':'Перенаведение','axis_motion':'Движение осей',
-        'ready_s':'Момент готовности','az_deg':'Азимут','el_deg':'Высота','observed_delay_s':'Измеренная задержка',
+LABELS={'signal':'Измеренный сигнал','received_at_s':'Поступление записи','delay_s':'Задержка', 'available_at_s':'Поступление данных', 'correlation_ready_s':'Готовность видности',
+        'data_age_at_arrival_s':'Возраст записи при поступлении', 'transmitter_axes':'Бортовая передающая антенна','el_deg':'Угол места','az_mean_rate_deg_s':'Средняя скорость азимута',
+        'el_mean_rate_deg_s':'Средняя скорость угла места','pointing_error_deg':'Ошибка наведения луча','entry_state':'Состояние на входе','movement':'Перенаведение','axis_motion':'Движение осей',
+        'ready_s':'Момент готовности','az_deg':'Азимут','observed_delay_s':'Измеренная задержка',
         'expected_delay_s':'Ожидаемая задержка','reference_delay_s':'Опорная задержка','usable':'Пригодность измерения',
         'cumulative_slew_deg':'Накопленный путь','angular_path_deg':'Угловой путь','duration_s':'Длительность',
         'visibility_real':'Действительная часть видности','visibility_imag':'Мнимая часть видности',
@@ -37,7 +39,8 @@ def published_units(entity):
         units.update({k:v for k,v in arrays['units'].items() if isinstance(v,str)})
     if getattr(getattr(entity,'scenario',None),'scenario',None)=='antennaarray' and hasattr(entity,'records'):
         # This is the unit used in the antennaarray delay record contract.
-        units.update({key:'s' for key in ('observed_delay_s','reference_delay_s','expected_delay_s','sigma_delay_s','linearization_remainder_s')})
+        units.update({key:'s' for key in ('observed_delay_s','reference_delay_s','expected_delay_s','sigma_delay_s',
+                                         'linearization_remainder_s','scan_start_s','scan_end_s')})
     schedule=getattr(entity,'schedule',entity)
     if getattr(getattr(schedule,'scenario',None),'scenario',None)=='antennaarray':
         from planner.physics.telemetry.telemetry_fields import ANTENNA_FIELDS
@@ -56,6 +59,16 @@ def measurement_rows(rows, units):
         if (isinstance(row,dict) and 'time_s' not in row and 'ready_s' not in row
                 and units.get('start_s') in ('s','с') and _number(row.get('start_s'))):
             yield {**row,'time_s':row['start_s']}
+        elif (isinstance(row,dict) and 'time_s' not in row and 'ready_s' not in row
+              and units.get('intervals_s')=='s' and isinstance(row.get('intervals_s'),list) and row['intervals_s']
+              and all(isinstance(v,list) and len(v)==2 and _number(v[0]) and _number(v[1]) and v[0]<v[1] for v in row['intervals_s'])):
+            # An exposure mean becomes observable when its final contributing interval ends.
+            start, end = max(row['intervals_s'], key=lambda interval:interval[1])
+            yield {**row, 'time_s':end, 'start_s':start, 'end_s':end}
+        elif (isinstance(row,dict) and units.get('scan_start_s')=='s' and units.get('scan_end_s')=='s'
+              and all(_number(row.get(k)) for k in ('scan_start_s','time_s','scan_end_s'))
+              and 'start_s' not in row and 'end_s' not in row and row['scan_start_s']<=row['time_s']<=row['scan_end_s']):
+            yield {**row,'start_s':row['scan_start_s'],'end_s':row['scan_end_s']}
         else:
             yield row
 

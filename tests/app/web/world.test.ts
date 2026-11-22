@@ -118,7 +118,9 @@ test('baseline delays use one scientific profile across mounted feeds and the bo
   pipeline.steps.delays={operation:'synthesize',obj:'@execute_L3'};
   pipeline.steps.solution={operation:'infer',obj:'@delays'};
   pipeline.steps.unrelated={operation:'synthesize',obj:'@other',after:'execute_L3'};
-  const project=(items:Record<string,typeof input>)=>worldProjection(w,pipeline,{world:'world',other:'elsewhere'},{},items);
+  const engines=[{kind:'observation',plugin_id:'eop',capabilities:{world_model:{provider_path:['science','delay_model','engine']}}},
+    {kind:'science',plugin_id:'fisher',capabilities:{world_model:{title:'Оценка ПВЗ'}}}];
+  const project=(items:Record<string,typeof input>)=>worldProjection(w,pipeline,{world:'world',other:'elsewhere'},{},items,[],engines);
   const g=project({network:input});
   assert.deepEqual(g.nodes.filter(n=>n.data.kind==='instrument_model'),[]);
   const node=g.nodes.filter(n=>n.data.kind==='science_profile');
@@ -130,4 +132,36 @@ test('baseline delays use one scientific profile across mounted feeds and the bo
   assert.equal(project({}).nodes.some(n=>n.data.kind==='science_profile'),false);
   w.data.observations=[];
   assert.equal(project({network:input}).nodes.some(n=>n.data.kind==='science_profile'),false);
+});
+
+test('two experiment inputs retain their execution order and occupy separate rows',()=>{
+  const pipeline=newPipeline('comparison');
+  pipeline.steps={a:{operation:'inspect',obj:'@trial'},b:{operation:'inspect',obj:'@a'},
+    r:{operation:'inspect',obj:'@reference',after:'b'},s:{operation:'inspect',obj:'@r'}};
+  const {nodes,edges}=projection(pipeline,{trial:'world-a',reference:'world-b'},{});
+  const pos=(id:string)=>nodes.find(n=>n.id===id)!.position;
+  assert.equal(pos('a').x,pos('r').x);
+  assert.equal(pos('b').x,pos('s').x);
+  assert.ok(pos('r').y>pos('a').y);
+  assert.equal(pos('r').y,pos('reference').y);
+  assert.ok(edges.some(e=>e.id==='order:b:r'));
+});
+
+test('a long default workflow wraps without moving saved nodes or changing its edges',()=>{
+  const pipeline=newPipeline('long-run');
+  let previous='world';
+  for(let i=0;i<12;i++){
+    const key='step'+i;
+    pipeline.steps[key]={operation:'inspect',obj:'@'+previous};
+    previous=key;
+  }
+  const saved={step1:{x:225,y:87}};
+  const {nodes,edges}=projection(pipeline,{world:'source'},saved);
+  const node=(id:string)=>nodes.find(n=>n.id===id)!;
+  assert.deepEqual(node('step1').position,saved.step1);
+  assert.equal(node('step5').position.x,node('step4').position.x);
+  assert.ok(node('step5').position.y>node('step4').position.y);
+  assert.ok(node('step6').position.x<node('step5').position.x);
+  assert.equal(node('step6').data.reversePorts,true);
+  assert.equal(edges.length,12);
 });

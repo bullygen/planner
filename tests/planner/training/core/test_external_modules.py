@@ -166,3 +166,28 @@ def test_mutation_not_published_as_checkpoint(tmp_path):
         planner.train(intent)
     assert intent.to_dict() == before
     assert not list(planner.artifact_store.project_path(planner.project.name).glob('external-training/*/checkpoint.json'))
+
+
+def test_external_transfer_pins_dataset_parent_and_independent_resume(tmp_path):
+    from planner.domain import DataProduct
+    def fit(source,context):
+        parent=int(context.initial_files['weights'].read_text()) if context.initial_files else 0
+        output=context.directory/'fit.txt'
+        output.write_text(str(parent+context.training_data.data['value']))
+        return context.model({'weights':output},metadata={'parent':parent},steps=1)
+    planner,intent,_=setup(tmp_path,run=fit)
+    first=DataProduct(name='first',format_id='test-values',data={'value':3})
+    second=DataProduct(name='second',format_id='test-values',data={'value':5})
+    planner.project.add_item(first)
+    with planner:
+        base=planner.train(intent,training_data=first.name)
+        adapted=planner.train(intent,training_data=second,initial_model=base)
+        scratch=planner.train(intent,training_data=second)
+        def weights(run):
+            ref=next(r for r in run.artifacts if r.role=='external-state:weights')
+            return int(planner.artifact_store.read_artifact(planner.project.name,ref))
+        assert [weights(r) for r in (base,scratch,adapted)]==[3,5,8]
+        assert planner.train(intent,training_data=second,initial_model=base.name,resume=True).name==adapted.name
+        changed=second.clone();changed.data['value']=9
+        with pytest.raises(HandlerError,match='EXTERNAL_CHECKPOINT_MISSING'):
+            planner.train(intent,training_data=changed,initial_model=base,resume=True)

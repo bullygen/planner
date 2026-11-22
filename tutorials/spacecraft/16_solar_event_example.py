@@ -5,8 +5,6 @@
 события служат только для проверки результата детектора по измерениям.
 """
 
-from datetime import date
-
 from astropy.time import Time
 
 from planner.domain import EngineProfile, ScenarioSnapshot
@@ -36,7 +34,7 @@ def make_context():
             coverage=["tutorial-detector"],
             model_assumptions=["Заданный скалярный порог, не паспорт аппаратуры"],
             source_url_or_ref="declared-solar-example",
-            retrieval_date=date.today().isoformat(),
+            retrieval_date="2026-11-13",  # Дата публикации учебного набора в репозитории.
         )
         for key, quantity, unit, value in definitions
     ]
@@ -107,7 +105,20 @@ def make_dataset():
     )
 
 
-if __name__ == "__main__":
-    from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
+def run_experiment(planner, dataset):
+    """Выполнить публичный infer для журнала уже полученных измерений."""
+    return planner.infer(dataset)
 
-    print(SolarEventScienceEngine().infer(make_dataset()).metrics)
+
+def main():
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    dataset = make_dataset()
+    project = MissionProject(name="solar-event-log")
+    project.add_item(dataset)
+    with MissionPlanner(project) as planner:
+        print(run_experiment(planner, dataset).metrics)
+
+
+if __name__ == "__main__":
+    main()

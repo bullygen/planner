@@ -3,7 +3,7 @@ import ContractForm from './contract-forms.tsx';
 import type { DomainContext } from './domain-fields.tsx';
 import type { Entity } from './api.ts';
 import type { World, WorldSelection } from './world.ts';
-import { instrumentBinding, worldScienceProfile } from './world.ts';
+import { instrumentBinding, soapSurfaces, worldScienceProfile } from './world.ts';
 import { inputContract } from './input-contracts.ts';
 import { readableName } from './presentation.ts';
 import { twinConnection } from './twin-connection.ts';
@@ -87,20 +87,38 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
   </section>;
 }
 
+function SurfaceInspector({model}:{model?:Entity}){
+  const surfaces=soapSurfaces(model);
+  const [key,setKey]=useState('');
+  const surface=surfaces.find(s=>s.key===key) ?? surfaces[0];
+  if(!surface)return null;
+  const row=surface.row;
+  const value=(v:unknown)=>typeof v==='number' && Number.isFinite(v) ? String(v) : '—';
+  const vector=(v:unknown)=>Array.isArray(v) && v.length===3 ? v.map(value).join(', ') : '—';
+  return <section aria-label="Геометрия SOAP"><h3>Геометрия SOAP</h3>
+    <label>Поверхность<select value={surface.key} onChange={e=>setKey(e.target.value)}>
+      {surfaces.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+    <dl><dt>Центр в осях корпуса, м</dt><dd>{vector(row.position)}</dd>
+      <dt>Нормаль в осях корпуса</dt><dd>{vector(row.normal)}</dd>
+      <dt>Площадь, м²</dt><dd>{value(row.area)}</dd><dt>Доля отражения</dt><dd>{value(row.reflectivity)}</dd>
+      <dt>Зеркальная доля отражённого света</dt><dd>{value(row.specularity)}</dd></dl>
+  </section>;
+}
+
 export function WorldInspector({ actions }: { actions: WorldActions }) {
   const { world, selection, context } = actions;
   if (!world || !selection || !context) return <section className="panel-content"><p>Выберите объект или связь мира на доске.</p></section>;
   if(selection.section==='science_profile'){
-    const profile=worldScienceProfile(world,context.project.items ?? {});
+    const profile=worldScienceProfile(world,context.project.items ?? {},context.catalogue.engines);
     if(!profile || profile.input.name!==selection.id)return <p>Профиль измерений недоступен в этой версии мира.</p>;
-    return <section className="panel-content"><h2>{profile.eop?'Межстанционные задержки':'Профиль наблюдений'}</h2>
-      <p>{profile.eop?'Каждая пара приёмников совместного скана даёт одну задержку в секундах.':'Модель использует исполненные наблюдения этой программы.'}</p>
+    return <section className="panel-content"><h2>{profile.model?.title ?? profile.observation}</h2>
+      <p>{profile.model?.description ?? 'Модель использует исполненные наблюдения этой программы.'}</p>
       <p>Участники · {profile.instruments.map(c=>c.title).join(', ')}</p>
       <dl><dt>Синтез измерений · synthesize</dt><dd>{profile.observation}</dd>
-        {profile.eop && <><dt>Расчёт задержек</dt><dd>{profile.delayEngine==='ariadna'?'ARIADNA':profile.delayEngine ?? 'Не задан'}</dd></>}
+        {profile.model?.provider_label && <><dt>{profile.model.provider_label}</dt><dd>{profile.provider ?? 'Не задан'}</dd></>}
         <dt>Оценивание · infer</dt><dd>{profile.science ?? 'Не задано'}</dd></dl>
-      {profile.eop && profile.science==='fisher' && <p>По базовым задержкам оцениваются поправки xp, yp (рад) и UT1 (с) вместе с параметрами часов и атмосферы. В результате доступны оценка, ранг данных и неопределённости.</p>}
-      <button disabled={!actions.editable} onClick={()=>actions.copyModel(profile.input)}>Новая версия физического входа</button>
+      {profile.estimate?.description && <p>{profile.estimate.description}</p>}
+      <button disabled={!actions.editable} onClick={()=>profile.input===world ? actions.select({section:'system',id:'world'}) : actions.copyModel(profile.input)}>{profile.input===world ? 'Настройки совместной модели' : 'Новая версия физического входа'}</button>
     </section>;
   }
   if (selection.section === 'instrument_model') {
@@ -129,6 +147,8 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
     const model = context.project.items?.[selection.id];
     return <section className="panel-content"><h2>{selection.id}</h2><p>Сохранённый вход внешнего цифрового двойника.</p>
       <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
+      {typeof (model?.scenario as any)?.config?.description==='string' && <p>{(model?.scenario as any).config.description}</p>}
+      <SurfaceInspector key={selection.id} model={model}/>
       <PreparedOrigin context={context} name={selection.id} />
       <button disabled={!actions.editable || !model} onClick={() => actions.copyModel(model as Entity)}>Новая версия модели</button>
       <p>Перетащите выход модели на вход физического объекта, затем выберите его object_id. Один вход может описывать несколько объектов.</p>
@@ -148,6 +168,20 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   const update = (next: Record<string, unknown>) => { const changed = structuredClone(world); changed.data[section][index] = next; actions.update(changed); };
   const bindingIndex = selection.section === 'component' ? (world.data.model_bindings ?? []).findIndex(item => item.component_id === value.id) : -1;
   return <section className="panel-content"><h2>{value.title ?? descriptor.title}</h2>
+    {selection.section === 'connection' && <>
+      <p>Передача записанных экспозиций от {world.data.components.find(c=>c.id===value.transmitter_id)?.title ?? value.transmitter_id} к {world.data.components.find(c=>c.id===value.receiver_id)?.title ?? value.receiver_id}.</p>
+      <details open><summary>Контакты по этой линии</summary>
+        {(world.data.transfers ?? []).filter((t:any)=>t.connection_id===value.id).map((t:any)=>
+          <p key={t.id}><strong>{t.id}</strong> · {t.window_s?.join('–') ?? '…'} с<br/>
+            Записи: {t.observation_ids?.join(', ') || 'не заданы'}{t.deadline_s!=null && <> · срок доставки {t.deadline_s} с</>}</p>)}
+      </details>
+    </>}
+    {selection.section === 'component' && value.roles?.includes('instrument') && (world.data.observations ?? []).some((o:any)=>o.instrument_ids?.includes(value.id)) &&
+      <details open><summary>Цели экспозиций</summary>
+        {(world.data.observations ?? []).filter((o:any)=>o.instrument_ids?.includes(value.id)).map((o:any)=>
+          <p key={o.id}><strong>{world.data.components.find(c=>c.id===o.target_id)?.title ?? o.target_id}</strong><br/>
+            {o.id} · окно {o.window_s?.join('–') ?? '…'} с · экспозиция {o.duration_s ?? '…'} с</p>)}
+      </details>}
     <SourceCollection context={context} name={world.name} path={['data', section]} rowId={String(value.id ?? selection.id)}
       formId={'part:experiment_system:' + section} editable={actions.editable}>
       <ContractForm id={'part:experiment_system:' + section} idPrefix={'world_part_' + section + '_' + index} descriptor={descriptor}

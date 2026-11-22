@@ -27,7 +27,8 @@ def main():
     parser.add_argument('--job', required=True)
     parser.add_argument('--output-name', default='answer')
     args = parser.parse_args()
-    os.environ.pop('APS_DATABASE_URL', None)
+    from sqlalchemy import URL
+    os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str((args.output/'data/system/jobs.sqlite').resolve())))
     store = ProjectStore(args.output / 'data')
     jobs = JobManager(store)
     job = jobs.claim(job_id=args.job, pool_id='scripts', executor='podman')

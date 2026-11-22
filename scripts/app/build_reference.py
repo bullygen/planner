@@ -25,6 +25,8 @@ def source_files():
                 continue
             paths.append(path)
     paths.extend((ROOT / 'tutorials').rglob('*.py'))
+    provider=ROOT/'external/learning/decision_transformer'
+    paths.extend(provider/name for name in ('aps_decision_transformer.py','pyproject.toml','requirements-extra.lock'))
     return sorted(set(paths))
 
 
@@ -55,8 +57,9 @@ def build():
         content = raw.decode('utf-8')
         identifier = path.relative_to(ROOT).as_posix()
         checksum = hashlib.sha256(raw).hexdigest()
-        tutorial = path.suffix == '.py'
-        if tutorial:
+        tutorial = identifier.startswith('tutorials/') and path.suffix == '.py'
+        provider = identifier.startswith('external/')
+        if path.suffix == '.py':
             tree = ast.parse(content, filename=identifier)
             description = ast.get_docstring(tree, clean=False) or path.stem
             title = description.splitlines()[0].strip()
@@ -65,11 +68,11 @@ def build():
         else:
             title = next((line.lstrip('# ').strip() for line in content.splitlines() if line.startswith('# ')), path.stem)
             description, imports = '', []
-        records.append({'id': identifier, 'title': title, 'kind': 'tutorial' if tutorial else 'markdown',
-            'book': 'tutorials' if identifier.startswith('tutorials/') else 'planner' if identifier.startswith('docs/planner/') else 'app',
+        records.append({'id': identifier, 'title': title, 'kind': 'provider_source' if provider else 'tutorial' if tutorial else 'markdown',
+            'book': 'tutorials' if identifier.startswith('tutorials/') else 'planner' if provider or identifier.startswith('docs/planner/') else 'app',
             'sha256': checksum, 'size_bytes': len(raw), 'description': description, 'imports': imports,
             'payload': checksum + '.txt', 'links': {match.group(1): resolve_link(identifier, match.group(1), known)
-                for match in LINKS.finditer(content)} if not tutorial else {}})
+                for match in LINKS.finditer(content)} if path.suffix=='.md' else {}})
         payloads[checksum + '.txt'] = raw
     checkout = (ROOT / '.git').exists()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() if checkout else os.environ.get('APS_BUILD_GIT_COMMIT')
@@ -77,7 +80,8 @@ def build():
         raise RuntimeError('Invalid APS_BUILD_GIT_COMMIT in the reference snapshot')
     manifest = {'format_id': 'aps-reference-book-1.0',
         'source_commit': commit,
-        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs/planner', 'docs/app', 'tutorials'], cwd=ROOT)) if checkout else None,
+        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs/planner', 'docs/app',
+            'tutorials','external/learning/decision_transformer'], cwd=ROOT)) if checkout else None,
         'entries': records, 'excluded': ['temporary work notes', 'research archives and external scientific input files'],
         'tutorial_execution': 'not_run_by_packaging'}
     manifest['digest'] = hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

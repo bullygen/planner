@@ -74,11 +74,55 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
     }
     previous = id;
   }
-  const depths = dependencyDepths(nodes, edges), lanes = new Map<number, number>();
-  for (const node of nodes) if (pipeline.steps[node.id]) {
-    const level = Math.max(1, depths.get(node.id) ?? 1), lane = lanes.get(level) ?? 0;
-    lanes.set(level, lane + 1);
-    if (!positions[node.id]) node.position = { x: 340 + (level - 1) * 280, y: 50 + lane * 140 };
+  // Independent data inputs can carry separate experiments. Keep their execution
+  // order edges visible without forcing the second experiment past the end of the first.
+  const roots=new Map<string,string>();
+  const inputs=Object.keys(bindings);
+  if(inputs.length>1){
+    const children=new Map<string,string[]>();
+    for(const edge of edges)if(edge.id.startsWith('data:')){
+      const list=children.get(edge.source) ?? [];
+      list.push(edge.target);children.set(edge.source,list);
+    }
+    for(const input of inputs){
+      const reached=new Set([input]);
+      for(const id of reached){
+        roots.set(id,roots.has(id)?'':input);
+        for(const child of children.get(id) ?? [])reached.add(child);
+      }
+    }
+  }
+  const layoutEdges=edges.filter(e=>e.id.startsWith('data:') || !roots.get(e.source) || !roots.get(e.target)
+    || roots.get(e.source)===roots.get(e.target));
+  let firstLane=0;
+  for(const group of roots.size?[...inputs,'']:['']){
+    const branch=nodes.filter(node=>(roots.get(node.id) ?? '')===group);
+    if(!branch.length)continue;
+    const depths=dependencyDepths(branch,layoutEdges);
+    const hasInput=branch.some(node=>!pipeline.steps[node.id]);
+    const columns=new Map<number,Node[]>();
+    for(const node of branch){
+      const depth=depths.get(node.id) ?? 0;
+      const level=hasInput ? (pipeline.steps[node.id]?Math.max(1,depth):0) : depth+1;
+      const column=columns.get(level) ?? [];
+      column.push(node);columns.set(level,column);
+    }
+    const last=Math.max(...columns.keys()),width=last>=9?6:last+1;
+    for(let start=0;start<=last;start+=width){
+      const reverse=Math.floor(start/width)%2===1;
+      let height=0;
+      for(let offset=0;offset<width;offset++){
+        const column=columns.get(start+offset) ?? [];
+        height=Math.max(height,column.length);
+        const x=reverse?width-1-offset:offset;
+        column.forEach((node,lane)=>{
+          if(positions[node.id])return;
+          node.position={x:x?340+(x-1)*280:30,y:50+(firstLane+lane)*140};
+          if(reverse)node.data.reversePorts=true;
+        });
+      }
+      firstLane+=height;
+    }
   }
   return { nodes, edges };
 }

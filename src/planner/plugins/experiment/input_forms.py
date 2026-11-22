@@ -93,3 +93,15 @@ def intent_form(*, title, scenario, frame, config_schema, twin, goal_kinds,
                         'observation': '', 'science': ''}, 'sandbox': True},
         'goals': {'name': 'goals', 'items': {}}}
     return InputForm(title=title, schema=schema, draft=draft)
+
+
+def measurement_model_field():
+    """Optional registered observation and inference providers shared by mounted instruments."""
+    model = object_fields('Установленная модель измерения', {
+        'observation': {'type': 'string', 'title': 'ID генератора L4.generate', 'minLength': 1},
+        'parameters': {'type': 'object', 'title': 'Параметры модели', 'x-json': True},
+        'science': {'type': 'string', 'title': 'ID обработчика L4.infer', 'minLength': 1},
+        'science_config': {'type': 'object', 'title': 'Научные входы модели', 'x-json': True},
+    }, ('observation', 'parameters'))
+    return {'title': 'Цифровой двойник прибора для измерений',
+            'anyOf': [{'type': 'null', 'title': 'Не задан'}, model]}

@@ -18,7 +18,7 @@ from planner.plugins.experiment.experiment_system import (
 def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
                        mounts=(), connections=(), observations=(), transfers=(), workflow_ref=None,
                        model_bindings=None, objectives=None, planning=None, seed=None, constraints=None,
-                       optimization=None, state_conditions=None):
+                       optimization=None, state_conditions=None, joint_science=None):
     """Собрать обычный DataProduct из описаний одной физической системы.
 
     ``components`` содержит уникальные ID и роли; ``mounts`` — положения
@@ -36,6 +36,8 @@ def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
     value = {'schema_version': SYSTEM_FORMAT, 'system_id': system_id, 'epoch_utc': epoch_utc,
         'horizon_s': horizon_s, 'components': list(components), 'mounts': list(mounts),
         'connections': list(connections), 'observations': list(observations), 'transfers': list(transfers)}
+    if joint_science is not None:
+        value['joint_science'] = deepcopy(joint_science)
     if workflow_ref is not None:
         value['workflow_ref'] = workflow_ref
     if model_bindings is not None:

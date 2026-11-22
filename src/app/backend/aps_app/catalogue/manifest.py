@@ -145,7 +145,7 @@ def catalogue_manifest(planner):
                                   'engines': engines, 'field_help': help_entries}))
 
 
-def export_environment(*, planner=None, image_ref=None, allow_checkout=False):
+def export_environment(*, planner=None, image_ref=None, allow_checkout=False, include_project_inputs=False):
     from importlib import metadata
     from pathlib import Path
 
@@ -168,7 +168,7 @@ def export_environment(*, planner=None, image_ref=None, allow_checkout=False):
         if not installed and (not allow_checkout or image_ref is not None):
             raise PlannerError('ENVIRONMENT_NOT_INSTALLED', 'Экспортируйте manifest из установленных wheel; checkout разрешается явно только для разработки')
         catalogue = catalogue_manifest(planner)
-        software, executor = software_manifest(planner=planner), executor_manifest()
+        software, executor = software_manifest(planner=planner,include_project_inputs=include_project_inputs), executor_manifest()
         result = {'format_id': FORMAT, 'catalogue': catalogue, 'catalog_digest': digest(catalogue),
             'software': software, 'executor': executor, 'engine_digest': environment_digest(software, executor),
             'image_ref': image_ref, 'scientific_readiness': 'not_validated', 'delivery': 'installed' if installed else 'checkout'}
@@ -230,7 +230,8 @@ def _validate_environment(value):
 def verify_environment(planner, fixed):
     """Called in the selected runtime before numerical execution."""
     expected = validate_environment(fixed)
-    current = export_environment(planner=planner, image_ref=expected['image_ref'], allow_checkout=expected['delivery'] == 'checkout')
+    current = export_environment(planner=planner, image_ref=expected['image_ref'], allow_checkout=expected['delivery'] == 'checkout',
+                                 include_project_inputs=expected['software'].get('input_scope')!='runtime')
     if current['digest'] != expected['digest']:
         raise PlannerError('ENVIRONMENT_MISMATCH', 'Код, зависимости или каталог выбранного окружения изменились')
     return current

@@ -179,7 +179,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def configure(project_id: str, branch_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
         body = await json_body(request)
-        if set(body) - {'base_revision', 'entity', 'source_text', 'source_origin', 'bindings'} or not {'base_revision', 'entity'} <= set(body):
+        if set(body) - {'base_revision', 'entity', 'source_text', 'source_origin', 'bindings', 'json_origin'} or not {'base_revision', 'entity'} <= set(body):
             raise PlannerError('INPUT_INVALID', 'Нужны base_revision и entity')
         check_paths(body['entity'])
         result = await run_in_threadpool(service.configure, project_id, branch_id, actor,
@@ -282,6 +282,12 @@ def install_routes(app, service, authorize, json_body, check_paths):
                                 step=step, variant=variant, plot_field=field, start_s=start_s, end_s=end_s,
                                 group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
 
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/baselines')
+    def calendar_baselines(project_id: str, job_id: str, request: Request, dataset: str, step: str | None = None,
+                           variant: str | None = None, a: str | None = None, b: str | None = None, offset: int = 0, limit: int = 20):
+        return service.read_job(project_id,job_id,authorize(request,capability='read')['user_id'],calendar='baselines',
+                                dataset=dataset,step=step,variant=variant,station_a=a,station_b=b,offset=offset,limit=limit)
+
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/outputs')
     def calendar_outputs(project_id: str, job_id: str, request: Request, offset: int = 0, limit: int = 50):
         return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'], calendar='outputs', offset=offset, limit=limit)
@@ -302,6 +308,11 @@ def install_routes(app, service, authorize, json_body, check_paths):
         value = await run_in_threadpool(service.calendar_version, project_id, branch_id, actor, source_guard=check_paths,
                                         request_key=request.headers.get('idempotency-key'), **body)
         return JSONResponse(value, status_code={'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[value['status']])
+
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/benchmark')
+    def benchmark(project_id:str,job_id:str,request:Request,step:str|None=None,offset:int=0,limit:int=20):
+        return service.read_job(project_id,job_id,authorize(request,capability='read')['user_id'],
+                                calendar='benchmark',step=step,limit=limit,offset=offset)
 
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/value')
     def job_value(project_id: str, job_id: str, request: Request, path: str, step: str | None = None):

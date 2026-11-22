@@ -18,6 +18,7 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--run-options', action='store_true')
     parser.add_argument('--no-worker', action='store_true')
+    parser.add_argument('--offline-pool', action='store_true', help='Register the separate one-job process pool for scenario calculations')
     parser.add_argument('--script-environment', action='store_true')
     parser.add_argument('--resume-chat', action='store_true', help='Reopen an existing real browser chat fixture')
     parser.add_argument('--resume-hosted', action='store_true', help='Reopen the completed code-server/worker fixture')
@@ -56,6 +57,9 @@ def main():
             app.state.jobs.queue.resources.configure_pool('browser-process', executor='process',
                 capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
         (args.output / 'script-environment.json').write_text(json.dumps(manifest))
+    if args.offline_pool and not args.resume:
+        app.state.jobs.queue.resources.configure_pool('scenario-process',executor='process',
+            capacity={'cpu_count':1,'rss_bytes':620000000,'max_jobs':1})
     if args.run_options and not args.resume:
         from copy import deepcopy
 

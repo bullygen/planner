@@ -210,3 +210,14 @@ def test_sse_resumes_cursor_and_rechecks_revoked_credentials(api, monkeypatch):
     assert 'event: project.created' not in result.text
     assert issued['token'] not in result.text
     assert owner.get(url, headers={'Last-Event-ID': 'invalid'}).status_code == 409
+
+
+def test_sdk_preserves_explicit_trainer_route(monkeypatch):
+    seen=[]
+    remote=object.__new__(RemotePlanner)
+    monkeypatch.setattr(remote,'submit',lambda branch,revision,operation,name,**options:seen.append(operation))
+    remote.submit_pipeline('work','r1','workbench')
+    remote.submit_pipeline('work','r1','workbench',execution_kind='trainer')
+    assert seen==['run_pipeline','run_training_pipeline']
+    with pytest.raises(RemoteError, match='REMOTE_INPUT_INVALID'):
+        remote.submit_pipeline('work','r1','workbench',execution_kind='other')

@@ -104,6 +104,13 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
     return descriptors
 
 
+def pipeline_operation(catalogue, steps):
+    """Select the existing queue operation from the installed contracts of the steps."""
+    trainer = any(catalogue.resolve(step['operation'], arguments(step)).execution_kind == 'trainer'
+                  for step in steps.values())
+    return 'run_training_pipeline' if trainer else 'run_pipeline'
+
+
 def run_pipeline(planner, definition, *, bindings=None, execution_kind='worker'):
     """Run the existing MSB graph and retain successful, failed and skipped steps."""
     from planner.runtime.results import keep_result

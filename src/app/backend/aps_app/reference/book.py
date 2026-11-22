@@ -72,7 +72,15 @@ class ReferenceBook:
         row = self.entries.get(identifier)
         if row is None:
             raise PlannerError('REFERENCE_NOT_FOUND', 'Страница не входит в поставку')
-        return self._public(row) | {'content': self.content(identifier), 'description': row['description'],
+        content = self.content(identifier)
+        entry_file = None
+        if row['kind'] == 'tutorial':
+            from aps_app.code.embedded import declaration
+            from aps_app.code.project_source import symbol
+            found = declaration(content)
+            if found:
+                entry_file = symbol(found[3]['entrypoint'])[0]
+        return self._public(row) | {'content': content, 'project_entry_file': entry_file, 'description': row['description'],
             'imports': row['imports'], 'links': row['links'], 'snapshot': self.manifest['digest'],
             'source_commit': self.manifest['source_commit'], 'execution_status': 'NOT_EXECUTED',
             'planner_version': metadata.version('asc-mission-planner')}

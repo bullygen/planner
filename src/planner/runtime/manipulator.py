@@ -58,7 +58,7 @@ class MissionPlanner(Manipulator):
     def __init__(self, project: MissionProject, *, registry=None, journal_path: Path | None = None,
                  run_directory: Path | None = None, control=None, progress=None,
                  artifact_store=None, payload_threshold_bytes=256 * 1024, routine_registry=None, plugins=None,
-                 job_reader=None, model_inputs=None):
+                 job_reader=None, model_inputs=None, simulator_work_directory=None):
         super().__init__(managing_object=project, base_classes=DOMAIN_TYPES)
         self.project = project
         self.job_reader = job_reader
@@ -69,7 +69,8 @@ class MissionPlanner(Manipulator):
         self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
         from planner.ports.execution_context import EngineContext
         self.engine_context = EngineContext(project=project, run_directory=run_directory,
-            artifact_store=artifact_store, control=control, progress=progress, model_inputs=model_inputs)
+            artifact_store=artifact_store, control=control, progress=progress, model_inputs=model_inputs,
+            simulator_work_directory=simulator_work_directory)
         try:
             self.registry = (default_registry(plugins=plugins, context=self.engine_context) if registry is None
                              else registry.for_context(self.engine_context))

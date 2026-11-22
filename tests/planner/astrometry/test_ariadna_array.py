@@ -104,3 +104,26 @@ def test_mismatched_contexts_are_rejected_before_any_native_call(change,monkeypa
     monkeypatch.setattr(ariadna_orbit,'compute_polynomials',lambda **kwargs:pytest.fail('Invalid common context reached native'))
     with pytest.raises(PlannerError,match='DELAY_MODEL_ARRAY_CONTEXT'):
         AriadnaArrayProgram({'probe-a':prepared(first),'probe-b':prepared(second)})
+
+
+def test_all_mixed_baselines_include_ground_ground_and_close(native_array):
+    from itertools import combinations
+    array,result,calls,action=native_array
+    if not array.ground_names:
+        assert len(array.programs)==2
+        return
+    t=action.start_s+action.duration_s/2
+    mjd,utc,*_=instant(array.epoch,t)
+    name=array.source_names[action.target_id]
+    station_values={k:call.sample('RASTRON',name,mjd=mjd,utc=utc) for k,call in zip(array.programs,calls,strict=True)}
+    station_values.update({k:calls[0].sample(alias,name,mjd=mjd,utc=utc) for k,alias in array.ground_names.items()})
+    assert len(array.ground_names)==2
+    pairs={}
+    for a,b in combinations(station_values,2):
+        value=array.baseline(result,action.target_id,a,b,t)
+        assert value=={k:station_values[b][k]-v for k,v in station_values[a].items()}
+        pairs[a,b]=value
+    assert len(pairs)==6
+    for a,b,c in combinations(station_values,3):
+        for key in ('delay_s','u_s','v_s','w_s'):
+            assert pairs[a,b][key]+pairs[b,c][key]==pytest.approx(pairs[a,c][key],abs=1e-12)

@@ -97,6 +97,12 @@ class JobManager:
             if project.fingerprint() != expected_fingerprint:
                 raise PlannerError("REVISION_CONFLICT", "Исходный проект уже изменён")
             subject = job_subject(project, object_name)
+            from planner.plugins.twin.spacecraft.soap_storage import requires_soap, pin_inputs
+            raw_project = project.to_dict()
+            if operation=='run_script' or model_inputs is None and not requires_soap(raw_project):
+                # The job's private disk contains only declared inputs, including an explicitly empty set.
+                # A script may declare its own tables, including when it prepares the next version of a spacecraft.
+                model_inputs = {'soap': {}}
             from planner import MissionPlanner
             from planner.ports.operation import portable
             planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store,
@@ -145,10 +151,8 @@ class JobManager:
                                            attributes['compute_budget'] | {'requirements': requirements})
             from planner.domain.jobs import JobEnvelope, artifact_references
             from planner.runtime.provenance import software_manifest
-            from planner.plugins.twin.spacecraft.soap_storage import requires_soap, pin_inputs
-            raw_project = project.to_dict()
             if model_inputs is None:
-                model_inputs = {'soap': pin_inputs(self.store, project_id)} if requires_soap(raw_project) else {}
+                model_inputs = {'soap': pin_inputs(self.store, project_id)}
             inputs = artifact_references([raw_project, model_inputs])
             for reference in inputs:
                 self.store.artifact_path(project_id, reference)

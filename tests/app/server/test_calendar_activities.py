@@ -1,6 +1,6 @@
 """Saved action actors, drive intervals and logical identity in the calendar API."""
 from types import SimpleNamespace as NS
-from aps_app.projects.calendar_activities import ActivityProjection, drive_intervals
+from aps_app.projects.calendar_activities import ActivityProjection, drive_intervals, participant_intervals
 
 
 def action(name='a',kind='science_scan',resources=('spacecraft','station:A'),**parameters):
@@ -50,3 +50,41 @@ def test_provider_can_describe_work_without_adding_a_resource_or_claiming_execut
     scan.provenance={'calendar_modes':{'spectrometer':'Считывание', 'other':'dump'}}
     proj=ActivityProjection(NS(scenario=NS(scenario='laboratory',config={})),executed=[scan])
     assert proj.project(scan)==[{'actor':'spectrometer','mode':'Считывание','basis':'declared_mode','role':'resource'}]
+
+def test_transmitter_tracking_covers_contact_and_stops_at_its_last_sample():
+    first, second = action('first'), action('second')
+    first.start_s, second.start_s = 5., 20.
+    links = {a.name:{'sender':'craft', 'transmitter_component_id':'radio', 'receiver_component_id':'station'} for a in (first,second)}
+    plan = NS(actions=[first,second], scenario=NS(config={'system_transfers':links, 'system_programs':{
+        'craft':{'transfer_goals':{'first':['tx1'], 'second':['tx2']}}}}))
+    samples = [('tx1',0,'acquire'), ('tx1',2,'track'), ('tx1',5,'transmit'), ('tx1',7,'transmit'),
+               ('tx2',17,'track'), ('tx2',20,'transmit'), ('tx2',22,'transmit')]
+    rows = [{'transmitter_axes':[{'action_id':key,'time_s':t,'mode':mode}]} for key,t,mode in samples]
+    result = participant_intervals(plan, {}, [('craft',rows)], 0, 25, {'first','second'}, 0, 100)
+    assert [(m['action_id'],m['mode'],m['start_s'],m['duration_s']) for m in result] == [
+        ('first','mount_acquire',0,2), ('first','mount_track',2,5), ('second','mount_track',17,5)]
+    assert all(m['actor']=='radio' and m['basis']=='mount_trace' for m in result)
+
+
+def test_native_transmission_and_saved_drive_use_same_physical_antenna():
+    tx = action('send','downlink_a',['brtk_a'])
+    plan = NS(actions=[tx], scenario=NS(scenario='spacecraft',provenance={},
+        config={'system_transmitters':{'flight-radio':{'channel_id':'a','title':'Бортовая антенна'}}}))
+    world = {'components':[{'id':'radio-1','title':'Передатчик 1','roles':['transmitter'],'kind':'antenna'}],
+             'model_bindings':[{'component_id':'radio-1','input_ref':'flight','object_id':'transmitter:flight-radio'}]}
+    projection = ActivityProjection(plan,world,executed=[tx])
+    tx.provenance = {'calendar_modes':{'brtk_a':'lock'}}
+    assert [(p['actor'],p['mode'],p['basis']) for p in projection.project(tx)] == [
+        ('radio-1','transmit','executed_action'), ('radio-1','mount_track','declared_mode')]
+    samples = [{'transmitter_axes':[{'action_id':'send','channel_id':'a','station_id':'station',
+               'time_s':t,'mode':mode}]} for t,mode in [(16,'acquire'),(18,'track'),(20,'transmit'),(25,'transmit')]]
+    moves = participant_intervals(plan,world,[(None,samples)],21,24,{'send'},0,100,projection=projection)
+    assert [(m['actor'],m['start_s'],m['duration_s'],m['mode'],m['target']) for m in moves] == [
+        ('radio-1',18,7,'mount_track','station')]
+
+
+def test_unbound_downlink_uses_one_lane_per_native_channel():
+    projection=ActivityProjection(NS(scenario=NS(scenario='spacecraft',config={})))
+    parts=projection.project(action('send','downlink',['brtk_a','brtk_b'],channel_ids=['a','b']))
+    assert [(p['actor'],p['mode'],p['basis']) for p in parts]==[
+        ('brtk_a','transmit','plan'),('brtk_b','transmit','plan')]

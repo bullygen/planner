@@ -44,6 +44,8 @@ CONFIGURATION_UNITS = {
     'ground_station_unavailability.*.start_s': 's', 'ground_station_unavailability.*.end_s': 's',
     # Certified SOAP: орбита в km/km/s, масса/инерция корпуса и механизмов в SI.
     "soap_payload.simulation.interval": "s", "soap_payload.simulation.step": "s",
+    **{f"soap_payload.geometry.{group}.parameters.*.{field}": unit for group in ("polygons","solar_panels")
+       for field,unit in (("position.*","m"),("normal.*","1"),("area","m2"),("reflectivity","1"),("specularity","1"))},
     "soap_payload.simulation.output_step": "s", "soap_payload.spacecraft.mass": "kg",
     "soap_payload.spacecraft.inertia_tensor.*": "kg m2", "soap_payload.spacecraft.angular_velocity.*": "rad/s",
     **{f"soap_payload.spacecraft.state_vector.{i}": "km" if i < 3 else "km/s" for i in range(6)},
@@ -84,6 +86,8 @@ def telemetry_units(wheel_count, orientation):
     """Объявить единицы выходов certified SOAP и ресурсного ядра КА."""
     return {
         "time_s": "s", "end_s": "s",
+        **{"/transmitter_axes/*/"+field: "deg" for field in ("az_deg","el_deg","pointing_error_deg")},
+        **{"/transmitter_axes/*/"+field: "deg/s" for field in ("az_mean_rate_deg_s","el_mean_rate_deg_s")},
         "battery_charge_ah": "A h", "battery_reserve_margin_ah": "A h",
         "storage_used_bytes": "byte", "storage_free_bytes": "byte", "memory_free_bytes": "byte", "sent_bytes": "byte",
         "generated_bytes": "byte", "recorded_bytes": "byte",

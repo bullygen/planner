@@ -417,6 +417,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         subject = project.get_item(object_name)
         view = plot_view(subject, kind, extensions)
         subject = view.subject(subject, kind) if view else subject
+        if kind == 'schedule':
+            with planner_factory(project, artifact_store=store) as planner:
+                return Response(render_plot(subject, kind, field=field, plugins=extensions, planner=planner), media_type='image/png')
         entity = hydrate(subject, store, project_id)
         return Response(render_plot(entity, kind, field=field, plugins=extensions), media_type="image/png")
 

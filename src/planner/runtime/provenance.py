@@ -76,7 +76,7 @@ def evaluation_input_manifest(intent, *, plugins=None):
             if plugin.evaluation_inputs is not None}
 
 
-def software_manifest(*, data_root=None, registry=None, planner=None):
+def software_manifest(*, data_root=None, registry=None, planner=None, include_project_inputs=True):
     """Изменение любого локального физического/доменного модуля меняет cache key."""
     if planner is not None:
         data_root = data_root if data_root is not None else getattr(planner.artifact_store, "root", None)
@@ -96,7 +96,10 @@ def software_manifest(*, data_root=None, registry=None, planner=None):
     for plugin in registry.application_plugins():
         callback = plugin.provenance_inputs
         if callback is not None:
-            options = {'context': getattr(registry, 'context', None)} if 'context' in signature(callback).parameters else {}
+            parameters = signature(callback).parameters
+            options = {'context': getattr(registry, 'context', None)} if 'context' in parameters else {}
+            if not include_project_inputs and 'include_project_inputs' in parameters:
+                options['include_project_inputs'] = False
             inputs[plugin.name] = callback(data_root=data_root, **options)
     from planner.runtime.registry import implementation_manifest
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
@@ -105,11 +108,12 @@ def software_manifest(*, data_root=None, registry=None, planner=None):
                        for implementation, descriptor in plugin.operations}}
         for plugin in registry.application_plugins()}
     from planner.runtime.source_version import source_version
-    return {"schema": "software-manifest-3.0", "python": platform.python_version(),
+    return {"schema": "software-manifest-3.0", **({} if include_project_inputs else {'input_scope':'runtime'}),
+            "python": platform.python_version(),
             "application_source": source_version(),
             "packages": versions, "source_sha256": digest(sources),
             "source_lock": source_lock, "source_lock_sha256": digest(source_lock),
             "plugin_inputs": inputs,
             "providers": providers,
-            "engines": registry.provenance() if registry is not None else None,
+            "engines": registry.provenance() if include_project_inputs else registry.provenance(include_project_inputs=False),
             "routine_compilers": planner.routines.provenance() if planner is not None else None}

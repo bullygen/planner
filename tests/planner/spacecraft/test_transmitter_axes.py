@@ -1,0 +1,29 @@
+"""Relative transmitter pointing is checked on native time samples, including missed contacts."""
+from types import SimpleNamespace
+
+from planner.domain import Action
+from planner.physics.spacecraft.orientation import virk_geometry_batch
+from planner.plugins.twin.spacecraft.transmitter_axes import tracker_trace
+
+
+def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time():
+    epoch = '2014-08-23T08:29:43Z'
+    mount = {'mount_to_body_matrix': [[1,0,0],[0,1,0],[0,0,1]], 'az_limits_deg':[-360.,360.],
+        'el_limits_deg':[-90.,90.], 'ground_min_elevation_deg':0., 'beam_deg':2.,
+        'attitude_knowledge_deg':0.01, 'rate_knowledge_deg_s':0.001}
+    station = [6378137., 0., 0.]
+    position = [-81992508.,284161026.,-51280062.]
+    view, = virk_geometry_batch([[1.,0.,0.,0.]], [position], station, epoch, [0.], (0.,0.,0.), mount)
+    az, el = min(view['mount_solutions_deg'],key=lambda point:abs(point[0]))
+    mount['axis_drive'] = {'initial_deg':[az-12.,el], 'max_speed_deg_s':[.1,.1],
+                           'acceleration_deg_s2':[.1,.1], 'prepoint_s':2., 'source':'test'}
+    link = {'channel_id':'a', 'station_id':'station', 'station_ecef_m':station,'mount':mount}
+    action = Action(name='contact',goal_id='contact',target_id='station',kind='downlink_a',start_s=2.,
+                    duration_s=1.,resources=['radio'],parameters={'ground_links':[link]})
+    rows = [{'time_s':float(t),'quat_w':1.,'quat_x':0.,'quat_y':0.,'quat_z':0.,
+             **{'coord_'+axis:value/1000 for axis,value in zip('xyz',position)}} for t in range(4)]
+    errors = tracker_trace(SimpleNamespace(actions=[action],scenario=SimpleNamespace(epoch_utc=epoch)),rows,(0.,0.,0.))
+    assert [(v.code,v.time_range) for v in errors] == [('MOUNT_BEAM_MISSED',[2.,2.]),('MOUNT_BEAM_MISSED',[3.,3.])]
+    points = [row['transmitter_axes'][0] for row in rows]
+    assert points[0]['az_deg'] < points[-1]['az_deg'] < az
+    assert all(abs(point['az_mean_rate_deg_s']) <= .10000001 for point in points[1:])

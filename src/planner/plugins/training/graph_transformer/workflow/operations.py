@@ -115,6 +115,21 @@ class Propose(ExternalPropose):
 
     def _propose_experimentintent(self, obj, attributes):
         from planner.plugins.training.core.external import is_external
+        if 'training_run' in attributes:
+            from planner.domain import TrainingRun
+            from planner.plugins.training.graph_transformer.inference.engine import infer_schedule
+            from planner.plugins.training.graph_transformer.model.model_artifacts import candidate_from_training
+            if not obj.scenario.sandbox:
+                raise PlannerError('MODEL_NOT_APPROVED','Проверка учебных весов доступна только в sandbox')
+            if set(attributes)!={'training_run','configuration'}:
+                raise PlannerError('INFERENCE_REQUEST_INVALID','Для учебного предложения укажите training_run и configuration')
+            run=attributes['training_run']
+            if isinstance(run,str):
+                run=self.planner.project.get_item(run)
+            if not isinstance(run,TrainingRun):
+                raise PlannerError('MODEL_TRAINING_INCOMPLETE','Выберите завершённый TrainingRun')
+            entry=candidate_from_training(self.planner,self.planner.materialize(run))
+            return self.keep(infer_schedule(self.planner,entry,obj,attributes['configuration']))
         if 'request' in attributes and ('model_entry' in attributes or 'configuration' in attributes):
             raise PlannerError('INFERENCE_REQUEST_INVALID', 'Используйте request либо model_entry/configuration')
         model = attributes.get('model_entry')

@@ -1,0 +1,12 @@
+# Additional wheels used with the APS Python 3.12 scientific CPU environment.
+# PyTorch comes from the existing requirements-training-cpu.lock.
+transformers==4.49.0
+safetensors==0.8.0
+tokenizers==0.21.4
+huggingface-hub==0.36.2
+hf-xet==1.8.0
+tqdm==4.70.1
+regex==2026.11.19
+requests==2.34.2
+charset-normalizer==3.5.2
+urllib3==2.8.0

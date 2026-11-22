@@ -136,28 +136,34 @@ def variables():
 def run(directory):
     """Найти малую выборку вариантов, восстановить один и повторить его расчёт."""
     planner, system = make_experiment(directory)
-    result = planner.run_task(
-        system,
-        task="optimize_experiment_system",
-        variables=variables(),
-        parameters={"generations": 1, "population": 4},
-        repair_limit=0,
-    )
-    saved = design_candidate(planner, result)
-    selected = planner.run_task(result, task="select_experiment_design", index=0)
-    repeated = planner.run_task(selected, task="evaluate_experiment_system", repair_limit=0)
-    assert repeated.feasible and repeated.objectives == saved["evaluation"]["objectives"]
-    return {
-        "evaluations": result.results["evaluation_count"],
-        "front_size": len(result.results["front"]),
-        "selected_parameters": saved["values"],
-        "objectives": repeated.objectives,
-        "objective_units": repeated.objective_units,
-        "science_enabled": repeated.science is not None,
-    }
+    with planner:
+        result = planner.run_task(
+            system,
+            task="optimize_experiment_system",
+            variables=variables(),
+            parameters={"generations": 1, "population": 4},
+            repair_limit=0,
+        )
+        saved = design_candidate(planner, result)
+        selected = planner.run_task(result, task="select_experiment_design", index=0)
+        repeated = planner.run_task(selected, task="evaluate_experiment_system", repair_limit=0)
+        assert repeated.feasible and repeated.objectives == saved["evaluation"]["objectives"]
+        return {
+            "evaluations": result.results["evaluation_count"],
+            "front_size": len(result.results["front"]),
+            "selected_parameters": saved["values"],
+            "objectives": repeated.objectives,
+            "objective_units": repeated.objective_units,
+            "science_enabled": repeated.science is not None,
+        }
 
 
-if __name__ == "__main__":
+def main():
+    """Сравнить выбранные параметры по сохранённым физическим исполнениям."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
     print(json.dumps(run(parser.parse_args().directory), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -5,11 +5,15 @@
 """
 
 import argparse
+import json
+from pathlib import Path
+from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 from copy import deepcopy
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.parameters import ParameterRegistry, registry_product
+from planner.plugins.experiment.antenna.instruments import attach_observing_instrument as attach_ground_instrument
 from planner.plugins.experiment.antenna.system_transfers import attach_ground_receiver
 from planner.plugins.experiment.data_transport.routes import configure_delivery_routes
 from planner.plugins.parameter_passports import attach_passport
@@ -574,11 +578,22 @@ def make_downlink_system(*, latency_s=1.0, deadline_s=6.0, science_start_s=6.0):
     )
     for item in stations:
         name = item["station_id"]
-        roles = ["carrier", "instrument", *(["receiver"] if name == "ground-a" else [])]
-        definition["components"].append({"id": name, "title": name, "kind": "antenna", "roles": roles})
-        definition["model_bindings"].append(
-            {"component_id": name, "input_ref": ground.name, "object_id": "station:" + name}
-        )
+        feed = "feed-" + name
+        position = [0.0, 0.0, 0.0]
+        rotation = [1.0, 0.0, 0.0, 0.0]
+        ground = attach_ground_instrument(ground, instrument_id=feed, title="Приёмник " + name,
+            carrier_id=name, position_m=position, quaternion_wxyz=rotation,
+            observation_contract={"available": True, "unavailable": [], "exclusive_resources": ["front-end"]})
+        definition["components"].extend([
+            {"id": name, "title": name, "kind": "antenna", "roles": ["carrier", *(["receiver"] if name == "ground-a" else [])]},
+            {"id": feed, "title": "Приёмник " + name, "kind": "receiver", "roles": ["instrument"]},
+        ])
+        definition["model_bindings"].extend([
+            {"component_id": name, "input_ref": ground.name, "object_id": "station:" + name},
+            {"component_id": feed, "input_ref": ground.name, "object_id": "instrument:" + feed},
+        ])
+        definition["mounts"].append({"instrument_id": feed, "carrier_id": name,
+                                     "position_m": position, "quaternion_wxyz": rotation})
     definition["components"].append(
         {"id": "ground-star", "title": "Цель наземного скана", "kind": "sky_source", "roles": ["target"]}
     )
@@ -589,7 +604,7 @@ def make_downlink_system(*, latency_s=1.0, deadline_s=6.0, science_start_s=6.0):
         {
             "id": "ground-scan",
             "target_id": "ground-star",
-            "instrument_ids": ["ground-a", "ground-b", "ground-c"],
+            "instrument_ids": ["feed-" + row["station_id"] for row in stations],
             "window_s": [science_start_s, science_start_s + 1.0],
             "duration_s": 1.0,
         }
@@ -719,6 +734,47 @@ def make_experiment(*, separate_receivers=False):
     return (MissionPlanner(project), experiment)
 
 
+INPUT_VERSIONS = {}
+
+
+def make_project(*, separate_receivers=False):
+    """Физические входы аппарата и двух маршрутов приёма."""
+    planner, _ = make_experiment(separate_receivers=separate_receivers)
+    with planner:
+        return apply_input_versions(planner.project, INPUT_VERSIONS)
+
+
+PROJECT_CODE = {
+    "format_id": "aps-project-code-2.0", "entrypoint": "main.py:main",
+    "sections": {
+        "project": {"symbol": "main.py:make_project", "projection": "snapshot", "versions": "INPUT_VERSIONS"},
+        "program": {"symbol": "main.py:run_experiment", "projection": "regions",
+            "planner_parameter": "planner", "project_parameter": "project", "region": "delivery",
+            "inputs": {"world": {"entity": "two-ground-routes"}}, "graph_name": "multistation-delivery-program"},
+    },
+}
+
+
+def run_experiment(planner, project):
+    """Общий GDS размещает контакты. SOAP и приводы станций исполняют один план."""
+    world = project.get_item("two-ground-routes")
+    # aps:region delivery v2
+    # aps:node bind
+    bound = planner.run_task(world, task="bind_experiment_system")
+    # aps:node program
+    intent = planner.run_task(bound, task="compile_experiment_system")
+    # aps:node schedule
+    schedule = planner.schedule(intent)
+    # aps:node check
+    checked = planner.check(schedule)
+    # aps:node execute
+    execution = planner.simulate(checked, seed=42)
+    # aps:node delivery
+    final_state = planner.inspect(execution, get="final_state")
+    # aps:end delivery
+    return checked, execution, final_state["transfers"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -736,25 +792,35 @@ def main():
             "; независимые получатели" if args.separate_receivers else "; общий science-center",
         )
         return
-    result = planner.run_task(system, task="evaluate_experiment_system", repair_limit=0)
-    if not result.feasible:
-        raise RuntimeError([v.to_dict() for v in result.schedule.violations])
-    state = result.twin.final_state["models"]["transmitting-spacecraft"]["resources"]
+    with planner:
+        checked, execution, transfers = run_experiment(planner, apply_input_versions(planner.project, INPUT_VERSIONS))
+    if checked.status != "FEASIBLE" or not execution.success:
+        raise RuntimeError([v.to_dict() for v in checked.violations])
+    state = execution.final_state["models"]["transmitting-spacecraft"]["resources"]
     amounts = {}
     for row in state["data_receiver_events"]:
         amounts[row["station_id"]] = amounts.get(row["station_id"], 0.0) + row["bytes"]
     expected = 500.0 if args.separate_receivers else 250.0
     assert amounts == {"ground-a": expected, "ground-b": expected}, amounts
-    for name, receipt in result.twin.final_state["transfers"].items():
+    for name, receipt in transfers.items():
         receiver, instant = ("receiver-a", 6.0) if name == "deliver-recording" else ("receiver-b", 12.0)
         if not args.separate_receivers:
             receiver, instant = ("science-center", 10.0)
         assert receipt["status"] == "DELIVERED" and receipt["receiver_id"] == receiver
         assert receipt["products"][0]["received_at_s"] == instant
     print("Передано через станции, byte:", amounts)
-    print("Доставка:", result.twin.final_state["transfers"])
+    print("Доставка:", transfers)
     print("Научный L4 выключен")
 
 
 if __name__ == "__main__":
-    main()
+    if (context := preparation_context()) is not None:
+        # Подготовка отдельным заданием. В снимок входят переносимые ссылки на научные файлы проекта.
+        options = json.loads(context["argv"][1]) if len(context["argv"]) == 2 else {}
+        if context.get("input_refs"):
+            options["file_refs"] = context["input_refs"]
+        project = make_project(**options)
+        bindings = {alias: row["entity"] for alias, row in PROJECT_CODE["sections"]["program"]["inputs"].items()}
+        write_prepared_inputs(project, context, bindings)
+    else:
+        main()

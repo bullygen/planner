@@ -273,7 +273,7 @@ class EngineRegistry:
         """Сериализуемый каталог для UI и engine-lock.json."""
         return [engine.spec.to_dict() for engine in self.engines.values()]
 
-    def provenance(self) -> list[dict]:
+    def provenance(self, *, include_project_inputs=True) -> list[dict]:
         """Состав registry, config и содержимое файлов на момент начала вычисления."""
         result = []
         for key, engine in sorted(self.engines.items()):
@@ -282,7 +282,9 @@ class EngineRegistry:
             if factory is not None and self._factory_instances.get(key) is engine:
                 item['factory'] = factory.provenance()
             if hasattr(engine, "provenance_inputs"):
-                item["inputs"] = engine.provenance_inputs()
+                callback = engine.provenance_inputs if include_project_inputs else getattr(
+                    engine, 'runtime_provenance_inputs', engine.provenance_inputs)
+                item["inputs"] = callback()
             result.append(item)
         return result
 

@@ -156,3 +156,92 @@ def test_project_region_runs_in_existing_worker_with_pinned_bundle(workspace, mo
     bundle = json.loads(service.projects.store.read_artifact(project, ArtifactRef.from_dict(context['source_ref'])))
     assert bundle['files']['main.py'] == sources()['main.py']
     assert context['source_hash'] == bundle['bundle_hash']
+
+
+def test_single_file_project_exports_changed_input_and_reopens_in_git(workspace):
+    from aps_app.code.embedded import declaration
+    from aps_app.code.input_versions import read
+
+    service, project, ws = workspace
+    files = sources()
+    description = json.loads(files['aps-project.json'])
+    description['sections']['project'] = {'symbol': 'main.py:build_world', 'projection': 'snapshot', 'versions': 'VERSIONS'}
+    description['sections']['program']['region'] = 'preparation'
+    text = 'PROJECT_CODE = ' + repr(description) + '\nVERSIONS = {}\n' + files['main.py']
+    saved = service.save(project, 'owner', ws['id'], version=1, changes={'main.py': text}, request_key='single')
+    assert saved['status'] == 'saved', saved
+    assert json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text']) == description
+    first = apply(service, project, ws)
+    assert first['status'] == 'accepted'
+    item = {'type': 'DataProduct', 'name': 'other-input', 'format_id': 'values-1.0', 'data': {'value': 19}}
+    version = service.projects.configure(project, 'work', 'owner', base_revision=first['revision'], entity=item)
+    assert version['status'] == 'accepted'
+    origin = service.projects.read_source(project, 'work', 'owner', object_name='region-graph')
+    graph = deepcopy(origin['entity'])
+    graph['name'] = 'changed'
+    updated = service.projects.configure(project, 'work', 'owner', base_revision=version['revision'],
+        entity=graph, source_origin='region-graph', bindings={'item':'other-input'})
+    assert updated['status'] == 'accepted', updated
+    published = service.projects.read_source(project, 'work', 'owner', object_name='changed')
+    assert declaration(published['source_text'])[3] == published['manifest']
+    assert 'other-input' in read(published['manifest'], published['files'])[-1]
+    service.projects.fork(project, updated['revision'], 'board', 'owner')
+    clone = service.create(project, 'board', 'owner', revision=updated['revision'], graph_name='changed')
+    draft = service.read_file(project, 'owner', clone['id'], 'main.py')['text']
+    assert "project.get_item('other-input')" in draft
+    # A Python-only physical change cannot claim to be the earlier accepted snapshot.
+    changed = draft.replace("19", "20", 1)
+    assert draft != changed
+    service.save(project, 'owner', clone['id'], version=1, changes={'main.py':changed}, request_key='physics')
+    with pytest.raises(PlannerError, match='SOURCE_PREPARATION_STALE'):
+        service.validate(project, 'owner', clone['id'], version=2, base_revision=updated['revision'],
+                         bindings={}, source_guard=check_server_input_paths)
+
+
+
+def test_lookup_edit_updates_embedded_and_sidecar_in_the_same_git_version(workspace):
+    service, project, ws = workspace
+    files = sources()
+    description = json.loads(files['aps-project.json'])
+    text = 'PROJECT_CODE = ' + repr(description) + '\n' + files['main.py']
+    service.save(project, 'owner', ws['id'], version=1, changes={'main.py':text}, request_key='copy')
+    edited = text.replace("get_item('input')", "get_item('different')")
+    result = service.save(project, 'owner', ws['id'], version=2, changes={'main.py':edited}, request_key='edit')
+    assert result['status'] == 'saved'
+    from aps_app.code.embedded import declaration
+    code = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
+    sidecar = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
+    assert declaration(code)[3] == sidecar
+    assert sidecar['sections']['program']['inputs']['item']['entity'] == 'different'
+
+
+def test_ide_publish_as_new_name_commits_corresponding_declaration(workspace):
+    from aps_app.code.embedded import declaration
+    service, project, ws = workspace
+    files = sources()
+    desc = json.loads(files['aps-project.json'])
+    text = 'PROJECT_CODE = ' + repr(desc) + '\n' + files['main.py']
+    service.save(project, 'owner', ws['id'], version=1, changes={'main.py':text}, request_key='tutorial')
+    accepted = apply(service, project, ws, name='renamed')
+    assert accepted['status'] == 'accepted'
+    code = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
+    assert declaration(code)[3]['sections']['program']['graph_name'] == 'renamed'
+    checked = service.validate(project, 'owner', ws['id'], version=accepted['workspace_version'],
+                               base_revision=accepted['revision'], bindings={}, source_guard=check_server_input_paths)
+    assert checked['projection_hash'] == service.read(project, 'owner', ws['id'])['applied_source_hash']
+
+
+def test_json_derived_version_preserves_unchanged_scientific_numbers(workspace):
+    service, project, ws = workspace
+    original = {'type':'DataProduct','format_id':'scientific-controls','name':'calibration',
+                'data':{'stations':[{'id':'a','gain':1.0},{'id':'b','gain':2.0}],
+                        'samples':9007199254740993,'enabled':True}}
+    one = service.projects.configure(project,'work','owner',base_revision=ws['base_revision'],entity=original)
+    edited = deepcopy(original)
+    edited['name'] = 'calibration-v2'
+    edited['data'].update(stations=[{'id':'b','gain':2},{'id':'a','gain':5}],samples=9007199254740992)
+    two = service.projects.configure(project,'work','owner',base_revision=one['revision'],entity=edited,json_origin=original['name'])
+    assert two['status']=='accepted',two
+    item = service.projects.read(project,'work','owner')['project']['items'][edited['name']]['data']
+    assert type(item['stations'][0]['gain']) is float and type(item['stations'][1]['gain']) is int
+    assert item['samples']==9007199254740993 and item['enabled'] is True

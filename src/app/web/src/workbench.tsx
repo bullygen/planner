@@ -41,10 +41,10 @@ type RuntimeCatalogue = { catalogue: { operations: Record<string, PortOperation>
   input_forms: Record<string, any>; system_inputs: Record<string, any>; form_schemas: Record<string, FormDescriptor> };
 type ProposedConnection = { source: string; target: string; pipeline: Pipeline; bindings: Record<string, string>; result: ConnectionCheck };
 type GraphDraft = { key: string; pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; baseRevision: string | null;
-  saved: { revision: string; name: string } | null; sourceOrigin?: string | null; budget: Budget | null; environment: EnvironmentChoice };
+  saved: { revision: string; name: string; pinned?: boolean } | null; sourceOrigin?: string | null; budget: Budget | null; environment: EnvironmentChoice };
 
 type Operation = { id: string; operation: string; task: string | null; description: string;
-  side_effect_class: string; interfaces: string[]; input_types: string[]; result_types: string[];
+  side_effect_class: string; interfaces: string[]; permissions?:string[]; input_types: string[]; result_types: string[];
   parameters_schema: RJSFSchema; execution_kind: string; provider_id: string; contract_version: string;
   capabilities?: Record<string, unknown> };
 type Work = { branch: Branch; pipeline: Pipeline; setPipeline: (value: Pipeline) => void;
@@ -68,12 +68,12 @@ function useWork() { const work = useContext(Context); if (!work) throw new Erro
 
 function ContractNode({ data, isConnectable }: NodeProps) {
   return <div className="contract-node">
-    {!!data.input && <><Handle id="obj" type="target" position={Position.Left} isConnectable={isConnectable} />
+    {!!data.input && <><Handle id="obj" type="target" position={data.reversePorts?Position.Right:Position.Left} isConnectable={isConnectable} />
       <small>{String(data.input)}</small></>}
     <strong>{String(data.label)}</strong><small>{String(data.output ?? 'Тип не описан')}</small>
     {typeof data.openGoals === 'function' && <button className="nodrag" onClick={event => { event.stopPropagation(); (data.openGoals as () => void)(); }}>
       Цели · {String(data.goalCount)}</button>}
-    <Handle id="result" type="source" position={Position.Right} isConnectable={isConnectable} />
+    <Handle id="result" type="source" position={data.reversePorts?Position.Left:Position.Right} isConnectable={isConnectable} />
   </div>;
 }
 const nodeTypes = { contract: ContractNode };
@@ -342,7 +342,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   const [knowledgeContext, setKnowledgeContext] = useState<Record<string, unknown>>({});
   const [codeContext, setCodeContext] = useState<Record<string, unknown>>({});
   const [baseRevision, setBaseRevision] = useState<string | null>(() => initial?.baseRevision ?? null);
-  const [saved, setSaved] = useState<{ revision: string; name: string } | null>(null);
+  const [saved, setSaved] = useState<{ revision: string; name: string; pinned?: boolean } | null>(null);
   const [sourceOrigin, setSourceOrigin] = useState<string | null>(initial?.sourceOrigin ?? null);
   const [dirty, setDirty] = useState(initial?.dirty ?? !!initial);
   const [busy, setBusy] = useState(false);
@@ -359,9 +359,6 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   const latest = useRef({ pipeline, bindings });
   const openingGraph = useRef(0);
   latest.current = { pipeline, bindings };
-  useEffect(() => {
-    if (budget === null && options.data) setBudget(structuredClone(options.data.budget.limits.worker));
-  }, [budget, options.data]);
   useEffect(() => { if (jobId) sessionStorage.setItem(jobKey, jobId); }, [jobKey, jobId]);
   useEffect(() => {
     const refresh = (event: StorageEvent) => { if (event.key?.startsWith(receiptPrefix)) setPending(pendingSubmissions(localStorage, receiptPrefix)); };
@@ -397,19 +394,32 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   useEffect(() => { if (branch && baseRevision === null) setBaseRevision(branch.revision); }, [branch, baseRevision]);
   const operations = useMemo(() => Object.values(catalogue.data?.public_operations ?? {}).map(value => value as Operation)
     .filter(op => !['external', 'edit'].includes(op.side_effect_class) && !['run_pipeline', 'run_training_pipeline'].includes(op.operation)
-      && op.capabilities?.standalone_job !== true
-      && (op.interfaces.includes('http') || op.operation === 'inspect') && op.execution_kind !== 'trainer'), [catalogue.data]);
+      && op.capabilities?.standalone_job !== true && !op.permissions?.includes('admin')
+      && (op.interfaces.includes('http') || op.operation === 'inspect')), [catalogue.data]);
+  const queue=Object.values(pipeline.steps).some(step=>operations.some(op=>op.execution_kind==='trainer'
+    && op.operation===step.operation && op.task===(step.attributes?.task ?? step.task ?? null)))?'trainer':'worker';
+  useEffect(() => {
+    if (budget===null && options.data && catalogue.data) setBudget(structuredClone(options.data.budget.limits[queue]));
+  },[budget,options.data,catalogue.data,queue]);
   const jobQuery = useQuery({ queryKey: ['job', project, jobId], enabled: !!jobId,
     queryFn: () => request<Job>(projectUrl(project) + '/jobs/' + jobId),
     refetchInterval: query => ['COMPLETE', 'FAILED', 'CANCELLED'].includes(query.state.data?.status ?? '') ? false : 800 });
   const result = useQuery({ queryKey: ['result', project, jobId], enabled: jobQuery.data?.status === 'COMPLETE',
     queryFn: () => request(projectUrl(project) + '/jobs/' + jobId + '/result') });
-  const setPipeline = (value: Pipeline) => { changePipeline(value); setDirty(true); setSaved(null); setProposed(null); };
+  function versionName(original: string) {
+    let name = original + '_copy', index = 2;
+    while (branch?.project.items?.[name]) name = original + '_copy_' + index++;
+    return name;
+  }
+  const setPipeline = (value: Pipeline) => {
+    changePipeline(saved && value.name === saved.name ? { ...value, name: versionName(value.name) } : value);
+    setDirty(true); setSaved(null); setProposed(null);
+  };
   const setBindings = (value: Record<string, string>) => {
     changeBindings(value); setDirty(true); setProposed(null);
-    // Bindings are invocation inputs. Opening a published graph does not grant
-    // editing rights, and rebinding it need not republish that immutable graph.
-    if (saved && branch) setSaved({ ...saved, revision: branch.revision });
+    if (saved?.pinned) {
+      changePipeline({ ...pipeline, name: versionName(pipeline.name) }); setSaved(null);
+    } else if (saved && branch) setSaved({ ...saved, revision: branch.revision });
   };
   function setFormDraft(value: ConfigurationDraft | null) {
     changeFormDraft(value);
@@ -418,9 +428,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   function updateWorld(value: World) {
     let next = value;
     if (worldOrigin && value.name === worldOrigin.name) {
-      let name = value.name + '_copy', index = 2;
-      while (branch?.project.items?.[name]) name = value.name + '_copy_' + index++;
-      next = { ...value, name, provenance: { ...(value.provenance as object ?? {}), derived_from: { project_id: project,
+      next = { ...value, name: versionName(value.name), provenance: { ...(value.provenance as object ?? {}), derived_from: { project_id: project,
         revision: worldOrigin.revision, object_name: worldOrigin.name } } };
     }
     changeWorld(next); setWorldDirty(true);
@@ -441,21 +449,43 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     changeWorld(value); setWorldOrigin(null); setWorldDirty(true); setWorldPositions({}); setVisibleModels([]);
     setBoardMode('world'); selectWorld({ section: 'system', id: 'world' });
   }
-  function openWorld(entity: Entity) {
+  async function openWorld(entity: Entity) {
     if (!branch || !Array.isArray((entity.data as any)?.components)) { setMessage('Состав не загружен целиком; откройте разрешённые данные через Python API.'); return; }
     if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
     changeWorld(structuredClone(entity) as World); setWorldOrigin({ name: entity.name, revision: branch.revision });
     setWorldDirty(false); setWorldPositions({}); setVisibleModels([]); setWorldSelection(null); setBoardMode('world');
-    ++openingGraph.current;
+    const selection = ++openingGraph.current;
+    if (dirty || Object.values(bindings).includes(entity.name)) return;
     const graphs = Object.values(branch.project.items ?? {}).filter(item=>item.type==='PipelineDefinition');
-    if(!dirty && graphs.length===1 && !Object.values(bindings).includes(entity.name))
-      void openPipeline(graphs[0] as Pipeline, 'world', entity.name);
+    if (graphs.length === 1) {
+      await openPipeline(graphs[0] as Pipeline, 'world', entity.name);
+      return;
+    }
+    const previous = latest.current;
+    let match: Pipeline | undefined;
+    try {
+      for (const graph of graphs) {
+        const pinned = await request<{ bindings: Record<string,string> }>(base+'/workflow-bindings?'+new URLSearchParams({
+          revision: branch.revision, object_name: graph.name }));
+        if (openingGraph.current !== selection || latest.current.pipeline !== previous.pipeline || latest.current.bindings !== previous.bindings) return;
+        if (!Object.values(pinned.bindings).includes(entity.name)) continue;
+        if (match) {
+          setMessage('У этого мира несколько графов. Выберите нужный во вкладке «Объекты».'); return;
+        }
+        match = graph as Pipeline;
+      }
+      if (match) await openPipeline(match, 'world', entity.name);
+    } catch (error) { if (openingGraph.current === selection) setMessage(String(error)); }
   }
   async function saveWorld() {
     if (!world) return;
     try {
-      const answer = await saveEntity(formInput(world, 'input:experiment_system') as Entity);
-      setWorldOrigin({ name: world.name, revision: answer.revision }); setWorldDirty(false); setMessage('Мир сохранён в новой ревизии.');
+      const answer = await saveEntity(formInput(world, 'input:experiment_system') as Entity,worldOrigin?.name);
+      const rebound = worldOrigin && worldOrigin.name !== world.name && Object.values(bindings).includes(worldOrigin.name);
+      if (rebound) setBindings(Object.fromEntries(Object.entries(bindings).map(([alias, name]) =>
+        [alias, name === worldOrigin.name ? world.name : name])));
+      setWorldOrigin({ name: world.name, revision: answer.revision }); setWorldDirty(false);
+      setMessage(rebound ? 'Новая версия мира привязана к черновику графа. Сохраните граф для запуска.' : 'Мир сохранён в новой ревизии.');
     } catch (error) { setMessage(String(error)); }
   }
   function addComponent(kind: string, roles: string[], title: string) {
@@ -536,7 +566,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     const version = ++openingGraph.current, previous = latest.current;
     let pinned;
     try {
-      pinned = await request<{ bindings: Record<string, string> }>(base + '/workflow-bindings?' + new URLSearchParams({
+      pinned = await request<{ bindings: Record<string, string>; pinned_inputs: boolean }>(base + '/workflow-bindings?' + new URLSearchParams({
         revision: branch.revision, object_name: value.name }));
       if (version !== openingGraph.current || requiredWorld && !Object.values(pinned.bindings).includes(requiredWorld)) return;
       if (latest.current.pipeline !== previous.pipeline || latest.current.bindings !== previous.bindings) {
@@ -545,7 +575,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
       stashGraph();
     } catch (error) { if (version === openingGraph.current) setMessage(String(error)); return; }
     changePipeline(structuredClone(value)); changeBindings(pinned.bindings); setPositions({}); setProposed(null);
-    setBaseRevision(branch.revision); setSaved({ revision: branch.revision, name: value.name }); setDirty(false);
+    setBaseRevision(branch.revision); setSaved({ revision: branch.revision, name: value.name, pinned: pinned.pinned_inputs }); setDirty(false);
     setSourceOrigin(value.name);
     setMessage(Object.keys(pinned.bindings).length ? 'Открыт граф с сохранёнными входами.' : 'Открыт граф. Укажите входы запуска.');
     if (!worldDirty && mode==='pipeline') {
@@ -589,10 +619,12 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     }
     setPipeline(connectObject(pipeline, proposed.source, proposed.target)); setProposed(null);
   }
-  async function saveEntity(entity: Entity) {
+  async function saveEntity(entity: Entity,jsonOrigin?: string) {
+    const parent = (entity.provenance as {derived_from?:{project_id?:string;object_name?:string}} | undefined)?.derived_from;
+    if (!jsonOrigin && parent?.project_id===project && entity.type!=='PipelineDefinition') jsonOrigin=parent.object_name;
     setBusy(true);
     try {
-      const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity });
+      const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity, ...(jsonOrigin?{json_origin:jsonOrigin}:{}) });
       setBaseRevision(answer.revision); await branchQuery.refetch();
       return answer;
     } finally { setBusy(false); }
@@ -602,7 +634,9 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     try {
       const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity: pipeline, bindings,
         ...(sourceOrigin ? { source_origin: sourceOrigin } : {}) });
-      setBaseRevision(answer.revision); setSaved({ revision: answer.revision, name: pipeline.name }); setDirty(false);
+      const published = await request<{ pinned_inputs: boolean }>(base + '/workflow-bindings?' + new URLSearchParams({
+        revision: answer.revision, object_name: pipeline.name }));
+      setBaseRevision(answer.revision); setSaved({ revision: answer.revision, name: pipeline.name, pinned: published.pinned_inputs }); setDirty(false);
       setSourceOrigin(pipeline.name);
       sessionStorage.removeItem(draftKey); await branchQuery.refetch(); setMessage('Граф сохранён в новой ревизии.');
     } catch (error) {
@@ -642,9 +676,9 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   }
   async function submit() {
     if (!saved || !budget || !options.data || pending.length) return;
-    const invalid = [...budgetErrors(budget, options.data.budget.limits.worker), environmentError(environment, options.data)].filter(Boolean);
+    const invalid = [...budgetErrors(budget, options.data.budget.limits[queue]), environmentError(environment, options.data)].filter(Boolean);
     if (invalid.length) { setMessage(invalid.join(' ')); return; }
-    await send(snapshotSubmission(crypto.randomUUID(), saved, bindings, budget, environment));
+    await send(snapshotSubmission(crypto.randomUUID(), saved, bindings, budget, environment, queue));
   }
   function ready(event: DockviewReadyEvent) {
     event.api.addPanel({ id: 'canvas', component: 'canvas', title: 'Схема вычислений' });
@@ -653,7 +687,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   if (!branch) return <p role="status">Загрузка проекта…</p>;
   const editable = !branch.protected && branch.is_branch_owner !== false && branch.access.capabilities.includes('edit');
   const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
-  const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits.worker).length > 0 || !!environmentError(environment, options.data);
+  const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits[queue]).length > 0 || !!environmentError(environment, options.data);
   const worldRunBlocked = boardMode === 'world' && (!world || worldDirty || !Object.values(bindings).includes(world.name));
   const conflict = baseRevision !== null && baseRevision !== branch.revision;
   const formContext: DomainContext | undefined = runtime.data ? { projectId: project, branchId: branchName, revision: branch.revision, project: branch.project, readPaths: branch.access.read_paths,
@@ -708,7 +742,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
       <EdgePanels active={space === 'constructor' || activePanel === 'agent' ? activePanel : null} visited={visitedPanels}
         onChange={showPanel} storageKey={draftKey + ':windows'} status={pending.length ? `${pending.length} без подтверждения` : jobQuery.data?.phase}
         panels={{ ...(space === 'constructor' ? { palette: <Palette />, inspector: <Inspector />,
-          run: <RunSettings options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} />,
+          run: <RunSettings queue={queue} options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} />,
           execution: <Execution /> } : {}), agent: activePanel === 'agent' && <Suspense fallback={<p>Загрузка…</p>}>
             <AgentAccess onArticle={target => { setArticleTarget(target); setSpace('knowledge'); showPanel(null); }}
               project={project} user={user} branch={branch} space={space} selection={!branch.access.read_paths.includes('') ? undefined : space === 'constructor'

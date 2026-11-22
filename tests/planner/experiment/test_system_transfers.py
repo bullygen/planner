@@ -120,7 +120,8 @@ def test_link_cannot_combine_two_different_earth_rotations():
 
 def test_declared_radio_mount_must_match_model_geometry():
     planner, system = example()
-    system.data["mounts"][-1]["position_m"] = [1.0, 0.0, 0.0]
+    mount = next(item for item in system.data["mounts"] if item["instrument_id"] == "radio")
+    mount["position_m"] = [1.0, 0.0, 0.0]
     with pytest.raises(PlannerError, match="SYSTEM_TRANSMITTER_MOUNT_MISMATCH"):
         compile_system_program(planner, bind_system(planner, system))
 
@@ -167,3 +168,20 @@ def test_delivery_means_whole_requested_product_at_the_right_receiver_by_deadlin
         execution.executed_actions = []
     result = assess_delivery(link, execution, {"observe": ["observe"]})
     assert result["status"] == expected
+
+
+def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
+    from planner.plugins.experiment.system_runtime import model_programs
+    source = Path(__file__).resolve().parents[3]/'tutorials/scenarios/09_system_downlink.py'
+    project = run_path(str(source))['make_project']()
+    from planner import MissionPlanner
+    with MissionPlanner(project) as planner:
+        world = project.get_item('two-spacecraft')
+        bound = planner.run_task(world, task='bind_experiment_system')
+        program = planner.run_task(bound, task='compile_experiment_system')
+        models = model_programs(program.scenario)
+        for name, owner in [('transmitting-spacecraft','body'),('second-spacecraft','second-body')]:
+            common = program.goals.items[name+'/acquire-source']
+            assert common.resources == [owner] and common.kind == 'slew'
+            assert models[name][1][common.name] == ['acquire-source']
+            assert models[name][0].goals.items['acquire-source'].parameters['pointing_at_end']

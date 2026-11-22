@@ -166,10 +166,11 @@ def saved_rows(store, project_id, owner, key):
     return stream()
 
 
-def channels(project, publications, job, output, plan, step):
+def channels(project, publications, job, output, plan, step, *, participants=False):
     yield 'plan', 'План', plan, plan, 'state_trace'
     _, selected = recorded_output(project, publications, output, operation=job['operation'], step=step)
     twins = []
+    instrument_data = []
     if isinstance(selected, PlanEvaluation) and selected.twin is not None:
         twins.append(selected.twin)
     for item in project.get_item(job['id']).provenance.get('outputs', []):
@@ -177,8 +178,11 @@ def channels(project, publications, job, output, plan, step):
         if name not in publications:
             continue
         obj=project.get_item(name)
-        if isinstance(obj,SyntheticDataset) and plan.checked_hash and obj.schedule_hash==plan.checked_hash and obj.fingerprint()==item.get('fingerprint'):
-            yield 'measurements/'+name,'Научные измерения',obj,obj,'records'
+        if isinstance(obj,SyntheticDataset) and plan.checked_hash and obj.fingerprint()==item.get('fingerprint'):
+            if obj.schedule_hash==plan.checked_hash:
+                yield 'measurements/'+name,'Научные измерения',obj,obj,'records'
+            elif obj.provenance.get('instrument_measurement'):
+                instrument_data.append(obj)
         if isinstance(obj,DataProduct) and plan.checked_hash and (obj.provenance.get('schedule_hash') or obj.data.get('schedule_hash'))==plan.checked_hash and obj.fingerprint()==item.get('fingerprint'):
             yield 'product/'+name,'Продукт данных',obj,obj,'product_records'
         if (isinstance(obj,TwinRunResult) and obj.schedule.name==plan.name and obj.schedule.checked_hash==plan.checked_hash
@@ -188,6 +192,18 @@ def channels(project, publications, job, output, plan, step):
                 if schedule_hash(obj.schedule)!=schedule_hash(plan):
                     continue
             twins.append(obj)
+    parents = {twin.name:twin for twin in twins}
+    for dataset in instrument_data:
+        source = dataset.provenance['instrument_measurement']
+        parent = parents.get(source.get('source_execution_name'))
+        if parent is None or source.get('analysis_schedule_hash') != dataset.schedule_hash:
+            continue
+        ref = source.get('input_ref')
+        native_hash = (parent.provenance.get('model_results',{}).get(ref,{}) or {}).get('schedule_hash') if ref else plan.checked_hash
+        if not native_hash or source.get('source_schedule_hash') != native_hash or source.get('common_schedule_hash',plan.checked_hash)!=plan.checked_hash:
+            continue
+        title = source.get('definition',{}).get('title') or source['instrument_id']
+        yield 'measurements/'+dataset.name,'Измерения · '+title,dataset,dataset,'records'
     for i,twin in enumerate(twins,1):
         suffix=' · модель '+str(i) if len(twins)>1 else ''
         yield 'execution/'+twin.name, 'Исполнение'+suffix, twin, twin, 'telemetry'
@@ -195,6 +211,19 @@ def channels(project, publications, job, output, plan, step):
             yield 'final/'+twin.name,'Состояние в конце исполнения'+suffix,twin,twin,'final_state'
         if twin.feedback and (twin.feedback.resource_profiles or 'resource_profiles' in twin.feedback.payload_refs):
             yield 'resources/'+twin.name, 'Ресурсы исполнения'+suffix, twin, twin.feedback, 'resource_profiles'
+        if participants and twin.provenance.get('model_results'):
+            # Resolve only immutable children published with this job. The common twin
+            # carries no copies of their raw telemetry. saved_rows streams lazy payloads.
+            outputs = {row['name']: row for row in project.get_item(job['id']).provenance.get('outputs', [])}
+            for model, receipt in twin.provenance['model_results'].items():
+                name = receipt['name']
+                child = project.get_item(name) if name in publications and name in outputs else None
+                if not (isinstance(child, TwinRunResult) and child.fingerprint() == outputs[name].get('fingerprint')
+                        and child.schedule.checked_hash == receipt['schedule_hash']):
+                    raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Нет опубликованного исполнения модели', input_ref=model)
+                yield 'execution/'+name, 'Исполнение · '+model, child, child, 'telemetry'
+                if child.feedback and (child.feedback.resource_profiles or 'resource_profiles' in child.feedback.payload_refs):
+                    yield 'resources/'+name, 'Ресурсы · '+model, child, child.feedback, 'resource_profiles'
     feedback = plan.diagnostics.get('dynamic_feedback')
     if isinstance(feedback, DynamicConstraintFeedback):
         feedback = feedback.to_dict()
@@ -214,9 +243,11 @@ def project_series(project, publications, job, output, plan, step, field, start,
 
     from aps_app.projects.calendar_spatial import station_rows,position_spec,geographic_zones
     spatial=['map'] if field is None and (next(station_rows(plan),None) is not None or geographic_zones(plan)['features']) else []
-    fields = []
-    for source, title, entity, owner, trace_field in channels(project, publications, job, output, plan, step):
+    fields, baseline_datasets = [], []
+    for source, title, entity, owner, trace_field in channels(project, publications, job, output, plan, step, participants=True):
         from aps_app.projects import calendar_channels as raw
+        if field is None and trace_field == 'records' and entity.provenance.get('format_id') == 'array-point-visibility-1.0':
+            baseline_datasets.append(entity.name)
         prefix=source+'/values:'
         if field is not None and not (field.startswith(source+':') or field.startswith(prefix)):
             continue
@@ -248,7 +279,9 @@ def project_series(project, publications, job, output, plan, step, field, start,
             path=raw.parse_path(identity)
             return {'field':field,'label':raw.label(path),'range_s':[start,end],
                     **raw.sample_channel(rows,path,kind=kind,reduce=samples,
-                        timed_exposures=trace_field=='records' and units.get('start_s')=='s' and units.get('end_s')=='s',
+                        timed_exposures=trace_field=='records' and (units.get('intervals_s')=='s' or
+                            units.get('scan_start_s')=='s' and units.get('scan_end_s')=='s' or
+                            units.get('start_s')=='s' and units.get('end_s')=='s'),
                         usable_intervals=trace_field=='records' and units.get('exposure_s')=='s')}
         else:
             desc, points = telemetry_points(entity, field[len(source)+1:], rows=rows, include_gaps=True)
@@ -315,4 +348,4 @@ def project_series(project, publications, job, output, plan, step, field, start,
                     **samples(points)}
     if field is not None:
         raise PlannerError('PLOT_EMPTY','В выбранном результате нет такого ряда')
-    return {'fields':fields, 'external_sources':[], 'spatial':spatial}
+    return {'fields':fields, 'external_sources':[], 'spatial':spatial, 'baseline_datasets':baseline_datasets}

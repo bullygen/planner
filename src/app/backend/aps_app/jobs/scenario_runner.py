@@ -36,7 +36,7 @@ def run(scenario, *, data_root, project_id, source, operation=None, attributes=N
         definition=None, compute_budget=None, plugins=None):
     """Run a user-authored graph; scenario is a label, never a Python executor ID."""
     from planner import MissionPlanner
-    from planner.runtime.pipelines import validate_pipeline
+    from planner.runtime.pipelines import pipeline_operation, validate_pipeline
     from planner.domain import EngineProfile, MissionProject, PipelineDefinition
 
     if definition is not None and (operation is not None or attributes):
@@ -55,9 +55,8 @@ def run(scenario, *, data_root, project_id, source, operation=None, attributes=N
     project.add_item(source)
     planner = MissionPlanner(project, plugins=plugins)
     bindings = {'input': source.name}
-    descriptors = validate_pipeline(planner, definition, bindings=bindings, execution_kind='trainer')
-    route = ('run_training_pipeline' if any(item.execution_kind == 'trainer' for item in descriptors.values())
-             else 'run_pipeline')
+    validate_pipeline(planner, definition, bindings=bindings, execution_kind='trainer')
+    route = pipeline_operation(planner.operation_catalogue,definition.steps)
     project.add_item(definition)
     request = {'bindings': bindings}
     if compute_budget is not None:

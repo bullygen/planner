@@ -10,8 +10,9 @@ class Train(PlannerOperation):
 
     def _train_experimentintent(self, obj, attributes):
         engine = selected_trainer(self.planner, obj, attributes.get('module'))
+        inputs = {key:attributes[key] for key in ('training_data','initial_model') if key in attributes}
         return self.keep(engine.train(self.planner, obj, parameters=attributes.get('parameters'),
-                                      resume=attributes.get('resume', False)))
+                                      resume=attributes.get('resume', False), **inputs))
 
 
 class Propose(PlannerOperation):

@@ -23,13 +23,13 @@ def instant(epoch, offset):
 class CfxProgram:
     """Explicit station/source metadata and executed scan intervals."""
 
-    def __init__(self, scenario, actions, configuration, *, station_members=None, space=False, sources=None):
+    def __init__(self, scenario, actions, configuration, *, station_members=None, space=False, sources=None, ground_stations=None):
         self.epoch = Time(scenario.epoch_utc, scale='utc')
         self.station_names, self.source_names = {}, {}
         actions = list(actions)
         def members(action):
             return action.resources if station_members is None else station_members[action.name]
-        stations = {s['station_id']: s for s in scenario.config.get('stations', [])}
+        stations = {s['station_id']: s for s in scenario.config.get('stations', [])} if ground_stations is None else ground_stations
         sources = sources or {s['source_id']: s for s in scenario.config['sources']}
         selected = sorted({key for action in actions for key in members(action)})
         if (not selected and not space) or any(key not in stations for key in selected):

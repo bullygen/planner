@@ -160,12 +160,14 @@ def main():
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     if args.output:
-        result, _ = run_example(args.output / 'run')
+        result, planner = run_example(args.output / 'run')
+        planner.close()
         args.output.mkdir(parents=True, exist_ok=True)
         (args.output / 'result.json').write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2) + '\n')
     else:
         with TemporaryDirectory(prefix='external-l1-example-') as directory:
-            result, _ = run_example(directory)
+            result, planner = run_example(directory)
+            planner.close()
     print(json.dumps({'engine': result.results['engine'],
         'evaluation_count': result.results['evaluation_count'],
         'front': [point['objectives'] for point in result.results['front']],

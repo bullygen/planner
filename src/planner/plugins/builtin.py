@@ -30,6 +30,8 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
         EopObservationEngine,
         FisherScienceEngine,
     )
+    from planner.plugins.science.astrometry.array_flux import ArrayFluxEngine
+    from planner.plugins.science.astrometry.array_visibility import ArrayVisibilityEngine
     from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
     from planner.plugins.science.spacecraft.packet_observation import PacketDeliveryObservationEngine
     from planner.plugins.science.spacecraft.radiometer import (
@@ -64,12 +66,14 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     ground_twin = AntennaTwin()
     add(ground_twin, lambda ctx: AntennaTwin())
     spacecraft_twin = SoapTwin(ground_twin=ground_twin, artifact_store=context.artifact_store, project_id=context.project_id,
-                             run_directory=context.run_directory, pinned_inputs=context.model_inputs.get("soap"))
+                             run_directory=context.simulator_work_directory, pinned_inputs=context.model_inputs.get("soap"))
     add(spacecraft_twin, lambda ctx: SoapTwin(ground_twin=ctx.registry.get('twin','antenna'), artifact_store=ctx.artifact_store, project_id=ctx.project_id,
-                             run_directory=ctx.run_directory, pinned_inputs=ctx.model_inputs.get("soap")))
+                             run_directory=ctx.simulator_work_directory, pinned_inputs=ctx.model_inputs.get("soap")))
     for cls in (EopObservationEngine, VisibilityObservationEngine, GeometryObservationEngine):
         add(cls(artifact_store=context.artifact_store, project_id=context.project_id),
             lambda ctx, cls=cls: cls(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
+    add(ArrayVisibilityEngine(context), lambda ctx: ArrayVisibilityEngine(ctx))
+    add(ArrayFluxEngine(), lambda ctx: ArrayFluxEngine())
     add(SystemTwin(registry, context), lambda ctx: SystemTwin(ctx.registry, ctx))
     add(GdsScheduler(spacecraft_twin=spacecraft_twin), lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.get('twin', 'soap')))
     add(WindowScheduler(spacecraft_twin), lambda ctx: WindowScheduler(ctx.registry.get('twin', 'soap')))

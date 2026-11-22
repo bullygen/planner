@@ -2,6 +2,7 @@ import {useRef,useState} from 'react';
 import {readableName} from './presentation.ts';
 export type ScanScope={id:string;goal:string};
 export type PlotField={id:string;label:string;unit:string|null;source:string;role?:string;line_shape?:'hv'|'linear';kind?:'number'|'switch'|'category';constraint_goals?:string[]};
+export const baselinePanel='panel:baselines';
 export const rulePanel='panel:constraints', tablePanel='panel:conditions', networkPanel='panel:network',mapPanel='panel:map',orbitPanel='panel:orbit';
 
 export const cleanField=(s:string)=>readableName(s).split(/\s+·\s+/).join(', ').replace(/([a-z])_(?=[a-z])/g,'$1 ');
@@ -35,13 +36,14 @@ function ChoiceRows({rows,draft,toggle,search}:{rows:PlotField[];draft:Set<strin
       {items.map(f=>option(f,true))}</details> : option(items[0],false))}</>;
 }
 
-export function ChartPicker({fields,selected,scope,scans,onApply,loading,error,network,spatial}:{fields:PlotField[];selected:string[];scope:ScanScope|null;scans:ScanScope[];onApply:(ids:string[],scope:ScanScope|null)=>void;loading:boolean;error?:string;network:boolean;spatial:string[]}){
+export function ChartPicker({fields,selected,scope,scans,onApply,loading,error,network,spatial,baselines}:{fields:PlotField[];selected:string[];scope:ScanScope|null;scans:ScanScope[];onApply:(ids:string[],scope:ScanScope|null)=>void;loading:boolean;error?:string;network:boolean;baselines:boolean;spatial:string[]}){
   const [draft,setDraft]=useState(()=>new Set(selected)),[search,setSearch]=useState('');
   const list=useRef<HTMLDivElement>(null);
   const [filter,setFilter]=useState(scope);
   const choices=new Map([...scans,...(filter?[filter]:[])].map(row=>[row.id,row]));
   const extra:PlotField[]=[{id:rulePanel,label:'Граф ограничений',source:'Диагностика',unit:null},
     {id:tablePanel,label:'Таблица условий',source:'Диагностика',unit:null}];
+  if(baselines)extra.push({id:baselinePanel,label:'Базы РСДБ',source:'Измерения',unit:null});
   if(network)extra.push({id:networkPanel,label:'Сеть и веса GDS',source:'Диагностика',unit:null});
   if(spatial.includes('map'))extra.push({id:mapPanel,label:'Карта станций',source:'География',unit:null});
   if(spatial.includes('orbit'))extra.push({id:orbitPanel,label:'Орбита аппарата',source:'Орбита',unit:null});

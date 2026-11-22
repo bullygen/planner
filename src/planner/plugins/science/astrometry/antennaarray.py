@@ -61,6 +61,9 @@ class EopObservationEngine:
     def __init__(self, *, artifact_store=None, project_id=None):
         self.artifact_store, self.project_id = artifact_store, project_id
         self.spec = engine_spec(type(self), "observation", "eop", configuration_units=True, covariance=True,
+                                world_model={"title": "Межстанционные задержки", "scope": "общая модель сети",
+                                    "description": "Каждая пара приёмников совместного скана даёт одну задержку в секундах.",
+                                    "provider_path": ["science", "delay_model", "engine"], "provider_label": "Расчёт задержек"},
                                 scan_observation_masks=True,
                                 fault_models=['scan_failure', 'rfi_degradation', 'clock_degradation', 'atmosphere_bad'])
 
@@ -253,6 +256,9 @@ class FisherScienceEngine:
 
     def __init__(self):
         self.spec = engine_spec(type(self), "science", "fisher", configuration_units=True, full_covariance=True,
+                                world_model={"title": "Оценка ПВЗ", "description":
+                                    "По задержкам оцениваются поправки xp, yp (рад) и UT1 (с), параметры часов и атмосферы. "
+                                    "Результат содержит оценку, ранг данных и неопределённости."},
                                 compact_ensemble_inference=True)
 
     def evaluation_status(self, scenario, result):

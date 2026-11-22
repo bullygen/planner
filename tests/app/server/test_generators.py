@@ -113,3 +113,16 @@ def test_overlapping_fields_inside_the_same_generator_remain_invalid():
     description['parameters']['duplicate'] = deepcopy(description['parameters']['left-width'])
     description['generators']['left']['parameters'].append('duplicate')
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_INVALID'): manifest(description)
+
+
+def test_embedded_generator_invalidation_follows_preparation_code():
+    from pathlib import Path
+    from aps_app.code.embedded import declaration,replace
+    source=(Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py').read_text()
+    original=declaration(source)[3]
+    first=signature(original,{'main.py':source},'screen')
+    changed=deepcopy(original)
+    changed['sections']['program']['graph_name']='another-graph'
+    renamed=replace(source,changed)
+    assert signature(changed,{'main.py':renamed},'screen')==first
+    assert signature(original,{'main.py':source.replace('width, height = 1.6, 2.','width, height = 1.5, 2.')},'screen')!=first

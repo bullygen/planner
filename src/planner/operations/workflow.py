@@ -179,6 +179,15 @@ class Repair(PlannerOperation):
         elif "goal_ids" in attributes:
             raise PlannerError("PLANNING_WINDOW_INVALID", "Для выбора целей задайте window_s")
         result = run_scheduler(engine, 'repair', obj, feedback.clone(), **options)
+        if 'external_model' in obj.provenance:
+            from copy import deepcopy
+            result.provenance['model_proposal_origin'] = {
+                'plan':obj.name,'schedule_hash':schedule_hash(obj),'status':obj.status,
+                'external_model':deepcopy(obj.provenance['external_model']),
+                'decision':deepcopy(obj.provenance.get('decision_proposal',{}))}
+        elif 'model_proposal_origin' in obj.provenance:
+            from copy import deepcopy
+            result.provenance['model_proposal_origin']=deepcopy(obj.provenance['model_proposal_origin'])
         if 'calendar_overlay' in obj.provenance:
             from copy import deepcopy
             result.provenance['calendar_overlay'] = deepcopy(obj.provenance['calendar_overlay'])

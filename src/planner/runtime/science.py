@@ -72,7 +72,9 @@ def run_science(engine, method, source, *args, caller=None, **options):
         seed = options.get('seed', args[0] if args else None)
         if type(seed) is not int or seed < 0:
             raise PlannerError('SCIENCE_SEED_INVALID', 'Передайте неотрицательный целый seed')
-        if engine.spec.capabilities.get('instrument_selection') is True:
+        capabilities = engine.spec.capabilities
+        if capabilities.get('instrument_selection') is True and (
+                'instrument_selection' in source.provenance or capabilities.get('standalone_observation') is not True):
             from planner.domain.science import checked_instrument_selection
             checked_instrument_selection(source, engine_id=engine.spec.plugin_id)
     else:

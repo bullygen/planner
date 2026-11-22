@@ -10,9 +10,7 @@ from copy import deepcopy
 from dataclasses import asdict
 import json
 from pathlib import Path
-from planner.domain import Action, ScheduleCandidate
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 from planner import MissionPlanner
 from planner.domain import Goals, MissionProject
@@ -476,21 +474,7 @@ def calculate_delays(planner, system, *, ephemeris_path, eop_path):
     """Полный L3 для двух бортов и два вызова внешней модели без экстраполяции."""
     bound = planner.run_task(system, task="bind_experiment_system")
     program = planner.run_task(bound, task="compile_experiment_system")
-    goal = program.goals.get("record-signal")
-    action = Action(
-        name=goal.name,
-        goal_id=goal.name,
-        target_id=goal.target_id,
-        kind=goal.kind,
-        start_s=3.0,
-        duration_s=goal.duration_s,
-        resources=goal.resources,
-        parameters=goal.parameters,
-    )
-    candidate = ScheduleCandidate(
-        name="fixed-short-control", scenario=program.scenario, goals=program.goals, actions=[action]
-    )
-    candidate = check_schedule(candidate, dynamics=False)
+    candidate = planner.check(planner.schedule(program))
     execution = planner.simulate(candidate)
     if not execution.success:
         raise RuntimeError([row.to_dict() for row in execution.feedback.violations])
@@ -514,7 +498,9 @@ def calculate_delays(planner, system, *, ephemeris_path, eop_path):
         configuration=configuration,
     )
     polynomials = array.calculate()
-    baseline = array.baseline(polynomials, "target", "spacecraft-conditions", "second-spacecraft", 4.0)
+    scan = next(a for a in execution.executed_actions if a.goal_id == "record-signal")
+    baseline = array.baseline(polynomials, scan.target_id, "spacecraft-conditions", "second-spacecraft",
+                              scan.start_s + scan.duration_s / 2)
     return (execution, polynomials, baseline)
 
 

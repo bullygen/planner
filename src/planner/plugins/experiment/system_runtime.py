@@ -38,7 +38,7 @@ def model_programs(scenario):
             raise PlannerError(
                 "SYSTEM_PROGRAM_CLOCK_MISMATCH", "Программы должны иметь общую эпоху, горизонт и сетку"
             )
-        result[name] = (native, deepcopy({**record["observation_goals"], **record.get('transfer_goals', {})}))
+        result[name] = (native, deepcopy({**record["observation_goals"], **record.get('transfer_goals', {}), **record.get('support_goals', {})}))
     return result
 
 

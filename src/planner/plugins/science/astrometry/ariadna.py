@@ -107,6 +107,9 @@ def compute_polynomials(*, cfx_path, ephemeris_path, eop_path, orbit_path=None,
     if orbit_path is not None:
         paths['orbit'] = orbit_path
     try:
+        with Path(ephemeris_path).open('rb') as stream:
+            if stream.read(8).startswith((b'DAF/SPK', b'NAIF/DAF')):
+                raise PlannerError('DELAY_MODEL_INPUT_INVALID', 'Для ARIADNA требуется бинарная эфемерида JPL прямого доступа (linux_p1550p2650.440t). Получен SPICE SPK.')
         inputs = {key: file_identity(path) for key, path in paths.items()}
     except (OSError, ValueError) as error:
         raise PlannerError('DELAY_MODEL_INPUT_INVALID', 'Не доступны обязательные данные ARIADNA') from error

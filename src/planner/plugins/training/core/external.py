@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from planner.runtime.functional_modules import Context, FunctionEngine, _parameters
-from planner.domain import ExperimentIntent, ModelRegistryEntry, ScheduleCandidate, TrainingRun
+from planner.domain import ArtifactRef, DataProduct, ExperimentIntent, ModelRegistryEntry, ScheduleCandidate, TrainingRun
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, publish_json, read_json, require_storage
 from planner.storage.local_project_store import atomic_json, digest, file_digest, safe_path
@@ -59,6 +59,16 @@ def verified_model(planner, value, engine, *, complete=True):
         raise PlannerError('EXTERNAL_MODEL_CORRUPTED', 'Запись обучения не соответствует паспорту')
     if isinstance(value, ModelRegistryEntry) and contract != value.contract:
         raise PlannerError('EXTERNAL_MODEL_CORRUPTED', 'Паспорт модели изменён')
+    if 'training_data' in contract:
+        data_ref=by_role(value,'external-training-data')
+        if data_ref.to_dict()!=contract['training_data']:
+            raise PlannerError('EXTERNAL_MODEL_CORRUPTED','Ссылка на обучающий набор изменилась')
+        _file(planner,data_ref)
+    if 'initial_model_contract' in contract:
+        parent=contract['initial_model_contract']
+        if isinstance(value,TrainingRun) and value.to_dict()['provenance'].get('initial_model_contract')!=parent:
+            raise PlannerError('EXTERNAL_MODEL_CORRUPTED','Родительский контракт не совпадает с записью обучения')
+        _file(planner,ArtifactRef.from_dict(parent))
     files = {ref.role[len(FILE_ROLE):]: ref for ref in value.artifacts if ref.role.startswith(FILE_ROLE)}
     if (not files or len(files) != sum(ref.role.startswith(FILE_ROLE) for ref in value.artifacts)
             or {key: ref.to_dict() for key, ref in files.items()} != contract.get('files')):
@@ -96,14 +106,27 @@ class TrainingContext(Context):
     """
 
     def __init__(self, engine, source, operation, *, planner, directory, parameters,
-                 checkpoint_path=None, previous=None):
+                 checkpoint_path=None, previous=None, training_data=None, initial=None, request=None):
         super().__init__(engine, source, operation, parameters=parameters)
         self.planner, self.directory = planner, Path(directory)
         self.files, self.metadata, self.steps = {}, {}, 0
         self._checkpoint_path, self._last = checkpoint_path, None
         self._source = source.to_dict()
-        self._identity = digest({'source': self._source, 'parameters': self.parameters,
-                                 'implementation': engine.spec.to_dict()})
+        self._identity = request or digest({'source': self._source, 'parameters': self.parameters,
+                                          'implementation': engine.spec.to_dict()})
+        self.training_data = training_data.clone() if training_data is not None else None
+        self._data_hash = training_data.fingerprint() if training_data is not None else None
+        self.initial_files, self.initial_metadata, self._initial_ref = {}, {}, None
+        if initial is not None:
+            parent, contract, files = initial
+            self._initial_ref = by_role(parent,'external-contract')
+            self.initial_metadata = deepcopy(contract['metadata'])
+            # State filenames must start with an alphanumeric character.
+            base = self.directory/'.initial-model'
+            base.mkdir()
+            for name,ref in files.items():
+                shutil.copyfile(_file(planner,ref),base/name)
+                self.initial_files[name] = base/name
         if previous is not None:
             _, contract, files = verified_model(planner, previous, engine, complete=operation == 'predict')
             if operation == 'train' and contract.get('request') != self._identity:
@@ -130,6 +153,8 @@ class TrainingContext(Context):
             raise PlannerError('EXTERNAL_MODEL_READ_ONLY', 'При применении веса не публикуются')
         if self.source.to_dict() != self._source:
             raise PlannerError('EXTERNAL_SOURCE_CHANGED', 'Функция обучения изменила исходную задачу')
+        if self._data_hash is not None and self.training_data.fingerprint()!=self._data_hash:
+            raise PlannerError('EXTERNAL_SOURCE_CHANGED','Функция обучения изменила закреплённый датасет')
         if type(steps) is not int or steps < self.steps or not isinstance(metadata, dict) or not files:
             raise PlannerError('EXTERNAL_MODEL_INVALID', 'Нужны файлы, metadata и неубывающее число шагов')
         try:
@@ -151,11 +176,18 @@ class TrainingContext(Context):
             'source': digest(self._source), 'parameters': self.parameters, 'seed': self.seed,
             'scenario': self.scenario.scenario, 'state': state, 'steps': steps, 'metadata': deepcopy(metadata),
             'files': {ref.role[len(FILE_ROLE):]: ref.to_dict() for ref in references}}
+        if self.training_data is not None:
+            data = publish_json(self.planner,'external-training-data',self.training_data.to_dict())
+            contract['training_data'] = data.to_dict()
+            references.append(data)
+        if self._initial_ref is not None:
+            contract['initial_model_contract'] = self._initial_ref.to_dict()
         manifest = publish_json(self.planner, 'external-contract', contract)
         result = TrainingRun(name='external-training-' + digest([contract, state])[:20], state=state,
             config={'external_module': self.engine.spec.plugin_id, 'parameters': self.parameters},
             metrics={'steps': steps}, artifacts=[*references, manifest, source],
-            provenance={'external_training': FORMAT, 'request': self._identity})
+            provenance={'external_training': FORMAT, 'request': self._identity,
+                        **({'initial_model_contract':self._initial_ref.to_dict()} if self._initial_ref is not None else {})})
         if state == 'PARTIAL':
             atomic_json(self._checkpoint_path, result.to_dict())
         self._last = result.to_dict()
@@ -184,7 +216,7 @@ class FunctionTrainer(FunctionEngine):
         engine.control = planner.control
         return engine
 
-    def train(self, planner, source, *, parameters=None, resume=False):
+    def train(self, planner, source, *, parameters=None, resume=False, training_data=None, initial_model=None):
         engine = self._bound(planner, source)
         if type(resume) is not bool:
             raise PlannerError('EXTERNAL_RESUME_INVALID', 'resume должен быть bool')
@@ -193,7 +225,20 @@ class FunctionTrainer(FunctionEngine):
         if not isinstance(defaults, dict) or not isinstance(supplied, dict):
             raise PlannerError('MODULE_PARAMETERS_INVALID', 'Параметры модуля должны быть JSON объектом')
         values = _parameters(self.module.parameters, {**defaults, **supplied})
-        request = digest({'source': source.to_dict(), 'parameters': values, 'implementation': self.spec.to_dict()})
+        inputs = {}
+        if isinstance(training_data,str):
+            training_data = planner.project.get_item(training_data)
+            if training_data is None:
+                raise PlannerError('EXTERNAL_DATA_REQUIRED','Датасет отсутствует в проекте')
+        if training_data is not None:
+            if not isinstance(training_data,DataProduct):
+                raise PlannerError('EXTERNAL_DATA_REQUIRED','Выберите DataProduct с данными обучения')
+            training_data = planner.materialize(training_data)
+            inputs['training_data'] = training_data.fingerprint()
+        initial = verified_model(planner,initial_model,engine) if initial_model is not None else None
+        if initial is not None:
+            inputs['initial_model_contract'] = by_role(initial[0],'external-contract').sha256
+        request = digest({'source': source.to_dict(), 'parameters': values, 'implementation': self.spec.to_dict(), **inputs})
         directory = planner.artifact_store.project_path(planner.project.name) / 'external-training' / request
         checkpoint = directory / 'checkpoint.json'
         with _training_lock(directory), TemporaryDirectory(prefix='external-training-', dir=planner.run_directory) as scratch:
@@ -201,9 +246,13 @@ class FunctionTrainer(FunctionEngine):
             if resume and previous is None:
                 raise PlannerError('EXTERNAL_CHECKPOINT_MISSING', 'Для этих входов нет сохранённого шага')
             context = TrainingContext(engine, source.clone(), 'train', planner=planner, directory=scratch,
-                parameters=values, checkpoint_path=checkpoint, previous=previous)
+                parameters=values, checkpoint_path=checkpoint, previous=previous, training_data=training_data,
+                initial=initial,request=request)
             context.check()
             if previous is not None and previous.state == 'COMPLETE':
+                _, contract, _ = verified_model(planner,previous,engine)
+                if contract['request'] != request:
+                    raise PlannerError('EXTERNAL_RESUME_MISMATCH','Сохранено завершение другой задачи обучения')
                 return previous
             result = self.module.run(context.source, context)
             context.check()

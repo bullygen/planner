@@ -113,7 +113,7 @@ class SoapTwin:
                             "trajectory_format": '../../science/astrometry/trajectories.py',
                             "observation_masks": '../../science/spacecraft/spacecraft_masks.py',
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
-                            "wheel_inputs": 'spacecraft_wheels.py',
+                            "wheel_inputs": 'spacecraft_wheels.py', "transmitter_axes": 'transmitter_axes.py',
                             "orientation": '../../../physics/spacecraft/orientation.py', "instrument": 'spacecraft_instrument.py',
                             "ground_drive": '../antenna/ground_drive.py', "antenna_trace": '../antenna/antennaarray.py',
                             "antenna_kinematics": '../../../physics/antenna/antenna.py', "antenna_axis_motion": '../../../physics/antenna/antenna_motion.py',
@@ -224,7 +224,11 @@ class SoapTwin:
         """Единая application-facing граница PDF §10.2; native backend остаётся в plugin."""
         return SoapAdapter(self.simulator)
 
-    def provenance_inputs(self):
+    def runtime_provenance_inputs(self):
+        """Installed software identity for a reusable environment; job files are pinned by its envelope."""
+        return self.provenance_inputs(include_project_inputs=False)
+
+    def provenance_inputs(self, *, include_project_inputs=True):
         """Установка этого twin, включая явно переданный simulator; без запуска SOAP."""
         from soap_adapter.provenance import soap_installation_root, soap_manifest
         from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, recorded_inputs
@@ -245,7 +249,9 @@ class SoapTwin:
             data_root = catalogue_root(getattr(self.artifact_store, "root", None))
         result["installation"] = soap_manifest(root, data_root=data_root) if root is not None else None
         refs = self.pinned_inputs if self.pinned_inputs is not None else recorded_inputs(self.artifact_store, self.project_id)
-        if simulator is None and refs is not None and result['installation'] is not None:
+        if simulator is None and not include_project_inputs and result['installation'] is not None:
+            result['installation'].pop('actual_assets_sha256',None)
+        elif simulator is None and refs is not None and result['installation'] is not None:
             result['installation']['actual_assets_sha256'] = {name: raw['sha256'] for name,raw in refs.items()}
         if self.receiver_admissions is not None:
             result['receiver_admissions'] = {key: digest(value.to_dict()) for key, value in self.receiver_admissions.items()}
@@ -349,7 +355,10 @@ class SoapTwin:
             from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import artifact_orbit_payload
             payload = artifact_orbit_payload(payload, config["prepared_orbit"], self.artifact_store, self.project_id)
         sequence = action_sequence(schedule)
-        result = self.adapter.run(propagation_request(payload, sequence, timeout_seconds=config["soap_timeout_s"]),
+        adapter = self.adapter
+        from planner.plugins.twin.spacecraft.soap_storage import check_spice_paths
+        check_spice_paths(self._files_view,payload.get('filenames',{}))
+        result = adapter.run(propagation_request(payload, sequence, timeout_seconds=config["soap_timeout_s"]),
                                   cancelled=self.cancelled)
         self.last_native_result = result
         output_errors = []
@@ -454,7 +463,8 @@ class SoapTwin:
             for violation in errors:
                 if violation_affects_observation(violation, action):
                     usable = False
-            if usable and (science or service or action.kind in {"calibration", "stabilize_after_dump"}):
+            held = action.kind == "attitude_hold" and action.parameters.get("requires_pointing") and action.parameters.get("soap",{}).get("kind") == "stop"
+            if usable and (science or service or held or (endpoint and action.kind == "slew") or action.kind in {"calibration", "stabilize_after_dump"}):
                 executed.append(action.clone())
             elif not usable:
                 code = "OBSERVATION_NOT_EXECUTED" if science else "SLEW_NOT_COMPLETED" if endpoint else "POINTING_NOT_CONFIRMED"

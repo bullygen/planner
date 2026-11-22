@@ -205,12 +205,17 @@ def build_server(app, *, check_paths):
 
     @tool(write=True)
     async def copy_tutorial(ctx: Context, workspace_id: str, version: int, identifier: str,
-                            snapshot: str, path: str, request_key: str) -> dict[str, Any]:
+                            snapshot: str, request_key: str, path: str | None = None) -> dict[str, Any]:
         """Copy the exact public tutorial into a private editable file. Do not execute it."""
         who = await principal(ctx, 'edit')
         document = await run_in_threadpool(book.read, identifier, snapshot=snapshot)
         if document['kind'] != 'tutorial':
             raise PlannerError('INPUT_INVALID', 'Выберите открытый Python-туториал')
+        if path is None:
+            path = document.get('project_entry_file') or identifier
+            state = await run_in_threadpool(app.state.workspaces.read, who['project_id'], who['user_id'], workspace_id)
+            if state['version'] == version and path in state['files'] and not (state['empty_program'] and path == 'main.py'):
+                raise PlannerError('WORKSPACE_PATH_EXISTS', 'Укажите свободный путь для копии туториала')
         result = await run_in_threadpool(app.state.workspaces.save, who['project_id'], who['user_id'], workspace_id,
             version=version, changes={path: document['content']}, request_key=request_key)
         return result | {'origin': {'id': identifier, 'snapshot': snapshot, 'sha256': document['sha256']},
@@ -344,7 +349,7 @@ def build_server(app, *, check_paths):
     @tool(write=True)
     async def propose_patch(ctx: Context, branch_id: str, base_revision: str, entity: dict,
                              request_key: str, source_text: str | None = None,
-                             source_origin: str | None = None) -> dict[str, Any]:
+                             source_origin: str | None = None, bindings: dict[str, str] | None = None, json_origin: str | None = None) -> dict[str, Any]:
         """Publish a new named configuration through MSB; retain rejected/conflicting drafts.
 
         entity is a complete declarative configuration, not executable Python or an in-place JSON patch.
@@ -353,14 +358,14 @@ def build_server(app, *, check_paths):
         if entity.get('type') == 'ScheduleCandidate' and 'from_run' in entity:
             source = entity['from_run']
             if (not isinstance(source, dict) or set(entity) != {'type', 'name', 'from_run', 'changes'}
-                    or source_text is not None or source_origin is not None):
+                    or source_text is not None or source_origin is not None or bindings is not None or json_origin is not None):
                 raise PlannerError('INPUT_INVALID', 'Нужны исходный выход, имя версии и правки расписания')
             return await invoke(ctx, projects.calendar_version, branch_id, capability='edit', base_revision=base_revision,
                 job=source.get('job'), step=source.get('step'), variant=source.get('variant'), expected_source=source, source_guard=check_paths,
                 name=entity['name'], changes=entity['changes'], request_key=request_key)
         check_paths(entity)
         return await invoke(ctx, projects.configure, branch_id, capability='edit',
-            base_revision=base_revision, entity=entity, source_text=source_text, source_origin=source_origin, request_key=request_key)
+            base_revision=base_revision, entity=entity, source_text=source_text, source_origin=source_origin, bindings=bindings, json_origin=json_origin, request_key=request_key)
 
     @tool()
     async def validate_revision(ctx: Context, branch_id: str, revision: str, operation: str,

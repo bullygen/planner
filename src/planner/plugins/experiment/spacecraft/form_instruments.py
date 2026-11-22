@@ -1,6 +1,6 @@
 """Объявления приборов и передатчиков для общего состава эксперимента."""
 
-from planner.plugins.experiment.input_forms import number, object_fields
+from planner.plugins.experiment.input_forms import measurement_model_field, number, object_fields
 from planner.plugins.experiment.spacecraft.form_hardware import array, vector
 from planner.plugins.experiment.spacecraft.form_resources import named_map
 
@@ -43,6 +43,11 @@ def instrumentation_fields():
                 },
                 ("position_m", "quaternion_wxyz"),
             ),
+            "measurement_model": measurement_model_field(),
+            "pointing_frame": {
+                "type": "string", "title": "Оси наведения", "enum": ["primary", "mounted"],
+                "x-enum-labels": {"primary": "Основной телескоп", "mounted": "Оси установленного прибора"},
+            },
             "observation_contract": object_fields(
                 "Условия наблюдения и запись",
                 {

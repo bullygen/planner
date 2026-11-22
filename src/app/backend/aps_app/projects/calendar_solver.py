@@ -33,7 +33,22 @@ def origins(plan):
     if not methods and counts.get('native_solver_invocations') == counts.get('solve_gds_calls') and counts.get('solve_gds_calls'):
         methods = ['solve_gds']
     overlay = plan.provenance.get('calendar_overlay') or {}
+    proposal = diag.get('learned')
+    learned = {}
+    parent = plan.provenance.get('model_proposal_origin') or {}
+    model = parent.get('external_model') or plan.provenance.get('external_model')
+    if isinstance(model,dict):
+        decision=parent.get('decision') or plan.provenance.get('decision_proposal') or {}
+        learned['external']={'module':model.get('module'),'model':model.get('model'),
+            'initial_status':parent.get('status'),'repaired':bool(parent),
+            'fallback':(decision.get('fallback') or {}).get('reason')}
+    if isinstance(proposal,dict) and isinstance(proposal.get('model_id'),str):
+        fallback=proposal.get('fallback') or {}
+        learned={'learned':{'model_id':proposal['model_id'],'mode':proposal.get('mode'),
+                 'fallback':fallback.get('used'),'reason':fallback.get('reason'),
+                 'repair_calls':proposal.get('repair_calls')}}
     return {'engine':engine.get('plugin_id') or engine.get('name') or (module.get('id') if isinstance(module,dict) else None), 'methods':methods,
+            **learned,
             'network_available':bool((view.get('network') or {}).get('nodes') or (view.get('weight_callback') or {}).get('frames')),
             'version':view.get('version'),'compiled':bool(view),'partial':view.get('partial',False),
             'empty':diag.get('empty_domain'),'edited':bool(overlay.get('changes')) and not diag.get('repair_receipt')}

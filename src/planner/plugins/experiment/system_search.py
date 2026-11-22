@@ -57,9 +57,10 @@ class SystemDesignEvaluator:
         self.workflow = read_workflow(planner, data)
         self.sources = {name: restore_bound_input(planner, self.bound, name) for name in data["inputs"]}
         self.snapshots = {name: source.to_dict() for name, source in self.sources.items()}
-        self.fixed_inputs = self._input_manifest(self.sources)
         self.variables = normalize_variables(self.system, self.snapshots, variables)
         baseline = compile_system_program(planner, self.bound)
+        self.joint_input = baseline if self.system.get('joint_science') else None
+        self.fixed_inputs = self._input_manifest(self.sources)
         values = {}
         for spec in self.variables:
             if spec["kind"] == "participant":
@@ -139,11 +140,14 @@ class SystemDesignEvaluator:
 
     def _input_manifest(self, sources):
         plugins = self.planner.registry.application_plugins()
-        return {
+        inputs = {
             name: evaluation_input_manifest(source, plugins=plugins)
             for name, source in sources.items()
             if isinstance(source, ExperimentIntent)
         }
+        if self.joint_input is not None:
+            return {'native_inputs':inputs, 'joint_science':evaluation_input_manifest(self.joint_input,plugins=plugins)}
+        return inputs
 
     def __call__(self, intent):
         """Вычислить один вариант и записать полное происхождение его результата."""
@@ -161,6 +165,8 @@ class SystemDesignEvaluator:
             project,
             registry=self.planner.registry,
             artifact_store=self.planner.artifact_store,
+            model_inputs=deepcopy(self.planner.engine_context.model_inputs),
+            simulator_work_directory=self.planner.engine_context.simulator_work_directory,
             payload_threshold_bytes=self.planner.payload_threshold_bytes,
             run_directory=self.directory / candidate_id,
             control=self.planner.control,

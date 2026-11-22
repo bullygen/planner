@@ -53,13 +53,23 @@ def iter_system_executions(planner, execution, *, input_refs=None):
         receipt = receipts[name]
         if receipt['schedule_hash'] != expected:
             raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISMATCH', 'Ссылка относится к другой программе участника', input_ref=name)
-        try:
-            result = planner.materialize(planner.project.get_item(receipt['name']))
-        except KeyError as error:
-            raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Сохранённое исполнение отсутствует в проекте', input_ref=name) from error
-        if result is None:
-            raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Сохранённое исполнение отсутствует в проекте', input_ref=name)
-        checked_twin_result(result,projected,expected_hash=expected)
-        if science_identity(result) != receipt['result_hash']:
-            raise PlannerError('SYSTEM_SCIENCE_EXECUTION_CHANGED', 'Содержимое исполнения изменилось после общего L3', input_ref=name)
+        result = recorded_system_execution(planner, name, receipt, projected=projected)
         yield name,result.clone(),deepcopy(mapping)
+
+
+def recorded_system_execution(planner, name, receipt, *, projected=None):
+    """Read the exact saved native execution, including inputs resolved during the common L3."""
+    key = receipt.get('name') if isinstance(receipt, dict) else None
+    if not key:
+        raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Не сохранена ссылка на исполнение', input_ref=name)
+    try:
+        stored = planner.project.get_item(key)
+    except KeyError:
+        stored = None
+    if not isinstance(stored, TwinRunResult):
+        raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Сохранённое исполнение отсутствует в проекте', input_ref=name)
+    result = planner.materialize(stored)
+    checked_twin_result(result, projected if projected is not None else result.schedule, expected_hash=receipt.get('schedule_hash'))
+    if science_identity(result) != receipt.get('result_hash'):
+        raise PlannerError('SYSTEM_SCIENCE_EXECUTION_CHANGED', 'Содержимое исполнения изменилось после общего L3', input_ref=name)
+    return result

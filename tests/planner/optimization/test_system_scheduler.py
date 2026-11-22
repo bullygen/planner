@@ -31,6 +31,13 @@ def test_real_model_feedback_moves_common_start_past_outage():
     first = next(action for action in result.actions if action.goal_id == "joint-first")
     assert 120.0 <= first.start_s <= 130.0
     assert result.diagnostics["gds_counters"]["compiled_problems"] == 1
+    evidence = result.diagnostics["gds_search_view"]
+    row = next(goal for goal in evidence["goals"] if goal["goal"] == first.goal_id)
+    assert row["size"] > 1 and evidence["domain_source"] == "CompiledProblem.placement"
+    if result.diagnostics["placement_source"] == "solver_assignment":
+        selected = next(value for value in row["values"] if value["index"] == row["selected"])
+        assert selected["start_s"] == first.start_s
+
 
 
 def test_shared_resource_conflict_does_not_reach_physical_execution(monkeypatch):

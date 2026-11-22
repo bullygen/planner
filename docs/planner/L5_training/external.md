@@ -445,3 +445,7 @@ checkpoint для точной учебной задачи. Это JSON и сс�
 
 Реализация общего API: [external.py](../../../src/planner/plugins/training/core/external.py).
 [Общие расширения](../architecture/EXTENSIONS.md) · [Навигация по примерам](../TUTORIALS.md).
+
+### Датасет и начальные веса
+
+Внешний `planner.train(intent, module=..., training_data=..., initial_model=...)` может принять именованный DataProduct с обучающими данными и завершённую модель того же установленного модуля. Доступны имена объектов проекта или объекты из предыдущих шагов MSB. Данные передаются в `context.training_data`; при переносе проверенные файлы родителя и его метаданные доступны в `context.initial_files` и `context.initial_metadata`. Новый набор и родительский контракт входят в идентичность запуска. Возобновление через `resume=True` требует прежней постановки, параметров, датасета и начальной модели. [Пример S07](../experiment/scenarios/decision_model.md).

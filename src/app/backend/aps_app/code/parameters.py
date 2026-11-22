@@ -116,6 +116,8 @@ def verify_snapshot(entries, entities, bindings, *, collections=None):
 
 def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings):
     """A parameterized program cannot silently run against older field values."""
+    from aps_app.code.input_versions import verify as verify_versions
+    verify_versions(description, files, snapshot)
     if 'generators' in description:
         from aps_app.code.generators import verify
         verify(service, project, revision, snapshot, description, files, bindings)
@@ -201,6 +203,9 @@ def patch(description, files, values, bindings):
     for alias, name in input_changes.items(): program['inputs'][alias]['entity'] = name
     target = description['sections'].get('goals', {}).get('target')
     if target and target['entity'] in renamed: target['entity'] = renamed[target['entity']]
+    from aps_app.code.embedded import replace
+    entry = symbol(description['entrypoint'])[0]
+    updated_files[entry] = replace(updated_files[entry], description)
     _, checked = parse(description, updated_files)
     if any(digest(checked[key]['value']) != digest(value) for key, value in values.items()):
         fail('Не подтверждено обратное преобразование параметров')

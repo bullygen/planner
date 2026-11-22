@@ -174,7 +174,7 @@ def spatial_view(plan, source, *, layer, t, start, end, resource, project, publi
     if layer=='map':
         return {**geography(plan,t,resource),'source':source}
     tracks=[]
-    for _,_,entity,owner,field in channels(project,publications,job,output,plan,step):
+    for _,_,entity,owner,field in channels(project,publications,job,output,plan,step,participants=True):
         if field=='telemetry' and (spec:=position_spec(entity,plan)):
             track=orbit_track(saved_rows(store,project.name,owner,field),spec,plan,start,end,t)
             tracks.append({**track,'output':entity.name})

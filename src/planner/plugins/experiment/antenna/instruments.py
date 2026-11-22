@@ -37,13 +37,16 @@ def instrument_definitions(source):
         if not math.isclose(math.hypot(*mount['quaternion_wxyz']), 1., abs_tol=1e-8, rel_tol=0.):
             raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Кватернион wxyz должен быть единичным')
         contract = item['observation_contract']
-        if (not isinstance(contract, dict) or set(contract) != {'available', 'unavailable', 'exclusive_resources'}
+        if (not isinstance(contract, dict) or set(contract) - {'recorder'} != {'available', 'unavailable', 'exclusive_resources'}
                 or contract['available'] is not None and type(contract['available']) is not bool
                 or not isinstance(contract['unavailable'], list)
                 or not isinstance(contract['exclusive_resources'], list)
                 or any(not isinstance(key, str) or not key for key in contract['exclusive_resources'])
                 or len(set(contract['exclusive_resources'])) != len(contract['exclusive_resources'])):
             raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Укажите доступность, интервалы отказов и исключительные ресурсы прибора')
+        if 'recorder' in contract:
+            from planner.plugins.twin.antenna.station_recording import validate
+            validate(contract['recorder'])
         for pair in contract['unavailable']:
             if (not isinstance(pair, list) or len(pair) != 2
                     or any(type(value) not in (int, float) or not math.isfinite(value) for value in pair)

@@ -14,7 +14,7 @@ def search_view(problem, compiled, goals, solved, methods, origin, seed, weight_
     """Never advance a network or reevaluate a physical callback for display."""
     sizes = compiled.domain_sizes
     quantum = problem.slot_seconds
-    assignment = solved.assignment
+    assignment = solved.assignment if solved is not None else ()
     resources = problem.resources
     actions = problem.actions
     remaining = 2048

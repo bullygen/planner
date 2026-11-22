@@ -1,5 +1,6 @@
 """Pinned project files for the public SoapSimulator(data_root=...) interface."""
 import json
+import os
 import fcntl
 from pathlib import Path
 import shutil
@@ -59,6 +60,19 @@ def _private_copy(source, target):
             except OSError:
                 pass
         shutil.copyfileobj(reader, writer, 1024**2)
+
+
+def check_spice_paths(directory, filenames):
+    """FURNSH in the shipped CSPICE accepts resolved kernel names up to 255 bytes."""
+    if directory is None:
+        return
+    for field in ('tls_path','eph_path','gm_path'):
+        name = filenames.get(field)
+        if isinstance(name,str) and Path(name).name==name:
+            length = len(os.fsencode(directory.resolve()/name))
+            if length>255:
+                raise PlannerError('SOAP_KERNEL_PATH_LIMIT','Путь ядра SPICE превышает предел FURNSH; нужен более короткий каталог задания',
+                                   field=field,bytes=length,maximum_bytes=255)
 
 
 def prepare_files(store, project_id, destination, refs):

@@ -10,7 +10,7 @@ import { ApiError, projectUrl, request, type Branch } from './api.ts';
 export type ReferenceTarget = { id: string; fragment?: string };
 type ReferenceEntry = { id: string; title: string; kind: string; book: string; sha256: string; size_bytes: number };
 type ReferenceLink = { kind: 'reference' | 'external' | 'unavailable'; id?: string; fragment?: string; href?: string };
-type ReferenceDocument = ReferenceEntry & { content: string; description: string; imports: string[];
+type ReferenceDocument = ReferenceEntry & { content: string; project_entry_file?: string; description: string; imports: string[];
   snapshot: string; source_commit: string | null; planner_version: string; execution_status: string; links: Record<string, ReferenceLink> };
 
 export function ReferenceNavigation({ project, query, onSelect }: {
@@ -34,18 +34,18 @@ export function ReferenceNavigation({ project, query, onSelect }: {
 function TutorialCopy({project, branch, graph, tutorial}: {
   project:string; branch:Branch; graph:string; tutorial:ReferenceDocument;
 }) {
-  const [path, setPath] = useState(tutorial.id);
+  const [path, setPath] = useState(tutorial.project_entry_file ?? tutorial.id);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
   async function copy() {
     if (busy) return;
     setBusy(true); setMessage(''); setError('');
     try {
       const base = projectUrl(project)+'/workspaces';
-      const ws = await request<{id:string; version:number; head_commit:string; files:Record<string,unknown>}>(base, {
+      const ws = await request<{id:string; version:number; head_commit:string; empty_program:boolean; files:Record<string,unknown>}>(base, {
         branch_id:branch.branch_id, revision:branch.revision, graph_name:graph,
       });
       const workspace = base+'/'+ws.id;
-      if (Object.hasOwn(ws.files, path)) {
+      if (Object.hasOwn(ws.files, path) && !(ws.empty_program && path === tutorial.project_entry_file)) {
         const saved = await request<{sha256:string}>(workspace+'/file?'+new URLSearchParams({path, revision:ws.head_commit}));
         if (saved.sha256 !== tutorial.sha256) throw Error('В рабочей области уже есть файл с этим именем. Выберите другое имя копии.');
         setMessage('Эта версия уже сохранена в «Коде» под именем '+path+'.');

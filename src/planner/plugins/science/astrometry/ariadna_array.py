@@ -17,8 +17,9 @@ from planner.ports.runtime_budget import check_budget
 def _settings(program):
     """Общие настройки полной модели; допустимый шаг самой орбиты индивидуален."""
     config = program.configuration
-    return {'ephemeris': str(Path(config['ephemeris_path']).expanduser().resolve()),
-            'eop': str(Path(config['eop_path']).expanduser().resolve()),
+    files = ({'file_refs': config['file_refs']} if 'file_refs' in config else
+             {name: str(Path(config[name]).expanduser().resolve()) for name in ('ephemeris_path', 'eop_path')})
+    return {**files,
             'block_s': config.get('block_s', 60.), 'degree': config.get('degree', 5),
             'sample_s': config.get('sample_s', 6.), 'tropo': config.get('tropo', True)}
 
@@ -71,32 +72,63 @@ class AriadnaArrayProgram:
         self.system_execution = None
 
     @classmethod
-    def from_system(cls, planner, execution, *, input_refs, configuration, observation_ids=None):
+    def from_system(cls, planner, execution, *, input_refs, configuration, observation_ids=None, ground_participants=None):
         """Подготовить космос–космос по сохранённым исполнениям одного общего опыта.
 
-        configuration задаёт общие научные файлы/шаги; stations должен быть
-        пустым словарём. Здесь не добавляются наземные участники автоматически.
+        configuration задаёт общие файлы, шаги и параметры CFX. Наземные
+        антенны перечисляются в ground_participants с именем нативного входа и station_id.
+        Используются координаты антенны, которая исполнила те же сканы.
         Выбираются полностью исполненные общие наблюдения, а локальные ID
         источников переводятся в ID компонентов. Доставка/шум/калибровка
         научных записей этим методом не оцениваются.
         """
         from planner.runtime.system_science import iter_system_executions
         from planner.domain.science import science_identity
-        if not isinstance(configuration,dict) or configuration.get('stations') != {}:
-            raise PlannerError('DELAY_MODEL_ARRAY_CONFIG', 'Для этого пути космос–космос задайте stations={} без наземных участников')
+        ground_participants = {} if ground_participants is None else ground_participants
+        if (not isinstance(ground_participants,dict) or not isinstance(configuration,dict)
+                or not isinstance(configuration.get('stations'),dict) or set(configuration['stations'])!=set(ground_participants)):
+            raise PlannerError('DELAY_MODEL_ARRAY_CONFIG', 'Станционные параметры CFX требуются именно для выбранных наземных участников')
+        if any(not isinstance(row,dict) or any(not isinstance(row.get(k),str) or not row[k] for k in ('input_ref','station_id'))
+               for row in ground_participants.values()):
+            raise PlannerError('DELAY_MODEL_ARRAY_CONFIG','Для наземной антенны нужны input_ref и station_id')
         common = planner.materialize(execution)
-        # Итератор проверит тип мира и принадлежность исполнений до первого yield.
-        participants = iter_system_executions(planner,common,input_refs=input_refs)
-        programs,selected = {},None
-        for name,native,mapping in participants:
-            if selected is None:
-                available = {action.goal_id:action for action in common.executed_actions if action.kind=='system_observation'}
-                ids = list(available) if observation_ids is None else observation_ids
-                if (not isinstance(ids,(list,tuple)) or not ids
-                        or any(not isinstance(key,str) or key not in available for key in ids)
-                        or len(set(ids))!=len(ids)):
-                    raise PlannerError('DELAY_MODEL_ARRAY_OBSERVATIONS', 'Нужны ID полностью исполненных общих наблюдений')
-                selected = [available[key] for key in ids]
+        from planner.domain import TwinRunResult
+        from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
+        if not isinstance(common,TwinRunResult) or common.schedule.scenario.scenario!=SYSTEM_SCENARIO:
+            raise PlannerError('SYSTEM_SCIENCE_CONTEXT','Требуется исполнение составной программы')
+        available = {action.goal_id:action for action in common.executed_actions if action.kind=='system_observation'}
+        ids = list(available) if observation_ids is None else observation_ids
+        if (not isinstance(ids,(list,tuple)) or not ids or any(not isinstance(key,str) or key not in available for key in ids)
+                or len(set(ids))!=len(ids)):
+            raise PlannerError('DELAY_MODEL_ARRAY_OBSERVATIONS', 'Нужны ID полностью исполненных общих наблюдений')
+        selected = [available[key] for key in ids]
+        ground_stations, ground_sources = {}, {}
+        if ground_participants:
+            from planner.physics.astrometry.geometry import source_coordinates
+            refs = sorted({row['input_ref'] for row in ground_participants.values()})
+            for name, native, mapping in iter_system_executions(planner, common, input_refs=refs):
+                scene = native.schedule.scenario
+                stations = {s['station_id']:s for s in scene.config.get('stations',[])}
+                catalogue = {s['source_id']:s for s in scene.config.get('sources',[])}
+                confirmed = {a.goal_id:a for a in native.executed_actions if a.kind=='science_scan'}
+                for aperture, specification in ground_participants.items():
+                    if specification['input_ref']!=name:
+                        continue
+                    sid = specification['station_id']
+                    if scene.scenario!='antennaarray' or sid not in stations:
+                        raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT','Не найдено исполнение выбранной наземной антенны',station=sid)
+                    ground_stations[aperture]=deepcopy(stations[sid])
+                    for action in selected:
+                        names=mapping.get(action.goal_id,[])
+                        scan=confirmed.get(names[0]) if len(names)==1 else None
+                        if (scan is None or sid not in scan.resources or scan.start_s!=action.start_s
+                                or scan.duration_s!=action.duration_s or scan.target_id not in catalogue):
+                            raise PlannerError('DELAY_MODEL_ARRAY_OBSERVATIONS','Станция не исполнила тот же общий скан',station=sid)
+                        coords=source_coordinates(catalogue[scan.target_id])
+                        if ground_sources.setdefault(action.target_id,coords)!=coords:
+                            raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT','Не совпадают направления станционных фазовых центров')
+        programs = {}
+        for name,native,mapping in iter_system_executions(planner,common,input_refs=input_refs):
             catalogue = {row['source_id']:row for row in native.schedule.scenario.config.get('sources',[])}
             actions,sources = [],{}
             for action in selected:
@@ -109,15 +141,19 @@ class AriadnaArrayProgram:
                 source = catalogue[matches[0].target_id]
                 if action.target_id in sources and sources[action.target_id] != source:
                     raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT', 'Один общий источник получил разные определения')
+                if ground_sources and ground_sources[action.target_id] != source_coordinates(source):
+                    raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT','Направления фазовых центров КА и земли различаются')
                 sources[action.target_id] = deepcopy(source)
                 local = matches[0].clone()
                 local.name,local.target_id = action.name,action.target_id
                 actions.append(local)
             programs[name] = AriadnaSpaceProgram(native,actions,configuration=configuration,sources=sources,
-                                                  station_members={action.name:[] for action in actions})
+                                                  station_members={action.name:list(ground_stations) for action in actions},
+                                                  ground_stations=ground_stations,
+                                                  artifact_store=planner.artifact_store, project_id=planner.project.name)
         result = cls(programs)
         result.system_execution = {'name':common.name,'identity':science_identity(common),
-            'input_refs':list(programs),'observation_ids':[action.goal_id for action in selected],
+            'input_refs':list(programs),'ground_participants':deepcopy(ground_participants),'observation_ids':[action.goal_id for action in selected],
             'record_availability_checked':False}
         return result
 

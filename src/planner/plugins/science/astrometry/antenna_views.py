@@ -1,7 +1,7 @@
 """Antennaarray: выбор представлений и история реального исполнения сканов."""
 
 from planner.runtime.extensions import PlotView
-from planner.errors import PlannerError
+from planner.runtime.schedule_plot import draw_schedule_rows
 from planner.plugins.science.astrometry.antenna_science_view import SCIENCE_PLOTS
 from planner.plugins.science.astrometry.antenna_science_view import plot_subject
 from planner.plugins.science.astrometry.antenna_science_view import draw_information
@@ -30,18 +30,7 @@ def draw_schedule(figure, axis, entity, kind, field):
                 interrupted_names.add(action.name)
                 history.append(action)
             actions = [*history, *actions]
-    if not actions:
-        raise PlannerError("PLOT_EMPTY", "Объект не содержит действий расписания")
-    labels = sorted({r for action in actions for r in action.resources}) or ["План"]
-    for index, action in enumerate(actions):
-        for resource in action.resources or ["План"]:
-            row = labels.index(resource)
-            axis.barh(row, action.duration_s, left=action.start_s, height=.56,
-                      color="#a63735" if action.name in interrupted_names else "#6a7785" if action.name in history_names else "#d59b38" if action.locked else "#157a87",
-                      hatch="//" if action.name in interrupted_names else None, alpha=.8)
-            if len(actions) < 30:
-                axis.annotate(action.target_id, (action.start_s, row + .34), fontsize=7)
-    axis.set(yticks=range(len(labels)), yticklabels=labels, xlabel="Время от эпохи, с", title="Расписание и занятость ресурсов")
+    draw_schedule_rows(figure, axis, entity, actions=actions, history=history_names, interrupted=interrupted_names)
     if checkpoint:
         from matplotlib.patches import Patch
         legend = []

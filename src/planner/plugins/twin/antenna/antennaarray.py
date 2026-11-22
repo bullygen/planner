@@ -169,7 +169,7 @@ class AntennaTwin:
     SCENARIOS = ('antennaarray',)
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
-                            'instruments': '../../experiment/antenna/instruments.py',
+                            'instruments': '../../experiment/antenna/instruments.py', 'recorder':'station_recording.py',
                             'instrument_measurement_contract': '../../science/instruments.py',
                             'moving_target': '../../../physics/astrometry/moving_target.py',
                             'source_trajectory': '../../../physics/spacecraft/trajectory.py',
@@ -236,6 +236,12 @@ class AntennaTwin:
         if checkpoint:
             executed = [*completed_history_actions(schedule.scenario), *executed]
             trace = [*deepcopy(checkpoint["history"]["telemetry"]), *trace]
+        from planner.plugins.twin.antenna.station_recording import record
+        receipts, failures = record(schedule.scenario, executed)
+        if failures:
+            errors.extend(failures)
+            affected = {a for v in failures for a in v.activity_ids}
+            executed = [a for a in executed if a.name not in affected]
         result = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
                              executed_actions=executed, final_state=deepcopy(states), telemetry=trace,
                              telemetry_units={**AXIS_SAMPLE_UNITS,"time_s": "s", "end_s": "s", "slew_start_s": "s", "slew_duration_s": "s",
@@ -263,4 +269,6 @@ class AntennaTwin:
                           {key: None for key in result.metric_units})
         from planner.plugins.twin.antenna.antenna_label_sources import sources
         result.provenance['label_sources'] = sources(result)
+        if receipts:
+            result.provenance['local_recordings'] = receipts
         return result

@@ -91,11 +91,18 @@ def parameter_ids(description, identity):
 
 
 def signature(description, files, identity):
-    from aps_app.code.managed import source_hash
+    from aps_app.code.embedded import declaration
+    from aps_app.code.preparation_source import signature as preparation_signature
+    from aps_app.code.project_source import symbol
     row = description['generators'][identity]
+    paths = [*row['files'], *row.get('data_files', [])]
+    prepared = preparation_signature(description, files)
+    entry = symbol(description['entrypoint'])[0]
+    embedded = entry in paths and declaration(files[entry]) is not None
     return {'generator': identity, 'contract': row,
             'parameters': {key: description['parameters'][key] for key in row['parameters']},
-            'files': {path: source_hash(files[path]) for path in [*row['files'], *row.get('data_files', [])]}}
+            **({'manifest':prepared['manifest_hash']} if embedded else {}),
+            'files': {path: prepared['files'][path] for path in paths}}
 
 
 def verify(service, project, revision, snapshot, description, files, bindings):

@@ -5,6 +5,9 @@
 """
 
 import argparse
+from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
+import json
+from pathlib import Path
 import math
 from copy import deepcopy
 import erfa
@@ -14,6 +17,7 @@ from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProjec
 from planner.physics.astrometry.geometry import earth_matrix, eop_values
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.parameters import ParameterRegistry, registry_product
+from planner.plugins.experiment.antenna.instruments import attach_observing_instrument as attach_ground_instrument
 from planner.plugins.experiment.antenna.system_transfers import attach_ground_receiver
 from planner.plugins.parameter_passports import attach_passport
 from planner.plugins.experiment.spacecraft.system_transfers import attach_downlink_transmitter
@@ -572,11 +576,22 @@ def make_experiment(*, latency_s=1.0, deadline_s=6.0, science_start_s=6.0):
     )
     for item in stations:
         name = item["station_id"]
-        roles = ["carrier", "instrument", *(["receiver"] if name == "ground-a" else [])]
-        definition["components"].append({"id": name, "title": name, "kind": "antenna", "roles": roles})
-        definition["model_bindings"].append(
-            {"component_id": name, "input_ref": ground.name, "object_id": "station:" + name}
-        )
+        feed = "feed-" + name
+        position = [0.0, 0.0, 0.0]
+        rotation = [1.0, 0.0, 0.0, 0.0]
+        ground = attach_ground_instrument(ground, instrument_id=feed, title="Приёмник " + name,
+            carrier_id=name, position_m=position, quaternion_wxyz=rotation,
+            observation_contract={"available": True, "unavailable": [], "exclusive_resources": ["front-end"]})
+        definition["components"].extend([
+            {"id": name, "title": name, "kind": "antenna", "roles": ["carrier", *(["receiver"] if name == "ground-a" else [])]},
+            {"id": feed, "title": "Приёмник " + name, "kind": "receiver", "roles": ["instrument"]},
+        ])
+        definition["model_bindings"].extend([
+            {"component_id": name, "input_ref": ground.name, "object_id": "station:" + name},
+            {"component_id": feed, "input_ref": ground.name, "object_id": "instrument:" + feed},
+        ])
+        definition["mounts"].append({"instrument_id": feed, "carrier_id": name,
+                                     "position_m": position, "quaternion_wxyz": rotation})
     definition["components"].append(
         {"id": "ground-star", "title": "Цель наземного скана", "kind": "sky_source", "roles": ["target"]}
     )
@@ -587,7 +602,7 @@ def make_experiment(*, latency_s=1.0, deadline_s=6.0, science_start_s=6.0):
         {
             "id": "ground-scan",
             "target_id": "ground-star",
-            "instrument_ids": ["ground-a", "ground-b", "ground-c"],
+            "instrument_ids": ["feed-" + row["station_id"] for row in stations],
             "window_s": [science_start_s, science_start_s + 1.0],
             "duration_s": 1.0,
         }
@@ -628,23 +643,60 @@ def make_experiment(*, latency_s=1.0, deadline_s=6.0, science_start_s=6.0):
     return (MissionPlanner(project), system)
 
 
-def make_pair_experiment():
+def prepare_pointing(craft, ground, duration_s, number):
+    """Начать с другого направления, развернуть корпус SOAP и независимо навести двухосную антенну связи."""
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    from planner.domain import ObservationGoal, TimeWindow
+    from planner.physics.spacecraft.orientation import virk_geometry_batch
+
+    scene = craft.scenario
+    config = scene.config
+    body = config["soap_payload"]["spacecraft"]
+    target_q = list(body["quaternion"])
+    sky = config["sources"][0]
+    ra, dec = sky["ra_rad"] + math.radians(.25 if number == 1 else .18), sky["dec_rad"]
+    direction = [math.cos(dec)*math.cos(ra), math.cos(dec)*math.sin(ra), math.sin(dec)]
+    body["quaternion"] = attitude_for_target(direction, [1.,0.,0.], [0.,0.,1.], 0.)
+    config["transition"]["idle_hold_parameters"] = {"additional_power_w":0.}
+    command = ObservationGoal(name="acquire-source", kind="slew", target_id=config["sources"][0]["source_id"],
+        resources=["spacecraft"], duration_s=duration_s-2., windows=[TimeWindow(name="turn", start_s=2., end_s=duration_s)],
+        parameters={"soap":{"kind":"slew","quaternion_wxyz":target_q}, "target_quaternion_wxyz":target_q,
+                    "pointing_at_end":True, "pointing_tolerance_rad":0.0001, "additional_power_w":0.,
+                    "produces_observations":False})
+    craft.goals.add(command)
+    config["system_support_goal_ids"] = [command.name]
+    mount = config["system_transmitters"]["radio"]["mount"]
+    station = ground.scenario.config["stations"][0]
+    view, = virk_geometry_batch([body["quaternion"]], [np.array(body["state_vector"][:3])*1000.],
+        station["ecef_m"], scene.epoch_utc, [0.], eop_values(config), mount)
+    az, el = min(view["mount_solutions_deg"], key=lambda pair: abs(pair[0]))
+    mount["axis_drive"] = {"initial_deg":[az-1.5, el+0.5], "max_speed_deg_s":[0.18,0.12],
+        "acceleration_deg_s2":[0.08,0.06], "prepoint_s":duration_s+3.,
+        "source":"Учебные пределы двух осей в системе крепления корпуса"}
+
+
+def make_pair_experiment(*, rounds=1, acquisition_s=62.):
     """Два разных состояния аппаратов, совместная запись и последовательный приём."""
+    if type(rounds) is not int or rounds < 1:
+        raise ValueError("Нужно положительное число циклов записи и передачи")
+    if acquisition_s < 0:
+        raise ValueError("Интервал предварительного наведения должен быть неотрицательным")
+    cycle_s = 20.0
+    horizon = acquisition_s + cycle_s * rounds
     original, system = make_experiment()
     source = original.project.get_item("transmitting-spacecraft").clone()
     ground = original.project.get_item("ground-network").clone()
     for item in (source, ground):
-        item.scenario.horizon_s = 12.0
-    source.scenario.config["resources"]["base_power_w"][-1]["end_s"] = 12.0
-    source.scenario.config["soap_payload"]["simulation"]["interval"] = 12.0
+        item.scenario.horizon_s = horizon
+    source.scenario.config["resources"]["base_power_w"][-1]["end_s"] = horizon
+    source.scenario.config["soap_payload"]["simulation"]["interval"] = horizon
     second = source.clone()
     second.name = "second-spacecraft"
     second.scenario.config["soap_payload"]["spacecraft"]["state_vector"][0] += 1.0
     definition = deepcopy(system.data)
-    definition["horizon_s"] = 12.0
+    definition["horizon_s"] = horizon
     definition["observations"][0]["instrument_ids"].append("second-receiver")
-    definition["observations"][1]["window_s"] = [10.0, 11.0]
-    definition["transfers"][0]["window_s"] = [3.0, 5.0]
+    definition["observations"][1]["window_s"] = [16.0, 19.0]
     names = {"body": "second-body", "receiver": "second-receiver", "radio": "second-radio"}
     for item in list(definition["components"]):
         if item["id"] in names:
@@ -659,6 +711,8 @@ def make_pair_experiment():
                 }
             )
     for row in list(definition["mounts"]):
+        if row["carrier_id"] not in names:
+            continue
         definition["mounts"].append(
             {
                 **deepcopy(row),
@@ -669,22 +723,88 @@ def make_pair_experiment():
     definition["connections"].append(
         {"id": "second-link", "transmitter_id": "second-radio", "receiver_id": "ground-a"}
     )
-    definition["transfers"].append(
-        {
-            "id": "deliver-second",
-            "connection_id": "second-link",
-            "observation_ids": ["record-signal"],
-            "instrument_ids": ["second-receiver"],
-            "window_s": [6.0, 8.0],
-            "duration_s": 2.0,
-            "deadline_s": 9.0,
-        }
-    )
+    # У обоих бортов одна возможность связи после записи и один срок доставки.
+    # Только GDS назначает порядок и моменты контактов с общей станцией.
+    first_contact = definition["transfers"][0]
+    first_contact.update(window_s=[5.0, 14.0], deadline_s=15.0)
+    definition["transfers"].append({**deepcopy(first_contact), "id":"deliver-second",
+        "connection_id":"second-link", "instrument_ids":["second-receiver"]})
+    # Каждый новый контакт доставляет запись именно своего цикла.
+    observations = deepcopy(definition["observations"])
+    transfers = deepcopy(definition["transfers"])
+    for number in range(1, rounds):
+        shift = cycle_s * number
+        suffix = "-" + str(number + 1)
+        for row in observations:
+            definition["observations"].append({**deepcopy(row), "id": row["id"] + suffix,
+                "window_s": [t + shift for t in row["window_s"]]})
+        for row in transfers:
+            definition["transfers"].append({**deepcopy(row), "id": row["id"] + suffix,
+                "observation_ids": [name + suffix for name in row["observation_ids"]],
+                "window_s": [t + shift for t in row["window_s"]], "deadline_s": row["deadline_s"] + shift})
+    labels = {"body": "КА-1", "receiver": "Приёмник GP2 · КА-1", "radio": "Передающая антенна · КА-1",
+              "second-body": "КА-2", "second-receiver": "Приёмник GP2 · КА-2", "second-radio": "Передающая антенна · КА-2"}
+    sky = source.scenario.config["sources"][0]
+    labels["target"] = f"Точечный источник GP2 (α {math.degrees(sky['ra_rad']):.2f}°, δ {math.degrees(sky['dec_rad']):+.2f}°, ICRF)"
+    for component in definition["components"]:
+        component["title"] = labels.get(component["id"], component["title"])
+    if acquisition_s:
+        for request in definition["observations"] + definition["transfers"]:
+            request["window_s"] = [t + acquisition_s for t in request["window_s"]]
+            if "deadline_s" in request:
+                request["deadline_s"] += acquisition_s
+        for number, craft in enumerate((source, second), start=1):
+            prepare_pointing(craft, ground, acquisition_s, number)
+        # Ground drive slews from its declared park position before the first contact.
+        for station in ground.scenario.config["stations"]:
+            station["initial_state"]["az_deg"] -= 2.
+    definition["planning"].update(max_grid_cells=2000, iterations=40, restarts=2, repair_steps=35)
     pair = system_product("two-spacecraft", definition)
     project = MissionProject(name="shared-receiver")
     for item in (source, second, ground, pair):
         project.add_item(item)
     return (MissionPlanner(project), pair)
+
+
+INPUT_VERSIONS = {}
+
+
+def make_project(*, rounds=1, acquisition_s=62.):
+    """Три нативных входа и общий мир с окнами контактов обоих аппаратов."""
+    planner, _ = make_pair_experiment(rounds=rounds, acquisition_s=acquisition_s)
+    with planner:
+        return apply_input_versions(planner.project, INPUT_VERSIONS)
+
+
+PROJECT_CODE = {
+    "format_id": "aps-project-code-2.0", "entrypoint": "main.py:main",
+    "sections": {
+        "project": {"symbol": "main.py:make_project", "projection": "snapshot", "versions": "INPUT_VERSIONS"},
+        "program": {"symbol": "main.py:run_experiment", "projection": "regions",
+            "planner_parameter": "planner", "project_parameter": "project", "region": "delivery",
+            "inputs": {"world": {"entity": "two-spacecraft"}}, "graph_name": "shared-receiver-program"},
+    },
+}
+
+
+def run_experiment(planner, project):
+    """Общий GDS размещает контакты. Два SOAP и привод станции исполняют один план."""
+    world = project.get_item("two-spacecraft")
+    # aps:region delivery v2
+    # aps:node bind
+    bound = planner.run_task(world, task="bind_experiment_system")
+    # aps:node program
+    intent = planner.run_task(bound, task="compile_experiment_system")
+    # aps:node schedule
+    schedule = planner.schedule(intent)
+    # aps:node check
+    checked = planner.check(schedule)
+    # aps:node execute
+    execution = planner.simulate(checked, seed=42)
+    # aps:node delivery
+    final_state = planner.inspect(execution, get="final_state")
+    # aps:end delivery
+    return checked, execution, final_state["transfers"]
 
 
 def main():
@@ -695,8 +815,23 @@ def main():
     parser.add_argument(
         "--two-spacecraft", action="store_true", help="Два аппарата и один наземный получатель"
     )
+    parser.add_argument("--rounds", type=int, default=1, help="Число циклов наблюдения и приёма пары КА")
+    parser.add_argument("--stages", type=Path, help="Сохранить результаты этапов программы двух КА")
     args = parser.parse_args()
-    planner, system = make_pair_experiment() if args.two_spacecraft else make_experiment()
+    if args.two_spacecraft and args.run:
+        project = make_project(rounds=args.rounds)
+        with MissionPlanner(project) as planner:
+            plan, execution, transfers = run_experiment(planner, project)
+            if plan.status != "FEASIBLE" or not execution.success:
+                raise RuntimeError([v.to_dict() for v in plan.violations] or execution.feedback)
+            print("Доставка:", transfers)
+            if args.stages:
+                from planner.runtime.system_science import iter_system_executions
+                models = {name: result.telemetry for name, result, _ in iter_system_executions(planner, execution)}
+                args.stages.write_text(json.dumps({"plan": plan.to_dict(), "execution": execution.to_dict(),
+                                                   "transfers": transfers, "model_telemetry": models}, ensure_ascii=False))
+        return
+    planner, system = make_pair_experiment(rounds=args.rounds, acquisition_s=62.) if args.two_spacecraft else make_experiment()
     bound = planner.run_task(system, task="bind_experiment_system")
     program = planner.run_task(bound, task="compile_experiment_system")
     print(
@@ -716,4 +851,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if (context := preparation_context()) is not None:
+        # Подготовка отдельным заданием. В снимок входят переносимые ссылки на научные файлы проекта.
+        options = json.loads(context["argv"][1]) if len(context["argv"]) == 2 else {}
+        if context.get("input_refs"):
+            options["file_refs"] = context["input_refs"]
+        project = make_project(**options)
+        bindings = {alias: row["entity"] for alias, row in PROJECT_CODE["sections"]["program"]["inputs"].items()}
+        write_prepared_inputs(project, context, bindings)
+    else:
+        main()

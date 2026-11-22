@@ -7,6 +7,7 @@
 
 from copy import deepcopy
 import argparse
+from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 import json
 from pathlib import Path
 from planner.errors import PlannerError
@@ -956,9 +957,24 @@ def search_bandwidth(planner, intent):
         generations=1, population=4)
 
 
+# Новые версии мира и физических входов из конструктора; исходные модели строятся ниже по своим параметрам.
+INPUT_VERSIONS = {}
+
+
+def make_project(*, intent=None, **options):
+    from planner.domain import MissionProject
+    if intent is None:
+        intent = make_intent(**options)
+    project = MissionProject(name="experiment")
+    project.add_item(intent)
+    project.add_item(make_world(intent))
+    return apply_input_versions(project, INPUT_VERSIONS)
+
+
 PROJECT_CODE = {
     "format_id": "aps-project-code-2.0", "entrypoint": "main.py:main",
     "sections": {
+        "project": {"symbol":"main.py:make_project", "projection":"snapshot", "versions":"INPUT_VERSIONS"},
         "world": {"symbol": "main.py:make_world", "projection": "snapshot"},
         "program": {"symbol": "main.py:run_experiment", "projection": "regions", "region": "interferometry",
                     "planner_parameter": "planner", "project_parameter": "project", "graph_name": "svlbi-image",
@@ -1048,12 +1064,8 @@ def main():
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + "\n")
     if args.run or args.stages or args.search:
         from planner import MissionPlanner
-        from planner.domain import MissionProject
-
-        project = MissionProject(name="image-example")
-        project.add_item(intent)
-        world = make_world(intent)
-        project.add_item(world)
+        project = make_project(intent=intent)
+        world = project.get_item(PROJECT_CODE["sections"]["program"]["inputs"]["world"]["entity"])
         directory = args.output.with_suffix(".run") if args.search else None
         with MissionPlanner(project, run_directory=directory) as planner:
             if args.stages:
@@ -1078,4 +1090,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if (context := preparation_context()) is not None:
+        # Подготовка отдельным заданием. В снимок входят переносимые ссылки на научные файлы проекта.
+        options = json.loads(context["argv"][1]) if len(context["argv"]) == 2 else {}
+        if context.get("input_refs"):
+            options["file_refs"] = context["input_refs"]
+        project = make_project(**options)
+        bindings = {alias: row["entity"] for alias, row in PROJECT_CODE["sections"]["program"]["inputs"].items()}
+        write_prepared_inputs(project, context, bindings)
+    else:
+        main()

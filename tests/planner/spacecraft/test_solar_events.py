@@ -177,3 +177,19 @@ def test_planned_measurement_cannot_supply_a_scientific_signal():
     data = observations(); data[0]['executed'] = False
     with pytest.raises(PlannerError, match='SOLAR_DATA_INVALID'):
         solar_summary(context(), data)
+
+
+def test_receiver_age_and_monitoring_gaps_use_distinct_clocks():
+    config=context()
+    config.update(start_s=0.,end_s=10.,events=[],freshness={'receiver_id':'earth','initial_generated_at_s':None})
+    rows=[{'measurement_id':'a','intervals_s':[[1.,3.]],'executed':True,'usable':True,'signal':7.,
+           'delivery_status':'DELIVERED','received_at_s':6.,'source_ref':'controlled'}]
+    summary=solar_summary(config,rows)
+    assert summary['metrics']['receiver_final_age_s']==7.
+    assert summary['metrics']['receiver_mean_age_s'] is None
+    assert summary['receiver_age']['known_receipts']['unknown_duration_s']==6.
+    assert summary['metrics']['usable_monitoring_fraction']==.2 and summary['metrics']['maximum_monitoring_gap_s']==7.
+    config['freshness']['initial_generated_at_s']=0.
+    assert solar_summary(config,rows)['metrics']['receiver_mean_age_s']==pytest.approx((18.+20.)/10.)
+    rows[0].update(delivery_status='UNKNOWN',received_at_s=None)
+    assert solar_summary(config,rows)['metrics']['receiver_final_age_s'] is None

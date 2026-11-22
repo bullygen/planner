@@ -212,3 +212,15 @@ def test_script_declaration_cannot_fall_back_to_http_or_process_execution(endpoi
         'script_request': accepted['script_request'], 'request_key': 'run'}}).json()['result']
     assert answer['isError'] and 'LAUNCH_ENVIRONMENT_REQUIRED' in json.dumps(answer)
     assert app.state.workspaces.runs(project['project_id'], app.state.auth.resolve_user('owner')['user_id'], workspace['id'])['jobs'] == []
+
+
+def test_copy_project_tutorial_recovers_declaration_without_separate_manifest(endpoint):
+    _, client, project, token = endpoint
+    ref = call(client, token, 'read_document', identifier='tutorials/scenarios/09_system_downlink.py')
+    call(client, token, 'fork_project', revision=project['revision'], branch_id='copy-program', request_key='fork')
+    ws = call(client, token, 'open_workspace', branch_id='copy-program', revision=project['revision'])
+    saved = call(client, token, 'copy_tutorial', workspace_id=ws['id'], version=ws['version'],
+                 identifier=ref['id'], snapshot=ref['snapshot'], request_key='source')
+    assert saved['status'] == 'saved'
+    manifest = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='aps-project.json')
+    assert 'shared-receiver-program' in str(manifest)

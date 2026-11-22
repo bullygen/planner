@@ -92,3 +92,16 @@ def test_public_benchmark_keeps_pre_model_rejection_and_resumes_records(runtime_
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency
+
+
+def test_l3_exception_preserves_l2_and_leaves_measurements_unknown(runtime_fixture):
+    from planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
+    data=runtime_fixture
+    plan=data.solver().plan(data.intent)
+    class FailedTwin:
+        def simulate_nominal(self,plan,seed):
+            raise RuntimeError('test simulator failure')
+    output=evaluate_plan(data.planner,plan,42,FailedTwin())
+    assert output['structural_feasible'] is True and output['plan_ref']
+    assert output['simulation_success'] is None and output['objectives'] is None
+    assert output['error_stage']=='L3' and 'test simulator failure' in output['error']

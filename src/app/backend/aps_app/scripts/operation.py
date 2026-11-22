@@ -67,6 +67,7 @@ class RunScript(PlannerOperation):
             'code_directory': str(inputs_root / 'code'), 'entrypoint': value['entrypoint'], 'argv': value['argv'],
             'seed': value['seed'], 'run_directory': str(self.planner.run_directory),
             'compute_budget': runtime['request']['attributes']['compute_budget'],
+            'input_refs': value['inputs'],
             'inputs': {name: str(verify_reference(inputs_root / 'artifacts', reference(ref))) for name, ref in value['inputs'].items()},
             'outputs': {name: str(outputs / row['path']) for name, row in value['outputs'].items()}}
         atomic_json(root / 'context.json', context)

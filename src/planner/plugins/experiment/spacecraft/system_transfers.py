@@ -66,6 +66,9 @@ def transmitter_definitions(intent):
         ):
             raise PlannerError("STORAGE_ROUTING_INVALID", "Доли чтения по группам должны давать единицу")
         validate_virk_configuration(item["mount"])
+        if "axis_drive" in item["mount"]:
+            from planner.plugins.twin.spacecraft.transmitter_axes import validate_drive
+            validate_drive(item["mount"])
     return deepcopy(values)
 
 

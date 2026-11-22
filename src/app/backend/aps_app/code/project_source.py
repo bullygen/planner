@@ -90,6 +90,9 @@ def manifest(value):
                 fail('Неизвестные metadata графа')
         else:
             allowed = {'symbol', 'projection'} | ({'target'} if role == 'goals' else set())
+            if role == 'project' and 'versions' in row:
+                identifier(row['versions'])
+                allowed.add('versions')
             if set(row) - allowed or row.get('projection') not in {'snapshot', 'collection', 'opaque'}:
                 fail('Эта роль остаётся snapshot, collection или opaque')
             if row.get('projection') == 'collection':
@@ -394,8 +397,59 @@ def _expression(value, names):
     return expression(value)
 
 
-def patch(value, files, entity):
+def rebind(parsed, bindings):
+    """Change the bound object for a declared input, preserving its Python variable and trivia."""
+    if not isinstance(bindings, dict) or set(bindings) != set(parsed.bindings):
+        fail('Состав именованных входов изменяется совместно с region', 'SOURCE_BINDINGS_MISMATCH')
+    if any(not isinstance(name, str) or not name for name in bindings.values()):
+        fail('Для каждого входа требуется имя объекта', 'SOURCE_BINDINGS_INVALID')
+    from aps_app.code.managed import patch_literal
+    from aps_app.code.embedded import replace
+
+    desc = deepcopy(parsed.manifest)
+    program = desc['sections']['program']
+    project = program['project_parameter']
+    replacements = {}
+    def rename(call, name):
+        argument, = call.args
+        replacements[call] = call.with_changes(args=[argument.with_changes(value=patch_literal(argument.value, name))])
+
+    # parse() already checked every alias's single definition before the region.
+    for line in parsed.function.body.body:
+        if line is parsed.steps[0].statement:
+            break
+        if isinstance(line, cst.SimpleStatementLine):
+            for stmt in line.body:
+                if isinstance(stmt, cst.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0].target, cst.Name):
+                    alias = stmt.targets[0].target.value
+                    if alias in bindings and bindings[alias] != parsed.bindings[alias] and _get_item(stmt.value, project) == parsed.bindings[alias]:
+                        rename(stmt.value, bindings[alias])
+    for step in parsed.steps:
+        for argument in step.call.args:
+            if argument.keyword is None or argument.keyword.value == 'obj':
+                old = _get_item(argument.value, project)
+                if old is not None:
+                    alias, = [key for key, name in parsed.bindings.items() if old == name]
+                    if bindings[alias] != old:
+                        rename(argument.value, bindings[alias])
+    for alias, name in bindings.items():
+        program['inputs'][alias]['entity'] = name
+
+    class Rename(cst.CSTTransformer):
+        def leave_Call(self, original, updated):
+            return replacements.get(original, updated)
+
+    files = dict(parsed.files)
+    files[parsed.path] = parsed.modules[parsed.path].visit(Rename()).code
+    entry = symbol(desc['entrypoint'])[0]
+    files[entry] = replace(files[entry], desc)
+    return parse(desc, files)
+
+
+def patch(value, files, entity, *, bindings=None):
     parsed = parse(value, files)
+    if bindings is not None and parsed.bindings != bindings:
+        parsed = rebind(parsed, bindings)
     try: desired = PipelineDefinition.from_dict(entity).to_dict()
     except Exception: fail('Нужна корректная PipelineDefinition', 'SOURCE_ENTITY_INVALID')
     if digest(desired) == digest(parsed.entity): return parsed
@@ -486,6 +540,9 @@ def patch(value, files, entity):
     program = changed_manifest['sections']['program']
     program.update(graph_name=desired['name'], profile=desired['profile'],
                    graph_metadata={key: desired[key] for key in ('isactive', 'provenance', 'payload_refs') if key in desired})
+    from aps_app.code.embedded import replace
+    entry=symbol(changed_manifest['entrypoint'])[0]
+    changed_files[entry]=replace(changed_files[entry],changed_manifest)
     result = parse(changed_manifest, changed_files)
     for step in desired['steps'].values():
         if isinstance(step.get('after'), str): step['after'] = [step['after']]

@@ -1,30 +1,67 @@
 // Intervals are half-open. Adjacent actions may share a lane, intersecting drafts need separate lanes.
 type Interval = {start_s:number;duration_s:number};
-type Action = Interval & {id:string;resources:string[]};
+type Action = Interval & {id:string;resources:string[];mode?:string;motion?:boolean};
+type Entry = {id:string;interval:Interval;motion:boolean;mode?:string};
+const driveModes = new Set(['mount_acquire','mount_track','track','slew','settle','hold','scan_motion','stabilize','stop','dump']);
+
+function simultaneousMotion(entries:Entry[]) {
+  let actionEnd = -Infinity, motionEnd = -Infinity;
+  for (const {interval, motion} of entries) {
+    const end = interval.start_s + interval.duration_s;
+    if (interval.start_s < (motion ? actionEnd : motionEnd)) return true;
+    if (motion) motionEnd = Math.max(motionEnd, end);
+    else actionEnd = Math.max(actionEnd, end);
+  }
+  return false;
+}
+
 export function calendarLanes(actions:Action[], domains:{resources:string[]}[], edits:Record<string,Interval>, overview:boolean) {
   const ids = (resources:string[]) => resources.length ? [...new Set(resources)] : ['Без ресурса'];
   const rows:string[] = overview ? ['Обзор'] : [];
-  const first=new Map<string,number>(), assigned=new Map<string,Map<string,number>>();
-  const byResource = new Map<string, {id:string; interval:Interval}[]>();
-  for(const action of actions) for(const key of ids(action.resources)){
-    const entries=byResource.get(key) ?? [];
-    entries.push({id:action.id,interval:edits[action.id] ?? action});
-    byResource.set(key,entries);
+  const motionRows = new Set<number>();
+  const contactLabels = new Map<number,string>();
+  const first = new Map<string,number>(), assigned = new Map<string,Map<string,number>>();
+  const byResource = new Map<string,Entry[]>();
+  for (const action of actions) for (const resource of ids(action.resources)) {
+    const entries = byResource.get(resource) ?? [];
+    entries.push({id:action.id, interval:edits[action.id] ?? action, mode:action.mode,
+      motion:action.motion === true || driveModes.has(action.mode ?? '')});
+    byResource.set(resource, entries);
   }
-  for(const domain of domains) for(const key of ids(domain.resources)) if(!byResource.has(key))byResource.set(key,[]);
-  for(const [key,entries] of byResource){
-    const ends:number[]=[], indices=new Map<string,number>(), base=rows.length;
-    first.set(key,base);assigned.set(key,indices);
+  for (const domain of domains) for (const resource of ids(domain.resources)) {
+    if (!byResource.has(resource)) byResource.set(resource, []);
+  }
+  for (const [resource,entries] of byResource) {
+    const indices = new Map<string,number>();
+    first.set(resource,rows.length);
+    assigned.set(resource,indices);
     entries.sort((a,b)=>a.interval.start_s-b.interval.start_s || a.id.localeCompare(b.id));
-    for(const {id,interval} of entries){
-      let lane=ends.findIndex(end=>end<=interval.start_s);
-      if(lane<0)lane=ends.length;
-      ends[lane]=interval.start_s+interval.duration_s;
-      indices.set(id,base+lane);
+    const split = simultaneousMotion(entries);
+    const bands = split ? [entries.filter(e=>!e.motion), entries.filter(e=>e.motion)] : [entries];
+    for (const [band,parts] of bands.entries()) {
+      const base = rows.length, ends:number[] = [];
+      const modes = new Map<number,Set<string>>();
+      for (const {id,interval,mode} of parts) {
+        let lane = ends.findIndex(end=>end<=interval.start_s);
+        if (lane < 0) lane = ends.length;
+        indices.set(id,base+lane);
+        ends[lane] = interval.start_s+interval.duration_s;
+        if (split && band===0) {
+          const used = modes.get(lane) ?? new Set<string>();
+          used.add(mode ?? '');
+          modes.set(lane,used);
+        }
+      }
+      for (let i=0;i<Math.max(1,ends.length);i++) {
+        if (split && band===1) motionRows.add(rows.length);
+        const used = modes.get(i);
+        if (used?.size===1 && used.has('transmit')) contactLabels.set(rows.length,'Передача (TX)');
+        if (used?.size===1 && used.has('receive')) contactLabels.set(rows.length,'Приём (RX)');
+        rows.push(resource);
+      }
     }
-    for(let i=0;i<Math.max(1,ends.length);i++)rows.push(key);
   }
-  return {rows,first,assigned};
+  return {rows,first,assigned,motionRows,contactLabels};
 }
 
 export type Activity = {actor:string;mode:string;role:string;basis:string};
@@ -39,6 +76,10 @@ export const activityStyles:Record<string,{label:string;short:string;color:strin
   dump:{label:'Разгрузка маховиков (dump)',short:'dump',color:'#b04f32'},
   stabilize:{label:'Стабилизация КА',short:'стаб.',color:'#6b7651'},
   settle:{label:'Успокоение антенны',short:'уст.',color:'#87745d'},
+  mount_acquire:{label:'Наведение передающей антенны',short:'навед.',color:'#a24d38'},
+  mount_track:{label:'Сопровождение станции передатчиком',short:'сопров.',color:'#517956'},
+  transmit:{label:'Передача данных',short:'TX',color:'#82633c'},
+  receive:{label:'Приём данных',short:'RX',color:'#147967'},
   expose:{label:'Экспозиция',short:'EXP',color:'#147eaa'},
   on_source:{label:'Экспозиция источника (ON)',short:'ON',color:'#147eaa'},
   reference:{label:'Опорная экспозиция (OFF)',short:'OFF',color:'#aa7730'},
@@ -54,5 +95,6 @@ export function activityStyle(mode:string){
 export const basisLabels:Record<string,string> = {
   declared_mode:'Операция объявлена моделью', plan:'Программа L2', executed_action:'Действие подтверждено L3',
   geometric_track:'Запланировано · модель привода станции не подключена',
+  mount_trace:'Кинематика антенны в системе корпуса по эфемериде SOAP', native_drive_trace:'Исполнение наземного привода L3',
   drive_trace:'Трасса привода в расписании L2',draft:'Черновик',
 };

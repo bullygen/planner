@@ -9,6 +9,8 @@
         "instrument_id": {"type": "string", "minLength": 1}, "event_class": {"type": "string", "minLength": 1},
         "start_s": {"type": "number"}, "end_s": {"type": "number"},
         "measurement_unit": {"type": "string", "minLength": 1}, "parameter_registry": {"type": "object"},
+        "freshness": {"type":"object","additionalProperties":false,"required":["receiver_id","initial_generated_at_s"],
+          "properties":{"receiver_id":{"type":"string","minLength":1},"initial_generated_at_s":{"type":["number","null"]}}},
         "observation_history_complete": {"type": "boolean"}, "event_catalog_complete": {"type": "boolean"},
         "memory_budget_bytes": {"type": "integer", "minimum": 1},
         "response": {"type": "object", "additionalProperties": false,

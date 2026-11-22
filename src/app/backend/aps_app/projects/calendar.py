@@ -10,8 +10,8 @@ def finite(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
-def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world=None, executed=(), trace=None):
-    from aps_app.projects.calendar_activities import ActivityProjection, drive_intervals
+def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world=None, executed=(), trace=None, participants=()):
+    from planner.runtime.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
     from aps_app.projects.calendar_axes import axis_ticks, clock_ticks, utc_labels
     from aps_app.projects.calendar_solver import domain_bands, origins
     horizon = plan.scenario.horizon_s
@@ -66,6 +66,13 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
         row['start_utc'] = instant
     movements = drive_intervals(plan.state_trace if trace is None else trace, start, end, roles,
                                 {a.name:a for a in plan.actions}, keys, offset, limit) if roles.stations else []
+    if participants:
+        movements.extend(participant_intervals(plan, world, participants, start, end, keys, offset, limit, projection=roles))
+    by_action = {}
+    for move in movements:
+        by_action.setdefault(move['action_id'], []).append(move)
+    for row in rows:
+        row['activities'] = visible_activities(row['activities'], row['start_s'], row['duration_s'], by_action.get(row['id'], ()))
     bands = domain_bands(plan.diagnostics.get('gds_search_view'),start,end)
     for band in bands:
         band['resources'] = [roles.native.get(r,r) for r in band['resources']]

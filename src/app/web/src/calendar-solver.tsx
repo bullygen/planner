@@ -5,8 +5,12 @@ import {ReactFlow, Position, type Node, type Edge} from '@xyflow/react';
 import {request} from './api.ts';
 import {readableName} from './presentation.ts';
 
-export type SolverOrigin={engine:string|null; version:string|null; methods:string[]; compiled:boolean; network_available:boolean; partial:boolean; edited:boolean; empty:unknown};
+export type SolverOrigin={engine:string|null; version:string|null; methods:string[]; compiled:boolean; network_available:boolean; partial:boolean; edited:boolean; empty:unknown;
+  learned?:{model_id:string;mode:string|null;fallback:boolean|null;reason:string|null;repair_calls:number|null};
+  external?:{module:string;model:string;repaired:boolean;initial_status:string|null;fallback:string|null}};
 export const methodNames:Record<string,string>={solve_gds:'сетевой поиск GDS',greedy:'жадный поиск',min_conflicts:'минимизация конфликтов','scipy.optimize.linear_sum_assignment':'линейное назначение SciPy'};
+const modelModes:Record<string,string>={neural_proposal_gds_repair:'Предложение Transformer с ремонтом GDS',
+  teacher_assist:'Ранжирование планов GDS',neural_guided_search:'Поиск с подсказкой модели'};
 type Value={index:number;start_s:number|null;end_s:number|null;mode:number;omitted:boolean;log_suitability:number|null};
 type Row={action:number;goal:string;resources:string[];modes:{resource:number;amount:number}[][];size:number;selected:number;partial:boolean;values:Value[]};
 type Ref=[number,number];
@@ -27,7 +31,13 @@ export function SlotOrigin({origin,draft}:{origin:SolverOrigin;draft:boolean}){
     origin.methods[0]==='scipy.optimize.linear_sum_assignment') ? calls : [name,calls].filter(Boolean).join(', ');
   return <div className="slot-origin" aria-label="Происхождение расписания">
     <span title={origin.engine ?? undefined}><b>Решатель</b> {origin.edited?'Ручная правка':display}{draft?' (черновик)':''}</span>
-    {origin.compiled && <span>Старты рассчитаны asc-gds {origin.version}{origin.partial?' (часть вариантов)':''}</span>}
+    {origin.learned && <span title={origin.learned.mode ?? undefined}>Модель {origin.learned.model_id} · {modelModes[origin.learned.mode ?? ''] ?? origin.learned.mode}
+      {origin.learned.fallback===true && ' · возврат к базовому решателю: '+(origin.learned.reason ?? 'причина не записана')}
+      {origin.learned.repair_calls!=null && ' · вызовы ремонта: '+origin.learned.repair_calls}</span>}
+    {origin.external && <span>Внешняя модель · {origin.external.module} · {origin.external.model}
+      {origin.external.fallback && ' · возврат к базовому решателю: '+origin.external.fallback}
+      {origin.external.repaired && ' · исходное предложение '+origin.external.initial_status+' · выполнен ремонт'}</span>}
+    {origin.compiled && <span>{origin.learned || origin.external?'Варианты стартов':'Старты рассчитаны'} asc-gds {origin.version}{origin.partial?' (часть вариантов)':''}</span>}
     {Boolean(origin.empty) && <span>Допустимых стартов нет</span>}
   </div>;
 }

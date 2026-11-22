@@ -123,7 +123,7 @@ def _schema():
         'state_conditions': collection('Условия состояния моделей', state_condition_schema(), 'name'),
         'objectives': collection('Общие критерии расписания', _object('Критерий', {
             'name': _text('Имя критерия'), 'metric': _text('Показатель'), 'unit': _text('Единица'),
-            'source': {'type': 'string', 'enum': ['planning'], 'title': 'Источник показателя', 'default': 'planning'},
+            'source': {'type': 'string', 'enum': ['planning','science'], 'title': 'Источник показателя', 'default': 'planning'},
             'direction': {'type': 'string', 'enum': ['min','max'], 'title': 'Направление улучшения'},
         }, ('name','metric','unit','source','direction'))),
         'seed': {'type': 'integer', 'minimum': 0, 'title': 'Зерно общего поиска', 'default': 42},
@@ -132,6 +132,10 @@ def _schema():
             key: {'type': 'integer', 'minimum': 1, 'title': title} for key,title in (
                 ('max_checks','Предел физических проверок'), ('max_grid_cells','Предел размера сетки'),
                 ('iterations','Итерации GDS'), ('restarts','Старты GDS'), ('repair_steps','Шаги исправления GDS'))}, ()),
+        'joint_science': _object('Совместные измерения и обработка L4', {
+            'observation': _text('Модель общих измерений'), 'science': _text('Обработка набора измерений'),
+            'config': {'type':'object', 'title':'Параметры научной модели', 'additionalProperties': True},
+        }, ('observation', 'science', 'config')),
         'workflow_ref': {**_text('Обработка результата'), 'x-project-types': ['PipelineDefinition'],
             'x-empty-label': 'Без дополнительной обработки',
             'description': 'Сохранённые шаги выполняются после L2/L3. Их вход @execution — результат опыта; версии шагов закрепляются вместе с входами.'},

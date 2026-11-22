@@ -32,6 +32,8 @@ class SystemScheduler:
     IMPLEMENTATION_PACKAGES = ("asc-gds",)
     IMPLEMENTATION_FILES: ClassVar = {
         "checker": "../checker.py",
+        "search_view": "search_view.py",
+        "contact_settling": "../../experiment/antenna/system_transfers.py",
         "formulas": "../../../domain/formula_constraints.py",
         "expressions": "../../../domain/expressions.py",
         "precedence_contract": "../../../domain/precedence.py",
@@ -188,6 +190,8 @@ class SystemScheduler:
         trace = SuitabilityTrace(problem.horizon, 0.0, quantum)
         install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
         indices = {goal.name: index for index, goal in enumerate(goals)}
+        from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
+        install_contact_settling(problem, scene, indices)
         for rule in precedences:
             expression = rule["expression"]
             before, after = expression["before"], expression["after"]
@@ -285,6 +289,7 @@ class SystemScheduler:
         options.repair_steps = settings.get("repair_steps", 20)
         audit = ProblemAudit()
         stopped = False
+        solved = None
         method = getattr(self, 'solver_method', 'solve_gds')
         try:
             compiled = audit.compile(problem)
@@ -318,6 +323,7 @@ class SystemScheduler:
                 raise
             stopped = True
             chosen = best
+        from planner.plugins.scheduler.optimization.search_view import search_view
         if chosen is None or (best is None and (stopped or not solved.feasible)):
             return ScheduleCandidate(
                 name="system-search-limit",
@@ -333,14 +339,19 @@ class SystemScheduler:
                     )
                 ],
                 diagnostics={
+                    "gds_search_view": search_view(problem, compiled, goals, solved, [method], 0., intent.seed, None),
+                    "placement_source": "no_accepted_plan",
                     "physical_checks": checks,
                     "cache_hits": hits,
                     "stop_reason": "physical_check_budget" if stopped else "gds_finished_without_feasible",
                     "last_candidate_violations": last_feedback,
                 },
             )
+        solution = solved if solved is not None and solved.feasible else None
         result = self.check(chosen)
         result.diagnostics.update(
+            gds_search_view=search_view(problem, compiled, goals, solution, [method], 0., intent.seed, None),
+            placement_source="solver_assignment" if solution is not None else "physically_validated_gds_candidate",
             solver_calls=[method], engine=self.spec.to_dict(), gds_suitability=trace.report(),
             physical_checks=checks,
             cache_hits=hits,

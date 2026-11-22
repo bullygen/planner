@@ -21,7 +21,7 @@ def evaluation_inputs(intent):
     return {'delay_model': {key: file_identity(path) for key, path in paths.items()}}
 
 
-def provenance_inputs(*, data_root=None, context=None):
+def provenance_inputs(*, data_root=None, context=None, include_project_inputs=True):
     """Только метаданные/потоковые hashes; без импорта Torch или запуска симулятора."""
     from planner.storage.layout import default_root
     from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
@@ -37,7 +37,9 @@ def provenance_inputs(*, data_root=None, context=None):
     gds_binaries = {str(path): content_hash(distribution.locate_file(path)) for path in distribution.files or [] if str(path).endswith(".so")}
     from planner.plugins.science.astrometry.ariadna import runtime_manifest
     active = soap_manifest(soap_installation_root(data_root), data_root=catalogue_root(data_root or default_root()))
-    if active is not None and context is not None:
+    if active is not None and not include_project_inputs:
+        active.pop('actual_assets_sha256',None)
+    elif active is not None and context is not None:
         from planner.plugins.twin.spacecraft.soap_storage import recorded_inputs
         refs = context.model_inputs.get('soap')
         if refs is None:

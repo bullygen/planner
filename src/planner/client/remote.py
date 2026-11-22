@@ -307,9 +307,11 @@ class RemotePlanner:
     def review(self, identity):
         return self._request('GET', '/reviews/' + _identifier(identity))
 
-    def configure(self, branch_id, base_revision, entity, *, source_text=None, source_origin=None, request_key=None):
+    def configure(self, branch_id, base_revision, entity, *, source_text=None, source_origin=None, bindings=None, json_origin=None, request_key=None):
         return self._request('POST', '/branches/' + _identifier(branch_id) + '/configure',
                              body={'base_revision': base_revision, 'entity': entity, 'source_text': source_text,
+                                   **({'bindings':bindings} if bindings is not None else {}),
+                                   **({'json_origin':json_origin} if json_origin is not None else {}),
                                    **({'source_origin': source_origin} if source_origin is not None else {})},
                              request_key=request_key)
 
@@ -344,11 +346,14 @@ class RemotePlanner:
             request_key=key)
         return JobHandle(self, _identifier(response['job_id']), response['revision'], key)
 
-    def submit_pipeline(self, branch_id, revision, pipeline_name, *, bindings=None, compute_budget=None, request_key=None, environment=None):
+    def submit_pipeline(self, branch_id, revision, pipeline_name, *, bindings=None, compute_budget=None, request_key=None, environment=None, execution_kind='worker'):
+        if execution_kind not in ('worker','trainer'):
+            raise RemoteError('REMOTE_INPUT_INVALID','Для графа выберите очередь worker или trainer')
         attributes = {'bindings': bindings or {}}
         if compute_budget is not None:
             attributes['compute_budget'] = compute_budget
-        return self.submit(branch_id, revision, 'run_pipeline', pipeline_name, attributes=attributes,
+        operation='run_training_pipeline' if execution_kind=='trainer' else 'run_pipeline'
+        return self.submit(branch_id, revision, operation, pipeline_name, attributes=attributes,
                            request_key=request_key, environment=environment)
 
     def environments(self):

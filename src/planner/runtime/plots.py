@@ -12,7 +12,7 @@ Figure = require_module('matplotlib.figure', extra='models').Figure
 _DRAW_LOCK = threading.Lock()
 
 
-def render_plot(entity, kind, *, field=None, plugins=None):
+def render_plot(entity, kind, *, field=None, plugins=None, planner=None):
     """Вернуть PNG по фактическим результатам; отсутствие данных не рисует фиктивную кривую."""
     # Font renderer Matplotlib разделяет caches даже между независимыми Figure.
     with _DRAW_LOCK:
@@ -27,22 +27,13 @@ def render_plot(entity, kind, *, field=None, plugins=None):
             axis.spines[["top", "right"]].set_visible(False)
         axis.grid(alpha=.16)
         axis.set_axisbelow(True)
-        schedule = getattr(entity, "schedule", entity)
+        if kind == 'schedule' and planner is not None:
+            entity = planner.materialize(entity)
         if view is not None:
             view.draw(figure, axis, entity, kind, field)
         elif kind == "schedule":
-            actions = getattr(schedule, "actions", [])
-            if not actions:
-                raise PlannerError("PLOT_EMPTY", "Объект не содержит действий расписания")
-            labels = sorted({r for action in actions for r in action.resources}) or ["План"]
-            for action in actions:
-                for resource in action.resources or ["План"]:
-                    row = labels.index(resource)
-                    axis.barh(row, action.duration_s, left=action.start_s, height=.56,
-                              color="#d59b38" if action.locked else "#157a87", alpha=.8)
-                    if len(actions) < 30:
-                        axis.annotate(action.target_id, (action.start_s, row + .34), fontsize=7)
-            axis.set(yticks=range(len(labels)), yticklabels=labels, xlabel="Время от эпохи, с", title="Расписание и занятость ресурсов")
+            from planner.runtime.schedule_plot import draw_schedule_rows
+            draw_schedule_rows(figure, axis, entity, planner=planner)
         elif kind == "resources":
             description, groups = telemetry_series(entity, field, plugins=plugins)
             for group in groups:
