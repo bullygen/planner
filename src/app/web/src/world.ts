@@ -22,6 +22,26 @@ export function instrumentBinding(world: World, componentId: string, items: Reco
   return { input, id, definition, model: definition.measurement_model };
 }
 
+/** A single compiled physical input can supply a common L4 profile for all participating instruments. */
+export function worldScienceProfile(world: World, items: Record<string, Entity>) {
+  const links=world.data.model_bindings ?? [];
+  const inputs=new Set(links.map(b=>b.input_ref).filter(Boolean));
+  if(inputs.size!==1)return null;
+  const [name]=inputs;
+  const input=items[name];
+  const scene=input?.scenario as {scenario?:string;profile?:{observation?:string;science?:string};
+    config?:{science?:{delay_model?:{engine?:string}}}} | undefined;
+  const observation=scene?.profile?.observation;
+  if(input?.type!=='ExperimentIntent' || typeof observation!=='string' || !observation)return null;
+  const used=new Set((world.data.observations ?? []).flatMap((r:{instrument_ids?:string[]})=>r.instrument_ids ?? []));
+  const bound=new Set(links.filter(b=>b.input_ref===name && b.object_id).map(b=>b.component_id));
+  const instruments=world.data.components.filter(c=>used.has(c.id) && bound.has(c.id) && c.roles.includes('instrument'));
+  if(!instruments.length)return null;
+  const eop=scene?.scenario==='antennaarray' && observation==='eop';
+  return {input,observation,science:scene?.profile?.science,instruments,eop,
+    delayEngine:eop ? scene?.config?.science?.delay_model?.engine : undefined};
+}
+
 export function worldProjection(world: World, pipeline: Pipeline, bindings: Record<string, string>, positions: Positions,
   items: Record<string, Entity>, visibleModels: string[] = []) {
   const nodes: Node[] = [], edges: Edge[] = [];
@@ -43,28 +63,66 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
       data: { kind: 'model', ref: name, label: name, subtitle: model?.scenario?.profile?.twin ? 'L3 · ' + model.scenario.profile.twin : 'Вход внешней модели',
         description: model?.scenario?.scenario ?? model?.format_id ?? 'Вход недоступен' } });
   }
+  const mounted = new Map(mounts.map(m => [m.instrument_id, m.carrier_id]));
+  const carrierRows = new Map<string,number>(), instrumentRows = new Map<string,number>();
+  let nextY=25;
+  for(const carrier of physicalComponents.filter(c=>!mounted.has(c.id))){
+    carrierRows.set(carrier.id,nextY);
+    nextY+=145;
+    for(const child of physicalComponents.filter(c=>mounted.get(c.id)===carrier.id)){
+      instrumentRows.set(child.id,nextY);
+      nextY+=145;
+    }
+  }
+  const groundNode=(name:string)=>'ground-drive:'+name;
+  const groundModels=new Set(modelNames.filter(name=>(items[name] as any)?.scenario?.config?.ground_drive?.engine==='antenna'));
+  for(const [index,name] of [...groundModels].entries()){
+    const id=groundNode(name);
+    nodes.push({id,type:'world',position:positions[id] ?? {x:10,y:60+(modelNames.length+index)*170},
+      data:{kind:'ground_drive',ref:name,label:'Привод наземных антенн',subtitle:'L3 · antenna',description:name}});
+  }
   for (const [index, component] of physicalComponents.entries()) {
     const bound = modelBindings.some(item => item.component_id === component.id && item.input_ref && item.object_id);
-    nodes.push({ id: componentNode(component.id), type: 'world', position: positions[componentNode(component.id)] ?? { x: 360 + (index % 2) * 280, y: 30 + Math.floor(index / 2) * 170 },
+    const y=instrumentRows.get(component.id) ?? carrierRows.get(component.id);
+    const layout=mounts.length && y!==undefined ? {x:mounted.has(component.id)?560:530,y}
+      : {x:360+(index%2)*280,y:30+Math.floor(index/2)*170};
+    nodes.push({ id: componentNode(component.id), type: 'world', position: positions[componentNode(component.id)] ?? layout,
       data: { kind: 'component', ref: component.id, label: component.title, subtitle: component.kind,
         roles: component.roles, description: bound ? 'Задана привязка модели' : 'Модель не привязана' } });
-    edges.push({ id: 'member:' + component.id, source: componentNode(component.id), target: 'world', sourceHandle: 'member', targetHandle: 'member',
+    if(!mounted.has(component.id)) edges.push({ id: 'member:' + component.id, source: componentNode(component.id), target: 'world', sourceHandle: 'member', targetHandle: 'member',
       label: 'состав', className: 'world-edge-member', deletable: false });
   }
   let measurementIndex = 0;
   for (const component of physicalComponents) {
     const instrument = instrumentBinding(world, component.id, items);
     if (!instrument) continue;
+    if (!instrument.model) {
+      const node=nodes.find(row=>row.id===componentNode(component.id));
+      if(node)node.data.description='Состояние носителя · отдельный прибор';
+      continue;
+    }
     const id = instrumentModelNode(component.id);
-    nodes.push({ id, type: 'world', position: positions[id] ?? { x: 10, y: 60 + (modelNames.length + measurementIndex++) * 170 },
+    nodes.push({ id, type: 'world', position: positions[id] ?? { x: 10, y: 60 + (modelNames.length + groundModels.size + measurementIndex++) * 170 },
       data: { kind: 'instrument_model', ref: component.id,
-        label: instrument.model?.observation ?? 'Модель измерения не задана',
+        label: instrument.model.observation,
         subtitle: 'Прибор · ' + component.title, description: 'L4.generate · ' + instrument.id } });
     const node = nodes.find(row => row.id === componentNode(component.id));
     if (node) node.data.description = 'Состояние носителя · отдельный прибор';
     edges.push({ id: 'measurement:' + component.id, source: id, target: componentNode(component.id),
       sourceHandle: 'measurement', targetHandle: 'model', label: 'модель измерения',
       className: 'world-edge-measurement', deletable: false });
+  }
+  const scienceProfile=worldScienceProfile(world,items);
+  const profileId=scienceProfile ? 'science-profile:'+scienceProfile.input.name : '';
+  if(scienceProfile){
+    const {eop,observation,delayEngine,instruments,input}=scienceProfile;
+    nodes.push({id:profileId,type:'world',position:positions[profileId] ?? {x:970,y:650},
+      data:{kind:'science_profile',ref:input.name,subtitle:eop?'L4 · общая модель сети':'L4 · профиль наблюдений',
+        label:eop?'Межстанционные задержки':observation,
+        description:eop?[observation,delayEngine==='ariadna'?'ARIADNA':delayEngine].filter(Boolean).join(' · '):input.name}});
+    for(const instrument of instruments)edges.push({id:'profile-feed:'+instrument.id,
+      source:componentNode(instrument.id),sourceHandle:'member',target:profileId,targetHandle:'participants',
+      className:'world-edge-measurement',deletable:false});
   }
   nodes.push({ id: 'world', type: 'world', position: positions.world ?? { x: 1000, y: 70 },
     data: { kind: 'system', label: data.system_id || world.name || 'Мир', subtitle: 'Общий состав и программа', description: 'DataProduct · ' + world.name } });
@@ -77,10 +135,16 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     label: 'цели', className: 'world-edge-data', deletable: false });
   for (const [index, row] of modelBindings.entries()) {
     if (catalogueIds.has(row.component_id) || !modelNames.includes(row.input_ref) || !componentIds.has(row.component_id)) continue;
-    edges.push({ id: 'binding:' + index, source: modelNode(row.input_ref), target: componentNode(row.component_id), sourceHandle: 'model', targetHandle: 'model',
+    const parent=mounted.get(row.component_id);
+    // The mount already leads to this physical input through the carrier.
+    // Keep the instrument binding in the saved model and its inspector.
+    if(parent && modelBindings.some(b=>b.component_id===parent && b.input_ref===row.input_ref && b.object_id))continue;
+    const input=groundModels.has(row.input_ref) && String(row.object_id).startsWith('station:')
+      ? groundNode(row.input_ref) : modelNode(row.input_ref);
+    edges.push({ id: 'binding:' + index, source: input, target: componentNode(row.component_id), sourceHandle: 'model', targetHandle: 'model',
       label: row.object_id || 'выбрать объект модели', className: 'world-edge-model', deletable: false });
   }
-  for (const [index, row] of mounts.entries()) edges.push({ id: 'mount:' + index,
+  for (const [index, row] of mounts.entries()) edges.push({ id: 'mount:' + index, type:'straight',
     source: componentNode(row.instrument_id), target: componentNode(row.carrier_id), sourceHandle: 'mount', targetHandle: 'carrier',
     label: 'установлен на', className: 'world-edge-mount', deletable: false });
   for (const row of connections) edges.push({ id: 'connection:' + row.id, source: componentNode(row.transmitter_id), target: componentNode(row.receiver_id),
@@ -89,6 +153,28 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   if (aliases.length) {
     const graph = projection(pipeline, bindings, {});
     const depths = dependencyDepths(graph.nodes, graph.edges), lanes = new Map<number, number>();
+    // Follow whole-object inputs only. An ordering dependency or an unrelated script does not carry the profile.
+    const stages=new Map<string,string>(aliases.map(alias=>[alias,'world']));
+    if(scienceProfile){
+      let previous=Object.keys(bindings).at(-1);
+      const objectInputs=new Map<string,string|undefined>();
+      for(const [key,step] of Object.entries(pipeline.steps)){
+        objectInputs.set(key,step.obj===undefined ? previous : typeof step.obj==='string' && step.obj.startsWith('@') ? step.obj.slice(1) : undefined);
+        previous=key;
+      }
+      for(const n of [...graph.nodes].sort((a,b)=>(depths.get(a.id)??0)-(depths.get(b.id)??0))){
+        const step=pipeline.steps[n.id];
+        if(!step)continue;
+        const parent=stages.get(objectInputs.get(n.id) ?? '');
+        const op=step.operation==='run_task' ? step.attributes?.task ?? step.task : step.operation;
+        if(parent==='world' && op==='bind_experiment_system')stages.set(n.id,'bound');
+        if(parent==='bound' && op==='compile_experiment_system')stages.set(n.id,'intent');
+        if((parent==='intent' && op==='schedule') || (parent==='plan' && (op==='check'||op==='repair')))stages.set(n.id,'plan');
+        if(parent==='plan' && op==='simulate')stages.set(n.id,'execution');
+        if(parent==='execution' && op==='synthesize')stages.set(n.id,'measurements');
+        if(parent==='measurements' && op==='infer')stages.set(n.id,'estimate');
+      }
+    }
     const visible = graph.nodes.filter(node => !aliases.includes(node.id));
     const firstDepth = visible.length ? Math.min(...visible.map(node => depths.get(node.id) ?? 0)) : 0;
     const remap = (id: string) => aliases.includes(id) ? 'world' : 'calculation:' + id;
@@ -100,9 +186,13 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
       const task = step?.attributes?.task ?? step?.task;
       const level = step?.operation === 'schedule' ? 'L2' : step?.operation === 'simulate' ? 'L3'
         : ['synthesize', 'infer'].includes(step?.operation) || task === 'synthesize_instrument' ? 'L4' : '';
+      const stage=stages.get(node.id);
+      const provider=stage==='measurements'?scienceProfile?.observation:stage==='estimate'?scienceProfile?.science:undefined;
+      if(stage==='measurements')edges.push({id:'profile-step:'+node.id,source:profileId,sourceHandle:'profile-out',
+        target:remap(node.id),targetHandle:'profile-in',className:'world-edge-measurement',deletable:false});
       nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320 + lane * 280, y: 20 + (depth - firstDepth) * 140 },
-        data: { kind: step ? 'operation' : 'input', ref: node.id, label: step ? `${level} ${step.operation}`.trim() : node.id,
-          subtitle: task ?? (step ? 'Операция MSB' : bindings[node.id]), description: node.id } });
+        data: { kind: step ? 'operation' : 'input', ref: node.id, profilePort:stage==='measurements', label: step ? `${level} ${step.operation}`.trim() : node.id,
+          subtitle: provider ? ((stage==='measurements'?'Модель измерений':scienceProfile?.eop && provider==='fisher'?'Оценка ПВЗ':'Оценивание')+' · '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : bindings[node.id]), description: task ?? node.id } });
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));

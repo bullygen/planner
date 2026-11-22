@@ -11,7 +11,10 @@ METADATA={'provenance','payload_refs','units','telemetry_units','artifacts','typ
 LABELS={'entry_state':'Состояние на входе','movement':'Перенаведение','axis_motion':'Движение осей',
         'ready_s':'Момент готовности','az_deg':'Азимут','el_deg':'Высота','observed_delay_s':'Измеренная задержка',
         'expected_delay_s':'Ожидаемая задержка','reference_delay_s':'Опорная задержка','usable':'Пригодность измерения',
-        'cumulative_slew_deg':'Накопленный путь','angular_path_deg':'Угловой путь','duration_s':'Длительность'}
+        'cumulative_slew_deg':'Накопленный путь','angular_path_deg':'Угловой путь','duration_s':'Длительность',
+        'visibility_real':'Действительная часть видности','visibility_imag':'Мнимая часть видности',
+        'sigma_visibility':'Тепловой шум видности','channel_flux_jy':'Поток в спектральном канале','axis_samples':'Привод антенны',
+        'az_rate_deg_s':'Скорость по азимуту','el_rate_deg_s':'Скорость по высоте'}
 
 
 def _number(value):
@@ -84,6 +87,8 @@ def _leaves(obj, path, clock, group, selected):
 def observations(row,selected=None):
     if isinstance(row,dict):
         group=tuple(str(row[k]) for k in IDENTITY if isinstance(row.get(k),(str,int)))
+        if 'ground_station_id' in row:
+            group += tuple(str(row[k]) for k in ('ground_station_id','band','target_id') if isinstance(row.get(k),str))
         yield from _leaves(row,(),None,group,selected)
 
 
@@ -107,12 +112,21 @@ def discover(rows, prefix, source, role, units, descriptors):
         yield row
 
 
-def sample_channel(rows, path, *, kind, reduce):
+def sample_channel(rows, path, *, kind, reduce, timed_exposures=False, usable_intervals=False):
     categories={}
     clipped=False
     def stream():
         nonlocal clipped
+        previous_end = {}
         for record in rows:
+            if not isinstance(record, dict):
+                continue
+            start, end = (record.get('start_s'), record.get('end_s')) if timed_exposures else (None, None)
+            intervals = record.get('usable_intervals_s') if usable_intervals else None
+            if (isinstance(intervals, list) and intervals and
+                    all(isinstance(span,(list,tuple)) and len(span)==2 and all(_number(x) for x in span)
+                        and span[0]<span[1] for span in intervals)):
+                start, end = min(span[0] for span in intervals), max(span[1] for span in intervals)
             for _,t,group,v in observations(record,path):
                 if kind=='switch' and type(v) is bool:
                     y=float(v)
@@ -126,7 +140,13 @@ def sample_channel(rows, path, *, kind, reduce):
                         y=float(categories.setdefault(v,len(categories)))
                 else:
                     y=None
-                yield group,{'label':' · '.join(group) or label(path)},t,y
+                series = {'label':' · '.join(group) or label(path)}
+                if _number(start) and _number(end) and start <= t <= end and start < end:
+                    last = previous_end.get(group)
+                    if last is not None and last < start:
+                        yield group, series, last, None
+                    previous_end[group] = max(last, end) if last is not None else end
+                yield group,series,t,y
     data=reduce(stream())
     if kind=='category' and categories:
         data['axis']={'range':[-.5,max(.5,len(categories)-.5)],'values':list(categories.values()),'labels':list(categories),'power':0,'offset':0,'note':''}

@@ -27,6 +27,7 @@ CONFIGURATION_FIELDS = {
     "objectives",
     "science",
     "system_instruments",
+    "system_support_goal_ids",
     "system_transmitters",
     "module_parameters",
     "parameter_registry",
@@ -135,17 +136,32 @@ def prepare_spacecraft_program(source, context):
     связи; здесь они не заменяются независимыми либо упрощёнными действиями.
     """
     scene, system = source.scenario, context.system
+    if scene.scenario == "svlbi" and "svlbi_receivers" in scene.config:
+        from .array_program import prepare_array_program
+        return prepare_array_program(source, context)
     if scene.scenario != "spacecraft":
         raise PlannerError(
             "SYSTEM_PROGRAM_UNAVAILABLE", "Этот перевод относится к одиночному телескопу spacecraft"
         )
     config = scene.config
     science = config.get('science')
+    support_ids = config.get('system_support_goal_ids', [])
+    if (not isinstance(support_ids, list) or any(not isinstance(key, str) or not key for key in support_ids)
+            or len(set(support_ids)) != len(support_ids)):
+        raise PlannerError("SYSTEM_PROGRAM_COVERAGE", "Укажите разные имена служебных действий физического входа")
+    available = {goal.name: goal for goal in source.goals.get_items()}
+    if any(key not in available or available[key].parameters.get("produces_observations") is not False for key in support_ids):
+        raise PlannerError("SYSTEM_PROGRAM_COVERAGE", "Служебная цель должна существовать и не формировать измерения")
+    # Only precedence between retained support actions is unchanged by a new observing programme.
+    def support_rule(rule):
+        expr = rule.get('expression', {}) if isinstance(rule, dict) else {}
+        return (expr.get('kind') == 'precedence' and expr.get('before') in support_ids
+                and expr.get('after') in support_ids)
     if (
         source.initial_schedule is not None
         or source.blocks
         or source.decisions
-        or config.get("constraints")
+        or any(not support_rule(rule) for rule in config.get("constraints", []))
         or (science is not None and (not isinstance(science, dict) or science.get('failed_scans')))
         or set(config) - CONFIGURATION_FIELDS
     ):
@@ -230,6 +246,10 @@ def prepare_spacecraft_program(source, context):
         goals.add(goal)
     from planner.plugins.experiment.spacecraft.system_transfers import prepare_transfers
     prepare_transfers(source, context, goals)
+    for key in support_ids:
+        if key in goals.items:
+            raise PlannerError("SYSTEM_PROGRAM_COVERAGE", "Имя служебной цели уже занято в новой программе", goal=key)
+        goals.add(available[key].clone())
     result = source.clone()
     result.goals, result.decisions, result.blocks, result.initial_schedule = goals, {}, [], None
-    return context.result(result)
+    return context.result(result, support_goals=support_ids)

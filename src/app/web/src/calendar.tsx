@@ -6,11 +6,12 @@ import { budgetErrors, environmentError } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from './submission.ts';
 import { readableName, when, shownJson } from './presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
-import type { AxisTicks, CalendarAction, DensityBin, DomainBand, Interval } from './calendar-figure.tsx';
+import type { AxisTicks, CalendarAction, DensityBin, DomainBand, Interval, PickedActivity } from './calendar-figure.tsx';
+import {activityStyle,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
 
-type Plan = { solver_origin:SolverOrigin; domain_bands:DomainBand[]; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
+type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; domain_bands:DomainBand[]; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
   time_scale: string; scheduler_id?:string; program_source?: string; horizon_s: number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
   diagnostics: {engine?:{name:string;plugin_version?:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
     stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
@@ -36,6 +37,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const [detailsOpen,setDetailsOpen]=useState(false);
   const [selected, select] = useState(''), [zone, setZone] = useState('UTC');
   const [station,setStation]=useState('');
+  const [activity,setActivity]=useState<PickedActivity|null>(null);
   const [cursor,setCursor]=useState<number|null>(null);
   const [range, setRange] = useState<[number, number] | null>(null), [offset, setOffset] = useState(0);
   const [left, setLeft] = useState(''), [right, setRight] = useState('');
@@ -59,7 +61,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     if(matches.length===1)select(matches[0].id);
   }
   function pickAction(key:string){
-    select(key);setDetailsOpen(true);
+    setActivity(null);select(key);setDetailsOpen(true);
     const placement=draft.edits[key] ?? plan?.actions.find(a=>a.id===key);
     if(placement) setCursor(placement.start_s);
   }
@@ -72,6 +74,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     setRepairStart(String(win?.[0] ?? 0)); setRepairEnd(String(win?.[1] ?? plan?.horizon_s ?? ''));
   }, [id, plan, action]);
   function edit(key: string, patch: Patch) {
+    setActivity(null);
     if (!editable || busy || draft.pending) return;
     if (!Number.isFinite(patch.start_s) || !Number.isFinite(patch.duration_s) || patch.duration_s <= 0) {
       setError('Укажите конечное начало и положительную длительность.'); return;
@@ -137,24 +140,35 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       <label>До, с<input type="number" value={right} onChange={e => setRight(e.target.value)} /></label>
       <button onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
         visit([a,b]); } else setError('Проверьте границы периода.'); }}>Показать период</button></details></div>
-    <p className="calendar-key"><span>План</span><span>Окно цели</span>{plan.solver_origin.compiled && <span className="gds-starts">Старты GDS, шаг {plan.diagnostics.planning_quantum_s} с</span>}
+    <p className="calendar-key"><span className="goal-window">Окно цели (сверху)</span>{plan.solver_origin.compiled && <span className="gds-starts">Старты GDS (снизу), шаг {plan.diagnostics.planning_quantum_s} с</span>}
+      {[...new Set([...plan.actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
+        <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
       {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
     <div className="calendar-controls" role="group" aria-label="Масштаб расписания">
       <span id="calendar-gestures">Сдвиг — перетащить, масштаб — колесо, выделение — Shift и мышь.</span>
     </div>
     {query.isPlaceholderData && <small role="status">Загрузка действий выбранного интервала…</small>}
+    {activity && <p className="selected-activity" role="status" aria-label="Выбранная операция">
+      <strong>{plan.resource_labels?.[activity.actor] ?? activity.actor} · {activityStyle(activity.mode).label}</strong>
+      {' · '+activity.target+' · '+activity.start_s.toLocaleString('ru-RU',{maximumFractionDigits:2})+'–'+(activity.start_s+activity.duration_s).toLocaleString('ru-RU',{maximumFractionDigits:2})+' с · '+(basisLabels[activity.basis] ?? activity.basis)}</p>}
     <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation} onScan={(key,t)=>{
         select(key);setCursor(t);if(!plan.actions.some(a=>a.id===key))visit([t,t+(visible[1]-visible[0])]);
       }} networkAvailable={plan.solver_origin.network_available} selectedGoal={action?.goal ?? ''}
-      actions={plan.actions} density={plan.density} domains={plan.domain_bands} quantum={plan.diagnostics.planning_quantum_s ?? 0}
+      actions={plan.actions} driveIntervals={plan.drive_intervals ?? []} resourceLabels={plan.resource_labels ?? {}} density={plan.density} domains={plan.domain_bands} quantum={plan.diagnostics.planning_quantum_s ?? 0}
       edits={draft.edits} clockUtc={plan.clock_ticks_utc} ticks={plan.time_axis} clockTicks={plan.clock_ticks_s}
       range={visible} horizon={plan.horizon_s} zone={zone} editable={canEdit} selected={id} cursor={cursor}
-      onWindow={visit} onSelect={pickAction} onEdit={edit} onPickTime={pickTime}/>
+      onWindow={visit} onActivity={part=>{
+        if(part.derived){select(part.parent);setCursor(part.start_s);setDetailsOpen(false);}
+        else pickAction(part.parent);
+        setActivity(part);
+      }} onEdit={edit} onPickTime={pickTime}/>
     {(offset>0 || plan.next_offset !== null) && <p>Действия {offset+1}–{offset+plan.actions.length} из {plan.matched}. Выделите участок для подробностей. <button disabled={!offset} onClick={() => setOffset(Math.max(0,offset-100))}>Предыдущие действия</button>
       <button disabled={plan.next_offset === null} onClick={() => setOffset(plan.next_offset ?? offset)}>Следующие действия</button></p>}
     {plan.violation_count>0 && <section aria-label="Нарушения расписания"><h3>Нарушения ({plan.violation_count})</h3>
       {plan.violations.map((v,i)=><p key={i}><strong>{v.code}</strong> {v.activity_ids.join(', ')} — {v.message}</p>)}</section>}
     <details open={detailsOpen} onToggle={e=>{if(e.target===e.currentTarget)setDetailsOpen(e.currentTarget.open);}}><summary>{editable?'Правка и проверка':'Сведения о скане'}</summary>
+    {action?.activities && <ul aria-label="Операции участников">{action.activities.map(part=>
+      <li key={part.actor}><strong>{plan.resource_labels?.[part.actor] ?? part.actor}</strong> · {activityStyle(part.mode).label} · {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul>}
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
       {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{action.target ?? action.goal}</span>
       <label>Начало, с<input type="number" step="any" value={start} onChange={e => setStart(e.target.value)} /></label>

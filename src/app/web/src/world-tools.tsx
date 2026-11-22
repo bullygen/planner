@@ -3,7 +3,7 @@ import ContractForm from './contract-forms.tsx';
 import type { DomainContext } from './domain-fields.tsx';
 import type { Entity } from './api.ts';
 import type { World, WorldSelection } from './world.ts';
-import { instrumentBinding } from './world.ts';
+import { instrumentBinding, worldScienceProfile } from './world.ts';
 import { inputContract } from './input-contracts.ts';
 import { readableName } from './presentation.ts';
 import { twinConnection } from './twin-connection.ts';
@@ -38,7 +38,7 @@ function ConnectedModels({actions}:{actions:WorldActions}){
       {bindings.map((row,i)=>{
         if(row.component_id!==carrier.id) return null;
         const input=context.project.items?.[row.input_ref], scene=input?.scenario as Record<string,any>|undefined;
-        const link=twinConnection(scene,context.catalogue);
+        const link=twinConnection(scene,context.catalogue,row.object_id);
         return <div key={i}><p>Вход · {readableName(row.input_ref,'Не выбран')} · {readableName(row.object_id,'Объект не выбран')}</p>
           <p>Исполнение L3 · {link.model}</p><p>{link.oracle}</p>
           <button onClick={()=>actions.select({section:'binding',id:String(i)})}>Настроить привязку</button></div>;
@@ -90,6 +90,19 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
 export function WorldInspector({ actions }: { actions: WorldActions }) {
   const { world, selection, context } = actions;
   if (!world || !selection || !context) return <section className="panel-content"><p>Выберите объект или связь мира на доске.</p></section>;
+  if(selection.section==='science_profile'){
+    const profile=worldScienceProfile(world,context.project.items ?? {});
+    if(!profile || profile.input.name!==selection.id)return <p>Профиль измерений недоступен в этой версии мира.</p>;
+    return <section className="panel-content"><h2>{profile.eop?'Межстанционные задержки':'Профиль наблюдений'}</h2>
+      <p>{profile.eop?'Каждая пара приёмников совместного скана даёт одну задержку в секундах.':'Модель использует исполненные наблюдения этой программы.'}</p>
+      <p>Участники · {profile.instruments.map(c=>c.title).join(', ')}</p>
+      <dl><dt>Синтез измерений · synthesize</dt><dd>{profile.observation}</dd>
+        {profile.eop && <><dt>Расчёт задержек</dt><dd>{profile.delayEngine==='ariadna'?'ARIADNA':profile.delayEngine ?? 'Не задан'}</dd></>}
+        <dt>Оценивание · infer</dt><dd>{profile.science ?? 'Не задано'}</dd></dl>
+      {profile.eop && profile.science==='fisher' && <p>По базовым задержкам оцениваются поправки xp, yp (рад) и UT1 (с) вместе с параметрами часов и атмосферы. В результате доступны оценка, ранг данных и неопределённости.</p>}
+      <button disabled={!actions.editable} onClick={()=>actions.copyModel(profile.input)}>Новая версия физического входа</button>
+    </section>;
+  }
   if (selection.section === 'instrument_model') {
     const bound = instrumentBinding(world, selection.id, context.project.items ?? {});
     return <section className="panel-content"><h2>Модель измерения прибора</h2>
@@ -98,6 +111,18 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
       {bound?.model?.science && <p>Обработка: {bound.model.science}</p>}
       <p>Измерения использует отдельная операция «Получить измерения выбранного прибора». История движения носителя сохраняется общей.</p>
       <button disabled={!actions.editable || !bound?.input} onClick={() => bound && actions.copyModel(bound.input)}>Новая версия входа с параметрами прибора</button>
+    </section>;
+  }
+  if (selection.section === 'ground_drive') {
+    const input=context.project.items?.[selection.id], scene=input?.scenario as Record<string,any>|undefined;
+    const stations=scene?.config?.ground_drive?.engine==='antenna' ? scene.config.stations ?? [] : [];
+    return <section className="panel-content"><h2>Привод наземных антенн</h2>
+      {stations.map((station:Record<string,any>)=><section key={station.station_id}><h3>{station.name ?? station.station_id}</h3>
+        <p>Предел по азимуту · {station.max_az_speed_deg_s} °/с</p><p>Предел по высоте · {station.max_el_speed_deg_s} °/с</p>
+        <p>Успокоение · {station.settle_s} с</p>
+      </section>)}
+      <p>Скорости во время движения доступны в календаре завершённого задания.</p>
+      <button disabled={!actions.editable || !input} onClick={()=>input && actions.copyModel(input)}>Новая версия физического входа</button>
     </section>;
   }
   if (selection.section === 'model') {

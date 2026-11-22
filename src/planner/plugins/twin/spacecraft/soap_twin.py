@@ -115,6 +115,8 @@ class SoapTwin:
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
                             "wheel_inputs": 'spacecraft_wheels.py',
                             "orientation": '../../../physics/spacecraft/orientation.py', "instrument": 'spacecraft_instrument.py',
+                            "ground_drive": '../antenna/ground_drive.py', "antenna_trace": '../antenna/antennaarray.py',
+                            "antenna_kinematics": '../../../physics/antenna/antenna.py', "antenna_axis_motion": '../../../physics/antenna/antenna_motion.py',
                             "sky_field": '../../../physics/spacecraft/sky_field.py',
                             "resource_balance": 'spacecraft_resources.py', "thermal_inputs": 'spacecraft_thermal.py',
                             "battery_inputs": 'spacecraft_battery.py',
@@ -145,11 +147,12 @@ class SoapTwin:
         from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
         return SpacecraftResourceLedger(**configuration)
 
-    def __init__(self, simulator=None, *, artifact_store=None, project_id=None, run_directory=None, pinned_inputs=None):
+    def __init__(self, simulator=None, *, artifact_store=None, project_id=None, run_directory=None, pinned_inputs=None, ground_twin=None):
         self._simulator = simulator
         self._owns_simulator = simulator is None
         self._temporary_data = self._files_view = self._runtime_owner = None
         self.run_directory, self.pinned_inputs = run_directory, pinned_inputs
+        self.ground_twin = ground_twin
         self.artifact_store, self.project_id = artifact_store, project_id
         self.cancelled = None
         self.resource_control_check = None
@@ -475,6 +478,16 @@ class SoapTwin:
             errors.extend(extra)
             rejected = {action for error in extra for action in error.activity_ids}
             executed = [action for action in executed if action.name not in rejected]
+        ground_trace = []
+        if 'ground_drive' in config:
+            from planner.plugins.twin.antenna.ground_drive import ground_drive_trace
+            if self.ground_twin is None:
+                from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+                self.ground_twin = AntennaTwin()
+            ground_errors, ground_trace, ground_states, ground_scans = ground_drive_trace(schedule,self.ground_twin)
+            errors.extend(ground_errors)
+            executed = [a for a in executed if a.kind not in ('calibration_scan','science_scan') or a.name in ground_scans]
+            final['ground_stations'] = ground_states
         from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies
         # Prefix L2 ещё может ожидать будущую калибровку; если она присутствует,
         # её неуспешное исполнение уже исключает все зависимые measurements.
@@ -502,6 +515,14 @@ class SoapTwin:
                                             "Удержание проверяется на выходной сетке SOAP; точность задаётся output_step"])
         from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
         output = monitor_spacecraft(schedule, output)
+        if 'ground_drive' in config:
+            from planner.plugins.twin.antenna.antennaarray import AXIS_SAMPLE_UNITS
+            output.telemetry.extend(ground_trace)
+            output.telemetry_units.update(AXIS_SAMPLE_UNITS)
+            output.provenance['ground_drive'] = {'engine_id':'antenna','engine':self.ground_twin.spec.clone(), 'entrypoint':'drive_trace',
+                'time_basis':'same scheduled scans as spacecraft', 'accepted_scan_ids':sorted(ground_scans),
+                'model':'continuous-tracking-v3'}
+            output.applicability.append('Ground drives: rigid Az–El axes; empirical servo errors are not modelled')
         summary = summarize(output)
         output.metrics, output.metric_units = summary['metrics'], summary['metric_units']
         output.provenance['execution_metrics'] = summary['provenance']

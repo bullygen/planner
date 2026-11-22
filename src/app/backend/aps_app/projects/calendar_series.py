@@ -247,7 +247,9 @@ def project_series(project, publications, job, output, plan, step, field, start,
                 raise PlannerError('PLOT_EMPTY','Неизвестный тип ряда')
             path=raw.parse_path(identity)
             return {'field':field,'label':raw.label(path),'range_s':[start,end],
-                    **raw.sample_channel(rows,path,kind=kind,reduce=samples)}
+                    **raw.sample_channel(rows,path,kind=kind,reduce=samples,
+                        timed_exposures=trace_field=='records' and units.get('start_s')=='s' and units.get('end_s')=='s',
+                        usable_intervals=trace_field=='records' and units.get('exposure_s')=='s')}
         else:
             desc, points = telemetry_points(entity, field[len(source)+1:], rows=rows, include_gaps=True)
             return {'field':field, 'label':desc['label'], 'unit':desc['unit'], 'range_s':[start,end],

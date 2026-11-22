@@ -94,7 +94,10 @@ class ProjectReviews:
         target_inputs = target_row['model_inputs_ref']
         if (target != record['base_revision'] and incoming_inputs and target_inputs and incoming_inputs != target_inputs
                 and any(requires_soap(source_doc['items'][name]) for name in additions)):
-            conflicts.append('Таблицы SOAP')
+            source_tables = self._revision_inputs(project, source_row)['soap']
+            target_tables = self._revision_inputs(project, target_row)['soap']
+            if source_tables and target_tables:
+                conflicts.append('Таблицы SOAP')
         return changed, additions, conflicts, source_row, source_doc, target_snapshot
 
     def propose(self, project, actor, *, branch, revision, title, request_key):
@@ -198,7 +201,9 @@ class ProjectReviews:
         journal = self.store.put_artifact_file(project, path, role='revision-journal')
         inputs = self._revision_inputs(project, self._revision(connection, project, parent_id))
         if any(requires_soap(source_doc['items'][name]) for name in additions):
-            inputs = self._revision_inputs(project, source_row) or inputs
+            incoming = self._revision_inputs(project, source_row)
+            if incoming and incoming.get('soap'):
+                inputs = incoming
         return self._publish(connection, target, review['author'], parent_id=parent_id, journal_ref=journal,
             source_documents=inherited('source_refs').values(), prepared_documents=inherited('prepared_refs'),
             model_inputs=inputs or {})

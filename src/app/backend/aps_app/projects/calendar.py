@@ -10,7 +10,8 @@ def finite(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
-def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100):
+def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world=None, executed=(), trace=None):
+    from aps_app.projects.calendar_activities import ActivityProjection, drive_intervals
     from aps_app.projects.calendar_axes import axis_ticks, clock_ticks, utc_labels
     from aps_app.projects.calendar_solver import domain_bands, origins
     horizon = plan.scenario.horizon_s
@@ -18,6 +19,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100):
     end = horizon if end_s is None else end_s
     if not finite(start) or not finite(end) or start >= end or not 1 <= limit <= 100 or offset < 0:
         raise PlannerError('PAGE_INVALID', 'Нужен конечный интервал и страница до 100 действий')
+    roles = ActivityProjection(plan, world, executed)
     rows = []
     matched = 0
     bin_count = 96
@@ -36,6 +38,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100):
         goal = plan.goals.items.get(action.goal_id)
         rows.append(dict(id=action.name, goal=action.goal_id, target=action.target_id, kind=action.kind,
                          start_s=action.start_s, duration_s=action.duration_s, resources=action.resources,
+                         activities=roles.project(action), target_label=roles.targets.get(action.target_id,action.target_id),
                          locked=action.locked or action.start_s < plan.scenario.config.get('past_until_s', 0),
                          windows=[[w.start_s, w.end_s] for w in goal.windows if w.start_s < end and w.end_s > start] if goal else []))
     density = []
@@ -61,7 +64,16 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100):
     instants = utc_labels(plan.scenario.epoch_utc, clock + [row['start_s'] for row in rows])
     for row, instant in zip(rows, instants[len(clock):], strict=True):
         row['start_utc'] = instant
-    return {'solver_origin':origins(plan),'domain_bands':domain_bands(plan.diagnostics.get('gds_search_view'),start,end),
+    movements = drive_intervals(plan.state_trace if trace is None else trace, start, end, roles,
+                                {a.name:a for a in plan.actions}, keys, offset, limit) if roles.stations else []
+    bands = domain_bands(plan.diagnostics.get('gds_search_view'),start,end)
+    for band in bands:
+        band['resources'] = [roles.native.get(r,r) for r in band['resources']]
+    displayed = {part['actor'] for row in rows for part in row['activities']}
+    displayed.update(move['actor'] for move in movements)
+    displayed.update(resource for band in bands for resource in band['resources'])
+    return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed},
+            'drive_intervals':movements, 'solver_origin':origins(plan),'domain_bands':bands,
             'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
             'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),

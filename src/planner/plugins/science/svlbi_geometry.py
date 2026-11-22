@@ -70,7 +70,8 @@ class GeometryObservationEngine(VisibilityObservationEngine):
     IMPLEMENTATION_FILES = {**VisibilityObservationEngine.IMPLEMENTATION_FILES,
                             'visibility_geometry': 'svlbi.py', 'record_contract': 'svlbi_records.py'}
 
-    def __init__(self):
+    def __init__(self, *, artifact_store=None, project_id=None):
+        self.artifact_store, self.project_id = artifact_store, project_id
         self.spec = engine_spec(type(self), 'observation', 'uv_geometry', configuration_units=True,
             observation_assessment=True, geometry_only=True, hardware_data_masks=True,
             fault_models=[*masks.KINDS, 'ground_station_unavailable'])
@@ -84,7 +85,7 @@ class GeometryObservationEngine(VisibilityObservationEngine):
         """Детерминированная geometry-only запись: visibility/sigma остаются null."""
         scenario = execution.schedule.scenario
         config = geometry_configuration(scenario.config)
-        records, _, arrays = observation_geometry(execution, geometry=config)
+        records, _, arrays = observation_geometry(execution, geometry=config, artifact_store=self.artifact_store, project_id=self.project_id)
         selected = self.exposure_actions(execution.schedule)
         intervals = {action.name: masks.intersect(
             masks.union((r['start_s'], r['end_s']) for r in records if r['scan_id'] == action.name and r['band'] == band)

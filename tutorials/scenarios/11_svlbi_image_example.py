@@ -1,9 +1,8 @@
-"""Один короткий КРСДБ-скан: настоящая SOAP и полная внешняя ARIADNA.
+"""РСДБ космос–Земля. Программа сканов, исполнение SOAP и видности по ARIADNA.
 
-Фабрика создаёт только входы. Запуск файла сохраняет JSON и не исполняет
-сценарий. Нужны местные JPL/EOP, SoapAdapter и готовый SOAP runtime.
+Фабрика создаёт только входы. Ключ --stages выполняет открытую программу по шагам, --run сохраняет общую оценку. Нужны местные JPL/EOP, SoapAdapter и готовый SOAP runtime.
 Приёмники, изображение и доступность станций учебные; координаты и параметры
-ARIADNA станций заданы в этом файле по эталонному CFX внешней библиотеки.
+станций заданы по входам CFX, ITRF2014 и отчёту станции IVS.
 """
 
 from copy import deepcopy
@@ -174,7 +173,9 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
     source["source_id"] = "synthetic-image-source"
     calibrator = deepcopy(source)
     calibrator["source_id"] = "synthetic-calibrator"
-    calibrator["provenance"]["co_located_test_calibrator"] = True
+    # Учебный калибратор смещён на 0,25° по прямому восхождению.
+    calibrator["ra_rad"] = (source["ra_rad"] + math.radians(.25)) % (2*math.pi)
+    calibrator["provenance"]["ra_offset_deg"] = .25
     scenario.config["sources"].append(calibrator)
     parameters = deepcopy(base.goals.get_items()[0].parameters)
     parameters["recording_streams"] = [
@@ -186,6 +187,11 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
             "group_fractions": [0.0, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0],
         }
     ]
+    from planner.physics.spacecraft.orientation import attitude_for_target
+    ra, dec = calibrator["ra_rad"], calibrator["dec_rad"]
+    calibration = deepcopy(parameters)
+    calibration["target_quaternion_wxyz"] = attitude_for_target(
+        [math.cos(dec)*math.cos(ra), math.cos(dec)*math.sin(ra), math.sin(dec)], [1.,0.,0.], [0.,0.,1.], 0.)
     horizon = float((scan_count + scan_count // 3) * (10.0 + service_s) + 4)
     goals, constraints = observation_sequence(
         source["source_id"],
@@ -198,7 +204,7 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
         window_end_s=horizon - 2.0,
         bands=["GP3"],
         routine_parameters=parameters,
-        calibration_parameters=parameters,
+        calibration_parameters=calibration,
         service_parameters={"additional_power_w": 20.0},
     )
     start = 0.0
@@ -705,21 +711,25 @@ def build_antenna_input(*, seed=42, scan_count=8):
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-def ground_inputs(ephemeris_path, eop_path=None, *, seed=42):
+def ground_inputs(ephemeris_path=None, eop_path=None, *, seed=42, file_refs=None):
     """Наземные координаты и параметры CFX заданы здесь, без другого примера.
 
     XYZ — m, скорость — m/year, смещение оси — m, эпоха координат — MJD.
-    Источник чисел — эталонный CFX внешней ARIADNA; параметры приёмников
-    и доступность в make_intent остаются явно учебными.
+    BADARY и KALYAZIN заданы по CFX внешней ARIADNA; HART15M — по ITRF2014
+    и материалам IVS. Ссылки по каждому входу приведены в главе S01.
     """
-    ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
-    if not ephemeris.is_file():
-        raise ValueError("ephemeris_path должен указывать на файл JPL")
-    if eop_path is None:
-        import ariadna_data
-
-        eop_path = ariadna_data.catalogue_directory() / "EOPC04_14_IAU2000_62-now.cat"
-    eop = Path(eop_path).expanduser().resolve(strict=True)
+    if file_refs is not None:
+        if ephemeris_path is not None or eop_path is not None:
+            raise ValueError("Выберите пути файлов или закреплённые входы проекта")
+        files = {"file_refs": deepcopy(file_refs)}
+    else:
+        ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
+        if not ephemeris.is_file():
+            raise ValueError("ephemeris_path должен указывать на файл JPL")
+        if eop_path is None:
+            import ariadna_data
+            eop_path = ariadna_data.catalogue_directory() / "EOPC04_14_IAU2000_62-now.cat"
+        files = {"ephemeris_path": str(ephemeris), "eop_path": str(Path(eop_path).expanduser().resolve(strict=True))}
     ground = build_antenna_input(seed=seed, scan_count=1).scenario
     station_data = [
         (
@@ -732,12 +742,12 @@ def ground_inputs(ephemeris_path, eop_path=None, *, seed=42):
         ),
         ("KALYAZIN", [2731190.445, 2126198.279, 5339535.645], [0.0, 0.0, 0.0], 0.0, 51544.5, "AZEL"),
         (
-            "HARTRAO",
-            [5085442.7712, 2668263.7038, -2768696.8294],
-            [-0.0011, 0.0195, 0.01621],
-            6.692,
-            54466.0,
-            "EQUA",
+            "HART15M",
+            [5085490.8006, 2668161.4281, -2768692.6691],  # ITRF2014, эпоха 2010.0.
+            [-0.0011, 0.0193, 0.0163],
+            1.495,  # Межосевое смещение, м (геодезическая съёмка).
+            55197.0,
+            "AZEL",
         ),
     ]
     parameters = {}
@@ -745,6 +755,11 @@ def ground_inputs(ephemeris_path, eop_path=None, *, seed=42):
         ground.config["stations"], station_data, strict=True
     ):
         station["ecef_m"] = xyz
+        station["station_id"] = name
+        if name == "HART15M":
+            # IVS 2014, HartRAO, табл. 1. Ускорения, начальное положение, settle — входы опыта.
+            station.update(max_az_speed_deg_s=2.,max_el_speed_deg_s=1.,
+                           az_acceleration_deg_s2=.6,el_acceleration_deg_s2=.4,settle_s=2.)
         parameters[station["station_id"]] = {
             "name": name,
             "velocity_m_per_year": velocity,
@@ -754,7 +769,7 @@ def ground_inputs(ephemeris_path, eop_path=None, *, seed=42):
         }
     return (
         ground,
-        {"engine": "ariadna", "ephemeris_path": str(ephemeris), "eop_path": str(eop), "stations": parameters},
+        {"engine": "ariadna", **files, "stations": parameters},
     )
 
 
@@ -797,23 +812,51 @@ def science_settings(source_id):
     }
 
 
-def make_intent(ephemeris_path, eop_path=None, *, seed=42):
-    """Вернуть ExperimentIntent с одним сканом и запасом орбиты для ARIADNA.
+def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, scan_count=4, gap_s=35, station_count=1, file_refs=None):
+    """Вернуть совместную программу сканов и поворотов с запасом орбиты для ARIADNA.
 
     ephemeris_path — местный файл JPL; eop_path — местный C04 рядом с каталогами.
     Если EOP не передан, используется комплект ariadna_data. Выбирается первая
     из явно заданных станций, видящая учебную цель на всём интервале скана.
     """
-    ground, delay = ground_inputs(ephemeris_path, eop_path, seed=seed)
-    intent = build_interferometry_input(seed=seed, scan_count=1)
-    scene, config = (intent.scenario, intent.scenario.config)
-    scene.horizon_s += 40.0
+    if type(gap_s) is not int or gap_s < 0 or type(station_count) is not int or station_count < 1:
+        raise ValueError("Задайте целый неотрицательный промежуток и положительное число станций")
+    ground, delay = ground_inputs(ephemeris_path, eop_path, seed=seed, file_refs=file_refs)
+    intent = build_interferometry_input(seed=seed, scan_count=scan_count)
+    scene, config = intent.scenario, intent.scenario.config
+    # Пауза перед каждой следующей парой «обслуживание + скан».
+    # По обоим краям остаются узлы орбиты для интерполяции внешней ARIADNA.
+    # Первый наземный slew начинается из парковки. Перед сменой направления
+    # оставляем окно для поворота аппарата, длительность проверяет SOAP в GDS.
+    config["transition"]["idle_hold_parameters"] = {"additional_power_w":0.}
+    offset = 140.
+    previous = None
+    slews = []
     for goal in intent.goals.get_items():
+        if goal.kind == "service_scan":
+            if previous is not None:
+                offset += gap_s
+                if previous != goal.target_id:
+                    duration = 60.
+                    offset += duration
+                    stop = goal.windows[0].start_s + offset
+                    target = goal.parameters["target_quaternion_wxyz"]
+                    slews.append(ObservationGoal(name="turn-for-"+goal.name,kind="slew",target_id=goal.target_id,
+                        resources=["spacecraft"],duration_s=duration,
+                        windows=[TimeWindow(name="slew-window",start_s=stop-duration,end_s=stop)],
+                        parameters={"soap":{"kind":"slew","quaternion_wxyz":target},
+                                    "target_quaternion_wxyz":target,"pointing_at_end":True,"transition_to":goal.name,
+                                    "pointing_tolerance_rad":goal.parameters["pointing_tolerance_rad"],
+                                    "produces_observations":False,"additional_power_w":0.}))
+            previous = goal.target_id
         for window in goal.windows:
-            window.set({"start_s": window.start_s + 20.0, "end_s": window.end_s + 20.0})
+            window.set({"start_s": window.start_s + offset, "end_s": window.end_s + offset})
+    for slew in slews:
+        intent.goals.add(slew)
+    scene.horizon_s += offset + 20.
     config["soap_payload"]["simulation"]["interval"] = scene.horizon_s
     config["soap_timeout_s"] = 15.0
-    config["transition"]["max_native_evaluations"] = 16
+    config["transition"]["max_native_evaluations"] = 40
     config["resources"] = resource_inputs(scene.horizon_s)
     science_scan = next((goal for goal in intent.goals.get_items() if goal.kind == "science_scan"))
     begin, end = (science_scan.windows[0].start_s, science_scan.windows[0].end_s)
@@ -821,12 +864,15 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
     candidates = []
     for template, station in zip(config["stations"], ground.config["stations"], strict=True):
         candidate = deepcopy(template)
-        candidate.update(
+        candidate.update(deepcopy(station))
+        candidate.update(drive_mount="AZEL",
             station_id=station["station_id"], ecef_m=station["ecef_m"], availability=[[0.0, scene.horizon_s]]
         )
         candidate["provenance"] = {
             "synthetic": True,
-            "coordinates": "upstream ARIADNA CFX example",
+            "coordinates": ("ITRF2014 at 2010.0, table 2.3" if station["station_id"]=="HART15M" else "upstream ARIADNA CFX example"),
+            "drive_rates": ("IVS HartRAO 2014, table 1" if station["station_id"]=="HART15M" else "synthetic"),
+            "acceleration_and_settle": "synthetic",
             "sefd": "explicit synthetic sensitivity",
             "availability": "declared tutorial interval",
         }
@@ -843,7 +889,17 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
             candidates.append(candidate)
     if not candidates:
         raise PlannerError("DEMO_GEOMETRY_UNAVAILABLE", "Ни одна заданная станция не видит учебный скан")
-    config["stations"] = candidates[:1]
+    config["stations"] = candidates[:station_count]
+    config["ground_drive"] = {"engine":"antenna", "profile":"continuous-tracking-v3"}
+    for goal in intent.goals.get_items():
+        if goal.kind in ("science_scan","calibration_scan"):
+            goal.parameters["ground_station_ids"] = [station["station_id"] for station in config["stations"]]
+            goal.resources.extend("station:"+sid for sid in goal.parameters["ground_station_ids"])
+    config["svlbi_receivers"] = {"space-GP3": {"carrier": "spacecraft", "band": "GP3"}}
+    for station in config["stations"]:
+        sid = station["station_id"]
+        station["name"] = delay["stations"][sid]["name"]
+        config["svlbi_receivers"][sid+"-GP3"] = {"carrier":"station:"+sid, "band":"GP3"}
     config["array_id"] = "tutorial-space-ground-baseline"
     delay["stations"] = {s["station_id"]: delay["stations"][s["station_id"]] for s in config["stations"]}
     delay.update(orbit_frame="GCRS", orbit_max_gap_s=1.0, block_s=6.0, sample_s=1.0, degree=3)
@@ -853,9 +909,84 @@ def make_intent(ephemeris_path, eop_path=None, *, seed=42):
         purpose="full_soap_ariadna_visibility_api_example",
         production_configuration=False,
         scientific_acceptance=False,
-        calibration="no calibration requested; explicit ideal post-calibration covariance in sandbox",
+        calibration="linked offset calibration after each triplet; synthetic post-calibration covariance",
     )
     return intent
+
+
+def make_world(intent):
+    """Состав той же постановки для доски. Имена привязок указывают на её реальные объекты."""
+    from planner.plugins.experiment.composition import compose_experiment
+
+    scene = intent.scenario
+    config = scene.config
+    components = [{"id": "spacecraft", "title": "Орбитальный телескоп", "kind": "spacecraft", "roles": ["carrier"]}]
+    bindings = [{"component_id":"spacecraft", "input_ref":intent.name, "object_id":"spacecraft"}]
+    mounts = []
+    for station in config["stations"]:
+        sid = station["station_id"]
+        components.append({"id":"station:"+sid, "title":station["name"], "kind":"ground_antenna", "roles":["carrier"]})
+        bindings.append({"component_id":"station:"+sid, "input_ref":intent.name, "object_id":"station:"+sid})
+    for name, receiver in config["svlbi_receivers"].items():
+        carrier = receiver["carrier"]
+        location = "борт" if carrier=="spacecraft" else next(c["title"] for c in components if c["id"]==carrier)
+        components.append({"id":name, "title":"Приёмник "+receiver["band"]+" · "+location, "kind":"receiver", "roles":["instrument"]})
+        bindings.append({"component_id":name, "input_ref":intent.name, "object_id":"instrument:"+name})
+        mounts.append({"instrument_id":name,"carrier_id":carrier,"position_m":[0.,0.,0.],"quaternion_wxyz":[1.,0.,0.,0.]})
+    for source in config["sources"]:
+        sid = source["source_id"]
+        components.append({"id": sid, "title": sid, "kind": "sky_source", "roles": ["target"]})
+        bindings.append({"component_id": sid, "input_ref": intent.name, "object_id": "source:" + sid})
+    observations = [{"id": g.name, "target_id": g.target_id, "instrument_ids": list(config["svlbi_receivers"]),
+                     "window_s": [g.windows[0].start_s, g.windows[0].end_s], "duration_s": g.duration_s}
+                    for g in intent.goals.get_items() if g.kind in {"science_scan", "calibration_scan"}]
+    return compose_experiment("space-ground-array", system_id="Интерферометр космос–Земля",
+        epoch_utc=scene.epoch_utc, horizon_s=scene.horizon_s, components=components, model_bindings=bindings,
+        mounts=mounts, observations=observations)
+
+
+def search_bandwidth(planner, intent):
+    """L1 варьирует обрабатываемую полосу GP3 при фиксированных источнике и скорости записи."""
+    search = intent.clone()
+    search.scenario.config["objectives"] = [
+        {"name": "image_error", "source": "science", "metric": "image_nrmse", "direction": "min", "unit": "1"}
+    ]
+    return planner.optimize(search, variables=[{"name": "correlator_bandwidth", "kind": "config",
+        "path": ["science", "bands", "GP3", "bandwidth_hz"], "bounds": [500000000., 1000000000.]}],
+        generations=1, population=4)
+
+
+PROJECT_CODE = {
+    "format_id": "aps-project-code-2.0", "entrypoint": "main.py:main",
+    "sections": {
+        "world": {"symbol": "main.py:make_world", "projection": "snapshot"},
+        "program": {"symbol": "main.py:run_experiment", "projection": "regions", "region": "interferometry",
+                    "planner_parameter": "planner", "project_parameter": "project", "graph_name": "svlbi-image",
+                    "inputs": {"world": {"entity": "space-ground-array"}}}
+    },
+}
+
+
+def run_experiment(planner, project):
+    """План GDS, проверка, фактическая орбита SOAP, видности и восстановление яркости."""
+    world = project.get_item("space-ground-array")
+    # aps:region interferometry v2
+    # aps:node bind
+    bound = planner.run_task(world, task="bind_experiment_system")
+    # aps:node program
+    intent = planner.run_task(bound, task="compile_experiment_system")
+    # aps:node schedule
+    schedule = planner.schedule(intent)
+    # aps:node check
+    checked = planner.check(schedule)
+    # aps:node execute
+    execution = planner.simulate(checked, seed=42)
+    # aps:node measure
+    visibilities = planner.synthesize(execution, seed=42)
+    # aps:node estimate
+    image = planner.infer(visibilities)
+    # aps:end interferometry
+    return checked, execution, visibilities, image
 
 
 REPORT_SCHEMA = {
@@ -906,26 +1037,43 @@ def main():
     parser.add_argument("--eop", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--run", action="store_true", help="Выполнить планирование, SOAP и полную ARIADNA")
+    parser.add_argument("--search", action="store_true", help="Провести поиск L1 с вычислением физики и изображения для вариантов")
+    parser.add_argument("--stages", action="store_true", help="Выполнить и сохранить отдельные шаги графа")
+    parser.add_argument("--scans", type=int, default=4, help="Число научных сканов, после каждой тройки — калибровка")
+    parser.add_argument("--gap-s", type=int, default=35, help="Промежуток между группами обслуживания и скана, с")
+    parser.add_argument("--stations", type=int, default=1, help="Максимум видимых наземных станций")
     args = parser.parse_args()
-    intent = make_intent(args.ephemeris, args.eop)
+    intent = make_intent(args.ephemeris, args.eop, scan_count=args.scans, gap_s=args.gap_s, station_count=args.stations)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + "\n")
-    if args.run:
+    if args.run or args.stages or args.search:
         from planner import MissionPlanner
         from planner.domain import MissionProject
 
         project = MissionProject(name="image-example")
         project.add_item(intent)
-        planner = MissionPlanner(project)
-        result = planner.evaluate(intent)
-        args.output.with_suffix(".result.json").write_text(
-            json.dumps(result.to_dict(), ensure_ascii=False, indent=2)
-        )
-        assert result.feasible and result.science is not None
-        report = make_report(planner, result)
-        args.output.with_suffix(".report.json").write_text(
-            json.dumps(report.to_dict(), ensure_ascii=False, indent=2)
-        )
+        world = make_world(intent)
+        project.add_item(world)
+        directory = args.output.with_suffix(".run") if args.search else None
+        with MissionPlanner(project, run_directory=directory) as planner:
+            if args.stages:
+                values = run_experiment(planner, project)
+                result = {name: value.to_dict() for name, value in zip(
+                    ("plan", "execution", "measurements", "estimate"), values, strict=True)}
+                args.output.with_suffix(".stages.json").write_text(json.dumps(result, ensure_ascii=False))
+            if args.run:
+                bound = planner.run_task(world, task="bind_experiment_system")
+                program = planner.run_task(bound, task="compile_experiment_system")
+                result = planner.evaluate(program)
+                args.output.with_suffix(".result.json").write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+                assert result.feasible and result.science is not None
+                report = make_report(planner, result)
+                args.output.with_suffix(".report.json").write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+            if args.search:
+                bound = planner.run_task(world, task="bind_experiment_system")
+                program = planner.run_task(bound, task="compile_experiment_system")
+                front = search_bandwidth(planner, program)
+                args.output.with_suffix(".search.json").write_text(json.dumps(front.to_dict(), ensure_ascii=False))
     print(args.output)
 
 

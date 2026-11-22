@@ -8,6 +8,7 @@ records this frame explicitly; no approximate frame rotation is introduced.
 from copy import deepcopy
 import math
 from pathlib import Path
+import shutil
 import tempfile
 
 import numpy as np
@@ -16,18 +17,21 @@ from astropy.time import TimeDelta
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.ariadna import compute_polynomials, file_identity
 from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, eop_window
+from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths
 
 
 class AriadnaSpaceProgram:
     """One immutable native calculation for selected executed spacecraft scans."""
 
-    def __init__(self, execution, actions, *, station_members=None, sources=None, configuration=None):
+    def __init__(self, execution, actions, *, station_members=None, sources=None, configuration=None,
+                 artifact_store=None, project_id=None):
         scenario = execution.schedule.scenario
         configuration = deepcopy(scenario.config.get('science', {}).get('delay_model')
                                  if configuration is None else configuration)
         if not isinstance(configuration, dict) or configuration.get('engine') != 'ariadna':
             raise PlannerError('DELAY_MODEL_REQUIRED', 'КРСДБ требует явно настроенную полную ARIADNA')
-        required = {'engine', 'ephemeris_path', 'eop_path', 'stations', 'orbit_frame', 'orbit_max_gap_s'}
+        files = {'file_refs'} if 'file_refs' in configuration else {'ephemeris_path', 'eop_path'}
+        required = {'engine', 'stations', 'orbit_frame', 'orbit_max_gap_s'} | files
         if set(configuration) - (required | {'block_s', 'sample_s', 'degree', 'tropo'}) or not required <= set(configuration):
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны входы ARIADNA, станции, frame и предел шага орбиты')
         block, step = configuration.get('block_s', 60.), configuration.get('sample_s', 6.)
@@ -80,7 +84,8 @@ class AriadnaSpaceProgram:
         if not math.isclose((day1 - day0) * 86400. + (utc1 - utc0) * 86400.,
                             float(self.states[-1, 0] - self.states[0, 0]), rel_tol=0., abs_tol=1e-6):
             raise PlannerError('DELAY_MODEL_TIME_UNSUPPORTED', 'Орбитальный фрагмент пересекает leap second')
-        self.eop_identity, _, _ = eop_window(configuration['eop_path'], self.program.days)
+        self.paths = input_paths(configuration, store=artifact_store, project_id=project_id)
+        self.eop_identity, _, _ = eop_window(self.paths['eop'], self.program.days)
         self.configuration = configuration
         self.coverage = {'required_start_s': first, 'required_end_s': last, 'padding_s': pad,
                          'actual_start_s': float(self.states[0, 0]), 'actual_end_s': float(self.states[-1, 0]),
@@ -89,7 +94,7 @@ class AriadnaSpaceProgram:
 
     def calculate(self):
         """Serialize original L3 states and call the complete external Python module."""
-        if file_identity(self.configuration['eop_path']) != self.eop_identity:
+        if file_identity(self.paths['eop']) != self.eop_identity:
             raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'EOP изменился после подготовки сканов')
         with tempfile.TemporaryDirectory(prefix='ariadna-space-') as temporary:
             root = Path(temporary)
@@ -103,15 +108,29 @@ class AriadnaSpaceProgram:
                     epoch = (self.program.epoch + TimeDelta(float(row[0]), format='sec')).utc
                     epoch.precision = 9
                     stream.write(epoch.isot + ' ' + ' '.join(format(v, '.17g') for v in row[1:]) + '\n')
+            eop = self.paths['eop']
+            if 'file_refs' in self.configuration:
+                # The native API opens companion catalogues beside the resolved EOP file.
+                eop = root / 'EOPC04.cat'
+                shutil.copyfile(self.paths['eop'], eop)
+                for name in CATALOGUES:
+                    (root / name).symlink_to(self.paths[name])
             result = compute_polynomials(cfx_path=cfx, orbit_path=orbit,
-                ephemeris_path=self.configuration['ephemeris_path'], eop_path=self.configuration['eop_path'],
+                ephemeris_path=self.paths['ephemeris'], eop_path=eop,
                 block_s=self.configuration.get('block_s', 60.), degree=self.configuration.get('degree', 5),
                 sample_s=self.configuration.get('sample_s', 6.), tropo=self.configuration.get('tropo', True))
             inputs = deepcopy(result.provenance['inputs'])
             inputs['cfx']['path'], inputs['orbit']['path'] = 'generated:execution.cfx', 'generated:execution.scf'
+            eop_source = dict(self.eop_identity)
+            if 'file_refs' in self.configuration:
+                for name, ref in self.configuration['file_refs'].items():
+                    if inputs[name]['sha256'] != ref['sha256']:
+                        raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'Внешний расчёт использовал другой вход', input=name)
+                    inputs[name]['path'] = 'sha256:' + ref['sha256']
+                eop_source['path'] = inputs['eop']['path']
             self.provenance = {**result.provenance, 'inputs': inputs, 'orbit_coverage': self.coverage,
                 'orbit_source': 'executed_L3_geocentric_celestial_samples', 'orbit_frame': 'GCRS',
-                'native_orbit_velocity': 'ARIADNA_position_spline_derivative', 'eop_source': self.eop_identity,
+                'native_orbit_velocity': 'ARIADNA_position_spline_derivative', 'eop_source': eop_source,
                 'space_station_api_name': 'RASTRON'}
             return result
 

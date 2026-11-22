@@ -460,12 +460,13 @@ source создаёт доверенный worker. Перед активацие
               references=None) -> MissionProject:
         """Clone a complete bundle, or just the verified inputs of a self-contained job."""
         if references is not None:
+            references = tuple(references)
             if initial_project is None or initial_project.name != source_id:
                 raise PlannerError('JOB_INPUT_CHANGED', 'Нужен исходный снимок проекта replay')
             destination = self.project_path(target_id)
             if destination.exists():
                 raise PlannerError('PROJECT_EXISTS', 'Для replay нужно новое имя проекта')
-            with tempfile.TemporaryDirectory(prefix='replay-', dir=self.root) as temporary:
+            with tempfile.TemporaryDirectory(prefix='.replay-', dir=self.projects) as temporary:
                 staged = Path(temporary)/'project'
                 for folder in PROJECT_DIRECTORIES:
                     (staged/folder).mkdir(parents=True, exist_ok=True)
@@ -485,6 +486,7 @@ source создаёт доверенный worker. Перед активацие
                 except OSError:
                     destination.rmdir()
                     raise
+                fsync_directory(self.projects)
             return copy
         descriptor, path = tempfile.mkstemp(suffix=".tar.gz", dir=self.root)
         os.close(descriptor)

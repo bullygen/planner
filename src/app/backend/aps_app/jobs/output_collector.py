@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from aps_app.jobs.bundle import input_references, read_json, regular_path, verify_bundle
+from aps_app.jobs.bundle import input_references, read_json, regular_path, release_input_copies, verify_bundle
 from aps_app.jobs.environment import environment_digest
 from aps_app.jobs.invocation import job_subject
 from aps_app.jobs.job_publication import reconcile_completion, request_identity
@@ -29,6 +29,8 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
     jobs.queue.check_claim(job['id'], job['token'], generation=job['fencing_token'])
     request = jobs.read_request(job)
     if reconcile_completion(store, jobs, job, request=request):
+        if release_inputs:
+            release_input_copies(store, request, input_root, work_root)
         return {'state': 'COMPLETE', 'reconciled': True}
     bundled, bundle, snapshot = verify_bundle(input_root)
     if bundled != request or bundle['fencing_token'] != job['fencing_token']:
@@ -138,12 +140,12 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
         # Writing before the project commit also covers a lost acknowledgement.
         with store.artifact_path(job['project_id'], journal[0]).open('rb') as stream:
             atomic_write_chunks(directory/'journal.json', iter(lambda: stream.read(1024**2), b''))
-        atomic_json(directory/'output-project.json', project_data)
+        with regular_path(work_root, 'run/output-project.json').open('rb') as stream:
+            atomic_write_chunks(directory/'output-project.json', iter(lambda: stream.read(1024**2), b''))
         store.mutate(job['project_id'], merge)
         atomic_json(directory / 'manifest.json', manifest.to_dict())
         atomic_json(directory / 'offline-output.json', receipt)
     jobs.acknowledge_publication(job['id'], job['token'], result_name=result_name)
     if release_inputs:
-        from aps_app.jobs.bundle import release_input_copies
         release_input_copies(store, request, input_root, work_root)
     return receipt

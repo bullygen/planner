@@ -104,7 +104,7 @@ def validate_spectral_configuration(config, *, geometry_only=False):
         validate_frequency(receivers, band, mode.get('frequency_hz'), 0. if geometry_only else mode['bandwidth_hz'])
 
 
-def observation_geometry(execution, model=None, *, geometry=None):
+def observation_geometry(execution, model=None, *, geometry=None, artifact_store=None, project_id=None):
     """Общие execution masks: coherence-интервалы либо явная сетка geometry-only.
 
     Geometry задаёт частоту/середину интервала без изображения, SEFD, шумов и
@@ -158,6 +158,11 @@ def observation_geometry(execution, model=None, *, geometry=None):
         source = sources[action.target_id]
         calibration = by_goal.get(action.parameters.get("calibration_goal_id"))
         for station in config["stations"]:
+            sid = station['station_id']
+            if ('ground_station_ids' in action.parameters and sid not in action.parameters['ground_station_ids']
+                    or calibration is not None and 'ground_station_ids' in calibration.parameters
+                    and sid not in calibration.parameters['ground_station_ids']):
+                continue
             if not station_available(station, action.start_s, action.get_end_s()) or not visibility(
                     source, station, scenario.epoch_utc, action.start_s, action.get_end_s(), eop,
                     step_s=config["geometry_step_s"], retain_samples=False)["visible"]:
@@ -207,7 +212,8 @@ def observation_geometry(execution, model=None, *, geometry=None):
             actions[action.name] = action
             members.setdefault(action.name, set()).add(station['station_id'])
         program = AriadnaSpaceProgram(execution, list(actions.values()),
-            station_members={key: sorted(value) for key, value in members.items()}, sources=sources)
+            station_members={key: sorted(value) for key, value in members.items()}, sources=sources,
+            artifact_store=artifact_store, project_id=project_id)
         polynomials = program.calculate()
         model_arrays = {'delay_model_provenance': program.provenance, 'delay_polynomials': polynomials.stations}
         for action, station, band, begin, end, frequency, bandwidth, tgrid, fgrid, calibration, sigma in pending:
@@ -249,7 +255,7 @@ class VisibilityObservationEngine:
                             'records': 'svlbi_records.py', 'record_schema': 'schemas/svlbi-observation-1.0.json',
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": 'astrometry/ground_array.py',
-                            'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
+                            'ariadna_inputs': 'astrometry/ariadna_inputs.py', 'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
                             'receiver_modes': '../twin/spacecraft/receiver_modes.py',
                             'calibration_contract': '../scheduler/spacecraft/interferometry_calibration.py',
                             "station_availability": '../twin/spacecraft/spacecraft_links.py',
@@ -263,7 +269,8 @@ class VisibilityObservationEngine:
         from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 
-    def __init__(self):
+    def __init__(self, *, artifact_store=None, project_id=None):
+        self.artifact_store, self.project_id = artifact_store, project_id
         self.spec = engine_spec(type(self), "observation", "visibility", configuration_units=True, complex_visibilities=True, w_term=True,
                                 observation_assessment=True, hardware_data_masks=True, fault_models=[*masks.KINDS, 'ground_station_unavailable'])
 
@@ -283,7 +290,7 @@ class VisibilityObservationEngine:
         science = config["science"]
         model = science["sky_model"]
         image, directions = image_grid(model)
-        records, sigmas, geometry = observation_geometry(execution, model)
+        records, sigmas, geometry = observation_geometry(execution, model, artifact_store=self.artifact_store, project_id=self.project_id)
         selected = self.exposure_actions(execution.schedule)
         intervals = {}
         for action in execution.schedule.actions:

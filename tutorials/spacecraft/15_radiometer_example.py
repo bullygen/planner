@@ -347,7 +347,7 @@ def resource_inputs(horizon_s):
     }
 
 
-def make_configuration(target_id, *, band="GP3", reference_target=None):
+def make_configuration(target_id, *, band="GP3", reference_target=None, spectrum=False):
     """Вернуть science.radiometer для указанной пары ID источника и диапазона.
 
     Поток постоянен: 5 Jy; SEFD 1000 Jy, полоса 1 MHz, одна поляризация.
@@ -364,6 +364,17 @@ def make_configuration(target_id, *, band="GP3", reference_target=None):
     if reference_target is not None:
         definitions.append(("reference_flux", "flux_density", "Jy", 2.0))
         sources.append({"target_id": reference_target, "band": band, "flux_parameter": "reference_flux"})
+    slopes = {target_id: "source_slope"}
+    if spectrum:
+        definitions.extend([
+            ("amplitude", "flux_density", "Jy", 40.),
+            ("center", "frequency", "Hz", 100e9 + 62500.),
+            ("sigma", "frequency", "Hz", 75000.),
+            ("source_slope", "flux_density", "Jy", 2.),
+        ])
+        if reference_target is not None:
+            slopes[reference_target] = "reference_slope"
+            definitions.append(("reference_slope", "flux_density", "Jy", -1.))
     records = [
         ParameterRecord(
             parameter_id=key,
@@ -382,7 +393,7 @@ def make_configuration(target_id, *, band="GP3", reference_target=None):
         for key, quantity, unit, value in definitions
     ]
     registry = ParameterRegistry("tutorial-radiometer", "tutorial-radiometer", 1, records)
-    return {
+    configuration = {
         "schema_version": "single-dish-radiometry-1.0",
         "parameter_registry": registry.to_dict(),
         "receivers": {band: {key: key for key in ("sefd", "bandwidth", "polarizations", "efficiency")}},
@@ -392,6 +403,23 @@ def make_configuration(target_id, *, band="GP3", reference_target=None):
         "rank_rtol": 1e-12,
         "measurement_assumptions": "unpolarized_unresolved_constant_flux; known_subtracted_baseline; fixed_system_noise_at_operating_point",
     }
+    if spectrum:
+        # Полоса 1 MHz разбита на 32 канала. У крайних каналов нет обоих соседей.
+        response = []
+        for center in range(1, 31):
+            weights = [0.] * 32
+            weights[center-1:center+2] = [.25, .5, .25]
+            response.append(weights)
+        configuration["measurement_assumptions"] = "unresolved_gaussian_line; linear_continuum; rectangular_channels; independent_thermal_noise"
+        configuration["line_spectrum"] = {
+            "band": band, "target_id": target_id, "frequency_frame": "receiver",
+            "edges_hz": [100e9 - 500000 + i * 31250 for i in range(33)], "response": response,
+            "amplitude_parameter": "amplitude", "center_parameter": "center", "sigma_parameter": "sigma",
+            "slope_parameters": slopes,
+            "fit": {"initial_center_hz": 100e9, "initial_sigma_hz": 120000.,
+                    "sigma_bounds_hz": [20000., 350000.], "flux_scale_jy": 10.},
+        }
+    return configuration
 
 
 def set_reference_pointing(scene, off):
@@ -417,7 +445,7 @@ def set_reference_pointing(scene, off):
     return off.target_id
 
 
-def make_intent(*, seed=42, on_off=False):
+def make_intent(*, seed=42, on_off=False, spectrum=False):
     """Задать экспозиции по 4 s и запись 0,5 MB/s. Вариант ON/OFF содержит два ON и общий OFF.
 
     seed сохраняется в задаче. Динамика исполняется внешней SOAP только при
@@ -440,7 +468,7 @@ def make_intent(*, seed=42, on_off=False):
             }
         ]
     reference = set_reference_pointing(scene, goals[-1]) if on_off else None
-    instrument = make_configuration(goals[0].target_id, reference_target=reference)
+    instrument = make_configuration(goals[0].target_id, reference_target=reference, spectrum=spectrum)
     if on_off:
         instrument["on_off_pairs"] = [{"on_goal": goal.name, "off_goal": goals[-1].name, "band": "GP3"}
                                        for goal in goals[:-1]]
@@ -450,7 +478,8 @@ def make_intent(*, seed=42, on_off=False):
     intent.provenance.update(
         purpose="radiometer_api_example",
         production_configuration=False,
-        instrument_inputs="explicit synthetic constant flux, sensitivity, bandwidth and independence",
+        instrument_inputs=("receiver-frame line and linear continua, synthetic thermal noise" if spectrum else
+                           "explicit synthetic constant flux, sensitivity, bandwidth and independence"),
     )
     return intent
 
@@ -479,8 +508,9 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--stages", action="store_true", help="Выполнить L2–L4 и записать результаты рядом с входом")
     parser.add_argument("--on-off", action="store_true", help="Два измерения источника и одна общая опорная экспозиция")
+    parser.add_argument("--spectrum", action="store_true", help="Оценить амплитуду, центр и ширину линии на линейном континууме")
     args = parser.parse_args()
-    intent = make_intent(on_off=args.on_off)
+    intent = make_intent(on_off=args.on_off, spectrum=args.spectrum)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + "\n")
     if args.stages:

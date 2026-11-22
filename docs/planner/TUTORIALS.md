@@ -57,7 +57,7 @@
 | [12. Прибор на аппарате: общая программа и исполнение через SoapAdapter](../../tutorials/spacecraft/12_system_instrument.py) | `--run` |
 | [13. Допуск наземного приёмника к бортовому потоку данных](../../tutorials/spacecraft/13_receiver_admission.py) | `--run` |
 | [14. Общий опыт двух КА и полные задержки космос–космос](../../tutorials/spacecraft/14_space_space_delays.py) | `--run`, `--nominal`, `--ephemeris`, `--eop`, другие — в файле |
-| [15. Короткая экспозиция SOAP с учебной радиометрией](../../tutorials/spacecraft/15_radiometer_example.py) | `--output`, `--stages`, `--on-off` |
+| [15. Короткая экспозиция SOAP с учебной радиометрией](../../tutorials/spacecraft/15_radiometer_example.py) | `--output`, `--stages`, `--on-off`, `--spectrum` |
 | [16. Пороговое обнаружение событий и задержка результата](../../tutorials/spacecraft/16_solar_event_example.py) | См. функции в файле |
 
 ### SoapAdapter
@@ -107,8 +107,10 @@
 | [08. Геометрическое покрытие и диаграмма РСДБ](../../tutorials/scenarios/08_svlbi_geometry.py) | `--execution`, `--source-id`, `--output` |
 | [09. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/09_system_downlink.py) | `--run`, `--two-spacecraft` |
 | [10. Две станции: общий пункт сборки и независимые получатели](../../tutorials/scenarios/10_multistation_delivery.py) | `--run`, `--separate-receivers` |
-| [11. Один скан SOAP и ARIADNA с комплексными видностями](../../tutorials/scenarios/11_svlbi_image_example.py) | `--ephemeris`, `--eop`, `--output`, `--run` |
+| [11. Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением](../../tutorials/scenarios/11_svlbi_image_example.py) | `--ephemeris`, `--eop`, `--output`, `--run`, другие — в файле |
 | [12. Конструктор и повторные pipeline через номинальный L4](../../tutorials/scenarios/12_science_workflow.py) | `--output` |
+| [13. Спектральная линия, общий опорный скан и две разгрузки аппарата](../../tutorials/scenarios/13_single_dish_program.py) | `--output`, `--stages`, `--short` |
+| [14. Три станции, четыре источника ICRF3 и оценка параметров вращения Земли](../../tutorials/scenarios/14_ground_eop_session.py) | `--ephemeris`, `--eop`, `--scans`, `--output`, другие — в файле |
 
 ## Обучение
 

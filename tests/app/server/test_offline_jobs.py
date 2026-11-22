@@ -245,3 +245,28 @@ def test_owner_releases_only_published_staging_duplicates(attempt):
     assert not (work/'data/projects'/job['project_id']/ref.relative_path).exists()
     assert (canonical/ref.relative_path).read_bytes() == b'fixture input'
     assert scratch.read_text() == 'measurement from this attempt'
+
+
+def test_replay_previous_offline_layout_from_canonical_inputs(attempt):
+    from planner.runtime.replay import replay_run
+
+    store, jobs, job, bundle, work, ref = attempt
+    source = job['project_id']
+    store.upload(source, 'outside-the-snapshot.txt', b'not an input')
+    run(attempt)
+    collect(attempt, executor_stopped=True)
+    directory = store.project_path(source)/'runs'/job['id']
+    # Older local collectors published the journal as an ArtifactRef; the
+    # complete output snapshot lived only in the generation's private run.
+    (directory/'journal.json').unlink()
+    (directory/'output-project.json').unlink()
+    old_attempt = directory/'attempts'/str(job['fencing_token'])
+    old_attempt.mkdir(parents=True, exist_ok=True)
+    work.rename(old_attempt/'work')
+    source_hash = store.open(source).fingerprint()
+    result = replay_run(store, source, job['id'], 'restored-run')
+    assert result['failed_steps'] == [] and result['same_output'] and result['verified_nested_dispatches']
+    target = store.project_path('restored-run')
+    assert not (target/'files/outside-the-snapshot.txt').exists()
+    assert (target/ref.relative_path).samefile(store.project_path(source)/ref.relative_path)
+    assert store.open(source).fingerprint() == source_hash

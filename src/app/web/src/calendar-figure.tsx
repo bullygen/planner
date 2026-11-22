@@ -1,3 +1,4 @@
+import {calendarLanes, activityStyle, basisLabels, type Activity, type DriveInterval} from './calendar-lanes.ts';
 import {calendarClock} from './calendar-clock.ts';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type {ReactNode} from 'react';
@@ -11,7 +12,7 @@ import { plotEngine } from './plot-engine.ts';
 import { readableName } from './presentation.ts';
 
 export type Interval = {start_s:number; duration_s:number};
-export type CalendarAction = Interval & {start_utc:string; id:string; goal:string; target:string|null; kind:string; resources:string[]; locked:boolean; windows:number[][]};
+export type CalendarAction = Interval & {start_utc:string; id:string; goal:string; target:string|null; kind:string; resources:string[]; activities?:Activity[]; target_label?:string; locked:boolean; windows:number[][]};
 export type DensityBin = {start_s:number; end_s:number; actions:number};
 export type DomainBand = {goal:string; resources:string[]; starts:[number,number][]};
 export type AxisTicks = {range:[number,number]; values:number[]; labels:string[]; note:string; offset:number; power:number};
@@ -20,11 +21,12 @@ type Group = {label:string; resource_id?:string; points:[number,number|null][]};
 type SeriesPage = {groups:Group[]; axis:AxisTicks|null; next_offset:number|null; partial?:boolean};
 type Curve = {field:Field; groups:Group[]; axis:AxisTicks|null};
 type EditableShape = Partial<Shape> & {editable:boolean};
+export type PickedActivity = Interval & {parent:string; actor:string; mode:string; basis:string; target:string; derived:boolean};
 type Props = {
   address:string; step:string|null; variant?:string; preferences:string; selectedGoal:string; station:string; onStation:(id:string)=>void; onScan:(id:string,t:number)=>void; networkAvailable:boolean; zone:string;
-  actions:CalendarAction[]; density:DensityBin[]; domains:DomainBand[]; quantum:number; edits:Record<string,Interval>; selected:string;
+  resourceLabels:Record<string,string>; driveIntervals:DriveInterval[]; actions:CalendarAction[]; density:DensityBin[]; domains:DomainBand[]; quantum:number; edits:Record<string,Interval>; selected:string;
   range:Range; ticks:AxisTicks; clockTicks:number[]; clockUtc:string[]; horizon:number; cursor:number|null; editable:boolean;
-  onWindow:(r:Range)=>void; onSelect:(id:string)=>void; onEdit:(id:string,patch:Interval)=>void; onPickTime:(t:number)=>void;
+  onWindow:(r:Range)=>void; onActivity:(activity:PickedActivity)=>void; onEdit:(id:string,patch:Interval)=>void; onPickTime:(t:number)=>void;
 };
 const palette = ['#176595','#b33d23','#397246','#764ba0','#936214','#086e77','#993672'];
 const escape = (s:string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -52,8 +54,15 @@ function wrapAxisHeading(text:string, width:number, context:CanvasRenderingConte
 
 function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:number) {
   const traceResources=new Map<number,string>();
-  const resources = [...new Set([...p.actions,...p.domains].flatMap(a=>a.resources.length ? a.resources : ['Без ресурса']))];
-  const rows = p.density.length ? ['Обзор',...resources] : resources;
+  const scheduled=p.actions.map(action=>({...action,resources:action.activities?.map(a=>a.actor) ?? action.resources}));
+  // A recorded axis movement has its own time span. Dragging a scan cannot move an old drive trace.
+  const drives=p.driveIntervals.filter(move=>!p.edits[move.action_id]).map((move,i)=>({
+    ...move,id:'drive:'+i,resources:[move.actor],
+  }));
+  // Synthetic layout keys are private to the figure. Action IDs in clicks stay those from MSB.
+  const layoutRows=[...scheduled.map(a=>({...a,...p.edits[a.id],id:'action:'+a.id})),...drives];
+  const {rows,first,assigned}=calendarLanes(layoutRows,p.domains,{},!!p.density.length);
+  const resourceLabel=(id:string)=>p.resourceLabels[id] ?? readableName(id,'Ресурс');
   const data:Data[] = [], shapes:EditableShape[] = [], annotations:Partial<Annotations>[] = [];
   const editable = new Map<number,{id:string; interval:Interval; row:number}>();
   const xSuffix = (i:number) => i===0 ? '' : String(i+1);
@@ -61,8 +70,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const timeLabel=calendarClock(span, p.zone==='UTC' ? 'UTC' : undefined);
   const clockLabels=p.clockUtc.map(timeLabel);
   const hasClock=clockLabels.length>1 && new Set(clockLabels).size===clockLabels.length;
-  const laneHeight=Math.max(86,Math.min(350,rows.length*33));
-  const leftMargin=figureWidth<550 ? 60 : 86, rightMargin=24;
+  const laneHeight=Math.max(86,Math.min(460,rows.length*46));
+  const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=24;
   const ctx=document.createElement('canvas').getContext('2d')!;
   ctx.font='13px Inter, sans-serif';
   const headings=curves.map(({field,axis})=>wrapAxisHeading(
@@ -105,7 +114,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     if(i===0) {
       axes.yaxis={domain,anchor:'x',type:'linear',fixedrange:true,
         range:[Math.max(.5,rows.length-.5),-.5],tickmode:'array',tickvals:rows.map((_,n)=>n),
-        ticktext:rows.map(name=>escape(readableName(name,'Ресурс'))),automargin:true,zeroline:false,showgrid:false};
+        ticktext:rows.map(name=>escape(resourceLabel(name))),automargin:true,zeroline:false,showgrid:false};
       annotations.push({xref:'paper',yref:'paper',x:0,y:1,xanchor:'left',yanchor:'bottom',yshift:21,
         text:(hasClock ? p.zone : ['Секунды от эпохи',p.ticks?.note].filter(Boolean).join(' ')),showarrow:false,font:{size:13,color:'#233f53'}});
     }else{
@@ -121,35 +130,67 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     annotations.push({xref:'paper',yref:'paper',x:1,y:0,xanchor:'right',yanchor:'top',yshift:-23,
       text:escape(['Время от эпохи, с',p.ticks?.note].filter(Boolean).join(', ')),showarrow:false});
   }
-  const bars:{id:string; y:number; start:number; duration:number; title:string; draft:boolean}[]=[];
+  const bars:{id:string;kind:string; y:number; start:number; duration:number; title:string; draft:boolean}[]=[];
+  const activityInfo:PickedActivity[]=[];
   const windows:{y:number; start:number; duration:number}[]=[];
   for(const action of p.actions){
     const interval=p.edits[action.id] ?? action;
-    for(const resource of action.resources.length ? action.resources : ['Без ресурса']){
-      const y=resources.indexOf(resource)+(p.density.length ? 1 : 0);
-      const title=escape([readableName(action.id,'Действие'),readableName(action.target ?? action.goal),resource,
-        interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(', '));
-      bars.push({id:action.id,y,start:interval.start_s,duration:interval.duration_s,title,draft:!!p.edits[action.id]});
-      for(const [a,b] of action.windows) windows.push({y,start:a,duration:b-a});
+    const activities=action.activities ?? (action.resources.length ? action.resources : ['Без ресурса']).map(actor=>({actor,mode:action.kind,role:'resource',basis:'plan'}));
+    for(const part of activities){
+      const resource=part.actor,y=assigned.get(resource)!.get('action:'+action.id)!;
+      const title=escape([resourceLabel(resource),activityStyle(part.mode).label,action.target_label ?? readableName(action.target ?? action.goal),
+        basisLabels[p.edits[action.id]?'draft':part.basis] ?? part.basis,
+        interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(' · '));
+      activityInfo.push({...interval,parent:action.id,actor:resource,mode:part.mode,basis:p.edits[action.id]?'draft':part.basis,
+        target:action.target_label ?? action.target ?? action.goal,derived:false});
+      bars.push({id:action.id,kind:part.mode,y,start:interval.start_s,duration:interval.duration_s,title,draft:!!p.edits[action.id]});
+      for(const [a,b] of action.windows) windows.push({y:y-.35,start:a,duration:b-a});
       if(p.editable && !action.locked && p.selected===action.id){
         editable.set(shapes.length,{id:action.id,interval,row:y});
         shapes.push({type:'rect',xref:'x',yref:'y',x0:interval.start_s,x1:interval.start_s+interval.duration_s,
-          y0:y-.28,y1:y+.28,editable:true,layer:'above',fillcolor:'rgba(26,106,142,0.14)',
+          y0:y-.21,y1:y+.21,editable:true,layer:'above',fillcolor:'rgba(26,106,142,0.14)',
           line:{width:2,color:'#175e7d'},name:title});
       }
     }
   }
+  for(const move of drives){
+    const y=assigned.get(move.actor)!.get(move.id)!;
+    activityInfo.push({parent:move.action_id,actor:move.actor,mode:move.mode,basis:move.basis,target:move.target,
+      start_s:move.start_s,duration_s:move.duration_s,derived:true});
+    const title=escape([resourceLabel(move.actor),activityStyle(move.mode).label,move.target,
+      basisLabels[move.basis],move.start_s.toFixed(2)+' с от эпохи',move.duration_s.toFixed(2)+' с'].join(' · '));
+    bars.push({id:move.action_id,kind:move.mode,y,start:move.start_s,duration:move.duration_s,title,draft:false});
+  }
   data.push({type:'bar',name:'Окно цели',showlegend:false,orientation:'h',y:windows.map(r=>r.y),x:windows.map(r=>r.duration),
-    ...{base:windows.map(r=>r.start)},width:.92,marker:{color:'#e6eaee'},hoverinfo:'skip'});
+    ...{base:windows.map(r=>r.start)},width:.11,marker:{color:'#9da9b1'},hoverinfo:'skip'});
   const domains=p.domains.flatMap(row=>(row.resources.length ? row.resources : ['Без ресурса']).flatMap(resource=>
-    row.starts.map(([a,b])=>({a,b,y:resources.indexOf(resource)+(p.density.length ? 1 : 0),
+    row.starts.map(([a,b])=>({a,b,y:first.get(resource)!,
       title:escape(readableName(row.goal)+', старты GDS '+a+'…'+Number((b-p.quantum).toPrecision(12))+' с, шаг '+p.quantum+' с')}))));
-  data.push({type:'bar',name:'Разрешённые старты GDS',showlegend:false,orientation:'h',width:.19,
-    y:domains.map(d=>d.y+.36),x:domains.map(d=>d.b-d.a),...{base:domains.map(d=>d.a)},
+  data.push({type:'bar',name:'Разрешённые старты GDS',showlegend:false,orientation:'h',width:.11,
+    y:domains.map(d=>d.y+.35),x:domains.map(d=>d.b-d.a),...{base:domains.map(d=>d.a)},
     marker:{color:'#97cfa5'},hovertext:domains.map(d=>d.title),hovertemplate:'%{hovertext}<extra></extra>'});
+  // Place a short operation's label just after its true endpoint when the lane is free.
+  // A four-second exposure remains four seconds wide at every zoom.
+  const pixelsPerSecond=(figureWidth-leftMargin-rightMargin)/span;
+  const laneBars=new Map<number,typeof bars>();
+  for(const bar of bars){const list=laneBars.get(bar.y) ?? [];list.push(bar);laneBars.set(bar.y,list);}
+  for(const list of laneBars.values()){
+    list.sort((a,b)=>a.start-b.start);
+    for(let i=0;i<list.length;i++){
+      const bar=list[i],end=bar.start+bar.duration,style=activityStyle(bar.kind);
+      const needed=4+6*style.short.length;
+      const next=Math.min(list[i+1]?.start ?? p.range[1],p.range[1]);
+      if(end>p.range[0] && bar.start<p.range[1] && bar.duration*pixelsPerSecond<=needed && (next-end)*pixelsPerSecond>=needed+5)
+        annotations.push({xref:'x',yref:'y',x:end,y:bar.y,xanchor:'left',xshift:2,
+          text:escape(style.short),font:{size:11,color:style.color},showarrow:false,captureevents:false});
+    }
+  }
   data.push({type:'bar',name:'Действия',showlegend:false,orientation:'h',y:bars.map(r=>r.y),x:bars.map(r=>r.duration),
-    ...{base:bars.map(r=>r.start)},width:.55,customdata:bars.map(r=>r.id),hovertext:bars.map(r=>r.title),
-    hovertemplate:'%{hovertext}<extra></extra>',marker:{color:bars.map(r=>r.draft?'#eabc63':p.station===rows[r.y]?'#308b83':'#74b6cb'),line:{width:1,color:'#27647c'}}});
+    ...{base:bars.map(r=>r.start)},width:.42,customdata:bars.map(r=>r.id),hovertext:bars.map(r=>r.title),
+    text:bars.map(r=>r.duration/span*(figureWidth-leftMargin-rightMargin)>4+6*activityStyle(r.kind).short.length ? activityStyle(r.kind).short : ''),
+    textposition:'inside',insidetextanchor:'middle',textfont:{color:'#fff',size:11},
+    hovertemplate:'%{hovertext}<extra></extra>',marker:{color:bars.map(r=>activityStyle(r.kind).color),
+      line:{width:bars.map(r=>r.draft || p.station===rows[r.y]?2:1),color:bars.map(r=>r.draft?'#b66b0f':'#334e60')}}});
   if(p.density.length){
     const max=Math.max(...p.density.map(r=>r.actions));
     data.push({type:'bar',orientation:'h',name:'Обзор',showlegend:false,width:.68,y:p.density.map(()=>0),x:p.density.map(r=>r.end_s-r.start_s),
@@ -191,7 +232,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
         line:{width:1,color:'#ab641b',dash:'dot'}});
     }
   }
-  return {data,layout,editable,rows,traceResources};
+  return {data,layout,editable,rows,traceResources,activityInfo};
 }
 
 type Engine = Awaited<ReturnType<typeof plotEngine>>;
@@ -204,7 +245,7 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
   const [width,setWidth]=useState(1050);
   const toolsRef=useRef<HTMLDivElement>(null);
   const [toolsHeight,setToolsHeight]=useState(44);
-  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight),[width,toolsHeight,props.address,props.step,props.variant,props.actions,props.domains,props.quantum,props.edits,props.density,props.selected,props.editable,
+  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight),[width,toolsHeight,props.address,props.step,props.variant,props.actions,props.domains,props.driveIntervals,props.resourceLabels,props.quantum,props.edits,props.density,props.selected,props.editable,
     props.range[0],props.range[1],props.ticks,props.clockTicks,props.clockUtc,props.station,props.zone,props.cursor,props.horizon,curves]);
   const latest=useRef({props,scene});latest.current={props,scene};
   const applied=useRef<typeof scene|null>(null), rendering=useRef(false);
@@ -237,9 +278,9 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
         const left=Number(event[prefix+'x0'] ?? record.interval.start_s);
         const right=Number(event[prefix+'x1'] ?? record.interval.start_s+record.interval.duration_s);
         if(Math.abs(left-record.interval.start_s)+Math.abs(right-left-record.interval.duration_s)<1e-10){
-          const y0=Number(event[prefix+'y0'] ?? record.row-.28),y1=Number(event[prefix+'y1'] ?? record.row+.28);
-          if(Math.abs(y0-record.row+.28)+Math.abs(y1-record.row-.28)>1e-8)
-            void api.current?.relayout(el,{[prefix+'y0']:record.row-.28,[prefix+'y1']:record.row+.28});
+          const y0=Number(event[prefix+'y0'] ?? record.row-.21),y1=Number(event[prefix+'y1'] ?? record.row+.21);
+          if(Math.abs(y0-record.row+.21)+Math.abs(y1-record.row-.21)>1e-8)
+            void api.current?.relayout(el,{[prefix+'y0']:record.row-.21,[prefix+'y1']:record.row+.21});
           return;
         }
         if(Number.isFinite(left)&&Number.isFinite(right)&&right>left){
@@ -274,7 +315,8 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
             if(point.data.name==='Действия' && typeof point.customdata==='string'){
               const resource=typeof point.y==='number'?drawn.rows[point.y]:undefined;
               if(typeof resource==='string')latest.current.props.onStation(resource);
-              latest.current.props.onSelect(point.customdata);
+              const activity=drawn.activityInfo[point.pointNumber];
+              if(activity)latest.current.props.onActivity(activity);
             }
             else if(point.data.type==='scatter' && typeof point.x==='number'){
               const resource=drawn.traceResources.get(point.curveNumber);if(resource)latest.current.props.onStation(resource);

@@ -10,10 +10,14 @@ import GoalsTable from './goals-table.tsx';
 
 function WorldNode({ data, isConnectable }: NodeProps) {
   const roles = (data.roles ?? []) as string[];
-  return <div className={'world-node world-node-' + data.kind}>
+  return <div className={'world-node world-node-' + (data.kind==='ground_drive'?'model':data.kind==='science_profile'?'instrument_model':data.kind)}>
     <small>{String(data.subtitle ?? '')}</small><strong>{String(data.label)}</strong>
     <small>{String(data.description ?? '')}</small>
-    {data.kind === 'model' && <Handle id="model" type="source" position={Position.Right} isConnectable={isConnectable} />}
+    {(data.kind === 'model' || data.kind === 'ground_drive') && <Handle id="model" type="source" position={Position.Right} isConnectable={isConnectable && data.kind==='model'} />}
+    {data.kind==='science_profile' && <>
+      <Handle id="participants" type="target" position={Position.Left} isConnectable={false}/>
+      <Handle id="profile-out" type="source" position={Position.Right} isConnectable={false}/>
+    </>}
     {data.kind === 'instrument_model' && <Handle id="measurement" type="source" position={Position.Right} isConnectable={false} />}
     {data.kind === 'component' && <>
       <Handle id="model" type="target" position={Position.Left} isConnectable={isConnectable} />
@@ -28,6 +32,7 @@ function WorldNode({ data, isConnectable }: NodeProps) {
       <Handle id="data-out" type="source" position={Position.Right} isConnectable={false} /></>}
     {data.kind === 'goals' && <Handle id="goals" type="source" position={Position.Top} isConnectable={false} />}
     {['operation', 'input'].includes(String(data.kind)) && <>
+      {data.profilePort===true && <Handle id="profile-in" type="target" position={Position.Left} isConnectable={false}/>}
       {data.kind === 'operation' && <Handle id="data-in" type="target" position={Position.Top} isConnectable={false} />}
       <Handle id="data-out" type="source" position={Position.Bottom} isConnectable={false} />
     </>}
@@ -69,7 +74,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
       <FitWorld identity={(world?.name ?? '') + ':' + graph.nodes.map(node => node.id).join('|')} />
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
-    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Связь</span><span>Данные L2/L3</span><span>Модель прибора</span></div>
+    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Связь</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
     {world && <button className="goals-open" onClick={() => setGoalsOpen(true)}>Программа действий</button>}
     {world && goalsOpen && <GoalsTable entity={world} close={() => setGoalsOpen(false)} actions={actions} />}
     {!world && <p className="canvas-hint">Откройте состав проекта или создайте мир в панели «Объекты».</p>}

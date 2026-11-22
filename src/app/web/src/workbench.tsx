@@ -446,6 +446,10 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
     changeWorld(structuredClone(entity) as World); setWorldOrigin({ name: entity.name, revision: branch.revision });
     setWorldDirty(false); setWorldPositions({}); setVisibleModels([]); setWorldSelection(null); setBoardMode('world');
+    ++openingGraph.current;
+    const graphs = Object.values(branch.project.items ?? {}).filter(item=>item.type==='PipelineDefinition');
+    if(!dirty && graphs.length===1 && !Object.values(bindings).includes(entity.name))
+      void openPipeline(graphs[0] as Pipeline, 'world', entity.name);
   }
   async function saveWorld() {
     if (!world) return;
@@ -527,14 +531,14 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     sessionStorage.setItem(value.key, JSON.stringify(value));
     setGraphDrafts(previous => [...previous, value]);
   }
-  async function openPipeline(value: Pipeline) {
+  async function openPipeline(value: Pipeline, mode: 'world'|'pipeline' = 'pipeline', requiredWorld?: string) {
     if (!branch) return;
     const version = ++openingGraph.current, previous = latest.current;
     let pinned;
     try {
       pinned = await request<{ bindings: Record<string, string> }>(base + '/workflow-bindings?' + new URLSearchParams({
         revision: branch.revision, object_name: value.name }));
-      if (version !== openingGraph.current) return;
+      if (version !== openingGraph.current || requiredWorld && !Object.values(pinned.bindings).includes(requiredWorld)) return;
       if (latest.current.pipeline !== previous.pipeline || latest.current.bindings !== previous.bindings) {
         setMessage('За время открытия граф был изменён. Выберите версию ещё раз.'); return;
       }
@@ -544,7 +548,14 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     setBaseRevision(branch.revision); setSaved({ revision: branch.revision, name: value.name }); setDirty(false);
     setSourceOrigin(value.name);
     setMessage(Object.keys(pinned.bindings).length ? 'Открыт граф с сохранёнными входами.' : 'Открыт граф. Укажите входы запуска.');
-    setBoardMode('pipeline');
+    if (!worldDirty && mode==='pipeline') {
+      const linked=Object.values(pinned.bindings).map(name=>branch.project.items?.[name]).filter(item=>item?.format_id==='experiment-system-1.0');
+      if(linked.length===1 && Array.isArray((linked[0]?.data as World['data'])?.components)){
+        changeWorld(structuredClone(linked[0]) as World);setWorldOrigin({name:linked[0]!.name,revision:branch.revision});
+        setWorldPositions({});setWorldSelection(null);setVisibleModels([]);
+      }
+    }
+    setBoardMode(mode);
   }
   function restoreGraph(value: GraphDraft) {
     try { stashGraph(); } catch (error) { setMessage('Не удалось сохранить черновик: ' + String(error)); return; }

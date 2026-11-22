@@ -36,7 +36,7 @@ from aps_app.projects.forks import ProjectForks
 from aps_app.projects.sharing import ProjectSharing
 from aps_app.projects.reviews import ProjectReviews
 from planner import MissionPlanner
-from planner.domain import ArtifactRef, MissionProject
+from planner.domain import DataProduct, ArtifactRef, MissionProject
 from planner.plugins.twin.spacecraft.soap_storage import pin_inputs, requires_soap
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest, json_bytes
@@ -719,6 +719,24 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     return spatial_view(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
                         layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,project=project,
                         publications=publications,job=job,output=output,step=step,store=self.store)
+                if calendar == 'window':
+                    from aps_app.projects.calendar import window
+                    from aps_app.projects.calendar_series import channels, saved_rows
+                    stamp = plan.scenario.provenance.get('system_program', {})
+                    world = None
+                    name = stamp.get('system_name')
+                    if name:
+                        # Branch inputs belong to the job's immutable revision; the published view can contain outputs only.
+                        revision = self._revision(connection,project_id,submission['revision'])
+                        item = self._snapshot(project_id,revision).get_item(name)
+                        if isinstance(item, DataProduct) and digest(item.data) == stamp.get('system_hash'):
+                            world = item.data
+                    twins = [owner for _,_,_,owner,field_name in channels(project,publications,job,output,plan,step)
+                             if field_name=='telemetry']
+                    executed = saved_rows(self.store, project_id, twins[0], 'executed_actions') if len(twins)==1 else ()
+                    trace = saved_rows(self.store, project_id, plan, 'state_trace') if plan.scenario.scenario=='antennaarray' or plan.scenario.config.get('ground_drive') else None
+                    return window(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
+                        start_s=start_s,end_s=end_s,offset=offset,limit=limit,world=world,executed=executed,trace=trace)
                 if calendar == 'solver':
                     from aps_app.projects.calendar_solver import inspector
                     return inspector(plan,section=solver_section,goal=constraint_goal)
@@ -735,9 +753,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     'result': output.to_dict() if output is not None else None}
 
     def calendar_window(self, project_id, job_id, actor, *, step=None, variant=None, start_s=None, end_s=None, offset=0, limit=100):
-        from aps_app.projects.calendar import window
-        plan, source = self.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
-        return window(plan, source, start_s=start_s, end_s=end_s, offset=offset, limit=limit)
+        return self.read_job(project_id,job_id,actor,calendar='window',step=step,variant=variant,
+                             start_s=start_s,end_s=end_s,offset=offset,limit=limit)
 
     def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes, request_key,
                          variant=None, expected_source=None, source_guard):

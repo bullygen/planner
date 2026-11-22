@@ -171,3 +171,25 @@ def test_calendar_ticks_and_action_starts_retain_utc_leap_seconds():
     ticks = clock_ticks(epoch, 0., 1280.)
     assert 601 in ticks and 600 not in ticks
     assert utc_labels(epoch, [601]) == ['2017-01-01T00:00:00.000000000Z']
+
+
+def test_discrete_exposures_preserve_station_and_band_and_break_between_scans():
+    from aps_app.projects.calendar_channels import sample_channel
+    rows = [{'time_s': t + 1, 'start_s': t, 'end_s': t + 2, 'ground_station_id': station,
+             'band': band, 'target_id': 'source', 'visibility_real': flux}
+            for t in (0, 2, 20) for station, band, flux in [('A','GP3',1.), ('B','GP3',2.), ('A','GP4',3.)]]
+    page = sample_channel(rows, ('visibility_real',), kind='number', timed_exposures=True,
+                          reduce=lambda samples: window_groups(samples, 0, 24, line_context=True))
+    assert len(page['groups']) == 3
+    for group, value in zip(page['groups'], (1., 2., 3.), strict=True):
+        assert group['points'] == [(1.,value), (3.,value), (4.,None), (21.,value)]
+
+
+def test_radiometer_channels_break_between_the_actual_usable_exposures():
+    from aps_app.projects.calendar_channels import sample_channel
+    rows = [{'time_s':t, 'usable_intervals_s':[[t,t+2],[t+3,t+4]],
+             'channel_flux_jy':[3.,5.]} for t in (10.,50.)]
+    data = sample_channel(rows,('channel_flux_jy',None),kind='number',usable_intervals=True,
+                          reduce=lambda stream:window_groups(stream,0,55,line_context=True))
+    for group, flux in zip(data['groups'],(3.,5.),strict=True):
+        assert group['points'] == [(10.,flux),(14.,None),(50.,flux)]

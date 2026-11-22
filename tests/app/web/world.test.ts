@@ -61,10 +61,10 @@ test('instrument model nodes are distinct from a shared carrier model and do not
   const before = JSON.stringify(value);
   const graph = worldProjection(value, newPipeline('graph'), {}, {}, { physical: input });
   assert.equal(graph.nodes.filter(node => node.data.kind === 'model').length, 1);
-  assert.equal(graph.nodes.filter(node => node.data.kind === 'instrument_model').length, 2);
+  assert.equal(graph.nodes.filter(node => node.data.kind === 'instrument_model').length, 1);
   assert.equal(graph.nodes.find(node => node.id === 'instrument-model:sensor')?.data.label, 'receiver-a');
-  assert.equal(graph.nodes.find(node => node.id === 'instrument-model:sensor2')?.data.label, 'Модель измерения не задана');
-  assert.equal(graph.edges.filter(edge => edge.className === 'world-edge-measurement').length, 2);
+  assert.equal(graph.nodes.some(node => node.id === 'instrument-model:sensor2'),false);
+  assert.equal(graph.edges.filter(edge => edge.className === 'world-edge-measurement').length, 1);
   assert.equal(JSON.stringify(value), before);
   assert.equal(worldProjection(value, newPipeline('graph'), {}, {}, {}).nodes.filter(node => node.data.kind === 'instrument_model').length, 0);
 });
@@ -89,4 +89,45 @@ test('saved step key order cannot put L3 before L2; branches share a display lev
   assert.deepEqual(shifted.nodes.find(node => node.id === 'measure_a')!.position, { x: 3, y: 7 });
   assert.deepEqual(shifted.nodes.find(node => node.id === 'measure_b')!.position,
     canvas.nodes.find(node => node.id === 'measure_b')!.position);
+});
+
+test('one straight mount joins the receiver and carrier that use the same model input',()=>{
+  const mounted=mountComponent(structuredClone(world),'sensor','ship');
+  mounted.data.model_bindings=[
+    {component_id:'ship',input_ref:'physical',object_id:'spacecraft'},
+    {component_id:'sensor',input_ref:'physical',object_id:'instrument:receiver'},
+  ];
+  const g=worldProjection(mounted,newPipeline('graph'),{}, {},{});
+  const incident=g.edges.filter(e=>e.source==='component:sensor'||e.target==='component:sensor');
+  assert.equal(incident.length,1);
+  assert.equal(incident[0].target,'component:ship');
+  assert.equal(incident[0].type,'straight');
+  assert.equal(mounted.data.model_bindings.length,2);
+});
+
+test('baseline delays use one scientific profile across mounted feeds and the bound L4 chain',()=>{
+  const w=structuredClone(world);
+  const detectors=['a','b','c'];
+  w.data.components=detectors.map(id=>({id,title:id,kind:'receiver',roles:['instrument']}));
+  w.data.model_bindings=detectors.map(id=>({component_id:id,input_ref:'network',object_id:'instrument:'+id}));
+  w.data.observations=[{id:'scan',instrument_ids:detectors}];
+  const scene={scenario:'antennaarray',profile:{observation:'eop',science:'fisher'},
+    config:{science:{delay_model:{engine:'ariadna'}},system_instruments:{a:{measurement_model:null}}}};
+  const input={type:'ExperimentIntent',name:'network',scenario:scene};
+  const pipeline=addL2L3(newPipeline('graph'),'world');
+  pipeline.steps.delays={operation:'synthesize',obj:'@execute_L3'};
+  pipeline.steps.solution={operation:'infer',obj:'@delays'};
+  pipeline.steps.unrelated={operation:'synthesize',obj:'@other',after:'execute_L3'};
+  const project=(items:Record<string,typeof input>)=>worldProjection(w,pipeline,{world:'world',other:'elsewhere'},{},items);
+  const g=project({network:input});
+  assert.deepEqual(g.nodes.filter(n=>n.data.kind==='instrument_model'),[]);
+  const node=g.nodes.filter(n=>n.data.kind==='science_profile');
+  assert.equal(node.length,1);
+  assert.match(String(node[0].data.description),/ARIADNA/);
+  assert.equal(g.edges.filter(e=>e.target===node[0].id).length,3);
+  assert.deepEqual(g.edges.filter(e=>e.source===node[0].id).map(e=>e.target),['calculation:delays']);
+  assert.equal(g.nodes.find(n=>n.id==='calculation:solution')?.data.subtitle,'Оценка ПВЗ · fisher');
+  assert.equal(project({}).nodes.some(n=>n.data.kind==='science_profile'),false);
+  w.data.observations=[];
+  assert.equal(project({network:input}).nodes.some(n=>n.data.kind==='science_profile'),false);
 });

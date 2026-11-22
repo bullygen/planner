@@ -39,12 +39,12 @@ def configuration(scenario):
     return value, ParameterRegistry.from_dict(value["parameter_registry"])
 
 
-def require_memory(observations, parameters, config):
+def require_memory(observations, parameters, config, *, extra_bytes=0):
     """Reserve dense workspaces and Python payload before allocating covariance."""
     limit = config.get("memory_budget_bytes", 256 * 1024**2)
     if (job := memory_budget_bytes()) is not None:
         limit = min(limit, job)
-    estimate = 160 * observations**2 + 128 * observations * parameters + 96 * parameters**2
+    estimate = extra_bytes + 160 * observations**2 + 128 * observations * parameters + 96 * parameters**2
     if estimate > limit:
         raise PlannerError("SCIENCE_MEMORY_BUDGET", "Плотная Gaussian задача превышает объявленный бюджет",
                            estimated_bytes=estimate, memory_budget_bytes=limit)

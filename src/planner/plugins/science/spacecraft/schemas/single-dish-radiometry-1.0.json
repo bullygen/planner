@@ -2,13 +2,43 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "parameter_registry", "receivers", "sources", "data_location", "noise", "rank_rtol", "measurement_assumptions"],
+  "if": {"required": ["line_spectrum"]},
+  "then": {"properties": {
+    "measurement_assumptions": {"const": "unresolved_gaussian_line; linear_continuum; rectangular_channels; independent_thermal_noise"},
+    "noise": {"properties": {"type": {"const": "independent"}}}
+  }},
+  "else": {"properties": {"measurement_assumptions": {"const": "unpolarized_unresolved_constant_flux; known_subtracted_baseline; fixed_system_noise_at_operating_point"}}},
   "properties": {
     "schema_version": {"const": "single-dish-radiometry-1.0"},
     "parameter_registry": {"type": "object"},
     "data_location": {"enum": ["acquired", "ground"]},
     "rank_rtol": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
     "memory_budget_bytes": {"type": "integer", "minimum": 1},
-    "measurement_assumptions": {"const": "unpolarized_unresolved_constant_flux; known_subtracted_baseline; fixed_system_noise_at_operating_point"},
+    "measurement_assumptions": {"type": "string"},
+    "line_spectrum": {
+      "type": "object", "additionalProperties": false,
+      "required": ["band", "target_id", "frequency_frame", "edges_hz", "response", "amplitude_parameter", "center_parameter", "sigma_parameter", "slope_parameters", "fit"],
+      "properties": {
+        "band": {"type": "string", "minLength": 1}, "target_id": {"type": "string", "minLength": 1},
+        "frequency_frame": {"const": "receiver"},
+        "edges_hz": {"type": "array", "minItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}},
+        "response": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}}},
+        "amplitude_parameter": {"type": "string", "minLength": 1}, "center_parameter": {"type": "string", "minLength": 1},
+        "sigma_parameter": {"type": "string", "minLength": 1},
+        "slope_parameters": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+        "fit": {
+          "type": "object", "additionalProperties": false,
+          "required": ["initial_center_hz", "initial_sigma_hz", "sigma_bounds_hz", "flux_scale_jy"],
+          "properties": {
+            "initial_center_hz": {"type": "number", "exclusiveMinimum": 0},
+            "initial_sigma_hz": {"type": "number", "exclusiveMinimum": 0},
+            "sigma_bounds_hz": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}},
+            "flux_scale_jy": {"type": "number", "exclusiveMinimum": 0},
+            "max_evaluations": {"type": "integer", "minimum": 1}
+          }
+        }
+      }
+    },
     "on_off_pairs": {
       "type": "array", "minItems": 1,
       "items": {"type": "object", "additionalProperties": false, "required": ["on_goal", "off_goal", "band"],

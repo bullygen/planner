@@ -17,6 +17,7 @@ from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 from planner.physics.statistics.statistics import gaussian_sample
 from planner.plugins.science.spacecraft import radiometer_model as model
+from planner.plugins.science.spacecraft import spectral_radiometer as spectral
 from planner.plugins.science.spacecraft.reference_subtraction import subtract
 from planner.plugins.science.label_sources import declare
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
@@ -27,12 +28,35 @@ from planner.plugins.science.spacecraft.spacecraft_masks import intersect
 from planner.ports.execution_measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
-FILES = {"configuration": "radiometer_model.py", "reference_subtraction": "reference_subtraction.py", "schema": "schemas/single-dish-radiometry-1.0.json",
+FILES = {"spectrum": "spectral_radiometer.py", "line_profile": "../../../physics/instrumentation/spectral_line.py",
+         "configuration": "radiometer_model.py", "reference_subtraction": "reference_subtraction.py", "schema": "schemas/single-dish-radiometry-1.0.json",
          "exposure": "spacecraft.py", "masks": "spacecraft_masks.py", "delivery": "spacecraft_delivery.py",
          "radiometry": '../../../physics/instrumentation/radiometry.py', "estimator": '../../../physics/statistics/linear_gaussian.py',
          "statistics": '../../../physics/statistics/statistics.py', "parameters": '../../parameters.py',
          "units": '../../../physics/units.py', 'fragment_coverage': '../../../physics/data_transport/coverage.py',
          "parameter_schema": '../../parameter-registry-1.0.schema.json', "labels": '../label_sources.py'}
+
+
+def scalar_measurements(config, goals, rows, parameters, truth, excluded, unknown_parameters, seed):
+    pairs = config.get('on_off_pairs', [])
+    memory = model.require_memory(len(rows), max(len(parameters), len(pairs)), config)
+    design = np.zeros((len(rows), len(parameters)))
+    for index, row in enumerate(rows):
+        design[index, row["parameter_index"]] = 1.
+    covariance = model.additive_covariance(config["noise"], rows, config)
+    covariance += np.diag([row["thermal_sigma_jy"]**2 for row in rows])
+    expected = np.asarray([truth[row["parameter_index"]] for row in rows], dtype=float)
+    observations = expected + gaussian_sample(covariance, np.random.default_rng(seed))[0] if rows else expected
+    for row, value in zip(rows, observations, strict=True):
+        row["flux_measurement_jy"] = float(value)
+    arrays = {"schema_version": "linear-gaussian-measurements-1.0", "configuration_hash": digest(config),
+        "design": design.tolist(), "measurements": observations.tolist(), "covariance": covariance.tolist(),
+        "truth": truth, "parameter_names": [{"target_id": target, "band": band} for target, band in parameters],
+        "parameter_scales": [1.] * len(parameters), "units": {"measurement": "Jy", "parameter": "Jy", "covariance": "Jy2"},
+        "excluded": excluded, "unknown_parameters": unknown_parameters, "memory": memory}
+    if pairs:
+        rows, arrays = subtract(pairs, goals, rows, arrays, covariance)
+    return rows, arrays
 
 
 class RadiometerObservationEngine(SingleDishObservationEngine):
@@ -104,25 +128,13 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
                 rows.append(entry | {"exposure_s": seconds, "usable_intervals_s": intervals,
                     "thermal_sigma_jy": sigma, "parameter_index": parameters.index(key), "data_location": config["data_location"]})
         pairs = config.get("on_off_pairs", [])
-        memory = model.require_memory(len(rows), max(len(parameters), len(pairs)), config)
-        design = np.zeros((len(rows), len(parameters)))
-        for index, row in enumerate(rows):
-            design[index, row["parameter_index"]] = 1.
-        covariance = model.additive_covariance(config["noise"], rows, config)
-        covariance += np.diag([row["thermal_sigma_jy"]**2 for row in rows])
-        expected = np.asarray([truth[row["parameter_index"]] for row in rows], dtype=float)
-        observations = expected + gaussian_sample(covariance, np.random.default_rng(seed))[0] if rows else expected
-        for row, value in zip(rows, observations, strict=True):
-            row["flux_measurement_jy"] = float(value)
-        arrays = {"schema_version": "linear-gaussian-measurements-1.0", "configuration_hash": digest(config),
-            "design": design.tolist(), "measurements": observations.tolist(), "covariance": covariance.tolist(),
-            "truth": truth, "parameter_names": [{"target_id": target, "band": band} for target, band in parameters],
-            "parameter_scales": [1.] * len(parameters), "units": {"measurement": "Jy", "parameter": "Jy", "covariance": "Jy2"},
-            "excluded": excluded, "unknown_parameters": unknown_parameters, "memory": memory}
+        if 'line_spectrum' in config:
+            rows, arrays = spectral.measure(config, registry, twin.schedule.scenario, goals, rows, parameters, truth, excluded, seed)
+        else:
+            rows, arrays = scalar_measurements(config, goals, rows, parameters, truth, excluded, unknown_parameters, seed)
         selected_ids = self.exposure_actions(twin.schedule)
         bands_by_goal = {}
         if pairs:
-            rows, arrays = subtract(pairs, goals, rows, arrays, covariance)
             for pair in pairs:
                 bands_by_goal.setdefault(pair["on_goal"], []).append(pair["band"])
             selected_ids = [a.name for a in twin.schedule.actions if a.goal_id in bands_by_goal]
@@ -160,11 +172,13 @@ class RadiometerScienceEngine:
     def infer(self, dataset):
         config, registry = model.configuration(dataset.scenario)
         arrays = dataset.arrays
-        if (arrays.get("schema_version") != "linear-gaussian-measurements-1.0"
+        if (arrays.get("schema_version") != (spectral.FORMAT if "line_spectrum" in config else "linear-gaussian-measurements-1.0")
                 or arrays.get("configuration_hash") != digest(config)
                 or dataset.provenance.get("parameter_registry_hash") != registry.content_hash
                 or dataset.provenance.get("measurement_hash") != digest({"records": dataset.records, "arrays": arrays})):
             raise PlannerError("SCIENCE_DATA_CHANGED", "Измерения радиометра или их модель изменились")
+        if "line_spectrum" in config:
+            return spectral.infer(dataset, config, registry, self.spec)
         count, parameters = len(dataset.records), len(arrays["parameter_names"])
         model.require_memory(count, parameters, config)
         design = np.asarray(arrays["design"]).reshape((count, parameters))

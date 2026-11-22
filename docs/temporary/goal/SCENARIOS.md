@@ -58,9 +58,9 @@
 
 | Направление | Конструктор local | IDE local | Конструктор server | IDE server | Библиотека venv |
 | --- | --- | --- | --- | --- | --- |
-| S01 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
-| S02 | T/P частично: радиометрия с общим OFF и независимый форк | T/P частично: редактирование и запуск | NOT_RUN | NOT_RUN | T/P частично: SOAP и радиометрическая GLS, D NOT_RUN |
-| S03 | T/P/S частично, D NOT_RUN | T/P/S частично, D NOT_RUN | NOT_RUN | NOT_RUN | T/P/S частично, D NOT_RUN |
+| S01 | T/P частично: мир с двумя приёмниками, bind/compile, динамика КА и наземного привода, графики скоростей из очереди | T частично: опубликована область Python рабочей версии, интерактивная IDE открыта к проверке | NOT_RUN | NOT_RUN | T/P частично: GDS, SOAP, ARIADNA и восстановление учебного изображения. S/D открыты |
+| S02 | T/P частично: экспозиции ON/OFF, две разгрузки и календарь приборов | T/P частично: редактирование и запуск | NOT_RUN | NOT_RUN | T/P/S частично: SOAP и спектральная подгонка, проверка неопределённости по ансамблю шума; D NOT_RUN |
+| S03 | T/P/S частично: три привода, четыре источника, восемь сканов и 24 задержки; D NOT_RUN | T/P/S частично, D NOT_RUN | NOT_RUN | NOT_RUN | T/P/S частично, D NOT_RUN |
 | S04 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | S05 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |
 | S06 | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |

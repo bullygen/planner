@@ -26,7 +26,30 @@ from planner.ports.execution_measurements import measured_engine_method
 from planner.runtime.registry import engine_spec
 
 
-def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> tuple[list, list, dict, list]:
+AXIS_SAMPLE_UNITS = {'/axis_samples/*/az_rate_deg_s':'deg/s', '/axis_samples/*/el_rate_deg_s':'deg/s'}
+
+
+def axis_rate_samples(movement, start, scan, at_end, *, direction_at=None):
+    """Signed model velocities at az/el phase boundaries and at scan entry/exit."""
+    from planner.physics.antenna.antenna import tracking_state, transition_state
+    context = movement['tracking']
+    times = {0.,movement['acquisition_s'],movement['duration_s']}
+    for axis in ('az','el'):
+        elapsed = 0.
+        for duration,_ in movement['axis_motion'][axis]['phases']:
+            elapsed += duration
+            times.add(min(elapsed,movement['acquisition_s']))
+    def sample(t,state):
+        return {'time_s':t,'az_rate_deg_s':state['az_velocity_deg_s'],'el_rate_deg_s':state['el_velocity_deg_s']}
+    samples = {start+t:sample(start+t,transition_state(movement,t,direction_at=direction_at)) for t in sorted(times)}
+    entry = tracking_state(context['station'],context['source'],context['epoch'],scan.start_s,tuple(context['eop']),
+                           reference_az_deg=context['reference_az_deg'],direction_at=direction_at)
+    samples[scan.start_s] = sample(scan.start_s,entry)
+    samples[scan.get_end_s()] = sample(scan.get_end_s(),at_end)
+    return [samples[t] for t in sorted(samples)]
+
+
+def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sample_axis_rates=False) -> tuple[list, list, dict, list]:
     """Пересчитать причинную последовательность по всем станциям с исходного состояния.
 
 Каждое scan проверяется на всём интервале. Отказ не выдаёт успешное измерение;
@@ -113,6 +136,8 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None) -> 
                                 "cumulative_slew_deg": state["cumulative_slew_deg"] + movement["angular_path_deg"]})
                 pending_trace.append({"action_id": action.name, "station_id": key, "time_s": action.start_s,
                               **({'direction_identity':directions[(action.target_id,key)].identity} if options else {}),
+                              **({'axis_samples':axis_rate_samples(movement,state['ready_s'],action,tracked,**options)}
+                                 if sample_axis_rates else {}),
                               "end_s": action.get_end_s(), "slew_start_s": state["ready_s"],
                               "slew_duration_s": movement["duration_s"],
                               "slew_path_deg": movement["angular_path_deg"],
@@ -190,13 +215,17 @@ class AntennaTwin:
         result.trajectories={name:input_trajectory(value) for name,value in inputs.items()}
         return result
 
+    def drive_trace(self, schedule, *, condition_assessment=None):
+        """Execute this instance's drive model for the supplied station programme."""
+        return antenna_trace(schedule, trajectories=self.trajectories, condition_assessment=condition_assessment,
+                             sample_axis_rates=schedule.scenario.config.get('sample_axis_rates',False))
+
     @measured_engine_method('l3_simulator_calls')
     def simulate_nominal(self, schedule, seed=42):
         """Исполнить проверенное расписание и передать конкретные причины отказов L2."""
         require_checked(schedule)
         assessment = {}
-        errors, trace, states, executed = antenna_trace(schedule,trajectories=self.trajectories,
-                                                        condition_assessment=assessment)
+        errors, trace, states, executed = self.drive_trace(schedule,condition_assessment=assessment)
         if schedule.blocks:
             from planner.domain.hierarchy import block_trace_violations
             from planner.physics.telemetry.telemetry_samples import antenna_state_samples
@@ -209,7 +238,7 @@ class AntennaTwin:
             trace = [*deepcopy(checkpoint["history"]["telemetry"]), *trace]
         result = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
                              executed_actions=executed, final_state=deepcopy(states), telemetry=trace,
-                             telemetry_units={"time_s": "s", "end_s": "s", "slew_start_s": "s", "slew_duration_s": "s",
+                             telemetry_units={**AXIS_SAMPLE_UNITS,"time_s": "s", "end_s": "s", "slew_start_s": "s", "slew_duration_s": "s",
                                               "az_deg": "deg", "el_deg": "deg", "elevation_margin_deg": "deg",
                                               "cumulative_slew_deg": "deg", "long_slew_count": "1", "slew_path_deg": "deg", "az_velocity_deg_s": "deg/s",
                                               "el_velocity_deg_s": "deg/s"},

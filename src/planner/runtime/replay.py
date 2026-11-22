@@ -78,7 +78,7 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     input_path = directory / 'input-project.json'
     model_inputs = request = None
     fixed = manifest.get('provenance', {}).get('job_request', {}).get('request_sha256')
-    if fixed is not None:
+    if fixed is not None and (directory/'request.json').is_file():
         request = json.loads((directory/'request.json').read_bytes())
         if digest(request) != fixed:
             raise PlannerError('JOB_INPUT_CHANGED', 'Запрос replay отличается от RunManifest')
@@ -89,10 +89,10 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     project = MissionProject.from_dict(json.loads(input_path.read_bytes()))
     receipt_file = directory/'offline-output.json'
     receipt = json.loads(receipt_file.read_bytes()) if receipt_file.is_file() else None
-    original = _output_snapshot(directory, receipt, manifest, fixed)
     portable = (request is not None and request.get('format_id') == 'job-request-1.0' and receipt is not None
                 and receipt.get('state') == 'COMPLETE' and receipt.get('request_sha256') == fixed
-                and receipt.get('project_id') == source_id and receipt.get('job_id') == run_id)
+                and receipt.get('project_id') == source_id and receipt.get('job_id') == run_id
+                and receipt.get('fencing_token') == manifest.get('provenance', {}).get('fencing_token'))
     initial_names = {o.name for o in project.get_items()}
     # Recorded MSB paths имеют имя исходного корня. Меняем его только после replay.
     run_directory = store.project_path(target_id) / "runs" / "replay"
@@ -131,20 +131,24 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
                                    operation=operation)
 
         def check_effect(request, call_next):
-            require_replayable(request.operation, request.attributes)
+            require_replayable(request['operation'], request.get('attributes') or {})
             return call_next(request)
 
         for entry in entries:
-            require_replayable(entry['operation'], entry.get('attributes') or {})
+            if entry.get('status') is not False:  # MSB skips failed requests in plain journals.
+                require_replayable(entry['operation'], entry.get('attributes') or {})
         planner.add_interceptor(check_effect)
         changed = manifest["versions"] != software_manifest(planner=planner)
         if changed and not allow_version_change:
             raise PlannerError("VERSION_MISMATCH", "Версии отличаются; явно разрешите новый опыт с новой реализацией")
+        original = _output_snapshot(directory, receipt, manifest, fixed)
         # До проверки версий target не создаётся. Clone переносит content-addressed inputs.
         store.clone(source_id, target_id, initial_project=project,
                     references=artifact_references(request) if portable else None)
         if model_inputs and model_inputs.get('soap'):
             atomic_json(store.project_path(target_id)/'models/soap/inputs.json', model_inputs['soap'])
+        if model_inputs and model_inputs.get('soap'):
+            atomic_json(safe_path(store.project_path(target_id), 'models/soap/inputs.json'), model_inputs['soap'])
         run_directory.mkdir()
         failures = []
         # A sealed job has one outer MSB request. Replaying its nested calls as

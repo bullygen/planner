@@ -61,20 +61,23 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     def add(instance, create):
         registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id, create), _instance=instance)
 
-    spacecraft_twin = SoapTwin(artifact_store=context.artifact_store, project_id=context.project_id,
+    ground_twin = AntennaTwin()
+    add(ground_twin, lambda ctx: AntennaTwin())
+    spacecraft_twin = SoapTwin(ground_twin=ground_twin, artifact_store=context.artifact_store, project_id=context.project_id,
                              run_directory=context.run_directory, pinned_inputs=context.model_inputs.get("soap"))
-    add(spacecraft_twin, lambda ctx: SoapTwin(artifact_store=ctx.artifact_store, project_id=ctx.project_id,
+    add(spacecraft_twin, lambda ctx: SoapTwin(ground_twin=ctx.registry.get('twin','antenna'), artifact_store=ctx.artifact_store, project_id=ctx.project_id,
                              run_directory=ctx.run_directory, pinned_inputs=ctx.model_inputs.get("soap")))
-    add(EopObservationEngine(artifact_store=context.artifact_store, project_id=context.project_id),
-        lambda ctx: EopObservationEngine(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
+    for cls in (EopObservationEngine, VisibilityObservationEngine, GeometryObservationEngine):
+        add(cls(artifact_store=context.artifact_store, project_id=context.project_id),
+            lambda ctx, cls=cls: cls(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
     add(SystemTwin(registry, context), lambda ctx: SystemTwin(ctx.registry, ctx))
     add(GdsScheduler(spacecraft_twin=spacecraft_twin), lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.get('twin', 'soap')))
     add(WindowScheduler(spacecraft_twin), lambda ctx: WindowScheduler(ctx.registry.get('twin', 'soap')))
     for cls in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
         domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)
         add(cls(scenarios=domains), lambda ctx, cls=cls, domains=domains: cls(scenarios=domains))
-    for cls in (SystemScheduler, AntennaWindowScheduler, AntennaTwin, FisherScienceEngine,
-                VisibilityObservationEngine, VisibilityScienceEngine, GeometryObservationEngine, GeometryScienceEngine,
+    for cls in (SystemScheduler, AntennaWindowScheduler, FisherScienceEngine,
+                VisibilityScienceEngine, GeometryScienceEngine,
                 SingleDishObservationEngine, SingleDishScienceEngine, RadiometerObservationEngine, RadiometerScienceEngine,
                 PacketDeliveryObservationEngine, DataFreshnessScienceEngine, SolarObservationEngine, SolarEventScienceEngine):
         add(cls(), lambda ctx, cls=cls: cls())
