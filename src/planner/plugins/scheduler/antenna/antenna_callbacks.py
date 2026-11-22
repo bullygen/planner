@@ -110,8 +110,9 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                     raise PlannerError("STATION_OBSERVATION_UNAVAILABLE", "Наблюдения станции недоступны")
                 view = visibility(source, station, scenario.epoch_utc, start, end, eop,
                                   step_s=config.get("geometry_step_s", quantum), retain_samples=False)
-                if visibility_trace is not None:
-                    visibility_trace.observe('elevation_margin_deg',key,goal.name,request.start_seconds/quantum,view['elevation_margin_deg'])
+                margin = view.get('elevation_margin_deg')
+                if visibility_trace is not None and margin is not None:
+                    visibility_trace.observe('elevation_margin_deg', key, goal.name, request.start_seconds / quantum, margin)
                 if not view["visible"]:
                     raise PlannerError("VISIBILITY", "Источник ниже допустимого горизонта")
                 # GDS вызывает provider также с initial_state для построения

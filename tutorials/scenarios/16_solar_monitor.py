@@ -920,6 +920,7 @@ def main():
 if __name__=="__main__":
     if (context:=preparation_context()) is not None:
         options=json.loads(context["argv"][1]) if len(context["argv"])==2 else {}
-        write_prepared_inputs(make_project(**options),context,{"world":"solar-world"})
+        world = PROJECT_CODE["sections"]["program"]["inputs"]["world"]["entity"]
+        write_prepared_inputs(make_project(**options), context, {"world": world})
     else:
         main()

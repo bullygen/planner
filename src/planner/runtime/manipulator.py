@@ -12,6 +12,19 @@ from planner.domain import DOMAIN_TYPES, MissionProject, ScenarioSnapshot
 from planner.storage.local_project_store import atomic_json, digest
 
 
+def _journal_literal(value):
+    """MSB replay builds a pipeline from already-resolved requests. Quote literal @ values for that pass."""
+    if isinstance(value, str) and value.startswith('@'):
+        return '@' + value
+    if isinstance(value, dict):
+        return {key: _journal_literal(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_journal_literal(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_journal_literal(item) for item in value)
+    return value
+
+
 class DurableJournal:
     """Композиция RequestJournal, сохраняющая оригинальный replay формат MSB."""
 
@@ -181,6 +194,8 @@ class MissionPlanner(Manipulator):
         # планировщика. Восстановление адресов выполняет сам публичный MSB API.
         if isinstance(journal, RequestJournal):
             journal = journal.entries
+        if isinstance(journal, (list, tuple)):
+            journal = [{**entry, 'attributes': _journal_literal(entry.get('attributes') or {})} for entry in journal]
         return super().replay(journal, skip_failures=skip_failures, concurrent=concurrent)
 
     def get_catalogue(self) -> dict:

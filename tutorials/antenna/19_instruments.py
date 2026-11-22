@@ -15,6 +15,7 @@ import math
 import erfa
 import numpy as np
 
+from planner.client.project_inputs import preparation_context, write_prepared_inputs
 from planner import MissionPlanner
 from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
 from planner.errors import PlannerError
@@ -150,8 +151,8 @@ def build_world():
 def build_goals(*, count=1, first_start_s=60., spacing_s=50., window_width_s=50., duration_s=20.):
     """Одна коллекция из Python: не надо заполнять форму каждой цели.
 
-    Увеличивая count, пользователь согласует горизонт build_world и доступность
-    носителя. Эта функция не проверяет физическую выполнимость и не запускает L2.
+    Горизонт проекта охватывает последнее окно. Доступность носителя
+    для выбранных окон проверяется при планировании. Эта функция не проверяет физическую выполнимость и не запускает L2.
     В реальной программе исходные строки могут приходить из таблицы/каталога.
     """
     if type(count) is not int or count < 0:
@@ -164,16 +165,20 @@ def build_goals(*, count=1, first_start_s=60., spacing_s=50., window_width_s=50.
             for index in range(count)]
 
 
-def build_inputs():
+def build_inputs(*, count=1):
     """Собрать явный мир и коллекцию целей; совместимая точка подготовки входов."""
     source, system = build_world()
-    system.data['observations'] = build_goals()
+    rows = build_goals(count=count)
+    horizon_s = max(source.scenario.horizon_s, max((row['window_s'][1] for row in rows), default=0.))
+    source.scenario.horizon_s = horizon_s
+    system.data['horizon_s'] = horizon_s
+    system.data['observations'] = rows
     return source, system
 
 
-def build_project():
+def build_project(*, count=1):
     """Обычный MissionProject: физические входы и программа пользователя."""
-    source, system = build_inputs()
+    source, system = build_inputs(count=count)
     project = MissionProject(name='mounted-instruments-tutorial')
     project.add_item(source)
     project.add_item(system)
@@ -212,8 +217,8 @@ def analyze_results(execution, products):
             'synthetic': True, 'hardware_certified': False}
 
 
-def main(*, installed_provider=False):
-    project = build_project()
+def main(*, installed_provider=False, count=1):
+    project = build_project(count=count)
     # При установленном provider wheel используются его entry point и обычный
     # MissionPlanner(project); notebook_plugins нужен только для этой открытой копии.
     plugins = None if installed_provider else notebook_plugins(OBSERVER, ESTIMATOR)
@@ -222,18 +227,33 @@ def main(*, installed_provider=False):
         return analyze_results(execution, products)
 
 
-if __name__ == '__main__':
+def cli():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--installed-provider', action='store_true', help='Использовать установленный wheel моделей')
+    parser.add_argument('--scans', type=int, default=1, help='Число экспозиций двух радиометров в общей программе')
     parser.add_argument('--prepare-output', help='Сохранить только конфигурации мира/целей; планирование и L3/L4 не запускаются')
     options = parser.parse_args()
     if options.prepare_output:
         from pathlib import Path
-        project = build_project()
+        project = build_project(count=options.scans)
         # Открытый транспорт для обычных MSB configure, не новый исполнитель опыта.
         # Порядок явный: вход динамики/приборов перед составом, который на него ссылается.
         Path(options.prepare_output).write_text(json.dumps({'format_id': 'aps-prepared-configurations-1.0',
             'entities': [item.to_dict() for item in project.get_items()]}, ensure_ascii=False, indent=2))
     else:
-        print(json.dumps(main(installed_provider=options.installed_provider), ensure_ascii=False, indent=2))
+        print(json.dumps(main(installed_provider=options.installed_provider, count=options.scans), ensure_ascii=False, indent=2))
+
+
+if __name__ == '__main__':
+    context = preparation_context()
+    if context is None:
+        cli()
+    else:
+        options = json.loads(context['argv'][1]) if len(context['argv']) == 2 else {}
+        project = build_project(**options)
+        # Имена страниц явно объявлены в выходах задания; их порядок задаёт порядок сканов.
+        pages = sorted(name for name in context['outputs'] if name.startswith('observations-'))
+        paged = {('entities', 'user-program', 'observations'): pages} if pages else None
+        write_prepared_inputs(project, context, {'physical':'carrier-and-instruments', 'world':'user-program'},
+                              page_outputs=paged)

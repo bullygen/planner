@@ -11,7 +11,7 @@ INITIAL_TOOLS = {
     'edit': {'open_workspace', 'copy_tutorial', 'propose_patch', 'save_workspace_files', 'apply_workflow', 'apply_script'},
     'run': {'submit_run', 'submit_script', 'cancel_run'},
 }
-TOOLS = {**INITIAL_TOOLS, 'read': INITIAL_TOOLS['read'] | {'article_history', 'read_article_draft', 'read_workflow_source',
+TOOLS = {**INITIAL_TOOLS, 'read': INITIAL_TOOLS['read'] | {'article_history', 'read_article_draft', 'read_workflow_source', 'read_published_revision',
                                                         'list_project_branches', 'revision_history', 'compare_revisions', 'list_reviews'},
          'edit': INITIAL_TOOLS['edit'] | {'propose_revision'},
          'docs.edit': {'save_project_article'}, 'fork.project': {'copy_project'}}

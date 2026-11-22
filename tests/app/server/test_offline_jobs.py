@@ -1,6 +1,7 @@
 """Detached input/output protocol, with the same queue, MSB dispatch and publication."""
 
 import json
+import os
 import subprocess
 import sys
 from importlib import metadata
@@ -133,6 +134,59 @@ def test_committed_publication_recovers_after_lost_queue_ack(attempt, monkeypatc
     assert collect(attempt, executor_stopped=True)['reconciled'] is True
     assert store.open(job['project_id']).fingerprint() == before
     assert jobs.get(job['id'])['status'] == 'COMPLETE'
+
+
+def _stop_collector_at_checkpoint(point, root, job_id, bundle, work):
+    from aps_app.jobs import output_collector
+
+    store = ProjectStore(Path(root))
+    manager = JobManager(store)
+    job = manager.get(job_id)
+    directory = store.project_path(job['project_id'])/'runs'/job_id
+    def terminate(*args, **kwargs):
+        os._exit(76)
+    if point == 'artifacts':
+        store.mutate = terminate
+    elif point == 'project':
+        write = output_collector.atomic_json
+        def stop_at_manifest(path, value):
+            if path == directory/'manifest.json':
+                terminate()
+            return write(path, value)
+        output_collector.atomic_json = stop_at_manifest
+    elif point == 'ack':
+        manager.acknowledge_publication = terminate
+    else:
+        raise ValueError(point)
+    collect_bundle(store, manager, job, Path(bundle), Path(work), executor_stopped=True)
+    raise AssertionError('Collector did not reach the requested checkpoint')
+
+
+@pytest.mark.parametrize('point', ['artifacts', 'project', 'ack'])
+def test_recovery_after_project_commit_preserves_offline_packet(attempt, point):
+    from aps_app.jobs.job_publication import reconcile_completion
+
+    store, jobs, claim, bundle, work, _ = attempt
+    run(attempt)
+    directory = store.project_path(claim['project_id'])/'runs'/claim['id']
+    expected = json.loads((work/'output.json').read_bytes())
+    result = subprocess.run([sys.executable, '-I', __file__, point, str(store.root), claim['id'], str(bundle), str(work)],
+                            env={**os.environ, 'APS_DATABASE_URL': jobs.queue.database.engine.url.render_as_string(hide_password=False)})
+    assert result.returncode == 76
+    assert jobs.get(claim['id'])['status'] == 'RUNNING'
+    assert (directory/'manifest.json').exists() == (point == 'ack')
+    assert json.loads((directory/'offline-output.json').read_bytes()) == expected
+    before = store.open(claim['project_id']).fingerprint()
+    if point == 'artifacts':
+        assert not reconcile_completion(store, jobs, claim)
+        assert store.open(claim['project_id']).get_item(claim['id']) is None
+        collect(attempt, executor_stopped=True)
+    else:
+        assert reconcile_completion(store, jobs, claim)
+        assert store.open(claim['project_id']).fingerprint() == before
+    assert jobs.get(claim['id'])['status'] == 'COMPLETE'
+    assert file_digest(directory/'manifest.json') == expected['manifest_sha256']
+    assert file_digest(directory/'output-project.json') == expected['project_sha256']
 
 
 def test_changed_installed_runtime_fails_before_operation(attempt, monkeypatch):
@@ -270,3 +324,7 @@ def test_replay_previous_offline_layout_from_canonical_inputs(attempt):
     assert not (target/'files/outside-the-snapshot.txt').exists()
     assert (target/ref.relative_path).samefile(store.project_path(source)/ref.relative_path)
     assert store.open(source).fingerprint() == source_hash
+
+
+if __name__ == '__main__':
+    _stop_collector_at_checkpoint(*sys.argv[1:])

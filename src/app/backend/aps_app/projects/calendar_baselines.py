@@ -24,12 +24,17 @@ def baseline_page(project, publications, job, output, plan, step, store, *, data
             rows.append(row)
     blocked = Counter()
     reasons = Counter()
+    rejected = []
+    rejected_count = 0
     for row in data.provenance.get('rejected',[]):
         pair = tuple(row.get('baseline',()))
         if len(pair)==2:
             blocked[pair]+=1
         if pair==(a,b) or not pair:
             reasons[row['reason']]+=1
+            rejected_count += 1
+            if offset < rejected_count <= offset+limit:
+                rejected.append(row)
     delay = data.provenance.get('delay_model') or {}
     def origin(key):
         station = stations[key]
@@ -42,6 +47,8 @@ def baseline_page(project, publications, job, output, plan, step, store, *, data
     return {'dataset':dataset,'pairs':[{'a':x,'b':y,'count':counts[x,y],'rejected':blocked[x,y]}
                                          for x,y in sorted(counts.keys()|blocked.keys())],
             'records':rows,'reasons':dict(reasons),'next_offset':offset+limit if counts[a,b]>offset+limit else None,
+            'rejections':rejected, 'rejection_count':rejected_count,
+            'next_rejection_offset':offset+limit if rejected_count>offset+limit else None,
             'participants':[origin(a),origin(b)] if a else [],'clock':delay.get('clock_anchor'),
             'convention':delay.get('baseline_convention'),'model':delay.get('model'),'upstream_commit':delay.get('upstream_commit'),
             'receiver':data.scenario.config['science']['receiver_id'],'as_of_s':data.scenario.config['science']['as_of_s']}

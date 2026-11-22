@@ -74,8 +74,9 @@ def preserve_json_numbers(original, edited):
 
 
 class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReviews):
-    def __init__(self, database, store, *, plugins=None, jobs=None):
+    def __init__(self, database, store, *, plugins=None, jobs=None, default_environment=None):
         self.database, self.store, self.plugins, self.jobs = database, store, plugins, jobs
+        self.default_environment = default_environment
         self._published_lock = threading.Lock()
         self._published_view = None
         if jobs is not None and jobs.queue.database is not database:
@@ -660,12 +661,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 publication.check(connection, capability='run')
             row = self._revision(connection, project_id, revision)
             selected_environment = None
-            if environment is not None:
-                if (not isinstance(environment, dict) or set(environment) != {'id', 'revision'}
-                        or not isinstance(environment['id'], str) or type(environment['revision']) is not int):
-                    raise PlannerError('ENVIRONMENT_INVALID', 'Нужны ID и revision выбранного окружения')
+            if environment is not None or self.default_environment:
                 from aps_app.catalogue.store import EnvironmentStore
-                selected_environment = EnvironmentStore(self.database).select(environment['id'], environment['revision'], connection=connection)
+                identifier, requested_revision = self.default_environment, None
+                if environment is not None:
+                    if (not isinstance(environment, dict) or set(environment) != {'id', 'revision'}
+                            or not isinstance(environment['id'], str) or type(environment['revision']) is not int):
+                        raise PlannerError('ENVIRONMENT_INVALID', 'Нужны ID и revision выбранного окружения')
+                    identifier, requested_revision = environment['id'], environment['revision']
+                selected_environment = EnvironmentStore(self.database).select(identifier, requested_revision, connection=connection)
             snapshot = self._snapshot(project_id, row)
             same_plugins = self.plugins is None or tuple(map(id, self.plugins)) == tuple(map(id, self.jobs.registry.application_plugins()))
             if same_plugins and operation not in {'run_pipeline', 'run_training_pipeline'}:
@@ -774,11 +778,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     return spatial_view(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
                         layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,project=project,
                         publications=publications,job=job,output=output,step=step,store=self.store)
-                if calendar == 'window':
-                    from aps_app.projects.calendar import window
-                    from aps_app.projects.calendar_series import channels, saved_rows
+                world = None
+                if calendar == 'window' or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
                     stamp = plan.scenario.provenance.get('system_program', {})
-                    world = None
                     name = stamp.get('system_name')
                     if name:
                         # Branch inputs belong to the job's immutable revision; the published view can contain outputs only.
@@ -786,6 +788,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                         item = self._snapshot(project_id,revision).get_item(name)
                         if isinstance(item, DataProduct) and digest(item.data) == stamp.get('system_hash'):
                             world = item.data
+                if calendar == 'window':
+                    from aps_app.projects.calendar import window
+                    from aps_app.projects.calendar_series import channels, saved_rows
                     twins = [owner for _,_,_,owner,field_name in channels(project,publications,job,output,plan,step)
                              if field_name=='telemetry']
                     executed = saved_rows(self.store, project_id, twins[0], 'executed_actions') if len(twins)==1 else ()
@@ -815,7 +820,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if calendar == 'series':
                     from aps_app.projects.calendar_series import project_series
                     return project_series(project, publications, job, output, plan, step, plot_field, start_s, end_s,
-                                          store=self.store, group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
+                                          store=self.store, world=world, group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
                 return plan, {**source, 'job': job_id, 'step': step, 'revision': submission['revision']}
             if field is not None:
                 from aps_app.projects.run_value import recorded_value

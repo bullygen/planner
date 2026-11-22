@@ -5,7 +5,7 @@ import {ReactFlow, Position, type Node, type Edge} from '@xyflow/react';
 import {request} from './api.ts';
 import {readableName} from './presentation.ts';
 
-export type SolverOrigin={engine:string|null; version:string|null; methods:string[]; compiled:boolean; network_available:boolean; partial:boolean; edited:boolean; empty:unknown;
+export type SolverOrigin={engine:string|null; version:string|null; methods:string[]; compiled:boolean; candidates_only?:boolean; network_available:boolean; partial:boolean; edited:boolean; empty:unknown;
   learned?:{model_id:string;mode:string|null;fallback:boolean|null;reason:string|null;repair_calls:number|null};
   external?:{module:string;model:string;repaired:boolean;initial_status:string|null;fallback:string|null}};
 export const methodNames:Record<string,string>={solve_gds:'сетевой поиск GDS',greedy:'жадный поиск',min_conflicts:'минимизация конфликтов','scipy.optimize.linear_sum_assignment':'линейное назначение SciPy'};
@@ -37,7 +37,7 @@ export function SlotOrigin({origin,draft}:{origin:SolverOrigin;draft:boolean}){
     {origin.external && <span>Внешняя модель · {origin.external.module} · {origin.external.model}
       {origin.external.fallback && ' · возврат к базовому решателю: '+origin.external.fallback}
       {origin.external.repaired && ' · исходное предложение '+origin.external.initial_status+' · выполнен ремонт'}</span>}
-    {origin.compiled && <span>{origin.learned || origin.external?'Варианты стартов':'Старты рассчитаны'} asc-gds {origin.version}{origin.partial?' (часть вариантов)':''}</span>}
+    {origin.compiled && <span>{origin.learned || origin.external || origin.candidates_only?'Варианты стартов':'Старты рассчитаны'} asc-gds {origin.version}{origin.partial?' (часть вариантов)':''}</span>}
     {Boolean(origin.empty) && <span>Допустимых стартов нет</span>}
   </div>;
 }

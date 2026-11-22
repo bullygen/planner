@@ -46,6 +46,8 @@ URL, токен, project ID и имена входов задаёт пользо
 байты по SHA-256. `remote.inputs()` перечисляет зарегистрированные входные
 файлы проекта; следующая страница читается с `after=next_after`.
 
+`remote.published_revision(revision)` читает опубликованный снимок проекта в пределах текущих прав. После снятия публикации метод возвращает `PROJECT_NOT_FOUND`.
+
 `remote.branches()` перечисляет ветви проекта. `remote.history(revision)`
 возвращает авторов и время принятых ревизий по цепочке родителей. Для следующей
 страницы передайте `next_revision`. `remote.compare_revisions(before, after)`

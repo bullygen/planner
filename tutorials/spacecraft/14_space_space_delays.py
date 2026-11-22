@@ -9,7 +9,10 @@ import argparse
 from copy import deepcopy
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 from planner import MissionPlanner
@@ -470,12 +473,43 @@ def make_experiment():
     return (planner, system)
 
 
-def calculate_delays(planner, system, *, ephemeris_path, eop_path):
-    """Полный L3 для двух бортов и два вызова внешней модели без экстраполяции."""
-    bound = planner.run_task(system, task="bind_experiment_system")
+INPUT_VERSIONS = {}
+
+
+def make_project():
+    """Создать обе физические модели и состав, включая версии входов из конструктора."""
+    planner, _ = make_experiment()
+    with planner:
+        return apply_input_versions(planner.project, INPUT_VERSIONS)
+
+
+PROJECT_CODE = {"format_id": "aps-project-code-2.0", "entrypoint": "main.py:main", "sections": {
+    "project": {"symbol": "main.py:make_project", "projection": "snapshot", "versions": "INPUT_VERSIONS"},
+    "program": {"symbol": "main.py:run_experiment", "projection": "regions", "region": "dynamics",
+                "planner_parameter": "planner", "project_parameter": "project", "graph_name": "two-orbit-execution",
+                "inputs": {"world": {"entity": "space-space-program"}}},
+}}
+
+
+def run_experiment(planner, project, world):
+    """Привязать выбранный состав, построить план GDS и опубликовать общее исполнение L3."""
+    # aps:region dynamics v2
+    # aps:node bind
+    bound = planner.run_task(world, task="bind_experiment_system")
+    # aps:node program
     program = planner.run_task(bound, task="compile_experiment_system")
-    candidate = planner.check(planner.schedule(program))
+    # aps:node schedule
+    schedule = planner.schedule(program)
+    # aps:node check
+    candidate = planner.check(schedule)
+    # aps:node execute
     execution = planner.simulate(candidate)
+    # aps:end dynamics
+    return project.get_item(execution.name)
+
+
+def delay_polynomials(planner, execution, *, ephemeris_path=None, eop_path=None, file_refs=None):
+    """Прочитать сохранённые траектории двух бортов и получить станционные полиномы ARIADNA."""
     if not execution.success:
         raise RuntimeError([row.to_dict() for row in execution.feedback.violations])
     configuration = {
@@ -483,8 +517,8 @@ def calculate_delays(planner, system, *, ephemeris_path, eop_path):
         "stations": {},
         "orbit_frame": "GCRS",
         "orbit_max_gap_s": 5.0,
-        "ephemeris_path": str(ephemeris_path),
-        "eop_path": str(eop_path),
+        **({"file_refs": file_refs} if file_refs is not None else
+           {"ephemeris_path": str(ephemeris_path), "eop_path": str(eop_path)}),
         "block_s": 0.2,
         "sample_s": 0.1,
         "degree": 3,
@@ -502,6 +536,35 @@ def calculate_delays(planner, system, *, ephemeris_path, eop_path):
     baseline = array.baseline(polynomials, scan.target_id, "spacecraft-conditions", "second-spacecraft",
                               scan.start_s + scan.duration_s / 2)
     return (execution, polynomials, baseline)
+
+
+def calculate_delays(planner, system, *, ephemeris_path, eop_path):
+    execution = run_experiment(planner, planner.project, system)
+    return delay_polynomials(planner, execution, ephemeris_path=ephemeris_path, eop_path=eop_path)
+
+
+def delays_from_bundle(bundle, execution_name, *, ephemeris_path=None, eop_path=None, context=None):
+    """Повторить только расчёт задержек по переносимой копии проекта с результатом L3."""
+    from planner.domain import ArtifactRef, TwinRunResult
+    from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES
+    from planner.storage.local_project_store import ProjectStore
+
+    with TemporaryDirectory(dir=context["run_directory"] if context else None) as temporary:
+        store = ProjectStore(Path(temporary))
+        project = store.import_bundle("delay-analysis", bundle)
+        execution = project.get_item(execution_name)
+        if not isinstance(execution, TwinRunResult):
+            raise ValueError(f"В проекте нет выбранного исполнения L3: {execution_name}")
+        refs = None
+        if context:
+            refs = {}
+            for key in ("ephemeris", "eop", *CATALOGUES):
+                reference = ArtifactRef.from_dict(context["input_refs"][key])
+                store.put_artifact_file(project.name, context["inputs"][key], role=reference.role,
+                                        media_type=reference.media_type, expected_reference=reference)
+                refs[key] = reference.to_dict()
+        with MissionPlanner(project, artifact_store=store) as planner:
+            return delay_polynomials(planner, execution, ephemeris_path=ephemeris_path, eop_path=eop_path, file_refs=refs)
 
 
 def run_nominal(planner, system):
@@ -538,25 +601,40 @@ def main():
     parser.add_argument("--ephemeris", type=Path)
     parser.add_argument("--eop", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--project-bundle", type=Path, help="Переносимый проект с сохранёнными исполнениями L3")
+    parser.add_argument("--execution", help="Имя сохранённого общего исполнения для расчёта задержек")
     args = parser.parse_args()
-    planner, system = make_experiment()
-    if not args.run:
-        print("Подготовлен общий состав:", system.name)
-        return
-    if args.nominal:
-        if args.ephemeris is not None or args.eop is not None:
-            parser.error("--nominal не использует научные файлы; выберите один из двух режимов")
-        report = run_nominal(planner, system)
-        print(json.dumps(report, ensure_ascii=False))
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-        return
-    if args.ephemeris is None or args.eop is None:
+    context = None
+    if args.execution and os.environ.get("APS_SCRIPT_CONTEXT"):
+        context = json.loads(Path(os.environ["APS_SCRIPT_CONTEXT"]).read_text())
+        args.project_bundle = Path(context["inputs"]["project_bundle"])
+        args.output = Path(context["outputs"]["polynomials"])
+    if bool(args.execution) != bool(args.project_bundle):
+        parser.error("Для сохранённого исполнения укажите и проект, и имя результата")
+    if args.nominal and (args.ephemeris or args.eop or args.execution):
+        parser.error("--nominal не использует научные файлы или сохранённое исполнение")
+    if args.run and not args.nominal and not context and (args.ephemeris is None or args.eop is None):
         parser.error("--run требует --ephemeris и --eop")
-    execution, polynomials, baseline = calculate_delays(
-        planner, system, ephemeris_path=args.ephemeris, eop_path=args.eop
-    )
+    if args.execution:
+        if not args.run:
+            parser.error("Для расчёта по сохранённому исполнению добавьте --run")
+        execution, polynomials, baseline = delays_from_bundle(args.project_bundle, args.execution,
+            ephemeris_path=args.ephemeris, eop_path=args.eop, context=context)
+    else:
+        project = make_project()
+        system = project.get_item(PROJECT_CODE["sections"]["program"]["inputs"]["world"]["entity"])
+        if not args.run:
+            print("Подготовлен общий состав:", system.name)
+            return
+        with MissionPlanner(project) as planner:
+            if args.nominal:
+                report = run_nominal(planner, system)
+                print(json.dumps(report, ensure_ascii=False))
+                if args.output:
+                    args.output.parent.mkdir(parents=True, exist_ok=True)
+                    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+                return
+            execution, polynomials, baseline = calculate_delays(planner, system, ephemeris_path=args.ephemeris, eop_path=args.eop)
     print("Два L3 подтвердили общее наблюдение:", execution.success)
     print("Разность станционных результатов ARIADNA, s:", baseline)
     if args.output:
@@ -565,4 +643,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if (context := preparation_context()) is not None:
+        world = PROJECT_CODE["sections"]["program"]["inputs"]["world"]["entity"]
+        write_prepared_inputs(make_project(), context, {"world": world})
+    else:
+        main()

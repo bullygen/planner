@@ -1,7 +1,9 @@
 // Real browser, installed app and planner, existing queue and a child executor.
-import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
 const [python, destination, mode] = process.argv.slice(2);
@@ -9,7 +11,7 @@ if (!python || !destination) throw new Error('usage: node route.mjs INSTALLED_PY
 const output = path.resolve(destination);
 await mkdir(output, { recursive: true });
 const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output,
-  ...(mode === '--submission' ? ['--run-options'] : [])], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  ...(mode === '--submission' ? ['--run-options'] : []), ...(mode === '--concurrent' ? ['--paired-submit'] : [])], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
 child.stdout.on('data', data => { serverLog += data; });
 child.stderr.on('data', data => { serverLog += data; });
@@ -56,8 +58,9 @@ try {
     await page.getByLabel('Название проекта').fill('Browser route');
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
-    await expect(page.getByText('Конструктор', { exact: true })).toBeVisible({ timeout: 15000 });
-    await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+    await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
+    const objects = page.getByRole('tab', { name: 'Объекты', exact: true });
+    if (await objects.getAttribute('aria-selected') !== 'true') await objects.click();
     if (!(await page.getByText('Добавить конфигурацию', { exact: true }).evaluate(element => element.parentElement.open)))
       await page.getByText('Добавить конфигурацию', { exact: true }).click();
     if (mode === '--forms') {
@@ -72,7 +75,7 @@ try {
       await expect(page.locator('.rjsf')).not.toContainText('Форма недоступна');
       await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
       await page.getByLabel('Имя версии обработки', { exact: false }).fill('unfinished_form');
-      await page.getByRole('button', { name: 'Проекты', exact: true }).click();
+      await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
       await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       if (!(await page.getByText('Добавить конфигурацию', { exact: true }).evaluate(element => element.parentElement.open)))
@@ -80,13 +83,24 @@ try {
       await expect(page.getByLabel('Имя версии обработки', { exact: false })).toHaveValue('unfinished_form');
     }
     await page.getByLabel('Форма конфигурации').selectOption('');
-    await page.getByLabel('Описание объекта (JSON)').fill(JSON.stringify({ type: 'DataProduct', name: 'input', format_id: 'browser-explicit-input', data: { value: 4 } }));
-    await page.getByRole('button', { name: 'Сохранить объект', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'input', exact: true })).toBeAttached();
+    async function saveInput(name, value) {
+      await page.getByLabel('Описание объекта (JSON)').fill(JSON.stringify({
+        type: 'DataProduct', name, format_id: 'browser-explicit-input', data: { value }
+      }));
+      const saved = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Сохранить объект', exact: true }).click();
+      const response = await saved;
+      assert.ok(response.ok(), await response.text());
+      await expect(page.getByLabel('Объект', { exact:true }).locator('option').filter({hasText:new RegExp('^'+name+'$')})).toBeAttached();
+    }
+    if (mode === '--concurrent') await saveInput('python-input', 9);
+    await saveInput('input', 4);
     await page.getByLabel('Объект', { exact: true }).selectOption('input');
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByLabel('Поиск операции').fill('inspect');
     await page.getByRole('button', { name: 'inspect object → object', exact: true }).click();
+    const settings = page.getByRole('tab', { name:'Настройки', exact:true });
+    if (await settings.getAttribute('aria-selected') !== 'true') await settings.click();
     await page.getByLabel('get (JSON)', { exact: true }).fill('"data"');
     if (mode === '--forms') {
       await page.getByRole('button', { name: 'Проверить и связать', exact: true }).click();
@@ -153,6 +167,20 @@ try {
         finally { lossCount++; finishLoss(); }
       });
     }
+    let paired;
+    if (mode === '--concurrent') {
+      const projects = await (await context.request.get(url + '/api/v1/projects')).json();
+      const project = projects.find(p => p.title === 'Browser route').id;
+      const root = url + '/api/v1/projects/' + project;
+      const session = await (await context.request.get(url + '/api/session')).json();
+      const grant = await context.request.put(root + '/members/route-other', {
+        headers: {'X-CSRF-Token':session.csrf_token}, data:{role:'operator'},
+      });
+      assert.equal(grant.status(), 200, await grant.text());
+      const branch = await (await context.request.get(root + '/branches/work')).json();
+      paired = promisify(execFile)(python, ['-I', 'tests/app/web/concurrent_client.py', url, project, branch.revision],
+        { timeout: 28000 }).then(({stdout}) => JSON.parse(stdout), error => ({error: String(error)}));
+    }
     await page.getByRole('button', { name: 'Запустить', exact: true }).click();
     if (mode === '--submission') {
       await lossComplete;
@@ -183,6 +211,30 @@ try {
     const resultPath = requests.findLast(item => item.url.endsWith('/result'))?.url;
     if (!resultPath) throw new Error('No saved result request');
     const result = await (await context.request.get(url + resultPath)).json();
+    if (paired) {
+      const sdk = await paired;
+      assert.ok(!sdk.error, sdk.error);
+      const projectRoot = url + resultPath.split('/jobs/')[0];
+      const runs = await (await context.request.get(projectRoot + '/branches/work/runs')).json();
+      const browserId = result.manifest.name;
+      assert.notEqual(browserId, sdk.job);
+      assert.deepEqual(runs.runs.map(r => r.id).sort(), [browserId, sdk.job].sort());
+      assert.equal(result.revision, sdk.revision);
+      assert.deepEqual(sdk.value, {value:9});
+      assert.deepEqual(result.result.data.steps.step_1.output.value, {value:4});
+      const events = await (await context.request.get(projectRoot + '/events')).json();
+      for (const id of [browserId, sdk.job]) {
+        const jobEvents = events.events.filter(e => e.run_id === id);
+        assert.equal(jobEvents.filter(e => e.kind === 'job.submitted').length, 1);
+        assert.equal(jobEvents.filter(e => e.payload.status === 'COMPLETE').length, 1);
+      }
+      const session = await (await context.request.get(url + '/api/session')).json();
+      const revoked = await context.request.delete(projectRoot + '/members/route-other', {
+        headers: {'X-CSRF-Token':session.csrf_token}
+      });
+      assert.equal(revoked.status(), 200, await revoked.text());
+      console.log('Browser + RemotePlanner:', browserId, sdk.job, 'revision', sdk.revision);
+    }
     if (['--source', '--workspace'].includes(mode) && !result.manifest.provenance.experiment_revision.workflow_source?.source_hash)
       throw new Error('Worker result did not preserve the pinned workflow source');
     if (mode === '--submission') {
@@ -215,7 +267,7 @@ try {
     await page.screenshot({ path: path.join(output, 'graph-unobstructed.png'), fullPage: true });
     // Reopen from a cached branch: a draft keeps the exact base revision and IDs.
     await page.getByLabel('Имя версии графа').fill('unsaved_graph_version');
-    await page.getByRole('button', { name: 'Проекты', exact: true }).click();
+    await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
     await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
     await expect(page.getByLabel('Имя версии графа')).toHaveValue('unsaved_graph_version');
     await expect(page.locator('.react-flow__node')).toHaveCount(2);

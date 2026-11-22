@@ -50,11 +50,13 @@ def validate(value, *, owners=None):
     return deepcopy(value)
 
 
-def parse(description, files):
+def parse(description, files, *, selected=None):
     from aps_app.code.project_source import manifest, module, function, symbol, writes
     description = manifest(description)
     modules, result = {}, {}
     for identity, spec in description.get('parameters', {}).items():
+        if selected is not None and identity not in selected:
+            continue
         path, name = symbol(spec['symbol'])
         if path not in files:
             fail('Файл параметра не включён в закреплённый код', path=path)

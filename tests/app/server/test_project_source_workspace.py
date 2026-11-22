@@ -199,6 +199,38 @@ def test_single_file_project_exports_changed_input_and_reopens_in_git(workspace)
 
 
 
+def test_version_parameter_in_another_file_rebinds_only_its_owned_generator_output(workspace):
+    service, project, ws = workspace
+    files = sources()
+    desc = json.loads(files['aps-project.json'])
+    desc['parameters'] = {'version': {'symbol':'names.py:version', 'title':'Версия',
+                          'targets':[{'binding':'generated_world','path':['name']}]}}
+    desc['generators'] = {'world': {'entrypoint':'main.py','files':['main.py','names.py'],'parameters':['version']}}
+    desc['sections']['program']['inputs']['item']['prepared'] = {'generator':'world','binding':'generated_world'}
+    desc['sections']['goals'] = {'symbol':'main.py:build_world','projection':'collection',
+                               'target':{'entity':'input','path':'/data/observations','id_field':'id'}}
+    files['aps-project.json'] = json.dumps(desc)
+    files['main.py'] = 'PROJECT_CODE = '+repr(desc)+'\n'+files['main.py']+"\ncaption = 'input'  # free Python\n"
+    files['names.py'] = "def version():\n    # aps:parameter version\n    name = 'input'  # chosen name\n    return name\n"
+    first = service.save(project,'owner',ws['id'],version=1,changes=files,request_key='first')
+    assert first['status']=='saved'
+    changed = files['names.py'].replace("'input'", "'new-input'")
+    saved = service.save(project,'owner',ws['id'],version=first['version'],changes={'names.py':changed},request_key='rename')
+    assert set(saved['synchronized_files'])=={'aps-project.json','main.py'}
+    read = lambda name: service.read_file(project,'owner',ws['id'],name)['text']
+    accepted = json.loads(read('aps-project.json'))
+    assert accepted['sections']['goals']['target']['entity']=='new-input'
+    assert accepted['sections']['program']['inputs']['item']['entity']=='new-input'
+    from aps_app.code.embedded import declaration
+    assert declaration(read('main.py'))[3]==accepted
+    assert "project.get_item('new-input')" in read('main.py') and "caption = 'input'  # free Python" in read('main.py')
+    assert read('names.py')==changed
+    explicit=read('main.py').replace("get_item('new-input')","get_item('manual')")
+    service.save(project,'owner',ws['id'],version=saved['version'],changes={'main.py':explicit,
+                 'names.py':changed.replace("'new-input'", "'different'")},request_key='manual')
+    assert json.loads(read('aps-project.json'))['sections']['program']['inputs']['item']['entity']=='manual'
+
+
 def test_lookup_edit_updates_embedded_and_sidecar_in_the_same_git_version(workspace):
     service, project, ws = workspace
     files = sources()
@@ -208,6 +240,8 @@ def test_lookup_edit_updates_embedded_and_sidecar_in_the_same_git_version(worksp
     edited = text.replace("get_item('input')", "get_item('different')")
     result = service.save(project, 'owner', ws['id'], version=2, changes={'main.py':edited}, request_key='edit')
     assert result['status'] == 'saved'
+    assert set(result['synchronized_files']) == {'main.py', 'aps-project.json'}
+    assert service.save(project, 'owner', ws['id'], version=2, changes={'main.py':edited}, request_key='edit') == result
     from aps_app.code.embedded import declaration
     code = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
     sidecar = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])

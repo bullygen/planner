@@ -63,7 +63,9 @@ test('declared small data files travel with code without pretending to be Python
   }
 });
 
-for (const lostResponse of [false, true]) test('IDE publishes a whole project and protects drafts' + (lostResponse ? ' after a lost bundle response' : ''), async () => {
+for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed graph', 'with a concurrent draft']) test('IDE publishes a whole project ' + mode, async () => {
+  const lostResponse = mode === 'after a lost bundle response';
+  const rewritten = mode === 'with a renamed graph' || mode === 'with a concurrent draft';
   const root = mkdtempSync(path.join(tmpdir(), 'aps-ide-project-'));
   try {
     mkdirSync(path.join(root, 'src'));
@@ -74,12 +76,14 @@ for (const lostResponse of [false, true]) test('IDE publishes a whole project an
     for (const [name, text] of Object.entries(files)) {
       writeFileSync(path.join(root, name), text);
       const document = { uri: uri(path.join(root, name)), text, getText() { return this.text; }, isDirty: false,
+        version: 1, positionAt(offset) { return offset; },
         async save() { this.isDirty = false; return true; } };
       documents.set(name, document);
     }
     const commands = new Map(), storage = new Map(), calls = [], errors = [], shown = [];
     let hasManifest = true;
-    const state = { version: 1, branch_id: 'work', base_revision: 'original', head_commit: 'initial', files: {} };
+    const state = { version: 1, branch_id: 'work', base_revision: 'original', head_commit: 'initial', files: {}, project_manifest: 'aps-project.json' };
+    const canonical = '# accepted PROJECT_CODE\n' + files['src/main.py'];
     const blob = text => createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0').update(text).digest('hex');
     class Client {
       constructor() { this.base = 'https://aps.example/workspace/one'; }
@@ -97,24 +101,53 @@ for (const lostResponse of [false, true]) test('IDE publishes a whole project an
       }
       async validate() {
         return { entity: { name: 'program' }, bindings: { item: 'input' }, projection_hash: 'bundle',
-          source_hash: createHash('sha256').update(files['src/main.py']).digest('hex'), source_path: 'src/main.py',
+          source_hash: createHash('sha256').update(state.head_commit === 'canonical' ? canonical : files['src/main.py']).digest('hex'), source_path: 'src/main.py',
           source_files: ['aps-project.json', 'src/main.py', 'world.py'], code_commit: state.head_commit,
           source_map: { inspect: { path: 'src/main.py', start: [2, 0], end: [2, 30] } }, opaque_ranges: [] };
       }
       async apply(s, name, bindings) {
         assert.deepEqual(JSON.parse(JSON.stringify(bindings)), { item: 'input' });
         calls.push(['apply']); state.version++; state.applied_source_hash = 'bundle';
+        state.applied_revision = state.base_revision = 'accepted';
+        if (rewritten) {
+          state.head_commit = 'canonical';
+          state.files['src/main.py'] = { git_blob: blob(canonical) };
+          if (mode === 'with a concurrent draft')
+            Object.assign(documents.get('src/main.py'), { text: '# later edit', isDirty: true, version: 2 });
+        }
         return { workspace_version: state.version, revision: 'accepted' };
       }
-      async run(s, bindings) { calls.push(['run', s.version, bindings]); return { job_id: 'job' }; }
+      async revision(commit) {
+        assert.equal(commit, 'canonical');
+        return { commit, parent: 'saved', changes: [{ path: 'src/main.py', before: true, after: true }] };
+      }
+      async file(name, commit) {
+        assert.equal(name, 'src/main.py'); assert.ok(['saved', 'canonical'].includes(commit));
+        return { text: commit === 'saved' ? files[name] : canonical };
+      }
+      async run(s, bindings, budget, environment, key) {
+        calls.push(['run', s.version, bindings, budget, environment, key]);
+        if (budget?.cpu_count === 100) throw Object.assign(new Error('budget rejected'), { status: 422 });
+        if (lostResponse && calls.filter(call => call[0] === 'run').length === 1) throw new Error('lost job response');
+        return { job_id: 'job' };
+      }
     }
     const vscode = {
       Uri: { joinPath: (base, name) => uri(path.join(base.fsPath, name)) }, StatusBarAlignment: { Left: 1 },
       Position: class { constructor(line, character) { this.line = line; this.character = character; } },
+      Range: class { constructor(start, end) { this.start = start; this.end = end; } },
+      WorkspaceEdit: class { replace(uri, range, text) { this.file = uri.fsPath; this.text = text; } },
       Selection: class { constructor(start, end) { this.start = start; this.end = end; } },
       workspace: { workspaceFolders: [{ uri: uri(root) }], registerTextDocumentContentProvider: () => ({}),
         openTextDocument: async value => documents.get(path.relative(root, value.fsPath)),
-        fs: { stat: async () => { if (hasManifest) return {}; const e = new Error(); e.code = 'FileNotFound'; throw e; },
+        applyEdit: async edit => {
+          Object.assign(documents.get(path.relative(root, edit.file)), { text: edit.text, isDirty: true, version: 2 }); return true;
+        },
+        fs: { stat: async value => {
+          const name = path.relative(root, value.fsPath);
+          if (documents.has(name) && (name !== 'aps-project.json' || hasManifest)) return {};
+          throw Object.assign(new Error('Missing file'), { code: 'FileNotFound' });
+        },
           readFile: async () => Buffer.from('stale bindings.json must not override manifest') } },
       window: { activeTextEditor: { document: documents.get('private.py') },
         createOutputChannel: () => ({ appendLine() {}, show() {} }), createStatusBarItem: () => ({ show() {} }),
@@ -144,17 +177,50 @@ for (const lostResponse of [false, true]) test('IDE publishes a whole project an
       documents.get('aps-project.json').text = files['aps-project.json'];
       await commands.get('aps.apply')();
     }
+    if (mode === 'with a concurrent draft') {
+      assert.match(errors.pop(), /локальные правки.*src\/main.py/);
+      await commands.get('aps.runGraph')();
+      assert.match(errors.pop(), /отличается от принятой/);
+      assert.equal(documents.get('src/main.py').getText(), '# later edit');
+      assert.equal(calls.filter(call => call[0] === 'run').length, 0);
+      return;
+    }
     assert.deepEqual(errors, []);
+    if (rewritten) assert.equal(documents.get('src/main.py').getText(), canonical);
     assert.deepEqual(Object.keys(calls[0][1]).sort(), ['aps-project.json', 'src/main.py', 'world.py']);
     await commands.get('aps.selectNode')();
     assert.equal(shown[0][0], path.join(root, 'src/main.py'));
+    const graphSettings = { budget: { cpu_count: 1, wall_time_s: 300 }, environment: { id: 'trainer', revision: 2 } };
+    if (mode !== 'as saved') {
+      documents.set('run.json', { getText: () => JSON.stringify({ budget: { wall_time_s: 20 },
+        ...(lostResponse ? { graph: graphSettings } : {}) }) });
+    }
+    if (rewritten) {
+      const settings = documents.get('run.json');
+      const original = settings.getText;
+      settings.getText = () => '{"graph":{"budget":{"cpu_count":100}}}';
+      await commands.get('aps.runGraph')();
+      assert.equal(errors.pop(), 'budget rejected');
+      settings.getText = original;
+    }
     await commands.get('aps.runGraph')();
+    if (lostResponse) {
+      assert.equal(errors.pop(), 'lost job response');
+      documents.get('run.json').getText = () => '{"graph":{"budget":{"wall_time_s":2}}}';
+      await commands.get('aps.runGraph')();
+      const attempts = calls.filter(call => call[0] === 'run');
+      assert.deepEqual(attempts[0], attempts[1]);
+    }
     assert.deepEqual(errors, []);
-    assert.equal(calls.filter(call => call[0] === 'run').length, 1);
+    const submissions = calls.filter(call => call[0] === 'run');
+    assert.equal(submissions.length, lostResponse || rewritten ? 2 : 1);
+    if (rewritten) assert.notEqual(submissions[0][5], submissions[1][5]);
+    assert.deepEqual(JSON.parse(JSON.stringify(submissions.at(-1).slice(3, 5))), lostResponse ?
+      [graphSettings.budget, graphSettings.environment] : [null, null]);
     documents.get('world.py').text += '# unsaved\n';
     documents.get('world.py').isDirty = true;
     await commands.get('aps.runGraph')();
-    assert.equal(calls.filter(call => call[0] === 'run').length, 1);
+    assert.equal(calls.filter(call => call[0] === 'run').length, submissions.length);
     assert.match(errors[0], /world.py/);
     hasManifest = false;
     const saves = calls.filter(call => call[0] === 'save').length;

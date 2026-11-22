@@ -75,15 +75,97 @@ def verify(fixture,case):
         print('Изменение Y с 4 до 3,5 м · пиковая доля кинетического момента',peaks)
 
 
+def accept_ide_shape(fixture, submitted):
+    import hashlib
+    from math import cos, radians, sin
+
+    project, branch = submitted['project_id'], submitted['branch']
+    original = json.loads((fixture/'edited-job.json').read_bytes())
+    with api_session(fixture,'--resume') as (url,session), credential(session,project,['read','edit','run']) as token, \
+            RemotePlanner(url,project_id=project,token=token,allow_insecure=True) as remote:
+        ws = WorkspaceHandle(remote,submitted['workspace'],branch)
+        state = ws.state()
+        preview = ws.preview_preparation(state['version'],state['current_project_revision'],submitted['job_id'],'project')
+        assert preview['status']=='ready', preview
+        accepted = ws.accept_preparation(state['version'],preview['request_id'])
+        assert accepted['status']=='accepted', accepted
+        items = remote.revision(branch,revision=accepted['revision'])['project']['items']
+        old = remote.revision(branch,revision=original['revision'])['project']['items']
+        for name in ('telescope-reference','screen-reference','telescope-edited','screen-edited'):
+            assert items[name]==old[name], name
+        def surfaces(name):
+            return items[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+        earlier = surfaces('telescope-edited')
+        tilted = surfaces('telescope-tilted')
+        assert tilted[0] == earlier[0] and tilted[2:] == earlier[2:]
+        assert tilted[1] == {**earlier[1], 'normal': [-cos(radians(15)), 0., sin(radians(15))]}
+        assert tilted[1]['position'] == [-1.025, 3.5, 0.]
+        projection = ws.validate(accepted['workspace_version'],accepted['revision'])
+        assert projection['bindings']=={'world':'screen-tilted','reference':'screen-reference'}
+        name = 'tilted-screen-study'
+        graph = ws.apply_workflow(accepted['workspace_version'],accepted['revision'],name)
+        published = remote.workflow(branch,name,revision=graph['revision'])
+        assert published['bindings']==projection['bindings'] and len(published['source_map'])==15
+        source = published['source_text'].encode()
+        assert hashlib.sha256(source).hexdigest()==published['source_hash']
+        job = ws.submit_pipeline(graph['workspace_version'],bindings=published['bindings'],
+            compute_budget={'cpu_count':1,'rss_bytes':620000000,'wall_time_s':56,'cpu_time_s':54})
+        (fixture/'tilted-job.json').write_text(json.dumps({**job.to_dict(),'graph':name,'branch':branch,
+            'workspace':ws.workspace_id,'source_sha256':published['source_hash']}))
+        (fixture/'accepted.py').write_bytes(source)
+
+
+def prepare_ide(fixture, case):
+    """Open the board-edited workspace with the same bounded script profile as its first preparation."""
+    job = json.loads((fixture / 'edited-job.json').read_bytes())
+    project, branch = case['project_id'], case['branch']
+    with api_session(fixture, '--resume') as (url, session), credential(session, project, ['read', 'edit']) as token, \
+            RemotePlanner(url, project_id=project, token=token, allow_insecure=True) as remote:
+        ws = WorkspaceHandle(remote, case['workspace'], branch)
+        state = ws.state()
+        assert state['current_project_revision'] == job['revision']
+        options = {'environment': {'id': 'browser-script', 'revision': 1},
+                   'budget': {'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'wall_time_s': 40, 'cpu_time_s': 35}}
+        if 'run.json' in state['files']:
+            assert json.loads(ws.read_file('run.json')['text']) == options
+        else:
+            ws.save_files(state['version'], {'run.json': json.dumps(options)})
+    edit = {
+        'receipt': str(fixture / 'queued.json'),
+        'object': 'screen-edited', 'script': 'prepare-tilted', 'expected': ['center_y_m = 3.5'],
+        'replacements': [
+            ['return screen_geometry(polygons, right_y_m)',
+             "shape = screen_geometry(polygons, right_y_m)\n"
+             "    angle = math.radians(15.)\n"
+             "    shape['parameters'][1]['normal'][:] = [-math.cos(angle), 0., math.sin(angle)]\n"
+             "    return shape"],
+            ['telescope = "telescope-edited"', 'telescope = "telescope-tilted"'],
+            ['world = "screen-edited"', 'world = "screen-tilted"'],
+        ],
+        'synchronized': [
+            ['"entity":"screen-edited"', '"entity":"screen-tilted"'],
+            ['world = project.get_item("screen-edited")', 'world = project.get_item("screen-tilted")'],
+        ],
+    }
+    (fixture / 'ide-edit.json').write_text(json.dumps(edit, ensure_ascii=False))
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('phase',choices=('submit','apply','verify'))
+    parser.add_argument('phase',choices=('submit','apply','verify','prepare-ide','accept-ide'))
     parser.add_argument('fixture',type=Path)
+    parser.add_argument('--ide-submission',type=Path)
     args=parser.parse_args()
     fixture=args.fixture.resolve()
     os.environ['APS_DATABASE_URL']=str(URL.create('sqlite',database=str(fixture/'data/system/jobs.sqlite')))
     case=json.loads((fixture/'queued.json').read_bytes())
-    if args.phase=='verify':
+    if args.phase=='accept-ide':
+        if not args.ide_submission:
+            parser.error('accept-ide requires the accepted generator job receipt')
+        accept_ide_shape(fixture,json.loads(args.ide_submission.read_bytes()))
+    elif args.phase=='prepare-ide':
+        prepare_ide(fixture,case)
+    elif args.phase=='verify':
         verify(fixture,case)
     else:
         submit(fixture,case,prepared=args.phase=='apply')

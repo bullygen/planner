@@ -10,8 +10,14 @@ import { chromium, expect, request } from '../../../src/app/web/node_modules/@pl
 const [pythonArg, extensionsArg, destination, mode] = process.argv.slice(2);
 const prepared = mode === '--prepared';
 const editRegion = mode === '--eop' || mode === '--region-edit';
-const boardGraph = editRegion ? JSON.parse(await readFile(path.join(process.argv[6], 'board-job.json'), 'utf8')).graph ?? 'eop-seed-43' : '';
+const boardReceipt = editRegion ? JSON.parse(await readFile(path.join(process.argv[6], 'board-job.json'), 'utf8')) : null;
+const boardGraph = boardReceipt?.graph ?? 'eop-seed-43';
 const ideGraph = editRegion ? (process.argv[8] ?? 'eop-from-ide') : '';
+const reopenAt = process.argv.indexOf('--reopen-workspace');
+const resumeRegion = reopenAt !== -1;
+const applyOnly = process.argv.includes('--apply-only');
+const checkDraft = process.argv.includes('--check-draft');
+const generatorCase = mode === '--edit-generator' ? JSON.parse(await readFile(process.argv[6], 'utf8')) : null;
 const navigate = mode === '--navigate';
 const sdkMerge = mode === '--sdk-merge';
 const sourceMerge = mode === '--source-merge' || sdkMerge;
@@ -48,8 +54,10 @@ try {
   await chmod(cert, 0o644);
   const server = start('api', python, ['-I', 'tests/app/web/hosted_server.py', '--output', output, '--runtime', temporary,
     '--cert', cert, '--key', key, '--inputs', 'build/verification/planner/antenna-instruments/browser-inputs.json',
+    ...(generatorCase ? ['--scenario-workspace', generatorCase.receipt, '--fixture-data', path.join(path.dirname(generatorCase.receipt),'data')] : []),
     ...(prepared ? ['--prepared'] : []), ...(editRegion ? ['--existing-run', process.argv[6]] : []),
     ...(editRegion && process.argv[7] ? ['--fixture-data', process.argv[7]] : []),
+    ...(resumeRegion ? ['--reopen-workspace', process.argv[reopenAt+1]] : []),
     ...(navigate ? ['--accept-project'] : []), ...(projectV2 ? ['--project-v2'] : []), ...(sourceMerge ? ['--source-merge'] : [])]);
   let meta;
   for (let index = 0; index < 150; index++) {
@@ -65,7 +73,7 @@ try {
   await writeFile(path.join(userData, 'User/settings.json'), JSON.stringify({
     'update.mode': 'none', 'extensions.autoUpdate': false, 'extensions.autoCheckUpdates': false,
     'telemetry.telemetryLevel': 'off', 'workbench.enableExperiments': false, 'workbench.startupEditor': 'none',
-    'workbench.secondarySideBar.defaultVisibility': 'hidden',
+    'workbench.secondarySideBar.defaultVisibility': 'hidden', 'editor.autoSurround': 'never', 'editor.autoClosingQuotes': 'never',
     'chat.disableAIFeatures': true, 'chat.agent.enabled': false,
     'github.gitAuthentication': false,
     'chat.instructionsFilesLocations': { '.github/instructions': false, '.claude/rules': false },
@@ -102,7 +110,7 @@ try {
   await page.getByLabel('Имя пользователя').fill('route-owner');
   await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  if (editRegion) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
+  if (editRegion || generatorCase) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
   await page.locator('[data-project-id="'+meta.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
   if (navigate) {
@@ -134,11 +142,32 @@ try {
   await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch, { timeout: 20000 });
   await mark('embedded_connected_ms');
   async function openFile(name) {
+    const openTab=frame.locator('.tabs-container [role=tab]').filter({hasText:name});
+    if (await openTab.count()===1) {
+      await openTab.click();
+      return;
+    }
     await frame.locator('.monaco-workbench').click({ position: { x: 500, y: 100 } });
     await page.keyboard.press('Control+p');
     await frame.locator('.quick-input-widget .input').fill(name);
     await frame.locator('.quick-input-widget').getByRole('option', { name: new RegExp(name.replace('.', '\\.') + ', file results') }).click();
     await expect(frame.locator('.tabs-container')).toContainText(name);
+  }
+  async function replaceInEditor(file, oldText, newText) {
+    const filepath = path.join(meta.folder, file);
+    const original = await readFile(filepath, 'utf8');
+    assert.equal(original.split(oldText).length, 2, 'Edit requires one source match');
+    const expected = original.replace(oldText, () => newText);
+    await openFile(file);
+    await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 160, y: 30 } });
+    await page.keyboard.press('Control+f');
+    await frame.getByRole('textbox', { name: 'Find', exact: true }).fill(oldText);
+    await expect(frame.locator('.find-widget.visible .matchesCount:visible')).toHaveText('1 of 1');
+    await frame.locator('.find-widget.visible').getByRole('button',{name:/^Close/}).click();
+    await expect(frame.locator('.find-widget.visible')).toHaveCount(0);
+    await page.keyboard.insertText(newText);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async () => (await readFile(filepath,'utf8'))===expected).toBe(true);
   }
   async function command(title, answer) {
     await expect(frame.locator('.statusbar')).not.toContainText('команда…');
@@ -185,47 +214,141 @@ try {
     await page.screenshot({ path: path.join(output, 'git-history.png') });
     await writeFile(path.join(output, 'git.json'), JSON.stringify({ status: 'PASS', workspace: meta.workspace_id,
       project: meta.project_id, parent: before.head_commit, commit, message: 'Проверка истории из IDE', diff: true, browser: browser.version() }, null, 2));
-  } else if (editRegion) {
-    async function replaceInEditor(file, oldText, newText) {
-      await openFile(file);
-      await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 160, y: 30 } });
-      await page.keyboard.press('Control+f');
-      await frame.getByRole('textbox', { name: 'Find', exact: true }).fill(oldText);
-      await expect(frame.locator('.find-widget.visible .matchesCount:visible')).toHaveText('1 of 1');
-      await page.keyboard.press('Escape'); await page.keyboard.insertText(newText);
-      await page.keyboard.press('Control+s');
-      await expect.poll(async () => (await readFile(path.join(meta.folder, file), 'utf8')).includes(newText)).toBe(true);
+  } else if (generatorCase) {
+    const file = 'main.py';
+    let expected = await readFile(path.join(meta.folder, file), 'utf8');
+    for (const fragment of generatorCase.expected ?? []) assert.ok(expected.includes(fragment));
+    for (const [before, after] of generatorCase.replacements) {
+      assert.equal(expected.split(before).length, 2, 'Expected one source location for the edit');
+      await replaceInEditor(file, before, after);
+      expected = expected.replace(before, after);
     }
-    const original = await readFile(path.join(meta.folder, 'main.py'), 'utf8');
-    const before = 'planner.synthesize(execution, seed=43)', after = 'planner.synthesize(execution, seed=44)';
-    if (!original.includes(before)) throw Error('IDE did not receive the board revision');
-    await replaceInEditor('main.py', before, after);
-    await command('APS: Сохранить файл на сервере');
-    await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (meta.version + 1));
-    await replaceInEditor('aps-project.json', boardGraph, ideGraph);
-    await command('APS: Применить граф');
-    const base = '/api/v1/projects/' + meta.project_id;
-    let accepted;
-    await expect.poll(async () => {
-      accepted = await page.evaluate(async address => { const response = await fetch(address);
-        return response.ok ? response.json() : null; }, base + '/branches/' + meta.branch + '/workflow?object_name=' + encodeURIComponent(ideGraph));
-      return accepted?.source_text === original.replace(before, after);
-    }, { timeout: 10000 }).toBe(true);
-    const program = JSON.parse(await readFile(path.join(meta.folder, 'aps-project.json'), 'utf8')).sections.program;
-    assert.equal(accepted.region, program.region);
-    assert.deepEqual(Object.keys(accepted.source_map).sort(), ['check', 'estimate', 'execute', 'measure', 'schedule']);
-    await command('APS: Запустить принятый граф на worker');
+    const savedVersion = meta.version + (generatorCase.replacements.length ? 1 : 0);
+    if (generatorCase.replacements.length) {
+      await command('APS: Сохранить файл на сервере');
+      await expect(frame.locator('.statusbar')).toContainText('APS: '+meta.branch+' · v'+savedVersion, {timeout:15000});
+      // The Git commit is visible before the extension has reconciled the open documents.
+      await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:20000});
+    }
+    const workspace = '/api/v1/projects/'+meta.project_id+'/workspaces/'+meta.workspace_id;
+    const saved = await page.evaluate(async addr => (await (await fetch(addr)).json()).text, workspace+'/file?path=main.py');
+    for (const [before, after] of generatorCase.synchronized ?? []) {
+      assert.equal(expected.split(before).length, 2);
+      expected = expected.replace(before, after);
+    }
+    assert.equal(saved===expected, true, 'Free code or comments changed on save');
+    if (generatorCase.synchronized?.length) await expect.poll(async()=>await readFile(path.join(meta.folder,file),'utf8')===expected).toBe(true);
+    await command('APS: Закрепить генератор объекта');
+    for (const [prompt,value] of [['Имя подготовленного объекта проекта',generatorCase.object],
+                                   ['Имя новой версии программы',generatorCase.script]]) {
+      await expect(frame.getByText(prompt,{exact:false}).first()).toBeVisible();
+      await frame.locator('.quick-input-widget .input').fill(value);
+      await page.keyboard.press('Enter');
+    }
+    await expect(frame.locator('.statusbar')).toContainText('APS: '+meta.branch+' · v'+(savedVersion+1), {timeout:15000});
+    await command('APS: Запустить принятую программу');
     let job;
     await expect.poll(async () => {
-      const jobs = await page.evaluate(async address => (await (await fetch(address)).json()).jobs, base + '/workspaces/' + meta.workspace_id + '/jobs');
-      job = jobs.find(j => j.object_name === ideGraph);
+      const jobs=await page.evaluate(async addr => (await (await fetch(addr)).json()).jobs,workspace+'/jobs');
+      job=jobs.find(item=>item.object_name===generatorCase.script && item.operation==='run_script');
       return job?.status;
-    }).toBe('QUEUED');
-    await page.screenshot({ path: path.join(output, mode === '--eop' ? 'eop-ide.png' : 'region-ide.png') });
+    }, {timeout:15000, intervals:[500,1000]}).toMatch(/^(QUEUED|WAITING_RESOURCE)$/);
     if (errors.length) throw Error(errors.join('\n'));
-    await writeFile(path.join(output, 'ide-job.json'), JSON.stringify({ status: 'QUEUED', project_id: meta.project_id,
-      source_revision: meta.revision, revision: accepted.revision, job_id: job.id, branch: meta.branch, graph: ideGraph, seed: 44,
-      source_sha256: accepted.source_hash, source_map: accepted.source_map, errors, times, isolated_container: false }, null, 2));
+    await page.screenshot({path:path.join(output,'generator-ide.png')});
+    await writeFile(path.join(output,'submitted.json'), JSON.stringify({job_id:job.id,project_id:meta.project_id,
+      workspace:meta.workspace_id,branch:meta.branch,base_revision:meta.revision}));
+  } else if (editRegion) {
+    const base = '/api/v1/projects/' + meta.project_id;
+    const sourceUrl = base + '/branches/' + meta.branch + '/workflow?';
+    const board = await page.evaluate(async address => {
+      const response = await fetch(address);
+      if (!response.ok) throw Error('Missing board revision: ' + response.status);
+      return response.json();
+    }, sourceUrl + new URLSearchParams({revision:meta.revision,object_name:boardGraph}));
+    const original = board.source_text;
+    assert.deepEqual(Object.keys(board.source_map).sort(), Object.keys(board.entity.steps).sort());
+    const seedNode = boardReceipt.seed_node ?? 'measure';
+    const span = board.source_map[seedNode];
+    const oldSeed = boardReceipt.seed_before ?? (seedNode === 'execute' ? 42 : 43);
+    const seedArgument = new RegExp('\\bseed\\s*=\\s*' + oldSeed + '\\b');
+    const range = original.split('\n').slice(span.start[0]-1, span.end[0]);
+    const seedLines = range.filter(line => seedArgument.test(line));
+    assert.equal(seedLines.length, 1, 'Expected the seed of the selected step');
+    const before = seedLines[0].trim(), after = before.replace(seedArgument, 'seed=44');
+    if (!resumeRegion) {
+      assert.equal(await readFile(path.join(meta.folder, 'main.py'), 'utf8'), original);
+      await replaceInEditor('main.py', before, after);
+      await command('APS: Сохранить файл на сервере');
+      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (meta.version + 1));
+      await replaceInEditor('aps-project.json', boardGraph, ideGraph);
+      await command('APS: Применить граф');
+      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (meta.version + 2), {timeout:18000});
+      await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:26000});
+    }
+    const accepted = await page.evaluate(async address => {
+      const response = await fetch(address);
+      if (!response.ok) throw Error('Missing IDE revision: ' + response.status);
+      return response.json();
+    }, sourceUrl + new URLSearchParams({object_name:ideGraph}));
+    const renamed = original.includes('PROJECT_CODE') ? original.replace(boardGraph, ideGraph) : original;
+    assert.equal(accepted.source_text === renamed.replace(before, after), true, 'Code outside the two edited values changed');
+    if (!checkDraft) assert.equal((await readFile(path.join(meta.folder, 'main.py'), 'utf8')) === accepted.source_text,
+      true, 'Open IDE and published Python disagree after applying the graph');
+    const program = JSON.parse(await readFile(path.join(meta.folder, 'aps-project.json'), 'utf8')).sections.program;
+    assert.equal(accepted.region, program.region);
+    assert.deepEqual(Object.keys(accepted.source_map).sort(), Object.keys(board.source_map).sort());
+    if (checkDraft) {
+      assert.ok(resumeRegion, 'Draft recovery requires the published workspace');
+      const workspace = base + '/workspaces/' + meta.workspace_id;
+      const get = address => page.evaluate(async path => {
+        const response = await fetch(path);
+        if (!response.ok) throw Error(String(response.status));
+        return response.json();
+      }, address);
+      const run = (await get(workspace + '/jobs')).jobs.find(j => j.object_name === ideGraph && j.status === 'COMPLETE');
+      assert.ok(run, 'Expected a completed IDE calculation');
+      const broken = after.replace('44)', ')');
+      const current = (await get(workspace + '/file?path=main.py')).text;
+      if (current === accepted.source_text) {
+        await replaceInEditor('main.py', after, broken);
+      } else {
+        assert.equal(current, accepted.source_text.replace(after,broken));
+        await openFile('main.py');
+      }
+      await command('APS: Проверить граф');
+      await expect(frame.getByText(/Python содержит синтаксическую ошибку/).first()).toBeVisible({timeout:15000});
+      const draft = await get(workspace);
+      assert.equal((await get(workspace + '/file?path=main.py')).text, accepted.source_text.replace(after,broken));
+      assert.equal((await get(base + '/branches/' + meta.branch)).revision, accepted.revision);
+      assert.equal((await get(base + '/jobs/' + run.id + '/result')).revision, accepted.revision);
+      await replaceInEditor('main.py', broken, after);
+      await command('APS: Сохранить файл на сервере');
+      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (draft.version + 1), {timeout:18000});
+      assert.equal((await get(workspace + '/file?path=main.py')).text, accepted.source_text);
+      assert.equal((await get(workspace + '/file?' + new URLSearchParams({path:'main.py',revision:draft.head_commit}))).text,
+        accepted.source_text.replace(after,broken));
+      console.log('Invalid draft diagnosed, Git revision retained and accepted source restored', run.id);
+    } else if (!applyOnly) {
+      await openFile('main.py');
+      await frame.locator('.monaco-editor .overflow-guard:visible').first().click({position:{x:120,y:20}});
+      await page.keyboard.press('Control+g');
+      await frame.locator('.quick-input-widget .input').fill(':' + accepted.source_map[seedNode].start[0]);
+      await page.keyboard.press('Enter');
+      await command('APS: Запустить принятый граф на worker');
+      let job;
+      await expect.poll(async () => {
+        const jobs = await page.evaluate(async address => (await (await fetch(address)).json()).jobs, base + '/workspaces/' + meta.workspace_id + '/jobs');
+        job = jobs.find(j => j.object_name === ideGraph);
+        return job?.status;
+      }, {timeout:22000, intervals:[500,1000,2000]}).toBe('QUEUED');
+      await page.screenshot({ path: path.join(output, mode === '--eop' ? 'eop-ide.png' : 'region-ide.png') });
+      if (errors.length) throw Error(errors.join('\n'));
+      const options = JSON.parse(await readFile(path.join(meta.folder, 'run.json'), 'utf8'));
+      await writeFile(path.join(output, 'ide-job.json'), JSON.stringify({ status: 'QUEUED', project_id: meta.project_id,
+        source_revision: meta.revision, revision: accepted.revision, job_id: job.id, branch: meta.branch, graph: ideGraph, seed: 44, seed_node: seedNode,
+        source_sha256: accepted.source_hash, source_map: accepted.source_map, graph_budget: options.graph?.budget,
+        errors, times, isolated_container: false }, null, 2));
+    }
   } else if (navigate) {
     await frame.locator('.monaco-workbench').click({ position: { x: 500, y: 100 } });
     await command('APS: Открыть переданное выделение');

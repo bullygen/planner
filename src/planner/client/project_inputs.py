@@ -69,8 +69,48 @@ def preparation_context():
     return context
 
 
-def write_prepared_inputs(project, context, bindings):
-    """Write a RunScript preparation result containing configurations and portable references."""
+def collection_slot(document, target):
+    """Resolve one explicitly pageable row list in a prepared snapshot."""
+    if isinstance(target, (list, tuple)) and all(isinstance(key, str) and key for key in target):
+        if len(target) == 3 and target[0] == 'entities' and target[2] in ('observations', 'transfers'):
+            entity = next((row for row in document['entities'] if row.get('name') == target[1]), {})
+            if entity.get('type') == 'DataProduct' and entity.get('format_id') == 'experiment-system-1.0':
+                data = entity.get('data')
+                if isinstance(data, dict) and isinstance(data.get(target[2]), list):
+                    return data, target[2]
+        if len(target) == 2 and target[0] == 'collections':
+            bases = document.get('collections', {})
+            if isinstance(bases.get(target[1]), list):
+                return bases, target[1]
+    raise PlannerError('PREPARATION_COLLECTION_INVALID', 'Укажите список наблюдений, передач или исходных строк генератора')
+
+
+def write_prepared_inputs(project, context, bindings, *, collections=None, page_outputs=None):
+    """Write configurations and optional row lists into the declared RunScript outputs.
+
+    page_outputs maps a target tuple to ordered output names. Each named JSON
+    page is a separate, bounded script artifact. The main output retains its
+    ordinary shape for callers without pages.
+    """
     items = [item.to_dict() for item in project.get_items() if item.name != 'metadata']
     output = {'format_id': 'aps-prepared-configurations-1.0', 'entities': items, 'bindings': bindings}
+    if collections is not None:
+        output['collections'] = dict(collections)
+    if page_outputs:
+        output['format_id'] = 'aps-prepared-configurations-1.1'
+    used = {'project'}
+    for target, names in (page_outputs or {}).items():
+        owner, key = collection_slot(output, target)
+        rows = owner[key]
+        if (not isinstance(names, (list, tuple)) or not names or any(
+                not isinstance(name, str) or name not in context['outputs'] for name in names)
+                or len(set(names)) != len(names) or used.intersection(names)):
+            raise PlannerError('PREPARATION_COLLECTION_INVALID', 'Каждой странице нужен отдельный объявленный выход')
+        used.update(names)
+        size = (len(rows) + len(names) - 1) // len(names)
+        for index, name in enumerate(names):
+            page = rows[index*size:(index+1)*size]
+            Path(context['outputs'][name]).write_text(json.dumps(page, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+        owner[key] = []
+        output.setdefault('collection_pages', []).append({'target':list(target), 'outputs':list(names)})
     Path(context['outputs']['project']).write_text(json.dumps(output, ensure_ascii=False, allow_nan=False), encoding='utf-8')

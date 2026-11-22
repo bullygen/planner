@@ -122,7 +122,7 @@ function install(vscode, context, folder, connect, current, publish, retained, r
     try {
       const receipt = await client.saveFiles(pending.version, pending.changes, pending.key, pending.message);
       await retain('aps.pendingScm', undefined);
-      chosen.clear(); source.inputBox.value = ''; publish(receipt); await refresh();
+      chosen.clear(); source.inputBox.value = ''; await publish(receipt, pending.changes); await refresh();
     } catch (error) {
       if (error.status >= 400 && error.status < 500) await retain('aps.pendingScm', undefined);
       throw error;

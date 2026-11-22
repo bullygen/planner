@@ -1,3 +1,5 @@
 # APS
 
-[Состояние приложения](app/PROGRESS.md) · [Этап разработки](temporary/goal/CURRENT.md) · [Библиотека planner](planner/README.md)
+Все девять направлений прошли техническое сравнение принятого проекта с установленным planner. В S08 правки координаты и наклона секции дошли из конструктора и IDE до исполнения SOAP при фиксированных командах. Физическая проверка силы и момента открыта. В S06 и S07 доска, code-server и отдельный CPU-venv воспроизвели правку измерений и контрольные результаты обучения. [Опыт с геометрией экрана](planner/experiment/scenarios/sunshade_geometry.md).
+
+[Состояние приложения](app/PROGRESS.md) · [Текущая работа](temporary/SESSION.md) · [Порядок этапов](temporary/goal/CURRENT.md) · [Библиотека planner](planner/README.md) · [Техническая приёмка и текущий счёт](temporary/goal/ACCEPTANCE.md#текущий-счёт) · [Маршруты девяти сценариев](temporary/goal/SCENARIOS.md#технические-маршруты)

@@ -51,6 +51,7 @@ def origins(plan):
             **learned,
             'network_available':bool((view.get('network') or {}).get('nodes') or (view.get('weight_callback') or {}).get('frames')),
             'version':view.get('version'),'compiled':bool(view),'partial':view.get('partial',False),
+            **({'candidates_only':True} if view and getattr(plan,'status',None) in ('TIMEOUT','INFEASIBLE') and not plan.actions else {}),
             'empty':diag.get('empty_domain'),'edited':bool(overlay.get('changes')) and not diag.get('repair_receipt')}
 
 

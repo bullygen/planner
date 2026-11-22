@@ -121,7 +121,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     app = FastAPI(title="Научные эксперименты", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.jobs, app.state.auth = store, jobs, auth
     from aps_app.projects.service import ProjectService
-    project_service = ProjectService(jobs.queue.database, store, plugins=extensions, jobs=jobs)
+    project_service = ProjectService(jobs.queue.database, store, plugins=extensions, jobs=jobs,
+                                     default_environment=os.environ.get('APS_DEFAULT_JOB_ENVIRONMENT'))
     app.state.project_service = project_service
     reference_root = Path(os.environ.get("MISSION_PLANNER_DOCS_ROOT", "/opt/aps/docs/api"))
     if not reference_root.is_dir() and "MISSION_PLANNER_DOCS_ROOT" not in os.environ:

@@ -14,7 +14,9 @@ from aps_decision_transformer import CASES, FEATURES, FORMAT, RETURN_SCALE_S, tr
 from planner import MissionPlanner
 from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 from planner.client.project_inputs import version_changes
-from planner.domain import ArtifactRef, BenchmarkRun, DataProduct, DatasetManifest, MissionProject
+from planner.domain import ArtifactRef, BenchmarkRun, DataProduct, DatasetManifest, ExperimentIntent, MissionProject
+from planner.errors import PlannerError
+from planner.plugins.science.astrometry.ariadna_inputs import references
 from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
 from planner.storage.local_project_store import ProjectStore, digest
 
@@ -115,11 +117,24 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
         if source_root is not None:
             raise ValueError('Выберите один источник входов опыта')
         project=MissionProject.from_dict(json.loads(Path(packet).read_bytes()))
-        corpus=project.get_item('training-trajectories')
-        cases=project.get_item('transfer-holdouts')
-        if (corpus.format_id!=FORMAT or cases.format_id!=CASES or corpus.data['dataset_id']!=cases.data['dataset_id']
-                or project.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']['file_refs']!=file_refs):
-            raise ValueError('Пакет должен содержать согласованные траектории, контрольные случаи и файлы ARIADNA')
+        for name, format_id in (('training-trajectories', FORMAT), ('transfer-holdouts', CASES),
+                                ('network-world', 'experiment-system-1.0')):
+            product = project.get_item(name)
+            if not isinstance(product, DataProduct) or product.format_id != format_id:
+                raise PlannerError('INPUTS_REQUIRED', f'В пакете нужен объект {name} формата {format_id}')
+        corpus = project.get_item('training-trajectories')
+        cases = project.get_item('transfer-holdouts')
+        if not corpus.data.get('dataset_id') or corpus.data['dataset_id'] != cases.data.get('dataset_id'):
+            raise ValueError('Траектории и контрольные случаи должны ссылаться на один исходный набор S06')
+        session = project.get_item('earth-rotation-session')
+        if not isinstance(session, ExperimentIntent):
+            raise PlannerError('INPUTS_REQUIRED', 'В пакете нужен сеанс earth-rotation-session типа ExperimentIntent')
+        science = session.scenario.to_dict()['config'].get('science')
+        if not isinstance(science, dict) or not isinstance(science.get('delay_model'), dict):
+            raise PlannerError('INPUTS_REQUIRED', 'Для сеанса в пакете нужна модель задержек ARIADNA')
+        pinned = references(science['delay_model'])
+        if {key: ref.to_dict() for key, ref in pinned.items()} != file_refs:
+            raise ValueError('Для подготовки нужны те же закреплённые файлы ARIADNA, что и в пакете S06')
         return apply_input_versions(project,INPUT_VERSIONS)
     if source_root is None:
         raise ValueError('Для создания входов передайте хранилище S06 или закреплённый пакет')

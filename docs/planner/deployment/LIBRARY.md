@@ -16,6 +16,14 @@ python3 -m venv ~/venvs/aps-planner
 к `asc_mission_planner-…whl` вместо точки. Wheel содержит необходимые схемы
 и сведения о происхождении; веб-ресурсы в него не входят.
 
+Для установки готового wheel из этого комплекта одной командой выполните
+`bash deploy/aps-install.sh --profile library --prefix ~/venvs/aps-planner`.
+Интерпретатор будет доступен по пути `~/venvs/aps-planner/active/bin/python`.
+Установщик проверяет хеш wheel, импорт и локальную операцию MSB перед
+переключением `active`. Повтор с тем же wheel проверяет действующий venv.
+Для автономной установки передайте `--wheelhouse` с wheel зависимостей
+вашей платформы. Конкретную сборку planner можно выбрать через `--wheel`.
+
 <!-- example: runnable minimal_installed_planner -->
 ```python
 from planner import MissionPlanner

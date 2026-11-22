@@ -142,9 +142,11 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
             atomic_write_chunks(directory/'journal.json', iter(lambda: stream.read(1024**2), b''))
         with regular_path(work_root, 'run/output-project.json').open('rb') as stream:
             atomic_write_chunks(directory/'output-project.json', iter(lambda: stream.read(1024**2), b''))
+        # The verified output packet belongs beside the snapshot before the MSB commit.
+        # A restart may have to rebuild manifest.json from the committed project.
+        atomic_json(directory / 'offline-output.json', receipt)
         store.mutate(job['project_id'], merge)
         atomic_json(directory / 'manifest.json', manifest.to_dict())
-        atomic_json(directory / 'offline-output.json', receipt)
     jobs.acknowledge_publication(job['id'], job['token'], result_name=result_name)
     if release_inputs:
         release_input_copies(store, request, input_root, work_root)

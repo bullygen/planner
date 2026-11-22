@@ -208,17 +208,20 @@ class SQLQueueStore:
             self.resources.lock(connection)
             row, lease = self._locked(connection, job_id)
             self._owner(row, lease, token, generation=generation, allow_expired=True)
-            condition = (resource_reservations.c.job_id == job_id) & (resource_reservations.c.generation == generation)
-            reserved = connection.execute(select(resource_reservations).where(condition)).mappings().first()
-            if lease is not None and lease['executor_stopped_at'] is None:
-                connection.execute(update(job_leases).where(job_leases.c.job_id == job_id).values(
-                    executor_stopped_at=self._stamp(), stop_receipt=encoded(receipt)))
-                connection.execute(update(jobs).where(jobs.c.id == job_id).values(pid=None))
-            if reserved is None or reserved['released_at'] is not None:
-                return False
-            connection.execute(update(resource_reservations).where(condition).values(
-                released_at=self._stamp(), stop_receipt=encoded(receipt)))
-            self._changed(connection, job_id, row['status'], row['requested'])
+            return self._release_stopped(connection, job_id, generation, lease, receipt, row['status'], row['requested'])
+
+    def _release_stopped(self, connection, job_id, generation, lease, receipt, status, requested):
+        condition = (resource_reservations.c.job_id == job_id) & (resource_reservations.c.generation == generation)
+        reserved = connection.execute(select(resource_reservations).where(condition)).mappings().first()
+        if lease is not None and lease['executor_stopped_at'] is None:
+            connection.execute(update(job_leases).where(job_leases.c.job_id == job_id).values(
+                executor_stopped_at=self._stamp(), stop_receipt=encoded(receipt)))
+            connection.execute(update(jobs).where(jobs.c.id == job_id).values(pid=None))
+        if reserved is None or reserved['released_at'] is not None:
+            return False
+        connection.execute(update(resource_reservations).where(condition).values(
+            released_at=self._stamp(), stop_receipt=encoded(receipt)))
+        self._changed(connection, job_id, status, requested)
         return True
 
     def _locked(self, connection, job_id):
@@ -324,15 +327,25 @@ class SQLQueueStore:
     def recover_stopped(self, job_id, token, generation, *, executor_stopped, external_outcome_unknown=False, stop_receipt=None):
         if executor_stopped is not True:
             raise PlannerError('JOB_EXECUTOR_NOT_STOPPED', 'Истечение lease не подтверждает остановку процесса')
+        receipt = stop_receipt if stop_receipt is not None else {'reason': 'recovered_stopped_executor'}
+        if not isinstance(receipt, dict) or not receipt.get('reason'):
+            raise PlannerError('JOB_EXECUTOR_NOT_STOPPED', 'Нужно подтверждение остановки executor от supervisor')
         with self.database.transaction(write=True) as connection:
+            self.resources.lock(connection)
             row, lease = self._locked(connection, job_id)
             self._owner(row, lease, token, generation=generation, allow_expired=True)
             if row['status'] != 'RUNNING':
+                if lease and lease['executor_stopped_at'] is not None:
+                    return self.get(job_id, connection=connection)
                 raise PlannerError('JOB_TRANSITION_INVALID', 'Восстанавливается только исполнявшееся задание')
+            if external_outcome_unknown:
+                status = 'UNKNOWN_EXTERNAL_OUTCOME'
+            elif row['requested'] == 'cancel':
+                status = 'CANCELLED'
+            else:
+                status = 'PAUSED'
             connection.execute(update(jobs).where(jobs.c.id == job_id).values(
-                status='UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED',
-                requested=None, pid=None, updated_at=self._stamp()))
-            self._changed(connection, job_id, 'UNKNOWN_EXTERNAL_OUTCOME' if external_outcome_unknown else 'PAUSED', None)
-        self.release_resources(job_id, token, generation, executor_stopped=True,
-                               receipt=stop_receipt if stop_receipt is not None else {'reason': 'recovered_stopped_executor'})
+                status=status, requested=None, pid=None, updated_at=self._stamp()))
+            self._changed(connection, job_id, status, None)
+            self._release_stopped(connection, job_id, generation, lease, receipt, status, None)
         return self.get(job_id)

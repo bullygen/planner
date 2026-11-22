@@ -7,6 +7,7 @@ nor APS bearer credentials are forwarded to the untrusted workspace runtime.
 import asyncio
 import logging
 import json
+import os
 from contextlib import suppress
 from urllib.parse import urlsplit
 
@@ -82,17 +83,37 @@ class WorkspaceGateway:
         if not self.auth.requires_login or 'session_hash' not in principal:
             raise PlannerError('AUTH_REQUIRED', 'Открытие IDE требует входа пользователя')
         await run_in_threadpool(self.workspaces.read, project_id, principal['user_id'], workspace_id)
-        endpoint = await run_in_threadpool(self.registry.resolve, workspace_id)
+        provisioner = self.registry.provisioner
+        if provisioner:
+            endpoint = await run_in_threadpool(provisioner.ensure, self.workspaces, project_id, principal['user_id'], workspace_id)
+        else:
+            endpoint = await run_in_threadpool(self.registry.resolve, workspace_id)
         if endpoint.project_id != project_id or endpoint.user_id != principal['user_id']:
             raise PlannerError('WORKSPACE_NOT_FOUND', 'Исполнитель не принадлежит этой рабочей области')
-        with self.registry.socket(endpoint) as socket_path:
-            async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=socket_path), trust_env=False, timeout=5) as client:
-                try:
-                    response = await client.get('http://code-server/healthz', headers={'host': urlsplit(endpoint.origin).netloc})
-                    if response.status_code != 200:
-                        raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'IDE ещё не готова')
-                except httpx.HTTPError:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + (15 if provisioner else 0)
+        while True:
+            try:
+                with self.registry.socket(endpoint) as socket_path:
+                    async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=socket_path), trust_env=False, timeout=5) as client:
+                        response = await client.get('http://code-server/healthz', headers={'host': urlsplit(endpoint.origin).netloc})
+                if response.status_code != 200:
+                    raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'IDE ещё не готова')
+                break
+            except (PlannerError, httpx.HTTPError) as error:
+                if isinstance(error, PlannerError) and error.code not in {'WORKSPACE_SOCKET_INVALID', 'WORKSPACE_RUNTIME_NOT_READY'}:
+                    raise
+                if isinstance(error, PlannerError) and error.code == 'WORKSPACE_SOCKET_INVALID' and os.path.lexists(endpoint.socket_path):
+                    raise
+                if loop.time() >= deadline:
+                    if isinstance(error, PlannerError):
+                        raise
                     raise PlannerError('WORKSPACE_UPSTREAM_UNAVAILABLE', 'IDE не ответила на проверку готовности') from None
+                await asyncio.sleep(.15)
+        def check_access():
+            with self.workspaces.database.transaction() as connection:
+                self.workspaces._access(connection, project_id, principal['user_id'], workspace_id, capability='edit')
+        await run_in_threadpool(check_access)
         ticket = await run_in_threadpool(self.auth.issue_ide_ticket, principal, project_id=project_id,
             workspace_id=workspace_id, generation=endpoint.generation)
         if self.registry.bootstrap_root is not None:

@@ -9,6 +9,7 @@
 import argparse
 import json
 from pathlib import Path
+from tempfile import mkdtemp
 from planner.storage.layout import default_root
 from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
 import warnings
@@ -235,7 +236,12 @@ def main(args):
         payload["forces"] = {key: False for key in payload["forces"]}
         payload["spacecraft"]["angular_velocity"] = [0.0, 0.0, 0.0]
         payload = with_orbit_file(payload, prepared)
-        simulator = SoapSimulator(auto_update=False)
+        # SOAP reads the installation's scientific tables. Keep this run's
+        # input and output history beside the receipt selected by the user.
+        inputs = (catalogue_root(default_root()) / "Files").resolve(strict=True)
+        native_root = Path(mkdtemp(prefix="orbit-soap-", dir=args.output.parent))
+        (native_root / "Files").symlink_to(inputs, target_is_directory=True)
+        simulator = SoapSimulator(data_root=native_root, auto_update=False)
         result = SoapAdapter(simulator).run(
             SimulatorRequest(
                 simulator="soap",

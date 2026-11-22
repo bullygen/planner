@@ -73,9 +73,23 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
         by_action.setdefault(move['action_id'], []).append(move)
     for row in rows:
         row['activities'] = visible_activities(row['activities'], row['start_s'], row['duration_s'], by_action.get(row['id'], ()))
-    bands = domain_bands(plan.diagnostics.get('gds_search_view'),start,end)
+    search = plan.diagnostics.get('gds_search_view')
+    bands = domain_bands(search,start,end)
+    if isinstance(search, dict) and search.get('schema')=='gds-search-view-1':
+        quantum = search.get('quantum_s')
+        if finite(quantum) and quantum>0:
+            diagnostics['planning_quantum_s'] = quantum
+    last_violations = plan.diagnostics.get('last_candidate_violations')
+    if isinstance(last_violations, list):
+        failures = [v for v in last_violations if isinstance(v,dict) and isinstance(v.get('code'),str)
+                    and isinstance(v.get('message'),str) and isinstance(v.get('activity_ids',[]),list)]
+        if failures:
+            diagnostics['last_candidate_violations'] = failures[:100]
+            diagnostics['last_candidate_violation_count'] = len(failures)
+            if type(plan.diagnostics.get('physical_checks')) is int:
+                diagnostics['physical_checks'] = plan.diagnostics['physical_checks']
     for band in bands:
-        band['resources'] = [roles.native.get(r,r) for r in band['resources']]
+        band['resources'] = [roles.plan_resource_id(r) for r in band['resources']]
     displayed = {part['actor'] for row in rows for part in row['activities']}
     displayed.update(move['actor'] for move in movements)
     displayed.update(resource for band in bands for resource in band['resources'])

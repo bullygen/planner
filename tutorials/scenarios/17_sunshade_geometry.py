@@ -603,18 +603,27 @@ def screen_geometry(polygons, right_y_m):
         raise ValueError("Координата правой секции должна быть конечной, в метрах")
     if right_y_m-width/2 < 1. or right_y_m+width/2 > 5.:
         raise ValueError("Секция пересекает центральную полосу или выходит за раму")
-    original, *other = deepcopy(polygons['parameters'])
+    original, *other = polygons['parameters']
     if original['normal'] != [-1.,0.,0.] or not math.isclose(original['area'],2*width*height):
         raise ValueError("Для этой постановки нужна задняя грань площадью 6,4 м² с нормалью −X")
-    sections = [{**original, 'area':width*height, 'position':[original['position'][0],y,0.]}
-                for y in (-2.,right_y_m)]
-    return {'count':len(sections)+len(other), 'parameters':[*sections,*other]}
+    sections = []
+    for y in (-2., right_y_m):
+        section = deepcopy(original)
+        section.update(area=width * height, position=[original['position'][0], y, 0.])
+        sections.append(section)
+    surfaces = sections + deepcopy(other)
+    return {'count': len(surfaces), 'parameters': surfaces}
 
 
 def screen_position():
     # aps:parameter right_y_m
     center_y_m = 4.0  # Координата центра правой секции в связанной системе корпуса.
     return center_y_m
+
+
+def trial_geometry(polygons, right_y_m):
+    """Построить исследуемую форму. Здесь можно изменить секции независимо от опорного экрана."""
+    return screen_geometry(polygons, right_y_m)
 
 
 def trial_names():
@@ -639,13 +648,16 @@ def make_project(*, right_y_m=None, compact=False, wheel_dumps=False):
         instrument.name = name
         cfg = instrument.scenario.config
         geometry = cfg['soap_payload']['geometry']
-        geometry['polygons'] = screen_geometry(geometry['polygons'],offset)
+        generator = screen_geometry if name == 'telescope-reference' else trial_geometry
+        geometry['polygons'] = generator(geometry['polygons'],offset)
         cfg['description'] = ("Секции оптически активны, масса и инерция рамы фиксированы. "
             "Тепловая квалификация и взаимозатенение неизвестны. "
             "Контроль --check-optics выявил расхождение знака момента и направления ускорения. "
             "Соглашения SOAP требуют независимой проверки.")
         instrument.provenance.update(purpose="sunshade_geometry", screen={
-            'generator':'screen_geometry', 'source_sha256':hashlib.sha256(inspect.getsource(screen_geometry).encode()).hexdigest(),
+            'generator':generator.__name__, 'source_sha256':hashlib.sha256(inspect.getsource(generator).encode()).hexdigest(),
+            **({'base_source_sha256':hashlib.sha256(inspect.getsource(screen_geometry).encode()).hexdigest()}
+               if generator is trial_geometry else {}),
             'width_m':1.6,'height_m':2.,'right_polygon_index':1,
             'mass_model':'Оптически активные секции считаются безмассовыми на фиксированной раме; масса, ЦМ и инерция корпуса заданы.',
             'shadow_model':'Для разнесённых секций принята свободная освещённая сторона. Затенение другими конструкциями не проверено.',

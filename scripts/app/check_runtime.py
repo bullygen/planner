@@ -12,6 +12,7 @@ import sys
 import tempfile
 from importlib import metadata
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -41,15 +42,16 @@ def check(docs_root=None, *, expected_revision=None):
         raise RuntimeError('planner dependency revision differs from the explicitly requested revision')
     from aps_app.jobs.environment import executor_manifest
     application_source = executor_manifest()
-    if docs_root is not None:
-        os.environ["MISSION_PLANNER_DOCS_ROOT"] = str(docs_root.resolve())
-
     from aps_app.adapters.web.api import create_app
     from fastapi.testclient import TestClient
+    from sqlalchemy import URL
 
-    with tempfile.TemporaryDirectory(prefix="aps-runtime-check-") as temporary:
-        os.environ["MISSION_PLANNER_DATA"] = temporary
-        app = create_app(temporary, allow_insecure_lan=True, allowed_hosts=["testserver"])
+    docs_environment = {"MISSION_PLANNER_DOCS_ROOT": str(docs_root.resolve())} if docs_root is not None else {}
+    with tempfile.TemporaryDirectory(prefix="aps-runtime-check-") as temporary, patch.dict(os.environ, {
+        **docs_environment, "MISSION_PLANNER_DATA": temporary,
+        "APS_DATABASE_URL": str(URL.create("sqlite", database=str(Path(temporary) / "aps.sqlite"))),
+    }):
+        app = create_app(temporary, authentication_mode="password", allow_insecure_lan=True, allowed_hosts=["testserver"])
         app.state.auth.create_user("runtime-check", "temporary-local-check-password", "admin", bootstrap=True)
         with TestClient(app) as client:
             response = client.get("/health")

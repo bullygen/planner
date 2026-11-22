@@ -1,3 +1,4 @@
+import JobLog from './job-log.tsx';
 import {shownJson} from './presentation.ts';
 import { readableName } from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
@@ -214,6 +215,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       </select></label>}
       {job.error && <p role="alert">{String(job.error)}</p>}
       {job.data?.error != null && <pre>{shownJson(job.data.error)}</pre>}
+      {local.job && job.data?.status === 'FAILED' && <JobLog project={context.projectId} job={local.job}/>}
       {job.data?.status === 'COMPLETE' && <button disabled={busy || !editable || !!local.pending}
         onClick={() => void perform(async () => { const current = await refresh(); await send('preview', '/preparations', {
           version: current.version, base_revision: current.base_revision, job_id: local.job, output_name: current.output_name }); })}>Проверить подготовленный снимок</button>}

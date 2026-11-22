@@ -37,7 +37,7 @@
 | [16. Внешний L4: радиометрические измерения и спектральный индекс через SciPy](../../tutorials/antenna/16_external_spectrum.py) | `--science` |
 | [17. Выбор источника и состава сети без генерации научных данных](../../tutorials/antenna/17_network_search_example.py) | `--output` |
 | [18. Расширение приложения: показатель расписания и сохранённый отчёт](../../tutorials/antenna/18_plugin_example.py) | `--output` |
-| [19. Одна динамическая антенна и отдельные модели нескольких приборов](../../tutorials/antenna/19_instruments.py) | `--installed-provider`, `--prepare-output` |
+| [19. Одна динамическая антенна и отдельные модели нескольких приборов](../../tutorials/antenna/19_instruments.py) | `--installed-provider`, `--scans`, `--prepare-output` |
 
 ## Космический аппарат
 
@@ -58,7 +58,7 @@
 | [13. Допуск наземного приёмника к бортовому потоку данных](../../tutorials/spacecraft/13_receiver_admission.py) | `--run` |
 | [14. Общий опыт двух КА и полные задержки космос–космос](../../tutorials/spacecraft/14_space_space_delays.py) | `--run`, `--nominal`, `--ephemeris`, `--eop`, другие — в файле |
 | [15. Короткая экспозиция SOAP с учебной радиометрией](../../tutorials/spacecraft/15_radiometer_example.py) | `--output`, `--stages`, `--on-off`, `--spectrum` |
-| [16. Пороговое обнаружение событий и задержка результата](../../tutorials/spacecraft/16_solar_event_example.py) | См. функции в файле |
+| [16. Пороговое обнаружение событий и задержка результата](../../tutorials/spacecraft/16_solar_event_example.py) | `--dataset`, `--output` |
 
 ### SoapAdapter
 

@@ -98,3 +98,37 @@ def test_literal_field_and_override_cannot_both_own_the_same_collection():
     description['parameters']['another']['targets'][0]['path'] = ['data', 'goals']
     description['generators']['world']['parameters'].append('another')
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_INVALID'): parse(description, files)
+
+
+def test_radiometer_generator_preserves_unselected_scans_and_publishes_their_base(tmp_path):
+    import json
+    from pathlib import Path
+    import runpy
+
+    from aps_app.code.embedded import declaration
+    from planner.client.project_inputs import write_prepared_inputs
+
+    tutorial = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/13_single_dish_program.py'
+    source_text = tutorial.read_text()
+    description = declaration(source_text)[3]
+    original = runpy.run_path(str(tutorial))['make_project']()
+    physical, world = 'spacecraft-demo', 'radiometer-world'
+    bases = original.get_item(world).data['observations']
+    scan = next(row for row in bases if row['id'] == 'point-1')
+    edit = {'id': scan['id'], 'base': record_fingerprint(scan), 'value': {**scan, 'duration_s': 2.}}
+    desc, files, _ = patch(description, {'main.py': source_text}, {
+        'world-version':'new-world', 'spacecraft-version':'new-physical', 'receiver-sefd':750., 'scan-edits':[edit]},
+        {'physical': physical, 'world': world})
+    program = tmp_path/'main.py'
+    program.write_text(files['main.py'])
+    module = runpy.run_path(str(program))
+    project = module['make_project']()
+    result = tmp_path/'prepared.json'
+    write_prepared_inputs(project, {'outputs': {'project': result}}, {'world':'new-world', 'physical':'new-physical'},
+                          collections={'scan-edits': module['make_observations'](project.get_item('new-physical'))})
+    snapshot = json.loads(result.read_bytes())
+    records = project.get_item('new-world').data['observations']
+    assert snapshot['collections']['scan-edits'] == bases
+    assert records == [edit['value'] if row['id'] == scan['id'] else row for row in bases]
+    assert desc['sections']['goals']['target']['entity'] == 'new-world'
+    verify_snapshot(parse(desc, files)[1], snapshot['entities'], snapshot['bindings'], collections=snapshot['collections'])

@@ -94,7 +94,9 @@ def main():
     parser.add_argument('--project-v2', action='store_true')
     parser.add_argument('--accept-project', action='store_true')
     parser.add_argument('--prepared', action='store_true', help='Use a copy of the accepted generator inspection fixture')
+    parser.add_argument('--scenario-workspace', type=Path, help='Open the workspace that submitted a scenario job')
     parser.add_argument('--existing-run', type=Path, help='Open the exact project and graph from a completed board submission')
+    parser.add_argument('--reopen-workspace', type=Path, help='Resume an existing private editor after publication')
     parser.add_argument('--fixture-data', type=Path, help='Existing private APS data root for the supplied receipt')
     parser.add_argument('--source-merge', action='store_true')
     args = parser.parse_args()
@@ -121,19 +123,36 @@ def main():
             if measured: print('workspace_end', request.url.path.rsplit('/', 1)[-1], response.status_code,
                                round(time.monotonic() - started, 3), flush=True)
             return response
-        if args.existing_run:
+        if args.scenario_workspace:
+            receipt = json.loads(args.scenario_workspace.read_text())
+            project = receipt['project_id']
+            actor = app.state.auth.resolve_user('route-owner')['user_id']
+            workspace = app.state.workspaces.read(project, actor, receipt['workspace'])
+            revision = workspace['current_project_revision']
+            assert receipt['branch'] == workspace['branch_id']
+        elif args.existing_run:
             receipt = json.loads((args.existing_run / 'board-job.json').read_text())
             job = app.state.jobs.get(receipt['job_id'])
             assert job['status'] == 'COMPLETE'
             project, revision = job['project_id'], receipt['revision']
             actor = app.state.auth.resolve_user('route-owner')['user_id']
-            branch = 'ide-' + args.output.name
-            app.state.project_service.fork(project, revision, branch, actor, request_key='reopen-' + branch)
             service = app.state.workspaces
-            workspace = service.create(project, branch, actor, revision=revision, graph_name=job['object_name'])
-            options = {'budget': {'wall_time_s': 45, 'cpu_time_s': 45, 'cpu_count': 1, 'rss_bytes': 512 * 1024**2}}
-            service.save(project, actor, workspace['id'], version=workspace['version'],
-                         changes={'run.json': json.dumps(options)}, request_key='ide-budget')
+            if args.reopen_workspace:
+                old = json.loads(args.reopen_workspace.read_bytes())
+                assert old['project_id'] == project and old['revision'] == revision
+                workspace = service.read(project, actor, old['workspace_id'])
+                assert workspace['branch_id'] == old['branch'] and workspace['applied_revision']
+                assert workspace['applied_revision'] != revision
+            else:
+                branch = 'ide-' + args.output.name
+                app.state.project_service.fork(project, revision, branch, actor, request_key='reopen-' + branch)
+                workspace = service.create(project, branch, actor, revision=revision, graph_name=job['object_name'])
+                # Repeat the board calculation under its admitted compute budget.
+                limits = job['attributes']['compute_budget']
+                options = {'graph': {'budget': {key: limits[key] for key in
+                    ('cpu_count', 'rss_bytes', 'wall_time_s', 'cpu_time_s')}}}
+                service.save(project, actor, workspace['id'], version=workspace['version'],
+                             changes={'run.json': json.dumps(options)}, request_key='ide-budget')
         elif args.prepared:
             project, revision, actor, workspace = prepared_workspace(app, args.output)
         else:

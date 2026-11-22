@@ -5,6 +5,7 @@ evaluates or executes the submitted program. Only a marked literal is projected.
 """
 
 import hashlib
+import json
 import math
 from collections import Counter
 from dataclasses import dataclass
@@ -200,23 +201,29 @@ def same_literal(left, right):
     return left == right
 
 
-def patch_literal(node, value):
+def patch_literal(node, value, *, keep_key_order=False):
     if same_literal(literal(node), value):
         return node
     if isinstance(node, cst.Dict) and isinstance(value, dict):
         previous = {literal(element.key): element for element in node.elements}
         elements = []
-        for key, item in value.items():
+        keys = value.keys()
+        if keep_key_order:
+            keys = [key for key in previous if key in value] + [key for key in value if key not in previous]
+        for key in keys:
             old = previous.get(key)
-            elements.append(old.with_changes(value=patch_literal(old.value, item)) if old else
+            item = value[key]
+            elements.append(old.with_changes(value=patch_literal(old.value, item, keep_key_order=keep_key_order)) if old else
                             cst.DictElement(expression(key), expression(item)))
         # A former final element can move into the middle when a step is added.
         elements = [item.with_changes(comma=cst.Comma()) if isinstance(item.comma, cst.MaybeSentinel)
                     and index < len(elements) - 1 else item for index, item in enumerate(elements)]
         return node.with_changes(elements=elements)
     if isinstance(node, cst.List) and isinstance(value, list) and len(value) == len(node.elements):
-        return node.with_changes(elements=[old.with_changes(value=patch_literal(old.value, item))
+        return node.with_changes(elements=[old.with_changes(value=patch_literal(old.value, item, keep_key_order=keep_key_order))
                                           for old, item in zip(node.elements, value)])
+    if isinstance(node, cst.SimpleString) and isinstance(value, str) and node.quote == '"' and not node.prefix:
+        return node.with_changes(value=json.dumps(value, ensure_ascii=False).encode('utf-8', 'backslashreplace').decode('utf-8'))
     return expression(value)
 
 

@@ -1,6 +1,7 @@
 // Read actual packaged manuals/tutorials and verify a downloaded program byte-for-byte.
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -67,7 +68,9 @@ try {
     const projects = await (await context.request.get(url + '/api/v1/projects')).json();
     const project = projects.find(value => value.title === 'Library reference').id;
     const index = await (await context.request.get(url + '/api/v1/projects/' + project + '/reference?book_name=tutorials&limit=200')).json();
-    if (index.entries.filter(value => value.kind === 'tutorial').length !== 65) throw new Error('Missing tutorials');
+    const expected = await Array.fromAsync(glob('tutorials/**/*.py'));
+    const published = index.entries.filter(value => value.kind === 'tutorial').map(value => value.id);
+    assert.deepEqual(published.sort(), expected.sort());
     const events = await (await context.request.get(url + '/api/v1/projects/' + project + '/events')).json();
     if (events.events.some(value => value.kind.startsWith('job.'))) throw new Error('Reading reference submitted a job');
     await expect(page.getByTestId('project-stream')).toHaveText('Изменения подключены');
@@ -96,7 +99,7 @@ try {
     await expect(page.getByLabel('Ваш текст', { exact: true })).toHaveValue(/Локальный незавершённый текст/);
     await page.screenshot({ path: path.join(output, 'live-draft.png'), fullPage: true });
     if (errors.length) throw new Error(errors.join('\n'));
-    report = { status: 'PASS', manual: 'docs/planner/architecture/API.md', tutorials: 65,
+    report = { status: 'PASS', manual: 'docs/planner/architecture/API.md', tutorials: published.length,
       download_sha256: createHash('sha256').update(actual).digest('hex'), download_identical: true,
       browser_errors: errors, jobs_submitted: 0, snapshot: index.snapshot,
       live_updates: true, draft_retained: true, native_events: await page.evaluate(() => window.__apsEvents) };

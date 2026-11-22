@@ -19,6 +19,8 @@
 
 [Подключение L5](../../L5_training/external.md) · [Контрольный пример PPO](../../../../tutorials/antenna/15_external_ppo.py).
 
-При установке без сети в готовый научный CPU-venv используйте `pip install --no-index --find-links build/wheels --find-links build/wheels/decision-transformer-deps asc-aps-decision-transformer`. Версии дополнительных пакетов перечислены в [списке зависимостей провайдера](../../../../external/learning/decision_transformer/requirements-extra.lock). Базовую библиотеку можно устанавливать отдельно.
+Для автономной установки подготовьте venv с `asc-mission-planner[models]`, CPU-сборкой PyTorch и ARIADNA. На машине с сетью загрузите дополнительные wheel командой `python -m pip download --only-binary=:all: --no-deps -r external/learning/decision_transformer/requirements-extra.lock -d build/wheels/decision-transformer-deps`. Перенесите их вместе с wheel провайдера. В подготовленном venv выполните `python -m pip install --no-index --find-links build/wheels --find-links build/wheels/decision-transformer-deps asc-aps-decision-transformer`, затем `python -m pip check`. [Список дополнительных зависимостей](../../../../external/learning/decision_transformer/requirements-extra.lock).
 
 Для подготовки в изолированном задании `--export-inputs` записывает компактный JSON исходной постановки. Загрузите его в проект как `study` вместе с пятью закреплёнными файлами ARIADNA. Задание с аргументом `--prepare-inputs` читает эти объявленные входы. Четыре тестовых сеанса хранятся как базовая задача и проверяемые различия. Полный источник архивного предложения S06 идентифицируется SHA-256.
+
+При чтении пакета программа проверяет форматы мира, обучающих траекторий и контрольных случаев, общий идентификатор набора S06 и ссылки на входы модели задержек. Если объект отсутствует, `INPUTS_REQUIRED` указывает его имя. Для другого набора исходных таблиц подготовьте соответствующие траектории и контрольные случаи.

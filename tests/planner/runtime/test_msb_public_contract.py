@@ -125,3 +125,22 @@ def test_super_dispatches_existing_base_handler_for_new_subclass():
     planner.register_operation(Duration(planner), descriptor=descriptor)
     assert planner.test__duration(TaggedWindow(name='child', start_s=1., end_s=3.)) == 2.
     assert planner.metrics.snapshot()
+
+def test_replay_configured_graph_and_literal_at_strings():
+    from copy import deepcopy
+    from planner import MissionPlanner
+    from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+
+    graph = PipelineDefinition(name='workflow', profile=EngineProfile(name='profile'),
+        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
+    with MissionPlanner(MissionProject(name='example'), plugins=()) as source:
+        data = DataProduct(name='input', format_id='user', data={'tags': ['@configure_1', '@@raw']})
+        for item in (data, graph):
+            source.configure(source.project, entity=item.to_dict())
+        journal = source.history()
+        saved = deepcopy(journal)
+        with MissionPlanner(MissionProject(name='example'), plugins=()) as replica:
+            assert not replica.replay(journal).failed
+            assert replica.project.to_dict() == source.project.to_dict()
+            assert [r['attributes'] for r in replica.history()] == [r['attributes'] for r in journal]
+        assert journal == saved

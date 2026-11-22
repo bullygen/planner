@@ -1009,7 +1009,8 @@ def bandwidth_design(participants):
 
 def search_bandwidth(planner,project):
     """Сохранить результаты штатного L1, используя переменные и критерии данного мира."""
-    return planner.run_task(project.get_item("space-space-array"), task="optimize_experiment_system")
+    world_name = PROJECT_CODE["sections"]["program"]["inputs"]["world"]["entity"]
+    return planner.run_task(project.get_item(world_name), task="optimize_experiment_system")
 
 
 def main():

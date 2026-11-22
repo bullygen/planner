@@ -37,6 +37,25 @@ L1–L5 через локальный Python API. Проверка отдель�
 - `check_tutorials.py` — открытые программы из tutorials;
 - `check_package_contents.py` — состав библиотечного wheel относительно его источников.
 
+Короткие вызовы всех открытых программ перечислены в
+[`tutorial_commands.json`](../../../scripts/planner/tutorial_commands.json).
+Для подготовки выберите новый временный каталог, Python с установленными
+моделями и локальный каталог источников ICRF3 S/X.
+
+```bash
+python3 scripts/local_check.py -- python3 scripts/planner/check_tutorials.py prepare \
+  --directory "$APS_CHECK_DIR" --python "$APS_TEST_PYTHON" --icrf3 "$APS_ICRF3"
+python3 scripts/local_check.py --tutorial -- python3 scripts/planner/check_tutorials.py run \
+  --directory "$APS_CHECK_DIR" --index 0
+```
+
+В `plan.json` записаны точные аргументы, хеши программ и выбранных внешних
+файлов. Остальные номера выполняются последовательно тем же вызовом.
+Подготовка копирует таблицы SOAP из `build/aps/projects/model-inputs/models`
+во временное хранилище. Другой каталог задаёт `--model-inputs`.
+Сценарий геометрии РСДБ получает исполнение из предшествующего прогона
+изображения, а S07 получает траектории из предшествующего S06.
+
 Для разработки `check_tests.py --mode source` разрешает именно исходники
 planner. Проверка установленного wheel остаётся отдельным действием.
 Все обычные проверки сохраняют лимиты local_check; расширенный режим

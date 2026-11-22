@@ -1,6 +1,7 @@
 """Private installed-wheel HTTP + existing worker for the bounded browser route."""
 
 import argparse
+import asyncio
 import json
 import os
 import socket
@@ -16,6 +17,7 @@ from sqlalchemy import URL
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--paired-submit', action='store_true', help='Admit the first two branch job requests together')
     parser.add_argument('--run-options', action='store_true')
     parser.add_argument('--no-worker', action='store_true')
     parser.add_argument('--offline-pool', action='store_true', help='Register the separate one-job process pool for scenario calculations')
@@ -35,10 +37,21 @@ def main():
         if report.get('status') != 'PASS' or not report.get('queue_survived_editor'):
             raise RuntimeError('Resume requires a completed hosted-IDE job')
         args.resume = True
-    if args.resume and not (args.resume_chat or args.resume_hosted) and not (args.output / 'queued.json').is_file():
-        raise RuntimeError('Resume requires the completed browser-submit phase')
+    if args.resume and not (args.output / 'data/system/jobs.sqlite').is_file():
+        raise RuntimeError('Resume requires the existing fixture database')
     os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str((args.output / 'data/system/jobs.sqlite').absolute())))
     app = create_app(args.output / 'data', allow_insecure_lan=True, allowed_hosts=['127.0.0.1'], authentication_mode='password')
+    if args.paired_submit:
+        pair = asyncio.Barrier(2)
+        arrived = 0
+
+        @app.middleware('http')
+        async def admit_pair(request, call_next):
+            nonlocal arrived
+            if request.method == 'POST' and request.url.path.endswith('/branches/work/jobs') and arrived < 2:
+                arrived += 1
+                await asyncio.wait_for(pair.wait(), timeout=12)
+            return await call_next(request)
     if not args.resume:
         app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
         app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')

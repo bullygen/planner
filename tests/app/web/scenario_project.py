@@ -40,6 +40,25 @@ def prepare_inputs(ws, version, revision, fixture, options, label, input_refs=No
     return adopted
 
 
+def install_tutorial_source(args, url, remote, pid, branch, revision, *, manifest=None):
+    if args.from_knowledge:
+        source = args.source.resolve().relative_to(Path.cwd()).as_posix()
+        fixture = args.fixture/'copy-source.json'
+        fixture.write_text(json.dumps({'project_id':pid, 'branch':branch, 'scenario':args.scenario, 'source':source}))
+        subprocess.run(['build/tools/node-v26.13.1-linux-x64/bin/node', Path(__file__).with_name('scenario-screens.mjs'),
+                        url, fixture, 'copy-source'], check=True)
+    ws = remote.open_workspace(branch, revision)
+    version = ws.state()['version']
+    if args.from_knowledge:
+        assert ws.read_file('main.py')['text'] == args.source.read_text()
+    else:
+        files = {'main.py': args.source.read_text()}
+        if manifest is not None:
+            files['aps-project.json'] = json.dumps(manifest, ensure_ascii=False)
+        version = ws.save_files(version, files, request_key='code')['version']
+    return ws, version
+
+
 def submit(args, root, receipt):
     tutorial = runpy.run_path(str(args.source))
     manifest = tutorial['PROJECT_CODE']
@@ -78,10 +97,8 @@ def submit(args, root, receipt):
                     inputs=DataProduct(name='preparation-files',format_id='project-files',
                         artifacts={key:ArtifactRef.from_dict(value) for key,value in input_refs.items()})
                     revision=remote.configure(branch,revision,inputs.to_dict(),request_key='preparation-files')['revision']
-                ws=remote.open_workspace(branch,revision)
-                files=ws.save_files(ws.state()['version'],{'main.py':args.source.read_text(),
-                    'aps-project.json':json.dumps(manifest,ensure_ascii=False)},request_key='code')
-                adopted=prepare_inputs(ws,files['version'],revision,args.fixture,options,'prepare-world',input_refs)
+                ws, version = install_tutorial_source(args, url, remote, pid, branch, revision, manifest=manifest)
+                adopted=prepare_inputs(ws,version,revision,args.fixture,options,'prepare-world',input_refs)
                 assert {v['entity'] for v in code['inputs'].values()}<=set(adopted['objects'])
                 revision,version=adopted['revision'],adopted['workspace_version']
             elif 'project' in manifest['sections']:
@@ -96,9 +113,7 @@ def submit(args, root, receipt):
                 assert world_name in {obj.name for obj in objects}
                 for obj in objects:
                     revision = remote.configure(branch,revision,obj.to_dict(),request_key='configuration-'+obj.name)['revision']
-                ws = remote.open_workspace(branch,revision)
-                files = ws.save_files(ws.state()['version'], {'main.py':args.source.read_text()},request_key='code')
-                version=files['version']
+                ws, version = install_tutorial_source(args, url, remote, pid, branch, revision)
             assert ws.validate(version,revision)['scope']=='selected_function_region'
             applied = ws.apply_workflow(version,revision,graph,request_key='apply')
             accepted = remote.workflow(branch,graph,revision=applied['revision'])
@@ -118,6 +133,11 @@ def compare(args, root, receipt, case):
     directory = root/'projects'/pid
     with api_session(args.fixture,'--resume') as (_,session):
         api=f'/api/v1/projects/{pid}/jobs/{jid}'
+        if args.job_record:
+            workflow = session.get(f"/api/v1/projects/{pid}/branches/{case['branch']}/workflow",
+                params={'revision':case['revision'], 'object_name':case['graph']}).raise_for_status().json()
+            case['world'] = workflow['bindings']['world']
+            case['nodes'] = list(workflow['source_map'])
         steps = session.get(api+'/result',timeout=40).raise_for_status().json()['result']['data']['steps']
         assert set(steps)==set(case['nodes']),list(steps)
         assert all(row['status']=='COMPLETE' for row in steps.values()), {k:v.get('error') for k,v in steps.items()}
@@ -152,6 +172,29 @@ def compare(args, root, receipt, case):
                 values=normalized_records(values,actual,execution)
                 expected=normalized_records(expected,local[key],local['execution'])
             assert values==expected, (step,field)
+        if case['scenario']=='S04':
+            execution=items[steps['execute']['output']['name']]
+            assert materialized(execution,'final_state')==local['execution']['final_state']
+            for measure,infer,local_data,local_result in (
+                ('measure','estimate','measurements','estimate'),
+                ('auxiliary','auxiliary_events','auxiliary','auxiliary_events'),
+            ):
+                dataset=items[steps[measure]['output']['name']]
+                solution=items[steps[infer]['output']['name']]
+                assert dataset['provenance']['instrument_measurement']['seed']==local[local_data]['provenance']['instrument_measurement']['seed']
+                assert materialized(solution,'inference')==local[local_result]['inference']
+                assert solution['metric_units']==local[local_result]['metric_units']
+        if case['scenario']=='S03':
+            execution = items[steps['execute']['output']['name']]
+            dataset = items[steps['measure']['output']['name']]
+            solution = items[steps['estimate']['output']['name']]
+            for saved, output, fields in (
+                (execution, 'execution', ('telemetry',)),
+                (dataset, 'measurements', ('arrays',)),
+                (solution, 'estimate', ('inference', 'metric_units')),
+            ):
+                for field in fields:
+                    assert materialized(saved,field)==local[output][field], (output,field)
         if case['scenario']=='S06':
             import hashlib
             from planner.storage.local_project_store import digest
@@ -177,6 +220,12 @@ def compare(args, root, receipt, case):
             assert not any(item['type']=='ModelRegistryEntry' for item in items.values())
             print('S06 · совпадают веса, выборки, нормировки и парные физические исходы:',weights['sha256'])
         if case['scenario']=='S08':
+            names={binding['input_ref'] for binding in items[case['world']]['data']['model_bindings']}
+            telescope,=names
+            native=items[telescope]['scenario']['config']['soap_payload']['geometry']
+            panel=native['polygons']['parameters'][1]
+            assert panel==local['execution']['schedule']['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+            case['surface']={'model':telescope,'position':panel['position'],'normal':panel['normal'],'area':panel['area']}
             front=items[steps['search']['output']['name']]['results']['front']
             assert [(p['values'],p['objectives']) for p in front]==[
                 (p['values'],p['objectives']) for p in local['search']['results']['front']]
@@ -184,14 +233,20 @@ def compare(args, root, receipt, case):
             for step,key in [('execute','execution'),('execute_reference','reference_execution')]:
                 twin=items[steps[step]['output']['name']]
                 rows=materialized(twin,'telemetry')
-                def signal(rows,field):
-                    return [(r['time_s'],r[field]) for r in rows if field in r]
+                assert rows == local[key]['telemetry'], step
+                for field in ('final_state', 'telemetry_units', 'metrics', 'metric_units'):
+                    assert materialized(twin,field) == local[key][field], (step,field)
                 for field in ('torque_z','rw_1','quat_z','center_of_pressure_y'):
-                    values=signal(rows,field)
-                    assert values and values==signal(local[key]['telemetry'],field),(step,field)
-                assert twin['metrics']['maximum_wheel_momentum_fraction']==local[key]['metrics']['maximum_wheel_momentum_fraction']
-                histories.append(signal(rows,'torque_z'))
+                    assert any(field in row for row in rows), (step, field)
+                histories.append([(row['time_s'], row['torque_z']) for row in rows if 'torque_z' in row])
             assert histories[0]!=histories[1]
+            for step, key in [('measure', 'measurements'), ('measure_reference', 'reference_measurements')]:
+                dataset = items[steps[step]['output']['name']]
+                assert materialized(dataset, 'arrays') == local[key]['arrays'], step
+            for step, key in [('estimate', 'estimate'), ('estimate_reference', 'reference_estimate')]:
+                solution = items[steps[step]['output']['name']]
+                for field in ('inference', 'metric_units'):
+                    assert materialized(solution, field) == local[key][field], (step, field)
         if case['scenario']=='S07':
             import hashlib
             bench=items[steps['comparison']['output']['name']]
@@ -214,6 +269,15 @@ def compare(args, root, receipt, case):
             print('S07 · три файла весов, родитель адаптации и четыре метода совпали')
         if args.field and case.get('scenario') == 'S05' and len(local.get('transfers', {})) == 6:
             plan = items[steps['check']['output']['name']]
+            execution = items[steps['execute']['output']['name']]
+            assert materialized(execution,'final_state') == local['execution']['final_state']
+            assert execution['provenance']['model_seeds'] == local['execution']['provenance']['model_seeds']
+            models = execution['provenance']['model_results']
+            assert models.keys() == local['model_telemetry'].keys()
+            for model, model_result in models.items():
+                child = items[model_result['name']]
+                assert child['schedule']['checked_hash'] == model_result['schedule_hash']
+                assert materialized(child, 'telemetry') == local['model_telemetry'][model], model
             view = plan['diagnostics']['gds_search_view']
             assert plan['diagnostics']['placement_source'] == 'solver_assignment'
             assert plan['diagnostics']['gds_counters']['network_starts'] > 0
@@ -230,7 +294,22 @@ def compare(args, root, receipt, case):
             print('Common receiver · GDS domains and chosen UTC offsets (s)', contacts)
         if case.get('scenario') == 'S09':
             dataset = items[steps['measure']['output']['name']]
+            case['as_of_s'] = dataset['scenario']['config']['science']['as_of_s']
             assert dataset['provenance']['record_availability_checked']
+            actual = dataset['provenance']
+            expected = local['measurements']['provenance']
+            for field in ('rejected', 'station_realizations', 'station_error_model', 'visibility_convention', 'seed'):
+                assert actual[field] == expected[field], field
+            calls = actual['delay_model']['native_calls']
+            local_calls = expected['delay_model']['native_calls']
+            assert calls.keys() == local_calls.keys()
+            for station, call in calls.items():
+                other = local_calls[station]
+                for field in ('model', 'upstream_commit', 'orbit_coverage', 'orbit_frame', 'baseline_convention', 'settings'):
+                    assert call[field] == other[field], (station, field)
+                assert {k:v['sha256'] for k,v in call['inputs'].items()} == {k:v['sha256'] for k,v in other['inputs'].items()}
+            solution = items[steps['estimate']['output']['name']]
+            assert solution['inference'] == local['estimate']['inference']
             records = local['measurements']['records']
             assert records and all(r['available_at_s']==max(v['received_at_s'] for v in r['receipts'].values()) for r in records)
             receipts=session.get(api+'/calendar/baselines', params={'step':'check','dataset':dataset['name']},timeout=30).raise_for_status().json()
@@ -241,6 +320,9 @@ def compare(args, root, receipt, case):
                 matches=[r for r in records if (r['station_a'],r['station_b'])==(pair['a'],pair['b'])]
                 assert response['records']==matches[:1] and response['convention']=='station_b_minus_station_a'
                 assert response['next_offset']==(1 if len(matches)>1 else None)
+                rejected=[r for r in expected['rejected'] if not r.get('baseline') or r['baseline']==[pair['a'],pair['b']]]
+                assert response['rejection_count']==len(rejected) and response['rejections']==rejected[:1]
+                assert response['next_rejection_offset']==(1 if len(rejected)>1 else None)
         if 'transfers' in local:
             assert steps['delivery']['output']['value']['transfers'] == local['transfers']
         catalog=session.get(api+'/calendar/series',params={'step':'check'},timeout=30).raise_for_status().json()['fields']
@@ -282,17 +364,19 @@ def compare(args, root, receipt, case):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('phase', choices=['submit','worker','board-worker','compare','world','schedule','edit','network','edited-world'])
+    parser.add_argument('phase', choices=['submit','worker','board-worker','compare','world','schedule','edit','repair-contact','delivery-refusal','network','edited-world','edit-seed','inspect-ide','edit-collection','generator-error'])
     parser.add_argument('fixture',type=Path)
     parser.add_argument('--prepared-file',type=Path,help='Immutable input packet for a queued source preparation')
     parser.add_argument('--source',type=Path)
     parser.add_argument('--title')
+    parser.add_argument('--from-knowledge', action='store_true', help='Copy the packaged program through the browser before applying its graph')
     parser.add_argument('--scenario',choices=['S01','S02','S03','S04','S05','S06','S07','S08','S09'])
     parser.add_argument('--soap-tables',type=Path)
     parser.add_argument('--ephemeris',type=Path)
     parser.add_argument('--eop',type=Path)
     parser.add_argument('--options',default='{}')
     parser.add_argument('--job-seconds',type=int,default=50)
+    parser.add_argument('--job-record',type=Path,help='Run the previously submitted IDE job in this fixture')
     parser.add_argument('--stages',type=Path)
     parser.add_argument('--field',action='append',nargs=2,metavar=('SOURCE','ID_SUFFIX'))
     args=parser.parse_args()
@@ -307,37 +391,108 @@ def main():
         submit(args,root,receipt)
         return
     case=json.loads(receipt.read_text())
+    if args.job_record:
+        if args.phase not in ('worker','compare','world','schedule','inspect-ide','edit-collection','generator-error'):
+            parser.error('--job-record requires a workspace job check')
+        submission=json.loads(args.job_record.read_text())
+        assert submission['project_id']==case['project_id']
+        case={**case, **submission}
+        if args.phase in ('compare','world','schedule','inspect-ide','edit-collection','generator-error'):
+            receipt=args.fixture/(args.phase+'.json')
+            receipt.write_text(json.dumps(case))
+    elif args.phase in ('inspect-ide','edit-collection','generator-error'):
+        parser.error(args.phase+' requires --job-record')
     if args.phase in ('worker','board-worker'):
         if args.phase=='board-worker':
             original=case
             case=json.loads((args.fixture/'board-job.json').read_text())
         jobs=JobManager(ProjectStore(root))
-        if jobs.get(case['job_id'])['status']=='QUEUED':
-            run_worker(root,once=True,job_id=case['job_id'],kind=jobs.get(case['job_id'])['execution_kind'],executor='offline-process',
+        current = jobs.get(case['job_id'])
+        if 'graph_budget' in case:
+            admitted = current['attributes']['compute_budget']
+            assert all(admitted[key] == value for key, value in case['graph_budget'].items()), admitted
+        if current['status']=='QUEUED':
+            run_worker(root,once=True,job_id=case['job_id'],kind=current['execution_kind'],executor='offline-process',
                        pool_id='scenario-process' if (args.fixture/'script-environment.json').is_file() else None)
         row=jobs.get(case['job_id'])
         assert row['status']=='COMPLETE',(row['status'],row.get('error'))
+        run = root/'projects'/row['project_id']/'runs'/row['id']
+        outputs = json.loads((run/'output-project.json').read_bytes())['items']
+        steps = outputs[row['result_name']]['data']['steps']
+        if args.phase=='board-worker' and original['scenario']=='S04' and case.get('timed_goal')=='receiver-scan-1':
+            plan = outputs[steps['schedule']['output']['name']]
+            diagnostics = plan['diagnostics']
+            assert plan['status']=='TIMEOUT' and diagnostics['stop_reason']=='physical_check_budget'
+            late = next(v for v in diagnostics['last_candidate_violations'] if v['code']=='SYSTEM_DELIVERY_LATE'
+                        and 'send-receiver-scan-1' in v['activity_ids'])
+            assert late['observed']['products'][0]['received_at_s']>late['observed']['deadline_s']
+            assert steps['execute']['status']=='FAILED' and steps['measure']['status']=='SKIPPED'
+            print('Delivery refused:', diagnostics['physical_checks'], 'physical checks,', late['observed'])
+            return
+        assert all(step['status']=='COMPLETE' for step in steps.values()), {
+            name:step for name,step in steps.items() if step['status']=='FAILED'}
         if args.phase=='board-worker':
-            assert row['execution_kind']=='trainer' and row['operation']=='run_training_pipeline'
+            trainer = original['scenario'] in ('S06', 'S07')
+            assert row['execution_kind']==('trainer' if trainer else 'worker')
+            assert row['operation']==('run_training_pipeline' if trainer else 'run_pipeline')
             runs=root/'projects'/original['project_id']/'runs'
             def observations(job):
                 items=json.loads((runs/job/'output-project.json').read_bytes())['items']
                 bench=next(i for i in items.values() if i['type']=='BenchmarkRun')
                 return bench['model_hash'],[(r['family_id'],r['learned'].get('objectives')) for r in bench['records']]
-            assert observations(row['id'])==observations(original['job_id'])
-            if original['scenario']=='S07':
+            if trainer:
+                assert observations(row['id'])==observations(original['job_id'])
+            if 'timed_goal' in case:
+                for job, duration in ((original['job_id'], 2), (row['id'], case['duration_s'])):
+                    items=json.loads((runs/job/'output-project.json').read_bytes())['items']
+                    steps=items[jobs.get(job)['result_name']]['data']['steps']
+                    for step, field in (('check','actions'),('execute','executed_actions')):
+                        values=items[steps[step]['output']['name']][field]
+                        action,=[item for item in values if item['goal_id']==case['timed_goal']]
+                        assert action['duration_s']==duration
+                    if original['scenario']=='S05':
+                        transfers=steps['delivery']['output']['value']['transfers']
+                        assert len(transfers)==6 and all(t['status']=='DELIVERED' for t in transfers.values())
+                    if original['scenario']=='S04':
+                        executed=items[steps['execute']['output']['name']]['executed_actions']
+                        exposure,=[a for a in executed if a['goal_id']=='receiver-scan-1']
+                        assert exposure['duration_s']==duration
+            elif 'as_of_s' in case:
+                def visibility_dataset(job_id):
+                    items=json.loads((runs/job_id/'output-project.json').read_bytes())['items']
+                    steps=items[jobs.get(job_id)['result_name']]['data']['steps']
+                    return items[steps['measure']['output']['name']]
+                initial=visibility_dataset(original['job_id'])
+                revised=visibility_dataset(row['id'])
+                cutoff=case['as_of_s']
+                assert revised['scenario']['config']['science']['as_of_s']==cutoff
+                assert len(initial['records'])==9 and len(revised['records'])==7
+                assert revised['records']==[r for r in initial['records'] if r['correlation_ready_s']<=cutoff]
+                missing={(r['observation_id'],r['station_a'],r['station_b']) for r in initial['records'] if r['available_at_s']>cutoff}
+                reasons=revised['provenance']['rejected']
+                assert {(r['observation'],*r['baseline']) for r in reasons if r['reason']=='recordings_not_available'}==missing
+            elif not trainer or original['scenario']=='S07' or 'measurement_seed' in case:
                 def noise(jid):
                     directory=runs/jid
                     items=json.loads((directory/'output-project.json').read_bytes())['items']
                     result=items[jobs.get(jid)['result_name']]['data']['steps']['measure']['output']['name']
                     data=items[result]
                     return data['provenance']['l4_call']['seed']
-                assert (noise(original['job_id']),noise(row['id']))==(42,43)
+                assert (noise(original['job_id']),noise(row['id']))==(42,case.get('measurement_seed',43))
     elif args.phase=='compare':
         if not args.stages or not args.field: parser.error('compare requires stages and a published field')
         compare(args,root,receipt,case)
     else:
-        with api_session(args.fixture,'--resume') as (url,_):
+        with api_session(args.fixture,'--resume') as (url,session):
+            if args.phase=='delivery-refusal':
+                receipt=args.fixture/'delivery-refusal.json'
+            if args.phase=='repair-contact':
+                refusal=json.loads((args.fixture/'board-job.json').read_bytes())
+                assert case['scenario']=='S04' and refusal['timed_goal']=='receiver-scan-1'
+                graph=session.get(f"/api/v1/projects/{case['project_id']}/branches/{case['branch']}/workflow",
+                    params={'revision':refusal['revision'],'object_name':refusal['graph']}).raise_for_status().json()
+                receipt=args.fixture/'delivery-refusal.json'
+                receipt.write_text(json.dumps({**case,**refusal,'world':graph['bindings']['world']}))
             subprocess.run(['build/tools/node-v26.13.1-linux-x64/bin/node',Path(__file__).with_name('scenario-screens.mjs'),
                             url,receipt,args.phase],check=True)
 

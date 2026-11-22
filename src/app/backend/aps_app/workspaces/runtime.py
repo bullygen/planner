@@ -79,6 +79,7 @@ class WorkspaceRuntimeRegistry:
             raise PlannerError('WORKSPACE_ORIGIN_INVALID', 'ID workspace должен быть отдельной первой меткой hostname')
         self.origin_template = probe.replace('a' * 32 + '.', '{workspace_id}.', 1)
         self.clock, self.trusted_fixture = clock, trusted_fixture
+        self.provisioner = None
         self.bootstrap_root = Path(bootstrap_root).absolute() if bootstrap_root is not None else None
         self.api_origin = origin(api_origin or parent_origin)
 
@@ -86,9 +87,14 @@ class WorkspaceRuntimeRegistry:
     def from_file(cls, path):
         value = json.loads(Path(path).read_text())
         if not {'root', 'socket_root', 'parent_origin', 'origin_template'} <= set(value) or set(value) - {
-                'root', 'socket_root', 'parent_origin', 'origin_template', 'bootstrap_root', 'api_origin'}:
+                'root', 'socket_root', 'parent_origin', 'origin_template', 'bootstrap_root', 'api_origin', 'launcher_config'}:
             raise PlannerError('WORKSPACE_RUNTIME_CONFIG', 'Неизвестные поля конфигурации IDE gateway')
-        return cls(**value)
+        config = value.pop('launcher_config', None)
+        registry = cls(**value)
+        if config:
+            from aps_app.workspaces.provision import WorkspaceProvisioner
+            registry.provisioner = WorkspaceProvisioner.from_file(registry, config)
+        return registry
 
     @property
     def csp_origin(self):

@@ -137,5 +137,13 @@ def sequence_example(*, timeout_seconds=15.0, adapter=None):
 
 
 if __name__ == "__main__":
-    result = sequence_example()
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-root", type=Path, help="Каталог SOAP с Files и историей запусков")
+    args = parser.parse_args()
+    result = sequence_example(adapter=SoapAdapter(data_root=args.data_root))
     print(result.status.value, [issue.code for issue in result.issues])
+    if not result.ok:
+        raise SystemExit(1)

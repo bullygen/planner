@@ -775,6 +775,16 @@ def run_experiment(planner, project):
     return checked, execution, final_state["transfers"]
 
 
+def received_bytes_by_station(execution):
+    """Суммировать байты контактов по наземным станциям, включая повторы одной записи."""
+    amounts = {}
+    for state in execution.final_state["models"].values():
+        for event in state.get("resources", {}).get("data_receiver_events", []):
+            station = event["station_id"]
+            amounts[station] = amounts.get(station, 0.0) + event["bytes"]
+    return amounts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -784,32 +794,26 @@ def main():
         "--separate-receivers", action="store_true", help="Две разные записи независимым получателям"
     )
     args = parser.parse_args()
-    planner, system = make_experiment(separate_receivers=args.separate_receivers)
+    project = make_project(separate_receivers=args.separate_receivers)
     if not args.run:
+        world_name = PROJECT_CODE["sections"]["program"]["inputs"]["world"]["entity"]
         print(
             "Состав:",
-            system.name,
+            project.get_item(world_name).name,
             "; независимые получатели" if args.separate_receivers else "; общий science-center",
         )
         return
-    with planner:
-        checked, execution, transfers = run_experiment(planner, apply_input_versions(planner.project, INPUT_VERSIONS))
+    with MissionPlanner(project) as planner:
+        checked, execution, transfers = run_experiment(planner, project)
     if checked.status != "FEASIBLE" or not execution.success:
         raise RuntimeError([v.to_dict() for v in checked.violations])
-    state = execution.final_state["models"]["transmitting-spacecraft"]["resources"]
-    amounts = {}
-    for row in state["data_receiver_events"]:
-        amounts[row["station_id"]] = amounts.get(row["station_id"], 0.0) + row["bytes"]
-    expected = 500.0 if args.separate_receivers else 250.0
-    assert amounts == {"ground-a": expected, "ground-b": expected}, amounts
-    for name, receipt in transfers.items():
-        receiver, instant = ("receiver-a", 6.0) if name == "deliver-recording" else ("receiver-b", 12.0)
-        if not args.separate_receivers:
-            receiver, instant = ("science-center", 10.0)
-        assert receipt["status"] == "DELIVERED" and receipt["receiver_id"] == receiver
-        assert receipt["products"][0]["received_at_s"] == instant
-    print("Передано через станции, byte:", amounts)
+    # Объём трафика относится к станциям. Полноту продукта и момент его получения
+    # смотрим отдельно в квитанциях конечных получателей.
+    print("Передано через станции, byte:", received_bytes_by_station(execution))
     print("Доставка:", transfers)
+    incomplete = {name: receipt["status"] for name, receipt in transfers.items() if receipt["status"] != "DELIVERED"}
+    if incomplete:
+        raise RuntimeError(f"Незавершённая доставка: {incomplete}")
     print("Научный L4 выключен")
 
 

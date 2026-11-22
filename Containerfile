@@ -1,5 +1,6 @@
 # Этапы builder/runtime закреплены одним OCI digest. Сеть нужна только builder.
 ARG PYTHON_IMAGE=docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+ARG APS_WORKSPACE_BASE=app-runtime
 FROM ${PYTHON_IMAGE} AS builder
 ARG BUILD_JOBS=2
 ARG APS_BUILD_GIT_COMMIT
@@ -42,6 +43,15 @@ ENTRYPOINT ["python"]
 FROM builder AS workspace-builder
 RUN python scripts/app/build_workspace_image.py --output /opt/aps/workspace-payload
 
+FROM builder AS science-builder
+RUN python scripts/planner/dependencies.py sync --with-science \
+    && python scripts/planner/dependencies.py ariadna-wheel \
+    && mkdir /opt/science-wheels \
+    && cp build/wheels/asc_ariadna_runtime-*.whl build/wheels/ariadna-receipt.json /opt/science-wheels/ \
+    && python -m pip wheel --no-build-isolation --no-deps --wheel-dir /opt/science-wheels external/learning/decision_transformer \
+    && python -m pip download --only-binary=:all: --no-deps --dest /opt/science-wheels \
+        -r external/learning/decision_transformer/requirements-extra.lock
+
 FROM ${PYTHON_IMAGE} AS app-runtime
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -68,7 +78,17 @@ EXPOSE 8000
 ENTRYPOINT ["mission-planner"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
 
-FROM app-runtime AS workspace
+FROM app-runtime AS science-runtime
+USER root
+COPY --from=science-builder /opt/science-wheels /opt/aps/science-wheels
+RUN python -m pip install --no-index --find-links /opt/aps/science-wheels \
+        /opt/aps/science-wheels/asc_ariadna_runtime-*.whl /opt/aps/science-wheels/asc_aps_decision_transformer-*.whl \
+    && python -m pip check \
+    && python -I -c "import ariadna, ariadna_data, aps_decision_transformer; from transformers import DecisionTransformerModel" \
+    && python -m pip freeze > /opt/aps/build/installed-python.lock
+USER 10001:10001
+
+FROM ${APS_WORKSPACE_BASE} AS workspace
 COPY --from=workspace-builder /opt/aps/workspace-payload /opt/aps/ide
 WORKDIR /workspace
 ENTRYPOINT ["/opt/aps/ide/code-server/bin/code-server"]

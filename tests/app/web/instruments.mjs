@@ -84,8 +84,8 @@ try {
         } };
         if (collectionStudy) {
           source = source.replace('from planner import MissionPlanner', 'from planner import MissionPlanner\nfrom planner.domain.collection_overrides import apply_record_overrides')
-            .replace('def build_inputs():', 'def goal_changes():\n    # aps:parameter goal-edits\n    changes = []  # Keep my row edits separate from the generator.\n    return changes\n\n\ndef build_inputs():')
-            .replace("system.data['observations'] = build_goals()", "system.data['observations'] = apply_record_overrides(build_goals(), goal_changes())")
+            .replace('def build_inputs(*, count=1):', 'def goal_changes():\n    # aps:parameter goal-edits\n    changes = []  # Keep my row edits separate from the generator.\n    return changes\n\n\ndef build_inputs(*, count=1):')
+            .replace("system.data['observations'] = rows", "system.data['observations'] = apply_record_overrides(rows, goal_changes())")
             .replace("'bindings': {'physical':", "'collections': {'goal-edits': build_goals()}, 'bindings': {'physical':");
           description.parameters['goal-edits'] = { symbol: 'main.py:goal_changes', title: 'Переопределения заданий',
             overrides: { binding: 'world', path: ['data', 'observations'], id_field: 'id' } };

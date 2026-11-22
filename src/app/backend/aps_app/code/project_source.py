@@ -434,6 +434,11 @@ def rebind(parsed, bindings):
                         rename(argument.value, bindings[alias])
     for alias, name in bindings.items():
         program['inputs'][alias]['entity'] = name
+    target = desc['sections'].get('goals', {}).get('target')
+    if target:
+        destinations = {bindings[alias] for alias, old in parsed.bindings.items() if old == target['entity']}
+        if len(destinations) == 1:
+            target['entity'], = destinations
 
     class Rename(cst.CSTTransformer):
         def leave_Call(self, original, updated):
@@ -538,8 +543,12 @@ def patch(value, files, entity, *, bindings=None):
     changed_files = {**parsed.files, parsed.path: parsed.modules[parsed.path].visit(Replace()).code}
     changed_manifest = deepcopy(parsed.manifest)
     program = changed_manifest['sections']['program']
-    program.update(graph_name=desired['name'], profile=desired['profile'],
-                   graph_metadata={key: desired[key] for key in ('isactive', 'provenance', 'payload_refs') if key in desired})
+    program['graph_name'] = desired['name']
+    if desired['profile'] != parsed.entity['profile']:
+        program['profile'] = desired['profile']
+    for key in ('isactive', 'provenance', 'payload_refs'):
+        if desired.get(key) != parsed.entity.get(key):
+            program.setdefault('graph_metadata', {})[key] = desired[key]
     from aps_app.code.embedded import replace
     entry=symbol(changed_manifest['entrypoint'])[0]
     changed_files[entry]=replace(changed_files[entry],changed_manifest)

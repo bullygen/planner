@@ -1,7 +1,23 @@
 """Causal contract of the optional installed L5 provider, independent of scientific acceptance."""
+import json
+from pathlib import Path
+import runpy
+
 import pytest
 
 dt=pytest.importorskip('aps_decision_transformer')
+
+
+def test_missing_training_input_names_the_required_packet_object(tmp_path):
+    from planner.domain import MissionProject
+    from planner.errors import PlannerError
+
+    packet = tmp_path / 'partial.json'
+    packet.write_text(json.dumps(MissionProject(name='partial').to_dict()))
+    source = Path(__file__).resolve().parents[4] / 'tutorials/scenarios/19_decision_transformer.py'
+    with pytest.raises(PlannerError, match='training-trajectories') as error:
+        runpy.run_path(str(source))['make_project'](packet=packet, file_refs={})
+    assert error.value.code == 'INPUTS_REQUIRED'
 
 
 def test_action_prediction_cannot_read_current_or_future_actions():

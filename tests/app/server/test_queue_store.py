@@ -134,6 +134,20 @@ def test_unknown_external_outcome_is_explicit_and_not_claimable(queue):
     assert store.claim(job_id=identifier) is None
 
 
+@pytest.mark.parametrize(('unknown', 'expected'), [(False, 'CANCELLED'), (True, 'UNKNOWN_EXTERNAL_OUTCOME')])
+def test_stopped_executor_preserves_the_cancel_request(queue, unknown, expected):
+    store, clock = queue
+    identifier = submit(store)
+    claim = store.claim(job_id=identifier)
+    store.transition(identifier, 'RUNNING', 'RUNNING', 'cancel')
+    clock[0] += 31
+    args = dict(executor_stopped=True, external_outcome_unknown=unknown)
+    final = store.recover_stopped(identifier, claim['token'], claim['fencing_token'], **args)
+    assert final['status'] == expected and final['executor_stopped_at'] is not None
+    assert store.recover_stopped(identifier, claim['token'], claim['fencing_token'], **args) == final
+    assert store.claim(job_id=identifier) is None
+
+
 def test_publication_reconciliation_can_acknowledge_expired_own_claim_only(queue):
     store, clock = queue
     identifier = submit(store)

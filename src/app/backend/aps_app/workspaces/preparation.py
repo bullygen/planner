@@ -125,7 +125,16 @@ class PreparedInputs(GeneratorControls):
         if value['data']['code_ref'] != definition.data['code_ref']:
             raise PlannerError('PREPARATION_INTEGRITY', 'Результат не соответствует закреплённой программе')
         bundle = load_bundle(self.projects.store, project, definition.data['code_ref'])
-        prepared = prepared_document(self.projects.store.read_artifact(project, ref))
+        page_refs = {}
+        def read_page(name):
+            if name == output_name or name not in definition.data['outputs'] or name not in value['artifacts']:
+                raise PlannerError('PREPARATION_OUTPUT_REQUIRED', 'Страница должна быть отдельным выходом этого задания', output=name)
+            page = ArtifactRef.from_dict(value['artifacts'][name])
+            if page.role != 'script-output' or page.media_type != 'application/json' or page.size_bytes > 1024**2:
+                raise PlannerError('PREPARATION_OUTPUT_INVALID', 'Страница должна быть объявленным JSON-выходом до 1 MiB', output=name)
+            page_refs[name] = page.to_dict()
+            return self.projects.store.read_artifact(project, page)
+        prepared = prepared_document(self.projects.store.read_artifact(project, ref), read_page=read_page)
         entities, bindings = prepared['entities'], prepared.get('bindings', {})
         parameters, generator_id, collections = {}, None, {}
         if 'aps-project.json' in bundle['files']:
@@ -168,6 +177,8 @@ class PreparedInputs(GeneratorControls):
             'generator_id': generator_id, 'collections': collections, 'execution': execution,
             'runtime': {key: runtime[key] for key in ('id', 'revision', 'manifest_digest', 'catalog_digest') if key in runtime},
             'execution_binding': 'declared' if expected is not None else 'recorded_only'}
+        if page_refs:
+            producer['collection_page_refs'] = page_refs
         return {'entities': entities, 'producer': producer, 'files': bundle['files']}
 
     def _preparation_current(self, row, document):

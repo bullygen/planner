@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { Annotations, Data, Layout, LayoutAxis, PlotlyHTMLElement, PlotRelayoutEvent, Shape } from 'plotly.js';
 import { request } from './api.ts';
-import {ChartPicker, cleanField, baselinePanel, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
+import {ChartPicker, cleanField, plotSource, baselinePanel, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
 import BaselineInspector from './calendar-baselines.tsx';
 import {SolverInspector} from './calendar-solver.tsx';
 import { plotEngine } from './plot-engine.ts';
@@ -88,8 +88,9 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=24;
   const ctx=document.createElement('canvas').getContext('2d')!;
   ctx.font='13px Inter, sans-serif';
+  const selectedFields=curves.map(curve=>curve.field);
   const headings=curves.map(({field,axis})=>wrapAxisHeading(
-    [cleanField(field.label),curves.some(c=>c.field.id!==field.id && c.field.label===field.label && c.field.source!==field.source) ? '· '+field.source : '',field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
+    [[cleanField(field.label),plotSource(field,selectedFields)].filter(Boolean).join(' · '),field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
     Math.max(45,figureWidth-leftMargin-rightMargin-12), ctx));
   const heights=[laneHeight,...curves.map(()=>121)];
   const gaps=headings.map((lines,i)=>42+Math.max(0,lines.length-1)*18+(i===0?toolbarHeight:0));

@@ -47,8 +47,7 @@ class LaunchPolicy:
             raise PlannerError('LAUNCH_VOLUME_UNSAFE', 'Том выходит из разрешённого корня')
         return path
 
-    def plan(self, payload, *, uid=None, gid=None):
-        """The caller supplies a payload returned by verify_request, never raw HTTP fields."""
+    def _container(self, payload, uid, gid, *, prefix, network):
         if payload['action'] != 'start':
             raise PlannerError('LAUNCH_ACTION_INVALID', 'План создаётся только для start; inspect/stop требуют существующей attempt receipt')
         image = self.images.get(payload['environment_digest'])
@@ -61,18 +60,24 @@ class LaunchPolicy:
         uid, gid = os.geteuid() if uid is None else uid, os.getegid() if gid is None else gid
         if type(uid) is not int or uid <= 0 or type(gid) is not int or gid < 0:
             raise PlannerError('LAUNCH_ROOTLESS_REQUIRED', 'Launcher должен работать от непривилегированного пользователя')
-        name = f'aps-job-{payload["job_id"]}-{payload["generation"]}'
-        volumes = {role: self._volume(payload['job_id'], payload['generation'], role) for role in ('input', 'workspace')}
-        identity = attempt_identity(payload)
+        name = f'{prefix}-{payload["job_id"]}-{payload["generation"]}'
         arguments = ['podman', '--remote=false', 'create', '--name', name, '--pull=never', '--restart=no',
             '--log-driver=k8s-file', '--log-opt=max-size=1mb',
-            '--network=none', '--pid=private', '--ipc=private', '--uts=private', '--cgroupns=private', '--cgroups=enabled',
+            '--network=' + network, '--pid=private', '--ipc=private', '--uts=private', '--cgroupns=private', '--cgroups=enabled',
             '--read-only=true', '--read-only-tmpfs=false', '--image-volume=ignore', '--cap-drop=ALL', '--security-opt=no-new-privileges',
             '--userns=keep-id', '--user', f'{uid}:{gid}', '--unsetenv-all', '--systemd=false',
             '--cpus', str(limits['cpu_count']), '--memory', str(limits['rss_bytes']), '--cgroup-conf=memory.swap.max=0',
             '--pids-limit', str(limits['pids']), '--timeout', str(limits['wall_time_s']),
-            '--tmpfs', f'/tmp:rw,nosuid,nodev,noexec,size={min(profile["tmpfs_bytes"], limits["rss_bytes"])}',
-            '--volume', f'{volumes["input"]}:/input:ro,Z', '--volume', f'{volumes["workspace"]}:/workspace:rw,Z',
+            '--tmpfs', f'/tmp:rw,nosuid,nodev,noexec,size={min(profile["tmpfs_bytes"], limits["rss_bytes"])}']
+        return image, name, arguments
+
+    def plan(self, payload, *, uid=None, gid=None):
+        """The caller supplies a payload returned by verify_request, never raw HTTP fields."""
+        image, name, arguments = self._container(payload, uid, gid, prefix='aps-job', network='none')
+        limits = payload['limits']
+        identity = attempt_identity(payload)
+        volumes = {role: self._volume(payload['job_id'], payload['generation'], role) for role in ('input', 'workspace')}
+        arguments += ['--volume', f'{volumes["input"]}:/input:ro,Z', '--volume', f'{volumes["workspace"]}:/workspace:rw,Z',
             '--workdir=/workspace', '--entrypoint=/opt/venv/bin/python',
             '--label', f'aps.job_id={payload["job_id"]}', '--label', f'aps.generation={payload["generation"]}',
             '--label', f'aps.request_sha256={payload["request_sha256"]}', '--label', f'aps.launch_identity={identity}']

@@ -23,6 +23,8 @@ def deployment(tmp_path, monkeypatch, *, previous=True, failure=None, rollback_f
     lock = repository / "external/dependency_manifests/sources.lock.json"
     lock.parent.mkdir(parents=True)
     lock.write_text("{}")
+    from tests.app.deployment import runtime_receipt
+    installed = runtime_receipt(repository, 'a' * 40)
     config = {"install_root": str(root), "allowed_hosts": ["new.example.org"], "allow_insecure_lan": True}
     units = tmp_path / "quadlet"
     units.mkdir()
@@ -77,10 +79,9 @@ def deployment(tmp_path, monkeypatch, *, previous=True, failure=None, rollback_f
         assert args[:2] == ["podman", "run"]
         if "/opt/aps/check_runtime.py" in args:
             assert not events
-            return json.dumps({"schema": "installed-runtime-check-1.0", "status": "passed",
-                               "application_source": {"git_commit": "a" * 40}})
+            return json.dumps(installed)
         if "-m" in args:
-            assert args[-3:] == ["-m", "pytest", "-q"]
+            assert args[-1] in ('tests/app', 'tests/planner') and 'pythonpath=.' in args
             assert not events
             return 0
         assert args[-1].endswith(".rollback()")

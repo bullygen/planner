@@ -128,6 +128,7 @@ def entries():
     })
     rows += section("operation:propose", "", layer="L1/L2", guide="L5_training/README.md", fields={
         "model_entry": ("Имя записи модели в текущем проекте; операция сохраняет предложение с GDS repair и диагностикой fallback.", None),
+        "training_run": ("Результат обучения TrainingRun для проверки весов графового Transformer в sandbox. Укажите вместе с configuration для предложения расписания L2.", None),
         "configuration": ("Режим и параметры learned L2; см. поля вложенного объекта.", None),
         "request": ("Публичный запрос: planner-inference-request-1.0 для плана L2 либо outer-planner-inference-1.0 для отбора кандидатов L1. Альтернатива model_entry/configuration.", None),
     })

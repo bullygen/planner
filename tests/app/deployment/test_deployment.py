@@ -68,16 +68,24 @@ def test_secret_removed_when_git_fails(tmp_path, monkeypatch):
     assert calls[0][3] == calls[1][3]
 
 
-@pytest.mark.parametrize("runtime_ok,revision_ok", [(False, True), (True, True), (True, False)])
-def test_runtime_wheel_check_precedes_service_stop(tmp_path, monkeypatch, runtime_ok, revision_ok):
+@pytest.mark.parametrize("fault", [None, 'status', 'revision', 'app', 'manual'])
+def test_runtime_wheel_check_precedes_service_stop(tmp_path, monkeypatch, fault):
     """Негодный runtime не останавливает старую установку; успешный сохраняет evidence."""
     config = deploy.validate(configuration(tmp_path))
     manifests = tmp_path / "external/dependency_manifests"
     manifests.mkdir(parents=True)
     (manifests / "sources.lock.json").write_text("{}")
     images = {"builder": "sha256:builder", "runtime": "sha256:runtime"}
-    result = {"schema": "installed-runtime-check-1.0", "status": "passed" if runtime_ok else "failed",
-              "application_source": {"git_commit": ('a' if revision_ok else 'b')*40}}
+    from tests.app.deployment import runtime_receipt
+    result = runtime_receipt(tmp_path, 'a' * 40)
+    if fault == 'status':
+        result['status'] = 'failed'
+    elif fault == 'revision':
+        result['planner_source']['git_commit'] = 'b' * 40
+    elif fault == 'app':
+        (tmp_path / 'src/app/backend/aps_app/__init__.py').write_text('# other revision\n')
+    elif fault == 'manual':
+        result['docs_checked'] = False
     calls, service_actions = [], []
     monkeypatch.setattr(deploy, "fetch", lambda *_: (tmp_path, "a" * 40))
     monkeypatch.setattr(deploy, "build", lambda *_: images)
@@ -95,7 +103,7 @@ def test_runtime_wheel_check_precedes_service_stop(tmp_path, monkeypatch, runtim
     monkeypatch.setattr(deploy, "unit_directory", lambda: tmp_path / "quadlet")
     monkeypatch.setattr(deploy, "install_units", lambda *_: {})
     monkeypatch.setattr(deploy, "health", lambda *_: None)
-    if runtime_ok and revision_ok:
+    if fault is None:
         deploy.up(config, tmp_path)
         assert service_actions == ["stop", "start"]
         assert json.loads((tmp_path / "deployment.json").read_text())["runtime_check"] == result
@@ -107,7 +115,7 @@ def test_runtime_wheel_check_precedes_service_stop(tmp_path, monkeypatch, runtim
     check = next(args for args in calls if "/opt/aps/check_runtime.py" in args)
     assert images["runtime"] in check and images["builder"] not in check
     assert "-I" in check and "--network=none" in check and "--read-only" in check
-    assert check[-2:] == ['--expected-revision', 'a'*40]
+    assert check[-4:] == ['--docs-root', '/opt/aps/docs', '--expected-planner-revision', 'a'*40]
     assert "--memory=4G" in check and "--memory-swap=4G" in check
     assert "-v" not in check and "--secret" not in check
 

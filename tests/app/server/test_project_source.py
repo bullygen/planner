@@ -212,3 +212,21 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
     assert 'Координата центра правой секции' in files['main.py']
     with pytest.raises(ValueError,match='центральную полосу'):
         functions['make_project'](right_y_m=0.,compact=True)
+
+def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
+    import json
+    from aps_app.code.embedded import declaration, replace
+
+    source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios/11_svlbi_image_example.py').read_text()
+    manifest = declaration(source)[3]
+    parsed = parse(manifest, {'main.py': source})
+    graph = deepcopy(parsed.entity)
+    graph['name'] = 'image-board'
+    graph['steps']['measure']['attributes']['seed'] = 43
+    result = patch(manifest, parsed.files, graph)
+    expected = source.replace('"svlbi-image"', '"image-board"', 1).replace(
+        'planner.synthesize(execution, seed=42)', 'planner.synthesize(execution, seed=43)')
+    assert result.text == expected
+    sidecar = json.loads(json.dumps(result.manifest, sort_keys=True))
+    sidecar['sections']['program']['graph_name'] = 'image-editor'
+    assert replace(expected, sidecar) == expected.replace('"image-board"', '"image-editor"', 1)

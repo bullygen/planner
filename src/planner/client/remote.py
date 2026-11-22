@@ -279,6 +279,11 @@ class RemotePlanner:
         return self._request('GET', '/branches/' + _identifier(branch_id),
                              params={'revision': revision} if revision is not None else None)
 
+    def published_revision(self, revision, *, graph=None):
+        """Read this project's publication at the selected revision, using the current grant."""
+        return self._request('GET', '/published/' + _identifier(revision),
+                             params={'graph': graph} if graph is not None else {})
+
     def branches(self, *, after='', limit=30):
         return self._request('GET', '/branches', params={'after': after, 'limit': limit})
 

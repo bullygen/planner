@@ -47,6 +47,11 @@ def parser():
     environment.add_argument('--output', type=Path, required=True)
     environment.add_argument('--image-ref', help='Образ name@sha256:digest, в котором выполнен экспорт')
     environment.add_argument('--allow-checkout', action='store_true', help='Явный локальный профиль разработки вместо установленного wheel')
+    publish = sub.add_parser('environment-publish', help='Зарегистрировать в базе APS проверенный manifest окружения')
+    publish.add_argument('identifier')
+    publish.add_argument('--manifest', type=Path, required=True)
+    publish.add_argument('--expected-revision', type=int, default=0)
+    publish.add_argument('--label')
     sub.add_parser('resources', help='Пулы, квоты и действующие reservations CPU/RAM')
     pool = sub.add_parser('resource-pool', help='Настроить ресурсный пул из JSON с expected_revision')
     pool.add_argument('pool_id')
@@ -191,6 +196,15 @@ def dispatch(args):
             output(migrate_legacy(args.data_root, database, apply=args.apply, expected_digest=args.expected_digest))
         finally:
             database.close()
+        return
+    if args.command == 'environment-publish':
+        from contextlib import closing
+        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.db.database import Database
+        with closing(Database.for_root(args.data_root)) as database:
+            result = EnvironmentStore(database).publish(args.identifier, json.loads(args.manifest.read_bytes()),
+                expected_revision=args.expected_revision, label=args.label)
+        output(result)
         return
     if args.command == 'environment-export':
         from aps_app.catalogue.manifest import export_environment

@@ -42,18 +42,30 @@ class PodmanDriver:
                 raise PlannerError('LAUNCH_RESPONSE_TOO_LARGE', 'Ответ Podman превышает 1 MiB')
             return result.returncode, raw.decode()
 
-    def prepare(self, plan, payload):
+    def check_host(self):
         if os.geteuid() == 0:
             raise PlannerError('LAUNCH_ROOTLESS_REQUIRED', 'Запуск от root запрещён')
         _, body = self._run(['info', '--format=json'])
         host = json.loads(body)['host']
         if host['security']['rootless'] is not True or host['cgroupVersion'] != 'v2' or host.get('serviceIsRemote') is not False:
             raise PlannerError('LAUNCH_HOST_UNSUPPORTED', 'Нужен локальный rootless Podman с cgroup v2')
-        inputs, workspace = [Path(plan['volume_paths'][role]) for role in ('input', 'workspace')]
-        for path in (inputs, workspace):
+
+    @staticmethod
+    def check_directories(paths):
+        for path in paths:
             mode = path.lstat()
             if not stat.S_ISDIR(mode.st_mode) or mode.st_uid != os.geteuid() or stat.S_IMODE(mode.st_mode) & 0o022:
                 raise PlannerError('LAUNCH_VOLUME_UNSAFE', 'Том должен быть каталогом владельца без посторонней записи')
+
+    def check_image(self, image):
+        code, _ = self._run(['image', 'exists', image], allowed=(0, 1))
+        if code:
+            raise PlannerError('LAUNCH_IMAGE_MISSING', 'Закреплённый образ не установлен; автоматическая загрузка запрещена')
+
+    def prepare(self, plan, payload):
+        self.check_host()
+        inputs, workspace = [Path(plan['volume_paths'][role]) for role in ('input', 'workspace')]
+        self.check_directories((inputs, workspace))
         if any(workspace.iterdir()) or (inputs / GATE).exists() or (inputs / GATE).is_symlink():
             raise PlannerError('LAUNCH_WORKSPACE_USED', 'Новая попытка требует пустой workspace и закрытый gate')
         request, bundle, _ = verify_bundle(inputs)
@@ -62,9 +74,7 @@ class PodmanDriver:
                 or bundle['request_sha256'] != payload['request_sha256']
                 or environment.get('manifest_digest') != payload['environment_digest']):
             raise PlannerError('LAUNCH_INPUT_CHANGED', 'Bundle не соответствует подписанной попытке/окружению')
-        code, _ = self._run(['image', 'exists', plan['image']], allowed=(0, 1))
-        if code:
-            raise PlannerError('LAUNCH_IMAGE_MISSING', 'Закреплённый образ не установлен; автоматическая загрузка запрещена')
+        self.check_image(plan['image'])
 
     def create(self, plan):
         self._run(plan['argv'][2:])

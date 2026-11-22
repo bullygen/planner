@@ -31,17 +31,27 @@ def queued(store, operation='run_pipeline'):
 
 
 def test_saved_policy_reports_capacity_reduction_without_rewriting_it(tmp_path, capacities, monkeypatch):
+    from contextlib import closing
+    from sqlalchemy import select
+    from aps_app.db.database import Database
+    from aps_app.db.schema import installation_settings
+
+    def stored_policy():
+        with closing(Database.for_root(tmp_path, migrate=False)) as db, db.transaction() as connection:
+            return connection.execute(select(installation_settings.c.value).where(
+                installation_settings.c.name == 'resource-policy')).scalar_one()
+
     original = policy_status(tmp_path)
     saved = update_policy(tmp_path, original['policies'], original['revision'])
-    path = tmp_path / 'system/resource-policy.json'
-    before = path.read_bytes()
+    before = stored_policy()
+    assert json.loads(before)['policies'] == saved['policies']
     capacities['worker'] = {'rss_bytes': 1024**3, 'cpu_count': 1}
     monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', json.dumps(capacities))
     status = policy_status(tmp_path)
     assert status['policies'] == saved['policies'] and status['revision'] == saved['revision']
     assert status['over_capacity'] == {
         'worker': {'rss_bytes': {'requested': 8 * 1024**3, 'limit': 1024**3}}, 'trainer': {}}
-    assert path.read_bytes() == before
+    assert stored_policy() == before
     with pytest.raises(PlannerError, match='RESOURCE_CAPACITY_EXCEEDED'):
         resolve_limits(data_root=tmp_path)
     assert resolve_limits({'rss_bytes': 1024**3}, data_root=tmp_path)['rss_bytes'] == 1024**3
@@ -134,6 +144,8 @@ def test_orphan_cleanup_does_not_depend_on_new_default_policy(tmp_path, capaciti
             calls.append('terminate')
     monkeypatch.setattr(worker, 'ProcessMonitor', Monitor)
     monkeypatch.setenv('MISSION_PLANNER_JOB_LIMITS', '[invalid')
+    assert worker.recover_orphans(jobs) == [] and calls == []
+    monkeypatch.setattr(jobs.queue, 'clock', lambda: claimed['lease_expires_at'] + 1.)
     assert worker.recover_orphans(jobs) == [job['id']]
     assert calls == ['terminate'] and jobs.get(job['id'])['status'] == 'PAUSED'
     assert jobs.get(job['id'])['attributes'] == claimed['attributes']

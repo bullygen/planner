@@ -18,6 +18,7 @@ import { connectObject, operationFor, portLabel } from './typed-graph.ts';
 import type { ConnectionCheck, PortOperation } from './typed-graph.ts';
 import RunSettings from './run-settings.tsx';
 import SavedResult from './saved-result.tsx';
+import JobLog from './job-log.tsx';
 import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions, Submission } from './submission.ts';
 import type { DomainContext } from './domain-fields.tsx';
@@ -223,10 +224,12 @@ function Inspector() {
 function PipelineInspector() {
   const work = useWork();
   const step = work.selected ? work.pipeline.steps[work.selected] : undefined;
-  const [raw, setRaw] = useState('');
+  const editorKey = JSON.stringify([work.branch.project_id, work.branch.branch_id, work.pipeline.name, work.selected]);
+  const [jsonDraft, setJsonDraft] = useState<{key:string; text:string} | null>(null);
+  const raw = jsonDraft?.key === editorKey ? jsonDraft.text : JSON.stringify(step ?? {}, null, 2);
   const [error, setError] = useState('');
   const [source, setSource] = useState('');
-  useEffect(() => { setRaw(JSON.stringify(step ?? {}, null, 2)); setSource(step?.obj?.replace(/^@/, '') ?? ''); setError(''); }, [step]);
+  useEffect(() => { setSource(step?.obj?.replace(/^@/, '') ?? ''); setError(''); }, [editorKey, step?.obj]);
   if (!step || !work.selected) return <section className="panel-content"><h2>Параметры</h2><p>Выберите операцию на схеме.</p>
     {work.selected && <p>Вход: {readableName(work.bindings[work.selected],'Вход')}</p>}</section>;
   const descriptor = work.operations.find(item => item.operation === step.operation && item.task === (step.attributes?.task ?? step.task ?? null));
@@ -254,9 +257,9 @@ function PipelineInspector() {
         context={work.formContext}
         onChange={values => update(editParameters(step, values, Object.keys(form.schema.properties ?? {})))} />}
       <details><summary>Все поля шага (JSON)</summary>
-        <label htmlFor="step-json">Шаг</label><textarea id="step-json" rows={14} value={raw} onChange={event => setRaw(event.target.value)} />
+        <label htmlFor="step-json">Шаг</label><textarea id="step-json" rows={14} value={raw} onChange={event => setJsonDraft({ key: editorKey, text: event.target.value })} />
         <button onClick={() => { try { const value = JSON.parse(raw) as Step; if (!value.operation) throw new Error('Нужна операция');
-          update(value); setError(''); } catch (reason) { setError(String(reason)); } }}>Применить поля</button>
+          update(value); setJsonDraft(null); setError(''); } catch (reason) { setError(String(reason)); } }}>Применить поля</button>
       </details>
     </fieldset>
     {error && <p role="alert">{error}</p>}
@@ -279,6 +282,7 @@ function Execution() {
     {!work.jobId ? <p>Сохраните граф и отправьте его в очередь.</p> : <>
       <p role="status"><strong>{work.job?.phase ?? 'Получение состояния…'}</strong></p>
       {work.job?.error != null && <pre role="alert">{typeof work.job.error === 'string' ? work.job.error : JSON.stringify(work.job.error, null, 2)}</pre>}
+      {work.job?.status === 'FAILED' && <JobLog project={work.branch.project_id} job={work.jobId}/>}
       {work.job?.resource_wait != null && <p>Ожидание ресурсов: {JSON.stringify(work.job.resource_wait)}</p>}
       {work.job?.compute_budget && <details><summary>Закреплённый бюджет задания</summary><pre data-testid="job-budget">{JSON.stringify(work.job.compute_budget, null, 2)}</pre></details>}
       {saved !== undefined && <>
@@ -290,15 +294,30 @@ function Execution() {
 
 const components = { canvas: MainBoard, palette: Palette, inspector: Inspector, execution: Execution };
 
-export function Workbench({ project, projectTitle, branchName, user, onBack }: { project: string; projectTitle?: string; branchName: string; user: string; onBack: () => void }) {
+type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; user:string; onBack:()=>void};
+
+export function Workbench(props: WorkbenchProps) {
+  const {project,branchName,onBack} = props;
   const connected = useProjectEvents(project);
+  const query = useQuery({ queryKey: ['branch', project, branchName], queryFn: () => request<Branch>(branchUrl(project, branchName)),
+    gcTime: 0, refetchInterval: 5000 });
+  if (query.error) return <section><p role="alert">{String(query.error)}</p><button onClick={onBack}>К проектам</button></section>;
+  if (!query.data) return <p role="status">Загрузка проекта…</p>;
+  const paths = query.data.access.read_paths;
+  const scope = paths.includes('') ? '' : JSON.stringify([...new Set(paths)].sort());
+  return <BranchWorkbench key={JSON.stringify([props.user,project,branchName,scope])} {...props}
+    branch={query.data} scope={scope} connected={connected} refreshBranch={query.refetch}/>;
+}
+
+function BranchWorkbench({project, projectTitle, branchName, user, onBack, branch, scope, connected, refreshBranch}:
+    WorkbenchProps & {branch:Branch; scope:string; connected:boolean; refreshBranch:()=>Promise<unknown>}) {
   const base = branchUrl(project, branchName);
-  const branchQuery = useQuery({ queryKey: ['branch', project, branchName], queryFn: () => request<Branch>(base), refetchInterval: 5000 });
-  const catalogue = useQuery({ queryKey: ['catalogue'], enabled: branchQuery.isSuccess, staleTime:60000, queryFn: () => request<Catalogue>('/api/catalogue') });
-  const runtime = useQuery({ queryKey: ['runtime-catalogue', project], enabled:branchQuery.isSuccess, staleTime:60000, queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
-  const options = useQuery({ queryKey: ['run-options', project], enabled:branchQuery.isSuccess, queryFn: () => request<RunOptions>(projectUrl(project) + '/run-options'), refetchInterval: 10000 });
-  const draftKey = `aps-draft:${user}:${project}:${branchName}`;
-  const receiptPrefix = submissionPrefix(user, project, branchName);
+  const catalogue = useQuery({ queryKey: ['catalogue'], staleTime:60000, queryFn: () => request<Catalogue>('/api/catalogue') });
+  const runtime = useQuery({ queryKey: ['runtime-catalogue', project], staleTime:60000, queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
+  const options = useQuery({ queryKey: ['run-options', project], queryFn: () => request<RunOptions>(projectUrl(project) + '/run-options'), refetchInterval: 10000 });
+  const draftKey = scope ? 'aps-scoped-draft:' + JSON.stringify([user,project,branchName,scope]) : `aps-draft:${user}:${project}:${branchName}`;
+  const receiptPrefix = scope ? 'aps-scoped-submission:' + JSON.stringify([user,project,branchName,scope]) + ':'
+    : submissionPrefix(user, project, branchName);
   const jobKey = draftKey + ':job';
   const graphDraftPrefix = draftKey + ':graph:';
   const [graphDrafts, setGraphDrafts] = useState<GraphDraft[]>(() => Object.keys(sessionStorage)
@@ -390,7 +409,6 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
       setStorageError('');
     } catch { setStorageError('Хранилище вкладки недоступно или заполнено. Черновики остаются в памяти; сохраните их на сервере или скопируйте JSON до закрытия.'); }
   }, [draftKey, pipeline, bindings, positions, baseRevision, dirty, formDraft, configDrafts, budget, environment, boardMode, world, worldDirty, worldOrigin, worldPositions, visibleModels, sourceOrigin]);
-  const branch = branchQuery.data;
   useEffect(() => { if (branch && baseRevision === null) setBaseRevision(branch.revision); }, [branch, baseRevision]);
   const operations = useMemo(() => Object.values(catalogue.data?.public_operations ?? {}).map(value => value as Operation)
     .filter(op => !['external', 'edit'].includes(op.side_effect_class) && !['run_pipeline', 'run_training_pipeline'].includes(op.operation)
@@ -625,7 +643,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
     setBusy(true);
     try {
       const answer = await request<{ revision: string }>(base + '/configure', { base_revision: baseRevision, entity, ...(jsonOrigin?{json_origin:jsonOrigin}:{}) });
-      setBaseRevision(answer.revision); await branchQuery.refetch();
+      setBaseRevision(answer.revision); await refreshBranch();
       return answer;
     } finally { setBusy(false); }
   }
@@ -638,7 +656,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
         revision: answer.revision, object_name: pipeline.name }));
       setBaseRevision(answer.revision); setSaved({ revision: answer.revision, name: pipeline.name, pinned: published.pinned_inputs }); setDirty(false);
       setSourceOrigin(pipeline.name);
-      sessionStorage.removeItem(draftKey); await branchQuery.refetch(); setMessage('Граф сохранён в новой ревизии.');
+      sessionStorage.removeItem(draftKey); await refreshBranch(); setMessage('Граф сохранён в новой ревизии.');
     } catch (error) {
       const detail = error instanceof ApiError && error.body.draft_id ? ' Черновик сохранён.' : '';
       setMessage(String(error) + detail);
@@ -683,8 +701,6 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
   function ready(event: DockviewReadyEvent) {
     event.api.addPanel({ id: 'canvas', component: 'canvas', title: 'Схема вычислений' });
   }
-  if (branchQuery.error) return <section><p role="alert">{String(branchQuery.error)}</p><button onClick={onBack}>К проектам</button></section>;
-  if (!branch) return <p role="status">Загрузка проекта…</p>;
   const editable = !branch.protected && branch.is_branch_owner !== false && branch.access.capabilities.includes('edit');
   const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
   const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits[queue]).length > 0 || !!environmentError(environment, options.data);
@@ -735,7 +751,7 @@ export function Workbench({ project, projectTitle, branchName, user, onBack }: {
         {calendarOpen && <Suspense fallback={<span>Загрузка календаря…</span>}><Calendar project={project} branch={branch} user={user}
           editable={editable} budget={budget} options={options.data} environment={environment}
           schedulerMethods={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities?.solver_methods ?? []]))} onClose={() => setCalendarOpen(false)}
-          onRevision={() => { void branchQuery.refetch(); }} /></Suspense>}
+          onRevision={() => { void refreshBranch(); }} /></Suspense>}
       {options.error && <p role="alert">{String(options.error)}</p>}
     </>}
     <div className={'docking space-' + space}>

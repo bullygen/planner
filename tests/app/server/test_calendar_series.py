@@ -3,8 +3,59 @@
 import json
 from types import SimpleNamespace
 
-from aps_app.projects.calendar_series import saved_rows, window_groups
+from aps_app.projects.calendar_series import carrier_titles, instrument_title, saved_rows, window_groups
 from planner.storage.local_project_store import ProjectStore
+
+
+def test_plot_labels_distinguish_identical_titles_and_shared_models():
+    world = {'components': [
+        {'id': 'a', 'roles': ['carrier'], 'title': 'Антенна'},
+        {'id': 'b', 'roles': ['carrier'], 'title': 'Антенна'},
+        {'id': 'feed', 'roles': ['instrument'], 'title': 'Приёмник'},
+    ], 'model_bindings': [
+        {'component_id': 'a', 'input_ref': 'west'}, {'component_id': 'feed', 'input_ref': 'west'},
+        {'component_id': 'b', 'input_ref': 'east'},
+        {'component_id': 'a', 'input_ref': 'array'}, {'component_id': 'b', 'input_ref': 'array'},
+    ]}
+    assert carrier_titles(world) == {'west': 'Антенна · west', 'east': 'Антенна · east'}
+    assert carrier_titles(None) == {}
+
+
+def test_rejected_visibility_pages_keep_scan_and_receipts_on_the_selected_baseline(monkeypatch):
+    from aps_app.projects import calendar_baselines as baselines
+    spec = {'instrument': 'feed', 'band': 'GP2', 'clock_std_s': 0.}
+    science = {'participants': dict.fromkeys(('a','b','c'),spec), 'receiver_id': 'ground', 'as_of_s': 10}
+    late = {'observation':'third','baseline':['a','b'],'reason':'recordings_not_available',
+            'receipts':{'a':{'status':'DELIVERED','received_at_s':9},'b':{'status':'LATE','received_at_s':11}}}
+    global_loss = {'observation':'first','reason':'missing_executed_exposure'}
+    other = {'observation':'second','baseline':['a','c'],'reason':'incompatible_channels'}
+    dataset = SimpleNamespace(name='visibilities', scenario=SimpleNamespace(config={'science':science}),
+        provenance={'format_id':baselines.FORMAT,'model_results':{key:{'name':key} for key in science['participants']},
+                    'rejected':[global_loss,other,late]})
+    monkeypatch.setattr(baselines,'channels',lambda *args:[('', '', dataset, dataset, 'records')])
+    monkeypatch.setattr(baselines,'saved_rows',lambda *args:[])
+    def page(offset, a='a', b='b'):
+        return baselines.baseline_page(SimpleNamespace(name='study'),{}, {},None,None,'check',None,
+                                       dataset=dataset.name,a=a,b=b,offset=offset,limit=1)
+    first, second = page(0), page(1)
+    assert first['records']==[] and first['next_offset'] is None
+    assert first['rejections']==[global_loss] and first['rejection_count']==2 and first['next_rejection_offset']==1
+    assert second['rejections']==[late] and second['next_rejection_offset'] is None
+    assert page(0,None,None)['rejections']==[global_loss]
+
+
+def test_instrument_series_use_the_world_mount_and_native_model_to_resolve_names():
+    world = {
+        'components': [{'id':'a', 'title':'КА-1'}, {'id':'b', 'title':'КА-2'}, {'id':'first', 'title':'Радиометр'},
+                       {'id':'second', 'title':'Второй канал · КА-2'}],
+        'mounts': [{'instrument_id':'first','carrier_id':'a'},{'instrument_id':'second','carrier_id':'b'}],
+        'model_bindings': [{'input_ref':'left','component_id':'first','object_id':'instrument:receiver'},
+                           {'input_ref':'right','component_id':'second','object_id':'instrument:receiver'}],
+    }
+    selection = {'instrument_id':'receiver','definition':{'title':'Приёмник'}}
+    assert instrument_title(world,{**selection,'input_ref':'left'},'left')=='Радиометр · КА-1'
+    assert instrument_title(world,{**selection,'input_ref':'right'},'right')=='Второй канал · КА-2'
+    assert instrument_title(None,selection,'left')=='Приёмник · left'
 
 
 def test_external_series_range_and_group_page(tmp_path):

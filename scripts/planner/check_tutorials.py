@@ -9,14 +9,18 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = 'tutorials/scenarios/11_svlbi_image_example.py'
 GEOMETRY = 'tutorials/scenarios/08_svlbi_geometry.py'
-INPUT_FLAGS = {'--ephemeris', '--eop', '--catalogue-file', '--orbit', '--execution', '--benchmark-config'}
+INPUT_FLAGS = {'--ephemeris', '--eop', '--catalogue-file', '--orbit', '--benchmark-config',
+               '--project-bundle', '--icrf3', '--intent', '--dataset'}
+COMMANDS = Path(__file__).with_name('tutorial_commands.json')
 
 
 def checksum(path):
@@ -24,12 +28,21 @@ def checksum(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def input_files(row):
+    flags = INPUT_FLAGS | {'--execution'} if row['file'] == GEOMETRY else INPUT_FLAGS
+    options = row['args']
+    return {str(Path(value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('prepare', 'run', 'report'))
     parser.add_argument('--directory', type=Path, required=True)
-    parser.add_argument('--commands', type=Path)
+    parser.add_argument('--commands', type=Path, default=COMMANDS)
     parser.add_argument('--replace-root')
+    parser.add_argument('--model-inputs', type=Path, default=ROOT / 'build/aps/projects/model-inputs/models')
+    parser.add_argument('--icrf3', type=Path, help='Local IERS ICRF3 S/X catalogue')
+    parser.add_argument('--eop', type=Path, help='IERS C04 table matching the installed ARIADNA catalogues')
     parser.add_argument('--python', type=Path)
     parser.add_argument('--index', type=int)
     args = parser.parse_args()
@@ -38,13 +51,29 @@ def main():
     if args.mode == 'prepare':
         if plan.exists():
             raise SystemExit('Refusing to overwrite a tutorial plan')
+        if args.python is None:
+            parser.error('prepare requires --python pointing to the installed planner')
         document = json.loads(args.commands.read_text())
         commands = document['results'] if isinstance(document, dict) else document
+        standard = args.commands.resolve() == COMMANDS.resolve()
+        paths = {'{work}': str(work), '{models}': str(args.model_inputs.resolve())}
+        if standard:
+            if not args.icrf3 or not args.icrf3.is_file():
+                parser.error('The standard set requires --icrf3 with the IERS S/X catalogue')
+            paths['{icrf3}'] = str(args.icrf3.resolve())
+            eop = args.eop or Path(subprocess.check_output([args.python, '-I', '-c',
+                "import ariadna_data; print(ariadna_data.catalogue_directory()/'EOPC04_14_IAU2000_62-now.cat')"],
+                text=True).strip())
+            paths['{eop}'] = str(eop.resolve(strict=True))
+        if args.replace_root:
+            paths[args.replace_root] = str(work)
         rows = []
         for item in commands:
             source = ROOT / item['file']
             assert source.is_relative_to(ROOT / 'tutorials') and source.is_file()
-            options = [value.replace(args.replace_root, str(work)) for value in item['args']]
+            options = list(item['args'])
+            for token, path in paths.items():
+                options = [value.replace(token, path) for value in options]
             if item['file'] == GEOMETRY:
                 options[options.index('--execution') + 1] = str(work / 'inputs/svlbi-execution.json')
             rows.append({'file': item['file'], 'args': options, 'source_sha256': checksum(source),
@@ -58,7 +87,26 @@ def main():
                   if path.name != '__init__.py'}
         assert {row['file'] for row in rows} == actual and len(rows) == len(actual)
         work.mkdir(parents=True, exist_ok=True)
+        fixed_inputs = {}
+        runtime = None
+        if standard:
+            for row in rows:
+                if row['file'] != GEOMETRY:
+                    for name in sorted(input_files(row)):
+                        if name not in fixed_inputs:
+                            fixed_inputs[name] = checksum(Path(name))
+            (work / 'out').mkdir(exist_ok=True)
+            runtime = Path(tempfile.mkdtemp(prefix='runtime-data-', dir=work))
+            try:
+                shutil.copytree(args.model_inputs / 'soap/Files', runtime / 'projects/model-inputs/models/soap/Files')
+            except BaseException:
+                shutil.rmtree(runtime)
+                raise
+            for row in rows:
+                row['args'] = [s.replace('{soap_data}', str(runtime / 'projects/model-inputs/models/soap')) for s in row['args']]
         plan.write_text(json.dumps({'python': str(args.python.absolute()), 'tutorials': rows,
+                                   'private_runtime': standard, 'runtime_directory': runtime.name if runtime else None,
+                                   'input_hashes': fixed_inputs,
                                    'commands_source': str(args.commands), 'previous_results_reused': False},
                                   ensure_ascii=False, indent=2) + '\n')
         print(json.dumps({'tutorials': len(rows), 'status': 'PREPARED'}))
@@ -82,18 +130,29 @@ def main():
         raise SystemExit('Refusing to replace an executed tutorial receipt')
     assert checksum(ROOT / row['file']) == row['source_sha256'], 'Tutorial source changed after planning'
     environment = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}
+    cwd = ROOT
+    if specification.get('private_runtime'):
+        cwd = work
+        environment['MISSION_PLANNER_DATA'] = str(work / specification.get('runtime_directory', 'runtime-data'))
+        environment.setdefault('MISSION_PLANNER_SOAP_ROOT', str(ROOT / 'external/spacecraft/soap_runtime'))
     python = specification['python']
     location = subprocess.check_output([python, '-I', '-c',
         ('import planner, sys; from pathlib import Path; '
         'assert Path(planner.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()); '
         'print(planner.__file__)')], env=environment, text=True).strip()
     inputs = {}
-    for index, option in enumerate(row['args'][:-1]):
-        if option in INPUT_FLAGS:
-            path = Path(row['args'][index + 1]).resolve()
-            inputs[str(path)] = {'sha256': checksum(path), 'size_bytes': path.stat().st_size}
+    for name in sorted(input_files(row)):
+        path = Path(name)
+        inputs[name] = {'sha256': checksum(path), 'size_bytes': path.stat().st_size}
+        if name in specification.get('input_hashes', {}) and inputs[name]['sha256'] != specification['input_hashes'][name]:
+            raise ValueError(f'Tutorial input changed after planning: {path.name}')
+    if row['file'] == GEOMETRY:
+        producer = next(i for i, other in enumerate(specification['tutorials']) if other['file'] == IMAGE)
+        derived = json.loads((work / f'result-{producer:03d}.json').read_text())['geometry_input']
+        if inputs[derived['file']]['sha256'] != derived['sha256']:
+            raise ValueError('Geometry input differs from the execution published by the imaging tutorial')
     started = time.monotonic()
-    result = subprocess.run([python, '-I', str(ROOT / row['file']), *row['args']], cwd=ROOT, env=environment, check=False)
+    result = subprocess.run([python, '-I', str(ROOT / row['file']), *row['args']], cwd=cwd, env=environment, check=False)
     completed = {**row, 'python': python, 'package': location, 'inputs': inputs,
                  'exit_code': result.returncode, 'seconds': time.monotonic() - started,
                  'scientific_acceptance': False}

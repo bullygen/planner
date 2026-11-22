@@ -33,8 +33,9 @@ function activate(context) {
   let refreshScm, shownHead;
   const setStatus = () => {
     if (!refreshScm && state && vscode.scm && folder()) {
-      refreshScm = require('./scm.cjs').install(vscode, context, folder(), connected, () => state, receipt => {
+      refreshScm = require('./scm.cjs').install(vscode, context, folder(), connected, () => state, async (receipt, changes) => {
         state = { ...state, version: receipt.version, head_commit: receipt.code_commit }; validation = undefined; setStatus();
+        await syncSavedFiles(receipt, changes);
       }, retained, retain, register);
     }
     if (shownHead !== state?.head_commit) { shownHead = state?.head_commit; refreshScm?.(); }
@@ -67,25 +68,33 @@ function activate(context) {
     try { return JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(path)).toString('utf8')); }
     catch (error) { if (error.code === 'FileNotFound') return {}; throw new Error('Проверьте bindings.json: нужен JSON словарь входов.'); }
   }
-  async function configuration(name) {
+  async function configuration(name, optional = false) {
+    const uri = vscode.Uri.joinPath(folder().uri, name);
+    if (optional) {
+      try { await vscode.workspace.fs.stat(uri); }
+      catch (error) { if (error.code === 'FileNotFound') return {}; throw error; }
+    }
     try {
-      const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder().uri, name));
+      const document = await vscode.workspace.openTextDocument(uri);
       if (document.isDirty) throw new Error('Сначала сохраните ' + name);
       return JSON.parse(document.getText());
     } catch (error) { throw new Error(name + ': ' + error.message); }
   }
+  async function projectDocument(name) {
+    const fs = require('node:fs/promises'), paths = require('node:path');
+    const root = await fs.realpath(folder().uri.fsPath);
+    const uri = vscode.Uri.joinPath(folder().uri, name), resolved = await fs.realpath(uri.fsPath);
+    const relative = paths.relative(root, resolved);
+    if (relative === '..' || relative.startsWith('..' + paths.sep) || paths.isAbsolute(relative)) throw new Error('Файл выходит из папки проекта: ' + name);
+    return vscode.workspace.openTextDocument(uri);
+  }
   async function filesMatch(selected) {
     const current = await client.read();
     if (!Array.isArray(selected) || !selected.length) throw new Error('Укажите явный список файлов программы.');
-    const fs = require('node:fs/promises'), paths = require('node:path');
-    const root = await fs.realpath(folder().uri.fsPath);
     for (const name of selected) {
       if (!Object.hasOwn(current.files, name)) throw new Error('Сначала сохраните ' + name + ' командой APS.');
-      const uri = vscode.Uri.joinPath(folder().uri, name), resolved = await fs.realpath(uri.fsPath);
-      const relative = paths.relative(root, resolved);
-      if (relative === '..' || relative.startsWith('..' + paths.sep) || paths.isAbsolute(relative)) throw new Error('Файл выходит из папки проекта: ' + name);
       const metadata = current.files[name];
-      const document = await vscode.workspace.openTextDocument(uri);
+      const document = await projectDocument(name);
       const raw = Buffer.from(document.getText());
       const blob = require('node:crypto').createHash('sha1').update('blob ' + raw.length + '\0').update(raw).digest('hex');
       if (document.isDirty || blob !== metadata.git_blob) throw new Error('Файл ' + name + ' отличается от принятой серверной копии. Сохраните его командой APS.');
@@ -110,14 +119,8 @@ function activate(context) {
     if (!pending) {
       output.appendLine('Читаю manifest и объявленные файлы проекта.');
       const { files } = await projectionFiles(), changes = {};
-      const fs = require('node:fs/promises'), paths = require('node:path');
-      const root = await fs.realpath(folder().uri.fsPath);
       for (const name of files) {
-        const uri = vscode.Uri.joinPath(folder().uri, name), resolved = await fs.realpath(uri.fsPath);
-        const relative = paths.relative(root, resolved);
-        if (relative === '..' || relative.startsWith('..' + paths.sep) || paths.isAbsolute(relative))
-          throw new Error('Файл выходит из папки проекта: ' + name);
-        const document = await vscode.workspace.openTextDocument(uri);
+        const document = await projectDocument(name);
         changes[name] = document.getText();
       }
       pending = { version: state.version, changes, key: randomUUID() };
@@ -138,6 +141,7 @@ function activate(context) {
     }
     for (const document of documents)
       if (document.isDirty && !(await document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
+    await syncSavedFiles(result, pending.changes);
     output.appendLine('Сохранены объявленные файлы проекта · v' + state.version);
   }
   async function saveDocument() {
@@ -155,6 +159,42 @@ function activate(context) {
     output.appendLine('Сохранён файл ' + pending.path + ' · v' + state.version);
     if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
     if (editor.document.isDirty && !(await editor.document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
+    await syncSavedFiles(result, { [pending.path]: pending.text });
+  }
+  async function syncSavedFiles(receipt, changes) {
+    if (!receipt.synchronized_files?.length) return;
+    const revision = await client.revision(receipt.code_commit);
+    const drafts = await syncGitFiles(revision, receipt.synchronized_files, changes);
+    if (drafts.length) throw new Error('Файлы сохранены в Git. Сравните локальные правки с принятой версией: ' + drafts.join(', '));
+  }
+  async function syncGitFiles(revision, paths, submitted = {}) {
+    const edits = new vscode.WorkspaceEdit(), updates = [], drafts = [];
+    for (const path of paths) {
+      const change = revision.changes.find(row => row.path === path);
+      const before = Object.hasOwn(submitted, path) ? submitted[path] : change?.before === false ? null : (await client.file(path, revision.parent)).text;
+      const { text } = await client.file(path, revision.commit);
+      let document;
+      try { document = await projectDocument(path); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        if (before === null && path === 'aps-project.json') {
+          try { await require('node:fs/promises').writeFile(vscode.Uri.joinPath(folder().uri, path).fsPath, text, { flag: 'wx' }); continue; }
+          catch (creation) { if (creation.code !== 'EEXIST') throw creation; }
+        }
+        drafts.push(path); continue;
+      }
+      if (document.getText() === text) continue;
+      if (document.isDirty || document.getText() !== before) { drafts.push(path); continue; }
+      updates.push({ document, version: document.version, text, path });
+      edits.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(before.length)), text);
+    }
+    if (!updates.length) return drafts;
+    if (updates.some(row => row.document.version !== row.version) || !(await vscode.workspace.applyEdit(edits)))
+      return [...drafts, ...updates.map(row => row.path)];
+    for (const { document, text, path } of updates) {
+      if (document.getText() !== text || !(await document.save()) || document.getText() !== text) drafts.push(path);
+    }
+    return drafts;
   }
   function register(id, command) {
     context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
@@ -169,7 +209,9 @@ function activate(context) {
           if (id === 'aps.mergeGraph') await retain('aps.pendingMergeApply', undefined);
           if (id === 'aps.adoptPreparation') await retain('aps.pendingPreparationApply', undefined);
         }
-        if (id === 'aps.runGraph' && ['WORKSPACE_UNAPPLIED', 'WORKSPACE_CONFLICT'].includes(error.receipt?.code)) {
+        if (id === 'aps.runGraph' && (error.status === 422 || ['WORKSPACE_UNAPPLIED', 'WORKSPACE_CONFLICT',
+            'INPUT_INVALID', 'COMPUTE_BUDGET_INVALID', 'RESOURCE_CAPACITY_EXCEEDED', 'ENVIRONMENT_INVALID',
+            'ENVIRONMENT_NOT_FOUND', 'ENVIRONMENT_DISABLED'].includes(error.receipt?.code))) {
           await retain('aps.pendingRun', undefined);
         }
         if (error.status >= 400 && error.status < 500) {
@@ -279,10 +321,22 @@ function activate(context) {
       await retain('aps.pendingApply', pending);
     }
     const result = await client.apply(pending.state, pending.graphName, pending.bindings, pending.key);
-    state = { ...state, version: result.workspace_version, base_revision: result.revision,
-      applied_revision: result.revision, graph_name: pending.graphName, applied_source_hash: pending.source_hash };
+    const current = await client.read();
+    if (current.version !== result.workspace_version || current.applied_revision !== result.revision) {
+      await retain('aps.pendingApply', undefined);
+      throw new Error('После применения рабочая область изменилась. Откройте сравнение с сервером перед следующей правкой.');
+    }
+    let drafts = [];
+    if (current.head_commit !== pending.state.head_commit) {
+      const revision = await client.revision(current.head_commit);
+      if (revision.parent !== pending.state.head_commit) throw new Error('История файлов изменилась. Сравните личную копию с серверной.');
+      drafts = await syncGitFiles(revision, revision.changes.map(row => row.path));
+    }
+    state = current;
+    validation = undefined;
     await retain('aps.pendingApply', undefined);
     setStatus(); output.appendLine('Версия сохранена'); output.show(true);
+    if (drafts.length) throw new Error('Граф применён. Сравните локальные правки с принятой версией файлов: ' + drafts.join(', '));
     if (pending.scope === 'selected_function_region') output.appendLine('Запуск графа выполнит только выбранный участок. Функции подготовки мира, целей и анализа сохранены; они не выполняются этой командой.');
   });
   register('aps.runGraph', async () => {
@@ -294,7 +348,12 @@ function activate(context) {
       if (current.version !== state.version || current.head_commit !== validation.code_commit ||
           (validation.projection_hash ?? validation.source_hash) !== current.applied_source_hash)
         throw new Error('Сначала сохраните и примените изменённый граф.');
-      pending = { version: state.version, bindings: validation.bindings ?? await bindings(), budget: null, environment: null, key: randomUUID() };
+      const { graph = {} } = await configuration('run.json', true);
+      if (!graph || typeof graph !== 'object' || Array.isArray(graph) ||
+          Object.keys(graph).some(key => !['budget', 'environment'].includes(key)))
+        throw new Error('В поле graph файла run.json укажите budget или environment.');
+      pending = { version: state.version, bindings: validation.bindings ?? await bindings(),
+        budget: graph.budget ?? null, environment: graph.environment ?? null, key: randomUUID() };
     }
     await retain('aps.pendingRun', pending);
     const result = await client.run({ version: pending.version }, pending.bindings, pending.budget, pending.environment, pending.key);

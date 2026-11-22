@@ -15,7 +15,9 @@ import BenchmarkResult from './benchmark-result.tsx';
 type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; domain_bands:DomainBand[]; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
   time_scale: string; scheduler_id?:string; program_source?: string; horizon_s: number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
   diagnostics: {engine?:{name:string;plugin_version?:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
-    stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
+    stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>;
+    physical_checks?:number;last_candidate_violation_count?:number;
+    last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
   environment: EnvironmentChoice; schedulerMethods?: Record<string,string[]>; options?: RunOptions; onClose: () => void; onRevision: () => void };
@@ -26,6 +28,20 @@ type Patch = Interval & { locked?: true };
 type Draft = { edits: Record<string, Patch>; name: string; base: string; pending?: Intent };
 const methodNames: Record<string,string> = {solve_gds:'Сетевой поиск GDS',greedy:'Жадный поиск',min_conflicts:'Минимизация конфликтов'};
 const number = (value: string) => value.trim() === '' ? NaN : Number(value);
+
+function CandidateObservation({value}:{value:unknown}) {
+  if (!value || typeof value!=='object' || !('products' in value) || !Array.isArray(value.products) ||
+      !('deadline_s' in value) || typeof value.deadline_s!=='number' ||
+      !value.products.every(p=>p && typeof p.observation_id==='string' && typeof p.band==='string' && typeof p.status==='string'))
+    return <pre>{shownJson(value)}</pre>;
+  const deadline=value.deadline_s;
+  return <>
+    <p>Срок доставки {deadline} с{'receiver_id' in value && typeof value.receiver_id==='string' && ' · получатель '+value.receiver_id}
+      {'sent_bytes' in value && typeof value.sent_bytes==='number' && ' · передано '+value.sent_bytes+' байт'}</p>
+    <ul>{value.products.map((product,i)=><li key={i}>{product.observation_id} · {product.band} · {product.status}
+      {typeof product.received_at_s==='number' && ' · поступление '+(product.time_is_upper_bound?'≤ ':'')+product.received_at_s+' с'}</li>)}</ul>
+  </>;
+}
 
 function Editor({ props, job, step, variant, onJob }: { props: Props; job: string; step: string | null; variant?: string; onJob: (id: string) => void }) {
   const { project, branch, user, editable, budget, environment, options } = props;
@@ -141,7 +157,14 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       <label>До, с<input type="number" value={right} onChange={e => setRight(e.target.value)} /></label>
       <button onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
         visit([a,b]); } else setError('Проверьте границы периода.'); }}>Показать период</button></details></div>
-    <p className="calendar-key"><span className="goal-window">Окно цели (сверху)</span>{plan.solver_origin.compiled && <span className="gds-starts">Старты GDS (снизу), шаг {plan.diagnostics.planning_quantum_s} с</span>}
+    {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Нарушения последнего кандидата ({plan.diagnostics.last_candidate_violation_count})</summary>
+      {plan.diagnostics.last_candidate_violations.length!==(plan.diagnostics.last_candidate_violation_count ?? 0) &&
+        <p>Показаны первые {plan.diagnostics.last_candidate_violations.length} нарушений.</p>}
+      {plan.diagnostics.stop_reason==='physical_check_budget' && <p>Исчерпан бюджет физических проверок{plan.diagnostics.physical_checks!=null && ' · '+plan.diagnostics.physical_checks}.</p>}
+      {plan.diagnostics.last_candidate_violations.map((v,i)=><details key={i}><summary>{v.code} · {v.activity_ids?.join(', ')} · {v.message}</summary>
+        {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
+    </details>}
+    <p className="calendar-key"><span className="goal-window">Окно цели (сверху)</span>{plan.solver_origin.compiled && <span className="gds-starts">Старты GDS (снизу){plan.diagnostics.planning_quantum_s!=null && ', шаг '+plan.diagnostics.planning_quantum_s+' с'}</span>}
       {[...new Set([...plan.actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
         <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
       {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>

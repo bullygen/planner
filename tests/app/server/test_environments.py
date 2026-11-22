@@ -141,7 +141,7 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     monkeypatch.setenv('APS_DATABASE_URL', database.engine.url.render_as_string(hide_password=False))
     store = ProjectStore(tmp_path / 'data')
     manager = JobManager(store, queue_store=SQLQueueStore(database))
-    service = ProjectService(database, store, jobs=manager, plugins=())
+    service = ProjectService(database, store, jobs=manager, plugins=(), default_environment='local')
     planner = MissionPlanner(MissionProject(name='producer'), plugins=manager.registry.application_plugins(), artifact_store=store)
     try:
         manifest = export_environment(planner=planner, allow_checkout=True)
@@ -161,6 +161,8 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     request = manager.read_request(manager.get(job))
     assert request['provenance']['environment']['manifest_digest'] == manifest['digest']
     registry.publish('local', manifest, expected_revision=1, enabled=False)
+    with pytest.raises(PlannerError, match='ENVIRONMENT_DISABLED'):
+        service.submit(project, 'work', 'owner', request_key='disabled-default', **(args | {'environment': None}))
     run_worker(store.root, once=True, job_id=job)
     assert manager.get(job)['status'] == 'COMPLETE', manager.get(job)
     result = service.read_job(project, job, 'owner', result=True)
@@ -178,7 +180,11 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     # injected into the worker's metadata projection, not the saved request.
     registry.publish('local', manifest, expected_revision=2)
     second = service.submit(project, 'work', 'owner', request_key='runtime-drift',
-        **(args | {'environment': {'id': 'local', 'revision': 3}}))['job_id']
+        **(args | {'environment': None}))['job_id']
+    assert manager.read_request(manager.get(second))['provenance']['environment']['revision'] == 3
+    registry.publish('local', manifest, expected_revision=3, enabled=False)
+    retry = service.submit(project, 'work', 'owner', request_key='runtime-drift', **(args | {'environment': None}))
+    assert retry['job_id'] == second and retry['reused']
     from aps_app.catalogue import manifest as export_module
     from aps_app.jobs.run_controller import execute_job
     original = export_module.catalogue_manifest

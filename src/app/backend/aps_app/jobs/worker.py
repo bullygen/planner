@@ -23,6 +23,8 @@ def recover_orphans(jobs, *, pool_id=None):
     for job in jobs.list():
         if not job['token'] or job.get('executor_stopped_at') is not None:
             continue
+        if job['status'] == 'RUNNING' and job.get('lease_expires_at') is not None and job['lease_expires_at'] > jobs.queue.clock():
+            continue
         allocation = job.get('resource_allocation')
         if allocation is not None and allocation['pool_id'] != pool_id:
             continue
@@ -35,8 +37,10 @@ def recover_orphans(jobs, *, pool_id=None):
             try:
                 command = (Path("/proc") / str(job["pid"]) / "cmdline").read_bytes().split(b"\0")
                 alive = job["id"].encode() in command and job["token"].encode() in command
-            except OSError:
+            except (FileNotFoundError, ProcessLookupError):
                 pass
+            except OSError:
+                continue  # The process could not be inspected on this host.
         # Между claim и Popen есть короткое окно. Свежий claim не считаем orphan.
         from datetime import datetime
         age = (datetime.now(UTC) - datetime.fromisoformat(job["updated_at"])).total_seconds()

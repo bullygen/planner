@@ -19,6 +19,8 @@
 
 ## Полный проект: manifest и выбранная функция
 
+Если программа содержит `PROJECT_CODE`, переименование графа в `aps-project.json` меняет соответствующее имя и в Python. Порядок остальных полей и комментарии автора сохраняются.
+
 Файл `aps-project.json` имеет формат `aps-project-code-2.0`, entrypoint
 `file.py:function` и sections с ролями inputs/world/goals/project/program/analysis.
 Только program обязателен. Он задаёт symbol, projection="regions", имена

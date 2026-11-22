@@ -5,9 +5,14 @@
 события служат только для проверки результата детектора по измерениям.
 """
 
+import argparse
+import json
+import os
+from pathlib import Path
+
 from astropy.time import Time
 
-from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, SyntheticDataset
 from planner.plugins.parameters import ParameterRecord, ParameterRegistry
 from planner.plugins.science.spacecraft.solar_events import solar_dataset
 
@@ -110,14 +115,33 @@ def run_experiment(planner, dataset):
     return planner.infer(dataset)
 
 
-def main():
-    from planner import MissionPlanner
-    from planner.domain import MissionProject
-    dataset = make_dataset()
+def make_project(dataset):
+    """Поместить выбранный поток измерений в самостоятельный проект анализа."""
     project = MissionProject(name="solar-event-log")
     project.add_item(dataset)
+    return project
+
+
+def main():
+    from planner import MissionPlanner
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, help="JSON сохранённого SyntheticDataset с измерениями прибора")
+    parser.add_argument("--output", type=Path, help="Файл ScienceEvaluation с событиями и неопределёнными результатами")
+    args = parser.parse_args()
+    if os.environ.get("APS_SCRIPT_CONTEXT"):
+        context = json.loads(Path(os.environ["APS_SCRIPT_CONTEXT"]).read_text())
+        if "dataset" in context["inputs"]:
+            args.dataset = Path(context["inputs"]["dataset"])
+        if "events" in context["outputs"]:
+            args.output = Path(context["outputs"]["events"])
+    dataset = make_dataset() if args.dataset is None else SyntheticDataset.from_dict(json.loads(args.dataset.read_bytes()))
+    project = make_project(dataset)
     with MissionPlanner(project) as planner:
-        print(run_experiment(planner, dataset).metrics)
+        result = run_experiment(planner, dataset)
+    print(result.metrics)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
 if __name__ == "__main__":

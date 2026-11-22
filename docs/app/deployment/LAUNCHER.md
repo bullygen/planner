@@ -67,6 +67,13 @@ aps --data-root /srv/aps/data worker --executor podman \
 ```
 
 Задание должно закрепить утверждённый manifest окружения с image_ref.
+Оператор может экспортировать manifest в установленном вычислительном образе
+командой `aps environment-export --image-ref NAME@sha256:DIGEST --output environment.json`.
+На стороне службы метаданных команда
+`aps --data-root /srv/aps/data environment-publish science-cpu --manifest environment.json`
+регистрирует первую ревизию через тот же реестр, что и административный HTTP API.
+При обновлении передайте текущий номер в `--expected-revision`.
+Для выбора этой записи по умолчанию задайте API `APS_DEFAULT_JOB_ENVIRONMENT=science-cpu`.
 Образ в политике launcher должен точно совпасть с ним. Сохраняется текущая
 граница admission: API/coordinator ещё требуют совместимого установленного
 каталога; этот путь сам по себе не разрешает произвольный foreign runtime.

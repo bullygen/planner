@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { projectUrl, request } from './api.ts';
+import { useProjectEvents } from './project-events.ts';
 
 type Input = { filename: string; reference: { sha256: string; size_bytes: number; [key: string]: unknown } };
 export default function ProjectInputs({ project, csrf, onBack }: { project: string; csrf: string; onBack: () => void }) {
+  useProjectEvents(project);
   const root = projectUrl(project) + '/inputs';
-  const files = useInfiniteQuery({ queryKey: ['project-inputs', project], initialPageParam: '',
+  const files = useInfiniteQuery({ queryKey: ['project-inputs', project], initialPageParam: '', gcTime: 0,
     queryFn: ({ pageParam }) => request<{ inputs: Input[]; next_after: string | null; can_upload: boolean }>(root + '?after=' + encodeURIComponent(pageParam)),
     getNextPageParam: page => page.next_after });
   const [file, setFile] = useState<File | null>(null), [checksum, setChecksum] = useState('');

@@ -245,8 +245,9 @@ class Workspaces(SourceMerges, PreparedInputs):
                 self.version(row, version)
                 from aps_app.code.embedded import synchronized_changes
                 repository = self.repository(project,workspace)
-                changes = synchronized_changes(repository,row['head_commit'],changes)
-                commit = repository.prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'],
+                synchronized = synchronized_changes(repository, row['head_commit'], changes)
+                additional = [path for path, text in synchronized.items() if path not in changes or changes[path] != text]
+                commit = repository.prepare_files(synchronized, base=row['head_commit'], actor=actor, request_id=record['id'],
                                                                  **({'message': message} if message is not None else {}))
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code == 'WORKSPACE_CONFLICT' else 'invalid',
@@ -254,7 +255,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(
                 head_commit=commit, version=version + 1, updated_at=time.time()))
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1,
-                'code_commit': commit, 'request_id': record['id']})
+                'code_commit': commit, 'request_id': record['id'], **({'synchronized_files': additional} if additional else {})})
 
     def draft(self, project, actor, workspace, request_id):
         with self.database.transaction() as connection:
@@ -374,8 +375,6 @@ class Workspaces(SourceMerges, PreparedInputs):
         return response
 
     def submit(self, project, actor, workspace, *, version, bindings, budget, environment, request_key, attribution=None):
-        if self.projects.jobs is None:
-            raise PlannerError('QUEUE_UNAVAILABLE','Очередь не подключена')
         payload = {'kind': 'run', 'version': version, 'bindings': bindings, 'budget': budget, 'environment': environment}
         def prepare(row):
             self.version(row, version)
@@ -388,6 +387,8 @@ class Workspaces(SourceMerges, PreparedInputs):
                 raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
             if context['source_hash'] != row['applied_source_hash']:
                 raise PlannerError('WORKSPACE_UNAPPLIED', 'Сначала примените изменённый граф; произвольный Python требует RunScript')
+            if self.projects.jobs is None:
+                raise PlannerError('QUEUE_UNAVAILABLE', 'Очередь не подключена')
             return {'context': context, 'revision': row['applied_revision'], 'graph_name': row['graph_name'], 'branch': row['branch_id'],
                     'operation':pipeline_operation(self.projects.jobs.catalogue,parsed.entity['steps']),
                     'bindings': parsed.bindings if hasattr(parsed, 'bindings') else bindings}

@@ -105,6 +105,12 @@ class ActivityProjection:
         self.labels[key] = name
         self.kinds[key] = kind
 
+    def plan_resource_id(self, resource):
+        """Resolve a resource in the namespace in which this plan was scheduled."""
+        if self.domain == 'composed-system':
+            return resource
+        return self.native.get(resource, resource)
+
     def project(self, action):
         p = getattr(action,'parameters',{}) or {}
         kind = action.kind
@@ -113,7 +119,7 @@ class ActivityProjection:
         spacecraft_mode = 'scan_motion' if command=='scan' else 'hold'
         # In a common program the resource is already a world-wide component ID.
         # Identical local IDs on two spacecraft must stay distinct.
-        relevant = list(dict.fromkeys(r if self.domain == 'composed-system' else self.native.get(r,r) for r in action.resources))
+        relevant = list(dict.fromkeys(self.plan_resource_id(r) for r in action.resources))
         confirmed = action_key(action) in self.executed
         result = {}
         def add(actor, mode, basis='plan'):

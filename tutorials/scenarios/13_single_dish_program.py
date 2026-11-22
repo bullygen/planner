@@ -4,6 +4,7 @@
 учебные коэффициенты и испытательную конфигурацию системы разгрузки.
 """
 import argparse
+from planner.domain.collection_overrides import apply_record_overrides
 from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 import json
 from pathlib import Path
@@ -351,7 +352,7 @@ def make_configuration(target_id, *, band="GP3", reference_target=None, spectrum
     Все числа имеют синтетическое происхождение. Функция не запускает SOAP.
     """
     definitions = [
-        ("sefd", "flux_density", "Jy", 1000.0),
+        ("sefd", "flux_density", "Jy", receiver_setup()[1]),
         ("bandwidth", "frequency", "Hz", 1000000.0),
         ("polarizations", "count", "1", 1),
         ("efficiency", "dimensionless", "1", 1.0),
@@ -442,6 +443,24 @@ def set_reference_pointing(scene, off):
     return off.target_id
 
 
+def receiver_setup():
+    """Паспорт установленного приёмника. SEFD задаёт уровень теплового шума в Ян."""
+    # aps:parameter receiver-title
+    title = "Спектральный радиометр GP3"
+    # aps:parameter receiver-sefd
+    sefd_jy = 1000.0
+    return title, sefd_jy
+
+
+def version_names():
+    """Новые входы сохраняются под отдельными именами при изменении прибора и программы."""
+    # aps:parameter spacecraft-version
+    physical = "spacecraft-demo"
+    # aps:parameter world-version
+    world = "radiometer-world"
+    return physical, world
+
+
 def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
     """Задать экспозиции по 4 s и запись 0,5 MB/s. Вариант ON/OFF содержит два ON и общий OFF.
 
@@ -483,7 +502,7 @@ def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
     from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
     for target in scene.config["sources"]:
         target.update(mode="point", priority=1., scientific_value=1., urgency=0.)
-    intent = attach_observing_instrument(intent, instrument_id="radiometer", title="Спектральный радиометр GP3",
+    intent = attach_observing_instrument(intent, instrument_id="radiometer", title=receiver_setup()[0],
         position_m=[0.,0.,0.], quaternion_wxyz=[1.,0.,0.,0.],
         observation_contract={"roll_rad":0., "pointing_tolerance_rad":goals[0].parameters["pointing_tolerance_rad"],
             "partial_science_allowed":False, "instrument":{"name":"GP3", "provenance":{"source":"tutorial"},
@@ -493,6 +512,7 @@ def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
         add_wheel_unloads(intent)
         intent.scenario.config["system_support_goal_ids"] = [
             g.name for g in intent.goals.get_items() if g.kind != "point"]
+    intent.name = version_names()[0]
     return intent
 
 
@@ -562,25 +582,39 @@ def add_wheel_unloads(intent):
         config["constraints"].extend(constraints)
 
 
+def make_observations(intent):
+    """Сканам ON и OFF принадлежат окна исходных целей. Разгрузки остаются в программе носителя."""
+    return [{"id":g.name,"target_id":g.target_id,"instrument_ids":["radiometer"],
+                     "window_s":[g.windows[0].start_s,g.windows[0].end_s],"duration_s":g.duration_s}
+                    for g in intent.goals.get_items() if g.kind=="point"]
+
+
+def observation_edits():
+    """Правки строк привязаны к ID скана и содержимому исходной версии."""
+    # aps:parameter scan-edits
+    edits = []
+    return edits
+
+
 def make_world(intent):
     """Носитель, радиометр и два направления той же наблюдательной программы."""
     from planner.plugins.experiment.composition import compose_experiment
     scene = intent.scenario
+    receiver = scene.config.get("system_instruments", {}).get("radiometer", {})
+    mount = receiver.get("mount", {})
     components = [{"id":"spacecraft","kind":"spacecraft","roles":["carrier"],"title":"Космический телескоп"},
-                  {"id":"radiometer","kind":"receiver","roles":["instrument"],"title":"Спектральный радиометр GP3"}]
+                  {"id":"radiometer","kind":"receiver","roles":["instrument"],"title":receiver.get("title", receiver_setup()[0])}]
     bindings = [{"component_id":"spacecraft","input_ref":intent.name,"object_id":"spacecraft"},
                 {"component_id":"radiometer","input_ref":intent.name,"object_id":"instrument:radiometer"}]
     for source in scene.config["sources"]:
         sid = source["source_id"]
         components.append({"id":sid,"kind":"sky_source","roles":["target"],"title":sid})
         bindings.append({"component_id":sid,"input_ref":intent.name,"object_id":"source:"+sid})
-    observations = [{"id":g.name,"target_id":g.target_id,"instrument_ids":["radiometer"],
-                     "window_s":[g.windows[0].start_s,g.windows[0].end_s],"duration_s":g.duration_s}
-                    for g in intent.goals.get_items() if g.kind=="point"]
-    return compose_experiment("radiometer-world",system_id="Одиночный телескоп",epoch_utc=scene.epoch_utc,
+    observations = apply_record_overrides(make_observations(intent), observation_edits())
+    return compose_experiment(version_names()[1],system_id="Одиночный телескоп",epoch_utc=scene.epoch_utc,
         horizon_s=scene.horizon_s,components=components,model_bindings=bindings,observations=observations,
-        mounts=[{"instrument_id":"radiometer","carrier_id":"spacecraft","position_m":[0.,0.,0.],
-                 "quaternion_wxyz":[1.,0.,0.,0.]}])
+        mounts=[{"instrument_id":"radiometer","carrier_id":"spacecraft","position_m":mount.get("position_m", [0.,0.,0.]),
+                 "quaternion_wxyz":mount.get("quaternion_wxyz", [1.,0.,0.,0.])}])
 
 
 # Новые версии мира и физических входов из конструктора; исходные модели строятся ниже по своим параметрам.
@@ -599,12 +633,29 @@ def make_project(*, intent=None, **options):
 
 PROJECT_CODE = {
     "format_id": "aps-project-code-2.0", "entrypoint": "main.py:main",
+    "parameters": {
+        "spacecraft-version": {"symbol":"main.py:version_names", "title":"Версия модели аппарата",
+                               "targets":[{"binding":"physical", "path":["name"]}]},
+        "world-version": {"symbol":"main.py:version_names", "title":"Версия программы наблюдений",
+                          "targets":[{"binding":"world", "path":["name"]}]},
+        "receiver-title": {"symbol":"main.py:receiver_setup", "title":"Название радиометра",
+                           "targets":[{"binding":"physical","path":["scenario","config","system_instruments","radiometer","title"]},
+                                      {"binding":"world","path":["data","components",1,"title"]}]},
+        "receiver-sefd": {"symbol":"main.py:receiver_setup", "title":"Эквивалентная плотность потока системы", "unit":"Jy",
+                          "targets":[{"binding":"physical","path":["scenario","config","science","radiometer","parameter_registry","parameters",0,"value"]}]},
+        "scan-edits": {"symbol":"main.py:observation_edits", "title":"Правки экспозиций",
+                       "overrides":{"binding":"world", "path":["data","observations"], "id_field":"id"}}
+    },
+    "generators": {"radiometer": {"entrypoint":"main.py", "files":["main.py"],
+                                  "parameters":["spacecraft-version","world-version","receiver-title","receiver-sefd","scan-edits"]}},
     "sections": {
+        "goals": {"symbol":"main.py:make_observations", "projection":"collection",
+                  "target":{"entity":"radiometer-world","path":"/data/observations","id_field":"id"}},
         "project": {"symbol":"main.py:make_project", "projection":"snapshot", "versions":"INPUT_VERSIONS"},
         "world": {"symbol": "main.py:make_world", "projection": "snapshot"},
         "program": {"symbol": "main.py:run_experiment", "projection": "regions", "region": "radiometry",
                     "planner_parameter": "planner", "project_parameter": "project", "graph_name": "spectral-line",
-                    "inputs": {"world": {"entity": "radiometer-world"}}}
+                    "inputs": {"world": {"entity": "radiometer-world","prepared":{"generator":"radiometer","binding":"world"}}}}
     },
 }
 
@@ -659,7 +710,9 @@ if __name__ == "__main__":
         if context.get("input_refs"):
             options["file_refs"] = context["input_refs"]
         project = make_project(**options)
-        bindings = {alias: row["entity"] for alias, row in PROJECT_CODE["sections"]["program"]["inputs"].items()}
-        write_prepared_inputs(project, context, bindings)
+        physical, world = version_names()
+        base_scans = make_observations(project.get_item(physical))
+        write_prepared_inputs(project, context, {"physical":physical, "world":world},
+                              collections={"scan-edits":base_scans})
     else:
         main()

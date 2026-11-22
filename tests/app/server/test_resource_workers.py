@@ -136,6 +136,16 @@ def test_expired_prelaunch_claim_is_paused_after_stop_proof(context, monkeypatch
     assert jobs.queue.resources.snapshot()['pools'][0]['reserved']['max_jobs'] == 0
 
 
+def test_recovery_respects_a_live_claim_before_worker_start(context):
+    from aps_app.db.schema import jobs as rows
+    store, manager, job = context
+    claim = manager.claim(job_id=job['id'])
+    with manager.queue.database.transaction(write=True) as connection:
+        connection.execute(update(rows).where(rows.c.id == job['id']).values(updated_at='2000-01-01T00:00:00+00:00'))
+    assert recover_orphans(manager, pool_id='local') == []
+    assert manager.queue.check_claim(job['id'],claim['token'])['fencing_token'] == claim['fencing_token']
+
+
 def test_orphan_release_requires_the_matching_host_and_attempt(context):
     from aps_app.db.schema import jobs as rows
     store, jobs, job = context

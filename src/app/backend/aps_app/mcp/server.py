@@ -285,6 +285,12 @@ def build_server(app, *, check_paths):
         return result | {'objects': rows[offset:offset + limit], 'total': len(rows), 'offset': offset}
 
     @tool()
+    async def read_published_revision(ctx: Context, revision: str, offset: int = 0, limit: int = 16384) -> dict[str, Any]:
+        """Read a page of the selected project's published snapshot, projected to the account's current fields."""
+        snapshot = await invoke(ctx, projects.public_snapshot, revision=revision)
+        return {'revision': revision, 'sha256': digest(snapshot), **text_page(json_bytes(snapshot).decode(), offset=offset, limit=limit)}
+
+    @tool()
     async def read_object(ctx: Context, branch_id: str, revision: str, object_name: str,
                           offset: int = 0, limit: int = 16384) -> dict[str, Any]:
         """Read a paged JSON projection of one object at an immutable revision."""

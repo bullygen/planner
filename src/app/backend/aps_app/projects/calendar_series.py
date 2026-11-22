@@ -1,6 +1,7 @@
 """Windowed plots of recorded values associated with the selected run and schedule."""
 
 import math
+from collections import Counter
 from dataclasses import dataclass
 
 from planner.domain import ArtifactRef, DataProduct, DynamicConstraintFeedback, PlanEvaluation, SyntheticDataset, TwinRunResult
@@ -231,7 +232,37 @@ def channels(project, publications, job, output, plan, step, *, participants=Fal
         yield 'resources', 'Ресурсы плана', plan, feedback, 'resource_profiles'
 
 
-def project_series(project, publications, job, output, plan, step, field, start, end, *, store, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
+def carrier_titles(world):
+    if not world:
+        return {}
+    carriers = {c['id']: c.get('title') or c['id'] for c in world['components'] if 'carrier' in c.get('roles', ())}
+    by_model = {}
+    for binding in world.get('model_bindings', ()):
+        carrier = binding['component_id']
+        if carrier in carriers:
+            by_model.setdefault(binding['input_ref'], set()).add(carrier)
+    names = {model: carriers[next(iter(ids))] for model, ids in by_model.items() if len(ids) == 1}
+    counts = Counter(names.values())
+    return {model: title if counts[title] == 1 else f'{title} · {model}' for model, title in names.items()}
+
+
+def instrument_title(world, measurement, carrier):
+    instrument = measurement['instrument_id']
+    title = measurement.get('definition', {}).get('title') or instrument
+    if world:
+        bindings = {b['component_id'] for b in world.get('model_bindings', ())
+                    if b['input_ref'] == measurement.get('input_ref') and b['object_id'] == 'instrument:' + instrument}
+        if len(bindings) == 1:
+            component = next(iter(bindings))
+            labels = {c['id']: c.get('title') or c['id'] for c in world['components']}
+            title = labels.get(component, title)
+            mount = next((m for m in world.get('mounts', ()) if m['instrument_id'] == component), None)
+            if mount:
+                carrier = labels.get(mount['carrier_id'], carrier)
+    return f'{title} · {carrier}' if carrier and carrier not in title.split(' · ') else title
+
+
+def project_series(project, publications, job, output, plan, step, field, start, end, *, store, world=None, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
     start = 0. if start is None else start
     end = plan.scenario.horizon_s if end is None else end
     if not math.isfinite(start) or not math.isfinite(end) or start >= end:
@@ -244,6 +275,7 @@ def project_series(project, publications, job, output, plan, step, field, start,
     from aps_app.projects.calendar_spatial import station_rows,position_spec,geographic_zones
     spatial=['map'] if field is None and (next(station_rows(plan),None) is not None or geographic_zones(plan)['features']) else []
     fields, baseline_datasets = [], []
+    titles = carrier_titles(world)
     for source, title, entity, owner, trace_field in channels(project, publications, job, output, plan, step, participants=True):
         from aps_app.projects import calendar_channels as raw
         if field is None and trace_field == 'records' and entity.provenance.get('format_id') == 'array-point-visibility-1.0':
@@ -260,6 +292,7 @@ def project_series(project, publications, job, output, plan, step, field, start,
         raw_only=trace_field in ('records','product_records','final_state')
         role='Состояние построенного плана' if source=='plan' else 'Измерения L4' if trace_field=='records' else 'Результат проверки или исполнения'
         if field is None:
+            first_field = len(fields)
             extra={}
             observed=raw.discover(rows,prefix,title,role,units,extra)
             if raw_only:
@@ -272,6 +305,18 @@ def project_series(project, publications, job, output, plan, step, field, start,
                     extra.pop(((key,),'number'),None)
                     extra.pop(((key,None),'number'),None)
             fields.extend(extra.values())
+            if isinstance(entity, TwinRunResult):
+                model = entity.schedule.scenario.provenance.get('system_program', {}).get('input_ref')
+                if model:
+                    for entry in fields[first_field:]:
+                        entry.update(input_ref=model, participant_title=titles.get(model, model))
+            elif isinstance(entity, SyntheticDataset) and isinstance(entity.provenance.get('instrument_measurement'),dict):
+                selection = entity.provenance['instrument_measurement']
+                model = selection.get('input_ref')
+                if isinstance(selection.get('instrument_id'),str) and (model is None or isinstance(model,str)):
+                    subject = instrument_title(world, selection, titles.get(model, model))
+                    for entry in fields[first_field:]:
+                        entry.update(instrument_id=selection['instrument_id'], input_ref=model, participant_title=subject)
         elif field.startswith(prefix):
             kind,_,identity=field[len(prefix):].partition('/')
             if kind not in ('switch','number','category'):
