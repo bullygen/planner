@@ -5,6 +5,7 @@ Acceptance is derived from new JUnit files, never from those timing estimates.
 """
 
 import argparse
+from collections import Counter
 import json
 import subprocess
 import sys
@@ -13,6 +14,13 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def junit_id(node):
+    path, _, test = node.partition('::')
+    base, bracket, parameters = test.partition('[')
+    *classes, name = base.split('::')
+    return '.'.join([path.removesuffix('.py').replace('/', '.'), *classes]), name + bracket + parameters
 
 
 def main(owner):
@@ -93,15 +101,24 @@ def main(owner):
             continue
         receipt = json.loads(path.read_text())
         suite = ET.parse(path.with_suffix('.xml'))
-        problems = [case.attrib for case in suite.iter('testcase')
+        cases = list(suite.iter('testcase'))
+        coverage_matches = (receipt['nodes'] == nodes and
+                            Counter(junit_id(node) for node in nodes) ==
+                            Counter((case.get('classname'), case.get('name')) for case in cases))
+        problems = [case.attrib for case in cases
                     if any(case.find(tag) is not None for tag in ('failure', 'error'))]
-        skipped.extend(case.attrib for case in suite.iter('testcase') if case.find('skipped') is not None)
-        if receipt['exit_code'] or problems:
-            failed.append({'batch': index, 'exit_code': receipt['exit_code'], 'failures': problems})
+        skipped.extend(case.attrib for case in cases if case.find('skipped') is not None)
+        if receipt['exit_code'] or problems or not coverage_matches:
+            failed.append({'batch': index, 'exit_code': receipt['exit_code'], 'failures': problems,
+                           'coverage_matches': coverage_matches})
         else:
-            completed.extend(nodes)
-    report = {'total': len(record['nodes']), 'passed_batch_nodes': len(completed),
+            successful = {(case.get('classname'), case.get('name')) for case in cases if case.find('skipped') is None}
+            completed.extend(node for node in nodes if junit_id(node) in successful)
+    covered = Counter(node for batch in record['batches'] for node in batch)
+    plan_matches = covered == Counter(record['nodes']) and len(covered) == len(record['nodes'])
+    report = {'total': len(record['nodes']), 'passed_batch_nodes': len(completed), 'plan_matches': plan_matches,
               'failed_batches': failed, 'missing_nodes': absent, 'skipped': skipped,
-              'status': 'PASS' if not (failed or absent or skipped) else 'INCOMPLETE'}
+              'status': 'PASS' if plan_matches and not (failed or absent or skipped) else 'INCOMPLETE'}
     (root / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False))
+    raise SystemExit(0 if report['status'] == 'PASS' else 1)

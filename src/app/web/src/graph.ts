@@ -60,9 +60,9 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
   for (const [id, entity] of Object.entries(bindings)) nodes.push({ id,
     type: 'input', data: { label: `${id}\n${entity}` }, position: positions[id] ?? { x: 30, y: 50 + nodes.length * 100 } });
   let previous = Object.keys(bindings).at(-1);
-  for (const [id, step] of Object.entries(pipeline.steps)) {
+  for (const [index, [id, step]] of Object.entries(pipeline.steps).entries()) {
     nodes.push({ id, data: { label: `${id}\n${step.operation}` },
-      position: positions[id] ?? { x: 340, y: 50 + Object.keys(pipeline.steps).indexOf(id) * 110 } });
+      position: positions[id] ?? { x: 340, y: 50 + index * 110 } });
     const after = typeof step.after === 'string' ? [step.after] : (step.after ?? []);
     const explicit = step.obj === undefined ? (previous ? `@${previous}` : null) : step.obj;
     const dataSources = new Set(references([explicit, Object.fromEntries(Object.entries(step).filter(([key]) => !['obj', 'after', 'operation'].includes(key)))], known));
@@ -129,4 +129,16 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
 
 export function newPipeline(name: string): Pipeline {
   return { type: 'PipelineDefinition', name, profile: { type: 'EngineProfile', name: 'selected' }, steps: {} };
+}
+
+export const graphPageSize = 160;
+
+/** Display a subgraph. The original references remain in the pipeline and source. */
+export function graphWindow(graph: { nodes: Node[]; edges: Edge[] }, page: number) {
+  if (graph.nodes.length <= 400) return graph;
+  const lastPage = Math.ceil(graph.nodes.length / graphPageSize) - 1;
+  const start = Math.min(lastPage, Math.max(0, page)) * graphPageSize;
+  const nodes = graph.nodes.slice(start, start + graphPageSize);
+  const ids = new Set(nodes.map(node => node.id));
+  return { nodes, edges: graph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)) };
 }

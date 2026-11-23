@@ -106,7 +106,8 @@ function EvidenceView({e,selected,rulesVisible,table,network,fixed}:{e:Evidence;
               {pos?.omitted?'пропуск':fmt(pos?.start_s)}</button>;})}</td></tr>)}</tbody></table>
       {neuron ? <><label>Вариант сети<select value={neuron.value} onChange={ev=>setValue(ev.target.value)}>
         {nodes.map(n=><option key={n.value} value={n.value}>{place(n.action,n.value)}{n.value===row.selected?' — выбран':''}</option>)}</select></label>
-        <p>Смещение {fmt(neuron.bias)}. Связей в статической сети — {connections.length}.</p>
+        <p>Смещение {fmt(neuron.bias)}. Показано связей в статической сети — {connections.length}.</p>
+        <small>Публичный API GDS возвращает смещение варианта и общий вес пары. В этом снимке нет разложения веса по исходным ограничениям.</small>
         {connections.length>0 && <Diagram columns={[[],[place(...ref)],connections.slice(0,8).map(w=>place(...(same(w.a,ref)?w.b:w.a))+' — '+fmt(w.weight))]}/>}
         {s.network.partial && <small>Показано {s.network.nodes.length} из {s.total_values} вариантов.</small>}</>:<p>Для этой цели нет снимка сети.</p>}
       {!!s.weight_callback?.frames?.length && <details><summary>Изменения весов</summary>

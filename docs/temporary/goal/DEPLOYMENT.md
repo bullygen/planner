@@ -30,7 +30,6 @@ Ollama не требует публикации APS в Интернет или �
 
 Literal all-in-one контейнер допустим только как отдельный профиль `demo-trusted`.
 В нём нельзя заявлять изоляцию произвольного кода разных пользователей.
-`demo-trusted` не является способом прохождения серверной приёмки.
 
 Предлагаемые команды являются целевым интерфейсом поставки, который агент должен реализовать:
 
@@ -198,15 +197,4 @@ Upgrade сначала проверяет новые images/wheels/migrations н
 Rollback возвращает image/config и совместимую схему; необратимая миграция требует restore backup, это отмечается заранее.
 Старые артефакты/история не удаляются при uninstall приложения; удаление данных — отдельная явная команда.
 
-## 13. Обязательные доказательства сдачи
-
-- Чистые `venv` и rootless local/server установки; установка без sudo; конкретные prerequisites отражены в doctor report.
-- Одновременная подача из browser и external Python SDK с общей очередью и квотами.
-- Два пользователя, разные permissions, отрицательные проверки чужих artifacts/logs/events/IDE.
-- OOM, segfault, lost heartbeat и crash между manifest publication и queue update без повреждения другой работы.
-- CPU/RAM hard-limit probes и GPU exclusive/MIG probe на реально доступном оборудовании; отсутствие GPU обозначается как неподтверждённый gate.
-- IDE cold/start/stop, восстановление файлов, работа graph/code bridge и реальный RunScript через worker.
-- Logout/reboot, upgrade/rollback, offline install и backup/restore на целевой конфигурации.
-- Полный журнал версий, hashes, ресурсов и экспериментальный replay через MSB на отдельном исходном проекте.
-- Измерение idle overhead и throughput по `ACCEPTANCE.md`; не подменять измерения заявленными лимитами.
-
+Операции, проверяемые в этой установке, перечислены в [локальной приёмке](ACCEPTANCE.md).

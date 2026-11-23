@@ -160,8 +160,7 @@ JSON Podman и отрицательных kernel probes находятся в
 
 Actuator отказывается вызывать Podman внутри `scripts/local_check.py`, поскольку
 Podman может создать scope вне cgroup этой проверки. Лимиты не обходятся.
-Реальные hard-limit/namespace probes, образ, контейнерная приёмка worker/collector,
-disk/GPU, целевой стенд и проверка контейнеров через Unix-транспорт остаются обязательными.
+
 
 Поля и поведение CLI сверены с официальной документацией
 [Podman info](https://docs.podman.io/en/latest/markdown/podman-info.1.html),

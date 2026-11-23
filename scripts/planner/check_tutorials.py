@@ -113,14 +113,31 @@ def main():
         return
     specification = json.loads(plan.read_text())
     if args.mode == 'report':
-        receipts = [work / f'result-{index:03d}.json' for index in range(len(specification['tutorials']))]
-        present = [json.loads(path.read_text()) for path in receipts if path.is_file()]
-        report = {'total': len(receipts), 'observed': len(present),
-                  'passed': sum(row['exit_code'] == 0 for row in present),
-                  'failed': [row['file'] for row in present if row['exit_code'] != 0],
-                  'nominal_only': [row['file'] for row in present if row['nominal_only']],
-                  'scientific_acceptance': False}
-        report['status'] = 'PASS' if len(present) == len(receipts) and not report['failed'] else 'INCOMPLETE'
+        rows = specification['tutorials']
+        current = {str(path.relative_to(ROOT)) for path in (ROOT/'tutorials').rglob('*.py') if path.name!='__init__.py'}
+        expected = [row['file'] for row in rows]
+        missing, failed, nominal, changed = [], [], [], []
+        passed = 0
+        for index, row in enumerate(rows):
+            name = row['file']
+            path = work / f'result-{index:03d}.json'
+            if not path.is_file():
+                missing.append(name)
+                continue
+            observed = json.loads(path.read_bytes())
+            if (name not in current or checksum(ROOT/name) != row['source_sha256'] or
+                    any(observed.get(key) != row[key] for key in ('file', 'args', 'source_sha256', 'nominal_only'))):
+                changed.append(name)
+            elif observed['exit_code'] != 0:
+                failed.append(name)
+            elif observed['nominal_only']:
+                nominal.append(name)
+            else:
+                passed += 1
+        coverage = len(expected)==len(current) and set(expected)==current
+        report = {'total':len(current), 'observed':len(rows)-len(missing), 'passed':passed, 'failed':failed,
+                  'missing':missing, 'nominal_only':nominal, 'changed':changed, 'current_source_coverage':coverage,
+                  'status':'PASS' if coverage and passed==len(current) else 'INCOMPLETE'}
         (work / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
         print(json.dumps(report, ensure_ascii=False))
         raise SystemExit(0 if report['status'] == 'PASS' else 1)

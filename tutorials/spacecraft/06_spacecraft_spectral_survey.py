@@ -442,7 +442,23 @@ class NativeSurveyRecorder:
     """Сохраняет receipts настоящего SOAP, не подменяя длительность или состояние."""
 
     def __init__(self, progress_path, cache_directory):
-        self.simulator = CachedSoapSimulator(SoapSimulator(auto_update=False), cache_directory)
+        import hashlib
+        import os
+        from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
+
+        inputs = (catalogue_root() / "Files").resolve(strict=True)
+        # Повтор использует прежнюю history. При переносе каталога таблиц файлы
+        # прежнего опыта сохраняются, новый запуск получает свою history.
+        input_location = hashlib.sha256(os.fsencode(inputs)).hexdigest()[:16]
+        native = Path(cache_directory) / ("soap-" + input_location)
+        native.mkdir(parents=True, exist_ok=True)
+        link = native / "Files"
+        try:
+            link.symlink_to(inputs, target_is_directory=True)
+        except FileExistsError:
+            if not link.is_symlink() or link.resolve() != inputs:
+                raise ValueError("Представление таблиц в каталоге кэша SOAP изменилось")
+        self.simulator = CachedSoapSimulator(SoapSimulator(data_root=native, auto_update=False), cache_directory)
         self.twin, self.probes, self.progress_path = (SoapTwin(self.simulator), [], progress_path)
 
     def simulate_nominal(self, schedule, seed=42):

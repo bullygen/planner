@@ -67,10 +67,10 @@
 | Пример | Аргументы командной строки |
 | --- | --- |
 | [01. Состояние установки SoapAdapter](../../tutorials/spacecraft/soap/01_status_and_install.py) | См. функции в файле |
-| [02. Проверка входных данных SOAP](../../tutorials/spacecraft/soap/02_validate_payload.py) | См. функции в файле |
-| [03. Расчёт орбиты и ориентации через SoapAdapter](../../tutorials/spacecraft/soap/03_run_propagation.py) | См. функции в файле |
-| [04. Исполнение одной команды аппарата](../../tutorials/spacecraft/soap/04_run_single_action.py) | См. функции в файле |
-| [05. Исполнение последовательности команд аппарата](../../tutorials/spacecraft/soap/05_run_sequence.py) | См. функции в файле |
+| [02. Проверка входных данных SOAP](../../tutorials/spacecraft/soap/02_validate_payload.py) | `--data-root` |
+| [03. Расчёт орбиты и ориентации через SoapAdapter](../../tutorials/spacecraft/soap/03_run_propagation.py) | `--data-root` |
+| [04. Исполнение одной команды аппарата](../../tutorials/spacecraft/soap/04_run_single_action.py) | `--data-root` |
+| [05. Исполнение последовательности команд аппарата](../../tutorials/spacecraft/soap/05_run_sequence.py) | `--data-root` |
 | [06. Короткий ввод и временная история SoapAdapter](../../tutorials/spacecraft/soap/06_short_example.py) | См. функции в файле |
 
 ## Астрометрия и каталоги

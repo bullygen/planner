@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { editParameters, projection, references } from '../../../src/app/web/src/graph.ts';
+import { editParameters, graphWindow, projection, references } from '../../../src/app/web/src/graph.ts';
 import type { Pipeline } from '../../../src/app/web/src/graph.ts';
 
 test('MSB reference spelling, implicit predecessors and explicit ordering survive projection', () => {
@@ -26,4 +26,21 @@ test('parameter edits respect both public spellings without changing stable step
   assert.equal(original.get, 'old');
   assert.deepEqual(editParameters({ operation: 'inspect', attributes: { get: 'old' } }, { get: 'data' }).attributes, { get: 'data' });
   assert.throws(() => editParameters(original, { operation: 'other' }));
+});
+
+test('large graph pages cover every node without changing references between pages', () => {
+  const steps = Object.fromEntries(Array.from({length:5000}, (_,i) => ['s'+i,
+    {operation:'inspect', obj:i ? '@s'+(i-1) : '@input', ...(i>1 ? {after:'s'+(i-2)} : {})}]));
+  const graph = projection({type:'PipelineDefinition',name:'large',steps},{input:'source'},{});
+  const seen = new Set<string>();
+  for (let page=0; seen.size<graph.nodes.length; page++) {
+    const visible=graphWindow(graph,page);
+    assert.ok(visible.nodes.length<=200);
+    for (const node of visible.nodes) { assert.ok(!seen.has(node.id)); seen.add(node.id); }
+    const ids=new Set(visible.nodes.map(n=>n.id));
+    assert.ok(visible.edges.every(e=>ids.has(e.source) && ids.has(e.target)));
+  }
+  assert.equal(seen.size,5001);
+  assert.ok(graph.edges.some(e=>e.source==='s158' && e.target==='s159'));
+  assert.equal(graph.edges.length,9998);
 });

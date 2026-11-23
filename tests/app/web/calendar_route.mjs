@@ -2,8 +2,9 @@ import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
-const [phase,url,output,project,branch,original]=process.argv.slice(2);
+const [phase,url,output,project,branch,original,source,repairStart]=process.argv.slice(2);
 const suffix=process.argv.includes('--suffix');
+const [first,second,last]=JSON.parse(source);
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:1580,height:980}});
 page.setDefaultTimeout(9000);
@@ -27,7 +28,7 @@ try {
   await button('Открыть задание').click();
   if(phase==='edit') await dialog.getByLabel('Выход расписания').selectOption('check');
   await dialog.getByText('Правка и проверка',{exact:true}).click();
-  await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveValue('scan-a');
+  await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveValue(first.id);
   await expect(dialog.locator('.aps-calendar-figure .barlayer').first()).toBeVisible();
   if(phase==='edit'){
     if(!suffix){
@@ -35,7 +36,7 @@ try {
     await dialog.getByLabel('От, с',{exact:true}).fill('30');
     await dialog.getByLabel('До, с',{exact:true}).fill('155');
     await button('Показать период').click();
-    const item=dialog.locator('.shapelayer path[data-action-id="scan-a"]').first();
+    const item=dialog.locator('.shapelayer path[data-action-id='+JSON.stringify(first.id)+']').first();
     await expect(dialog.getByRole('combobox',{name:/^Действие/}).locator('option')).toHaveCount(1);
     await expect(button('Применить к черновику')).toBeEnabled();
     await expect.poll(async()=>(await item.boundingBox())?.width ?? 0).toBeGreaterThan(80);
@@ -45,15 +46,15 @@ try {
     await page.mouse.down();
     await page.mouse.move(box.x+box.width/2+55,box.y+box.height/2,{steps:12});
     await page.mouse.up();
-    await expect.poll(async()=>Number(await dialog.getByLabel('Начало, с',{exact:true}).inputValue())).toBeGreaterThan(50);
+    await expect.poll(async()=>Number(await dialog.getByLabel('Начало, с',{exact:true}).inputValue())).toBeGreaterThan(first.start_s);
     const dragged=await dialog.getByLabel('Начало, с',{exact:true}).inputValue();
     await expect.poll(async()=>(await item.boundingBox())?.x??0).toBeGreaterThan(box.x+30);
     const moved=await item.boundingBox();
     const x=moved.x+moved.width-7,y=moved.y+moved.height/2;
     await page.mouse.move(x,y);await page.mouse.down();
     await page.mouse.move(x+22,y,{steps:10});await page.mouse.up();
-    await expect.poll(async()=>Number(await dialog.getByLabel('Длительность, с',{exact:true}).inputValue())).toBeGreaterThan(25);
-    await writeFile(path.join(output,'gestures.json'),JSON.stringify({source_start_s:50,moved_start_s:Number(dragged),
+    await expect.poll(async()=>Number(await dialog.getByLabel('Длительность, с',{exact:true}).inputValue())).toBeGreaterThan(first.duration_s);
+    await writeFile(path.join(output,'gestures.json'),JSON.stringify({source_start_s:first.start_s,moved_start_s:Number(dragged),
       resized_duration_s:Number(await dialog.getByLabel('Длительность, с',{exact:true}).inputValue())},null,2));
     if(!await dialog.getByLabel('От, с',{exact:true}).isVisible()) await dialog.getByText('Период отображения',{exact:true}).click();
     await dialog.getByLabel('От, с',{exact:true}).fill('0'); await dialog.getByLabel('До, с',{exact:true}).fill('1280');
@@ -61,9 +62,9 @@ try {
     await expect(dialog.getByRole('combobox',{name:/^Действие/}).locator('option')).toHaveCount(8);
     if(await dialog.getByLabel('От, с',{exact:true}).isVisible()) await dialog.getByText('Период отображения',{exact:true}).click();
     }
-    await dialog.getByRole('combobox',{name:/^Действие/}).selectOption('scan-h');
+    await dialog.getByRole('combobox',{name:/^Действие/}).selectOption(last.id);
     await dialog.getByLabel('Закрепить в новой версии').check();
-    await dialog.getByRole('combobox',{name:/^Действие/}).selectOption(suffix?'scan-b':'scan-a');
+    await dialog.getByRole('combobox',{name:/^Действие/}).selectOption(suffix?second.id:first.id);
     await dialog.getByLabel('Начало, с',{exact:true}).fill(suffix?'255':'95');
     await dialog.getByLabel('Длительность, с',{exact:true}).fill('30');
     await button('Применить к черновику').click();
@@ -76,9 +77,9 @@ try {
     await dialog.getByText('Ремонт расписания',{exact:true}).click();
     if(suffix){
       await dialog.getByRole('combobox',{name:/^Область ремонта/}).selectOption('suffix');
-      await dialog.getByLabel('Начало ремонта, с').fill('180');
+      await dialog.getByLabel('Начало ремонта, с').fill(repairStart);
     }else{
-      await dialog.getByLabel('Начало ремонта, с').fill('40');
+      await dialog.getByLabel('Начало ремонта, с').fill(repairStart);
       await dialog.getByLabel('Конец ремонта, с').fill('145');
     }
     await page.screenshot({path:path.join(output,'repair.png')});

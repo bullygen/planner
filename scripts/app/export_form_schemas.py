@@ -21,10 +21,15 @@ def main():
     sys.path.insert(0, str(ROOT / 'src/app/backend'))
     from aps_app.catalogue.forms import form_schemas
     from aps_app.catalogue.manifest import catalogue_manifest
+    from aps_app.scripts.operation import application_plugin
 
     from planner import MissionPlanner
     from planner.domain import MissionProject
-    with MissionPlanner(MissionProject(name='build-form-metadata')) as planner:
+    from planner.runtime.extensions import installed_plugins
+    plugins = list(installed_plugins())
+    if not any(plugin.name == 'aps.scripts' for plugin in plugins):
+        plugins.append(application_plugin())
+    with MissionPlanner(MissionProject(name='build-form-metadata'), plugins=plugins) as planner:
         forms = form_schemas(planner.get_catalogue(), catalogue_manifest(planner))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({'planner_version': version, 'forms': forms}, ensure_ascii=False) + '\n')

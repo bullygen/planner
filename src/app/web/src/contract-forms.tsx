@@ -11,8 +11,7 @@ import type { Path } from './input-contracts.ts';
 export type FormDescriptor = { kind: string; title: string; schema: RJSFSchema; draft: Record<string, unknown>;
   source_schema_sha256?: string; unsupported_assertions?: string[] };
 
-// Compare the entire schema, not a provider name or a version label. A foreign or
-// changed contract keeps its JSON editor until validators are built for it.
+// A precompiled validator is valid only for the complete schema it was built from.
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
@@ -56,6 +55,70 @@ class FormBoundary extends Component<{ children: ReactNode }, { failed: boolean 
   render() { return this.state.failed ? <p role="alert">Форма недоступна для этой схемы. Черновик сохранён; используйте JSON.</p> : this.props.children; }
 }
 
+function JsonProperty({ value, disabled, onChange }: {
+  value: unknown; disabled: boolean; onChange: (value: unknown) => void;
+}) {
+  const stored = JSON.stringify(value, null, 2) ?? '';
+  const [draft, setDraft] = useState(stored);
+  useEffect(() => setDraft(stored), [stored]);
+  return <textarea disabled={disabled} value={draft} rows={3} onChange={event => {
+    const field = event.currentTarget;
+    setDraft(field.value);
+    try {
+      const next = field.value.trim() ? JSON.parse(field.value) : undefined;
+      field.setCustomValidity('');
+      onChange(next);
+    } catch {
+      field.setCustomValidity('Завершите JSON этого поля.');
+      field.reportValidity();
+    }
+  }} />;
+}
+
+/** Trusted provider schemas can arrive after the browser bundle was installed. */
+function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submitLabel, tagName, readOnlyFields }: {
+  descriptor: FormDescriptor; data: Record<string, unknown>; disabled: boolean;
+  onChange: (data: Record<string, unknown>) => void; onSubmit?: (data: Record<string, unknown>) => void;
+  submitLabel?: string; tagName: 'form' | 'div'; readOnlyFields?: string[];
+}) {
+  const Tag = tagName;
+  function change(key: string, value: unknown) {
+    const next = { ...data, [key]: value };
+    if (value === undefined) delete next[key];
+    onChange(next);
+  }
+  return <Tag className="contract-form" onSubmit={event => { event.preventDefault(); onSubmit?.(data); }}>
+    {Object.entries(descriptor.schema.properties ?? {}).map(([key, definition]) => {
+      if (!definition || typeof definition !== 'object') return null;
+      const field = definition as RJSFSchema;
+      const locked = disabled || !!field.readOnly || !!field['x-fixed'] || field.const !== undefined || !!readOnlyFields?.includes(key);
+      const required = descriptor.schema.required?.includes(key) ?? false;
+      const value = data[key] ?? field.const;
+      const choices = field.enum ?? (field.type === 'boolean' ? [true, false] : undefined);
+      let control;
+      if (choices) {
+        control = <select disabled={locked} required={required} value={value === undefined ? '' : JSON.stringify(value)}
+          onChange={e => change(key, e.target.value ? JSON.parse(e.target.value) : undefined)}>
+          <option value="">Не задано</option>{choices.map(option =>
+            <option key={JSON.stringify(option)} value={JSON.stringify(option)}>{String(option)}</option>)}</select>;
+      } else if (field.type === 'number' || field.type === 'integer') {
+        control = <input type="number" disabled={locked} required={required} value={typeof value === 'number' ? value : ''}
+          min={field.minimum} max={field.maximum} step={field.multipleOf ?? (field.type === 'integer' ? 1 : 'any')}
+          onChange={e => change(key, Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : undefined)} />;
+      } else if (field.type === 'string' || typeof field.const === 'string') {
+        control = <input disabled={locked} required={required} value={typeof value === 'string' ? value : ''}
+          minLength={field.minLength} maxLength={field.maxLength} onChange={e => change(key, e.target.value)} />;
+      } else {
+        control = <JsonProperty disabled={locked} value={value} onChange={next => change(key, next)} />;
+      }
+      return <label key={key}>{field.title ?? key}{typeof field['x-unit'] === 'string' && ' · ' + field['x-unit']}
+        {control}{field.description && <small>{field.description}</small>}</label>;
+    })}
+    {onSubmit && <button type={tagName === 'form' ? 'submit' : 'button'} disabled={disabled}
+      onClick={tagName === 'div' ? () => onSubmit(data) : undefined}>{submitLabel ?? 'Сохранить конфигурацию'}</button>}
+  </Tag>;
+}
+
 export default function ContractForm({ id, descriptor, data, disabled, onChange, onSubmit, submitLabel, context, tagName = 'form', idPrefix,
   rootData, rootPath, onRootChange, readOnlyFields }:
   { id: string; descriptor: FormDescriptor; data: Record<string, unknown>; disabled: boolean;
@@ -73,6 +136,9 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
   const matches = prepared && canonical(prepared.schema) === canonical(descriptor.schema);
   const validator = useMemo(() => matches ? createPrecompiledValidator(prepared.functions, prepared.schema) : null, [prepared, matches]);
   if (descriptor.unsupported_assertions?.length) return <p role="status">Схема использует неподдерживаемые редактором условия: {descriptor.unsupported_assertions.join(', ')}. Используйте JSON и серверную проверку.</p>;
+  if (!Object.hasOwn(compiled, id) && descriptor.schema.type === 'object' && descriptor.schema.properties) {
+    return <ProviderFields key={id} {...{ descriptor, data, disabled, onChange, onSubmit, submitLabel, tagName, readOnlyFields }} />;
+  }
   if (!validator) return <p role="status">Для этой версии схемы форма ещё не собрана. Используйте JSON; сохранение проверяет сервер.</p>;
   return <FormBoundary key={id}><div className="contract-form"><Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}
     formData={data} disabled={disabled} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField }}

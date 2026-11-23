@@ -3,13 +3,13 @@ import { readableName, shownJson } from './presentation.ts';
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';
 import type { DockviewReadyEvent } from 'dockview-react';
-import { Background, Controls, Handle, Position, ReactFlow, useNodesState } from '@xyflow/react';
+import { Background, Controls, Handle, Panel, Position, ReactFlow, useNodesState } from '@xyflow/react';
 import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import { useQuery } from '@tanstack/react-query';
 import type { RJSFSchema } from '@rjsf/utils';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { ArticleTarget, Branch, Catalogue, Entity, Job } from './api.ts';
-import { editParameters, newPipeline, projection } from './graph.ts';
+import { editParameters, graphPageSize, graphWindow, newPipeline, projection } from './graph.ts';
 import type { Pipeline, Positions, Step } from './graph.ts';
 import { useProjectEvents } from './project-events.ts';
 import ContractForm from './contract-forms.tsx';
@@ -72,6 +72,7 @@ function ContractNode({ data, isConnectable }: NodeProps) {
     {!!data.input && <><Handle id="obj" type="target" position={data.reversePorts?Position.Right:Position.Left} isConnectable={isConnectable} />
       <small>{String(data.input)}</small></>}
     <strong>{String(data.label)}</strong><small>{String(data.output ?? 'Тип не описан')}</small>
+    {data.unavailable === true && <small>Операция отсутствует в локальном каталоге</small>}
     {typeof data.openGoals === 'function' && <button className="nodrag" onClick={event => { event.stopPropagation(); (data.openGoals as () => void)(); }}>
       Цели · {String(data.goalCount)}</button>}
     <Handle id="result" type="source" position={data.reversePorts?Position.Left:Position.Right} isConnectable={isConnectable} />
@@ -82,14 +83,28 @@ const nodeTypes = { contract: ContractNode };
 function Canvas() {
   const work = useWork();
   const [goalsEntity, setGoalsEntity] = useState<Entity | null>(null);
+  const [group, setGroup] = useState(0);
+  const fullGraph = useMemo(() => projection(work.pipeline, work.bindings, work.positions),
+    [work.pipeline, work.bindings, work.positions]);
+  const grouped = fullGraph.nodes.length > 400;
+  const pages = Math.ceil(fullGraph.nodes.length / graphPageSize);
+  const page = Math.min(group, Math.max(0, pages - 1));
+  useEffect(() => {
+    if (!grouped || !work.selected) return;
+    const index = fullGraph.nodes.findIndex(n => n.id === work.selected);
+    if (index >= 0) setGroup(Math.floor(index / graphPageSize));
+  }, [work.selected, grouped, fullGraph.nodes]);
   const graph = useMemo(() => {
-    const result = projection(work.pipeline, work.bindings, work.positions);
+    const view = graphWindow(fullGraph, page);
+    const verbs = new Set(Object.values(work.runtime?.catalogue.operations ?? {}).map(row => row.contract.operation));
+    const result = { nodes: view.nodes, edges: view.edges };
     result.nodes = result.nodes.map(node => {
       const step = work.pipeline.steps[node.id];
       const op = step && operationFor(step, work.runtime?.catalogue.operations ?? {});
       const input = work.branch.project.items?.[work.bindings[node.id]];
       return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n').map(line=>readableName(line,'Объект')).join('\n'),
         ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
+        unavailable: !!work.runtime && !!step && !verbs.has(step.operation),
         input: step ? portLabel(op?.input_port) : null,
         output: step ? portLabel(op?.output_port) : [input?.type, input?.format_id].filter(Boolean).join(' · ') } };
     });
@@ -101,14 +116,21 @@ function Canvas() {
         ? (edge.id === 'order:' + pair ? 'данные и порядок' : undefined) : edge.label };
     });
     return result;
-  }, [work.pipeline, work.bindings, work.positions, work.runtime, work.branch]);
+  }, [fullGraph, page, work.pipeline, work.bindings, work.runtime, work.branch]);
+  const outside = useMemo(() => {
+    if (!grouped || !work.selected) return [];
+    const inside = new Set(graph.nodes.map(n => n.id));
+    if (!inside.has(work.selected)) return [];
+    const others = fullGraph.edges.flatMap(e => e.source === work.selected ? [e.target] : e.target === work.selected ? [e.source] : []);
+    return [...new Set(others.filter(id => !inside.has(id)))];
+  }, [grouped, work.selected, fullGraph.edges, graph.nodes]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
   const [view, setView] = useState<ReactFlowInstance<Node> | null>(null);
   useEffect(() => setNodes(graph.nodes), [graph]);
   useEffect(() => {
     const timer = setTimeout(() => { void view?.fitView({ padding: 40, maxZoom: 1 }); }, 50);
     return () => clearTimeout(timer);
-  }, [view, graph.nodes.length]);
+  }, [view, graph.nodes.length, page]);
   return <div className="canvas" aria-label="Схема вычислений">
     <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} minZoom={0.1} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
       nodesConnectable={work.editable} deleteKeyCode={null}
@@ -119,6 +141,14 @@ function Canvas() {
         if (!work.editable || !connection.source || !connection.target || connection.source === connection.target) return;
         void work.checkConnection(connection.source, connection.target);
       }}>
+      {grouped && <Panel position="top-center" className="graph-navigation">
+        <label>Узлы графа <select value={page} onChange={e => setGroup(Number(e.target.value))}>
+          {Array.from({length:pages}, (_,i) => <option key={i} value={i}>{i*graphPageSize+1}–{Math.min((i+1)*graphPageSize,fullGraph.nodes.length)} из {fullGraph.nodes.length}</option>)}
+        </select></label>
+        {!!outside.length && <label>Связи с другими группами <select value="" onChange={e => { if(e.target.value) work.select(e.target.value); }}>
+          <option value="">Перейти к узлу</option>{outside.map(id => <option key={id}>{id}</option>)}
+        </select></label>}
+      </Panel>}
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
     {!graph.nodes.length && <p className="canvas-hint">Добавьте вход из проекта и операцию из палитры.</p>}
@@ -239,7 +269,7 @@ function PipelineInspector() {
   const form = work.runtime?.form_schemas[formId];
   return <section className="panel-content">
     <h2>{readableName(work.selected,'Шаг')}: {step.operation}</h2><p>{descriptor?.description}</p>
-    <p className="subtle">{descriptor?.provider_id} · контракт {descriptor?.contract_version}</p>
+    {descriptor && <p className="subtle">{descriptor.provider_id} · контракт {descriptor.contract_version}</p>}
     <fieldset disabled={!work.editable || work.busy}>
       <label htmlFor="step-source">Источник объекта</label><select id="step-source" value={source} onChange={event => setSource(event.target.value)}>
         <option value="">Проект</option>{[...Object.keys(work.bindings), ...Object.keys(work.pipeline.steps)].filter(id => id !== work.selected).map(id =>
@@ -251,7 +281,7 @@ function PipelineInspector() {
         {work.proposed.result.diagnostics.map((item, index) => <p key={index}>{item.field}: {item.message}</p>)}
         {!!work.proposed.result.unreported_context?.length && <p>Не описано: {work.proposed.result.unreported_context.join(', ')}.</p>}
         {work.proposed.result.status === 'UNKNOWN' && <button onClick={work.acceptConnection}>Оставить непроверенную связь в черновике</button>}
-        <small>Проверены только объявленные метаданные; физическая и научная приёмка отдельны.</small>
+        <small>Совместимость определена по типам и метаданным портов.</small>
       </div>}
       {form && <ContractForm id={formId} descriptor={form} data={parameters} disabled={!work.editable || work.busy}
         context={work.formContext}
@@ -703,7 +733,12 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, branc
   }
   const editable = !branch.protected && branch.is_branch_owner !== false && branch.access.capabilities.includes('edit');
   const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
-  const invalidRun = !options.data || budgetErrors(budget, options.data.budget.limits[queue]).length > 0 || !!environmentError(environment, options.data);
+  const missingVerb = useMemo(() => {
+    if (environment || !runtime.data) return false;
+    const verbs = new Set(Object.values(runtime.data.catalogue.operations).map(row => row.contract.operation));
+    return Object.values(pipeline.steps).some(step => !verbs.has(step.operation));
+  }, [environment, runtime.data, pipeline.steps]);
+  const invalidRun = missingVerb || !options.data || budgetErrors(budget, options.data.budget.limits[queue]).length > 0 || !!environmentError(environment, options.data);
   const worldRunBlocked = boardMode === 'world' && (!world || worldDirty || !Object.values(bindings).includes(world.name));
   const conflict = baseRevision !== null && baseRevision !== branch.revision;
   const formContext: DomainContext | undefined = runtime.data ? { projectId: project, branchId: branchName, revision: branch.revision, project: branch.project, readPaths: branch.access.read_paths,
