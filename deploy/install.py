@@ -86,15 +86,32 @@ def install_library(prefix, wheel, wheelhouse):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile', required=True, choices=('library', 'demo-trusted'))
+    parser.add_argument('--profile', required=True, choices=('library', 'local', 'server', 'demo-trusted'))
+    parser.add_argument('--action', choices=('install','start','stop','backup','restore','rollback'), default='install')
+    parser.add_argument('--data-dir', type=Path, help='Хранилище APS')
+    parser.add_argument('--hostname', help='DNS-имя HTTPS API')
+    parser.add_argument('--offline', action='store_true', help='Использовать предварительно загруженные образы и wheel')
+    parser.add_argument('--backup-dir', type=Path, help='Каталог холодной резервной копии')
+    parser.add_argument('--recovery-key', type=Path, help='Отдельный ключ восстановления секретов')
     parser.add_argument('--prefix', type=Path, help='Каталог установок библиотеки')
     parser.add_argument('--wheel', type=Path, help='Wheel planner для выбранного Python')
     parser.add_argument('--wheelhouse', type=Path, help='Установить зависимости без обращения к индексу пакетов')
     parser.add_argument('--config', type=Path, help='JSON доверенной установки Quadlet')
     args = parser.parse_args()
+    if args.profile in ('local', 'server'):
+        if args.wheel:
+            parser.error('--wheel относится к установке библиотеки')
+        sys.path.insert(0, str(ROOT/'deploy'))
+        from rootless import install_profile
+        install_profile(args)
+        return
+    if args.action != 'install' or args.backup_dir or args.recovery_key or args.data_dir or args.hostname:
+        parser.error('Для операций с изолированными службами выберите local или server')
     if args.profile == 'library':
         if args.config:
             parser.error('--config относится к установке приложения')
+        if args.offline and not args.wheelhouse:
+            parser.error('Для автономной установки укажите --wheelhouse')
         wheels = [args.wheel] if args.wheel else list((ROOT / 'build/wheels').glob('asc_mission_planner-*.whl'))
         if len(wheels) != 1:
             parser.error('Выберите wheel библиотеки через --wheel')

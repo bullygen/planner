@@ -68,8 +68,10 @@ class WorkspacePolicy(LaunchPolicy):
                 ('socket', '/run/aps-ide', 'rw'), ('bootstrap', '/run/aps-connection', 'ro')):
             argv.extend(['--volume', f'{paths[role]}:{destination}:{access},z'])
         argv.extend(['--workdir=/workspace', '--entrypoint=/opt/venv/bin/python', '--label', f'aps.launch_identity={identity}',
+                     '--label', 'aps.workspace_network=' + self.network,
                      '--env', 'HOME=/workspace/home', '--env', 'PATH=/opt/venv/bin:/usr/bin:/bin',
                      '--env', 'APS_WORKSPACE_CONNECTION_FILE=/run/aps-connection/connection.json',
+                     '--env', 'MISSION_PLANNER_SOAP_ROOT=/opt/aps/external/spacecraft/soap_runtime',
                      '--env', 'CUDA_VISIBLE_DEVICES='])
         if self.ca:
             argv.extend(['--env', 'APS_API_CA_FILE=/input/ca.pem', '--env', 'NODE_EXTRA_CA_CERTS=/input/ca.pem'])
@@ -82,6 +84,10 @@ class WorkspacePolicy(LaunchPolicy):
 
 
 class WorkspaceDriver(PodmanDriver):
+    def stop(self, container):
+        self._run(['stop', '--time', '10', container])
+        self._run(['wait', container])
+
     def prepare(self, plan, payload):
         self.check_host()
         paths = {key: Path(value) for key, value in plan['volume_paths'].items()}

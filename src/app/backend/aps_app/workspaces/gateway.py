@@ -79,17 +79,20 @@ class WorkspaceGateway:
             self.workspaces._access(connection, endpoint.project_id, principal['user_id'], endpoint.workspace_id, capability='edit')
         return principal
 
-    async def open(self, project_id, workspace_id, principal):
+    async def open(self, project_id, workspace_id, principal, *, expected_generation=None):
         if not self.auth.requires_login or 'session_hash' not in principal:
             raise PlannerError('AUTH_REQUIRED', 'Открытие IDE требует входа пользователя')
         await run_in_threadpool(self.workspaces.read, project_id, principal['user_id'], workspace_id)
         provisioner = self.registry.provisioner
         if provisioner:
-            endpoint = await run_in_threadpool(provisioner.ensure, self.workspaces, project_id, principal['user_id'], workspace_id)
+            endpoint = await run_in_threadpool(provisioner.ensure, self.workspaces, project_id, principal['user_id'],
+                                               workspace_id, expected_generation=expected_generation)
         else:
             endpoint = await run_in_threadpool(self.registry.resolve, workspace_id)
         if endpoint.project_id != project_id or endpoint.user_id != principal['user_id']:
             raise PlannerError('WORKSPACE_NOT_FOUND', 'Исполнитель не принадлежит этой рабочей области')
+        if expected_generation is not None and expected_generation != endpoint.generation:
+            raise PlannerError('WORKSPACE_RUNTIME_CHANGED', 'Открыто другое поколение IDE')
         loop = asyncio.get_running_loop()
         deadline = loop.time() + (15 if provisioner else 0)
         while True:
@@ -125,7 +128,7 @@ class WorkspaceGateway:
                 await run_in_threadpool(self.auth.revoke_token, principal['user_id'], credential['id'])
                 await run_in_threadpool(self.auth.revoke_token, principal['user_id'], ticket['id'])
                 raise
-        return endpoint.public() | {'workspace_id': workspace_id, 'ticket': ticket['token'],
+        return endpoint.public() | {'workspace_id': workspace_id, 'can_stop': bool(provisioner), 'ticket': ticket['token'],
                                    'ticket_expires': ticket['expires']}
 
     async def __call__(self, scope, receive, send):

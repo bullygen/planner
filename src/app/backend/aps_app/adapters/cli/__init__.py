@@ -37,6 +37,10 @@ def parser():
     worker.add_argument('--launcher-config', help='Серверный JSON profile/key/policy для podman executor')
     layout = sub.add_parser('storage-migrate', help='Перенести остановленное локальное хранилище в каталог --data-root')
     layout.add_argument('--source', required=True, type=Path)
+    metadata_transfer = sub.add_parser('metadata-migrate', help='Проверить перенос SQLite в PostgreSQL из APS_DATABASE_URL')
+    metadata_transfer.add_argument('--source', required=True, type=Path)
+    metadata_transfer.add_argument('--apply', action='store_true')
+    metadata_transfer.add_argument('--expected-digest', help='Отпечаток исходной базы из dry-run')
     bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
@@ -130,6 +134,11 @@ def dispatch(args):
     if args.command == 'scenario':
         from aps_app.jobs.scenario_runner import main as run_workflow
         return run_workflow(args.workflow_name, argv=['--data-root', str(args.data_root), *args.workflow_arguments])
+    if args.command == 'metadata-migrate':
+        from aps_app.db.transfer import transfer
+        output(transfer(args.source, os.environ.get('APS_DATABASE_URL'), data_root=args.data_root,
+                        apply=args.apply, expected_digest=args.expected_digest))
+        return
     if args.command == 'launcher-plan':
         from aps_app.launcher.policy import LaunchPolicy
         from aps_app.launcher.protocol import load_key, verify_request

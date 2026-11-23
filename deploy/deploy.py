@@ -417,15 +417,17 @@ def health(*, timeout=60):
     raise RuntimeError("Сервис не прошёл локальную health проверку; смотрите journalctl --user -u aps-web")
 
 
-def verify_runtime(report, repository, revision):
+def verify_runtime(report, repository, revision, *, planner_tree=None):
     """Match the installed planner revision and executor bytes to the fetched build inputs."""
     package = repository / 'src/app/backend/aps_app'
     hashes = {path.relative_to(package).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in package.rglob('*.py') if path.is_file()}
     expected = hashlib.sha256(json.dumps(hashes, ensure_ascii=False, sort_keys=True,
         separators=(',', ':')).encode()).hexdigest()
-    if (not hashes or report.get('schema') != 'installed-app-runtime-check-1.0' or report.get('status') != 'passed'
-            or report.get('planner_source', {}).get('git_commit') != revision or not report.get('docs_checked')
+    planner = report.get('planner_source', {})
+    if (not hashes or not (revision or planner_tree) or report.get('schema') != 'installed-app-runtime-check-1.0' or report.get('status') != 'passed'
+            or revision is not None and planner.get('git_commit') != revision
+            or planner_tree is not None and planner.get('source_tree_sha256') != planner_tree or not report.get('docs_checked')
             or report.get('application_source', {}).get('source_sha256') != expected):
         raise RuntimeError("Runtime image не прошёл проверку установленного приложения")
 

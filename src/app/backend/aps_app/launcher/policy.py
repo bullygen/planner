@@ -83,6 +83,7 @@ class LaunchPolicy:
             '--label', f'aps.request_sha256={payload["request_sha256"]}', '--label', f'aps.launch_identity={identity}']
         environment = {'PATH': '/opt/venv/bin:/usr/bin:/bin', 'HOME': '/workspace/home', 'TMPDIR': '/tmp',
             'MPLCONFIGDIR': '/workspace/matplotlib', 'CUDA_VISIBLE_DEVICES': '',
+            'MISSION_PLANNER_SOAP_ROOT': '/opt/aps/external/spacecraft/soap_runtime',
             'MISSION_PLANNER_PROCESS_CPUS': str(limits['cpu_count'])}
         environment.update({key: str(limits['cpu_count']) for key in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS',
             'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'CMAKE_BUILD_PARALLEL_LEVEL')})

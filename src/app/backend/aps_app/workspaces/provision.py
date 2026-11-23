@@ -69,10 +69,10 @@ class WorkspaceProvisioner:
                 'environment_digest': self.environment, 'limits': limits,
                 'volumes': {role: f'{workspace}.{generation}.{role}' for role in ('input', 'workspace')}}
 
-    def _require_slot(self, directory, workspace):
+    def _occupied(self, directory, exclude=None):
         occupied = 0
         for path in directory.glob('*.json'):
-            if path.stem == workspace:
+            if path.stem == exclude:
                 continue
             other = json.loads(path.read_bytes())
             if other.get('released'):
@@ -86,10 +86,39 @@ class WorkspaceProvisioner:
                 (self.registry.root / (path.stem + '.json')).unlink(missing_ok=True)
             else:
                 occupied += 1
-                if occupied >= self.max_running:
-                    raise PlannerError('WORKSPACE_CAPACITY', 'Свободные места для IDE закончились')
+        return occupied
 
-    def ensure(self, service, project, actor, workspace):
+    def occupied(self):
+        directory = self.registry.root / 'launches'
+        private_directory(self.registry.root, directory)
+        with (directory / 'admission.lock').open('a+b') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return self._occupied(directory)
+
+    def stop(self, service, project, actor, workspace, generation, *, revoke_tokens=None):
+        service.read(project, actor, workspace)
+        directory = self.registry.root / 'launches'
+        private_directory(self.registry.root, directory)
+        with (directory / 'admission.lock').open('a+b') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            path = directory / (workspace + '.json')
+            if not re.fullmatch('[a-f0-9]{32}', workspace) or not path.is_file():
+                raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена')
+            state = json.loads(path.read_bytes())
+            if state['user'] != actor or state['project'] != project:
+                raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена')
+            if state['binding']['generation'] != generation:
+                raise PlannerError('WORKSPACE_RUNTIME_CHANGED', 'Открыто другое поколение IDE')
+            receipt = self._request(state['binding'], 'stop')
+            if receipt['phase'] != 'STOPPED' or not receipt.get('stop_proof'):
+                raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'Остановка IDE не подтверждена')
+            atomic_json(path, {**state, 'released': True})
+            (self.registry.root / (workspace + '.json')).unlink(missing_ok=True)
+            if revoke_tokens:
+                revoke_tokens(actor, project, workspace)
+            return {'state': 'STOPPED', 'generation': generation}
+
+    def ensure(self, service, project, actor, workspace, expected_generation=None):
         if (not re.fullmatch('[a-f0-9]{32}', workspace) or not re.fullmatch('aps_[a-f0-9]{32}', project)
                 or not re.fullmatch('u:[a-f0-9]{32}', actor)):
             raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена')
@@ -101,19 +130,31 @@ class WorkspaceProvisioner:
         with (directory / 'admission.lock').open('a+b') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = json.loads(state_file.read_bytes()) if state_file.exists() else None
+            if expected_generation is not None and (not state or state.get('released')
+                    or state['binding']['generation'] != expected_generation or state['expires'] <= time.time()):
+                raise PlannerError('WORKSPACE_RUNTIME_CHANGED', 'Сеанс IDE завершился или сменил поколение')
             generation = 1
             if state:
                 if state['project'] != project or state['user'] != actor:
                     raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена')
                 binding = state['binding']
                 expired = state['expires'] <= time.time()
-                receipt = self._request(binding, 'stop' if expired else 'start')
+                action = 'start'
+                if expected_generation is not None:
+                    action = 'inspect'
+                elif expired:
+                    action = 'stop'
+                receipt = self._request(binding, action)
                 if receipt['phase'] == 'STOPPED' and receipt.get('stop_proof'):
                     generation = binding['generation'] + 1
-                    state = None
                     route_file.unlink(missing_ok=True)
+                    atomic_json(state_file, {**state, 'released': True})
+                    if expected_generation is not None:
+                        raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'IDE остановлена')
+                    state = None
             if state is None:
-                self._require_slot(directory, workspace)
+                if self._occupied(directory, workspace) >= self.max_running:
+                    raise PlannerError('WORKSPACE_CAPACITY', 'Свободные места для IDE закончились')
                 binding = self._stage(service, project, actor, workspace, generation)
                 state = {'project': project, 'user': actor, 'binding': binding,
                          'expires': time.time() + binding['limits']['wall_time_s']}

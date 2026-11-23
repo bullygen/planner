@@ -88,6 +88,15 @@ def test_reopen_and_resume_preserve_drafts_and_count_unconfirmed_stops(editor):
     paths = policy.paths(workspace, 2)
     assert open_project(paths['workspace'], paths['input']/'workspace.zip') == folder
     assert (folder/'main.py').read_text() == '# unsaved on server\n'
+    with pytest.raises(PlannerError, match='WORKSPACE_RUNTIME_CHANGED'):
+        coordinator.stop(source, project, OWNER, workspace, first.generation)
+    revoked = []
+    assert coordinator.stop(source, project, OWNER, workspace, second.generation,
+                            revoke_tokens=lambda *args: revoked.append(args))['state'] == 'STOPPED'
+    assert revoked == [(OWNER, project, workspace)] and coordinator.occupied() == 0
+    with pytest.raises(PlannerError, match='WORKSPACE_RUNTIME_CHANGED'):
+        coordinator.ensure(source, project, OWNER, workspace, expected_generation=second.generation)
+    assert runtime.starts == 2
 
 
 def test_workspace_input_and_internal_network_checked_before_podman_start(editor, monkeypatch):
@@ -114,3 +123,23 @@ def test_workspace_input_and_internal_network_checked_before_podman_start(editor
     with pytest.raises(PlannerError, match='LAUNCH_LIMITS_UNCONFIRMED'):
         coordinator.ensure(Sources(), 'aps_' + 'a' * 32, OWNER, workspace)
     assert not (coordinator.registry.root / (workspace + '.json')).exists()
+
+
+def test_restarted_editor_updates_clean_files_without_replacing_private_work(tmp_path):
+    volume = tmp_path / 'volume'
+    volume.mkdir()
+    archive = tmp_path / 'source.zip'
+    def publish(files):
+        with ZipFile(archive, 'w') as source:
+            for name, text in files.items():
+                source.writestr(name, text)
+            source.writestr('.aps/workspace.json', '{}')
+        return open_project(volume, archive)
+    folder = publish({'main.py':'first', 'draft.py':'old', 'gone.py':'old', 'removed.py':'old'})
+    (folder/'draft.py').write_text('private')
+    (folder/'gone.py').unlink()
+    (folder/'assets').write_text('private file')
+    publish({'main.py':'updated', 'draft.py':'remote', 'gone.py':'changed', 'extra.py':'new', 'assets/sub/data':'remote'})
+    assert (folder/'main.py').read_text() == 'updated' and (folder/'extra.py').read_text() == 'new'
+    assert (folder/'draft.py').read_text() == 'private' and not (folder/'gone.py').exists()
+    assert (folder/'removed.py').read_text() == 'old' and (folder/'assets').is_file()

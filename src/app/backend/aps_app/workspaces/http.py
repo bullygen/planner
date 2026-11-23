@@ -16,7 +16,9 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     @app.post(prefix + '/{workspace_id}/open')
     async def open_ide(project_id: str, workspace_id: str, request: Request):
         principal = authorize(request, mutation=True, capability='edit')
-        if await json_body(request):
+        body = await json_body(request)
+        if not isinstance(body, dict) or set(body) - {'generation'} or ('generation' in body and
+                (type(body['generation']) is not int or body['generation'] <= 0)):
             raise PlannerError('INPUT_INVALID', 'Параметры исполнителя задаёт сервер')
         await run_in_threadpool(service.read, project_id, principal['user_id'], workspace_id)
         gateway = app.state.workspace_gateway
@@ -25,7 +27,23 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         from aps_app.workspaces.runtime import origin
         if origin(str(request.base_url)) != gateway.registry.parent_origin:
             raise PlannerError('WORKSPACE_ORIGIN_INVALID', 'Откройте APS по настроенному адресу службы IDE')
-        return await gateway.open(project_id, workspace_id, principal)
+        return await gateway.open(project_id, workspace_id, principal, expected_generation=body.get('generation'))
+
+    @app.post(prefix + '/{workspace_id}/stop')
+    async def stop_ide(project_id: str, workspace_id: str, request: Request):
+        principal = authorize(request, mutation=True, capability='edit')
+        if 'session_hash' not in principal:
+            raise PlannerError('AUTH_REQUIRED', 'Остановка IDE требует входа пользователя')
+        body = await json_body(request)
+        if (not isinstance(body, dict) or set(body) != {'generation'} or type(body['generation']) is not int
+                or body['generation'] <= 0):
+            raise PlannerError('INPUT_INVALID', 'Укажите поколение открытой IDE')
+        gateway = app.state.workspace_gateway
+        if gateway is None or not gateway.registry.provisioner:
+            raise PlannerError('WORKSPACE_LAUNCHER_NOT_CONFIGURED', 'Остановка недоступна для этого исполнителя IDE')
+        actor = principal['user_id']
+        return await run_in_threadpool(gateway.registry.provisioner.stop, service, project_id, actor, workspace_id,
+                                       body['generation'], revoke_tokens=app.state.auth.revoke_workspace_tokens)
 
     @app.post(prefix)
     async def create(project_id: str, request: Request):

@@ -1,5 +1,7 @@
 """Start code-server after the same kernel verification gate used by jobs."""
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -11,14 +13,22 @@ from aps_app.launcher.entrypoint import wait_for_gate
 
 def open_project(volume, source):
     from aps_app.workspaces.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
+    from planner.errors import PlannerError
+    from planner.storage.local_project_store import atomic_json, atomic_write, safe_path
 
     project = volume / 'project'
-    if os.path.lexists(project):
-        if project.is_symlink() or not project.is_dir():
-            raise ValueError('Каталог личного проекта IDE недоступен')
-        return project
+    if os.path.lexists(project) and (project.is_symlink() or not project.is_dir()):
+        raise ValueError('Каталог личного проекта IDE недоступен')
+    saved = safe_path(volume, '.aps/source-snapshot.json')
+    before = None
+    if saved.is_file() and saved.stat().st_size <= 128 * 1024:
+        try:
+            before = json.loads(saved.read_bytes())
+        except ValueError:
+            pass
     initial = Path(tempfile.mkdtemp(prefix='.project-', dir=volume))
     try:
+        hashes = {}
         with ZipFile(source) as archive:
             entries = archive.infolist()
             if len(entries) > MAX_FILES + 1 or sum(item.file_size for item in entries) > MAX_TREE + 8192:
@@ -33,7 +43,30 @@ def open_project(volume, source):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(item) as data, path.open('xb') as output:
                     shutil.copyfileobj(data, output)
-        initial.rename(project)
+                hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if not project.exists():
+            initial.rename(project)
+        elif isinstance(before, dict):
+            for name, new_hash in hashes.items():
+                try:
+                    target = safe_path(project,name)
+                except PlannerError:
+                    continue  # Keep private links and edits intact.
+                previous = before.get(name)
+                if target.exists():
+                    if not target.is_file() or target.stat().st_size > MAX_FILE:
+                        continue
+                    current = hashlib.sha256(target.read_bytes()).hexdigest()
+                    if current == new_hash or current != previous:
+                        continue
+                elif previous is not None:
+                    continue  # A local deletion is a draft too.
+                if any(parent.exists() and not parent.is_dir() for parent in target.parents if project in parent.parents):
+                    continue
+                atomic_write(target,(initial/name).read_bytes())
+        # Without a previous snapshot, preserve every existing file and local
+        # deletion. Later updates can compare against this accepted archive.
+        atomic_json(saved, hashes)
     finally:
         if initial.exists():
             shutil.rmtree(initial)

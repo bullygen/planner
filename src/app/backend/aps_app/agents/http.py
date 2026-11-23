@@ -8,6 +8,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from aps_app.agents.chats import Chats
+from aps_app.agents.cloud import cloud_profiles
 from aps_app.agents.tools import TOOLS
 from aps_app.agents.conversation import run_turn
 from aps_app.agents.ollama import load_profiles
@@ -17,6 +18,9 @@ from planner.errors import PlannerError
 
 def install(app, projects, authorize, json_body):
     profiles = load_profiles(os.environ.get('APS_OLLAMA_PROFILES'))
+    clouds = cloud_profiles(os.environ.get('APS_CLOUD_MODELS'))
+    if clouds.keys() & profiles.keys():
+        raise PlannerError('AGENT_CLOUD_PROFILE_INVALID', 'У профилей Ollama и облака должны быть разные ID')
     prefix = '/api/v1/projects/{project_id}/agents/ollama'
 
     def access(project, request, mutation=False):
@@ -80,6 +84,31 @@ def install(app, projects, authorize, json_body):
             raise PlannerError('AUTH_REQUIRED', 'Диалог принадлежит личному сеансу APS')
         return actor
 
+    def cloud_connection(identity, request):
+        if identity not in clouds or request.headers.get('x-aps-provider-id') != identity:
+            raise PlannerError('AGENT_PROVIDER_KEY_REQUIRED', 'Подключите ключ выбранного профиля')
+        if request.url.scheme != 'https' and request.url.hostname not in {'127.0.0.1', 'localhost', '::1'}:
+            raise PlannerError('AGENT_PROVIDER_TLS_REQUIRED', 'Передача личного ключа требует HTTPS')
+        return clouds[identity].authenticated(request.headers.get('x-aps-provider-key'))
+
+    cloud_path = '/api/v1/projects/{project_id}/agents/cloud'
+
+    @app.get(cloud_path)
+    def cloud_registry(project_id: str, request: Request):
+        named(project_id, request)
+        return {'profiles': [profile.public() for profile in clouds.values()]}
+
+    @app.post(cloud_path + '/{profile_id}/models')
+    async def cloud_inventory(project_id: str, profile_id: str, request: Request):
+        await run_in_threadpool(named, project_id, request, True)
+        if await json_body(request):
+            raise PlannerError('AGENT_SETTINGS_INVALID', 'Модели выбираются из профиля установки')
+        try:
+            async with asyncio.timeout(12), cloud_connection(profile_id, request).client() as provider:
+                return await provider.inventory()
+        except TimeoutError:
+            raise PlannerError('AGENT_PROVIDER_TIMEOUT', 'Истекло время чтения моделей провайдера') from None
+
     @app.get(session_path)
     def list_chats(project_id: str, request: Request, branch_id: str):
         actor = named(project_id, request)
@@ -100,7 +129,8 @@ def install(app, projects, authorize, json_body):
         existing = await run_in_threadpool(chats.existing, project_id, actor['user_id'], identity, fingerprint)
         if existing is not None:
             return existing
-        profile = configured(body['profile'])
+        profile = (cloud_connection(body['profile'], request) if body['profile'] in clouds
+                   else configured(body['profile']))
         try:
             async with asyncio.timeout(10), profile.client() as provider:
                 model = await provider.model(body['model'], body['digest'])
@@ -120,11 +150,16 @@ def install(app, projects, authorize, json_body):
         body = await json_body(request)
         if set(body) != {'version', 'prompt', 'context'}:
             raise PlannerError('AGENT_TURN_INVALID', 'Нужны версия, вопрос и видимый контекст')
+        key = request.headers.get('idempotency-key')
+        current = await run_in_threadpool(chats.read, project_id, actor['user_id'], chat_id)
+        identity = current['settings']['profile']['id']
+        profile = profiles.get(identity)
+        if current['settings']['profile'].get('personal_key') and not any(turn['request_key']==key for turn in current['turns']):
+            profile = cloud_connection(identity, request)
         chat, started = await run_in_threadpool(chats.begin, project_id, actor['user_id'], chat_id,
-            key=request.headers.get('idempotency-key'), **body)
+            key=key, **body)
         if not started:
             return chat
-        profile = profiles.get(chat['settings']['profile']['id'])
         return await run_turn(chats, app, actor, project_id, chat, profile, str(request.base_url))
 
     @app.post(session_path + '/{chat_id}/turns/{turn_id}/cancel')

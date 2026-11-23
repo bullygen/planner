@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { projectUrl, request } from './api.ts';
 import type { Branch } from './api.ts';
 
-type Connection = { workspace_id: string; generation: number; origin: string; url: string; isolation: string };
+type Connection = { workspace_id: string; generation: number; origin: string; url: string; isolation: string; can_stop?: boolean };
 type Handoff = Connection & { ticket: string; ticket_expires: number };
 
 export default function HostedIDE({ project, branch, graph, onVisible }: {
   project: string; branch: Branch; graph: string; onVisible: (workspace: string | null) => void;
 }) {
-  const [opened, setOpened] = useState<Connection | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [opened, setOpened] = useState<Connection | null>(null), [pending, setPending] = useState<'open'|'stop'|null>(null), [error, setError] = useState('');
   const alive = useRef(true);
   const connecting = useRef(false), refresh = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -17,15 +17,16 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     const timer = setInterval(() => { void refresh.current?.(); }, 240000);
     return () => clearInterval(timer);
   }, [opened?.workspace_id, opened?.generation]);
-  async function connect() {
+  async function connect(renew = false) {
     if (connecting.current) return;
     connecting.current = true;
-    setBusy(true); setError('');
+    setPending('open'); setError('');
     try {
-      const workspace = await request<{ id: string }>(projectUrl(project) + '/workspaces', {
+      const workspace = opened ? { id: opened.workspace_id } : await request<{ id: string }>(projectUrl(project) + '/workspaces', {
         branch_id: branch.branch_id, revision: branch.revision, graph_name: graph,
       });
-      const handoff = await request<Handoff>(projectUrl(project) + '/workspaces/' + workspace.id + '/open', {});
+      const handoff = await request<Handoff>(projectUrl(project) + '/workspaces/' + workspace.id + '/open',
+        renew && opened ? { generation: opened.generation } : {});
       const url = new URL(handoff.url), base = new URL(handoff.origin);
       if (url.origin !== base.origin || url.origin === location.origin || url.username || url.password
           || base.pathname !== '/' || base.search || base.hash
@@ -41,18 +42,31 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
       if (checked.workspace_id !== workspace.id || checked.generation !== handoff.generation) throw new Error('Исполнитель IDE изменился; повторите открытие.');
       if (alive.current) {
         setOpened({ workspace_id: workspace.id, generation: handoff.generation,
-          origin: base.origin, url: url.toString(), isolation: handoff.isolation });
+          origin: base.origin, url: url.toString(), isolation: handoff.isolation, can_stop: handoff.can_stop });
         onVisible(workspace.id);
       }
     } catch (error) { if (alive.current) setError(String(error)); }
-    finally { connecting.current = false; if (alive.current) setBusy(false); }
+    finally { connecting.current = false; if (alive.current) setPending(null); }
   }
-  refresh.current = connect;
+  async function stop() {
+    if (!opened || connecting.current) return;
+    connecting.current = true;
+    setPending('stop'); setError('');
+    try {
+      const result = await request<{ state: string; generation: number }>(
+        projectUrl(project) + '/workspaces/' + opened.workspace_id + '/stop', { generation: opened.generation });
+      if (result.state !== 'STOPPED' || result.generation !== opened.generation) throw new Error('Остановка IDE не подтверждена.');
+      if (alive.current) { setOpened(null); onVisible(null); }
+    } catch (error) { if (alive.current) setError(String(error)); }
+    finally { connecting.current = false; if (alive.current) setPending(null); }
+  }
+  refresh.current = () => connect(true);
   return <section className={'hosted-ide' + (opened ? ' is-open' : '')} aria-label="IDE проекта">
-    <div className="hosted-ide-toolbar"><button disabled={busy || !branch.access.capabilities.includes('edit')} onClick={() => void connect()}>
-      {busy ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть code-server'}</button>
+    <div className="hosted-ide-toolbar"><button disabled={!!pending || !branch.access.capabilities.includes('edit')} onClick={() => void connect()}>
+      {pending === 'open' ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть code-server'}</button>
       {opened && <><span>{branch.branch_id} · code-server{opened.isolation === 'TRUSTED_LOCAL_FIXTURE' ? ' · локальная проверка' : ''}</span>
-        <button onClick={() => { setOpened(null); onVisible(null); }}>Закрыть панель IDE</button></>}
+        <button disabled={!!pending} onClick={() => { setOpened(null); onVisible(null); }}>Закрыть панель IDE</button>
+        {opened.can_stop && <button disabled={!!pending} onClick={() => void stop()}>{pending === 'stop' ? 'Остановка…' : 'Остановить IDE'}</button>}</>}
     </div>
     {error && <p role="alert">{error}</p>}
     {!opened && <p>Редактор открывается в личной рабочей области. Команды запуска APS отправляют расчёт в общую очередь.</p>}

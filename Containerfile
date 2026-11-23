@@ -52,6 +52,13 @@ RUN python scripts/planner/dependencies.py sync --with-science \
     && python -m pip download --only-binary=:all: --no-deps --dest /opt/science-wheels \
         -r external/learning/decision_transformer/requirements-extra.lock
 
+FROM science-builder AS native-builder
+# The operator mounts only the certification tables, read-only, during this build.
+RUN test -r /data/projects/model-inputs/models/soap/Files/de440.bsp \
+    && python scripts/planner/dependencies.py soap --data-root /data --soap-root /opt/aps/external/spacecraft/soap_runtime \
+    && python -c "from soap_adapter import SoapAdapter; s=SoapAdapter(root='/opt/aps/external/spacecraft/soap_runtime', data_root='/data/projects/model-inputs/models/soap').status(); assert s['runtime']['ok'] and s['active']['certified']" \
+    && chmod -R a+rX,go-w /opt/aps/external/spacecraft/soap_runtime
+
 FROM ${PYTHON_IMAGE} AS app-runtime
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -87,6 +94,10 @@ RUN python -m pip install --no-index --find-links /opt/aps/science-wheels \
     && python -I -c "import ariadna, ariadna_data, aps_decision_transformer; from transformers import DecisionTransformerModel" \
     && python -m pip freeze > /opt/aps/build/installed-python.lock
 USER 10001:10001
+
+FROM science-runtime AS native-science-runtime
+COPY --from=native-builder /opt/aps/external/spacecraft/soap_runtime /opt/aps/external/spacecraft/soap_runtime
+RUN python -I -c "from tempfile import TemporaryDirectory; from soap_adapter import SoapAdapter; t=TemporaryDirectory(); s=SoapAdapter(root='/opt/aps/external/spacecraft/soap_runtime',data_root=t.name).status(); assert s['runtime']['ok'] and s['active']['certified']"
 
 FROM ${APS_WORKSPACE_BASE} AS workspace
 COPY --from=workspace-builder /opt/aps/workspace-payload /opt/aps/ide
