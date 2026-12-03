@@ -190,3 +190,64 @@ def test_linger_required_before_installing_anything(host, monkeypatch):
         host_port.install('planner', '127.0.0.1', 8080, 8080)
     assert not (root / 'systemd').exists()
     assert not any('enable' in call for call in calls)
+
+
+@pytest.mark.skipif(any(Path(p).exists() for p in ('/run/.containerenv', '/.dockerenv')),
+                    reason='The host activation script runs outside containers')
+def test_copied_host_script_needs_no_host_python_or_checkout(tmp_path):
+    import os
+    import shutil
+
+    script = tmp_path / 'copied.sh'
+    host_port.write_host_script(script, bind='127.0.0.1', listen_port=18088, host='0.0.0.0', target_port=8080)
+    tools = tmp_path / 'host tools $5 & 10%'
+    tools.mkdir()
+    for name in ('sed', 'flock', 'ln', 'rm', 'cmp', 'mktemp', 'mkdir'):
+        (tools / name).symlink_to(shutil.which(name))
+    container_id = 'e' * 64
+    mocks = {
+        'podman': 'case "$1" in inspect) echo "' + container_id + ' true" ;; exec) exit 0 ;; *) exit 2 ;; esac',
+        'id': 'case "$1" in -u) echo 1000 ;; -un) echo aps ;; esac',
+        'loginctl': 'echo yes',
+        'systemctl': '''[ "$1" = --user ] || exit 2
+shift
+echo "$*" >> "$CALLS"
+case "$1" in
+    is-active) [ -e "$ACTIVE" ] ;;
+    start) [ -z "${BUSY:-}" ] && : > "$ACTIVE" ;;
+    *) exit 0 ;;
+esac''',
+    }
+    for name, body in mocks.items():
+        program = tools / name
+        program.write_text('#!/bin/sh\n' + body + '\n')
+        program.chmod(0o755)
+    calls = tmp_path / 'systemctl.log'
+    active = tmp_path / 'active'
+    env = dict(os.environ, PATH=str(tools), XDG_CONFIG_HOME=str(tmp_path / 'config'),
+               ACTIVE=str(active), CALLS=str(calls))
+    command = ['/bin/sh', str(script), 'experiment']
+    directory = tmp_path / 'config/systemd/user'
+    assert subprocess.run(command, cwd=tmp_path, env=dict(env, BUSY='1'), capture_output=True).returncode
+    assert not list(directory.glob('aps-port-*'))
+    subprocess.run(command, cwd=tmp_path, env=env, check=True)
+    expected = host_port.unit_files(str(tools / 'podman'), container_id, '127.0.0.1', 18088, 8080, system=False)
+    assert {f.name: f.read_text() for f in directory.iterdir()} == expected
+    subprocess.run(command, cwd=tmp_path, env=env, check=True)
+    assert calls.read_text().splitlines().count('start aps-port-18088.socket') == 2  # one busy, one successful
+    unit = directory / 'aps-port-18088.socket'
+    unit.write_text('Foreign socket\n')
+    assert subprocess.run(command, cwd=tmp_path, env=env, capture_output=True).returncode
+    assert unit.read_text() == 'Foreign socket\n'
+
+
+def test_start_prepares_ipv6_endpoint_and_relay_in_copied_script(tmp_path):
+    script = tmp_path / 'publish-port.sh'
+    host_port.write_host_script(script, bind='::1', listen_port=18088, host='::', target_port=8080)
+    subprocess.run(['/bin/sh', '-n', str(script)], check=True)
+    rendered = script.read_text()
+    assert 'ListenStream=[::1]:18088' in rendered
+    assert "socket.create_connection(('::1', int(sys.argv[1]))" in rendered
+    with pytest.raises(ValueError):
+        host_port.write_host_script(script, bind='fe80::1%$(id)', listen_port=18088, host='::', target_port=8080)
+    assert script.read_text() == rendered

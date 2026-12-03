@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import runpy
 import signal
 import socket
 import subprocess
@@ -151,6 +152,8 @@ def supervise(commands, env, log_root, *, host, port, public_host, public_port,
                     print('Планировщик запущен в контейнере.\n'
                           f'Адрес при настроенном пробросе: http://{public_host}:{public_port}\n'
                           f'В контейнере: {host}:{port}. Журналы: {log_root}\n'
+                          f'Для первой публикации скопируйте на хост {log_root.parent / "publish-port.sh"} '
+                          'и выполните sh publish-port.sh ИМЯ_КОНТЕЙНЕРА.\n'
                           'Оставьте команду работать в tmux. Ctrl+C — остановка планировщика.', flush=True)
                 elif time.monotonic() >= deadline:
                     raise RuntimeError(f'Web не прошёл health за {startup_timeout} s; журналы: {log_root}')
@@ -196,6 +199,10 @@ def main(argv=None):
         environment = service_environment(data, manual if (manual / 'index.html').is_file() else active / 'docs',
                                           public_host, uuid.uuid4().hex)
         commands = role_commands(sys.executable, data, args.host, args.port)
+        # The isolated interpreter loads the deployment helper from this checkout.
+        publisher = runpy.run_path(str(Path(__file__).with_name('host-publish-port.py')))
+        publisher['write_host_script'](state / 'publish-port.sh', bind=args.public_host,
+                                       listen_port=args.public_port, host=args.host, target_port=args.port)
         supervise(commands, environment, state / 'logs', host=args.host, port=args.port,
                   public_host=public_host, public_port=args.public_port, shutdown_timeout=args.shutdown_timeout)
 

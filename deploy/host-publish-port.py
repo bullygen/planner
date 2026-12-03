@@ -1,8 +1,9 @@
-"""Однократная публикация порта существующего Podman-контейнера на host.
+"""Однократная публикация порта существующего Podman-контейнера.
 
 systemd принимает TCP; podman exec передаёт байты в loopback контейнера.
 Контейнер не пересоздаётся, его адрес и сетевой режим не используются.
-Требуются только уже установленные Podman, systemd и стандартный Python 3.
+При старте APS готовит автономный sh для хоста. Здесь также доступен Python CLI
+для установки тех же unit-файлов непосредственно на хосте.
 """
 
 import argparse
@@ -14,17 +15,18 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 from pathlib import Path
 
 # Этот небольшой соединитель исполняется Python из ОС контейнера. Ни пакеты
 # приложения, ни изменяемые пути checkout/venv для проброса не требуются.
-RELAY = '''import os
+RELAY_TEMPLATE = '''import os
 import socket
 import sys
 import threading
 
 def forward():
-    with socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=5) as backend:
+    with socket.create_connection((%r, int(sys.argv[1])), timeout=5) as backend:
         backend.settimeout(None)
         def upload():
             try:
@@ -53,6 +55,7 @@ except OSError as error:
     print('APS port: ' + str(error), file=sys.stderr)
     sys.exit(1)
 '''
+RELAY = RELAY_TEMPLATE % '127.0.0.1'
 
 
 def run(*args, check=True):
@@ -71,11 +74,11 @@ def quote_unit(argument):
     return json.dumps(str(argument), ensure_ascii=False).replace('%', '%%').replace('$', '$$')
 
 
-def unit_files(podman, container_id, bind, listen_port, target_port, *, system):
+def unit_files(podman, container_id, bind, listen_port, target_port, *, system, target_host='127.0.0.1'):
     name = f'aps-port-{listen_port}'
     endpoint = f'[{bind}]:{listen_port}' if ':' in bind else f'{bind}:{listen_port}'
     command = [podman, 'exec', '--interactive', '--detach-keys=', '--user', '0',
-               container_id, '/usr/bin/python3', '-I', '-c', RELAY, str(target_port)]
+               container_id, '/usr/bin/python3', '-I', '-c', RELAY_TEMPLATE % target_host, str(target_port)]
     marker = '# Managed by APS host-publish-port.py\n'
     # ID сохраняет привязку к тому же контейнеру после restart. Если контейнер
     # удалён, одинаковое имя у другого контейнера не перенаправляет ему трафик.
@@ -85,7 +88,7 @@ def unit_files(podman, container_id, bind, listen_port, target_port, *, system):
 Description=APS TCP port {listen_port}
 
 [Socket]
-ListenStream={endpoint}
+ListenStream={endpoint.replace('%', '%%')}
 Accept=yes
 FreeBind=yes
 MaxConnections=128
@@ -104,6 +107,35 @@ StandardOutput=socket
 StandardError=journal
 ''',
     }
+
+
+def write_host_script(destination, *, bind, listen_port, host, target_port):
+    """Prepare a stand-alone POSIX shell installer inside the container."""
+    public = ipaddress.ip_address(bind)
+    if getattr(public, 'scope_id', None) and not re.fullmatch(r'[A-Za-z0-9_.+-]+', public.scope_id):
+        raise ValueError('Некорректное имя сетевого интерфейса в публичном IPv6-адресе.')
+    address = ipaddress.ip_address(host)
+    if address.is_unspecified:
+        address = ipaddress.ip_address('127.0.0.1' if address.version == 4 else '::1')
+    units = unit_files('@PODMAN_PATH@', '@CONTAINER_ID@', bind, listen_port, target_port,
+                       system=False, target_host=str(address))
+    name = f'aps-port-{listen_port}'
+    script = Path(__file__).with_name('publish-port.sh.in').read_text()
+    endpoint = f'[{bind}]:{listen_port}' if ':' in bind else f'{bind}:{listen_port}'
+    socket_unit = units[name + '.socket'].replace('WantedBy=default.target', 'WantedBy=@WANTED_BY@')
+    for token, value in (('@LISTEN_PORT@', str(listen_port)), ('@TARGET_PORT@', str(target_port)),
+                         ('@ENDPOINT@', endpoint), ('@SOCKET_UNIT@', socket_unit.rstrip()),
+                         ('@SERVICE_UNIT@', units[name + '@.service'].rstrip())):
+        script = script.replace(token, value)
+    fd, filename = tempfile.mkstemp(dir=destination.parent)
+    temporary = Path(filename)
+    try:
+        with os.fdopen(fd, 'w') as output:
+            output.write(script)
+            os.fchmod(fd, 0o755)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def install(container, bind, listen_port, target_port):
