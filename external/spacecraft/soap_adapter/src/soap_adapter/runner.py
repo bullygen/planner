@@ -111,7 +111,9 @@ class SoapRunner:
         run_dir = input_file.parent
         stdout_path = run_dir / "stdout.txt"
         stderr_path = run_dir / "stderr.txt"
-        command = (str(self.executable), input_file.name)
+        # Both supported consoles read one input filename on stdin. In v0.2.3
+        # an additional argv element selects the multi-spacecraft list format.
+        command = (str(self.executable),)
         started = time.monotonic()
         reason = "completed"
         last_sizes: tuple[int, ...] | None = None

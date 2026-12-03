@@ -218,7 +218,7 @@ def status_from_issues(issues: Iterable[SimulationIssue]) -> SimulationStatus | 
         "17",
         "LOCAL_",
     )
-    if all(issue.code.startswith(input_prefixes) for issue in errors):
+    if all(issue.code.startswith(input_prefixes) or issue.code == "SRP_UNAVAILABLE" for issue in errors):
         return SimulationStatus.INPUT_INVALID
     if any(issue.code == "TIMEOUT" for issue in errors):
         return SimulationStatus.TIMEOUT

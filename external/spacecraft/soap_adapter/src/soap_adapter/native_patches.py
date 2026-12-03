@@ -1,4 +1,4 @@
-"""Версионированные точечные исправления pinned SOAP v0.2.0 при сборке.
+"""Версионированные точечные исправления pinned SOAP v0.2.3 при сборке.
 
 Upstream checkout не меняется. Проверяется SHA256 исходного файла, затем
 исправляется его копия в staging. Receipt входит в паспорт native installation.
@@ -10,7 +10,27 @@ Upstream checkout не меняется. Проверяется SHA256 исхо�
 """
 
 import hashlib
+import os
 from pathlib import Path
+import subprocess
+
+
+POLYGON_PATCH = Path(__file__).with_name("data") / "polygon-optics.patch"
+
+
+def _apply_polygon_profile(source_dir):
+    """Apply the console's polygon optics profile in the staged source tree."""
+    root = Path(source_dir).resolve()
+    files = [root / line.removeprefix("+++ b/") for line in POLYGON_PATCH.read_text().splitlines()
+             if line.startswith("+++ b/")]
+    before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    # A staging directory can be inside the APS checkout or an independent Git clone.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    subprocess.run(["git", "apply", "--ignore-space-change", "--whitespace=nowarn", str(POLYGON_PATCH)],
+                   cwd=root, env=env, check=True)
+    return [{"file": path.name, "before_sha256": before[path],
+             "after_sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in files]
 
 
 def apply_patches(source_dir):
@@ -20,7 +40,7 @@ def apply_patches(source_dir):
     before = hashlib.sha256(original).hexdigest()
     expected = "f076e7126abcb99234bb95d28e643fc2e29b29a0ee0e903222da879b885d281e"
     if before != expected:
-        raise RuntimeError("SOAP native patch: исходный attitude_integrator.cpp не совпадает с pinned v0.2.0")
+        raise RuntimeError("SOAP native patch: исходный attitude_integrator.cpp не совпадает с pinned v0.2.3")
     content = original.decode().replace("\r\n", "\n")
     replacements = [
         # elapsed_time здесь — число шагов, а target.start_time-time — секунды.
@@ -59,15 +79,15 @@ def apply_patches(source_dir):
     output_path = Path(source_dir) / "integrator.cpp"
     output_original = output_path.read_bytes()
     output_before = hashlib.sha256(output_original).hexdigest()
-    if output_before != "e817e6e09296b8410acfb305cb4967b7a6cb7b4ec105d0536bff55a05a38f9c9":
-        raise RuntimeError("SOAP native patch: integrator.cpp не совпадает с pinned v0.2.0")
+    if output_before != "78b76ba6a39e28231474054db0acf994ee15884c2b624521fa651bba16da7752":
+        raise RuntimeError("SOAP native patch: integrator.cpp не совпадает с pinned v0.2.3")
     # Fixed-step ветка должна публиковать реальный конечный отсчёт, даже если
     # interval не кратен output_step. Adaptive ветка уже содержит эту проверку.
     output_text = output_original.decode()
-    if output_text.count("if (elapsed_time == output_time)") != 1:
+    if output_text.count("if (elapsed_time >= output_time - 1e-9)") != 1:
         raise RuntimeError("SOAP native patch: изменился контекст terminal telemetry")
-    output_text = output_text.replace("if (elapsed_time == output_time)",
-                                      "if ((elapsed_time == output_time) || (elapsed_time == interval))")
+    output_text = output_text.replace("if (elapsed_time >= output_time - 1e-9)",
+                                      "if ((elapsed_time >= output_time - 1e-9) || (elapsed_time >= interval - 1e-9))")
     # В input.cpp SOAP добавляет инерцию маховиков к корпусу. Нельзя получать
     # omega делением ang_* на исходные три spacecraft.inertia_tensor.
     # getAngularVelocity хранит лишь входное значение: setAngularMomentum
@@ -94,8 +114,8 @@ def apply_patches(source_dir):
     scan_path = Path(source_dir) / "satellite.cpp"
     scan_original = scan_path.read_bytes()
     scan_before = hashlib.sha256(scan_original).hexdigest()
-    if scan_before != "a60766c9b03a2d49c463da6f439e672e1cd0e0e8d69d0f49f8aadef39dc5c4b0":
-        raise RuntimeError("SOAP native patch: satellite.cpp не совпадает с pinned v0.2.0")
+    if scan_before != "1cdd7b2d47b42d28a74540f552d654580c35fdb999410bdbd2ce8c6ce9c563ce":
+        raise RuntimeError("SOAP native patch: satellite.cpp не совпадает с pinned v0.2.3")
     scan_text = scan_original.decode()
     if scan_text.count("oi.target_momentum = scan_velocities[i];") != 2:
         raise RuntimeError("SOAP native patch: изменился контекст scan command")
@@ -108,7 +128,7 @@ def apply_patches(source_dir):
     control_original = control_path.read_bytes()
     control_before = hashlib.sha256(control_original).hexdigest()
     if control_before != "14c6c88ce086b098b638fd2d6f549b2c7054bdc9148bf847ee3474f5faf6efb4":
-        raise RuntimeError("SOAP native patch: control.cpp не совпадает с pinned v0.2.0")
+        raise RuntimeError("SOAP native patch: control.cpp не совпадает с pinned v0.2.3")
     control_text = control_original.decode()
     if control_text.count("speed = 3.0 * angle / 2.0 * time;") != 1:
         raise RuntimeError("SOAP native patch: изменился контекст slew speed")
@@ -124,12 +144,12 @@ def apply_patches(source_dir):
     orbit_files = _patch_orbit_grid(source_dir)
     from soap_adapter.native_propulsion import patch_propulsion
     propulsion_files = patch_propulsion(source_dir)
-    return {"id": "soap-v0.2.0-propulsion-v8", "files": [
+    return {"id": "soap-v0.2.3-polygon-optics-v1", "files": [
                 {"file": path.name, "before_sha256": before, "after_sha256": hashlib.sha256(patched).hexdigest()},
                 {"file": output_path.name, "before_sha256": output_before, "after_sha256": hashlib.sha256(output_patched).hexdigest()},
                 {"file": scan_path.name, "before_sha256": scan_before, "after_sha256": hashlib.sha256(scan_patched).hexdigest()},
                 {"file": control_path.name, "before_sha256": control_before, "after_sha256": hashlib.sha256(control_patched).hexdigest()},
-                *orbit_files, *propulsion_files],
+                *orbit_files, *propulsion_files, *_apply_polygon_profile(source_dir)],
             "patch_implementation_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
@@ -149,7 +169,7 @@ Time, чтобы длительные сетки не накапливали о�
     for name, sha in expected.items():
         raw = (Path(source_dir) / name).read_bytes()
         if hashlib.sha256(raw).hexdigest() != sha:
-            raise RuntimeError('SOAP orbit patch: исходник не совпадает с pinned v0.2.0: ' + name)
+            raise RuntimeError('SOAP orbit patch: исходник не совпадает с pinned v0.2.3: ' + name)
         texts[name] = raw.decode().replace('\r\n', '\n')
     header = texts['orbit_integrator.h']
     marker = '\tint getNextState(Satellite&, Time&);'

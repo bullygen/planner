@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/afraerman/soap_development.git",
-  "commit": "34eda75ac1a18e5ab63a90b88aa619a2bc740a15",
-  "tag": "v0.2.0",
+  "commit": "4f958c6274918a75e7cdfa1995b9da2e7c487960",
+  "tag": "v0.2.3",
   "reference_inputs": {
     "test.json": {
       "sha256": "8d397f66404f8c37863fbdd9157b72fbfc5a5b09415864bdae3787e8d7ab52a9",

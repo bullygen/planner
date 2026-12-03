@@ -43,6 +43,7 @@
 | 1241_quaternion | `#1241_quaternion <array/type error>` | Quaternion должен содержать четыре числа. |
 | 1250_state_vector | `#1250_state_vector State not given` | Не задан state_vector и одновременно не задан orbit_file. |
 | 1251_state_vector | `#1251_state_vector <array/type error>` | State vector должен содержать шесть чисел. |
+| SRP_UNAVAILABLE | `#SRP_UNAVAILABLE <field> requires SRP.` | Параметр требует внешней трассировки SRP. В этой сборке доступна полигональная модель давления света. |
 | 1311_hdf5_file | `#1311_hdf5_file Invalid hdf5 filename <value>` | Некорректно задан путь к HDF5-геометрии. |
 | 1320_polygons.count | `#1320_polygons.count Count not given` | В polygons не задан count. |
 | 1321_polygons.count | `#1321_polygons.count Invalid value of polygons count <value>` | Некорректное количество полигонов. |

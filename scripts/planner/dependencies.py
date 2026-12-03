@@ -112,9 +112,13 @@ def build_soap_adapter_wheel():
         raise RuntimeError('Версия SOAP в самостоятельном модуле отличается от source lock')
     destination = REPOSITORY / 'build/wheels'
     destination.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation',
-                    '--wheel-dir', str(destination), str(REPOSITORY / 'external/spacecraft/soap_adapter')], check=True)
-    wheel = destination / 'asc_soap_adapter-0.2.0-py3-none-any.whl'
+    with tempfile.TemporaryDirectory(prefix='soap-adapter-wheel-', dir=destination) as produced:
+        subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation',
+                        '--wheel-dir', produced, str(REPOSITORY / 'external/spacecraft/soap_adapter')], check=True)
+        wheels = list(Path(produced).glob('asc_soap_adapter-*.whl'))
+        if len(wheels) != 1:
+            raise RuntimeError('Сборка должна создать ровно один wheel адаптера SOAP')
+        wheel = wheels[0].replace(destination / wheels[0].name)
     receipt = {'file': wheel.name, 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest()}
     (destination / 'soap-adapter-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt

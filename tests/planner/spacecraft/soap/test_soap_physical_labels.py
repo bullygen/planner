@@ -27,8 +27,9 @@ ROWS = ('2026-1-1T0:0:0 stop 1 10 10 1 -2 3 4 0\n'
         '2026-1-1T0:1:0 scan 1 2 2 0 0 0 0 0\n')
 
 
-def test_all_reported_native_fields_preserved_without_science_or_mass_inference(tmp_path):
-    path = tmp_path/'output_info.txt'; path.write_text(HEADER + ROWS)
+@pytest.mark.parametrize("preamble", ["", "Calculation_time 23.75\n"])
+def test_all_reported_native_fields_preserved_without_science_or_mass_inference(tmp_path, preamble):
+    path = tmp_path/'output_info.txt'; path.write_text(preamble + HEADER + ROWS)
     summary = parse_output_info(path)
     stop, slew, dump, scan = summary['records']
     assert stop == {'row_index': 0, 'start_time_utc': '2026-01-01T00:00:00Z', 'mode': 'stop',

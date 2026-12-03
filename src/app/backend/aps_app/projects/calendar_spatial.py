@@ -29,11 +29,12 @@ def position_spec(twin, plan):
     soap=provenance.get('soap_result') or {}
     identity=tuple(soap.get(k) if isinstance(soap,dict) else getattr(soap,k,None)
                    for k in ('simulator','release','format_id'))
-    if saved is None and identity==('soap','v0.2.0','simulator-result-1.0'):
-        # SOAP v0.2.0 feeds its geocentric GCRF position to the gravity transform.
+    if saved is None and identity in (('soap','v0.2.0','simulator-result-1.0'),
+                                      ('soap','v0.2.3','simulator-result-1.0')):
+        # SOAP feeds its geocentric GCRF position to the gravity transform.
         step=plan.scenario.config.get('soap_payload',{}).get('simulation',{}).get('output_step')
         saved={'frame':'GCRF','center':'Earth','table':'ephemeris','fields':['coord_x','coord_y','coord_z'],
-               'max_gap_s':step,'epoch_utc':plan.scenario.epoch_utc,'object_id':'spacecraft','provider':'SOAP v0.2.0'}
+               'max_gap_s':step,'epoch_utc':plan.scenario.epoch_utc,'object_id':'spacecraft','provider':f'SOAP {identity[1]}'}
     if not isinstance(saved,dict) or saved.get('center')!='Earth' or saved.get('epoch_utc')!=plan.scenario.epoch_utc:
         return None
     keys=saved.get('fields')
@@ -138,7 +139,7 @@ def orbit_track(rows,spec,plan,start,end,cursor,limit=256):
         rotations=earth_matrices(epoch,[row[0] for row in selected],*eop_values(plan.scenario.config))
         coordinates=np.einsum('nij,nj->ni',rotations,coordinates)
         transform='ERFA c2t06a (IAU 2006/2000A)'
-        if spec.get('provider')=='SOAP v0.2.0':
+        if spec.get('provider') in ('SOAP v0.2.0','SOAP v0.2.3'):
             from scipy.spatial.transform import Rotation
             from planner.physics.spacecraft.orientation import normalized
             orientation=plan.scenario.config.get('orientation') or {}

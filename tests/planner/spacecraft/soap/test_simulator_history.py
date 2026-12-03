@@ -16,7 +16,8 @@ import json
 from pathlib import Path
 import sys
 
-path = Path(sys.argv[1])
+assert len(sys.argv) == 1
+path = Path(input())
 payload = json.loads(path.read_text())
 simulation = payload.get("simulation", {})
 if "interval" not in simulation:

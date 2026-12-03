@@ -197,9 +197,6 @@ class SoapBuilder:
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DSOAP_BUILD_GUI=OFF",
                 "-DSOAP_BUILD_TESTS=OFF",
-                "-DSM3D_ENABLE_CUDA=OFF",
-                "-DSM3D_ENABLE_OPTIX=OFF",
-                "-DSM3D_ENABLE_PYTHON=OFF",
                 f"-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={Path(__file__).with_name('runtime_paths.cmake')}",
                 f"-DAPS_SOAP_RUNTIME_ROOT={self.root}",
                 f"-DAPS_SOAP_DATA_ROOT={self.data_root}",
@@ -257,25 +254,23 @@ class SoapBuilder:
         if any(issue.severity == "error" for issue in zero_issues) or not zero_report.complete:
             raise RuntimeError(f"zero-interval parser certificate failed: {zero_issues}")
 
-        invalid_dir = certification / "missing_interval"
-        invalid_dir.mkdir()
-        invalid = deepcopy(zero)
-        invalid["simulation"].pop("interval", None)
-        invalid["filenames"]["output"] = {
-            "save_path": (invalid_dir / "ephemeris.txt").as_posix(),
-            "telemetry_path": (invalid_dir / "telemetry.txt").as_posix(),
-            "output_info_path": (invalid_dir / "output_info.txt").as_posix(),
-        }
-        invalid_input = invalid_dir / "input.json"
-        self._write_input(invalid_input, invalid)
-        invalid_outcome = runner.run(invalid_input, invalid, timeout_seconds=15, validation_only=True)
-        invalid_issues = parse_soap_issues(
-            invalid_outcome.stdout,
-            invalid_outcome.stderr,
-            exit_code=invalid_outcome.exit_code,
-        )
-        if not any(issue.code == "1110_interval" for issue in invalid_issues):
-            raise RuntimeError("native input certificate did not report #1110_interval")
+        missing_interval = deepcopy(zero)
+        del missing_interval["simulation"]["interval"]
+        hdf_geometry = deepcopy(zero)
+        hdf_geometry["geometry"]["hdf5_file"] = "mesh.h5"
+        for name, invalid, expected in (("missing_interval", missing_interval, "1110_interval"),
+                                        ("hdf_geometry", hdf_geometry, "SRP_UNAVAILABLE")):
+            invalid_dir = certification / name
+            invalid_dir.mkdir()
+            invalid["filenames"]["output"] = {
+                key: str(invalid_dir / Path(path).name) for key, path in zero["filenames"]["output"].items()
+            }
+            invalid_input = invalid_dir / "input.json"
+            self._write_input(invalid_input, invalid)
+            outcome = runner.run(invalid_input, invalid, timeout_seconds=15, validation_only=True)
+            issues = parse_soap_issues(outcome.stdout, outcome.stderr, exit_code=outcome.exit_code)
+            if not any(issue.code == expected for issue in issues):
+                raise RuntimeError(f"native input certificate did not report #{expected}")
 
         physical_dir = certification / "short_physical"
         physical_dir.mkdir()

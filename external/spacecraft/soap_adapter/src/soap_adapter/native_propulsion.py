@@ -148,10 +148,10 @@ def patch_propulsion(source_dir):
     names = ("satellite.cpp", "satellite.h", "attitude_controller.h", "input.cpp",
              "attitude_integrator.cpp", "integrator.cpp", "control.cpp", "CMakeLists.txt")
     originals = {name: (root / name).read_bytes() for name in names}
-    expected = {"satellite.h": "f50a24e0084b6c1132decbb8c8a4f0f13b13e397ee7daf4bbecafcaa0bf9f6f5",
+    expected = {"satellite.h": "2ca3eade9759f278e712641bdbc14f3359a74176f5fa77f6abbf50f2ef0ba854",
                 "attitude_controller.h": "5c674ef430b6812200b7cdddf3e67632e2934b412dc72d0d7f5db9062ba048b5",
-                "input.cpp": "fedc74279c7172a9c148ec9fd7b44243e6fcf505297c2aaa8454688382743f55",
-                "CMakeLists.txt": "cc718958385b04cddeab45860d653cfaafbb0e46fa8be4c90f5432e9e34b6bf3"}
+                "input.cpp": "f839f082f9be6f33bc6f946adf2e294b44eae0c89d06ef3050c02beed1ba2e50",
+                "CMakeLists.txt": "578bb3cb653bd3d0047b57c43b44e747e8756d11c8335c91d2bc45fa3076d418"}
     # Эти четыре файла base patch не меняет: exact upstream identity обязательна.
     for name, sha in expected.items():
         if hashlib.sha256(originals[name]).hexdigest() != sha:
@@ -211,6 +211,10 @@ def patch_propulsion(source_dir):
         '    solve(inertia, momentum); return momentum;\n}\n')
     replace("control.cpp", 'mul(sat.getInertiaTensor().inverse(), moms3d)',
             'aps_velocity_from_momentum(sat.getInertiaTensor(), moms3d)', count=5)
+    # The angular rate along the unit slew axis also exists when its x component is zero.
+    replace("control.cpp", "local_angvel[0] / axis[0]", "local_angvel.dot(axis)", count=4)
+    replace("control.cpp", "aps_velocity_from_momentum(sat.getInertiaTensor(), moms3d)[0] / axis[0]",
+            "aps_velocity_from_momentum(sat.getInertiaTensor(), moms3d).dot(axis)")
     replace("attitude_integrator.cpp", "sat.setAngularMomentum(initial_momentum);",
         "sat.setAngularMomentum(initial_momentum);\n"
         "\t\tinitial_momentum = initial_momentum + sat.getGyrostatsMomentum() + sat.getReactionWheelsBlockMomentum3d();")

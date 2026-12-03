@@ -1,0 +1,2 @@
+# Unified diff context preserves whitespace from the pinned SOAP sources.
+polygon-optics.patch whitespace=-blank-at-eol,-space-before-tab

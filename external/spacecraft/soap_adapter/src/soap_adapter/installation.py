@@ -72,8 +72,9 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
     release = ReleaseInfo(tag=soap["tag"], commit=soap["commit"])
     wanted_lock = hashlib.sha256(source_lock.read_bytes()).hexdigest()
     wanted_assets = hashlib.sha256(assets_lock.read_bytes()).hexdigest()
-    recipe = hashlib.sha256(b''.join(Path(__file__).with_name(name).read_bytes() for name in
-        ('installation.py', 'lifecycle.py', 'runtime_paths.cmake', 'native_patches.py', 'native_propulsion.py'))).hexdigest()
+    recipe_files = ('installation.py', 'lifecycle.py', 'runtime_paths.cmake', 'native_patches.py',
+                    'native_propulsion.py', 'data/polygon-optics.patch')
+    recipe = hashlib.sha256(b''.join((Path(__file__).parent / name).read_bytes() for name in recipe_files)).hexdigest()
     identity = {'source_lock_sha256': wanted_lock, 'assets_lock_sha256': wanted_assets,
                 'build_recipe_sha256': recipe}
 

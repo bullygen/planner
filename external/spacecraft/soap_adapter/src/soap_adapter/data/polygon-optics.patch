@@ -1,0 +1,275 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -54,5 +54,4 @@
+         reaction_wheel.cpp
+         satellite.cpp
+-        srp_manager.cpp
+         state_vector.cpp
+         torques.cpp
+@@ -80,5 +79,4 @@
+         reaction_wheel.cpp
+         satellite.cpp
+-        srp_manager.cpp
+         state_vector.cpp
+         torques.cpp
+@@ -116,18 +114,4 @@
+     target_include_directories(${PROJECT_NAME} PRIVATE ${SOAP_JSON_H_DIR})
+ endif()
+-
+-include(FetchContent)
+-FetchContent_Declare(SRP
+-    GIT_REPOSITORY https://github.com/paulzap/Real-Time-Solar-Radiation-Pressure-Modeling.git
+-    GIT_TAG        main
+-    GIT_SHALLOW    TRUE)
+-
+-FetchContent_MakeAvailable(SRP)
+-
+-
+-target_link_libraries(${PROJECT_NAME}
+-    PRIVATE
+-    srp
+-)
+ 
+ if(WIN32)
+@@ -218,5 +202,4 @@
+         tests/position_vector_tests.cpp
+         tests/quaternion_tests.cpp
+-        tests/srp_manager_tests.cpp
+ 
+         
+@@ -232,5 +215,4 @@
+         reaction_wheel.cpp
+         satellite.cpp
+-        srp_manager.cpp
+         state_vector.cpp
+ 
+@@ -238,5 +220,4 @@
+     target_link_libraries(soap_tests PRIVATE
+         Catch2::Catch2WithMain
+-        srp
+         ${SOAP_SOFA}
+         ${SOAP_CSPICE}
+--- a/stdafx.h
++++ b/stdafx.h
+@@ -6,5 +6,5 @@
+ #include<fstream>
+ #include<sstream>
+-#include<format>
++#include<chrono>
+ #include<iomanip>
+ #include<cmath>
+@@ -29,5 +29,4 @@
+ #include<filenames.h>
+ #include<SpiceUsr.h>
+-#include "SRPLibrary.h"
+ 
+ #include<date_time.h>
+@@ -51,5 +50,4 @@
+ #include<attitude_integrator.h>
+ #include<full_motion_integrator.h>
+-#include<srp_manager.h>
+ #include<input.h>
+ 
+--- a/forces.cpp
++++ b/forces.cpp
+@@ -457,12 +457,5 @@
+ 	if (account_for_solar_pressure)
+ 	{
+-		if (sat.getHdfFile() != "")
+-		{
+-			auto res = SRPManager::getResult();
+-			double ef = Astrometry::getEclipseFactor();
+-
+-			forces += PositionVector({res.total_force[0], res.total_force[1], res.total_force[2]}) * ef;
+-		}
+-		else solarPressureForce(sat, time);
++		solarPressureForce(sat, time);
+ 	}
+ 	return forces;
+--- a/torques.cpp
++++ b/torques.cpp
+@@ -511,12 +511,5 @@
+ 	if (account_for_solar_pressure)
+ 	{
+-		if (sat.getHdfFile() != "")
+-		{
+-			auto res = SRPManager::getResult();
+-			double ef = Astrometry::getEclipseFactor();
+-
+-			torques += PositionVector({res.total_moment[0], res.total_moment[1], res.total_moment[2]}) * ef;
+-		}
+-		else solar_torque(sat, time);
++		solar_torque(sat, time);
+ 	}
+ 	return torques;
+--- a/input.cpp
++++ b/input.cpp
+@@ -1247,18 +1247,9 @@
+ 	}
+ 
+-	if (geometry.isMember("hdf5_file") && !geometry["hdf5_file"].isNull())
+-	{
+-		try {
+-			std::string hdf5_filename = geometry["hdf5_file"].asString();
+-			sat->setHdfFile(hdf5_filename);
+-			parameters_dict["Geometry"]["hdf5_file"] = true;
+-			//SRPManager::initSRPEngine(hdf5_filename);
+-			//SRPManager::warmupSRP();
+-		}
+-		catch (...)
+-		{
+-			std::cerr << "\033[31m#1311_hdf5_file Invalid hdf5 filename " << geometry["hdf5_file"] << "\033[0m\n";
+-			return 1;
+-		}
++	if (!geometry["hdf5_file"].isNull() &&
++	    !(geometry["hdf5_file"].isString() && geometry["hdf5_file"].asString().empty()))
++	{
++		std::cerr << "#SRP_UNAVAILABLE geometry.hdf5_file requires SRP.\n";
++		return 1;
+ 	}
+ 
+@@ -2280,36 +2271,8 @@
+ 	}
+ 
+-	if (forces.isMember("solar_pressure_holds") && !forces["solar_pressure_holds"].isNull())
+-	{
+-		int dur;
+-		if (!forces["solar_pressure_holds"].isInt())
+-		{
+-			std::cerr << "\033[31m#1781_solar_pressure_holds Invalid Value " << forces["solar_pressure_holds"] << " for steps duration\033[0m\n";
+-			return 1;
+-		}
+-		dur = forces["solar_pressure_holds"].asInt();
+-		if (dur <= 0)
+-		{
+-			std::cerr << "\033[31m#1782_solar_pressure_holds Invalid value: number of steps can't be less than 1, got " << dur << "\033[0m\n";
+-			return 1;
+-		}
+-		SRPManager::setHowOftenCalculate(dur);
+-	}
+-
+-	if (forces.isMember("max_reflections") && !forces["max_reflections"].isNull())
+-	{
+-		int max_reflections;
+-		if (!forces["max_reflections"].isInt())
+-		{
+-			std::cerr << "\033[31m#1791_max_reflections Invalid value " << forces["max_reflections"] << " for number of reflections\033[0m\n";
+-			return 1;
+-		}
+-		max_reflections = forces["max_reflections"].asInt();
+-		if (max_reflections <= 0)
+-		{
+-			std::cerr << "\033[31m#1792_max_reflections Invalid value: max reflections must be a natural number, not " << max_reflections << "\033[0m\n";
+-			return 1;
+-		}
+-		sat->setMaxReflections(max_reflections);
++	if (!forces["solar_pressure_holds"].isNull() || !forces["max_reflections"].isNull())
++	{
++		std::cerr << "#SRP_UNAVAILABLE solar_pressure_holds and max_reflections require SRP.\n";
++		return 1;
+ 	}
+ 
+--- a/integrator.cpp
++++ b/integrator.cpp
+@@ -362,8 +362,4 @@
+ 			// final step to match interval
+ 			if (elapsed_time + h > interval) h = interval - elapsed_time;
+-			if (!var_sat1.getHdfFile().empty())
+-			{
+-				SRPManager::launchJob(var_sat1, var_time1);
+-			}
+ 			integrationMethod(var_sat1, var_time1, h, from_the_start);
+ 			var_sat1.update();
+@@ -385,8 +381,4 @@
+ 			for (int i = 0; i < 2; i++)
+ 			{
+-				if (!var_sat2.getHdfFile().empty())
+-				{
+-					SRPManager::launchJob(var_sat2, var_time2);
+-				}
+ 				integrationMethod(var_sat2, var_time2, h, from_the_start);
+ 				var_sat2.update();
+@@ -412,8 +404,4 @@
+ 				var_time1 = *time;
+ 				from_the_start = true;
+-				if (!var_sat1.getHdfFile().empty())
+-				{
+-					SRPManager::launchJob(var_sat1, var_time1);
+-				}
+ 				integrationMethod(var_sat1, var_time1, h, from_the_start);
+ 				var_sat1.update();
+@@ -436,8 +424,4 @@
+ 				for (int i = 0; i < 2; i++)
+ 				{
+-					if (!var_sat2.getHdfFile().empty())
+-					{
+-						SRPManager::launchJob(var_sat2, var_time2);
+-					}
+ 					integrationMethod(var_sat2, var_time2, h, from_the_start);
+ 					var_sat2.update();
+@@ -517,8 +501,4 @@
+ 			
+ 			if (elapsed_time + h > interval) h = interval - elapsed_time;
+-			if (!satellite->getHdfFile().empty())
+-			{
+-				SRPManager::launchJob(*satellite, *time);
+-			}
+ 			
+ 			integrationMethod(*satellite, *time, h, from_the_start);
+--- a/main.cpp
++++ b/main.cpp
+@@ -86,16 +86,7 @@
+ 			try
+ 			{
+-				if (!satellite.getHdfFile().empty())
+-		        {
+-		            SRPManager::initSRPEngine(satellite.getHdfFile());
+-		            SRPManager::warmupSRP();
+-		        }
+ 				FullMotionIntegrator fullmotion(&satellite, &time, interval, step, output_step, false, screen_check);
+ 				fullmotion.integrate();
+ 
+-				if (!satellite.getHdfFile().empty())
+-		        {
+-		        	SRPManager::shutdown();
+-		        }
+ 			}
+ 			catch (...)
+@@ -126,16 +117,7 @@
+ 		{
+ 
+-			if (!satellite.getHdfFile().empty())
+-	        {
+-	            SRPManager::initSRPEngine(satellite.getHdfFile());
+-	            SRPManager::warmupSRP();
+-	        }
+ 			FullMotionIntegrator fullmotion(&satellite, &time, interval, step, output_step, false, screen_check);
+ 			fullmotion.integrate();
+ 
+-			if (!satellite.getHdfFile().empty())
+-	        {
+-	        	SRPManager::shutdown();
+-	        }
+ 		}
+ 		catch (...)
+--- a/qt_main_window.cpp
++++ b/qt_main_window.cpp
+@@ -280,9 +280,4 @@
+         try
+         {
+-            if (!sat_copy.getHdfFile().empty())
+-            {
+-                SRPManager::initSRPEngine(sat_copy.getHdfFile());
+-                SRPManager::warmupSRP();
+-            }
+ 
+             FullMotionIntegrator fullmotion(&sat_copy, &time_copy, interval, step, output_step, false, screen_check);
+@@ -290,8 +285,4 @@
+             fullmotion.integrate();
+             
+-            if (!sat_copy.getHdfFile().empty())
+-            {
+-                SRPManager::shutdown();
+-            }
+ 
+             std::cout << "\033[32m----------INTEGRATION COMPLETE------------\033[0m" << std::endl;

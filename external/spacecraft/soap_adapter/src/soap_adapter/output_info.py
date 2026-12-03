@@ -43,9 +43,17 @@ def parse_output_info(path):
 
     records = []
     with Path(path).open(encoding='utf-8', errors='strict') as stream:
-        if tuple(stream.readline().split()) != COLUMNS:
+        header = stream.readline().split()
+        header_line = 1
+        if header[:1] == ['Calculation_time']:
+            elapsed_ms = float(header[1]) if len(header) == 2 else math.nan
+            if not math.isfinite(elapsed_ms) or elapsed_ms < 0:
+                raise ValueError('output_info.txt: invalid SOAP calculation time')
+            header = stream.readline().split()
+            header_line += 1
+        if tuple(header) != COLUMNS:
             raise ValueError('output_info.txt: unsupported SOAP action table header')
-        for number, line in enumerate(stream, 2):
+        for number, line in enumerate(stream, header_line + 1):
             fields = line.split()
             if not fields:
                 continue

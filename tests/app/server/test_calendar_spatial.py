@@ -55,3 +55,10 @@ def test_incompatible_providers_have_no_guessed_orbit():
         assert position_spec(twin,p) is None
     twin.provenance['position_series']=spec;twin.telemetry_units['z']='km'
     assert position_spec(twin,p) is None
+
+
+@pytest.mark.parametrize('release', ['v0.2.0', 'v0.2.3'])
+def test_soap_orbit_keeps_release_provenance(release):
+    provenance = {'soap_result': {'simulator': 'soap', 'release': release, 'format_id': 'simulator-result-1.0'}}
+    twin = SimpleNamespace(provenance=provenance, telemetry_units={f'coord_{axis}': 'km' for axis in 'xyz'})
+    assert position_spec(twin, plan())['provider'] == f'SOAP {release}'
