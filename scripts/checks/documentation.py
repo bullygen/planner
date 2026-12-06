@@ -302,7 +302,7 @@ def check(root=ROOT, *, book=None):
         errors.extend(f'{relative}: {error}' for error in math_format_errors(text))
         normative = (relative.parts[0] in BOOK_SECTIONS and 'sources' not in relative.parts
                      and relative.name != 'PROGRESS.md')
-        evidence = relative == Path('agents/goal/ACCEPTANCE.md') or relative.is_relative_to('agents/tasks')
+        evidence = relative.is_relative_to('agents/tasks')
         if not evidence and re.search(r'\b[0-9a-fA-F]{16,64}\b', text):
             errors.append(f'Длинный служебный идентификатор: {relative}')
         if normative:
