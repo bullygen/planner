@@ -84,7 +84,7 @@ def main():
                   or path.name in {"pyproject.toml", "setup.py", "AGENTS.md"}},
         "tutorials": [str(path.relative_to(ROOT)) for path in selected if path.relative_to(ROOT).parts[0] == "tutorials"],
         "untracked_goal_files": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                                 for path in (ROOT / "docs/temporary/goal").glob("*.md")},
+                                 for path in (ROOT / "docs/agents/goal").glob("*.md")},
         "limits": {"memory_bytes": 1024**3, "swap_bytes": 0, "cpus": 1, "tasks": 128, "seconds": 60},
     }
     (destination / "checkout.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n")

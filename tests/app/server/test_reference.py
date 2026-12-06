@@ -26,7 +26,8 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
     manual = book.read('docs/planner/architecture/API.md')
     assert manual['content'].encode() == Path(manual['id']).read_bytes()
     assert book.read('docs/planner/TUTORIALS.md')['links']['../../tutorials/antenna/01_hierarchy.py']['id'] == 'tutorials/antenna/01_hierarchy.py'
-    assert not any('/temporary/' in key or '/sources/project/' in key or key.endswith('PROGRESS.md') for key in book.entries)
+    assert not any(key.startswith(('docs/agents/', '.codex/agents/'))
+                   or '/sources/project/' in key or key.endswith('PROGRESS.md') for key in book.entries)
 
 
 def test_search_download_and_installed_source_require_project_access(clients):
@@ -47,7 +48,8 @@ def test_search_download_and_installed_source_require_project_access(clients):
     source = owner.get(url + '/document', params={'id': 'src/planner/runtime/manipulator.py'})
     assert source.status_code == 200, source.text
     assert source.json()['kind'] == 'library_source' and 'class MissionPlanner' in source.json()['content']
-    for identifier in ('../../AGENTS.md', '/etc/passwd', 'src/planner/../../app/pyproject.toml', 'docs/temporary/SESSION.md'):
+    for identifier in ('../../AGENTS.md', '/etc/passwd', 'src/planner/../../app/pyproject.toml',
+                       'docs/agents/SESSION.md', '.codex/agents/aps_research.toml'):
         assert owner.get(url + '/document', params={'id': identifier}).status_code == 404
     assert owner.get(url + '/document', params={'id': row['id'], 'snapshot': 'old'}).status_code == 409
 

@@ -6,7 +6,10 @@
 
 # Локальные настройки и секреты не являются частью поставки.
 /.agents/
-/.codex/
+/.codex/*
+!/.codex/agents/
+/.codex/agents/*
+!/.codex/agents/aps_*.toml
 /.aws/
 /.vscode/*
 !/.vscode/settings.json

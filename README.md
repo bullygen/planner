@@ -11,7 +11,7 @@
 - [Установка в контейнере](docs/app/deployment/CONTAINER.md).
 - [Установка библиотеки `planner`](docs/planner/deployment/LIBRARY.md).
 - [Внешние библиотеки](docs/planner/external_modules/README.md).
-- [Образ результата и техническое задание](docs/temporary/goal/README.md).
+- [Образ результата и техническое задание](docs/agents/goal/README.md).
 
 Соберите опыт через [Python API](docs/planner/architecture/API.md) или начните
 с самостоятельного примера, в котором все входы заданы прямо в коде:

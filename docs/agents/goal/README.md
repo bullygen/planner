@@ -8,6 +8,8 @@
 | Архитектурные и ресурсные правила | [WORKING_RULES.md](../WORKING_RULES.md) |
 | Стек и разделение кода | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Данные, каталог, граф/код, очередь, MCP | [CONTRACTS.md](CONTRACTS.md) |
+| Подключение агента к приложению | [AGENT_ACCESS.md](AGENT_ACCESS.md) |
+| Пользовательский Python, генераторы и коллекции | [PROJECT_CODE.md](PROJECT_CODE.md) |
 | Экраны и сценарии взаимодействия | [INTERFACES.md](INTERFACES.md) |
 | Установка, безопасность, worker и GPU | [DEPLOYMENT.md](DEPLOYMENT.md) |
 | Переименование и миграция | [MIGRATION.md](MIGRATION.md) |

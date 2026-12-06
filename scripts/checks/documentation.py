@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-SECTIONS = {'planner', 'app', 'temporary'}
+SECTIONS = {'planner', 'app', 'agents'}
 ROOT_FILES = {'README.md'}
 OPTIONAL_ROOT_FILES = {'PROGRESS.md'}  # Requested entrypoint; detailed status stays in docs/app.
 BOOK_SECTIONS = {
@@ -270,7 +270,7 @@ def check(root=ROOT, *, book=None):
                 item.is_file() and item.name not in ROOT_FILES | OPTIONAL_ROOT_FILES):
             errors.append(f'Не предусмотрено в корне docs: {item.name}')
     for forbidden in ('previous_docs', 'archive', 'archives'):
-        if any(path.is_dir() and path.name == forbidden for path in (docs / 'temporary').rglob('*')):
+        if any(path.is_dir() and path.name == forbidden for path in (docs / 'agents').rglob('*')):
             errors.append('Полная копия прежней документации не допускается: ' + forbidden)
     for name in ROOT_FILES:
         if not (docs / name).is_file():
@@ -302,7 +302,8 @@ def check(root=ROOT, *, book=None):
         errors.extend(f'{relative}: {error}' for error in math_format_errors(text))
         normative = (relative.parts[0] in BOOK_SECTIONS and 'sources' not in relative.parts
                      and relative.name != 'PROGRESS.md')
-        if re.search(r'\b[0-9a-fA-F]{16,64}\b', text):
+        evidence = relative == Path('agents/goal/ACCEPTANCE.md') or relative.is_relative_to('agents/tasks')
+        if not evidence and re.search(r'\b[0-9a-fA-F]{16,64}\b', text):
             errors.append(f'Длинный служебный идентификатор: {relative}')
         if normative:
             forbidden = (r'\b(?:W\d{2}|P[1-8])\b|\b20\d{2}[-_]\d{2}[-_]\d{2}\b|'
