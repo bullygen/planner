@@ -115,7 +115,7 @@ def test_runtime_wheel_check_precedes_service_stop(tmp_path, monkeypatch, fault)
     check = next(args for args in calls if "/opt/aps/check_runtime.py" in args)
     assert images["runtime"] in check and images["builder"] not in check
     assert "-I" in check and "--network=none" in check and "--read-only" in check
-    assert check[-4:] == ['--docs-root', '/opt/aps/docs', '--expected-planner-revision', 'a'*40]
+    assert check[-2:] == ['--expected-planner-revision', 'a'*40]
     assert "--memory=4G" in check and "--memory-swap=4G" in check
     assert "-v" not in check and "--secret" not in check
 

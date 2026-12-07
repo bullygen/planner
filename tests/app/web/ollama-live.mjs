@@ -37,7 +37,7 @@ try {
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
   } else await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
-  await page.getByRole('button', { name: 'Код', exact: true }).click();
+  await page.getByRole('button', { name: 'IDE', exact: true }).click();
   await page.getByRole('tab', { name: 'Агент', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'Агент', exact: true });
   await panel.getByLabel('Способ подключения').selectOption('ollama');
@@ -54,7 +54,7 @@ try {
       const write = receipt.turn.tools.find(t => t.tool === 'save_project_article' && t.receipt?.status === 'SAVED');
       if (!write) throw new Error('Model did not publish an article');
       await expect(panel.locator('.article-receipt')).toHaveAttribute('data-commit',write.receipt.commit);
-      await panel.getByRole('button', { name: /^Открыть (antenna\.md|статью) в «Знаниях»$/ }).click();
+      await panel.getByRole('button', { name: /^Открыть (antenna\.md|статью) в разделе «Документация»$/ }).click();
       const pinned = page.getByRole('region', { name: 'Версия статьи из квитанции' });
       await expect(pinned).toHaveAttribute('data-commit',write.receipt.commit);
       await expect(pinned).toContainText('Integration time is measured in seconds.');

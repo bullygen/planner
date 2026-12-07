@@ -25,7 +25,7 @@ try {
     await expect(page.locator('.react-flow__node[data-id="' + id + '"]')).toHaveCount(1);
   }
   await page.locator('.react-flow__node[data-id="measure_a"]').click();
-  await page.getByRole('button', { name: 'Код', exact: true }).click();
+  await page.getByRole('button', { name: 'IDE', exact: true }).click();
   await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();
   const navigation = page.getByRole('navigation', { name: 'Шаги в исходнике' });
   await expect(navigation.getByRole('button', { name: 'measure_a', exact: true })).toHaveAttribute('aria-pressed', 'true');

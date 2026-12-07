@@ -32,4 +32,4 @@ where = ["backend"]
 include = ["aps_app*"]
 
 [tool.setuptools.package-data]
-aps_app = ["web_assets/*", "web_assets/assets/*", "web_assets/cesium/**/*", "reference_data/*", "third_party/*"]
+aps_app = ["web_assets/*", "web_assets/assets/*", "web_assets/cesium/**/*", "reference_data/*", "scenario_inputs/*.json.gz", "third_party/*"]

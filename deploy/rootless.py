@@ -484,8 +484,6 @@ def validate_images(config, release, python):
             image,
             "-I",
             "/opt/aps/check_runtime.py",
-            "--docs-root",
-            "/opt/aps/docs",
             capture=True,
         )
         report = json.loads(raw)

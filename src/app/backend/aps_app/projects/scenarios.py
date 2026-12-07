@@ -1,0 +1,73 @@
+"""Approved input snapshots and their original editable tutorial programs."""
+
+import gzip
+import json
+from functools import lru_cache
+from importlib.resources import files
+
+from aps_app.code.embedded import declaration
+from aps_app.code.project_source import parse
+from aps_app.reference.book import ReferenceBook
+from planner.domain import ArtifactRef, MissionProject, PipelineDefinition
+from planner.errors import PlannerError
+
+SCENARIOS = {
+    'S01': ('Космическая РСДБ космос–Земля', '11_svlbi_image_example.py'),
+    'S02': ('Одиночный космический телескоп', '13_single_dish_program.py'),
+    'S03': ('Наземная РСДБ и ПВЗ', '14_ground_eop_session.py'),
+    'S04': ('Солнечный мониторинг', '16_solar_monitor.py'),
+    'S05': ('Группировка аппаратов', '09_system_downlink.py'),
+    'S06': ('Графовый Transformer', '18_graph_schedule.py'),
+    'S07': ('Перенос Decision Transformer', '19_decision_transformer.py'),
+    'S08': ('Форма солнечного экрана', '17_sunshade_geometry.py'),
+    'S09': ('РСДБ космос–космос', '15_space_space_visibility.py'),
+}
+
+
+def catalogue():
+    return [{'id': key, 'title': title} for key, (title, _) in SCENARIOS.items()]
+
+
+@lru_cache(maxsize=len(SCENARIOS))
+def load(key):
+    title, filename = SCENARIOS[key]
+    raw = files('aps_app').joinpath('scenario_inputs', key + '.json.gz').read_bytes()
+    snapshot = json.loads(gzip.decompress(raw))
+    source_id = 'tutorials/scenarios/' + filename
+    book = ReferenceBook()
+    source = book.content(source_id)
+    if book.entries[source_id]['sha256'] != snapshot['source_sha256']:
+        raise PlannerError('SOURCE_INTEGRITY', 'Обновите снимок входов после изменения программы', scenario=key)
+    description = declaration(source)[3]
+    program = parse(description, {'main.py': source}).document()
+    return title, snapshot, program
+
+
+def input_files(root, snapshot):
+    """Resolve the installation inputs before reserving a new project."""
+    inputs = []
+    if snapshot['files']:
+        try:
+            import ariadna_data
+        except ImportError as error:
+            raise PlannerError('INPUT_INVALID', 'Для опыта нужна полная установка APS с ARIADNA') from error
+        catalogues = ariadna_data.catalogue_directory()
+        for key, value in snapshot['files'].items():
+            ref = ArtifactRef.from_dict(value)
+            if key == 'ephemeris':
+                source = root / 'projects/model-inputs/models/ariadna/linux_p1550p2650.440t'
+            else:
+                source = catalogues / ('EOPC04_14_IAU2000_62-now.cat' if key == 'eop' else key)
+            if not source.is_file():
+                raise PlannerError('INPUT_INVALID', 'Для опыта нужен установленный файл ARIADNA', file=source.name)
+            inputs.append((source, ref))
+    return inputs
+
+
+def populate(store, project, snapshot, program, inputs):
+    """Use only the packaged snapshot and fixed installation paths. No tutorial code runs here."""
+    for path, ref in inputs:
+        store.put_artifact_file(project.name, path, role=ref.role, media_type=ref.media_type, expected_reference=ref)
+    for item in MissionProject.from_dict(snapshot['project']).get_items():
+        project.add_item(item)
+    project.add_item(PipelineDefinition.from_dict(program['entity']))

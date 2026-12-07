@@ -446,7 +446,7 @@ def up(config, root):
         "podman", "run", *build_resources(config), *build_environment(config), "--rm", "--network=none",
         "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--workdir", "/tmp",
         "--entrypoint", "python", images["runtime"], "-I", "/opt/aps/check_runtime.py",
-        "--docs-root", "/opt/aps/docs", "--expected-planner-revision", revision], capture=True))
+        "--expected-planner-revision", revision], capture=True))
     verify_runtime(runtime_check, repository, revision)
     receipt_path = root / "deployment.json"
     previous = json.loads(receipt_path.read_text()) if receipt_path.exists() else None

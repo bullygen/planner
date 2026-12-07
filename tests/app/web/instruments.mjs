@@ -340,11 +340,11 @@ try {
     await writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
     await page.screenshot({ path: path.join(output, 'execution.png'), fullPage: true });
     if (gallery) {
-      await page.getByRole('button', { name: 'Код', exact: true }).click();
+      await page.getByRole('button', { name: 'IDE', exact: true }).click();
       await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'workflow.py', exact: true })).toHaveValue(/PipelineDefinition/);
       await page.screenshot({ path: path.join(output, 'code.png'), fullPage: true });
-      await page.getByRole('button', { name: 'Знания', exact: true }).click();
+      await page.getByRole('button', { name: 'Документация', exact: true }).click();
       await page.getByRole('button', { name: 'Туториалы planner', exact: true }).click();
       await page.getByRole('link', { name: /19\. Одна динамическая антенна/ }).click();
       await expect(page.getByTestId('reference-code')).toContainText('attach_observing_instrument');

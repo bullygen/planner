@@ -174,7 +174,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
     } finally { if (mounted.current) setBusy(false); }
   }
   return <main className="knowledge">
-    <aside className="knowledge-navigation"><h2>Знания</h2>
+    <aside className="knowledge-navigation"><h2>Документация</h2>
       <button aria-pressed={contextOpen && !reference} onClick={() => { view.current++; onCloseTarget(); setContextOpen(true); setReference(null); }}>Текущий проект</button>
       <label>Поиск по справке<input value={search} onChange={event => setSearch(event.target.value)} /></label>
       <ReferenceNavigation project={project} query={docSearch} onSelect={target => { view.current++; onCloseTarget(); setReference(target); }} />

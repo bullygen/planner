@@ -165,7 +165,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         # A per-project counter has commit order, unlike a PostgreSQL sequence.
         return append_event(connection, project_id, kind, branch_id, revision)
 
-    def create(self, actor, *, title='Научный эксперимент'):
+    def create(self, actor, *, title='Научный эксперимент', scenario=None):
+        source = None
+        if scenario is not None:
+            from aps_app.projects.scenarios import SCENARIOS, input_files, load, populate
+            if not isinstance(scenario, str) or scenario not in SCENARIOS:
+                raise PlannerError('INPUT_INVALID', 'Выберите сценарий S01–S09')
+            label, snapshot, source = load(scenario)
+            inputs = input_files(self.store.root, snapshot)
+            title = scenario + ' · ' + label
         if not isinstance(title, str) or not 1 <= len(title) <= 256:
             raise PlannerError('INPUT_INVALID', 'Название должно содержать от 1 до 256 символов')
         project_id = MANAGED_PREFIX + uuid.uuid4().hex
@@ -175,12 +183,27 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             connection.execute(insert(projects).values(id=project_id, title=title, title_folded=title.casefold(), owner=actor, event_cursor=0, ready=0))
             connection.execute(insert(members).values(project_id=project_id, user_id=actor, policy=wire(policy('owner'))))
         project = self.store.create(project_id, title)
+        if source is not None:
+            populate(self.store, project, snapshot, source, inputs)
+            project.get_item('metadata').provenance.update(scenario=scenario,
+                scenario_world=source['bindings']['world'], scenario_graph=source['entity']['name'])
+            self.store.save(project_id, project)
         with self.store.lock(project_id), self.database.transaction(write=True) as connection:
-            revision_id = self._publish(connection, project, actor)
+            revision_id = self._publish(connection, project, actor, source_document=source)
             connection.execute(insert(branches).values(project_id=project_id, id='main',
                 head_revision=revision_id, owner=actor, protected=1))
             self._event(connection, project_id, 'project.created', 'main', revision_id)
+            if source is not None:
+                from aps_app.db.schema import project_inputs
+                for path, ref in inputs:
+                    connection.execute(insert(project_inputs).values(project_id=project_id, sha256=ref.sha256,
+                        filename=path.name, reference=wire(ref.to_dict()), created_by=actor))
+                connection.execute(insert(branches).values(project_id=project_id, id='work',
+                    head_revision=revision_id, owner=actor, protected=0, base_revision=revision_id))
             connection.execute(update(projects).where(projects.c.id == project_id).values(ready=1))
+        if source is not None:
+            return {'project_id': project_id, 'branch_id': 'work', 'revision': revision_id,
+                    'graph': source['entity']['name'], 'world': source['bindings']['world']}
         return {'project_id': project_id, 'branch_id': 'main', 'revision': revision_id}
 
     def is_managed(self, project_id):

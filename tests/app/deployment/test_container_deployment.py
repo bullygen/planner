@@ -122,8 +122,7 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
     args = [c[0] for c in calls]
     assert not any('podman' in a or 'systemctl' in a or 'pytest' in a for a in args)
     assert not any('scripts/build_docs.py' in a or any('requirements-docs' in argument for argument in a) for a in args)
-    assert any(a[1:] == ['scripts/app/build_image_web.py', '--manual', str(active / 'manual')] for a in args)
-    assert any('scripts/app/check_runtime.py' in a and a[-2:] == ['--docs-root', str(active / 'manual')] for a in args)
+    assert any(a[1:] == ['scripts/app/build_image_web.py'] for a in args)
     assert any('3.12.12' in a and 'install' in a for a in args)
     assert any('--managed-python' in a for a in args)
     assert any('-I' in a and 'scripts/app/check_runtime.py' in a for a in args)
@@ -344,9 +343,9 @@ def test_occupied_port_keeps_existing_listener_alive():
 def test_all_roles_use_same_installed_python_data_and_no_proxy_trust(tmp_path, monkeypatch):
     monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', '{"old": "quadlet"}')
     monkeypatch.setenv('MISSION_PLANNER_SOAP_ROOT', '/old/hidden/soap')
-    env = service.service_environment(tmp_path, tmp_path / 'docs', '193.232.4.137', 'test-id')
+    env = service.service_environment(tmp_path, '193.232.4.137', 'test-id', state=tmp_path)
     assert env['MISSION_PLANNER_ALLOWED_HOSTS'].split(',')[0] == '193.232.4.137'
-    assert env['MISSION_PLANNER_AUTH_MODE'] == 'none'
+    assert env['MISSION_PLANNER_AUTH_MODE'] == 'password'
     assert env['ALLOW_INSECURE_LAN'] == 'true' and env[service.MARKER] == 'test-id'
     assert 'MISSION_PLANNER_RESOURCE_CAPS' not in env
     assert env['MISSION_PLANNER_SOAP_ROOT'] == str(Path(service.__file__).resolve().parents[1] / 'external/spacecraft/soap_runtime')
@@ -439,3 +438,18 @@ def test_scripts_parse_and_help_without_installing_or_starting():
     assert '--without-soap' in result.stdout
     assert '--finalize-soap' in result.stdout
     assert '--with-science' in result.stdout
+
+
+def test_container_uses_its_docker_ide_config_unless_operator_set_another(tmp_path, monkeypatch):
+    monkeypatch.delenv('APS_WORKSPACE_GATEWAY_CONFIG', raising=False)
+
+    def environment():
+        return service.service_environment(tmp_path, '127.0.0.1', 'marker', state=tmp_path)
+
+    assert 'APS_WORKSPACE_GATEWAY_CONFIG' not in environment()
+    config = tmp_path / 'ide-docker/gateway.json'
+    config.parent.mkdir()
+    config.touch()
+    assert environment()['APS_WORKSPACE_GATEWAY_CONFIG'] == str(config)
+    monkeypatch.setenv('APS_WORKSPACE_GATEWAY_CONFIG', '/configured/gateway.json')
+    assert environment()['APS_WORKSPACE_GATEWAY_CONFIG'] == '/configured/gateway.json'

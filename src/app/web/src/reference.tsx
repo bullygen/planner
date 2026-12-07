@@ -48,11 +48,11 @@ function TutorialCopy({project, branch, graph, tutorial}: {
       if (Object.hasOwn(ws.files, path) && !(ws.empty_program && path === tutorial.project_entry_file)) {
         const saved = await request<{sha256:string}>(workspace+'/file?'+new URLSearchParams({path, revision:ws.head_commit}));
         if (saved.sha256 !== tutorial.sha256) throw Error('В рабочей области уже есть файл с этим именем. Выберите другое имя копии.');
-        setMessage('Эта версия уже сохранена в «Коде» под именем '+path+'.');
+        setMessage('Эта версия уже сохранена в IDE под именем '+path+'.');
       } else {
         await request(workspace+'/files', {version:ws.version, changes:{[path]:tutorial.content},
           message:'Копия туториала '+tutorial.id.split('/').at(-1)}, crypto.randomUUID());
-        setMessage('В «Коде» сохранён файл '+path+'.');
+        setMessage('В IDE сохранён файл '+path+'.');
       }
     } catch (reason) {
       setError(reason instanceof ApiError && reason.status===409
@@ -62,7 +62,7 @@ function TutorialCopy({project, branch, graph, tutorial}: {
   return <div className="reference-toolbar">
     <label>Путь копии в рабочей области<input value={path} disabled={busy}
       onChange={e=>{setPath(e.target.value); setMessage(''); setError('');}} /></label>
-    <button disabled={busy || !path.trim()} onClick={()=>void copy()}>Копировать в «Код»</button>
+    <button disabled={busy || !path.trim()} onClick={()=>void copy()}>Копировать в IDE</button>
     {message && <span role="status">{message}</span>}{error && <span role="alert">{error}</span>}
   </div>;
 }

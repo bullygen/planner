@@ -44,7 +44,7 @@ try {
     await page.getByLabel('Название проекта').fill('Knowledge route');
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
-    await page.getByRole('button', { name: 'Знания', exact: true }).click();
+    await page.getByRole('button', { name: 'Документация', exact: true }).click();
     await page.getByRole('button', { name: 'Новая статья', exact: true }).click();
     await page.getByLabel('Путь статьи').fill('antenna.md');
     await page.getByLabel('Связать с операцией').selectOption('inspect');
@@ -174,7 +174,7 @@ try {
       await page.getByLabel('Markdown', { exact: true }).fill(later);
       await page.reload();
       await page.locator('.project-list li').filter({ hasText: project }).getByRole('button', { name: 'Открыть рабочую ветвь' }).click();
-      await page.getByRole('button', { name: 'Знания', exact: true }).click();
+      await page.getByRole('button', { name: 'Документация', exact: true }).click();
       await page.getByRole('button', { name: 'Повторить отправку статьи' }).click();
       await expect(page.getByText('Предыдущая правка сохранена в Git. Новый текст остался в редакторе.')).toBeVisible();
       if (JSON.stringify(attempts[0]) !== JSON.stringify(attempts[1])) throw new Error('Recovery changed article save intent');

@@ -1,0 +1,51 @@
+"""Refresh the nine distributable input snapshots using the canonical tutorial preparation functions.
+
+Run in the scientific environment with a completed S06 tutorial at --data-root.
+S07 uses only the training trajectories and held-out cases prepared by tutorial 19.
+No mission, solver or training is submitted by this script.
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import runpy
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'src/app/backend'))
+from aps_app.projects.scenarios import SCENARIOS
+from planner.domain.jobs import artifact_references
+from planner.storage.local_project_store import ProjectStore, json_bytes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--data-root', required=True, type=Path)
+    parser.add_argument('--output', type=Path, default=ROOT / 'src/app/backend/aps_app/scenario_inputs')
+    args = parser.parse_args()
+    saved = ProjectStore(args.data_root).open('s06-graph-transformer')
+    refs = saved.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']['file_refs']
+    args.output.mkdir(parents=True, exist_ok=True)
+    for key, (_, filename) in SCENARIOS.items():
+        path = ROOT / 'tutorials/scenarios' / filename
+        prepare = runpy.run_path(str(path))['make_project']
+        if key == 'S07':
+            project = prepare(source_root=args.data_root, file_refs=refs)
+        elif key in {'S01', 'S03', 'S06', 'S09'}:
+            project = prepare(file_refs=refs)
+        else:
+            project = prepare()
+        data = project.to_dict()
+        required = {ref.sha256 for ref in artifact_references(data)}
+        selected = {name: ref for name, ref in refs.items() if ref['sha256'] in required}
+        if required != {ref['sha256'] for ref in selected.values()}:
+            raise ValueError(f'{key}: вход ссылается на объект вне поставки')
+        bundle = {'project': data, 'source_sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'files': selected}
+        target = args.output / (key + '.json.gz')
+        target.write_bytes(gzip.compress(json_bytes(bundle), mtime=0))
+        print(key, len(data['items']), target.stat().st_size, flush=True)
+
+
+if __name__ == '__main__':
+    main()

@@ -80,7 +80,7 @@ class WorkspaceGateway:
         return principal
 
     async def open(self, project_id, workspace_id, principal, *, expected_generation=None):
-        if not self.auth.requires_login or 'session_hash' not in principal:
+        if 'session_hash' not in principal:
             raise PlannerError('AUTH_REQUIRED', 'Открытие IDE требует входа пользователя')
         await run_in_threadpool(self.workspaces.read, project_id, principal['user_id'], workspace_id)
         provisioner = self.registry.provisioner

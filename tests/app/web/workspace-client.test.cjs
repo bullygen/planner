@@ -8,6 +8,7 @@ test('only explicitly configured origins receive the credential and redirects ar
   for (const origin of ['https://user:secret@aps.example', 'http://outside.example', 'https://aps.example/path', 'file:///tmp/x'])
     assert.throws(() => connection({ ...fixed, origin }));
   assert.equal(connection({ ...fixed, origin: 'http://localhost:1234' }).origin, 'http://localhost:1234');
+  assert.equal(connection({ ...fixed, origin: 'http://aps.localhost:8080' }).origin, 'http://aps.localhost:8080');
   const requests = [];
   const client = new WorkspaceClient(fixed, async (url, options) => { requests.push({ url, options }); return { ok: true, json: async () => ({ status: 'saved' }) }; });
   await client.save(3, 'workflow.py', '# exact text\n', 'one-key');

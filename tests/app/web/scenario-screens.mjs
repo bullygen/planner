@@ -36,12 +36,12 @@ try{
     if(errors.length)throw Error(errors.join('\n'));
     await writeFile(path.join(path.dirname(fixture),'collection-preparation.json'),JSON.stringify(receipt));
   }else if(view==='copy-source'){
-    await button(page,'Знания').click();
+    await button(page,'Документация').click();
     await page.getByLabel('Поиск по справке').fill(path.basename(source));
     await page.locator('.reference-navigation').getByRole('button').filter({hasText:source}).click();
     await expect(page.getByLabel('Путь копии в рабочей области')).toHaveValue('main.py');
-    await button(page,'Копировать в «Код»').click();
-    await expect(page.locator('.reference-toolbar [role=status]')).toContainText('В «Коде» сохранён файл main.py.');
+    await button(page,'Копировать в IDE').click();
+    await expect(page.locator('.reference-toolbar [role=status]')).toContainText('В IDE сохранён файл main.py.');
     if(errors.length)throw Error(errors.join('\n'));
   }else if(view==='inspect-ide'){
     await button(page,'Вычисления').click();

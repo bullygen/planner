@@ -44,7 +44,7 @@ try {
     await page.getByLabel('Название проекта').fill('Library reference');
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
-    await page.getByRole('button', { name: 'Знания', exact: true }).click();
+    await page.getByRole('button', { name: 'Документация', exact: true }).click();
     await page.getByRole('button', { name: 'Руководство planner', exact: true }).click();
     await expect(page.locator('.reference-reader h1')).toHaveText('Библиотека planner');
     await page.getByRole('link', { name: 'полного примера API', exact: true }).click();

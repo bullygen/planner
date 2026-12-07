@@ -50,7 +50,7 @@ try {
     }
     await configure({ type: 'PipelineDefinition', name: 'declared_flow', profile: { type: 'EngineProfile', name: 'project-engines',
       outer: 'nsga', scheduler: 'gds', twin: 'soap', observation: 'ariadna_nominal', science: 'workflow_science' }, steps });
-    await page.getByRole('button', { name: 'Знания', exact: true }).click();
+    await page.getByRole('button', { name: 'Документация', exact: true }).click();
     await page.getByRole('button', { name: 'Текущий проект', exact: true }).click();
     await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toHaveAttribute('data-revision',revision);
     await expect(page.getByTestId('selected-engines')).toContainText('gds');

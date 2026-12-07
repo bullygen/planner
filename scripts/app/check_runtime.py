@@ -21,7 +21,7 @@ from scripts.checks.installed import installed_files
 __all__ = ['check', 'installed_files', 'metadata']
 
 
-def check(docs_root=None, *, expected_revision=None):
+def check(*, expected_revision=None):
     """Проверить установленный конструктор, доменные плагины, UI и HTTP."""
     if not sys.flags.isolated:
         raise RuntimeError("Проверка требует python -I без исходников в sys.path")
@@ -46,9 +46,8 @@ def check(docs_root=None, *, expected_revision=None):
     from fastapi.testclient import TestClient
     from sqlalchemy import URL
 
-    docs_environment = {"MISSION_PLANNER_DOCS_ROOT": str(docs_root.resolve())} if docs_root is not None else {}
     with tempfile.TemporaryDirectory(prefix="aps-runtime-check-") as temporary, patch.dict(os.environ, {
-        **docs_environment, "MISSION_PLANNER_DATA": temporary,
+        "MISSION_PLANNER_DATA": temporary,
         "APS_DATABASE_URL": str(URL.create("sqlite", database=str(Path(temporary) / "aps.sqlite"))),
     }):
         app = create_app(temporary, authentication_mode="password", allow_insecure_lan=True, allowed_hosts=["testserver"])
@@ -72,6 +71,7 @@ def check(docs_root=None, *, expected_revision=None):
             response = client.post("/api/session/login", json={"username": "runtime-check", "password": "temporary-local-check-password"})
             if response.status_code != 200:
                 raise RuntimeError("Не удалось войти в временный HTTP экземпляр")
+            client.headers["x-csrf-token"] = response.json()["csrf_token"]
             response = client.get("/api/catalogue")
             if response.status_code != 200:
                 raise RuntimeError("Не удалось получить каталог MSB")
@@ -82,32 +82,30 @@ def check(docs_root=None, *, expected_revision=None):
                 raise RuntimeError("Неполный каталог справки или доменных плагинов")
             if not {'run_pipeline', 'run_training_pipeline'} <= set(catalogue['public_operations']):
                 raise RuntimeError('Нет общих операций пользовательского графа')
-            if docs_root is not None:
-                if (docs_root / 'guide/docs/app/index.html').is_file():
-                    pages = ('index.html', 'guide/docs/app/index.html', 'guide/docs/app/deployment/CONTAINER.html',
-                             'guide/docs/planner/external_modules/GDS.html', 'guide/docs/planner/external_modules/SOAP.html')
-                else:
-                    pages = ('index.html', 'manual/README.html', 'manual/docs/app/deployment/CONTAINER.html',
-                             'manual/docs/planner/external_modules/GDS.html', 'manual/docs/planner/external_modules/SOAP.html')
-                for page in pages:
-                    response = client.get("/reference/" + page)
-                    if response.status_code != 200 or "unsafe-inline" in response.headers["content-security-policy"]:
-                        raise RuntimeError(f"Недоступна автономная справка: {page}")
             if client.get("/api/projects").json() != []:
                 raise RuntimeError("Проверка должна использовать пустое временное хранилище")
+            project = client.post("/api/v1/projects", json={"title": "Проверка документации"})
+            project.raise_for_status()
+            reader = "/api/v1/projects/" + project.json()["project_id"] + "/reference/document"
+            for identifier in ("docs/app/deployment/CONTAINER.md", "docs/planner/external_modules/GDS.md",
+                               "docs/planner/external_modules/SOAP.md", "tutorials/antenna/01_hierarchy.py"):
+                response = client.get(reader, params={"id": identifier})
+                response.raise_for_status()
+                document = response.json()
+                if document["id"] != identifier or not document["content"].strip():
+                    raise RuntimeError(f"В документации проекта отсутствует материал {identifier}")
     return {'schema': 'installed-app-runtime-check-1.0', 'status': 'passed', 'package_version': version,
             'app_version': app_version, 'app_files_verified': len(app_files),
             'application_source': application_source, 'planner_source': planner_source,
             'package_root': str(package), 'wheel_files_verified': len(files),
             'configuration_entries': len(entries), 'engines': len(engines),
-            'docs_checked': docs_root is not None, 'scientific_jobs_started': 0}
+            'docs_checked': True, 'scientific_jobs_started': 0}
 
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--docs-root", type=Path)
     parser.add_argument("--expected-planner-revision", "--expected-revision", dest="expected_revision",
                         help="Optional planner dependency revision; independent of the application revision")
     arguments = parser.parse_args()
-    print(json.dumps(check(arguments.docs_root, expected_revision=arguments.expected_revision), ensure_ascii=False, indent=2))
+    print(json.dumps(check(expected_revision=arguments.expected_revision), ensure_ascii=False, indent=2))

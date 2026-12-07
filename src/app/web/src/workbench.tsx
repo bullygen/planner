@@ -27,6 +27,7 @@ import { formInput } from './input-contracts.ts';
 import EdgePanels from './edge-panels.tsx';
 import type { EdgePanel } from './edge-panels.tsx';
 import WorldBoard from './world-board.tsx';
+import ScenarioPicker, { type CreatedScenario } from './scenario-picker.tsx';
 import { WorldPalette, WorldInspector } from './world-tools.tsx';
 import type { WorldActions } from './world-tools.tsx';
 import { addL2L3, attachModel, mountComponent, removeComponent } from './world.ts';
@@ -324,7 +325,7 @@ function Execution() {
 
 const components = { canvas: MainBoard, palette: Palette, inspector: Inspector, execution: Execution };
 
-type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; user:string; onBack:()=>void};
+type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; user:string; onBack:()=>void; onOpenScenario:(value:CreatedScenario)=>void};
 
 export function Workbench(props: WorkbenchProps) {
   const {project,branchName,onBack} = props;
@@ -339,7 +340,7 @@ export function Workbench(props: WorkbenchProps) {
     branch={query.data} scope={scope} connected={connected} refreshBranch={query.refetch}/>;
 }
 
-function BranchWorkbench({project, projectTitle, branchName, user, onBack, branch, scope, connected, refreshBranch}:
+function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpenScenario, branch, scope, connected, refreshBranch}:
     WorkbenchProps & {branch:Branch; scope:string; connected:boolean; refreshBranch:()=>Promise<unknown>}) {
   const base = branchUrl(project, branchName);
   const catalogue = useQuery({ queryKey: ['catalogue'], staleTime:60000, queryFn: () => request<Catalogue>('/api/catalogue') });
@@ -408,6 +409,17 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, branc
   const latest = useRef({ pipeline, bindings });
   const openingGraph = useRef(0);
   latest.current = { pipeline, bindings };
+  useEffect(() => {
+    const origin = branch.project.items?.metadata?.provenance as { scenario_world?: string; scenario_graph?: string } | undefined;
+    if (!origin?.scenario_world || !origin.scenario_graph || initial?.dirty || initial?.worldDirty) return;
+    const items = branch.project.items ?? {};
+    const chosenWorld = items[initial?.world?.name ?? origin.scenario_world];
+    const chosenGraph = items[initial?.sourceOrigin ?? origin.scenario_graph];
+    if (chosenWorld?.format_id !== 'experiment-system-1.0' || chosenGraph?.type !== 'PipelineDefinition') return;
+    changeWorld(structuredClone(chosenWorld) as World);
+    setWorldOrigin({ name: chosenWorld.name, revision: branch.revision });
+    void openPipeline(chosenGraph as Pipeline, initial?.boardMode ?? 'world', chosenWorld.name);
+  }, []);
   useEffect(() => { if (jobId) sessionStorage.setItem(jobKey, jobId); }, [jobKey, jobId]);
   useEffect(() => {
     const refresh = (event: StorageEvent) => { if (event.key?.startsWith(receiptPrefix)) setPending(pendingSubmissions(localStorage, receiptPrefix)); };
@@ -755,17 +767,18 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, branc
     pending, retry: send, reconcile, canRun, openPipeline, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,
     formContext, boardMode, worldActions, worldPositions, setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
     <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack}>Сменить проект</button></div>
-      <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')}>Знания</button>
+      <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')}>Документация</button>
         <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')}>Конструктор</button>
-        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')}>Код</button></nav><span>{branchName}</span>
+        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')}>IDE</button></nav><span>{branchName}</span>
       {space === 'constructor' && <>
+      <ScenarioPicker onOpen={onOpenScenario} />
       <label>Имя версии графа<input value={pipeline.name} disabled={!editable} onChange={event => setPipeline({ ...pipeline, name: event.target.value })} /></label>
       {saved && editable && <button disabled={busy} onClick={() => setPipeline({ ...structuredClone(pipeline), name: pipeline.name + '_copy' })}>Создать копию графа</button>}
       <button disabled={!editable || busy || !Object.keys(pipeline.steps).length} onClick={() => void saveGraph()}>Сохранить граф</button>
       <button disabled={!canRun || busy || !saved || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}>Запустить</button>
       </>}
     </header>
-    <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Знания проекта' : space === 'code' ? 'Код проекта' : 'Редактор графа')}
+    <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Документация проекта' : space === 'code' ? 'IDE проекта' : 'Редактор графа')}
       <span className="connection-status" data-testid="project-stream">{connected ? 'Изменения подключены' : 'Соединение с потоком изменений восстанавливается'}</span>
       {conflict && (dirty || worldDirty || formDraft
         ? <strong> Ветка изменилась. Черновик сохранён; запись требует разрешения конфликта.</strong>
@@ -809,7 +822,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, branc
             }
           }} /></Suspense>
       : !catalogue.data ? <p role={catalogue.error ? 'alert' : 'status'}>{catalogue.error ? String(catalogue.error) : 'Загрузка справки…'}</p>
-      : <Suspense fallback={<p role="status">Загрузка пространства «Знания»…</p>}><Knowledge key={JSON.stringify(branch.access)} project={project} branch={branch}
+      : <Suspense fallback={<p role="status">Загрузка пространства «Документация»…</p>}><Knowledge key={JSON.stringify(branch.access)} project={project} branch={branch}
           graph={{ definition: pipeline, bindings, dirty, revision: baseRevision }}
           catalogue={catalogue.data} user={user} onContext={setKnowledgeContext} target={articleTarget} onCloseTarget={() => setArticleTarget(null)} initialSubject={selected ? pipeline.steps[selected]?.operation : undefined}
           onAdd={identifier => {

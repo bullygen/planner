@@ -29,7 +29,7 @@ RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
     && python -m pip install --no-index --find-links /opt/wheels -r external/dependency_manifests/requirements-training-cpu.lock \
     && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels . \
     && python -m pip install --no-deps /opt/wheels/asc_mission_planner-*.whl \
-    && python scripts/app/build_image_web.py --manual /opt/aps/build/manual \
+    && python scripts/app/build_image_web.py \
     && python -m pip wheel --no-deps --no-build-isolation --wheel-dir /opt/wheels ./src/app \
     && python -m pip install --no-deps /opt/wheels/aps_app-*.whl \
     && python -m pip check \
@@ -71,12 +71,10 @@ COPY --from=builder /opt/aps/external/dependency_manifests /opt/aps/external/dep
 COPY --from=builder /opt/aps/build/installed-python.lock /opt/aps/build/installed-python.lock
 COPY --from=builder /opt/aps/build/installed-os.lock /opt/aps/build/installed-os.lock
 COPY --from=builder /opt/aps/build/wheels/receipts.json /opt/aps/build/wheels/receipts.json
-COPY --from=builder /opt/aps/build/manual /opt/aps/docs
 COPY --from=builder /opt/aps/scripts/app/check_runtime.py /opt/aps/scripts/app/check_runtime.py
 COPY --from=builder /opt/aps/scripts/checks/installed.py /opt/aps/scripts/checks/installed.py
 RUN ln -s scripts/app/check_runtime.py /opt/aps/check_runtime.py
 ENV PATH=/opt/venv/bin:$PATH MISSION_PLANNER_DATA=/data PYTHONUNBUFFERED=1 \
-    MISSION_PLANNER_DOCS_ROOT=/opt/aps/docs \
     MISSION_PLANNER_SOAP_ROOT=/opt/aps/external/spacecraft/soap_runtime \
     MPLCONFIGDIR=/tmp/matplotlib XDG_CACHE_HOME=/tmp/cache
 WORKDIR /data

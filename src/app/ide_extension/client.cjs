@@ -5,8 +5,8 @@ const { randomUUID } = require('node:crypto');
 function connection(value) {
   const url = new URL(value.origin);
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
-      !(url.protocol === 'https:' || url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) {
-    throw new Error('Нужен HTTPS origin APS; HTTP разрешён только для loopback.');
+      !(url.protocol === 'https:' || url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]', 'aps.localhost'].includes(url.hostname))) {
+    throw new Error('Нужен HTTPS origin APS; HTTP разрешён только для локального APS.');
   }
   if (!/^aps_[a-f0-9]{32}$/.test(value.project) || !/^[a-f0-9]{32}$/.test(value.workspace) ||
       typeof value.token !== 'string' || !value.token.startsWith('aps_')) throw new Error('Нужны project_id, workspace_id и scoped token.');

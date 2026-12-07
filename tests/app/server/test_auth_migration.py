@@ -133,13 +133,14 @@ def test_lost_migration_receipt_is_reconciled_without_duplicate_accounts(databas
 
 
 def test_open_access_subject_is_separate_from_logins(database, legacy):
-    from aps_app.auth.open_access import OpenAccessStore
     root, _, _, _, _, service, _ = legacy
     project = service.create('open-access')['project_id']
     report = migrate_legacy(root, database, apply=True)
     assert report['service_aliases'] == {'open-access': 'local:open-access'}
-    auth = OpenAccessStore(root, database=database)
-    assert service.read(project, 'main', auth.authenticate()['user_id'])['project_id'] == project
+    assert service.read(project, 'main', 'local:open-access')['project_id'] == project
+    auth = AuthStore(root, database=database)
+    user = auth.register('open-access', 'legacy-name-personal-password', 'test')['user']
+    assert service.list(user['user_id']) == []
 
 
 def test_ambiguous_legacy_subject_is_not_assigned_silently(database, legacy):

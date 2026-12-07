@@ -317,3 +317,9 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .station-map button.station-pin[aria-pressed=true] {outline:3px solid #a84819}
 
 .calendar-key .action-kind::before { background: var(--action-color); }
+
+.scenario-picker { max-width: min(32rem, 92vw); max-height: 85vh; overflow-y: auto; padding: 1.25rem; border: 1px solid #adb8c7; border-radius: .6rem; }
+.scenario-picker::backdrop { background: rgb(17 30 49 / 35%); }
+.scenario-picker h2 { margin-top: 0; }
+.scenario-picker ul { list-style: none; padding: 0; display: grid; gap: .3rem; }
+.scenario-picker li button { width: 100%; text-align: left; }

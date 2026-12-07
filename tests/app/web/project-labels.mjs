@@ -34,10 +34,10 @@ try{
   await button('К проектам').click();await page.getByLabel('Рабочая ветвь').fill(branch);
   await card.getByRole('button',{name:'Открыть рабочую ветвь'}).click();await check('workbench');
   await page.getByRole('tab',{name:'Объекты',exact:true}).click();await check('objects');
-  await button('Знания').click();await button('Текущий проект').click();
+  await button('Документация').click();await button('Текущий проект').click();
   await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toBeVisible();
   await check('knowledge');
-  await button('Код').click();await page.getByRole('tab',{name:'Агент'}).click();
+  await button('IDE').click();await page.getByRole('tab',{name:'Агент'}).click();
   const panel=page.getByRole('tabpanel',{name:'Агент'});await panel.getByText('Контекст проекта',{exact:true}).click();
   await check('code-agent');
   await writeFile(path.join(out,'visible-labels.json'),JSON.stringify(audit,null,2));

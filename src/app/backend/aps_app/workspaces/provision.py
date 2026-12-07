@@ -144,7 +144,8 @@ class WorkspaceProvisioner:
                     action = 'inspect'
                 elif expired:
                     action = 'stop'
-                receipt = self._request(binding, action)
+                receipt = ({'phase': 'STOPPED', 'stop_proof': True} if state.get('released')
+                           else self._request(binding, action))
                 if receipt['phase'] == 'STOPPED' and receipt.get('stop_proof'):
                     generation = binding['generation'] + 1
                     route_file.unlink(missing_ok=True)
@@ -161,12 +162,18 @@ class WorkspaceProvisioner:
                 # Persist the exact attempt before requesting a Podman effect.
                 atomic_json(state_file, state)
                 receipt = self._request(binding, 'start')
-            proof = receipt.get('kernel') or {}
-            if (receipt['phase'] != 'RUNNING' or not receipt['gate_opened'] or not proof.get('namespaces')
-                    or proof.get('method') != 'linux-cgroup-v2-proc' or state['expires'] <= time.time()):
-                raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'Launcher ещё не подтвердил работающую IDE')
+            if state['expires'] <= time.time():
+                raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'Истёк срок работы IDE')
+            attestation = self.attestation(receipt, binding)
             atomic_json(route_file, {'format_id': 'aps-workspace-runtime-1.0', 'workspace_id': workspace,
                 'project_id': project, 'user_id': actor, 'generation': binding['generation'], 'state': 'READY',
-                'expires': state['expires'], 'attestation': {'kind': 'rootless-podman', 'kernel_verified': True,
-                    'container_id': receipt['container_id'], 'environment_digest': binding['environment_digest']}})
+                'expires': state['expires'], 'attestation': attestation})
             return self.registry.resolve(workspace)
+
+    def attestation(self, receipt, binding):
+        proof = receipt.get('kernel') or {}
+        if (receipt['phase'] != 'RUNNING' or not receipt['gate_opened'] or not proof.get('namespaces')
+                or proof.get('method') != 'linux-cgroup-v2-proc'):
+            raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'Launcher ещё не подтвердил работающую IDE')
+        return {'kind': 'rootless-podman', 'kernel_verified': True,
+                'container_id': receipt['container_id'], 'environment_digest': binding['environment_digest']}

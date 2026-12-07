@@ -67,10 +67,10 @@ try {
   native.stdin.end(JSON.stringify({ configuration, token: secret, endpoint: url + '/mcp/', project_id: selected.project_id,
     branch: selected.branch_id, revision: selected.revision }));
   if (await new Promise(resolve => native.on('close', resolve))) throw new Error(error.replaceAll(secret, '[redacted]'));
-  await page.getByRole('button', { name: 'Знания', exact: true }).click();
+  await page.getByRole('button', { name: 'Документация', exact: true }).click();
   await page.getByRole('button', { name: 'Туториалы planner', exact: true }).click();
   await expect(panel.locator('pre')).toContainText('docs/planner/TUTORIALS.md');
-  await page.getByRole('button', { name: 'Код', exact: true }).click();
+  await page.getByRole('button', { name: 'IDE', exact: true }).click();
   await expect(panel.locator('pre')).toContainText('"space": "code"');
   await panel.getByLabel('Способ подключения').selectOption('external');
   await panel.getByText('Настроить внешний клиент', { exact: true }).click();

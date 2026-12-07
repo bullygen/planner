@@ -5,6 +5,7 @@ import { request, setCsrf, projectUrl } from './api.ts';
 import ProjectHistory from './project-history.tsx';
 import ProjectMembers from './project-members.tsx';
 import ProjectInputs from './project-inputs.tsx';
+import ScenarioPicker, { type CreatedScenario } from './scenario-picker.tsx';
 import { PublicCatalogue, PublishedProject } from './project-publication.tsx';
 import type { Published } from './project-publication.tsx';
 import '@fontsource-variable/inter/wght.css';
@@ -13,22 +14,28 @@ import './style.css';
 
 const Workbench = lazy(() => import('./workbench.tsx').then(module => ({default: module.Workbench})));
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-type Session = { user: { user_id: string; username: string; role: string }; csrf_token: string; auth_required?: boolean };
+type Session = { user: { user_id: string; username: string; role: string }; csrf_token: string };
 
 function Login({ onLogin }: { onLogin: () => void }) {
+  const [register, setRegister] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  return <main className="login"><h1>APS</h1><p>Проекты и вычислительные эксперименты</p>
+  return <main className="login"><h1>{register ? 'Регистрация в APS' : 'Вход в APS'}</h1>
     <form onSubmit={event => { event.preventDefault(); setBusy(true); setError('');
-      void request<Session>('/api/session/login', { username, password }).then(value => {
+      void request<Session>(register ? '/api/session/register' : '/api/session/login', { username, password }).then(value => {
         setCsrf(value.csrf_token); setPassword(''); onLogin();
       }).catch(reason => setError(String(reason))).finally(() => setBusy(false)); }}>
-      <label>Имя пользователя<input autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} /></label>
-      <label>Пароль<input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></label>
-      {error && <p role="alert">{error}</p>}<button disabled={busy}>Войти</button>
+      <label>Имя пользователя<input autoComplete="username" required maxLength={64} value={username} onChange={event => setUsername(event.target.value)} /></label>
+      {register && <small>Для имени подойдут латинские буквы, цифры, точка, дефис и подчёркивание.</small>}
+      <label>Пароль<input type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 12 : undefined} required value={password} onChange={event => setPassword(event.target.value)} /></label>
+      {register && <small>Пароль должен содержать не менее 12 символов.</small>}
+      {error && <p role="alert">{error}</p>}<button disabled={busy}>{register ? 'Зарегистрироваться' : 'Войти'}</button>
     </form>
+    <button type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); setPassword(''); }}>
+      {register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт'}
+    </button>
   </main>;
 }
 
@@ -52,15 +59,22 @@ function Application() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   if (session.isPending) return <p role="status">Проверка сеанса…</p>;
-  if (!session.data || session.error) return <Login onLogin={() => { queries.clear(); void session.refetch(); }} />;
+  if (!session.data || session.error) return <Login onLogin={() => {
+    setOpened(null); setHistory(null); setMembers(null); setInputProject(''); setPublication(null);
+    queries.clear(); void session.refetch();
+  }} />;
   const user = session.data.user;
+  function openScenario(value: CreatedScenario) {
+    setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] });
+    setOpened({ id: value.project_id, branch: value.branch_id });
+  }
   function openCopy(id: string) { setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] }); setPublication(null); setHistory(null); setOpened({ id, branch: 'main' }); }
   if (opened) return <Suspense fallback={<p role="status">Открывается проект…</p>}>
     <Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
-      user={user.user_id} onBack={() => setOpened(null)} />
+      user={user.user_id} onOpenScenario={openScenario} onBack={() => setOpened(null)} />
   </Suspense>;
   if (history) return <ProjectHistory key={user.user_id + history.id} project={history.id} title={history.title} user={user.user_id}
-    canPublish={history.is_owner && session.data.auth_required !== false} onCopy={openCopy}
+    canPublish={history.is_owner} onCopy={openCopy}
     onBack={() => setHistory(null)} onOpen={branch => { setOpened({ id: history.id, branch }); setHistory(null); }} />;
   if (members) return <ProjectMembers key={user.user_id + members.id} project={members.id} title={members.title} onBack={() => setMembers(null)} />;
   if (inputProject) return <ProjectInputs key={user.user_id + inputProject} project={inputProject} csrf={session.data.csrf_token} onBack={() => setInputProject('')} />;
@@ -82,11 +96,12 @@ function Application() {
       }
     }); }}>Выйти</button></header>
     <nav aria-label="Каталоги проектов" className="project-groups">
-      {[['all', 'Доступные'], ['own', 'Мои'], ['invited', 'По приглашению'], ...(session.data.auth_required === false ? [] : [['public', 'Публичные']])].map(([id, name]) =>
+      {[['all', 'Доступные'], ['own', 'Мои'], ['invited', 'По приглашению'], ['public', 'Публичные']].map(([id, name]) =>
         <button key={id} aria-pressed={filter === id} onClick={() => { setFilter(id); setError(''); }}>{name}</button>)}
     </nav>
     <label>Найти проект<input type="search" maxLength={256} placeholder="Название или ID" value={search} onChange={e => setSearch(e.target.value)} /></label>
     {filter === 'public' ? <PublicCatalogue search={term} onOpen={setPublication} /> : <>
+    <ScenarioPicker onOpen={openScenario} />
     <form onSubmit={event => { event.preventDefault(); setBusy(true); setError('');
       void request('/api/v1/projects', { title }).then(() => { setTitle(''); setSearch(''); setFilter('own'); void queries.invalidateQueries({ queryKey: ['projects'] }); })
         .catch(reason => setError(String(reason))).finally(() => setBusy(false)); }}>
@@ -108,7 +123,6 @@ function Application() {
     {projects.hasNextPage && <button onClick={() => void projects.fetchNextPage()}>Ещё доступные проекты</button>}
     {!projects.isPending && !projects.error && !listed.length && <p>{search ? 'По этому запросу проектов нет.' : 'В этой группе пока нет проектов.'}</p>}
     </>}
-    <p><a href="/reference/index.html">Руководство</a></p>
   </main>;
 }
 

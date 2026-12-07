@@ -120,7 +120,7 @@ try {
     if (await objects.getAttribute('aria-selected') === 'true') await objects.click();
     await page.locator('.react-flow__node[data-id="plan"]').click();
   }
-  await page.getByRole('button', { name: 'Код', exact: true }).click();
+  await page.getByRole('button', { name: 'IDE', exact: true }).click();
   let requestedSelection;
   if (navigate) {
     await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();

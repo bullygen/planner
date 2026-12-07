@@ -80,6 +80,8 @@ class WorkspaceRuntimeRegistry:
         self.origin_template = probe.replace('a' * 32 + '.', '{workspace_id}.', 1)
         self.clock, self.trusted_fixture = clock, trusted_fixture
         self.provisioner = None
+        self.docker_host = False
+        self.editor_uid = os.geteuid()
         self.bootstrap_root = Path(bootstrap_root).absolute() if bootstrap_root is not None else None
         self.api_origin = origin(api_origin or parent_origin)
 
@@ -87,10 +89,18 @@ class WorkspaceRuntimeRegistry:
     def from_file(cls, path):
         value = json.loads(Path(path).read_text())
         if not {'root', 'socket_root', 'parent_origin', 'origin_template'} <= set(value) or set(value) - {
-                'root', 'socket_root', 'parent_origin', 'origin_template', 'bootstrap_root', 'api_origin', 'launcher_config'}:
+                'root', 'socket_root', 'parent_origin', 'origin_template', 'bootstrap_root', 'api_origin', 'launcher_config', 'docker_host'}:
             raise PlannerError('WORKSPACE_RUNTIME_CONFIG', 'Неизвестные поля конфигурации IDE gateway')
         config = value.pop('launcher_config', None)
+        docker_host = value.pop('docker_host', False)
+        if type(docker_host) is not bool or docker_host and config:
+            raise PlannerError('WORKSPACE_RUNTIME_CONFIG', 'Выберите один исполнитель IDE')
         registry = cls(**value)
+        if docker_host:
+            from aps_app.workspaces.docker_bridge import DockerProvisioner, EDITOR_UID
+            registry.docker_host = True
+            registry.editor_uid = EDITOR_UID
+            registry.provisioner = DockerProvisioner(registry)
         if config:
             from aps_app.workspaces.provision import WorkspaceProvisioner
             registry.provisioner = WorkspaceProvisioner.from_file(registry, config)
@@ -132,6 +142,12 @@ class WorkspaceRuntimeRegistry:
         proof = value['attestation']
         if self.trusted_fixture:
             isolation = 'TRUSTED_LOCAL_FIXTURE'
+        elif self.docker_host:
+            if (not isinstance(proof, dict) or proof.get('kind') != 'docker'
+                    or not all(re.fullmatch('[a-f0-9]{64}', str(proof.get(key, '')))
+                               for key in ('container_id', 'environment_digest'))):
+                raise PlannerError('WORKSPACE_ISOLATION_UNVERIFIED', 'Хост Docker не подтвердил IDE')
+            isolation = 'DOCKER'
         elif (not isinstance(proof, dict) or proof.get('kind') != 'rootless-podman'
                 or proof.get('kernel_verified') is not True or not re.fullmatch('[a-f0-9]{64}', str(proof.get('container_id', '')))
                 or not re.fullmatch('[a-f0-9]{64}', str(proof.get('environment_digest', '')))):
@@ -171,7 +187,7 @@ class WorkspaceRuntimeRegistry:
             descriptor = os.open('ide.sock', os.O_PATH | os.O_NOFOLLOW, dir_fd=descriptor)
             descriptors.append(descriptor)
             info = os.fstat(descriptor)
-            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != self.editor_uid:
                 raise PlannerError('WORKSPACE_SOCKET_INVALID', 'Нужен Unix socket владельца рабочей области')
             yield '/proc/self/fd/' + str(descriptor)
         except OSError:
@@ -198,11 +214,14 @@ class WorkspaceRuntimeRegistry:
                 descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
                 descriptors.append(descriptor)
             info = os.fstat(descriptor)
-            if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            if info.st_uid != self.editor_uid or info.st_mode & 0o077:
                 raise PlannerError('WORKSPACE_BOOTSTRAP_UNSAFE', 'Каталог подключения небезопасен')
-            atomic_json(Path('/proc/self/fd') / str(descriptor) / 'connection.json', {
+            credential_file = Path('/proc/self/fd') / str(descriptor) / 'connection.json'
+            atomic_json(credential_file, {
                 'origin': self.api_origin, 'project': endpoint.project_id, 'workspace': endpoint.workspace_id,
                 'folder': endpoint.folder, 'token': token})
+            if self.docker_host:
+                os.chown(credential_file, self.editor_uid, self.editor_uid)
             return True
         except OSError:
             raise PlannerError('WORKSPACE_BOOTSTRAP_UNSAFE', 'Не удалось подготовить личное подключение IDE') from None

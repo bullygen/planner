@@ -16,7 +16,7 @@ from msb_arch import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from aps_app.adapters.web.hosts import AllowedHostMiddleware, allowed_host_names
+from aps_app.adapters.web.hosts import AllowedHostMiddleware, DockerWorkspaceOrigins, allowed_host_names
 from aps_app.auth.auth import AuthStore
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
@@ -99,8 +99,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
              if allowed_hosts is None else allowed_hosts)
     allowed_host_names(hosts)
     mode = authentication_mode if authentication_mode is not None else os.environ.get('MISSION_PLANNER_AUTH_MODE', 'password')
+    # Older installs may still supply 'none'. Every profile now uses accounts.
     if mode not in ('password', 'none'):
-        raise PlannerError('AUTH_MODE_INVALID', 'Режим доступа должен быть password или none')
+        raise PlannerError('AUTH_MODE_INVALID', 'Для доступа требуется режим password')
     from functools import lru_cache, partial
 
     from planner.runtime.extensions import installed_plugins, validate_plugins, web_descriptors
@@ -112,11 +113,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                         for view in plugin.web_extensions for name, path in view.assets.items()}
     store, jobs = ProjectStore(data_root), None
     jobs = JobManager(store, plugins=extensions)
-    from aps_app.auth.open_access import OpenAccessStore
-    auth_class = OpenAccessStore if mode == 'none' else AuthStore
-    auth = auth_store or auth_class(data_root, database=jobs.queue.database)
+    auth = auth_store or AuthStore(data_root, database=jobs.queue.database)
     bootstrap = Path("/run/secrets/bootstrap_admin_password")
-    if auth.requires_login and not auth.users() and bootstrap.is_file():
+    if bootstrap.is_file() and all(user['role'] == 'member' for user in auth.users()):
         auth.create_user("admin", bootstrap.read_text().rstrip("\n"), "admin", bootstrap=True)
     app = FastAPI(title="Научные эксперименты", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.jobs, app.state.auth = store, jobs, auth
@@ -124,15 +123,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     project_service = ProjectService(jobs.queue.database, store, plugins=extensions, jobs=jobs,
                                      default_environment=os.environ.get('APS_DEFAULT_JOB_ENVIRONMENT'))
     app.state.project_service = project_service
-    reference_root = Path(os.environ.get("MISSION_PLANNER_DOCS_ROOT", "/opt/aps/docs/api"))
-    if not reference_root.is_dir() and "MISSION_PLANNER_DOCS_ROOT" not in os.environ:
-        reference_root = Path(__file__).resolve().parents[6] / "build/api"
 
     @app.exception_handler(PlannerError)
     async def domain_error(_request, error):
         """Стабильные codes передаются UI без внутренних stack traces и passwords."""
         status = {"AUTH_REQUIRED": 401, "LOGIN_INVALID": 401, "ROLE_FORBIDDEN": 403, "CSRF_INVALID": 403,
-                  "LOGIN_THROTTLED": 429, "REVISION_CONFLICT": 409, "REQUEST_TOO_LARGE": 413,
+                  "USER_EXISTS": 409, "LOGIN_THROTTLED": 429, "REVISION_CONFLICT": 409, "REQUEST_TOO_LARGE": 413,
                   "PROJECT_FORBIDDEN": 403, "BRANCH_PROTECTED": 403, "IDEMPOTENCY_CONFLICT": 409,
                   "REVIEW_NOT_FOUND": 404, "REVIEW_CONFLICT": 409, "REVIEW_CLOSED": 409,
                   "TOKEN_SCOPE": 403, "TOKEN_AUDIENCE": 401, "TOKEN_NOT_FOUND": 404,
@@ -204,6 +200,9 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         user = auth.authenticate(request.cookies.get(session_cookie), minimum_role=role,
                                  csrf_token=request.headers.get("x-csrf-token"), mutation=mutation)
         if not request.url.path.startswith('/api/v1/'):
+            # Legacy file projects/jobs share one store without per-account ACLs.
+            if user['role'] == 'member' and request.url.path.split('/')[1:3] in (['api', 'projects'], ['api', 'jobs']):
+                raise PlannerError('ROLE_FORBIDDEN', 'Используйте личные проекты Workbench')
             project_id = request.path_params.get('project_id', '')
             job_id = request.path_params.get('job_id')
             if job_id:
@@ -231,6 +230,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         from aps_app.workspaces.gateway import WorkspaceGateway
         app.state.workspaces.runtime_registry = workspace_runtime
         app.state.workspace_gateway = WorkspaceGateway(app.state.workspaces, auth, workspace_runtime)
+        if workspace_runtime.docker_host:
+            hosts = [*hosts, urlsplit(workspace_runtime.parent_origin).hostname]
     from aps_app.docs_sync.http import install_routes as install_document_routes
     install_document_routes(app, project_service, authorize, json_body)
     from aps_app.catalogue.http import install_routes as install_catalogue_routes
@@ -280,15 +281,24 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         """Liveness не раскрывает проекты, версии секретов или private filesystem."""
         return {"status": "ok", "service": "mission-planner"}
 
-    @app.post("/api/session/login")
-    async def login(request: Request):
-        """Пароль используется только AuthStore, не попадает в MSB request journal."""
+    async def session_credentials(request, action, *, status_code=200):
         body = await json_body(request)
-        answer = await run_in_threadpool(auth.login, str(body.get("username", "")), str(body.get("password", "")), request.client.host if request.client else "unknown")
-        response = JSONResponse({"user": answer["user"], "csrf_token": answer["csrf_token"]})
+        if set(body) != {"username", "password"}:
+            raise PlannerError('USER_INVALID', 'Укажите имя пользователя и пароль')
+        address = request.client.host if request.client else "unknown"
+        answer = await run_in_threadpool(action, body["username"], body["password"], address)
+        response = JSONResponse({"user": answer["user"], "csrf_token": answer["csrf_token"]}, status_code=status_code)
         response.set_cookie(session_cookie, answer["token"], httponly=True, secure=not insecure, samesite="strict",
                             max_age=auth.session_seconds, path="/")
         return response
+
+    @app.post("/api/session/login")
+    async def login(request: Request):
+        return await session_credentials(request, auth.login)
+
+    @app.post("/api/session/register")
+    async def register(request: Request):
+        return await session_credentials(request, auth.register, status_code=201)
 
     @app.get("/api/session")
     def session(request: Request):
@@ -314,11 +324,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     def catalogue(request: Request):
         """Model/operations берутся из MSB introspection, не дублируются в HTTP dispatch."""
         authorize(request)
-        return installed_catalogue() | {
-            "web_extensions": web_descriptors(extensions),
-            "reference_url": "/reference/index.html" if (reference_root / "index.html").is_file() else None,
-            "manual_url": "/reference/guide/docs/app/index.html" if (reference_root / "guide/docs/app/index.html").is_file() else
-                          "/reference/manual/docs/README.html" if (reference_root / "manual/docs/README.html").is_file() else None}
+        return installed_catalogue() | {"web_extensions": web_descriptors(extensions)}
 
     @app.get("/api/extensions/{extension}/{asset}")
     def extension_asset(extension: str, asset: str, request: Request):
@@ -327,15 +333,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         target = extension_assets.get((extension, asset))
         if target is None:
             raise PlannerError("ARTIFACT_FORBIDDEN", "Файл интерфейса не объявлен расширением")
-        return FileResponse(target)
-
-    @app.get("/reference/{path:path}")
-    def reference(path: str, request: Request):
-        """Справочник из image/build, не HTML из пользовательского проекта."""
-        authorize(request)
-        target = safe_path(reference_root, path)
-        if target.suffix not in (".html", ".css", ".js") or not target.is_file():
-            raise PlannerError("ARTIFACT_FORBIDDEN", "Страница справочника не найдена")
         return FileResponse(target)
 
     @app.get("/api/projects")
@@ -709,6 +706,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.get("/")
     def index():
         return RedirectResponse('/workbench/', status_code=307)
-    # Последний зарегистрированный middleware проверяет Host до request.url.
+    # APS and the local Docker IDE share a listener with separate browser origins.
     app.add_middleware(AllowedHostMiddleware, allowed_hosts=hosts)
+    if workspace_runtime is not None and workspace_runtime.docker_host:
+        app.add_middleware(DockerWorkspaceOrigins, gateway=app.state.workspace_gateway)
     return app

@@ -10,8 +10,6 @@ from planner.errors import PlannerError
 
 def install_routes(app, service, authorize, json_body, check_paths):
     def signed_in(request, **options):
-        if not app.state.auth.requires_login:
-            raise PlannerError('AUTH_REQUIRED', 'Публикация проектов требует режима с учётными записями')
         return authorize(request, **options)['user_id']
 
     @app.get('/api/v1/public-projects')
@@ -76,12 +74,18 @@ def install_routes(app, service, authorize, json_body, check_paths):
         actor = authorize(request, capability='read')['user_id']
         return service.list(actor, limit=limit, offset=offset, search=search, group=group)
 
+    @app.get('/api/v1/scenarios')
+    def scenarios(request: Request):
+        from aps_app.projects.scenarios import catalogue
+        signed_in(request, capability='read')
+        return catalogue()
+
     @app.post('/api/v1/projects')
     async def create_project(request: Request):
-        actor = authorize(request, 'planner', mutation=True)['user_id']
+        actor = authorize(request, 'member', mutation=True)['user_id']
         body = await json_body(request)
-        if set(body) - {'title'}:
-            raise PlannerError('INPUT_INVALID', 'Для нового проекта задаётся только название')
+        if set(body) - {'title', 'scenario'}:
+            raise PlannerError('INPUT_INVALID', 'Укажите название проекта или целевой сценарий')
         return await run_in_threadpool(service.create, actor, **body)
 
     @app.get('/api/v1/projects/{project_id}/branches')

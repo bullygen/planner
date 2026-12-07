@@ -41,15 +41,18 @@ def check_port(host, port):
             raise RuntimeError(f'Не удалось открыть {host}:{port}: {error}. Выберите другой внутренний --port и соответствующий проброс контейнера.') from error
 
 
-def service_environment(data_root, docs_root, public_host, marker):
+def service_environment(data_root, public_host, marker, *, state):
     """HTTP на явно запрошенном адресе; общие бюджеты видят текущую cgroup."""
     env = {key: value for key, value in os.environ.items()
            if key not in {'PYTHONPATH', 'PYTHONHOME', 'MISSION_PLANNER_RESOURCE_CAPS', 'MISSION_PLANNER_SOAP_ROOT'}}
-    env.update(MISSION_PLANNER_DATA=str(data_root), MISSION_PLANNER_DOCS_ROOT=str(docs_root),
+    env.update(MISSION_PLANNER_DATA=str(data_root),
                MISSION_PLANNER_SOAP_ROOT=str(Path(__file__).resolve().parents[1] / 'external/spacecraft/soap_runtime'),
                MISSION_PLANNER_ALLOWED_HOSTS=','.join(dict.fromkeys([public_host, 'localhost', '127.0.0.1', '[::1]'])),
-               ALLOW_INSECURE_LAN='true', MISSION_PLANNER_AUTH_MODE='none', PYTHONUNBUFFERED='1',
+               ALLOW_INSECURE_LAN='true', MISSION_PLANNER_AUTH_MODE='password', PYTHONUNBUFFERED='1',
                MPLCONFIGDIR=str(data_root / 'system/matplotlib'))
+    gateway = state / 'ide-docker/gateway.json'
+    if gateway.is_file():
+        env.setdefault('APS_WORKSPACE_GATEWAY_CONFIG', str(gateway))
     env[MARKER] = marker
     for key in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
         env[key] = '1'
@@ -195,9 +198,7 @@ def main(argv=None):
         data = Path(receipt['data_root'])
         check_port(args.host, args.port)
         public_host = f'[{args.public_host}]' if ':' in args.public_host else args.public_host
-        manual = active / 'manual'
-        environment = service_environment(data, manual if (manual / 'index.html').is_file() else active / 'docs',
-                                          public_host, uuid.uuid4().hex)
+        environment = service_environment(data, public_host, uuid.uuid4().hex, state=state)
         commands = role_commands(sys.executable, data, args.host, args.port)
         # The isolated interpreter loads the deployment helper from this checkout.
         publisher = runpy.run_path(str(Path(__file__).with_name('host-publish-port.py')))

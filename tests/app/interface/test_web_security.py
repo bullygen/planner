@@ -30,30 +30,18 @@ def login(client, username="operator", password="test-password-with-length"):
     return response
 
 
-def test_reference_requires_session_and_preserves_csp(tmp_path, monkeypatch):
-    """Справочник из доверенного image root не открывает соседние файлы и inline JS."""
-    docs = tmp_path / "reference"
-    docs.mkdir()
-    (docs / "index.html").write_text('<html lang="ru"><body>Справочник</body></html>')
-    (docs / "style.css").write_text("body { color: black; }")
-    (docs / "private.json").write_text('{}')
-    monkeypatch.setenv("MISSION_PLANNER_DOCS_ROOT", str(docs))
-    app = create_app(tmp_path / "data", allow_insecure_lan=True, allowed_hosts=["testserver"])
-    app.state.auth.create_user("operator", "test-password-with-length", "admin", bootstrap=True)
-    with TestClient(app) as client:
-        assert client.get("/reference/index.html").status_code == 401
-        login(client)
-        catalogue = client.get("/api/catalogue").json()
-        assert catalogue["reference_url"] == "/reference/index.html"
-        assert catalogue["configuration_help"]["schema_version"] == "configuration-help-1.0"
-        assert client.get('/workbench/').status_code == 200
-        assert client.get('/static/preferences.js').status_code == 404
-        response = client.get("/reference/index.html")
-        assert response.status_code == 200 and "Справочник" in response.text
-        assert "unsafe-inline" not in response.headers["content-security-policy"]
-        assert client.get("/reference/style.css").status_code == 200
-        assert client.get("/reference/private.json").status_code == 400
-        assert client.get("/reference/%2e%2e%2foutside.html").status_code == 400
+def test_only_project_documentation_is_served(server):
+    _app, client = server
+    path = "/reference/index.html"
+    assert client.get(path).status_code == 404
+    login(client)
+    catalogue = client.get("/api/catalogue").json()
+    assert {"reference_url", "manual_url"}.isdisjoint(catalogue)
+    assert catalogue["configuration_help"]["schema_version"] == "configuration-help-1.0"
+    assert client.get(path).status_code == 404
+    assert client.get("/reference/style.css").status_code == 404
+    assert client.get('/workbench/').status_code == 200
+    assert client.get('/static/preferences.js').status_code == 404
 
 
 def test_configuration_versions_keep_original_and_publish_supported_types(server):

@@ -52,10 +52,11 @@ function ExternalAccess({ project, branch }: PanelProps) {
   const listing = useQuery({ queryKey: ['agent-credentials', project],
     queryFn: () => request<Credential[]>('/api/v1/tokens?' + new URLSearchParams({ project_id: project, audience: 'aps-mcp-v1' })),
     refetchInterval: 30000 });
-  const endpoint = new URL('/mcp/', window.location.origin).href;
+  const endpoint = new URL('/mcp/', window.location.origin);
+  if (endpoint.hostname === 'aps.localhost') endpoint.hostname = '127.0.0.1';
   const config = client === 'Codex'
-    ? '[mcp_servers.aps]\nurl = ' + JSON.stringify(endpoint) + '\nbearer_token_env_var = "APS_MCP_TOKEN"'
-    : JSON.stringify({ mcpServers: { aps: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${APS_MCP_TOKEN}' } } } }, null, 2);
+    ? '[mcp_servers.aps]\nurl = ' + JSON.stringify(endpoint.href) + '\nbearer_token_env_var = "APS_MCP_TOKEN"'
+    : JSON.stringify({ mcpServers: { aps: { type: 'http', url: endpoint.href, headers: { Authorization: 'Bearer ${APS_MCP_TOKEN}' } } } }, null, 2);
   async function copy(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); setMessage(label); }
     catch { setMessage('Буфер обмена недоступен. Выделите значение и скопируйте его вручную.'); }
@@ -82,7 +83,7 @@ function ExternalAccess({ project, branch }: PanelProps) {
     if (!credential) return;
     setBusy(true); setMessage('');
     try {
-      const response = await fetch(endpoint, { method: 'POST', credentials: 'omit', redirect: 'error', headers: {
+      const response = await fetch('/mcp/', { method: 'POST', credentials: 'omit', redirect: 'error', headers: {
         Authorization: 'Bearer ' + credential.token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25',
           capabilities: {}, clientInfo: { name: 'aps-browser-check', version: '1' } } }) });

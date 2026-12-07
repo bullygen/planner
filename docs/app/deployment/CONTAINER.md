@@ -10,8 +10,8 @@ Git-клон эти 11 файлов не входят. [Состав компл�
 Выберите один блок подготовки движка, затем выполните команды ниже по порядку. В контейнере
 `aps` будут работать веб-сервер с Workbench, worker и trainer. Установка включает
 GDS, SOAP, ARIADNA и Decision Transformer с PyTorch для CPU. Порт 8080 и
-имена `aps`, `aps-install`, `aps-data`, `aps-ssh` должны быть свободны. Интерфейс без пароля будет доступен
-только с этой машины. Отдельная IDE code-server входит в [поставку с изолированными рабочими местами](README.md#изолированные-профили-local-и-server).
+имена `aps`, `aps-install`, `aps-data`, `aps-ssh` должны быть свободны. Страница входа будет доступна
+только с этой машины. В локальном Docker личные редакторы code-server запускает служба на Docker-хосте.
 
 ## Docker
 
@@ -100,6 +100,28 @@ SSH
 )
 ```
 
+## Настройка IDE на локальном Docker
+
+После полной установки один раз выполните этот блок **на Docker-хосте** перед запуском APS. Нужны пользовательская сессия systemd, Python 3, curl и доступ оператора к системному Docker Engine без `sudo`. Команды получают файлы настройки из установленного коммита контейнера. На хосте собственный Git-клон и ключ от GitHub для этого шага не требуются.
+
+```bash
+(
+  set -euo pipefail
+  docker --context default info >/dev/null
+  stage=$(mktemp -d)
+  trap 'rm -rf -- "$stage"' EXIT
+  revision=$(docker --context default exec -w /opt/aps aps build/container/active/venv/bin/python -I -c \
+    'import json; print(json.load(open("build/container/active/installation.json"))["source_commit"])')
+  docker --context default exec -w /opt/aps aps git archive "$revision" \
+    deploy/docker-ide-setup.sh deploy/docker-ide-host.py deploy/ide.Dockerfile src/app/ide_extension | tar -x -C "$stage"
+  bash "$stage/deploy/docker-ide-setup.sh"
+)
+```
+
+Скрипт собирает образ code-server, подключает APS к внутренней сети редакторов и включает пользовательскую службу `aps-docker-ide.service`. При старте APS прочитает конфигурацию из тома `aps-install`. Если APS уже работает, выполните вторую команду из блока **Docker** в [разделе обновления](#локальный-контейнер). Открытие **IDE** в рабочей ветви запускает отдельный контейнер редактора.
+
+Для многопользовательской установки на сервере PPWMS подготовьте отдельные origin редакторов, wildcard DNS и TLS. Серверный исполнитель использует rootless Podman, ограничения ресурсов и настройки UID/SELinux своего профиля. [Серверная установка и изоляция](README.md#изолированные-профили-local-и-server) · [Настройка исполнителя](LAUNCHER.md)
+
 ## Запуск
 
 Дождитесь в конце установки строки **«Активная ревизия APS»** с SHA. Статус
@@ -121,7 +143,7 @@ podman start aps &&
 ```
 
 Оставьте терминал открытым. Когда появится **«Планировщик запущен в контейнере»**,
-откройте **http://127.0.0.1:8080/workbench/**. При ошибке этот же терминал
+откройте **http://127.0.0.1:8080/workbench/**. В локальном Docker браузер перейдёт на **http://aps.localhost:8080/workbench/**. При первом входе нажмите **Создать аккаунт**, укажите имя и пароль и нажмите **Зарегистрироваться**. При ошибке этот же терминал
 покажет причину или путь к журналу роли. Чтобы проверить ответ веб-сервера,
 выполните в другом терминале команду ниже.
 

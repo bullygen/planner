@@ -52,7 +52,7 @@ def test_public_read_tracks_only_explicit_publication_and_honors_scoped_members(
     assert stranger.get(root + '/published/' + private).status_code == 404
 
 
-def test_existing_project_migrates_private_and_accountless_view_cannot_publish(tmp_path):
+def test_existing_project_migrates_private_and_public_catalogue_requires_account(tmp_path):
     db = database.Database.sqlite(tmp_path / 'old.sqlite', migrate=False)
     config = Config()
     config.set_main_option('script_location', str(Path(database.__file__).parent / 'migrations'))
@@ -69,6 +69,6 @@ def test_existing_project_migrates_private_and_accountless_view_cannot_publish(t
         policies = {actor: json.loads(raw) for actor, raw in connection.execute(text("SELECT user_id,policy FROM project_members WHERE project_id='old'"))}
         assert 'fork.project' in policies['u']['capabilities'] and 'fork.project' not in policies['v']['capabilities']
     db.close()
-    app = create_app(tmp_path / 'open', authentication_mode='none', allow_insecure_lan=True, allowed_hosts=['testserver'])
+    app = create_app(tmp_path / 'app', allow_insecure_lan=True, allowed_hosts=['testserver'])
     with TestClient(app) as client:
         assert client.get('/api/v1/public-projects').status_code == 401

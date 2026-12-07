@@ -30,7 +30,7 @@ from aps_app.db.schema import (
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_write, json_bytes
 
-ROLE_LEVEL = {'viewer': 0, 'planner': 1, 'admin': 2}
+ROLE_LEVEL = {'viewer': 0, 'member': 1, 'planner': 2, 'admin': 3}
 TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'fork.project', 'docs.edit'})
 TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
 IDE_TICKET_AUDIENCE = 'aps-ide-ticket-v1'
@@ -65,8 +65,6 @@ def load_session_key(root, *, key=None, create=True):
 
 class AuthStore:
     """No credentials in projects, job envelopes, journals or browser storage."""
-
-    requires_login = True
 
     def __init__(self, data_root, *, database=None, session_seconds=28800, idle_seconds=3600,
                  key=None, clock=time.time):
@@ -148,23 +146,39 @@ class AuthStore:
         if not isinstance(password, str) or not 12 <= len(password) <= 1024:
             raise PlannerError('PASSWORD_INVALID', 'Пароль должен содержать от 12 до 1024 символов')
 
-    def create_user(self, username, password, role, *, bootstrap=False, actor='local-bootstrap'):
+    def _new_account(self, username, password, role):
         if (not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', username)
-                or not isinstance(role, str) or role not in ROLE_LEVEL or bootstrap and role != 'admin'):
+                or not isinstance(role, str) or role not in ROLE_LEVEL):
             raise PlannerError('USER_INVALID', 'Некорректные имя пользователя или роль')
         self._password(password)
-        hashed = self.hasher.hash(password)
-        user_id = 'u:' + uuid.uuid4().hex
+        return dict(id='u:' + uuid.uuid4().hex, username=username, password_hash=self.hasher.hash(password),
+                    role=role, active=1, deleted=0, created=self.clock(), auth_epoch=0)
+
+    def _insert_account(self, connection, account, actor):
+        if connection.execute(select(accounts.c.id).where(accounts.c.username == account['username'])).first():
+            raise PlannerError('USER_EXISTS', 'Имя пользователя уже занято')
+        connection.execute(insert(accounts).values(**account))
+        self._audit(connection, actor, 'create_user', account['id'])
+
+    def create_user(self, username, password, role, *, bootstrap=False, actor='local-bootstrap'):
+        if bootstrap and role != 'admin':
+            raise PlannerError('USER_INVALID', 'Для bootstrap нужна роль администратора')
+        account = self._new_account(username, password, role)
         with self.database.transaction(write=True) as connection:
             self._control(connection)
-            if bootstrap and connection.execute(select(func.count()).select_from(accounts)).scalar_one():
+            if bootstrap and connection.execute(select(accounts.c.id).where(accounts.c.role != 'member').limit(1)).first():
                 raise PlannerError('BOOTSTRAP_CLOSED', 'Bootstrap уже выполнен')
-            if connection.execute(select(accounts.c.id).where(accounts.c.username == username)).first():
-                raise PlannerError('USER_EXISTS', 'Имя пользователя уже занято')
-            connection.execute(insert(accounts).values(id=user_id, username=username, password_hash=hashed,
-                role=role, active=1, deleted=0, created=self.clock(), auth_epoch=0))
-            self._audit(connection, actor, 'create_user', user_id)
-        return user_id
+            self._insert_account(connection, account, actor)
+        return account['id']
+
+    def register(self, username, password, address):
+        if username == 'admin':
+            raise PlannerError('USER_INVALID', 'Имя admin зарезервировано для администратора')
+        account = self._new_account(username, password, 'member')
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            self._insert_account(connection, account, 'registration')
+            return self._start_session(connection, account, address, self.clock())
 
     @staticmethod
     def _revoke(connection, row):
@@ -241,7 +255,6 @@ class AuthStore:
             valid = user is not None and user['active'] and not user['deleted'] and len(password) <= 1024
         except VerificationError:
             valid = False
-        token = secrets.token_urlsafe(48)
         with self.database.transaction(write=True) as connection:
             self._control(connection)
             live = self._account(connection, user['id'], lock=True) if user is not None else None
@@ -257,14 +270,17 @@ class AuthStore:
                 self._audit(connection, username[:64], 'login', address, 'denied')
             else:
                 connection.execute(delete(auth_attempts).where(auth_attempts.c.bucket.in_(buckets)))
-                connection.execute(delete(auth_sessions).where(or_(
-                    auth_sessions.c.expires < now, auth_sessions.c.accessed < now - self.idle_seconds)))
-                connection.execute(insert(auth_sessions).values(token_hash=self.token_hash(token), account_id=live['id'],
-                    auth_epoch=live['auth_epoch'], created=now, accessed=now, expires=now + self.session_seconds))
-                self._audit(connection, username, 'login', address, actor_id=live['id'])
-        if not valid:
-            raise PlannerError('LOGIN_INVALID', 'Неверное имя пользователя или пароль')
-        return {'token': token, 'csrf_token': self.csrf(token), 'user': self._public(live)}
+                return self._start_session(connection, live, address, now)
+        raise PlannerError('LOGIN_INVALID', 'Неверное имя пользователя или пароль')
+
+    def _start_session(self, connection, user, address, now):
+        token = secrets.token_urlsafe(48)
+        connection.execute(delete(auth_sessions).where(or_(
+            auth_sessions.c.expires < now, auth_sessions.c.accessed < now - self.idle_seconds)))
+        connection.execute(insert(auth_sessions).values(token_hash=self.token_hash(token), account_id=user['id'],
+            auth_epoch=user['auth_epoch'], created=now, accessed=now, expires=now + self.session_seconds))
+        self._audit(connection, user['username'], 'login', address, actor_id=user['id'])
+        return {'token': token, 'csrf_token': self.csrf(token), 'user': self._public(user)}
 
     def authenticate(self, token, *, minimum_role='viewer', csrf_token=None, mutation=False):
         if not isinstance(token, str) or not token or len(token) > 256:

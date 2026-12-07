@@ -120,7 +120,7 @@ def install(state, data, *, soap=True, build_jobs=2, science=False):
     if len(packages) != 1:
         raise RuntimeError('Сборка должна создать ровно один APS wheel')
     run(python, '-m', 'pip', 'install', '--no-deps', packages[0])
-    run(python, 'scripts/app/build_image_web.py', '--manual', release / 'manual')
+    run(python, 'scripts/app/build_image_web.py')
     run(python, 'scripts/app/build_consumer.py', 'wheel', '--output', release)
     app_packages = list(wheels.glob('aps_app-*.whl'))
     if len(app_packages) != 1:
@@ -136,11 +136,9 @@ def install(state, data, *, soap=True, build_jobs=2, science=False):
         run(python, '-I', '-c', 'import ariadna, ariadna_data, aps_decision_transformer; '
             'from transformers import DecisionTransformerModel')
     run(python, '-m', 'pip', 'check')
-    # Keep the original Markdown alongside the portable HTML edition.
     shutil.copytree(REPOSITORY / 'docs', release / 'docs')
     check_revision = ['--expected-planner-revision', revision] if science else []
-    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', *check_revision,
-                             '--docs-root', release / 'manual', capture=True))
+    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', *check_revision, capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
         raise RuntimeError('Установленный runtime не прошёл проверку')
     (release / 'installed-python.lock').write_text(run(python, '-m', 'pip', 'freeze', capture=True))

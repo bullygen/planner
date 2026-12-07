@@ -110,7 +110,7 @@ try {
     await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
     await expect(page.locator('.status-strip')).toContainText('Граф сохранён в новой ревизии.');
     if (['--source', '--workspace'].includes(mode)) {
-      await page.getByRole('button', { name: 'Код', exact: true }).click();
+      await page.getByRole('button', { name: 'IDE', exact: true }).click();
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveValue(/PipelineDefinition.from_dict/);
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveAttribute('readonly', '');
       await page.getByRole('navigation', { name: 'Шаги в исходнике' }).getByRole('button', { name: 'step_1', exact: true }).click();

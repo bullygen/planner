@@ -9,10 +9,10 @@ from planner.domain import EngineProfile, PipelineDefinition
 
 
 def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
-    app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'],
-                     authentication_mode='none')
+    app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     with TestClient(app) as client:
-        session = client.get('/api/session').json()
+        session = client.post('/api/session/register', json={
+            'username': 'author', 'password': 'fixture-password-123'}).json()
         client.headers['x-csrf-token'] = session['csrf_token']
         created = client.post('/api/v1/projects', json={}).json()
         project, revision = created['project_id'], created['revision']

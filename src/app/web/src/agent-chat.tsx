@@ -34,7 +34,7 @@ function ArticleReceipt({ tool, project, onArticle }: { tool: Receipt; project: 
   return <div className="article-receipt" data-commit={commit}><strong>Сохранено в Git проекта</strong>
     <p>Доставка в момент квитанции: {receipt.sync_status === 'SYNCED' ? 'подтверждена' : 'без подтверждения'}</p>
     {(typeof path === 'string' || typeof receipt.draft_id === 'string') &&
-      <button disabled={loading} onClick={() => void open(commit)}>Открыть {typeof path === 'string' ? path : 'статью'} в «Знаниях»</button>}
+      <button disabled={loading} onClick={() => void open(commit)}>Открыть {typeof path === 'string' ? path : 'статью'} в разделе «Документация»</button>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
