@@ -1,14 +1,18 @@
-"""Обновление существующей локальной установки. Вызывается docker-update.sh."""
+"""Остановить APS, обновить checkout по SSH и запустить скрипт полученной ревизии."""
 
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import time
 
 import psutil
+
+
+STARTUP_SECONDS = 75
 
 
 def stop_service(repo, state):
@@ -38,52 +42,89 @@ def stop_service(repo, state):
         raise RuntimeError('APS не успел завершить работу. Обновление отложено.')
 
 
-def start_service(repo, state, public_port):
+def start_service(repo, state, public_port, commit):
     logs = state / 'logs'
     logs.mkdir(exist_ok=True)
     path = logs / 'update-start.log'
+    print(f'Подготовка и запуск APS {commit}. Журнал в контейнере: {path}', flush=True)
     with path.open('w') as stream:
         service = subprocess.Popen(
-            ['bash', 'deploy/container-start.sh', '--public-host', '127.0.0.1', '--public-port', str(public_port)],
+            ['bash', 'deploy/container-start.sh', '--update', '--public-host', '127.0.0.1',
+             '--public-port', str(public_port)],
             cwd=repo, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
         )
-    deadline = time.monotonic() + 75
-    while service.poll() is None and time.monotonic() < deadline:
-        if 'Планировщик запущен в контейнере.' in path.read_text():
-            return
-        time.sleep(.2)
-    if service.poll() is None:
-        service.terminate()
-        service.wait(timeout=90)
-    raise RuntimeError(f'Новая версия APS не запустилась. {path}:\n{path.read_text()}')
+    # A full build may take much longer than service startup. Start timing only
+    # once its verified release is active or the child has exec'd the supervisor.
+    deadline = None
+    expected = str(repo / 'deploy/container_service.py')
+    marker = 'Планировщик запущен в контейнере.'.encode()
+    problem = None
+    with path.open('rb') as log:
+        while service.poll() is None:
+            log.seek(max(0, os.fstat(log.fileno()).st_size - 4000))
+            tail = log.read()
+            try:
+                receipt = json.loads((state / 'active/installation.json').read_text())
+                active = receipt.get('science') and receipt.get('source_commit') == commit
+            except (FileNotFoundError, ValueError):
+                active = False
+            if marker in tail.splitlines():
+                if active:
+                    return
+                problem = 'Активная установка не подтверждает опубликованный Git-коммит.'
+                break
+            if deadline is None:
+                try:
+                    in_supervisor = expected in psutil.Process(service.pid).cmdline()[1:3]
+                except psutil.NoSuchProcess:
+                    break
+                if active or in_supervisor:
+                    deadline = time.monotonic() + STARTUP_SECONDS
+            elif time.monotonic() >= deadline:
+                problem = f'Сервис не подтвердил готовность за {STARTUP_SECONDS:g} с.'
+                break
+            time.sleep(.2)
+        if service.poll() is None:
+            service.terminate()
+            service.wait(timeout=90)
+        log.seek(max(0, os.fstat(log.fileno()).st_size - 4000))
+        tail = log.read().decode(errors='replace')
+    reason = problem or f'Команда запуска завершилась (код {service.returncode}).'
+    raise RuntimeError(f'{reason} Журнал {path}:\n{tail}')
 
 
-def update(repo, bundle, commit, public_port):
+def update(repo, public_port):
     def git(*args):
         return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
 
+    if not 1 <= public_port <= 65535:
+        raise ValueError('Порт должен быть в диапазоне от 1 до 65535.')
     state = Path(os.environ.get('APS_CONTAINER_STATE', repo / 'build/container')).resolve()
     with (state / 'docker-update.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if git('branch', '--show-current') != 'main' or git('status', '--porcelain', '--untracked-files=no'):
             raise RuntimeError('Для обновления требуется чистая ветка main в контейнере.')
-        git('fetch', '--no-tags', str(bundle), 'refs/heads/main:refs/remotes/origin/main')
-        if git('rev-parse', 'FETCH_HEAD') != commit:
-            raise RuntimeError('Переданный Git-коммит не совпадает с опубликованной main.')
-        git('merge-base', '--is-ancestor', 'HEAD', commit)
-        git('read-tree', '--dry-run', '-u', '-m', 'HEAD', commit)
-
+        origin = git('remote', 'get-url', 'origin')
+        if not (origin.startswith('ssh://') or re.match(r'^[^/:\s]+:(?!//).+', origin)):
+            raise RuntimeError('Настройте SSH-адрес origin в checkout контейнера перед обновлением.')
         stop_service(repo, state)
-        git('merge', '--ff-only', '--no-overwrite-ignore', commit)
-        subprocess.run(['bash', 'deploy/container-install.sh', '--with-science'], cwd=repo, check=True)
-        receipt = json.loads((state / 'active/installation.json').read_text())
-        if receipt.get('source_commit') != commit:
-            raise RuntimeError('Активная установка не подтверждает опубликованный Git-коммит.')
-        start_service(repo, state, public_port)
+        try:
+            # Git merge normally overwrites ignored paths when new tracked files
+            # have the same names. Keep those local files, including project data.
+            git('-c', 'branch.main.mergeOptions=--no-overwrite-ignore', 'pull', '--ff-only', 'origin', 'main')
+            commit = git('rev-parse', 'FETCH_HEAD')
+            if git('rev-parse', 'HEAD') != commit:
+                raise RuntimeError('HEAD не совпадает с опубликованной main. Сохранены локальные коммиты.')
+            start_service(repo, state, public_port, commit)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            raise RuntimeError(f'APS остановлен. {error}') from error
+    print(f'Запущена ревизия APS {commit}. http://127.0.0.1:{public_port}/workbench/', flush=True)
 
 
 if __name__ == '__main__':
     try:
-        update(Path.cwd(), Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]))
+        if len(sys.argv) > 2:
+            raise ValueError('Укажите один публичный порт или используйте 8080 по умолчанию.')
+        update(Path.cwd(), int(sys.argv[1]) if len(sys.argv) == 2 else 8080)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(f'Ошибка обновления APS: {error}')

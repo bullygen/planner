@@ -1,10 +1,13 @@
 import importlib.util
+from itertools import count
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,96 +21,172 @@ def git(repo, *args):
 
 @pytest.fixture
 def release(tmp_path, monkeypatch):
-    path = ROOT / 'deploy/container_update.py'
-    spec = importlib.util.spec_from_file_location('container_update', path)
+    spec = importlib.util.spec_from_file_location('container_update', ROOT / 'deploy/container_update.py')
     updater = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(updater)
     upstream = tmp_path / 'upstream'
-    upstream.mkdir()
+    deploy = upstream / 'deploy'
+    deploy.mkdir(parents=True)
     git(upstream, 'init', '-b', 'main')
     git(upstream, 'config', 'user.name', 'test')
     git(upstream, 'config', 'user.email', 'test@example.org')
     (upstream / 'code').write_text('v1')
+    start = deploy / 'container-start.sh'
+    start.write_text('exit 42\n')
     git(upstream, 'add', '.')
     git(upstream, 'commit', '-m', 'v1')
     repo = tmp_path / 'container'
     git(tmp_path, 'clone', '--depth=1', upstream.as_uri(), str(repo))
     (upstream / 'code').write_text('v2')
+    start.write_text(
+        'set -eu\n'
+        'test "$*" = "--update --public-host 127.0.0.1 --public-port 8170"\n'
+        'echo start >> "$TRACE"\n'
+        'test ! -e "$APS_CONTAINER_STATE/fail" || exit 12\n'
+        'test ! -e "$APS_CONTAINER_STATE/slow-build" || sleep .3\n'
+        'test -e "$APS_CONTAINER_STATE/skip-receipt" || '
+        'printf \'{"science": true, "source_commit":"%s"}\\n\' "$(git rev-parse HEAD)" '
+        '> "$APS_CONTAINER_STATE/active/installation.json"\n'
+        'echo $$ > "$APS_CONTAINER_STATE/probe-pid"\n'
+        'if test -e "$APS_CONTAINER_STATE/changed-banner"; then echo READY; exec sleep 1; fi\n'
+        'echo "Планировщик запущен в контейнере."\n'
+        'exec sleep 30\n'
+    )
     git(upstream, 'commit', '-am', 'v2')
-    commit = git(upstream, 'rev-parse', 'HEAD')
-    bundle = tmp_path / 'main.bundle'
-    git(upstream, 'bundle', 'create', str(bundle), 'refs/heads/main')
     state = repo / 'build/container'
     (state / 'active').mkdir(parents=True)
+    (state / 'active/installation.json').write_text('{}')
     saved = repo / 'build/aps/project'
     saved.parent.mkdir()
     saved.write_text('saved')
-    monkeypatch.delenv('APS_CONTAINER_STATE', raising=False)
-    events = []
-    monkeypatch.setattr(updater, 'stop_service', lambda *args: events.append('stop'))
-    monkeypatch.setattr(updater, 'start_service', lambda *args: events.append('start'))
-    return updater, repo, state, bundle, commit, saved, events
+    log = tmp_path / 'events'
+    ssh = tmp_path / 'fixture-ssh'
+    ssh.write_text('#!/bin/sh\nset -eu\necho pull >> "$TRACE"\n'
+                   'test "$1" = git@fixture\ntest ! -e "$APS_CONTAINER_STATE/reject-key"\n'
+                   'exec git-upload-pack "$FIXTURE_ORIGIN"\n')
+    ssh.chmod(0o755)
+    git(repo, 'remote', 'set-url', 'origin', 'git@fixture:aps.git')
+    git(repo, 'config', 'core.sshCommand', str(ssh))
+    git(repo, 'config', 'ssh.variant', 'simple')
+    monkeypatch.setenv('APS_CONTAINER_STATE', str(state))
+    monkeypatch.setenv('TRACE', str(log))
+    monkeypatch.setenv('FIXTURE_ORIGIN', str(upstream))
+
+    def stop(*args):
+        with log.open('a') as stream:
+            stream.write('stop\n')
+
+    monkeypatch.setattr(updater, 'stop_service', stop)
+    try:
+        yield updater, repo, upstream, state, saved, log
+    finally:
+        pid = state / 'probe-pid'
+        if pid.exists():
+            import psutil
+            try:
+                process = psutil.Process(int(pid.read_text()))
+                if process.cwd() == str(repo):
+                    process.terminate()
+                    process.wait(timeout=3)
+            except (psutil.NoSuchProcess, psutil.ZombieProcess):
+                pass
 
 
-def test_update_fast_forwards_and_starts_installed_commit(release):
-    updater, repo, state, bundle, commit, saved, events = release
-    installer = repo / 'deploy/container-install.sh'
-    installer.parent.mkdir()
-    installer.write_text(
-        'set -eu\n'
-        'test "$1" = --with-science\n'
-        'echo "{\\"source_commit\\": \\"$(git rev-parse HEAD)\\"}" > build/container/active/installation.json\n'
-    )
-    updater.update(repo, bundle, commit, 8080)
-    assert events == ['stop', 'start']
-    assert git(repo, 'rev-parse', 'HEAD') == commit
-    assert git(repo, 'rev-parse', 'origin/main') == commit
-    assert json.loads((state / 'active/installation.json').read_text())['source_commit'] == commit
+def test_update_pulls_from_container_after_stop_and_runs_new_start(release, monkeypatch, capsys):
+    updater, repo, upstream, state, saved, log = release
+    receipt = state / 'active/installation.json'
+    commit = git(upstream, 'rev-parse', 'HEAD')
+    (state / 'slow-build').touch()
+    # The first poll may occur after a long --update build.
+    clock = count(step=120)
+    monkeypatch.setattr(updater, 'time', SimpleNamespace(monotonic=lambda: next(clock), sleep=time.sleep))
+    updater.update(repo, 8170)
+    assert log.read_text().splitlines() == ['stop', 'pull', 'start']
+    assert git(repo, 'rev-parse', 'HEAD') == git(repo, 'rev-parse', 'FETCH_HEAD') == commit
+    assert json.loads(receipt.read_text())['source_commit'] == commit
     assert saved.read_text() == 'saved'
+    lines = capsys.readouterr().out.splitlines()
+    assert any(commit in line and str(state / 'logs/update-start.log') in line for line in lines[:-1])
+    assert commit in lines[-1] and 'http://127.0.0.1:8170/workbench/' in lines[-1]
 
 
 def test_local_edit_aborts_before_stopping_service(release):
-    updater, repo, _, bundle, commit, saved, events = release
+    updater, repo, _, _, saved, log = release
     (repo / 'code').write_text('local edit')
     with pytest.raises(RuntimeError):
-        updater.update(repo, bundle, commit, 8080)
-    assert events == []
-    assert (repo / 'code').read_text() == 'local edit'
-    assert saved.read_text() == 'saved'
+        updater.update(repo, 8170)
+    assert not log.exists()
+    assert (repo / 'code').read_text() == 'local edit' and saved.read_text() == 'saved'
 
 
-def test_failed_build_does_not_start_or_overwrite_data(release):
-    updater, repo, _, bundle, commit, saved, events = release
-    installer = repo / 'deploy/container-install.sh'
-    installer.parent.mkdir()
-    installer.write_text('exit 12\n')
-    with pytest.raises(subprocess.CalledProcessError):
-        updater.update(repo, bundle, commit, 8080)
-    assert events == ['stop']
-    assert saved.read_text() == 'saved'
-
-
-def test_divergent_container_commit_is_preserved(release):
-    updater, repo, _, bundle, commit, saved, events = release
-    (repo / 'code').write_text('local commit')
-    git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-am', 'local')
+@pytest.mark.parametrize('failure', ['diverged', 'ahead', 'reject-key', 'ignored-file'])
+def test_failed_pull_keeps_changes_and_reports_stopped_service(release, failure):
+    updater, repo, upstream, state, saved, log = release
+    if failure == 'reject-key':
+        (state / 'reject-key').touch()
+    elif failure == 'ignored-file':
+        (upstream / 'workspace').write_text('published')
+        git(upstream, 'add', 'workspace')
+        git(upstream, 'commit', '-m', 'new path')
+        (repo / '.git/info/exclude').write_text('workspace\n')
+        (repo / 'workspace').write_text('local')
+    else:
+        if failure == 'ahead':
+            git(upstream, 'reset', '--hard', 'HEAD^')
+        (repo / 'code').write_text('local commit')
+        git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-am', 'local')
     local = git(repo, 'rev-parse', 'HEAD')
-    with pytest.raises(subprocess.CalledProcessError):
-        updater.update(repo, bundle, commit, 8080)
-    assert git(repo, 'rev-parse', 'HEAD') == local
-    assert saved.read_text() == 'saved'
-    assert events == []
+    with pytest.raises(RuntimeError, match='остановлен'):
+        updater.update(repo, 8170)
+    assert git(repo, 'rev-parse', 'HEAD') == local and saved.read_text() == 'saved'
+    if failure == 'ignored-file':
+        assert (repo / 'workspace').read_text() == 'local'
+    assert log.read_text().splitlines() == ['stop', 'pull']
 
 
-def test_old_receipt_after_build_is_not_started(release):
-    updater, repo, state, bundle, commit, _, events = release
-    (state / 'active/installation.json').write_text('{}')
-    installer = repo / 'deploy/container-install.sh'
-    installer.parent.mkdir()
-    installer.write_text('exit 0\n')
-    with pytest.raises(RuntimeError, match='Git-коммит'):
-        updater.update(repo, bundle, commit, 8080)
-    assert events == ['stop']
+@pytest.mark.parametrize('marker', ['fail', 'skip-receipt'])
+def test_new_start_failure_cannot_report_success(release, marker):
+    updater, repo, upstream, state, saved, log = release
+    (state / marker).touch()
+    with pytest.raises(RuntimeError):
+        updater.update(repo, 8170)
+    assert git(repo, 'rev-parse', 'HEAD') == git(upstream, 'rev-parse', 'HEAD')
+    assert log.read_text().splitlines() == ['stop', 'pull', 'start'] and saved.read_text() == 'saved'
+
+
+def test_changed_ready_message_has_a_bounded_wait_after_activation(release, monkeypatch):
+    updater, repo, upstream, state, _, _ = release
+    (state / 'changed-banner').touch()
+    monkeypatch.setattr(updater, 'STARTUP_SECONDS', .1, raising=False)
+    with pytest.raises(RuntimeError, match='готовность'):
+        updater.update(repo, 8170)
+    assert json.loads((state / 'active/installation.json').read_text())['source_commit'] == git(upstream, 'rev-parse', 'HEAD')
+
+
+def test_host_helper_uses_only_existing_container_from_an_unrelated_directory(tmp_path):
+    commands = tmp_path / 'commands'
+    commands.mkdir()
+    fake = commands / 'docker'
+    fake.write_text(
+        '#!/bin/sh\nset -eu\nprintf "%s\\n" "$*" >>"$TRACE"\n'
+        'test "$1 $2" = "--context default"\nshift 2\n'
+        'case "$1" in\n'
+        ' info|start) :;;\n'
+        ' inspect) echo container-id;;\n'
+        ' port) echo 127.0.0.1:8170;;\n'
+        ' exec) test "$*" = "exec -w /opt/aps container-id bash deploy/container-update.sh 8170";;\n'
+        ' *) exit 20;;\nesac\n'
+    )
+    fake.chmod(0o755)
+    curl = commands / 'curl'
+    curl.write_text('#!/bin/sh\nprintf \'{"service":"mission-planner","status":"ok"}\\n\'\n')
+    curl.chmod(0o755)
+    for name in ('awk', 'tr'):
+        (commands / name).symlink_to(shutil.which(name))
+    trace = tmp_path / 'calls'
+    subprocess.run(['/bin/bash', ROOT / 'deploy/docker-update.sh', 'demo'], cwd=tmp_path, check=True,
+                   env={**os.environ, 'TRACE': str(trace), 'PATH': str(commands)})
+    assert '--context default exec -w /opt/aps container-id bash deploy/container-update.sh 8170' in trace.read_text()
 
 
 @pytest.mark.parametrize('previous', ['legacy', 'current', 'local-edit'])

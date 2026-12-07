@@ -1,16 +1,16 @@
 # Запуск APS в Docker или Podman
 
 Инструкция для первого запуска на Ubuntu 24.04 LTS (x86-64). Понадобятся
-`sudo`, интернет, доступ на чтение к репозиторию `bullygen/planner` и каталог
+`sudo`, интернет, возможность добавить ключ чтения в репозиторий `bullygen/planner` и каталог
 `Files` из комплекта научных данных SOAP. На этой рабочей машине он лежит в
 `build/aps/projects/model-inputs/models/soap/Files` текущего checkout. В чистый
 Git-клон эти 11 файлов не входят. [Состав комплекта и SHA-256](../../../external/dependency_manifests/soap-assets.lock.json)
 
-Все команды вводите **на хосте в одном терминале Bash**. Выберите один блок
-подготовки движка, затем выполните «Установку» и «Запуск». В контейнере
+Для первой установки вводите команды **на хосте в одном терминале Bash**.
+Выберите один блок подготовки движка, затем выполните команды ниже по порядку. В контейнере
 `aps` будут работать веб-сервер с Workbench, worker и trainer. Установка включает
 GDS, SOAP, ARIADNA и Decision Transformer с PyTorch для CPU. Порт 8080 и
-имена `aps`, `aps-install`, `aps-data` должны быть свободны. Интерфейс без пароля будет доступен
+имена `aps`, `aps-install`, `aps-data`, `aps-ssh` должны быть свободны. Интерфейс без пароля будет доступен
 только с этой машины. Отдельная IDE code-server входит в [поставку с изолированными рабочими местами](README.md#изолированные-профили-local-и-server).
 
 ## Docker
@@ -30,42 +30,67 @@ sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs
 ctr() { podman "$@"; }
 ```
 
+## Создание контейнера
+
+Том `aps-install` сохраняет checkout и установленное ПО, `aps-data` — проекты и БД,
+`aps-ssh` — ключ контейнера и список известных SSH-серверов.
+
+```bash
+image=docker.io/library/ubuntu:24.04
+ctr pull "$image" &&
+  ctr run -d --name aps -w /opt/aps -p 127.0.0.1:8080:8080 \
+    -v aps-install:/opt/aps -v aps-data:/opt/aps/build/aps -v aps-ssh:/root/.ssh \
+    "$image" sleep infinity
+```
+
+## SSH-доступ контейнера к GitHub
+
+Следующий блок создаёт ключ внутри `aps` и выводит его публичную часть.
+Git использует этот ключ для операций с `origin` в `/opt/aps`.
+
+```bash
+ctr exec -i -w /opt/aps aps bash -se <<'SSH'
+apt-get update
+apt-get install -y --no-install-recommends git openssh-client ca-certificates
+install -d -m 700 /root/.ssh
+key=/root/.ssh/aps_github_ed25519
+test -f "$key" || ssh-keygen -q -t ed25519 -N '' -C aps -f "$key"
+test -d .git || git init -b main .
+git config remote.origin.url git@github.com:bullygen/planner.git
+git config remote.origin.fetch '+refs/heads/main:refs/remotes/origin/main'
+git config core.sshCommand "ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/root/.ssh/known_hosts"
+cat "$key.pub"
+SSH
+```
+
+Скопируйте строку `ssh-ed25519 …` в **Settings → Deploy keys → Add deploy key**
+репозитория `bullygen/planner`. Оставьте **Allow write access** выключенным.
+[Ключи развёртывания GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys#deploy-keys)
+
 ## Установка
 
-При первом входе GitHub предложит авторизоваться через браузер. На запрос
-`Каталог Files` укажите полный путь на хосте. Том `aps-install` сохраняет
-исходники и установленные пакеты, том `aps-data` — проекты, научные данные и результаты.
+На запрос `Каталог Files` укажите полный путь на хосте. Контейнер получит
+ветку `main` по SSH и выполнит установщик из своего checkout.
 
 ```bash
 (
   set -euo pipefail
-  sudo apt-get install -y ca-certificates curl git gh python3
-  gh auth status --hostname github.com >/dev/null 2>&1 ||
-    gh auth login --hostname github.com --git-protocol https --web
+  ctr exec -w /opt/aps aps git pull --ff-only origin main
+  sudo apt-get install -y ca-certificates curl
   read -er -p 'Каталог Files: ' soap_files
   test -r "$soap_files/de440.bsp" || { echo "Не найден $soap_files/de440.bsp" >&2; exit 1; }
 
   stage=$(mktemp -d)
   trap 'rm -rf -- "$stage"' EXIT
-  gh repo clone bullygen/planner "$stage/planner" -- --depth 1
   ephemeris=linux_p1550p2650.440t
   curl -fL --retry 3 -o "$stage/$ephemeris" \
     "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440t/$ephemeris"
   test "$(stat -c %s "$stage/$ephemeris")" -eq 112720608
-
-  image=docker.io/library/ubuntu:24.04
-  ctr pull "$image"
-  ctr volume create aps-install
-  ctr volume create aps-data
-  ctr run -d --name aps -w /opt/aps -p 127.0.0.1:8080:8080 \
-    -v aps-install:/opt/aps -v aps-data:/opt/aps/build/aps "$image" sleep infinity
-  tar -C "$stage/planner" -cf - . | ctr exec -i aps tar --no-same-owner -xf - -C /opt/aps
   models=/opt/aps/build/aps/projects/model-inputs/models
   ctr exec aps mkdir -p "$models/soap/Files" "$models/ariadna"
   ctr cp "$soap_files/." "aps:$models/soap/Files/"
   ctr cp "$stage/$ephemeris" "aps:$models/ariadna/$ephemeris"
-
-  ctr exec aps bash deploy/container-install.sh --with-science
+  ctr exec -w /opt/aps aps bash deploy/container-install.sh --with-science
 )
 ```
 
@@ -86,22 +111,37 @@ ctr start aps &&
 
 ## Обновление после исправления
 
-### Локальный Docker — две команды
+### Локальный Docker
 
-После первого запуска оставьте контейнер `aps` и его тома на машине. Когда
-исправление закоммичено в ветку `main`, выполните обе команды из рабочей копии
-APS **на хосте**.
+После коммита исправления в ветке `main` выполните **первую команду в рабочей
+копии разработчика, вторую — на Docker-хосте**. Вторая команда работает из
+любого каталога хоста и обращается к работающему контейнеру `aps`. Запускайте
+её после успешного push.
 
 ```bash
-git push origin main &&
-bash deploy/docker-update.sh
+git push origin main
+sudo docker --context default exec -w /opt/aps aps bash deploy/container-update.sh
 ```
 
-Первая команда публикует коммит на GitHub. Вторая получает опубликованную
-`main` с учётными данными хоста, останавливает APS, обновляет тот же контейнер
-в системном Docker и собирает приложение с научными пакетами. Проекты и БД
-остаются в томе `aps-data`. После запуска трёх ролей и проверки `/health`
-в терминале появятся полный SHA и адрес Workbench. Откройте страницу заново.
+В контейнере скрипт останавливает APS, выполняет **`git pull --ff-only origin main`**
+по SSH и вызывает **`bash deploy/container-start.sh --update`** из обновлённого
+`/opt/aps` с адресом для локального браузера. По готовности появятся SHA и адрес
+Workbench. Проекты и БД остаются в томе `aps-data`.
+
+**Переход с прежней установки по HTTPS.** Один раз запустите существующий
+контейнер командой `ctr start aps` и выполните раздел [SSH-доступ контейнера
+к GitHub](#ssh-доступ-контейнера-к-github), включая регистрацию публичного
+ключа. Затем выполните следующий блок. Контейнер получит код обновления по
+SSH ещё до появления `deploy/container-update.sh` в старом checkout. Для
+следующих коммитов используйте две обычные команды выше.
+
+```bash
+ctr exec -w /opt/aps aps bash -euo pipefail -c '
+  git fetch origin main
+  git show FETCH_HEAD:deploy/container_update.py |
+    "${APS_CONTAINER_STATE:-/opt/aps/build/container}/active/venv/bin/python" -I - 8080
+'
+```
 
 ### Продакшен через PPWMS
 
