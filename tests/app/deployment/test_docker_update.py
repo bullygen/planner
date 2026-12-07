@@ -226,3 +226,110 @@ def test_ppwms_start_updates_changed_checkout_and_preserves_service_arguments(tm
         result.check_returncode()
         assert ('BUILD' in result.stdout) == (previous == 'legacy')
         assert f'SERVICE --state-root {state} --public-host 192.0.2.1' in result.stdout
+
+
+def run_stop(repo, state):
+    return subprocess.run(['bash', str(repo / 'deploy/container-stop.sh')], cwd=repo.parent,
+                          env={**os.environ, 'APS_CONTAINER_STATE':str(state)},
+                          text=True, capture_output=True, timeout=6)
+
+
+def test_container_stop_before_install_and_while_first_install_holds_lock(tmp_path):
+    import fcntl
+
+    state = tmp_path / 'new installation'
+    missing = run_stop(ROOT, state)
+    assert missing.returncode == 0 and not state.exists()
+    state.mkdir()
+    with (state / 'service.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        occupied = run_stop(ROOT, state)
+        assert occupied.returncode != 0 and 'занят' in occupied.stderr.lower()
+    assert run_stop(ROOT, state).returncode == 0
+
+
+def test_container_stop_declines_during_pull_when_service_lock_is_free(tmp_path):
+    import fcntl
+
+    state = tmp_path / 'state'
+    state.mkdir()
+    (state / 'service.lock').touch()
+    with (state / 'docker-update.lock').open('a') as update:
+        fcntl.flock(update, fcntl.LOCK_EX)
+        busy = run_stop(ROOT, state)
+        assert busy.returncode != 0 and 'обновлен' in busy.stderr.lower()
+    assert run_stop(ROOT, state).returncode == 0
+
+
+def test_container_stop_ignores_matching_command_without_service_lock(tmp_path):
+    import fcntl
+
+    repo = tmp_path / 'checkout'
+    shutil.copytree(ROOT / 'deploy', repo / 'deploy', ignore=shutil.ignore_patterns('__pycache__'))
+    script = repo / 'deploy/container_service.py'
+    script.write_text('import time\ntime.sleep(25)\n')
+    state = tmp_path / 'state'
+    (state / 'active/venv/bin').mkdir(parents=True)
+    (state / 'active/venv/bin/python').symlink_to(sys.executable)
+    other = subprocess.Popen([sys.executable, '-I', str(script), '--state-root', str(state)])
+    try:
+        with (state / 'service.lock').open('w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            occupied = run_stop(repo, state)
+            assert occupied.returncode != 0 and 'занят' in occupied.stderr.lower()
+            assert other.poll() is None
+    finally:
+        other.terminate()
+        other.wait(timeout=3)
+
+
+def test_container_stop_waits_for_owned_supervisor_and_its_roles(tmp_path):
+    import socket
+    import venv
+    import psutil
+
+    repo = tmp_path / 'checkout'
+    shutil.copytree(ROOT / 'deploy', repo / 'deploy', ignore=shutil.ignore_patterns('__pycache__'))
+    state = tmp_path / 'runtime'
+    active = state / 'active'
+    venv.EnvBuilder().create(active / 'venv')
+    site, = (active / 'venv/lib').glob('python*/site-packages')
+    (site / 'test-psutil.pth').write_text(str(Path(psutil.__file__).resolve().parents[1]) + '\n')
+    cli = site / 'aps_app/adapters/cli.py'
+    cli.parent.mkdir(parents=True)
+    cli.write_text('import os,time\nprint(os.getpid(), flush=True)\ntime.sleep(25)\n')
+    data = tmp_path / 'data'
+    data.mkdir()
+    project = data / 'saved-project'
+    project.write_text('keep')
+    (active / 'installation.json').write_text(json.dumps({
+        'schema':'aps-container-install-1.0','data_root':str(data),'runtime':{'status':'passed'}}))
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    command = ['bash', str(repo / 'deploy/container-start.sh'), '--host', '127.0.0.1',
+               '--port', str(port), '--shutdown-timeout', '1']
+    service = subprocess.Popen(command, env={**os.environ, 'APS_CONTAINER_STATE':str(state)})
+    try:
+        logs = [state / 'logs' / (role + '.log') for role in ('web','worker','trainer')]
+        deadline = time.monotonic() + 6
+        while not all(path.exists() and path.read_text().strip() for path in logs):
+            assert service.poll() is None and time.monotonic() < deadline
+            time.sleep(.025)
+        roles = [psutil.Process(int(path.read_text().strip())) for path in logs]
+        result = run_stop(repo, state.relative_to(repo.parent))
+        assert result.returncode == 0, result.stderr
+        assert service.wait(timeout=3) == 0 and all(not role.is_running() for role in roles)
+        assert run_stop(repo, state).returncode == 0 and project.read_text() == 'keep'
+    finally:
+        if service.poll() is None:
+            service.terminate()
+            service.wait(timeout=5)
+
+
+def test_start_without_active_runtime_reports_missing_python_and_full_install(tmp_path):
+    state = tmp_path / 'empty runtime'
+    result = subprocess.run(['bash', str(ROOT / 'deploy/container-start.sh')], cwd=tmp_path,
+                            env={**os.environ, 'APS_CONTAINER_STATE':str(state)}, text=True, capture_output=True)
+    assert result.returncode == 2 and str(state / 'active/venv/bin/python') in result.stderr
+    assert 'bash deploy/container-install.sh --with-science' in result.stderr

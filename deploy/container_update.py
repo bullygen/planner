@@ -20,26 +20,40 @@ def stop_service(repo, state):
     with (state / 'service.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
+            return False
         except BlockingIOError:
             pass
-        prefix = ['-I', str(repo / 'deploy/container_service.py'), '--state-root']
-        owners = []
-        for process in psutil.process_iter(['cmdline']):
-            args = process.info['cmdline'] or []
-            if len(args) >= 5 and args[1:4] == prefix and Path(args[4]).resolve() == state:
-                owners.append(process)
-        if len(owners) != 1:
-            raise RuntimeError('Установка занята другим процессом. Дождитесь его завершения.')
-        owners[0].terminate()
+        # Match the kernel's flock owner before inspecting its command line.
+        info = os.fstat(lock.fileno())
+        key = f'{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}'
+        for line in Path('/proc/locks').read_text().splitlines():
+            fields = line.split()
+            if fields[1:4] != ['FLOCK', 'ADVISORY', 'WRITE'] or fields[5] != key or int(fields[4]) <= 0:
+                continue
+            try:
+                process = psutil.Process(int(fields[4]))
+                args = process.cmdline()
+                if (len(args) < 5 or args[1:4] != ['-I', str(repo / 'deploy/container_service.py'), '--state-root']
+                        or Path(args[4]).resolve() != state):
+                    raise RuntimeError('Установка занята другим процессом. Дождитесь его завершения.')
+                process.terminate()
+            except psutil.NoSuchProcess:
+                pass
+            break
+        else:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return False
+            except BlockingIOError:
+                raise RuntimeError('Установка занята другим процессом. Дождитесь его завершения.') from None
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return
+                return True
             except BlockingIOError:
                 time.sleep(.2)
-        raise RuntimeError('APS не успел завершить работу. Обновление отложено.')
+        raise RuntimeError('APS не успел завершить работу за 90 с.')
 
 
 def start_service(repo, state, public_port, commit):
@@ -122,9 +136,17 @@ def update(repo, public_port):
 
 
 if __name__ == '__main__':
+    stop_requested = sys.argv[1:] == ['--stop']
     try:
-        if len(sys.argv) > 2:
+        if stop_requested:
+            repo = Path.cwd()
+            state = Path(os.environ.get('APS_CONTAINER_STATE', repo / 'build/container')).resolve()
+            stopped = stop_service(repo, state)
+            print('Служба APS остановлена.' if stopped else 'Служба APS уже остановлена.')
+        elif len(sys.argv) > 2:
             raise ValueError('Укажите один публичный порт или используйте 8080 по умолчанию.')
-        update(Path.cwd(), int(sys.argv[1]) if len(sys.argv) == 2 else 8080)
+        else:
+            update(Path.cwd(), int(sys.argv[1]) if len(sys.argv) == 2 else 8080)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        sys.exit(f'Ошибка обновления APS: {error}')
+        action = 'остановки' if stop_requested else 'обновления'
+        sys.exit(f'Ошибка {action} APS: {error}')

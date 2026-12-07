@@ -15,6 +15,12 @@ GDS, SOAP, ARIADNA и Decision Transformer с PyTorch для CPU. Порт 8080 
 
 ## Docker
 
+Команды ниже создают `aps` в **системном Docker Engine** (контекст `default`).
+Docker Desktop на Linux показывает контейнеры собственного движка
+(`desktop-linux`), поэтому в его окне этот `aps` не появится. Посмотреть
+состояние установленного контейнера из любого терминала можно командой
+`sudo docker --context default ps -a --filter name=aps`. [Как Docker Desktop работает на Linux](https://docs.docker.com/desktop/setup/install/linux/)
+
 ```bash
 sudo apt-get update
 command -v docker >/dev/null || sudo apt-get install -y docker.io
@@ -96,31 +102,77 @@ SSH
 
 ## Запуск
 
-Выполните после успешной установки. Для повторного запуска после остановки
-контейнера в новом терминале сначала введите строку `ctr() { ...; }` из раздела
-своего движка.
+Дождитесь в конце установки строки **«Активная ревизия APS»** с SHA. Статус
+`Up` у контейнера означает, что работает его основной процесс `sleep`.
+Планировщик запускается отдельной командой. Скопируйте блок для своего движка.
+
+**Docker**
 
 ```bash
-ctr start aps &&
-  ctr exec -d aps bash deploy/container-start.sh --public-host 127.0.0.1 &&
-  curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:8080/health
+sudo docker --context default start aps &&
+  sudo docker --context default exec -it -w /opt/aps aps bash deploy/container-start.sh --public-host 127.0.0.1
 ```
 
-Когда `/health` вернёт `service=mission-planner` и `status=ok`, откройте
-**http://127.0.0.1:8080/workbench/**.
+**Podman**
+
+```bash
+podman start aps &&
+  podman exec -it -w /opt/aps aps bash deploy/container-start.sh --public-host 127.0.0.1
+```
+
+Оставьте терминал открытым. Когда появится **«Планировщик запущен в контейнере»**,
+откройте **http://127.0.0.1:8080/workbench/**. При ошибке этот же терминал
+покажет причину или путь к журналу роли. Чтобы проверить ответ веб-сервера,
+выполните в другом терминале команду ниже.
+
+```bash
+curl --noproxy '*' -fsS http://127.0.0.1:8080/health
+```
+
+## Остановка
+
+Чтобы остановить APS и сам контейнер из **нового терминала**, скопируйте
+команды для своего движка. Первая завершит службы и дождётся освобождения
+блокировки, вторая остановит контейнер. Контейнер и именованные тома останутся
+на месте для следующего запуска.
+
+**Docker**
+
+```bash
+sudo docker --context default exec -w /opt/aps aps bash deploy/container-stop.sh &&
+  sudo docker --context default stop aps
+```
+
+**Podman**
+
+```bash
+podman exec -w /opt/aps aps bash deploy/container-stop.sh &&
+  podman stop aps
+```
+
+В терминале, где запущен сам планировщик, `Ctrl+C` завершает службы APS.
 
 ## Обновление после исправления
 
-### Локальный Docker
+### Локальный контейнер
 
 После коммита исправления в ветке `main` выполните **первую команду в рабочей
-копии разработчика, вторую — на Docker-хосте**. Вторая команда работает из
-любого каталога хоста и обращается к работающему контейнеру `aps`. Запускайте
+копии разработчика, вторую — на хосте контейнера**. Вторая команда работает из
+любого каталога хоста и включает контейнер `aps`, если он остановлен. Запускайте
 её после успешного push.
+
+**Docker**
 
 ```bash
 git push origin main
-sudo docker --context default exec -w /opt/aps aps bash deploy/container-update.sh
+sudo docker --context default start aps && sudo docker --context default exec -w /opt/aps aps bash deploy/container-update.sh
+```
+
+**Podman**
+
+```bash
+git push origin main
+podman start aps && podman exec -w /opt/aps aps bash deploy/container-update.sh
 ```
 
 В контейнере скрипт останавливает APS, выполняет **`git pull --ff-only origin main`**
