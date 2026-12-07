@@ -3,13 +3,14 @@
 set -euo pipefail
 APS_REPOSITORY=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if [[ ${1:-} == --help ]]; then
-    echo 'bash deploy/container-install.sh [--without-soap | --finalize-soap]'
+    echo 'bash deploy/container-install.sh [--without-soap | --finalize-soap | --with-science]'
     echo 'Настройки: APS_DATA_ROOT, APS_CONTAINER_STATE, APS_BUILD_JOBS (по умолчанию 2).'
     echo 'Files можно скопировать после установки; --finalize-soap проверяет и активирует готовый SOAP.'
+    echo '--with-science устанавливает ARIADNA и Decision Transformer и сертифицирует SOAP по данным проекта.'
     exit 0
 fi
-if (( $# > 1 )) || [[ $# == 1 && $1 != --without-soap && $1 != --finalize-soap ]]; then
-    echo 'Поддерживаются --without-soap и --finalize-soap; параметры путей/сборки задаются через ENV.' >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --without-soap && $1 != --finalize-soap && $1 != --with-science ]]; then
+    echo 'Поддерживаются --without-soap, --finalize-soap и --with-science; параметры путей/сборки задаются через ENV.' >&2
     exit 2
 fi
 if [[ ! -e /.dockerenv && ! -e /run/.containerenv && -z ${container:-} ]]; then
@@ -26,13 +27,6 @@ if [[ ${ID:-} != ubuntu && ${ID:-} != debian ]]; then
     exit 2
 fi
 export APS_CONTAINER_STATE=${APS_CONTAINER_STATE:-"$APS_REPOSITORY/build/container"}
-if [[ -z "${APS_DATA_ROOT:-}" ]]; then
-    APS_DATA_ROOT="$APS_REPOSITORY/build/aps"
-    if [[ ! -e "$APS_DATA_ROOT" && -d "$APS_REPOSITORY/data/projects" ]]; then
-        APS_DATA_ROOT="$APS_REPOSITORY/data"
-    fi
-fi
-export APS_DATA_ROOT
 export APS_BUILD_JOBS=${APS_BUILD_JOBS:-2}
 if [[ ! $APS_BUILD_JOBS =~ ^[1-9][0-9]*$ ]]; then
     echo 'APS_BUILD_JOBS должен быть положительным целым числом.' >&2

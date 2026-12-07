@@ -9,11 +9,13 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import threading
+import zipfile
 
 import pytest
 
@@ -39,6 +41,17 @@ def fake_build(tmp_path, monkeypatch):
     (manifests / 'sources.lock.json').write_text('{}')
     (root / 'docs').mkdir()
     (root / 'docs/README.md').write_text('# Руководство\n')
+    checkout = Path(__file__).resolve().parents[3]
+    soap_package = root / 'external/spacecraft/soap_adapter'
+    (soap_package / 'src/soap_adapter').mkdir(parents=True)
+    (soap_package / 'src/soap_adapter/__init__.py').write_text('')
+    plugin = root / 'external/learning/decision_transformer'
+    plugin.mkdir(parents=True)
+    (plugin / 'aps_decision_transformer.py').write_text('')
+    (plugin / 'requirements-extra.lock').write_text('')
+    for package in (soap_package, plugin):
+        manifest = package.relative_to(root) / 'pyproject.toml'
+        shutil.copy2(checkout / manifest, root / manifest)
     for book in ('planner', 'app'):
         (root / 'docs' / book).mkdir()
         (root / 'docs' / book / 'README.md').write_text('# ' + book + '\n')
@@ -64,13 +77,26 @@ def fake_build(tmp_path, monkeypatch):
         if 'setup.py' in args:
             directory = Path(args[args.index('--dist-dir') + 1])
             (directory / 'asc_mission_planner-fixture.whl').write_bytes(b'literal aps wheel')
-        if 'wheel' in args and str(root / 'src/app') in args:
-            directory = Path(args[args.index('--wheel-dir') + 1])
+        if 'scripts/app/build_consumer.py' in args:
+            directory = Path(args[args.index('--output') + 1]) / 'wheels'
             (directory / 'aps_app-fixture.whl').write_bytes(b'literal application wheel')
+        if '--wheel-dir' in args and Path(args[-1]).name in ('soap_adapter', 'decision_transformer'):
+            directory = Path(args[args.index('--wheel-dir') + 1])
+            name = 'asc_soap_adapter' if Path(args[-1]).name == 'soap_adapter' else 'asc_aps_decision_transformer'
+            (directory / f'{name}-fixture.whl').write_bytes(b'literal provider wheel')
         if 'scripts/app/check_runtime.py' in args:
-            return json.dumps({'status': 'passed', 'scientific_jobs_started': 0})
+            return json.dumps({'status': 'passed', 'scientific_jobs_started': 0,
+                               'planner_source': {'git_commit': 'a' * 40}})
+        if args[:2] == ['git', 'rev-parse']:
+            return 'a' * 40 + '\n'
+        if 'ariadna-wheel' in args:
+            path = root / 'build/wheels/asc_ariadna_runtime-fixture.whl'
+            path.write_bytes(b'current ARIADNA wheel')
+            path.with_name('ariadna-receipt.json').write_text(json.dumps({
+                'file': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}))
         if 'scripts/planner/dependencies.py' in args and 'soap' in args:
-            return json.dumps({'state': 'AWAITING_INPUTS' if '--prepare-only' in args else 'READY'})
+            return json.dumps({'state': 'AWAITING_INPUTS' if '--prepare-only' in args else 'READY',
+                               'active': {'certified': '--prepare-only' not in args}})
         return 'fixture-version\n' if capture else None
 
     monkeypatch.setattr(installer, 'REPOSITORY', root)
@@ -129,6 +155,53 @@ def test_install_failure_does_not_activate_partial_environment(fake_build, faile
     assert (state / 'active').resolve() == old
 
 
+def test_full_install_certifies_providers_before_replacing_legacy_release(fake_build, capsys):
+    root, state, old, calls, _ = fake_build
+    data = root / 'previous data'
+    data.mkdir()
+    (data / 'project').write_text('keep')
+    (old / 'installation.json').write_text(json.dumps({'data_root': str(data)}))
+    receipt = installer.install(state, None, science=True)
+    active = (state / 'active').resolve()
+    assert active != old and (data / 'project').read_text() == 'keep'
+    assert json.loads((active / 'installation.json').read_text()) == receipt
+    assert receipt['science'] and receipt['source_commit'] == 'a' * 40 and receipt['data_root'] == str(data)
+    assert f'Активная ревизия APS {receipt["source_commit"]}' in capsys.readouterr().out
+    assert receipt['soap_status']['active']['certified']
+    args = [c[0] for c in calls]
+    assert any('sync' in a and '--with-science' in a for a in args)
+    assert any('ariadna-wheel' in a for a in args)
+    assert any('install' in a and any(x.endswith('/asc_ariadna_runtime-fixture.whl') for x in a) for a in args)
+    plugin = str(root / 'external/learning/decision_transformer')
+    assert any('install' in a and plugin + '/requirements-extra.lock' in a for a in args)
+    assert any('DecisionTransformerModel' in a[-1] and 'ariadna_data' in a[-1] for a in args)
+    assert any('scripts/app/check_runtime.py' in a and 'a' * 40 in a for a in args)
+    assert any('soap' in a and '--prepare-only' not in a and str(data) in a for a in args)
+
+
+@pytest.mark.parametrize('bad_status', [None, {'state': 'AWAITING_INPUTS'}, {'state': 'READY', 'active': {'certified': False}}])
+def test_full_install_keeps_active_and_projects_if_science_unavailable(fake_build, monkeypatch, bad_status):
+    root, state, old, _, failures = fake_build
+    data = root / 'old data'
+    data.mkdir()
+    saved = data / 'project'
+    saved.write_text('keep')
+    old_receipt = old / 'installation.json'
+    old_receipt.write_text(json.dumps({'data_root': str(data)}))
+    before = old_receipt.read_bytes()
+    if bad_status is None:
+        failures.append('ariadna-wheel')
+    else:
+        original = installer.command
+        def unfinished(argv, **kwargs):
+            return json.dumps(bad_status) if 'soap' in argv else original(argv, **kwargs)
+        monkeypatch.setattr(installer, 'command', unfinished)
+    with pytest.raises(RuntimeError, match='injected|SOAP'):
+        installer.install(state, None, science=True)
+    assert (state / 'active').resolve() == old
+    assert old_receipt.read_bytes() == before and saved.read_text() == 'keep'
+
+
 def test_finalize_uses_installed_environment_and_saved_data_without_reinstalling(fake_build, monkeypatch):
     root, state, _, calls, _ = fake_build
     data = root / 'persistent data'
@@ -184,6 +257,76 @@ def test_bad_gds_wheel_is_rejected_before_pypi_install(fake_build, monkeypatch):
     with pytest.raises(RuntimeError, match='SHA256'):
         installer.install(state, root / 'data')
     assert (state / 'active').resolve() == old
+
+
+def test_update_app_wheel_excludes_files_left_by_previous_setuptools_build(fake_build, monkeypatch):
+    root, state, _, _, _ = fake_build
+    checkout = Path(__file__).resolve().parents[3]
+    app = root / 'src/app'
+    package = app / 'backend/aps_app'
+    (package / 'web_assets').mkdir(parents=True)
+    (package / '__init__.py').write_text('')
+    (package / 'web_assets/index.html').write_text('current UI')
+    obsolete = app / 'build/lib/aps_app'
+    (obsolete / 'web_assets').mkdir(parents=True)
+    (obsolete / 'removed.py').write_text('removed = True')
+    (obsolete / 'web_assets/previous.js').write_text('previous UI')
+    for path in ('src/app/pyproject.toml', 'scripts/app/build_consumer.py', 'scripts/app/build_reference.py',
+                 'scripts/checks/build.py', 'README.md', 'tutorials/README.md',
+                 'external/learning/decision_transformer/aps_decision_transformer.py',
+                 'external/learning/decision_transformer/pyproject.toml',
+                 'external/learning/decision_transformer/requirements-extra.lock'):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(checkout / path, root / path)
+
+    original = installer.command
+    def build_real_app(argv, **kwargs):
+        if (app in argv and 'wheel' in argv) or 'scripts/app/build_consumer.py' in argv:
+            subprocess.run([sys.executable, *map(str, argv[1:])], cwd=root,
+                           env=dict(os.environ, PIP_NO_INDEX='1'), check=True)
+            return
+        return original(argv, **kwargs)
+
+    monkeypatch.setattr(installer, 'command', build_real_app)
+    installer.install(state, root / 'data', soap=False)
+    wheel, = (state / 'active/wheels').glob('aps_app-*.whl')
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.read('aps_app/web_assets/index.html') == b'current UI'
+        assert 'aps_app/removed.py' not in archive.namelist()
+        assert 'aps_app/web_assets/previous.js' not in archive.namelist()
+
+
+@pytest.mark.parametrize(('folder', 'wheel_prefix', 'obsolete'), [
+    ('external/spacecraft/soap_adapter', 'asc_soap_adapter', 'soap_adapter/removed.py'),
+    ('external/learning/decision_transformer', 'asc_aps_decision_transformer', 'removed.py'),
+])
+def test_update_provider_excludes_removed_module(fake_build, monkeypatch, folder, wheel_prefix, obsolete):
+    root, state, _, _, _ = fake_build
+    package = root / folder
+    stale = package / 'build/lib' / obsolete
+    stale.parent.mkdir(parents=True)
+    stale.write_text('from_old_revision = True')
+    target = root / 'installed-provider'
+    original = installer.command
+
+    def real_provider(argv, **kwargs):
+        args = list(map(str, argv))
+        if ('pip' in args and ('install' in args or 'wheel' in args)
+                and (Path(args[-1]).name == package.name or Path(args[-1]).name.startswith(wheel_prefix + '-'))):
+            env = dict(os.environ, PIP_NO_INDEX='1', PIP_NO_DEPS='1', PIP_TARGET=str(target))
+            subprocess.run([sys.executable, *args[1:]], cwd=root, env=env, check=True)
+            return
+        return original(argv, **kwargs)
+
+    monkeypatch.setattr(installer, 'command', real_provider)
+    installer.install(state, root / 'data', science=True)
+    if folder.endswith('soap_adapter'):
+        wheel, = (state / 'active/wheels').glob(wheel_prefix + '-*.whl')
+        with zipfile.ZipFile(wheel) as archive:
+            assert 'soap_adapter/__init__.py' in archive.namelist() and obsolete not in archive.namelist()
+    else:
+        assert (target / 'aps_decision_transformer.py').is_file()
+        assert not (target / obsolete).exists()
 
 
 def test_occupied_port_keeps_existing_listener_alive():
@@ -295,3 +438,4 @@ def test_scripts_parse_and_help_without_installing_or_starting():
                             check=True, capture_output=True, text=True)
     assert '--without-soap' in result.stdout
     assert '--finalize-soap' in result.stdout
+    assert '--with-science' in result.stdout

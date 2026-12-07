@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -25,11 +26,29 @@ def command(argv, *, env, cwd=REPOSITORY, capture=False):
     return result.stdout if capture else None
 
 
-def install(state, data, *, soap=True, build_jobs=2):
+def install_data_root(state, explicit):
+    if explicit:
+        return Path(explicit).resolve()
+    if (state / 'active').exists():
+        previous = json.loads((state / 'active/installation.json').read_text())
+        saved = previous['data_root']
+        if not saved or not Path(saved).is_absolute():
+            raise RuntimeError('Некорректный data_root в паспорте активной установки')
+        return Path(saved)
+    default = REPOSITORY / 'build/aps'
+    if not default.exists() and (REPOSITORY / 'data/projects').is_dir():
+        return REPOSITORY / 'data'
+    return default
+
+
+def install(state, data, *, soap=True, build_jobs=2, science=False):
     """Никаких Podman/systemd/host-команд, автоматических миссий или обучения."""
-    state, data = state.resolve(), data.resolve()
+    state = state.resolve()
+    data = install_data_root(state, data)
     release = state / 'releases' / uuid.uuid4().hex
     release.mkdir(parents=True)
+    wheels = release / 'wheels'
+    wheels.mkdir()
     data.mkdir(parents=True, exist_ok=True)
     manifests = REPOSITORY / 'external/dependency_manifests'
     uv = state / 'bootstrap/bin/uv'
@@ -48,6 +67,16 @@ def install(state, data, *, soap=True, build_jobs=2):
     def run(*args, capture=False):
         return command(args, env=env, capture=capture)
 
+    def build_provider_wheel(source, prefix):
+        with tempfile.TemporaryDirectory(dir=release, prefix='provider-build-') as temporary:
+            staging = Path(temporary) / source.name
+            shutil.copytree(source, staging, ignore=shutil.ignore_patterns(
+                'build', 'dist', '*.egg-info', '__pycache__', '*.pyc'))
+            run(python, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels, staging)
+        wheel, = wheels.glob(prefix + '-*.whl')
+        return wheel
+
+    revision = run('git', 'rev-parse', '--verify', 'HEAD', capture=True).strip() if science else None
     run(uv, 'python', 'install', PYTHON_VERSION)
     run(uv, 'venv', '--managed-python', '--python', PYTHON_VERSION, venv)
     run(uv, 'pip', 'install', '--python', python, '-r', manifests / 'container-bootstrap.lock')
@@ -55,23 +84,23 @@ def install(state, data, *, soap=True, build_jobs=2):
     env['VIRTUAL_ENV'] = str(venv)
     run(python, '-m', 'pip', 'install', '-r', manifests / 'requirements-build.lock')
     run(python, '-m', 'pip', 'install', '-r', manifests / 'requirements-container-build.lock')
-    run(python, 'scripts/planner/dependencies.py', 'sync')
+    run(python, 'scripts/planner/dependencies.py', 'sync', *(['--with-science'] if science else []))
     run(python, 'scripts/planner/dependencies.py', 'wheel')
-    wheels = release / 'wheels'
-    wheels.mkdir()
     gds_receipts = json.loads((REPOSITORY / 'build/wheels/receipts.json').read_text())
     if not gds_receipts:
         raise RuntimeError('Нет receipt сборки GDS')
-    for item in gds_receipts:
+    def copy_built_wheel(item, prefix):
         filename = item['file']
-        if Path(filename).name != filename or not filename.startswith('asc_gds-') or not filename.endswith('.whl'):
-            raise RuntimeError('Некорректное имя wheel в receipt GDS')
+        if Path(filename).name != filename or not filename.startswith(prefix + '-') or not filename.endswith('.whl'):
+            raise RuntimeError(f'Некорректное имя wheel в receipt {prefix}')
         path = REPOSITORY / 'build/wheels' / filename
         if hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
-            raise RuntimeError('SHA256 GDS wheel не соответствует receipt')
-        shutil.copy2(path, wheels / path.name)
-    run(python, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels,
-        REPOSITORY / 'external/spacecraft/soap_adapter')
+            raise RuntimeError(f'SHA256 wheel {prefix} не соответствует receipt')
+        return shutil.copy2(path, wheels / path.name)
+
+    for item in gds_receipts:
+        copy_built_wheel(item, 'asc_gds')
+    build_provider_wheel(REPOSITORY / 'external/spacecraft/soap_adapter', 'asc_soap_adapter')
     pypi = release / 'requirements-pypi.lock'
     pypi.write_text('\n'.join(line for line in (manifests / 'requirements.lock').read_text().splitlines()
                                if not line.startswith(('asc-gds==', 'asc-soap-adapter=='))) + '\n')
@@ -92,33 +121,50 @@ def install(state, data, *, soap=True, build_jobs=2):
         raise RuntimeError('Сборка должна создать ровно один APS wheel')
     run(python, '-m', 'pip', 'install', '--no-deps', packages[0])
     run(python, 'scripts/app/build_image_web.py', '--manual', release / 'manual')
-    run(python, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels,
-        REPOSITORY / 'src/app')
+    run(python, 'scripts/app/build_consumer.py', 'wheel', '--output', release)
     app_packages = list(wheels.glob('aps_app-*.whl'))
     if len(app_packages) != 1:
         raise RuntimeError('Сборка должна создать ровно один wheel приложения APS')
     run(python, '-m', 'pip', 'install', '--no-deps', app_packages[0])
+    if science:
+        run(python, 'scripts/planner/dependencies.py', 'ariadna-wheel')
+        built = json.loads((REPOSITORY / 'build/wheels/ariadna-receipt.json').read_text())
+        run(python, '-m', 'pip', 'install', '--no-index', copy_built_wheel(built, 'asc_ariadna_runtime'))
+        plugin = REPOSITORY / 'external/learning/decision_transformer'
+        plugin_wheel = build_provider_wheel(plugin, 'asc_aps_decision_transformer')
+        run(python, '-m', 'pip', 'install', '-r', plugin / 'requirements-extra.lock', plugin_wheel)
+        run(python, '-I', '-c', 'import ariadna, ariadna_data, aps_decision_transformer; '
+            'from transformers import DecisionTransformerModel')
     run(python, '-m', 'pip', 'check')
     # Keep the original Markdown alongside the portable HTML edition.
     shutil.copytree(REPOSITORY / 'docs', release / 'docs')
-    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', '--docs-root', release / 'manual', capture=True))
+    check_revision = ['--expected-planner-revision', revision] if science else []
+    runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', *check_revision,
+                             '--docs-root', release / 'manual', capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
         raise RuntimeError('Установленный runtime не прошёл проверку')
-    soap_status = None
-    if soap:
-        soap_status = json.loads(run(python, 'scripts/planner/dependencies.py', 'soap', '--prepare-only',
-                                     '--data-root', data, capture=True))
     (release / 'installed-python.lock').write_text(run(python, '-m', 'pip', 'freeze', capture=True))
     (release / 'installed-os.lock').write_text(run('dpkg-query', '-W', capture=True))
+    soap_status = None
+    if soap:
+        prepare = [] if science else ['--prepare-only']
+        soap_status = json.loads(run(python, 'scripts/planner/dependencies.py', 'soap', *prepare,
+                                     '--data-root', data, capture=True))
+        if science and (soap_status.get('state') != 'READY' or
+                        (soap_status.get('active') or {}).get('certified') is not True):
+            raise RuntimeError('SOAP не прошёл сертификацию с данными проекта')
     receipt = {'schema': 'aps-container-install-1.0', 'python': PYTHON_VERSION,
                'documentation': {'format': 'markdown', 'path': str(release / 'docs')},
                'data_root': str(data), 'soap': soap, 'soap_status': soap_status, 'runtime': runtime,
+               'science': science, 'source_commit': runtime['planner_source']['git_commit'],
                'source_lock_sha256': hashlib.sha256((manifests / 'sources.lock.json').read_bytes()).hexdigest()}
     (release / 'installation.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')
     link = state / ('active-' + uuid.uuid4().hex)
     link.symlink_to(release, target_is_directory=True)
     link.replace(state / 'active')
     print('Установка завершена.', flush=True)
+    if science:
+        print(f'Активная ревизия APS {receipt["source_commit"]}', flush=True)
     if soap_status and soap_status['state'] == 'AWAITING_INPUTS':
         print(f'SOAP собран. Скопируйте данные в {data / "projects/model-inputs/models/soap/Files"}, затем выполните '
               'bash deploy/container-install.sh --finalize-soap', flush=True)
@@ -156,6 +202,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--without-soap', action='store_true')
     mode.add_argument('--finalize-soap', action='store_true')
+    mode.add_argument('--with-science', action='store_true')
     args = parser.parse_args()
     # FD 9 удерживается shell bootstrap и наследуется через exec.
     # Прямой запуск Python не должен обходить защиту работающего сервиса.
@@ -176,8 +223,8 @@ def main():
             raise SystemExit(f'Проверка SOAP не завершена (код {exc.returncode}); причина указана выше. '
                              'После исправления входов повторите --finalize-soap.') from None
     else:
-        install(state, Path(os.environ.get('APS_DATA_ROOT', REPOSITORY / 'build/aps')),
-                soap=not args.without_soap, build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')))
+        install(state, os.environ.get('APS_DATA_ROOT'), soap=not args.without_soap,
+                build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')), science=args.with_science)
 
 
 if __name__ == '__main__':
