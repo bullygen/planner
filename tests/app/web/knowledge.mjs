@@ -51,7 +51,6 @@ try {
     const editor = page.getByRole('textbox', { name: 'Текст статьи', exact: true });
     await expect(editor).toBeVisible();
     await editor.fill('Поворот антенны. Проверяем текст редактора.');
-    await expect(page.locator('.markdown-preview')).toContainText('Поворот антенны');
     await page.getByRole('button', { name: 'Сохранить статью', exact: true }).click();
     await expect(page.getByText('Статья сохранена в Git. Синхронизация выполняется отдельно.', { exact: true })).toBeVisible();
     const projects = await (await context.request.get(url + '/api/v1/projects')).json();

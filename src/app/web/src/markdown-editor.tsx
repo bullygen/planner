@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Crepe, CrepeFeature } from '@milkdown/crepe';
+import { serializerCtx } from '@milkdown/kit/core';
+import { Plugin } from '@milkdown/kit/prose/state';
+import { $prose } from '@milkdown/kit/utils';
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/classic.css';
 
@@ -14,7 +17,16 @@ export default function MarkdownEditor({ initial, onChange }: { initial: string;
     const crepe = new Crepe({ root: root.current, defaultValue: initial,
       features: { [CrepeFeature.AI]: false, [CrepeFeature.ImageBlock]: false, [CrepeFeature.CodeMirror]: false,
         [CrepeFeature.Latex]: false, [CrepeFeature.TopBar]: false } });
-    crepe.on(listener => listener.markdownUpdated((_context, markdown) => { if (!stopped) callback.current(markdown); }));
+    // A save immediately after typing must see the transaction that changed the document.
+    crepe.editor.use($prose(ctx => new Plugin({
+      view: () => ({
+        update(view, previous) {
+          if (!stopped && !view.state.doc.eq(previous.doc)) {
+            callback.current(ctx.get(serializerCtx)(view.state.doc));
+          }
+        },
+      }),
+    })));
     const created = crepe.create().then(() => {
       if (stopped) return;
       const editor = root.current?.querySelector('[contenteditable="true"]');

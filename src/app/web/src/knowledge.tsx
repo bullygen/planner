@@ -132,10 +132,14 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
     setBaseCommit(fresh ? index.data?.head ?? null : article?.commit ?? null); setEditing(true); setConflict(null); setMessage('');
     if (fresh) { setArticle(null); setPath('notes.md'); }
   }
+  function updateMarkdown(value: string) {
+    live.current.markdown = value;
+    setMarkdown(value);
+  }
   async function save() {
     if (!writable || busy) return;
     const sent = pending.current ?? { path, key: crypto.randomUUID(),
-      body: { base_commit: baseCommit, markdown, subject: subject || null } };
+      body: { base_commit: baseCommit, markdown: live.current.markdown, subject: subject || null } };
     if (!/^[a-z0-9][a-z0-9/_-]{0,180}\.md$/.test(sent.path) || sent.path.includes('//')) {
       setMessage('Введите путь статьи вида instruments/antenna.md.'); return;
     }
@@ -199,8 +203,8 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
         <label>Путь статьи<input value={path} onChange={event => setPath(event.target.value)} disabled={!!article} /></label>
         <label htmlFor="article-subject">Связать с операцией</label><select id="article-subject" value={subject} onChange={event => setSubject(event.target.value)}>
           <option value="">Общая статья</option>{contracts.map(item => <option key={item.id}>{item.id}</option>)}</select>
-        <Suspense fallback={<p>Загрузка редактора…</p>}><MarkdownEditor key={editorVersion} initial={initial} onChange={setMarkdown} /></Suspense>
-        <details><summary>Исходный Markdown</summary><label htmlFor="article-markdown">Markdown</label><textarea id="article-markdown" rows={10} value={markdown} onChange={event => setMarkdown(event.target.value)} />
+        <Suspense fallback={<p>Загрузка редактора…</p>}><MarkdownEditor key={editorVersion} initial={initial} onChange={updateMarkdown} /></Suspense>
+        <details><summary>Исходный Markdown</summary><label htmlFor="article-markdown">Markdown</label><textarea id="article-markdown" rows={10} value={markdown} onChange={event => updateMarkdown(event.target.value)} />
           <button onClick={() => { setInitial(markdown); setEditorVersion(version => version + 1); }}>Применить к редактору</button></details>
         <h3>Предпросмотр</h3><div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
           rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{markdown}</Markdown></div>

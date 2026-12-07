@@ -51,6 +51,7 @@ def arguments(workspace, generation, image):
             '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--init',
             '--cpus=1', '--memory=768m', '--memory-swap=768m', '--pids-limit=128', '--user=10001:10001',
             '--network', NETWORK, '--tmpfs', '/tmp:rw,nosuid,nodev,size=96m,mode=1777',
+            '--env', 'APS_WORKSPACE_CONNECTION_FILE=/run/aps-connection/connection.json',
             '--env', 'HOME=/workspace/home', '--env', 'XDG_CACHE_HOME=/workspace/home/.cache',
             '--env', 'XDG_CONFIG_HOME=/workspace/home/.config', '--env', 'MPLCONFIGDIR=/tmp/matplotlib',
             '--log-opt', 'max-size=2m', '--log-opt', 'max-file=2']
@@ -92,11 +93,17 @@ def verify(data, workspace, generation, image):
 def operate(value, image, records):
     workspace, generation, action = value['workspace'], value['generation'], value['action']
     record = records / workspace
-    latest = int(record.read_text()) if record.exists() else 0
-    def remember():
-        if generation > latest:
+    ledger = json.loads(record.read_text()) if record.exists() else 0
+    legacy = type(ledger) is int
+    latest, images = (ledger, {}) if legacy else (ledger['latest'], ledger['images'])
+    key = str(generation)
+
+    def remember(digest=None):
+        if generation > latest or digest and key not in images:
+            if digest:
+                images[key] = digest
             temporary = record.with_suffix('.tmp')
-            temporary.write_text(str(generation))
+            temporary.write_text(json.dumps({'latest': max(latest, generation), 'images': images}))
             temporary.replace(record)
 
     data = existing(workspace, generation)
@@ -117,16 +124,24 @@ def operate(value, image, records):
             raise ValueError('Исчерпан лимит IDE или предыдущее поколение ещё открыто')
         docker(*arguments(workspace, generation, image))
         data = existing(workspace, generation)
-    if data:
-        remember()
     if not data or not data['State']['Running']:
+        if data:
+            remember()
         return {'state': 'stopped'}
-    try:
-        verify(data, workspace, generation, image)
-    except ValueError:
-        docker('rm', '-f', data['Id'])
-        raise
-    return {'state': 'running', 'container_id': data['Id'], 'image': image.removeprefix('sha256:')}
+    expected = images.get(key, image)
+    if legacy and latest == generation and data['Image'] != image:
+        # Older ledgers stored only the generation. The original host invoked Docker
+        # by immutable ID; independently confirm that it belongs to a local setup image.
+        original = data['Image']
+        if not re.fullmatch('sha256:[a-f0-9]{64}', original) or data['Config']['Image'] != original:
+            raise ValueError('Не удалось подтвердить исходный образ IDE')
+        tags = json.loads(docker('image', 'inspect', '--format', '{{json .RepoTags}}', original))
+        if not any(re.fullmatch('aps-local-workspace:[a-f0-9]{40}-[a-f0-9]{12}', tag) for tag in tags or []):
+            raise ValueError('Исходный образ IDE не принадлежит локальной установке')
+        expected = original
+    verify(data, workspace, generation, expected)
+    remember(expected)
+    return {'state': 'running', 'container_id': data['Id'], 'image': expected.removeprefix('sha256:')}
 
 
 def main():

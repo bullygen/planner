@@ -6,7 +6,7 @@
 
 ## Последние задачи
 
-- [Регистрация, code-server и девять сценариев в Docker](tasks/2026-12-07-workbench/task.md) · [Журнал проверок](tasks/2026-12-07-workbench/log.md).
+- [Регистрация, code-server и девять сценариев в Docker](tasks/2026-12-07-workbench/task.md) · [Аудит кликов](tasks/2026-12-07-workbench/audit.md) · [План на согласование](tasks/2026-12-07-workbench/plan-optimization.md).
 
 - [Первый запуск и остановка локального APS](tasks/2026-12-07-container-launch/task.md) · [Проверка контейнера](tasks/2026-12-07-container-launch/log.md).
 - [Обновление контейнера APS из GitHub](tasks/2026-12-07-container-update/task.md) · [Проверка Docker и PPWMS](tasks/2026-12-07-container-update/log.md).
