@@ -113,8 +113,8 @@ def test_bad_repair_limit_fails_before_planning(runtime_fixture, monkeypatch, va
     assert data.loop == [] and data.events == []
 
 
-@pytest.mark.parametrize('change,code', [('observation','SCIENCE_PROFILE_INCOMPLETE'),('science','SCIENCE_PROFILE_INCOMPLETE'),
-    ('both','SCIENCE_REQUIRED'),('exposure','EXPOSURE_CONTRACT_MISSING')])
+@pytest.mark.parametrize('change,code', [('observation','1157_SCIENCE_PROFILE_INCOMPLETE'),('science','1157_SCIENCE_PROFILE_INCOMPLETE'),
+    ('both','1160_SCIENCE_REQUIRED'),('exposure','0432_EXPOSURE_CONTRACT_MISSING')])
 def test_incomplete_or_required_l4_fails_before_physics(runtime_fixture, monkeypatch, change, code):
     data = runtime_fixture
     install_loop(data, monkeypatch)

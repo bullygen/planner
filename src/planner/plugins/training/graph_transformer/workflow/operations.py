@@ -184,7 +184,7 @@ class Benchmark(PlannerOperation):
 
 
 class PromoteModel(PlannerOperation):
-    """Отдельная immutable версия registry после проверки benchmark gates."""
+    """Записать в реестр модель, которая прошла проверки на контрольных задачах."""
     OPERATION = "promote_model"
 
     def _promote_model_modelregistryentry(self, obj, attributes):

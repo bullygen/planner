@@ -83,7 +83,7 @@ def main():
                     'include_horizon_edges': False},
         units={'min_revisit_s': 's', 'max_revisit_s': 's', 'max_consecutive': '1'},
         owner='Автор учебного примера', evidence_refs=['docs/planner/L2_scheduler/antenna/network.md'], approval_state='draft',
-        violation_codes=['ANTENNA_REVISIT_MIN', 'ANTENNA_REVISIT_MAX', 'ANTENNA_SECTOR_CONSECUTIVE'])
+        violation_codes=['0066_ANTENNA_REVISIT_MIN', '0065_ANTENNA_REVISIT_MAX', '0068_ANTENNA_SECTOR_CONSECUTIVE'])
     configured.scenario.config.setdefault('constraints', []).append(constraint.to_dict())
     rules = compile_visit_rules(configured.scenario)
     assert rules[-1].members == frozenset({source_id})

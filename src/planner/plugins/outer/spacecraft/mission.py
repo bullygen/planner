@@ -17,7 +17,6 @@ from planner.domain.mission import allocation_hash
 from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.session_calendar import validate_reserved_windows
-from planner.storage.local_project_store import digest
 
 
 def validate_calendar(intent, windows):

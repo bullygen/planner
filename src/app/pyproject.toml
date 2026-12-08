@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aps-app"
-version = "0.1.0"
+version = "0.1.1"
 description = "APS project services, queue and user interfaces"
 requires-python = ">=3.12"
 dependencies = [
-  "asc-mission-planner==0.1.0", "fastapi==0.118.0", "uvicorn==0.37.0",
+  "asc-mission-planner==0.1.1", "fastapi==0.118.0", "uvicorn==0.37.0",
   "argon2-cffi==25.1.0", "psutil==7.1.0", "matplotlib==3.10.6",
   "astropy==7.1.1", "scipy==1.16.2",
   "SQLAlchemy==2.0.58", "alembic==1.20.1", "psycopg[binary]==3.3.2",
@@ -27,10 +27,8 @@ aps-launcher = "aps_app.launcher.__main__:main"
 [project.entry-points."planner.plugins"]
 aps_scripts = "aps_app.scripts.operation:application_plugin"
 
-[tool.setuptools.packages.find]
-where = ["."]
-namespaces = false
-include = ["aps_app*"]
+[tool.setuptools.package-dir]
+aps_app = "backend"
 
 [tool.setuptools.package-data]
 aps_app = ["web_assets/*", "web_assets/assets/*", "web_assets/cesium/**/*", "reference_data/*", "scenario_inputs/*.json.gz", "third_party/*"]

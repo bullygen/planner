@@ -107,7 +107,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
         if previous:
             previous.update(state="FAILED", finished_at=utc_now())
             atomic_json(manifest_path, previous)
-        atomic_json(directory / "error.json", {"code": "VERSION_MISMATCH", "error": message,
+        atomic_json(directory / "error.json", {"code": "1623_VERSION_MISMATCH", "error": message,
                                                 "current_versions": versions})
         jobs.update(job_id, token, status="FAILED", error=message)
         return
@@ -184,7 +184,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
                 atomic_json(manifest_path, manifest.to_dict())
                 atomic_json(directory / "metrics.json", planner.metrics.snapshot())
         except PlannerError as error:
-            if error.code != 'JOB_CLAIM_LOST':
+            if error.code != '0533_JOB_CLAIM_LOST':
                 raise
 
 

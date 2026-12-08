@@ -21,7 +21,7 @@ def duration_guard(provider, goals, scenario, *, origin_s=0.):
             # портим его отказом конкретного размещения/предусловия.
             rejected = gds.DurationResult()
             rejected.status = gds.DurationStatus.INFEASIBLE
-            rejected.diagnostic = "ROUTINE_PRECONDITION"
+            rejected.diagnostic = "1087_ROUTINE_PRECONDITION"
             return rejected
         return result
     return guarded

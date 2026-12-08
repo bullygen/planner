@@ -32,8 +32,9 @@ def main():
             raise SystemExit('Use a fresh output for a new app build')
         with tempfile.TemporaryDirectory(prefix='app-build-', dir=work) as staging:
             staging = Path(staging)
-            shutil.copy2(ROOT / 'src/app/pyproject.toml', staging / 'pyproject.toml')
-            shutil.copytree(ROOT / 'src/app/backend', staging / 'aps_app',
+            for name in ('pyproject.toml', 'setup.py'):
+                shutil.copy2(ROOT / 'src/app' / name, staging / name)
+            shutil.copytree(ROOT / 'src/app/backend', staging / 'backend',
                 ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
             run(sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels, staging)
         wheel, = wheels.glob('aps_app-*.whl')

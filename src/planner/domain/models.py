@@ -25,7 +25,7 @@ class Entity(BaseEntity):
     """Общие метаданные APS; типы и ограничения полей проверяет BaseEntity MSB."""
 
     provenance: dict[str, Any] = {}
-    """Происхождение входов/результата: версии, источники, seed и статус подтверждения моделей."""
+    """Источники входных данных и результата, состав программ, seed и подтверждение физических моделей."""
     payload_refs: dict[str, "ArtifactRef"] = {}
     """Ссылки на вынесенные большие поля. Для чтения данных используйте planner.materialize()."""
 
@@ -65,7 +65,7 @@ class ArtifactRef(Entity):
 
 
 class EngineSpec(Entity):
-    """Установленный вычислительный plug-in и его версия контракта."""
+    """Установленный вычислительный модуль и условия его совместимости."""
 
     kind: Annotated[Literal["outer", "scheduler", "twin", "observation", "science", "training"], NotNone()]
     """Уровень/роль движка: outer, scheduler, twin, observation, science или training."""
@@ -82,7 +82,7 @@ class EngineSpec(Entity):
     scenarios: list[str] = []
     """Сценарии, для которых разрешён этот движок. Registry отвергает несовместимый профиль."""
     config: dict[str, Any] = {}
-    """Параметры конкретного движка или этапа; содержимое сохраняется в версии объекта."""
+    """Настройки движка или этапа, сохранённые вместе с объектом."""
 
 
 class EngineProfile(Entity):
@@ -99,7 +99,7 @@ class EngineProfile(Entity):
     science: str = ""
     """ID выбранного научного оценивателя L4."""
     config: dict[str, Any] = {}
-    """Параметры конкретного движка или этапа; содержимое сохраняется в версии объекта."""
+    """Настройки движка или этапа, сохранённые вместе с объектом."""
 
 
 class ScenarioSnapshot(Entity):
@@ -265,7 +265,7 @@ class ExperimentIntent(Entity):
     initial_schedule: Optional["ScheduleCandidate"] = None
     """Исходное приближение расписания для GDS repair; не считается проверенным решением."""
     blocks: list["BlockPlacement"] = []
-    """Размещённые версии иерархических блоков и их соответствие глобальным действиям/целям."""
+    """Размещённые блоки и соответствующие им действия и цели общего плана."""
 
 
 class Action(Entity):
@@ -322,7 +322,7 @@ class Violation(Entity):
 
 
 class ScheduleCandidate(Entity):
-    """Версия расписания; подтверждение связано с hash его содержания."""
+    """Расписание с результатом проверки именно тех действий, которые оно содержит."""
 
     scenario: Annotated[ScenarioSnapshot, NotNone()]
     """Снимок сценария, для которого построено это расписание."""
@@ -331,21 +331,21 @@ class ScheduleCandidate(Entity):
     goals: Annotated[Goals, NotNone()]
     """Именованная MSB коллекция научных/служебных целей с окнами и ресурсами."""
     status: Literal["DRAFT", "FEASIBLE", "INFEASIBLE", "PARTIAL", "TIMEOUT"] = "DRAFT"
-    """Статус версии расписания. После правки DRAFT, после проверки FEASIBLE/INFEASIBLE; TIMEOUT не доказывает неразрешимость."""
+    """После правки — DRAFT. Проверка даёт FEASIBLE или INFEASIBLE. TIMEOUT означает, что отведённое время истекло."""
     violations: list[Violation] = []
     """Структурированные причины отказа проверки; сохраняются и для неуспешных планов."""
     checked_hash: str | None = None
     """Hash содержания подтверждённой версии. Любая правка делает старое подтверждение недействительным."""
     parent_ref: str | None = None
-    """Имя исходной версии расписания, из которой получена эта версия."""
+    """Имя исходного расписания, из которого сделана эта копия."""
     repaired_decisions: dict[str, Any] = {}
     """Реализованные значения решений после L2; возвращаются в L1 вместо непочиненного генома."""
     diagnostics: dict[str, Any] = {}
     """Состояние solver, stop reason, сегменты и уровень выполненной проверки."""
     state_trace: list[dict[str, Any]] = []
-    """Причинная последовательность состояний, рассчитанная при проверке текущей версии."""
+    """Последовательность состояний, рассчитанная при проверке этого расписания."""
     blocks: list["BlockPlacement"] = []
-    """Размещённые версии иерархических блоков и их соответствие глобальным действиям/целям."""
+    """Размещённые блоки и соответствующие им действия и цели общего плана."""
 
 
 class BlockContract(Entity):
@@ -402,7 +402,7 @@ class PlanNode(Entity):
     contract: BlockContract | None = None
     """Условия применения данного блока; после fork/edit прежняя физическая проверка не наследуется."""
     reference: str | None = None
-    """Имя immutable версии сохранённого блока; копия содержимого и hash сохраняются вместе со ссылкой."""
+    """Имя сохранённого блока. Ссылка закрепляет копию его содержимого."""
     allowed_parameters: list[str] = []
     """Разрешённые пути PARAMETERIZED узла, например actions/scan-0/duration_s."""
     expansion_allowed: bool = False
@@ -420,7 +420,7 @@ class PlanNode(Entity):
     goals: Goals | None = None
     """Именованная MSB коллекция научных/служебных целей с окнами и ресурсами."""
     routine_definitions: dict[str, Any] = {}
-    """Снимки определений процедур целей этого дерева. Переносятся вместе с блоком; конфликт версий по одному имени запрещён."""
+    """Определения процедур для целей дерева. Они переносятся вместе с блоком. Одно имя должно означать одну процедуру."""
 
     @invariant("Смещение узла должно быть конечным")
     def _offset(self):
@@ -429,10 +429,10 @@ class PlanNode(Entity):
 
 
 class BlockPlacement(Entity):
-    """Версия узла и явное соответствие его действий/целей глобальному плану."""
+    """Сохранённый узел и соответствие его действий и целей общему плану."""
 
     node: Annotated[PlanNode, NotNone()]
-    """Полный снимок версии размещённого узла иерархии."""
+    """Полный снимок размещённого узла иерархии."""
     start_s: Annotated[float, NotNone(), NonNegative()]
     """Начало, SI-секунды от эпохи сценария; внутри шаблона блока — от начала узла."""
     action_map: Annotated[dict[str, str], NotNone()]
@@ -444,7 +444,7 @@ class BlockPlacement(Entity):
     pre_state: dict[str, Any] = {}
     """Заявленное состояние для раннего precondition guard; оно не заменяет измеренную телеметрию L3."""
     configuration_revalidation: dict[str, Any] = {}
-    """Результат полного L3 при смене конфигурации: hash контекста, дерева, размещения и телеметрии; исходный контракт не изменяется."""
+    """Результат полного расчёта L3 после изменения конфигурации. Указаны контекст, дерево, размещение и телеметрия проверки."""
 
     @invariant("Старт блока должен быть конечным")
     def _start(self):
@@ -469,7 +469,7 @@ class TwinRunResult(Entity):
     """Исполненные действия, masks и модельная область достоверности L3."""
 
     schedule: Annotated[ScheduleCandidate, NotNone()]
-    """Конкретная версия расписания и его исходный сценарий."""
+    """Расписание и его исходный сценарий."""
     success: Annotated[bool, NotNone()]
     """Подтверждение L3 в пределах объявленной модели; false сохраняет причины и доступные измерения."""
     executed_actions: list[Action] = []
@@ -530,7 +530,7 @@ class PlanEvaluation(Entity):
     """Единый ответ L1: допустимость, истинные objectives и provenance."""
 
     schedule: Annotated[ScheduleCandidate, NotNone()]
-    """Конкретная версия расписания и его исходный сценарий."""
+    """Расписание и его исходный сценарий."""
     feasible: Annotated[bool, NotNone()]
     """Допустимость результата в выполненной цепочке; конкретный check_level и возможности twin записаны отдельно."""
     objectives: dict[str, float] = {}
@@ -610,16 +610,16 @@ class RunManifest(Entity):
     finished_at: str | None = None
     """Время завершения или остановки в UTC; None для незавершённого запуска."""
     parent_run_id: str | None = None
-    """ID предшествующего запуска, если эта версия продолжает или уточняет его."""
+    """Предыдущий запуск, расчёт которого здесь продолжен или уточнён."""
 
 
 class TrainingRun(Entity):
-    """Конфигурация обучения, hashes датасета, метрики и checkpoint artifacts."""
+    """Настройки обучения, использованные данные, метрики и файлы контрольных точек."""
 
     config: dict[str, Any] = {}
     """Архитектура, стадии/losses, optimizer, устройство, seeds и budgets обучения; см. TRAINING.md."""
     dataset_manifest: dict[str, Any] = {}
-    """Точная версия обучающего датасета, включая split, normalization и refs."""
+    """Набор данных обучения, разбиение выборки, нормализация и ссылки на файлы."""
     metrics: dict[str, Any] = {}
     """Именованные физические/статистические метрики данного этапа; отсутствующее значение не подменяется нулём."""
     artifacts: list[ArtifactRef] = []
@@ -661,7 +661,7 @@ class DatasetManifest(Entity):
     """Manifest и immutable refs episode/prefix/ranking, split по семействам."""
 
     manifest: dict[str, Any] = {}
-    """Hashes и refs episodes/prefixes/ranking, counts, splits, normalization, schemas и версии."""
+    """Эпизоды, префиксы и данные ранжирования. Указаны файлы, число записей, разбиение, нормализация и схемы."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
 
@@ -689,9 +689,9 @@ class ModelRegistryEntry(Entity):
     state: Literal["EXPERIMENTAL", "VALIDATED", "PRODUCTION", "RETIRED", "REJECTED"] = "EXPERIMENTAL"
     """EXPERIMENTAL, VALIDATED, PRODUCTION, RETIRED или REJECTED; допуск меняет отдельная проверяемая операция."""
     contract: dict[str, Any] = {}
-    """Hash весов, architecture, feature/action schemas, normalization, поддерживаемые сценарии, OOD policy и validation requirements."""
+    """Состав обученной модели. Включает веса, архитектуру, признаки, действия, нормализацию, поддерживаемые сценарии, обработку новых условий и требования проверки."""
     benchmark: dict[str, Any] = {}
-    """Независимые свидетельства benchmark.roles.l1/l2; проверяются веса, версии и параметры поиска."""
+    """Независимые результаты сравнения для L1 и L2. Они относятся к указанным весам, программам и параметрам поиска."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
 

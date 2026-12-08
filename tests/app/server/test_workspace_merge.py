@@ -81,7 +81,7 @@ def test_conflict_never_replaces_local_text_and_explicit_resolution_keeps_origin
     assert '<<<<<<< workspace' in compared['merged'] and '||||||| accepted-base' in compared['merged']
     assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == local
     failed = merge(service, project, ws, draft)
-    assert failed['status'] == 'invalid' and failed['code'] == 'SOURCE_MERGE_UNRESOLVED'
+    assert failed['status'] == 'invalid' and failed['code'] == '1283_SOURCE_MERGE_UNRESOLVED'
     chosen = compared['incoming'] + '\n# Explicit resolution preserves my note.\n'
     result = merge(service, project, ws, draft, {'main.py': chosen}, key='resolved')
     assert result['status'] == 'merged' and result['requires_apply']
@@ -99,7 +99,7 @@ def test_preview_is_fenced_against_concurrent_code_or_branch_changes(workspace, 
         graph_edit(service, project, changed['revision'], origin='graph-edit', name='later')
     result = merge(service, project, ws, draft)
     assert result['status'] == 'conflict'
-    assert result['code'] == ('WORKSPACE_CONFLICT' if race == 'files' else 'REVISION_CONFLICT')
+    assert result['code'] == ('1645_WORKSPACE_CONFLICT' if race == 'files' else '1061_REVISION_CONFLICT')
     assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == files['main.py']
 
 
@@ -156,7 +156,7 @@ def test_invalid_resolution_remains_a_private_draft_and_never_replaces_accepted_
     ws = service.read(project, 'owner', ws['id']); changed = graph_edit(service, project, ws['base_revision'])
     draft = preview(service, project, ws, changed)
     result = merge(service, project, ws, draft, {'main.py': 'unfinished('})
-    assert result['status'] == 'merged' and result['validation_code'] == 'SOURCE_SYNTAX'
+    assert result['status'] == 'merged' and result['validation_code'] == '1299_SOURCE_SYNTAX'
     assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == 'unfinished('
     assert service.projects.read(project, 'work', 'owner')['revision'] == changed['revision']
     with pytest.raises(PlannerError, match='WORKSPACE_UNAPPLIED'):

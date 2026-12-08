@@ -8,7 +8,7 @@ from planner.errors import PlannerError
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from planner.plugins.science.antenna.antenna_progress import observation_progress
 from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
-from aps_app.adapters.web.plots import render_plot
+from planner.runtime.plots import render_plot
 from tests.app.antenna.test_antenna_metrics import correlated_data
 from tests.app.antenna.test_antenna_statistics import error_row
 

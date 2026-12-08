@@ -76,9 +76,9 @@ def test_worker_result_manifest_and_journal_survive_project_transfer(completed_j
     assert read_json(other, copied['runs'][0]['journal_ref']) == original
 
 
-@pytest.mark.parametrize('damage,code', [('journal', 'ARTIFACT_CORRUPTED'),
-                                       ('reference', 'TRAINING_JOURNAL_MISMATCH'),
-                                       ('versions', 'TRAINING_VERSION_MISMATCH')])
+@pytest.mark.parametrize('damage,code', [('journal', '0085_ARTIFACT_CORRUPTED'),
+                                       ('reference', '1541_TRAINING_JOURNAL_MISMATCH'),
+                                       ('versions', '1566_TRAINING_VERSION_MISMATCH')])
 def test_registration_rejects_corrupted_training_evidence(completed_job, tmp_path, damage, code):
     from planner import MissionPlanner
     store, project_id, job_id, result_name = completed_job

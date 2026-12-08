@@ -75,14 +75,14 @@ def test_protocol_budget_bound_before_enqueue_and_matrix_view_has_no_side_effect
     request = json.loads((store.project_path('research') / 'runs' / job['id'] / 'request.json').read_text())
     assert request['execution_requirements'] == {'blas_threads': 1, 'gpu_count': 0, 'gpu_vram_bytes': 0, 'disk_bytes': 16 * 1024**2}
     pending = planner.run_task(frozen, task='collect_experiment_run', job_id=job['id'], raise_on_error=False)
-    assert not pending.ok and 'EXPERIMENT_RUN_PENDING' in pending.error
+    assert not pending.ok and '0425_EXPERIMENT_RUN_PENDING' in pending.error
 
 
 def test_no_inline_execution_without_frozen_worker_context(setup):
     _, planner, frozen, _ = setup
     response = planner.run_task(frozen, task='run_experiment_case', case_id='small', method_id='reference', seed=17,
                                 raise_on_error=False)
-    assert not response.ok and 'RUN_CONTEXT_REQUIRED' in response.error
+    assert not response.ok and '1106_RUN_CONTEXT_REQUIRED' in response.error
 
 
 def test_gpu_requirement_is_rejected_before_queue_without_a_collector(setup):
@@ -127,7 +127,7 @@ def test_actual_worker_receipt_collects_schedule_and_rejects_changed_evidence(se
     changed = json.loads((directory / 'request.json').read_text()); changed['attributes']['seed'] = 1
     (directory / 'request.json').write_text(json.dumps(changed))
     response = planner.run_task(planner.project.get_item(frozen.name), task='collect_experiment_run', job_id=job['id'], raise_on_error=False)
-    assert not response.ok and 'EXPERIMENT_RECEIPT_CHANGED' in response.error
+    assert not response.ok and '0418_EXPERIMENT_RECEIPT_CHANGED' in response.error
 
 
 def test_interrupted_job_is_retained_as_a_measured_budget_failure(setup):
@@ -146,4 +146,4 @@ def test_interrupted_job_is_retained_as_a_measured_budget_failure(setup):
     assert record['checks']['compute_budget']['exceeded'] == ['wall_time_s']
     assert record['metrics']['objective:scheduled_time']['value'] is None
     assert record['provenance']['job_status'] == 'FAILED'
-    assert 'COMPUTE_BUDGET_EXHAUSTED' in record['provenance']['execution_failure']
+    assert '0212_COMPUTE_BUDGET_EXHAUSTED' in record['provenance']['execution_failure']

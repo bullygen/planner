@@ -4,17 +4,17 @@ import json
 import time
 from copy import deepcopy
 
-from sqlalchemy import select, update
+from sqlalchemy import update
 
 from aps_app.code.generator_inputs import FIELDS, actual, validate
 from aps_app.code.project_source import MANIFEST, manifest, source_paths
-from aps_app.db.schema import workspace_requests, workspaces
+from aps_app.db.schema import workspaces
 from aps_app.projects.access import require
 from aps_app.scripts.spec import load_bundle
 from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 class GeneratorControls:
@@ -92,9 +92,8 @@ class GeneratorControls:
             return json.loads(record['response'])
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            previous = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if previous:
-                return json.loads(previous)
+            if (saved := self._saved_response(connection, record)) is not None:
+                return saved
             try:
                 self.version(row, version)
                 validate(execution)
@@ -115,7 +114,7 @@ class GeneratorControls:
                 commit = self.repository(project, workspace).prepare_files({MANIFEST: json.dumps(description, ensure_ascii=False, indent=2) + '\n'},
                     base=row['head_commit'], actor=actor, request_id=record['id'])
             except PlannerError as error:
-                return self._finish(connection, record, {'status': 'conflict' if error.code in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT'} else 'invalid',
+                return self._finish(connection, record, {'status': 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT', '1061_REVISION_CONFLICT'} else 'invalid',
                     'code': error.code, 'message': error.message, 'details': error.details, 'request_id': record['id']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(head_commit=commit, version=version + 1, updated_at=time.time()))
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1, 'code_commit': commit,

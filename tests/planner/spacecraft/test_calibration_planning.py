@@ -80,9 +80,9 @@ def test_auto_calibration_chain_survives_roundtrip_and_manual_recheck():
     require_checked(restored)
     altered = edit_schedule(restored, [{"action_id": result.actions[-1].name, "patch": {"start_s": 35.}}], name="late")
     checked = check_schedule(altered)
-    assert checked.status == "INFEASIBLE" and any(v.code in {"CALIBRATION_GAP", "CALIBRATION_QUALITY_INVALID"} for v in checked.violations)
+    assert checked.status == "INFEASIBLE" and any(v.code in {"0180_CALIBRATION_GAP", "0187_CALIBRATION_QUALITY_INVALID"} for v in checked.violations)
     altered.actions[-1].parameters["additional_power_w"] = 0.
-    assert any(v.code == "CALIBRATION_QUALITY_INVALID" for v in check_schedule(altered).violations)
+    assert any(v.code == "0187_CALIBRATION_QUALITY_INVALID" for v in check_schedule(altered).violations)
 
 
 def test_reused_calibrated_block_keeps_links_through_move_repair_and_l4():
@@ -117,7 +117,7 @@ def test_reused_calibrated_block_keeps_links_through_move_repair_and_l4():
     # Возвращение старой ссылки — изменение защищённой записи, даже если времена верны.
     altered = repaired.clone()
     altered.actions[-1].parameters["calibrates_goal_id"] = "point-0"
-    assert "BLOCK_CONTENT_CHANGED" in {v.code for v in block_violations(altered)}
+    assert "0138_BLOCK_CONTENT_CHANGED" in {v.code for v in block_violations(altered)}
 
     # Явное соответствие уже имеющимся незапланированным целям не переписывает
     # их определения, а ссылки действий переводит в предоставленные ID.

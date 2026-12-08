@@ -203,7 +203,7 @@ def test_invalid_output_cannot_cross_publication_boundary():
     manipulator.register_operation(Invalid(manipulator))
     manipulator.add_interceptor(OperationBoundary(manipulator, OperationCatalogue((descriptor(id='measure'),))))
     response = manipulator.measure(obj, duration=2., unit='s', raise_on_error=False)
-    assert not response.ok and 'OPERATION_RESULT_INVALID' in response.error
+    assert not response.ok and '0801_OPERATION_RESULT_INVALID' in response.error
     assert not published
 
 
@@ -223,7 +223,7 @@ def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     assert planner.evaluate(intent).to_dict() == baseline
     before = project.to_dict()
     invalid = planner.evaluate(intent, python_module='untrusted', raise_on_error=False)
-    assert not invalid.ok and 'OPERATION_PARAMETERS_INVALID' in invalid.error
+    assert not invalid.ok and '0797_OPERATION_PARAMETERS_INVALID' in invalid.error
     assert project.to_dict() == before
     wrong_profile = intent.clone()
     wrong_profile.scenario.profile.scheduler = 'uninstalled'

@@ -8,11 +8,16 @@ import { keyForTitle, restoredTitle } from './project-intent.ts';
 type Visibility = { revision: string | null; version: number };
 type Source = { source_text: string; source_hash: string; source_path?: string; files?: Record<string, string>;
   manifest?: unknown; workspace?: { code_commit?: string } };
+function snapshotText(path: string, text: string) {
+  if (!/^(?:aps-project|bindings|physical_inputs|[\w-]+_inputs)\.json$/.test(path)) return text;
+  try { return shownJson(JSON.parse(text)); }
+  catch { return 'Не удалось прочитать данные этого файла.'; }
+}
 export function SoapTables({tables}: {tables: Branch['soap_tables']}) {
   if (!tables) return null;
   if (!tables.length) return <p>Для этого снимка таблицы SOAP не выбраны. Для запуска потребуются входы модели.</p>;
   return <details><summary>Таблицы SOAP ({tables.length})</summary>
-    <ul>{tables.map(table => <li key={table.name}>{table.name}, {table.size_bytes.toLocaleString('ru-RU')} байт</li>)}</ul>
+    <ul>{tables.map(table => <li key={table.name}>{readableName(table.name,'Таблица SOAP')}, {table.size_bytes.toLocaleString('ru-RU')} байт</li>)}</ul>
   </details>;
 }
 
@@ -27,11 +32,11 @@ export function SnapshotSource({ endpoint, items }: { endpoint: (graph: string) 
   const files = value?.files ?? (value ? { [value.source_path ?? 'workflow.py']: value.source_text } : {});
   const selected = file || value?.source_path || Object.keys(files)[0];
   return <section><label>Исходный код графа<select aria-label="Исходный код графа" value={graph} onChange={e => { setGraph(e.target.value); setFile(''); }}>
-    <option value="">Выберите граф</option>{graphs.map(([id]) => <option key={id}>{id}</option>)}</select></label>
+    <option value="">Выберите граф</option>{graphs.map(([id],i) => <option key={id} value={id}>{readableName(id,'Граф '+(i+1))}</option>)}</select></label>
     {source.error && <p role="alert">{String(source.error)}</p>}
     {value && <><label>Файл<select value={selected} onChange={e => setFile(e.target.value)}>
-      {Object.keys(files).map(name => <option key={name}>{name}</option>)}</select></label>
-      <pre>{files[selected]}</pre>
+      {Object.keys(files).map((name,i) => <option key={name} value={name}>{readableName(name,'Файл '+(i+1))}</option>)}</select></label>
+      <pre>{snapshotText(selected, files[selected])}</pre>
 
       {value.manifest != null && <details><summary>aps-project.json</summary><pre>{shownJson(value.manifest)}</pre></details>}</>}
   </section>;

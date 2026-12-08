@@ -23,9 +23,9 @@ def with_prepare(planner, function):
 
 
 @pytest.mark.parametrize('failure,code',[
-    ('missing','SYSTEM_PROGRAM_COVERAGE'),('old','SYSTEM_PROGRAM_COVERAGE'),
-    ('physics','SYSTEM_PROGRAM_PHYSICS_CHANGED'),('source','SYSTEM_PROGRAM_INPUT_CHANGED'),
-    ('context','SYSTEM_PROGRAM_INPUT_CHANGED')])
+    ('missing','1427_SYSTEM_PROGRAM_COVERAGE'),('old','1427_SYSTEM_PROGRAM_COVERAGE'),
+    ('physics','1436_SYSTEM_PROGRAM_PHYSICS_CHANGED'),('source','1430_SYSTEM_PROGRAM_INPUT_CHANGED'),
+    ('context','1430_SYSTEM_PROGRAM_INPUT_CHANGED')])
 def test_common_boundary_rejects_bad_compiler_result(failure,code):
     planner,source,system=observing_system()
     def incorrect(input_value, context):

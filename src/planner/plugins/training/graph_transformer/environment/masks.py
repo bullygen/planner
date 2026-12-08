@@ -85,12 +85,12 @@ prefix; сеть сама не добавляет туда низкую predicte
                                   block_action=by_goal.get(goal.name))
         codes = []
         if action is None:
-            codes.append("WINDOW_PRECEDENCE_OR_ALREADY_SELECTED")
+            codes.append("1638_WINDOW_PRECEDENCE_OR_ALREADY_SELECTED")
         if goal.name in dynamic_forbidden:
-            codes.append("KNOWN_DYNAMIC_VIOLATION")
+            codes.append("0560_KNOWN_DYNAMIC_VIOLATION")
         source = sources.get(goal.target_id)
         if source is not None and not source.get("enabled", True):
-            codes.append("SOURCE_DISABLED")
+            codes.append("1258_SOURCE_DISABLED")
         if action is not None and not codes:
             reservations = [a for a in reserved.values() if a.goal_id not in selected | {goal.name}]
             plan = ScheduleCandidate(name="policy-mask", scenario=scenario, goals=optional_goals,
@@ -102,14 +102,14 @@ prefix; сеть сама не добавляет туда низкую predicte
                 from planner.physics.astrometry.geometry import eop_values
                 stations = {s["station_id"]: s for s in scenario.config["stations"]}
                 if source is None:
-                    codes.append("SOURCE_UNAVAILABLE")
+                    codes.append("1300_SOURCE_UNAVAILABLE")
                 else:
                     for resource in goal.resources:
                         station = stations.get(resource)
                         if station is None or not available(station, action.start_s, action.get_end_s()) or not visibility(
                                 source, station, scenario.epoch_utc, action.start_s, action.get_end_s(), eop_values(scenario.config),
                                 step_s=scenario.config.get("geometry_step_s", scenario.time_quantum_s), retain_samples=False)["visible"]:
-                            codes.append("STATION_NOT_VISIBLE")
+                            codes.append("1320_STATION_NOT_VISIBLE")
             elif not codes and scenario.scenario in ("spacecraft", "svlbi") and "resources" in scenario.config:
                 from planner.plugins.twin.spacecraft.spacecraft_resources import (
                     spacecraft_resource_trace,
@@ -123,7 +123,7 @@ prefix; сеть сама не добавляет туда низкую predicte
         actions.append(action)
         reasons.append(sorted(set(codes)))
     can_stop = all(goal.optional or goal.name in selected for goal in goals)
-    stop_reasons = [] if can_stop else ["MANDATORY_GOALS_REMAIN"]
+    stop_reasons = [] if can_stop else ["0653_MANDATORY_GOALS_REMAIN"]
     if can_stop:
         complete = ScheduleCandidate(name="policy-eos", scenario=scenario, goals=intent.goals,
                                      actions=prefix, blocks=intent.blocks)

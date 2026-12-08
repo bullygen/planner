@@ -79,7 +79,7 @@ $$
 `J` имеет объявленные физические единицы; знак меняется только для внутренней
 задачи поиска. В опубликованном результате сохраняется исходное значение
 и его единица. Эта реализация принимает ровно один критерий. Для нескольких
-она выдаёт `OPTIMIZER_OBJECTIVE_UNSUPPORTED`, не складывая их с неявными
+она выдаёт `1813_OPTIMIZER_OBJECTIVE_UNSUPPORTED`, не складывая их с неявными
 весами.
 
 ## Публичный интерфейс адаптера
@@ -141,7 +141,7 @@ python tutorials/optimization/07_external_optimizer.py --output data/scenarios/e
 `generations=...`, `population=...` либо внутри `parameters`. Они
 не становятся обязательными аргументами внешнего алгоритма SciPy.
 Если параметр присутствует в обеих формах с разными значениями, возникает
-`OPTIMIZER_PARAMETERS_CONFLICT`.
+`0808_OPTIMIZER_PARAMETERS_CONFLICT`.
 
 ## Установка как самостоятельного модуля
 
@@ -156,7 +156,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-scipy-plan-optimizer"
 version = "0.1.0"
-dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy==1.16.2"]
+dependencies = ["asc-mission-planner>=0.1.1,<0.2", "scipy==1.16.2"]
 
 [project.entry-points."planner.plugins"]
 scipy_plan_optimizer = "scipy_plan_optimizer:application_plugin"
@@ -242,7 +242,7 @@ with TemporaryDirectory() as directory:
     response = planner.optimize(intent, variables=variables,
         parameters={'temperature': 300}, raise_on_error=False)
     assert not response.ok and response.error_type == 'PlannerError'
-    assert response.error.startswith('OPTIMIZER_PARAMETERS_INVALID:')
+    assert response.error.startswith('0809_OPTIMIZER_PARAMETERS_INVALID:')
     assert len(project.get_items()) == 1
     assert 'evaluate' not in planner.metrics.snapshot()
     print(response.error)
@@ -305,13 +305,13 @@ JSON-данными. Проверка формы ответа не являет�
 
 | Код | Причина |
 | --- | --- |
-| `OPTIMIZER_CONTRACT_INVALID` | Нет метода, схема режима неверна или Python-сигнатура не принимает объявленные аргументы |
-| `OPTIMIZER_MODE_UNAVAILABLE` | Этот режим не объявлен внешним модулем |
-| `OPTIMIZER_PARAMETERS_INVALID` | Неизвестные, неконечные или недопустимые параметры |
-| `OPTIMIZER_PARAMETERS_CONFLICT` | Два разных значения одного параметра |
-| `OPTIMIZER_INPUT_INVALID` | Нет непустого списка входов нужного режима либо передан список другого режима |
-| `OPTIMIZER_RESULT_INVALID` | Ответ не удовлетворяет общему формату, счётчикам или единицам |
-| `OPTIMIZER_OBJECTIVE_UNSUPPORTED` | Пример SciPy получил несколько критериев вместо одного |
+| `0805_OPTIMIZER_CONTRACT_INVALID` | Нет метода, схема режима неверна или Python-сигнатура не принимает объявленные аргументы |
+| `0807_OPTIMIZER_MODE_UNAVAILABLE` | Этот режим не объявлен внешним модулем |
+| `0809_OPTIMIZER_PARAMETERS_INVALID` | Неизвестные, неконечные или недопустимые параметры |
+| `0808_OPTIMIZER_PARAMETERS_CONFLICT` | Два разных значения одного параметра |
+| `0806_OPTIMIZER_INPUT_INVALID` | Нет непустого списка входов нужного режима либо передан список другого режима |
+| `0810_OPTIMIZER_RESULT_INVALID` | Ответ не удовлетворяет общему формату, счётчикам или единицам |
+| `1813_OPTIMIZER_OBJECTIVE_UNSUPPORTED` | Пример SciPy получил несколько критериев вместо одного |
 
 Через `MissionPlanner` ответ с ошибкой удобно читать с
 `raise_on_error=False`: проверяются `response.ok`, `response.error_type`

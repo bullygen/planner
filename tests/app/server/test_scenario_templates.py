@@ -102,10 +102,14 @@ def test_submit_prepared_inputs_from_an_installed_scenario(clients, scenario):
     assert submitted.json()['job_id']
 
 
-def test_packaged_generator_rejects_changed_source_and_indirect_model(clients):
-    from aps_app.code.generators import verify
+@pytest.mark.parametrize('legacy', [False, True])
+def test_packaged_generator_rejects_changed_source_and_indirect_model(clients, monkeypatch, legacy):
     from planner.errors import PlannerError
 
+    from aps_app.code import physical_sources
+    from aps_app.code.parameters import verify_bound_inputs
+    if legacy:
+        monkeypatch.setattr(physical_sources, 'canonical_program', lambda source, *args, **kwargs: source)
     app, sessions = clients
     owner = sessions['owner']
     created = owner.post('/api/v1/projects', json={'scenario': 'S02'}).json()
@@ -117,9 +121,12 @@ def test_packaged_generator_rejects_changed_source_and_indirect_model(clients):
         row = service._revision(connection, project, created['revision'])
         snapshot = service._snapshot(project, row)
         files = dict(source['files'])
-        files['main.py'] = files['main.py'].replace('def receiver_setup():', 'def receiver_setup():\n    gain = 1.5')
+        if legacy:
+            files['main.py'] = files['main.py'].replace('def receiver_setup():', 'def receiver_setup():\n    gain = 1.5')
+        else:
+            files['world.py'] = files['world.py'].replace('1000.0 * u.Jy', '900.0 * u.Jy')
         with pytest.raises(PlannerError, match='SOURCE_PREPARATION_STALE'):
-            verify(service, project, row, snapshot, source['manifest'], files, source['bindings'], connection=connection)
+            verify_bound_inputs(service, project, row, snapshot, source['manifest'], files, source['bindings'], connection=connection)
 
         # A saved branch may contain a changed physical model behind an unchanged world.
         spacecraft = snapshot.get_item('spacecraft-demo')
@@ -129,5 +136,20 @@ def test_packaged_generator_rejects_changed_source_and_indirect_model(clients):
                'attributes': {'bindings': source['bindings']}}
     rejected = owner.post(work + '/jobs', json=request, headers={'Idempotency-Key': 'edited-model'})
     assert rejected.status_code == 400
-    assert rejected.json()['code'] == 'SOURCE_PREPARATION_STALE'
+    assert rejected.json()['code'] == '1295_SOURCE_PREPARATION_STALE'
     assert rejected.json()['details']['object_name'] == spacecraft.name
+
+
+def test_authoring_library_supplies_individual_telescopes_and_goals_without_loading_a_project(clients):
+    _, sessions=clients
+    owner=sessions['owner']
+    created=owner.post('/api/v1/projects',json={'title':'Новый радиометр'}).json()
+    base='/api/v1/projects/'+created['project_id']
+    assert owner.post(base+'/branches',json={'revision':created['revision'],'branch_id':'work'}).is_success
+    library=owner.get('/api/v1/authoring-library/S02')
+    assert library.is_success,library.text
+    rows=library.json()
+    assert any(r['kind']=='input' and r['name']=='spacecraft-demo' for r in rows)
+    assert any(r['kind']=='observations' for r in rows)
+    assert all(r['kind'] not in ('world','graph','PipelineDefinition') for r in rows)
+    assert len(owner.get(base+'/branches/work').json()['project']['items'])==1

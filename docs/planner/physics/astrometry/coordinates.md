@@ -14,7 +14,7 @@ orbit_path=..., search_start_utc=..., search_end_utc=..., max_mean_projection_m=
 search_step_s=..., max_gap_s=...)`. `source_id` выбирает запись из
 `intent.scenario.config['sources']`. При его отсутствии используется источник
 `science.sky_model`, если он задан. Без обоих выборов возвращается
-`SOURCE_REQUIRED`. Путь орбиты относителен папке `files` проекта.
+`1297_SOURCE_REQUIRED`. Путь орбиты относителен папке `files` проекта.
 
 `CandidateSearchResult` хранит интервалы, эпохи и входы. Длина окна равна горизонту задачи. Фильтр ограничивает среднюю проекцию геоцентрического положения КА на плоскость, перпендикулярную направлению источника. Он работает без L4, SOAP и ARIADNA. Для видностей или качества изображения требуется отдельный расчёт. `materialize_orbit_window` готовит входы варианта. `compare_orbit_windows` оценивает критерии через L2/L3 и подключённый L4.
 
@@ -44,7 +44,7 @@ search_step_s=..., max_gap_s=...)`. `source_id` выбирает запись и
 `explicit=False` предназначен для адаптера формата, где принадлежность
 к UTC уже объявлена отдельно. Он разрешает строку без суффикса, но не
 выполняет угадывание местного часового пояса. Ошибка формата или календаря
-даёт `TIME_INVALID`.
+даёт `1505_TIME_INVALID`.
 
 <!-- example: runnable utc_input -->
 ```python
@@ -109,8 +109,8 @@ assert eop_values(configuration) == (1e-7, -2e-7, 0.1)
 ```
 
 Это пример формы входа, а не набор поправок для произвольной эпохи.
-Потеря обязательного поля даёт `PHYSICAL_INPUT_MISSING`, неконечное
-значение — `PHYSICAL_INPUT_INVALID`.
+Потеря обязательного поля даёт `0876_PHYSICAL_INPUT_MISSING`, неконечное
+значение — `0875_PHYSICAL_INPUT_INVALID`.
 
 ## `unit_direction(ra_rad, dec_rad)` — единичный вектор
 
@@ -156,8 +156,8 @@ assert math.isclose(ra, math.pi / 6)
 assert math.isclose(dec, math.pi / 3)
 ```
 
-Неподдерживаемая или отсутствующая система даёт `SOURCE_FRAME_UNSUPPORTED`,
-неверные углы — `COORDINATES_INVALID`.
+Неподдерживаемая или отсутствующая система даёт `1262_SOURCE_FRAME_UNSUPPORTED`,
+неверные углы — `0234_COORDINATES_INVALID`.
 
 ## `earth_matrix(...)` и `earth_matrices(...)` — вращение из GCRS в ITRS
 
@@ -263,7 +263,7 @@ $$
 
 Возвращается `(az_deg, el_deg)`: азимут от севера к востоку в диапазоне
 от 0 до 360 градусов, высота в градусах. Рефракция не добавляется.
-Неподходящие координаты станции дают `STATION_COORDINATES_INVALID`.
+Неподходящие координаты станции дают `1317_STATION_COORDINATES_INVALID`.
 
 <!-- example: runnable local_direction -->
 ```python

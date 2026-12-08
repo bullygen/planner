@@ -24,5 +24,5 @@ def test_form_rejects_a_requirement_ignored_by_its_model_without_saving_a_projec
     value['name'] = 'unsupported-science'
     value['data']['observations'][0]['partial_science_allowed'] = True
     result = planner.configure(planner.project, entity=value, raise_on_error=False)
-    assert not result.ok and 'SYSTEM_OBSERVATION_REQUIREMENT_UNSUPPORTED' in result.error
+    assert not result.ok and '1414_SYSTEM_OBSERVATION_REQUIREMENT_UNSUPPORTED' in result.error
     assert planner.project.to_dict() == before

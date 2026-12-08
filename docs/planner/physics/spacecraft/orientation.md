@@ -32,7 +32,7 @@ $$
 Перед вычислением нормы вектор
 масштабируется по наибольшей компоненте, чтобы избежать переполнения
 при больших исходных числах. Нулевой, нечисловой или неверно размерный
-вектор даёт `VECTOR_INVALID`.
+вектор даёт `1622_VECTOR_INVALID`.
 
 <!-- example: runnable normalized_body_vector -->
 ```python
@@ -131,7 +131,7 @@ np.testing.assert_allclose(after.apply(new_rate), before.apply(old_rate), atol=1
 
 Сохранение луча не означает сохранения углов экрана, допустимости связи
 или динамической стоимости. Их нужно рассчитывать для новой ориентации.
-Неверные кватернионы, угол или скорость дают `ROLL_INPUT_INVALID`.
+Неверные кватернионы, угол или скорость дают `1068_ROLL_INPUT_INVALID`.
 
 ## `validate_orientation_configuration(configuration)`
 
@@ -147,7 +147,7 @@ np.testing.assert_allclose(after.apply(new_rate), before.apply(old_rate), atol=1
 У грани задаются уникальное `name`, небесное тело `body`, ненулевая
 `normal_body` и `minimum_incidence_angle_deg`. Угловые параметры должны
 лежать от 0 до 180 градусов. Некорректное описание даёт
-`ORIENTATION_INPUT_INVALID`.
+`0843_ORIENTATION_INPUT_INVALID`.
 
 ## `orientation_margins(...)` — запасы до угловых ограничений
 

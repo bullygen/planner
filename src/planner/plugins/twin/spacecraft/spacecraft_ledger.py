@@ -8,7 +8,7 @@ import math
 from copy import deepcopy
 
 from planner.domain import Violation
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code
 from planner.plugins.twin.resource_ledger import ResourceLedgerReport
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 
@@ -114,7 +114,7 @@ class SpacecraftResourceLedger:
             tolerance = max(1e-6, 1e-10 * scale)
             checks[name] = {"residual": residual, "tolerance": tolerance, "unit": unit, "passed": abs(residual) <= tolerance}
             if abs(residual) > tolerance:
-                violation = Violation(name=f"{name}-conservation", code=f"{name.upper()}_CONSERVATION",
+                violation = Violation(name=f"{name}-conservation", code=error_code(f"{name.upper()}_CONSERVATION"),
                     message="Не выполнено агрегатное тождество сохранения", observed=residual, limit=tolerance,
                     time_range=[0., schedule.scenario.horizon_s])
                 summary["violation_records"] += 1

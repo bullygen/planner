@@ -4,7 +4,7 @@ from aps_app.scripts.spec import BUNDLE, FORMAT, load_bundle, reference, validat
 from aps_app.workspaces.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 
 def freeze_code(store, project, files):

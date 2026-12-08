@@ -44,12 +44,12 @@ def test_personal_persisted_chat_uses_tools_and_recovers_the_same_reply(endpoint
     assert client.post(url + '/turns', **kwargs).json() == saved
     assert client.get(url).json() == saved and len(provider.calls) == before
     duplicate = client.post(url + '/turns', json=kwargs['json'] | {'prompt': 'Another question'}, headers=kwargs['headers'])
-    assert duplicate.json()['code'] == 'IDEMPOTENCY_CONFLICT'
+    assert duplicate.json()['code'] == '0491_IDEMPOTENCY_CONFLICT'
     assert client.get(root, params={'branch_id': 'main'}).json()['chats'][0]['id'] == chat['id']
     closed = client.post(url + '/close', json={}).json()
     assert closed['turns'][0]['answer'] == turn['answer']
     assert client.post(url + '/turns', json=kwargs['json'] | {'version': closed['version']},
-                       headers={'idempotency-key':'after-close'}).json()['code'] == 'AGENT_SESSION_LIMIT'
+                       headers={'idempotency-key':'after-close'}).json()['code'] == '0029_AGENT_SESSION_LIMIT'
     assert all(c['revoked'] for c in client.get('/api/v1/tokens').json())
 
 
@@ -86,10 +86,10 @@ def test_chat_rejects_other_branch_context_or_tool_outside_scope(endpoint):
     url = root + '/' + chat['id'] + '/turns'
     payload = {'version':1,'prompt':'read docs','context':context}
     assert client.post(url, json=payload | {'context':context | {'revision':'wrong'}},
-        headers={'idempotency-key':'bad'}).json()['code'] == 'AGENT_CONTEXT_STALE'
+        headers={'idempotency-key':'bad'}).json()['code'] == '0017_AGENT_CONTEXT_STALE'
     provider.mode = 'write'
     turn = client.post(url, json=payload, headers={'idempotency-key':'refuse'}).json()['turns'][0]
-    assert turn['status'] == 'FAILED' and turn['error'] == 'OLLAMA_TOOL_INVALID' and not turn['tools']
+    assert turn['status'] == 'FAILED' and turn['error'] == '0783_OLLAMA_TOOL_INVALID' and not turn['tools']
     assert 'propose_patch' not in json.dumps([x[2]['tools'] for x in provider.calls if x[0] == '/api/chat'])
 
 
@@ -178,9 +178,9 @@ def test_chat_pins_the_selected_tools_and_text_only_issues_no_mcp_grant(endpoint
     settings = {'profile':'lab', 'model':'test:small', 'digest':'b'*64, 'branch_id':'main','scopes':['read']}
     for names in [['save_project_article'], ['read_document','read_document'], 'read_document']:
         denied = client.post(root, json=settings | {'tool_names': names}, headers={'idempotency-key':'bad-set'})
-        assert denied.json()['code'] == 'AGENT_TOOLS_INVALID'
+        assert denied.json()['code'] == '0031_AGENT_TOOLS_INVALID'
     mismatch = client.post(root, json=settings | {'tool_names':['read_document']},headers={'idempotency-key':'consult'})
-    assert mismatch.json()['code'] == 'IDEMPOTENCY_CONFLICT'
+    assert mismatch.json()['code'] == '0491_IDEMPOTENCY_CONFLICT'
 
 
 def test_unselected_tool_cannot_be_dispatched_even_within_the_granted_scope(endpoint):
@@ -189,6 +189,6 @@ def test_unselected_tool_cannot_be_dispatched_even_within_the_granted_scope(endp
     provider.mode = 'article'
     reply = client.post(root + '/' + chat['id'] + '/turns', json={'version':1,'prompt':'История','context':context},
                         headers={'idempotency-key':'history'}).json()['turns'][0]
-    assert reply['status'] == 'FAILED' and reply['error'] == 'OLLAMA_TOOL_INVALID'
+    assert reply['status'] == 'FAILED' and reply['error'] == '0783_OLLAMA_TOOL_INVALID'
     assert not reply['tools']
     assert not client.get(base.split('/agents')[0] + '/docs').json()['pages']

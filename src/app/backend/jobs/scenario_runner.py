@@ -36,7 +36,7 @@ def run(scenario, *, data_root, project_id, source, operation=None, attributes=N
         definition=None, compute_budget=None, plugins=None):
     """Run a user-authored graph; scenario is a label, never a Python executor ID."""
     from planner import MissionPlanner
-    from planner.runtime.pipelines import pipeline_operation, validate_pipeline
+    from planner.workflow import pipeline_operation, validate_pipeline
     from planner.domain import EngineProfile, MissionProject, PipelineDefinition
 
     if definition is not None and (operation is not None or attributes):

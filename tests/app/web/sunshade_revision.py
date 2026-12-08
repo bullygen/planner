@@ -32,7 +32,7 @@ def submit(fixture, case, *, prepared=False):
             try:
                 ws.validate(version,revision)
             except RemoteError as error:
-                assert error.code in ('SOURCE_PARAMETER_PREPARATION_REQUIRED','SOURCE_PARAMETER_MISMATCH')
+                assert error.code in ('1291_SOURCE_PARAMETER_PREPARATION_REQUIRED','1290_SOURCE_PARAMETER_MISMATCH')
             else:
                 raise AssertionError('Edited geometry accepted against stale inputs')
             accepted=prepare_inputs(ws,version,revision,fixture,{},'prepare-edited')

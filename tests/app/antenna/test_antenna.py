@@ -20,7 +20,7 @@ def evaluated():
 
 def test_information_curve_matches_final_science_and_renders(evaluated):
     """Повторно используем короткие измерения; новый GDS/MC не запускается."""
-    from aps_app.adapters.web.plots import render_plot
+    from planner.runtime.plots import render_plot
     _, _, _, data, science = evaluated
     configured = data.clone()
     names = ("sigma_xp_rad", "sigma_yp_rad", "sigma_ut1_s")

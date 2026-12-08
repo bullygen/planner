@@ -4,7 +4,7 @@ from itertools import islice
 from planner.domain import BenchmarkRun
 from planner.domain.run_outputs import recorded_output
 from planner.errors import PlannerError
-from planner.runtime.pipelines import FORMAT
+from planner.workflow import FORMAT
 
 
 def benchmark_steps(output):

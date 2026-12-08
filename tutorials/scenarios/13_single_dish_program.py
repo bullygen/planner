@@ -5,6 +5,41 @@
 """
 
 # Учебный радиотелескоп: орбитальное состояние, маховики, геометрия SOAP и ресурсы.
+# Начало задано по UTC. Интервал расчёта, шаг интегрирования и период
+# записи телеметрии указаны в секундах. Сетку планирования задаёт L2.
+# Геоцентрическое инерциальное состояние: x,y,z в km; vx,vy,vz в km/s.
+# Начальная ориентация корпуса: кватернион [w,x,y,z], единичная норма.
+# Программа наблюдений ниже может явно заменить его наведением на цель.
+# angular_velocity. rad/s в осях корпуса.
+# inertia_tensor. Главные моменты, kg*m^2.
+# mass. Масса аппарата в сборе, кг.
+# Плоские поверхности в осях корпуса: центры в m относительно центра
+# масс, единичные нормали, площади в m^2. Оптические коэффициенты
+# reflectivity/specularity безразмерны и не являются КПД батареи.
+# Две панели: rai задаёт ось поворота SOAP (0=X, 1=Y, 2=Z; -1=неподвижна).
+# Это геометрия для сил/моментов излучения. Электрический баланс
+# определяется отдельными, явно заданными параметрами resources.
+# Одна запись parameters описывает пирамиду из четырёх маховиков.
+# Углы установки — deg; инерция ротора — kg*m^2; масса — kg.
+# initial_speed. Четыре скорости, rad/s.
+# speed_limit. rad/s; предел момента H=Izz*speed_limit.
+# dump_speed. dH/dt при разгрузке и разгоне: N*m, несмотря на название *_speed.
+# Ноль не означает выключение привода; задавайте параметры явно.
+# control_order. Маховики; второй орган выключен.
+# Команды stop/scan/slew/dump задаются программой опыта отдельно.
+# Штатные имена таблиц установленного SOAP: поле Земли, ориентация Земли,
+# секунды координации, эфемериды, гравитационные константы и магнитное поле.
+# Имена радиоканалов и их RF/IF границы заданы в этом опыте явно.
+# RF в GHz; максимальная мгновенная полоса в Hz, не частота отсчётов.
+# Параметры питания, накопителей, тепловой модели и топлива:
+# battery: заряд/ёмкость/резерв в Ah, напряжение в V, КПД безразмерны;
+# storage: ёмкости в byte, mapping связывает полосы приёмников с накопителями;
+# formatter/base_power_w: мощности в W; числа здесь — явные допущения примера;
+# solar_array: эффективная электрическая площадь 8.17 m^2 задана отдельно
+# от геометрических панелей SOAP; для своего аппарата согласуйте эти входы.
+# thermal: температуры K, теплоёмкость J/K, площадь радиатора m^2, потоки W;
+# initial_propellant_kg/propellant_reserve_kg: начальная масса и резерв топлива.
+# cryogenic_receiver_groups. Явная зависимость этих каналов от охлаждения.
 from planner.presets.spacecraft import build_spacecraft_input, resource_inputs, soap_configuration
 import argparse
 from planner.program_source import instrument_title, object_name, observation_times, project_program, radiometer_sefd
@@ -36,6 +71,7 @@ def model_names():
 
 def make_configuration(target_id, *, band="GP3", reference_target=None, spectrum=False):
     """Синтетическая чувствительность, постоянный поток и отклик каналов."""
+    # Полоса 1 MHz разбита на 32 канала. У крайних каналов нет обоих соседей.
     title, sefd_jy = receiver_setup()
     receiver = Radiometer(title, sefd=sefd_jy * u.Jy, band=band)
     return receiver.measurement(target_id, reference_target=reference_target, spectrum=spectrum)
@@ -54,6 +90,8 @@ def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
     receiver = Radiometer(title, sefd=sefd_jy * u.Jy)
     if on_off:
         on_a, on_b, off = goals
+        # Оба источника имеют заданные синтетические потоки. Разные направления
+        # требуют проверки фактического манёвра SOAP между экспозициями.
         reference = set_reference_pointing(scene, off)
     else:
         reference = None
@@ -68,6 +106,14 @@ def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
         # Поворот от OFF к ON рассчитывает SOAP из фактического состояния.
         start_at_reference(intent, off, before=[] if wheel_dumps else [on_a, on_b])
     if wheel_dumps:
+        # После первой разгрузки давление света и гравитационный момент
+        # продолжают менять момент маховиков между наблюдениями.
+        # Начальное состояние из soap_configuration — покой. Измеряем накопление
+        # при разгоне, торможении и удержании под внешними моментами в самом опыте.
+        # Снять общий OFF первым, затем один раз навестись на источник.
+        # Две научные экспозиции разделены разгрузкой и восстановлением наведения.
+        # Очерёдность нужна для измерения влияния разгрузки между двумя ON.
+        # Смежность уже задана dump_and_stabilize.
         add_wheel_unloads(intent)
     intent.name = model_names()[0]
     return intent
@@ -154,6 +200,7 @@ def run_experiment(planner, project):
     return checked, execution, measurements, estimate
 
 
+# Подготовка отдельным заданием. В снимок входят переносимые ссылки на научные файлы проекта.
 def main():
     """Сохранить постановку и, по выбору, результаты её пяти операций."""
     parser = argparse.ArgumentParser(description=__doc__)

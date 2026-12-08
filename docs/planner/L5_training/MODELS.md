@@ -51,7 +51,7 @@ CUDA требует соответствующей сборки PyTorch и до�
 
 `tensor_graph(graph, normalization, vocabulary, device='cpu')` возвращает
 тензоры узлов, типов, рёбер и групп целей. Неизвестный тип вызывает
-`MODEL_TYPE_OOD` до исполнения сети. `tensor_states(states, normalization,
+`0721_MODEL_TYPE_OOD` до исполнения сети. `tensor_states(states, normalization,
 device='cpu')` преобразует состояния теми же сохранёнными нормировками;
 значения за пределами обучавшегося диапазона не обрезаются автоматически.
 
@@ -172,7 +172,7 @@ $$
 со второй, переставить стадии либо выдать отсутствующие метки за нули.
 Стадия оценивания исходов требует измеренных L3-результатов в `train` и
 `validation`. Стадия сравнения требует пригодных пар. Пустая стадия
-завершается `TRAINING_LABELS_EMPTY`.
+завершается `1542_TRAINING_LABELS_EMPTY`.
 
 ### `episode_forward` и `episode_loss`
 

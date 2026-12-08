@@ -82,7 +82,7 @@ def test_revision_job_denies_dynamically_nested_external_operation(context):
     claim = jobs.claim(job_id=job['id'])
     execute_job(store.root, job['id'], claim['token'])
     final = jobs.get(job['id'])
-    assert final['status'] == 'FAILED' and 'PROJECT_FORBIDDEN' in final['error']
+    assert final['status'] == 'FAILED' and '0942_PROJECT_FORBIDDEN' in final['error']
     assert ExternalValue.calls == 0
     assert not (store.project_path(project.name) / 'runs' / job['id'] / 'external-effect.json').exists()
 
@@ -107,7 +107,7 @@ def test_worker_rejects_modified_inputs_before_provider_call(context, target):
     failed = jobs.get(job['id'])
     assert failed['status'] == 'FAILED'
     assert any(code in failed['error'] for code in
-               ('JOB_INPUT_CHANGED', 'ARTIFACT_CORRUPTED', 'JOB_INPUT_MISSING', 'JOB_ENVELOPE_INVALID'))
+               ('0542_JOB_INPUT_CHANGED', '0085_ARTIFACT_CORRUPTED', '0543_JOB_INPUT_MISSING', '0536_JOB_ENVELOPE_INVALID'))
     assert CopyValue.calls == 0 and not (directory / 'journal.json').exists()
 
 
@@ -169,5 +169,5 @@ def test_uncertain_external_effect_is_not_repeated_on_resume(context, task):
     retry = jobs.claim(job_id=job['id'])
     execute_job(store.root, job['id'], retry['token'])
     failed = jobs.get(job['id'])
-    assert failed['status'] == 'FAILED' and 'JOB_RETRY_UNSAFE' in failed['error']
+    assert failed['status'] == 'FAILED' and '0552_JOB_RETRY_UNSAFE' in failed['error']
     assert ExternalValue.calls == 1

@@ -9,7 +9,7 @@
 `value` — непустая строка в обозначениях Astropy. Дополнительно закреплено
 обозначение `'Ah'`, которое читается как ампер-час `'A h'`.
 Возвращается объект единицы Astropy с положительным конечным масштабом.
-Пустая строка даёт `UNIT_MISSING`, неподдерживаемая запись — `UNIT_INVALID`.
+Пустая строка даёт `1609_UNIT_MISSING`, неподдерживаемая запись — `1608_UNIT_INVALID`.
 
 <!-- example: runnable physical_units -->
 ```python
@@ -35,8 +35,8 @@ $$
 
 `field` — имя величины для сообщения об ошибке. Оно не выбирает единицу
 и не участвует в формуле. Результат — `float`. Логические значения,
-NaN и бесконечности отклоняются с `METRIC_VALUE_INVALID`, а несовместимые
-единицы — с `UNIT_INCOMPATIBLE`.
+NaN и бесконечности отклоняются с `0669_METRIC_VALUE_INVALID`, а несовместимые
+единицы — с `1607_UNIT_INCOMPATIBLE`.
 
 <!-- example: runnable scalar_unit_conversion -->
 ```python
@@ -62,7 +62,7 @@ for source, target in [('Ah', 'J'), ('rad', '1'), ('Hz', 'm')]:
     try:
         convert_value(1.0, source, target, field='example')
     except PlannerError as error:
-        assert error.code == 'UNIT_INCOMPATIBLE'
+        assert error.code == '1607_UNIT_INCOMPATIBLE'
     else:
         raise AssertionError('Неожиданное преобразование разных физических величин')
 ```

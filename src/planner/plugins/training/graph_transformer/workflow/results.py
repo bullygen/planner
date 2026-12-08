@@ -4,18 +4,14 @@
 и телеметрия не десериализуются; физические модели и обучение не запускаются.
 """
 
-import json
 import os
 import platform
 from copy import deepcopy
 from datetime import UTC, datetime
-from functools import lru_cache
-from importlib.resources import files
-
-from jsonschema import Draft202012Validator
 
 from planner.domain import BenchmarkRun, DataProduct
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.core.storage import by_role, publish_json, read_json
 from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
 from planner.plugins.training.graph_transformer.evaluation.approval import benchmark_role
@@ -57,11 +53,8 @@ def begin_training_context(planner, dataset, configuration, versions, hardware, 
                                          {'started_at': now, **deepcopy(hardware)}]}}}
 
 
-@lru_cache(maxsize=1)
 def result_schema():
-    schema = json.loads(files(__package__).joinpath('schemas/training-run-result-1.0.json').read_text())
-    Draft202012Validator.check_schema(schema)
-    return schema
+    return packaged_validator(__package__, 'training-run-result-1.0').schema
 
 
 def _recommendation(results):
@@ -70,11 +63,11 @@ def _recommendation(results):
     for role in ('l1', 'l2'):
         row = results.get(role)
         if row is None:
-            reasons.append('BENCHMARK_MISSING:' + role)
+            reasons.append('1820_BENCHMARK_MISSING:' + role)
         elif row['status'] != 'recorded':
-            reasons.append('BENCHMARK_SUMMARY_UNAVAILABLE:' + role)
+            reasons.append('1821_BENCHMARK_SUMMARY_UNAVAILABLE:' + role)
         elif row['versions_current'] is not True:
-            reasons.append('BENCHMARK_VERSION_MISMATCH:' + role)
+            reasons.append('0134_BENCHMARK_VERSION_MISMATCH:' + role)
         else:
             gates, passed = row['metrics'].get('gates'), row['metrics'].get('passed')
             if (not isinstance(gates, dict) or not gates or any(type(flag) is not bool for flag in gates.values())
@@ -82,20 +75,15 @@ def _recommendation(results):
                 raise PlannerError('TRAINING_RESULT_INVALID', 'Нужны согласованные gates и passed')
             if passed is False:
                 rejected = True
-                reasons.append('MODEL_BENCHMARK_FAILED:' + role)
+                reasons.append('0695_MODEL_BENCHMARK_FAILED:' + role)
     return ('REJECTED' if rejected else ('MANUAL_REVIEW' if reasons else 'VALIDATED')), reasons
 
 
 def validate_training_result(value):
     """Структура, конечность JSON и связь итогового отчёта с ModelContract."""
-    try:
-        json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as error:
-        raise PlannerError('TRAINING_RESULT_INVALID', 'Итог обучения должен быть конечным JSON') from error
-    errors = list(Draft202012Validator(result_schema()).iter_errors(value))
-    if errors:
-        raise PlannerError('TRAINING_RESULT_INVALID', 'Неполный или неверный TrainingRun result',
-                           paths=[list(error.absolute_path) for error in errors])
+    validate_record(value, packaged_validator(__package__, 'training-run-result-1.0'),
+        code='1554_TRAINING_RESULT_INVALID', invalid_json='Итог обучения должен быть конечным JSON',
+        invalid_schema='Неполный или неверный TrainingRun result', all_paths=True)
     contract = validate_model_contract(value['model_contract'])
     if (value['training_run_id'] != contract['training_run_id'] or value['dataset_id'] != contract['training_dataset_id']
             or digest({'configuration': value['training_config'], 'dataset': value['dataset_id'], 'versions': contract['versions']}) != value['training_run_id']):
@@ -111,7 +99,9 @@ def validate_training_result(value):
         recommendation, reasons = _recommendation(value['benchmark']['results'])
     except (KeyError, TypeError) as error:
         raise PlannerError('TRAINING_RESULT_INVALID', 'Неполное benchmark evidence') from error
-    if recommendation != value['promotion_recommendation'] or reasons != value['recommendation_reasons']:
+    # Reports saved before numbered diagnostics contain the same mnemonic and role.
+    archived_reasons = [reason.partition('_')[2] for reason in reasons]
+    if recommendation != value['promotion_recommendation'] or value['recommendation_reasons'] not in (reasons, archived_reasons):
         raise PlannerError('TRAINING_RESULT_INVALID', 'Рекомендация противоречит сохранённым критериям')
     dates = []
     for field in ('started_at', 'finished_at'):
@@ -221,7 +211,7 @@ class TrainingResult(ScenarioTask):
 
     TASK = 'training_result'
     PARAMETERS_SCHEMA = object_schema({'benchmarks': {'type': 'array', 'maxItems': 2,
-        'items': {'type': 'string', 'minLength': 1}}}, error_code='REPORT_ARGUMENT_INVALID')
+        'items': {'type': 'string', 'minLength': 1}}}, error_code='1018_REPORT_ARGUMENT_INVALID')
     RESULT_TYPES = (DataProduct,)
 
     def run_trainingrun(self, obj, attributes):

@@ -16,10 +16,10 @@ from planner.storage.local_project_store import atomic_json, digest, file_digest
 def _trace_difference(saved, actual, original, replayed, initial_names):
     """Check every nested dispatch, including the wiring of regenerated immutable outputs."""
     if len(saved) != len(actual):
-        return {'reason': 'DISPATCH_COUNT', 'expected': len(saved), 'actual': len(actual)}
+        return {'reason': '0301_DISPATCH_COUNT', 'expected': len(saved), 'actual': len(actual)}
     names, used = {}, {}
     for index, (old, new) in enumerate(zip(saved, actual)):
-        mismatch = {'index': index, 'operation': old['operation'], 'reason': 'DISPATCH_CHANGED'}
+        mismatch = {'index': index, 'operation': old['operation'], 'reason': '0300_DISPATCH_CHANGED'}
         if any(old.get(k) != new.get(k) for k in ('operation', 'attributes', 'status', 'method', 'error')):
             return mismatch
         left, right = old.get('path'), new.get('path')

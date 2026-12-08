@@ -67,7 +67,7 @@ def mechanism_oracle(query, context):
         return context.decision(0.0)
     execution = context.simulate(query.schedule, forecast=True)
     return context.decision(query.duration_s, execution,
-                            unknown_codes=('MUJOCO_UNCONFIRMED',))
+                            unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
 
 adapter = GdsOracleAdapter(mechanism_oracle, max_evaluations=30)
 ```
@@ -146,7 +146,7 @@ $$
 исключаются из назначения бесконечной внутренней стоимостью. Эта бесконечность
 никогда не публикуется как измерение. При отсутствии полного назначения
 `cost_s` остаётся `None`, статус — `INFEASIBLE`, причина —
-`ASSIGNMENT_INFEASIBLE`. Это неразрешимость на заданном наборе интервалов;
+`1799_ASSIGNMENT_INFEASIBLE`. Это неразрешимость на заданном наборе интервалов;
 другие времена и другие постановки задачи не исследованы.
 
 Математическая постановка и возвращаемые индексы описаны в
@@ -272,7 +272,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-scipy-scheduler"
 version = "0.1.0"
-dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy>=1.16,<2"]
+dependencies = ["asc-mission-planner>=0.1.1,<0.2", "scipy>=1.16,<2"]
 
 [project.entry-points."planner.plugins"]
 scipy_scheduler = "scipy_scheduler_example:application_plugin"
@@ -359,7 +359,7 @@ attempt = planner.schedule(intent)
 assert attempt.status == 'INFEASIBLE'
 assert attempt.checked_hash is None
 assert attempt.diagnostics['assignment']['cost_s'] is None
-assert attempt.violations[0].code == 'ASSIGNMENT_INFEASIBLE'
+assert attempt.violations[0].code == '1799_ASSIGNMENT_INFEASIBLE'
 ```
 
 Оба обязательных наблюдения здесь могут занять лишь один интервал. Ни одно
@@ -374,13 +374,13 @@ assert attempt.violations[0].code == 'ASSIGNMENT_INFEASIBLE'
 
 | Код | Что проверять |
 | --- | --- |
-| `SCHEDULER_CONTRACT_INVALID` | Методы, сигнатуры и объявленные возможности внешнего L2 |
-| `SCHEDULER_RESULT_INVALID` | Тип ответа, статус и действительность проверки |
-| `SCHEDULER_CHECK_CHANGED` | `check` изменил физическое содержание расписания |
-| `SCHEDULER_PROTECTED_CHANGED` | Изменилось закреплённое действие или прошлое |
-| `ASSIGNMENT_INPUT` | Интервалы, единицы, сетку, размеры входа и закрепления |
-| `ASSIGNMENT_UNSUPPORTED` | Постановку вне ограниченной области этого примера |
-| `ENGINE_CAPABILITY_MISSING` | Запрошено локальное окно или другая незаявленная возможность |
+| `1130_SCHEDULER_CONTRACT_INVALID` | Методы, сигнатуры и объявленные возможности внешнего L2 |
+| `1134_SCHEDULER_RESULT_INVALID` | Тип ответа, статус и действительность проверки |
+| `1128_SCHEDULER_CHECK_CHANGED` | `check` изменил физическое содержание расписания |
+| `1133_SCHEDULER_PROTECTED_CHANGED` | Изменилось закреплённое действие или прошлое |
+| `1800_ASSIGNMENT_INPUT` | Интервалы, единицы, сетку, размеры входа и закрепления |
+| `1801_ASSIGNMENT_UNSUPPORTED` | Постановку вне ограниченной области этого примера |
+| `0360_ENGINE_CAPABILITY_MISSING` | Запрошено локальное окно или другая незаявленная возможность |
 
 Исходные определения:
 [SchedulerEngine](../../../src/planner/ports/engines.py),

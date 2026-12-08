@@ -162,7 +162,8 @@ def application_plugin():
     from planner.plugins.twin.spacecraft.transition_tasks import TASKS as TRANSITION_TASKS
     from planner.plugins.twin.telemetry_views import provide_telemetry
     from planner.runtime.extensions import ApplicationPlugin, AssessmentMode, SystemInputAdapter
-    return ApplicationPlugin(name='aps.builtin', register_engines=register_engines,
+    from planner import __version__
+    return ApplicationPlugin(name='aps.builtin', version=__version__, register_engines=register_engines,
         operations=tuple(zip(TRAINING_OPERATIONS, operation_contracts(provider_id='aps.builtin'), strict=True)),
         input_forms={'experiment_system': system_input_form(), 'spacecraft_model': spacecraft_input_form(),
                      'antenna_model': antenna_input_form(program=False), 'antennaarray': antenna_input_form(),

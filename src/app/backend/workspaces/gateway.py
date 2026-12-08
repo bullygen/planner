@@ -104,9 +104,9 @@ class WorkspaceGateway:
                     raise PlannerError('WORKSPACE_RUNTIME_NOT_READY', 'IDE ещё не готова')
                 break
             except (PlannerError, httpx.HTTPError) as error:
-                if isinstance(error, PlannerError) and error.code not in {'WORKSPACE_SOCKET_INVALID', 'WORKSPACE_RUNTIME_NOT_READY'}:
+                if isinstance(error, PlannerError) and error.code not in {'1664_WORKSPACE_SOCKET_INVALID', '1662_WORKSPACE_RUNTIME_NOT_READY'}:
                     raise
-                if isinstance(error, PlannerError) and error.code == 'WORKSPACE_SOCKET_INVALID' and os.path.lexists(endpoint.socket_path):
+                if isinstance(error, PlannerError) and error.code == '1664_WORKSPACE_SOCKET_INVALID' and os.path.lexists(endpoint.socket_path):
                     raise
                 if loop.time() >= deadline:
                     if isinstance(error, PlannerError):
@@ -177,11 +177,11 @@ class WorkspaceGateway:
                 else:
                     response = await self.proxy(request, endpoint)
         except PlannerError as error:
-            status = 401 if error.code in {'AUTH_REQUIRED', 'TOKEN_AUDIENCE'} else 403
+            status = 401 if error.code in {'0104_AUTH_REQUIRED', '1506_TOKEN_AUDIENCE'} else 403
             headers = self._cors_headers() if request.url.path.startswith('/_aps/') and request.headers.get('origin') == self.registry.parent_origin else {'Cache-Control': 'no-store'}
             response = JSONResponse({'code': error.code}, status_code=status, headers=headers)
         except (httpx.HTTPError, OSError):
-            response = JSONResponse({'code': 'WORKSPACE_UPSTREAM_UNAVAILABLE'}, status_code=503,
+            response = JSONResponse({'code': '1668_WORKSPACE_UPSTREAM_UNAVAILABLE'}, status_code=503,
                 headers={'Cache-Control': 'no-store'})
         # Streaming failures cannot be replaced with a second HTTP response.
         await response(scope, receive, send)

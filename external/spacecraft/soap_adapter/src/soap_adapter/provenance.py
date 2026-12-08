@@ -13,7 +13,7 @@ def _asset_files(root, ancestors=frozenset()):
     state = root.stat()
     identity = state.st_dev, state.st_ino
     if identity in ancestors:
-        raise SoapAdapterError("PROVENANCE_ASSET_CYCLE", "Циклическая ссылка в физических данных", path=str(root))
+        raise SoapAdapterError("0952_PROVENANCE_ASSET_CYCLE", "Циклическая ссылка в физических данных", path=str(root))
     for path in sorted(root.iterdir()):
         if path.is_dir():
             yield from _asset_files(path, ancestors | {identity})

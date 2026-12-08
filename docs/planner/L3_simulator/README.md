@@ -30,6 +30,6 @@
 Без L4 поле `science` остаётся `None`, а `exposure_scope` указывает
 `L3_observation_execution`: исполнение ещё не подтверждает пригодность данных.
 Для `science_requirements` и `science_degradation` необходимо выбрать оба
-научных модуля. Иначе `SCIENCE_REQUIRED` или `SCIENCE_PROFILE_INCOMPLETE`
+научных модуля. Иначе `1160_SCIENCE_REQUIRED` или `1157_SCIENCE_PROFILE_INCOMPLETE`
 возвращается до первого физического расчёта, в том числе при адаптивном
 `assess_fidelity` из `app.fidelity`.

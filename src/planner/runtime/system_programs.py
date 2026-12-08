@@ -162,6 +162,8 @@ def prepare_model_program(planner, materialized, bound, input_ref, system):
         stamp['state_conditions'] = state_conditions
     from planner.domain.program_origin import constraint_identities, goal_identities
     stamp['goal_identities'] = goal_identities(intent.goals)
+    # Object keys can be sorted when a prepared program is saved. The list preserves its declaration.
+    stamp['goal_declaration_order'] = list(stamp['goal_identities'])
     stamp['constraint_identities'] = constraint_identities(intent.scenario)
     intent.provenance['system_program'] = deepcopy(stamp)
     intent.provenance.pop('system_generated_goals', None)

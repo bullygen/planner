@@ -1,28 +1,20 @@
 # SOAP Python API
 
-Самостоятельный пакет `asc-soap-adapter`; импорт `soap_adapter`. Работает без
-установки планировщика. Использует C++ `afraerman/soap_development` и управляет
-его runtime, входами, отменой, историей и проверками сборки.
+Пакет `asc-soap-adapter` даёт Python-доступ к динамике аппарата в C++ SOAP. Его можно установить отдельно от планировщика. Выполните команду в каталоге пакета.
 
 ```bash
 python -m pip install .
 ```
 
+Установите нативную модель вызовом `SoapAdapter.install` и подготовьте её научные входы. Передайте физические параметры в JSON-объекте `payload`. Сначала проверьте вход, затем выполните расчёт.
+
 ```python
-from soap_adapter import SoapAdapter, SoapAction
+from soap_adapter import SoapAdapter
 
 api = SoapAdapter(root="/opt/soap", data_root="/data/system/simulators/soap")
 validation = api.validate(payload, native=False)
-result = api.propagate(payload, timeout_seconds=60)
+if validation.ok:
+    result = api.propagate(payload, timeout_seconds=60)
 ```
 
-`payload` — JSON объект SOAP с явно заданными физическими входами. C++ runtime
-устанавливается отдельным явным вызовом `SoapAdapter.install`; установка wheel
-не запускает компилятор и не скачивает научные данные. API включает
-`status`, `capabilities`, `validate`, `propagate`, `run`, `history`, `replay`,
-`rollback`. Для управляющих приложений — сериализуемые `SimulatorRequest`,
-`SimulationResult`, `SoapAdapterError` и callback `before_native_call` конструктора
-`SoapSimulator`. Расчёт поддерживает callback отмены и wall timeout.
-
-Подробный контракт, единицы и установка:
-[руководство](../../../docs/external/SOAP.md).
+Методы `status` и `capabilities` сообщают состояние установки и доступные операции. Используйте `run` для запроса `SimulatorRequest`. Он возвращает `SimulationResult`. Для проверки истории, повтора расчёта и возврата предыдущей сборки служат `history`, `replay` и `rollback`. Управляющее приложение может обрабатывать `SoapAdapterError`, задать ограничение времени и передать функцию отмены. Чтобы учесть каждый запуск нативной модели, передайте `before_native_call` конструктору `SoapSimulator`. [Контракт, единицы и установка](../../../docs/planner/external_modules/SOAP.md)

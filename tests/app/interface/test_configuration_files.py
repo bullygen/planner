@@ -83,9 +83,9 @@ def test_http_configuration_uses_only_installed_file_declarations(tmp_path, plug
             # Нестандартный ключ файла относится к плагину и проверяется рекурсивно.
             entity = {**entity, 'name': 'bad-key', 'data': {'steps': [{'response_table': '/srv/private'}]}}
             rejected = client.post(url + '/operations/configure', json={'fingerprint': fingerprint, 'attributes': {'entity': entity}})
-            assert rejected.status_code == 400 and rejected.json()['code'] == 'CONFIG_PATH_FORBIDDEN'
+            assert rejected.status_code == 400 and rejected.json()['code'] == '0221_CONFIG_PATH_FORBIDDEN'
         else:
-            assert response.json()['code'] == 'CONFIG_PATH_FORBIDDEN'
+            assert response.json()['code'] == '0221_CONFIG_PATH_FORBIDDEN'
         assert client.get(url).json()['fingerprint'] == fingerprint
         # Данные, импортированные вне HTTP, повторно проверяются перед операцией.
         project = app.state.store.open('laboratory')
@@ -94,4 +94,4 @@ def test_http_configuration_uses_only_installed_file_declarations(tmp_path, plug
         response = client.post(url + '/operations/run_task', json={
             'fingerprint': project.fingerprint(), 'object_name': 'imported', 'attributes': {'task': InspectImported.TASK}})
         assert response.status_code == 400, response.text
-        assert response.json()['code'] == ('TASK_READ_ONLY' if accepted else 'CONFIG_PATH_FORBIDDEN')
+        assert response.json()['code'] == ('1489_TASK_READ_ONLY' if accepted else '0221_CONFIG_PATH_FORBIDDEN')

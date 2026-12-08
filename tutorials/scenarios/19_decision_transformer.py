@@ -30,7 +30,7 @@ def training_examples(source, project, dataset):
         if episode.executed is True and episode.status == 'complete':
             sigma = episode.metric('ut1_uncertainty', unit='s')
             if sigma is None or sigma <= 0:
-                rejected.append([episode.name, 'NO_UT1_PRECISION'])
+                rejected.append([episode.name, '1812_NO_UT1_PRECISION'])
                 continue
             reward = 1. / (1. + sigma / RETURN_SCALE_S)
         elif episode.executed is False and episode.status == 'simulation_failure':
@@ -46,6 +46,7 @@ def training_examples(source, project, dataset):
 
 def heldout_cases(source, project, reference):
     """Закрепить те же задачи и сохранённые предложения встроенного Transformer."""
+    # GDS repair serializes an empty list of locks even for an unlocked source.
     archive = TrainingArchive(source, project)
     cases = archive.comparison_cases(reference, splits=('test', 'ood_test'))
     return DataProduct(name='transfer-holdouts', format_id=CASES, data=cases)

@@ -77,10 +77,10 @@ def test_instantiation_is_a_new_snapshot_and_uses_explicit_models(scenario):
 
 
 @pytest.mark.parametrize("field,value,code", [
-    ("nominal_duration_model", "invented", "ROUTINE_MODEL_UNSUPPORTED"),
-    ("compiler_id", "import.any.module", "ROUTINE_COMPILER_UNAVAILABLE"),
-    ("scenarios", ["spacecraft"], "ROUTINE_SCENARIO_MISMATCH"),
-    ("science_hook", "image", "ROUTINE_ADAPTER_MISMATCH")])
+    ("nominal_duration_model", "invented", "1085_ROUTINE_MODEL_UNSUPPORTED"),
+    ("compiler_id", "import.any.module", "1077_ROUTINE_COMPILER_UNAVAILABLE"),
+    ("scenarios", ["spacecraft"], "1091_ROUTINE_SCENARIO_MISMATCH"),
+    ("science_hook", "image", "1070_ROUTINE_ADAPTER_MISMATCH")])
 def test_unknown_models_and_scenario_mismatch_are_rejected(field, value, code):
     intent, definition, engines = fixture()
     setattr(definition, field, value)
@@ -116,7 +116,7 @@ def test_preconditions_guard_actual_start_and_duration_in_common_checker():
         actions=[Action(name="created", goal_id="created", kind=goal.kind, target_id=goal.target_id,
                         start_s=9., duration_s=1., resources=goal.resources, parameters=goal.parameters)])
     checked = check_schedule(plan)
-    assert "ROUTINE_PRECONDITION" in {v.code for v in checked.violations}
+    assert "1087_ROUTINE_PRECONDITION" in {v.code for v in checked.violations}
     intent.scenario.config["routine_definitions"]["routine"]["version"] = "changed"
     with pytest.raises(PlannerError, match="ROUTINE_RECOMPILE_REQUIRED"):
         validate_routine_bindings(intent)
@@ -194,7 +194,7 @@ def test_block_carries_only_used_definitions_through_roundtrip_and_move():
     checked = check_schedule(placed)
     assert checked.status == "FEASIBLE", checked.violations
     moved = move_block(checked, "block", 9., {}, name="moved")
-    assert "ROUTINE_PRECONDITION" in {v.code for v in check_schedule(moved).violations}
+    assert "1087_ROUTINE_PRECONDITION" in {v.code for v in check_schedule(moved).violations}
     assert (source.to_dict(), block.to_dict(), target.to_dict()) == before
 
 

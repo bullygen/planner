@@ -25,7 +25,7 @@ def execute_worker(store, project, api, operation, subject, attributes, receipt,
     final = jobs.get(job['id'])
     receipt['worker_status'] = final['status']
     if args.budget_failure:
-        assert final['status'] == 'FAILED' and 'COMPUTE_BUDGET_EXHAUSTED' in final['error'], final
+        assert final['status'] == 'FAILED' and '0212_COMPUTE_BUDGET_EXHAUSTED' in final['error'], final
         assert final['result_name'] is None
     else:
         assert final['status'] == 'COMPLETE', final

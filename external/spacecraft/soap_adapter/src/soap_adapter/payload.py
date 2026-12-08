@@ -122,7 +122,7 @@ def _validate_finite_tree(
         except (OverflowError, TypeError, ValueError):
             finite = False
         if not finite:
-            issues.append(_issue("LOCAL_NUMBER", f"{path} must be finite"))
+            issues.append(_issue("0642_LOCAL_NUMBER", f"{path} must be finite"))
         return
     if isinstance(value, Mapping):
         for key, child in value.items():
@@ -170,7 +170,7 @@ def _validate_attitude_modes(
 ) -> None:
     modes = payload.get("attitude_modes", {})
     if not isinstance(modes, Mapping):
-        issues.append(_issue("LOCAL_ATTITUDE_MODES", "attitude_modes must be an object"))
+        issues.append(_issue("0635_LOCAL_ATTITUDE_MODES", "attitude_modes must be an object"))
         return
     code_by_mode = {
         "dump": "161",
@@ -230,7 +230,7 @@ def _validate_attitude_modes(
             ):
                 issues.append(
                     _issue(
-                        "LOCAL_ACTION_BOUNDS",
+                        "0633_LOCAL_ACTION_BOUNDS",
                         f"{mode}[{index}] lies outside the simulation interval",
                     )
                 )
@@ -265,7 +265,7 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
     simulation = payload.get("simulation")
     spacecraft = payload.get("spacecraft")
     if not isinstance(simulation, Mapping):
-        issues.append(_issue("LOCAL_SIMULATION", "simulation block is required"))
+        issues.append(_issue("0643_LOCAL_SIMULATION", "simulation block is required"))
     else:
         if simulation.get("orbit_file") is not None and (not isinstance(simulation["orbit_file"], str) or not simulation["orbit_file"].strip()):
             issues.append(_issue("1121_orbit_file", "simulation.orbit_file must be a nonempty filename"))
@@ -300,12 +300,12 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
                 pass  # Отдельные ошибки этих полей уже сохранены выше.
             else:
                 if not _uniform_utc_interval(start, duration):
-                    issues.append(_issue("LOCAL_TIME_SCALE_UNSUPPORTED",
+                    issues.append(_issue("0645_LOCAL_TIME_SCALE_UNSUPPORTED",
                         "Интервал SOAP пересекает добавочную секунду UTC",
                         "Текущие payload/output часы SOAP не поддерживают leap second; run не запускается."))
 
     if not isinstance(spacecraft, Mapping):
-        issues.append(_issue("LOCAL_SPACECRAFT", "spacecraft block is required"))
+        issues.append(_issue("0644_LOCAL_SPACECRAFT", "spacecraft block is required"))
     else:
         checks = (
             ("state_vector", 6, "1250_state_vector", "1251_state_vector"),
@@ -336,17 +336,17 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
 
     geometry = payload.get("geometry", {})
     if not isinstance(geometry, Mapping):
-        issues.append(_issue("LOCAL_GEOMETRY", "geometry must be an object"))
+        issues.append(_issue("0640_LOCAL_GEOMETRY", "geometry must be an object"))
     else:
         _validate_group_count(issues, geometry, "polygons", "132")
         _validate_group_count(issues, geometry, "solar_panels", "133")
 
     controls = payload.get("control_systems", {})
     if not isinstance(controls, Mapping):
-        issues.append(_issue("LOCAL_CONTROLS", "control_systems must be an object"))
+        issues.append(_issue("0636_LOCAL_CONTROLS", "control_systems must be an object"))
     else:
         if "gyrostats" in controls and "reaction_wheels" in controls:
-            issues.append(_issue("LOCAL_CONTROL_CONFLICT", "gyrostats and reaction_wheels are mutually exclusive"))
+            issues.append(_issue("0637_LOCAL_CONTROL_CONFLICT", "gyrostats and reaction_wheels are mutually exclusive"))
         if "reaction_wheels" in controls and isinstance(controls["reaction_wheels"], Mapping):
             raw_count = controls["reaction_wheels"].get("count", -1)
             count = raw_count if isinstance(raw_count, int) and not isinstance(raw_count, bool) else -1
@@ -402,7 +402,7 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
 
     forces = payload.get("forces", {})
     if not isinstance(forces, Mapping):
-        issues.append(_issue("LOCAL_FORCES", "forces must be an object"))
+        issues.append(_issue("0639_LOCAL_FORCES", "forces must be an object"))
     else:
         codes = {
             "gravity_force": "1711_gravity_force",
@@ -419,7 +419,7 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
     _validate_attitude_modes(payload, issues)
     filenames = payload.get("filenames", {})
     if not isinstance(filenames, Mapping):
-        issues.append(_issue("LOCAL_FILENAMES", "filenames must be an object"))
+        issues.append(_issue("0638_LOCAL_FILENAMES", "filenames must be an object"))
     unique: dict[tuple[str, str], SimulationIssue] = {}
     for issue in issues:
         unique[(issue.code, issue.message)] = issue
@@ -509,7 +509,7 @@ def prepare_payload(
         simulation["input_statistics"] = False
         warnings.append(
             make_issue(
-                "INTERACTIVE_INPUT_STATISTICS_DISABLED",
+                "0525_INTERACTIVE_INPUT_STATISTICS_DISABLED",
                 "simulation.input_statistics was disabled",
                 "Интерактивный запрос Y/N отключён; проверка возвращается через Python API.",
                 severity="warning",

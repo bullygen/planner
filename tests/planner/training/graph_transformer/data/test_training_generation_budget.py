@@ -46,7 +46,7 @@ def test_noninteger_or_negative_counts_are_rejected_before_generator(input_facto
     before = planner.project.to_dict()
     response = planner.generate_training_instances(ScenarioGeneratorConfig(name='invalid', config={'generation': config}),
                                                    raise_on_error=False)
-    assert not response['status'] and any(code in response['error'] for code in ('TRAINING_BUDGET', 'TRAINING_GENERATOR_INVALID'))
+    assert not response['status'] and any(code in response['error'] for code in ('1517_TRAINING_BUDGET', '1532_TRAINING_GENERATOR_INVALID'))
     assert planner.project.to_dict() == before
 
 

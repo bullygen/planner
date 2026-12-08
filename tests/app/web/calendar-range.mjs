@@ -56,7 +56,7 @@ try{
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await card.getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await expect(button('Календарь')).toBeVisible({timeout:20000});await button('Календарь').click();
-  const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
+  const dialog=page.getByRole('region',{name:'Календарь расписания'});
   await dialog.getByLabel('Задания всех ветвей').check();
   await dialog.getByLabel('Задание проекта').selectOption(job);
   await dialog.getByLabel('Выход расписания',{exact:true}).selectOption('check');

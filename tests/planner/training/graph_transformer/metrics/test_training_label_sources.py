@@ -170,7 +170,7 @@ def test_l1_untrained_objective_uses_explicit_baseline_before_screening(registry
     monkeypatch.setattr(learned, 'OuterOptimizer', lambda **kwargs: NS(optimize=baseline))
     result = learned.LearnedOuterOptimizer(planner).optimize(intent, [], None, tmp_path,
         bundle=NS(contract=contract, ood=lambda *args, **kwargs: {'detected': False}))
-    assert result == {'fixture': True, 'learned_fallback': 'L1_OBJECTIVE_HEAD_NOT_TRAINED'}
+    assert result == {'fixture': True, 'learned_fallback': '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'}
     assert calls == ['literal_baseline']
 
 
@@ -186,4 +186,4 @@ def test_registration_checks_sources_against_saved_dataset_and_history(registry_
     run.artifacts = [reference if item.role == 'model-contract' else item for item in run.artifacts]
     response = planner.register_model(run, raise_on_error=False)
     assert not response.ok and response.error_type == 'PlannerError'
-    assert 'MODEL_LABEL_SOURCE_MISMATCH' in response.error
+    assert '0707_MODEL_LABEL_SOURCE_MISMATCH' in response.error

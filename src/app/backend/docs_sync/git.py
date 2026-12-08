@@ -136,15 +136,25 @@ class GitBook:
         self.initialize()
         index = json.loads(self.read('.aps/subjects.json', base) or '{}')
         index[path] = subject
-        with tempfile.TemporaryDirectory(prefix='docs-index-', dir=self.directory.parent) as temporary:
-            environment = {'GIT_INDEX_FILE': str(Path(temporary) / 'index'),
+        changes = {article_path(path): markdown, '.aps/subjects.json': json.dumps(index, ensure_ascii=False, sort_keys=True)}
+        message = f'docs: {path}\n\nAPS-Request: {request_id}\nAPS-User: {actor}\nAPS-Base: {base or "none"}\n'
+        return self.commit_files(changes, base=base, actor=actor, message=message)
+
+    def commit_files(self, changes, *, base, actor, message):
+        """Write immutable objects in a private index, deleting old paths before adding files."""
+        with tempfile.TemporaryDirectory(prefix='aps-index-', dir=self.directory.parent) as directory:
+            environment = {'GIT_INDEX_FILE': str(Path(directory) / 'index'),
                 'GIT_AUTHOR_NAME': actor, 'GIT_AUTHOR_EMAIL': actor.replace(':', '-') + '@aps.invalid'}
-            self.command('read-tree', *([base] if base else ['--empty']), env=environment)
-            for name, content in [(article_path(path), markdown), ('.aps/subjects.json', json.dumps(index, ensure_ascii=False, sort_keys=True))]:
-                _, blob = self.command('hash-object', '-w', '--stdin', input=content.encode())
-                self.command('update-index', '--add', '--cacheinfo', '100644', blob.strip(), name, env=environment)
+            self.command('read-tree', *([commit_id(base)] if base else ['--empty']), env=environment)
+            ordered = sorted(changes.items(), key=lambda item: (item[1] is not None, item[0]))
+            for name, value in ordered:
+                if value is None:
+                    self.command('update-index', '-z', '--index-info',
+                        input=('0 ' + '0' * 40 + '\t' + name + '\0').encode(), env=environment)
+                else:
+                    _, blob = self.command('hash-object', '-w', '--stdin', input=value.encode())
+                    self.command('update-index', '--add', '--cacheinfo', '100644', blob.strip(), name, env=environment)
             _, tree = self.command('write-tree', env=environment)
-            message = f'docs: {path}\n\nAPS-Request: {request_id}\nAPS-User: {actor}\nAPS-Base: {base or "none"}\n'
             _, commit = self.command('commit-tree', tree.strip(), *(['-p', base] if base else []), input=message.encode(), env=environment)
             return commit_id(commit.strip())
 

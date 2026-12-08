@@ -182,7 +182,7 @@ def validate_condition_assessment(schedule, result):
     """Успешный L3 с условиями обязан подтвердить их проверку, включая cache/replay."""
     if not has_runtime_conditions(schedule):
         return
-    from planner.storage.local_project_store import digest
+    from planner.domain.content import digest
 
     expected = condition_inputs(schedule)
     report = result.provenance.get("condition_assessment", {})
@@ -272,7 +272,7 @@ def first_termination(schedule, samples, *, assessment=None):
     """
     earliest = None
     if assessment is not None:
-        from planner.storage.local_project_store import digest
+        from planner.domain.content import digest
 
         assessment.clear()
         inputs = condition_inputs(schedule)

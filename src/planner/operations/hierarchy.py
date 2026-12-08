@@ -7,7 +7,7 @@ from planner.operations.workflow import PlannerOperation
 
 
 class ReferenceBlock(PlannerOperation):
-    """Создать ссылку на сохранённую immutable версию блока."""
+    """Сослаться на сохранённый блок расписания."""
     OPERATION = "reference_block"
 
     def _reference_block_plannode(self, obj, attributes):
@@ -45,7 +45,7 @@ class ExpandBlock(PlannerOperation):
 
 
 class InsertBlock(PlannerOperation):
-    """Вставить сохранённый блок в новую версию расписания."""
+    """Добавить сохранённый блок в копию расписания."""
     OPERATION = "insert_block"
 
     def _insert_block_schedulecandidate(self, obj, attributes):

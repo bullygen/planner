@@ -6,6 +6,7 @@
 
 import math
 from copy import copy
+from dataclasses import dataclass
 from typing import ClassVar
 
 import gds
@@ -25,6 +26,58 @@ from planner.plugins.scheduler.preferences import install_preferences
 from planner.ports.runtime_budget import check_budget
 
 
+@dataclass(frozen=True)
+class PointingFailure:
+    """An L3 turn depends on the earlier activities of its spacecraft, including live downlinks."""
+
+    goal: int
+    participants: frozenset
+    prefix: tuple
+    earliest: float | None
+    quantum: float
+
+    @staticmethod
+    def preceding(placements, participants, goal):
+        start = next((p.start for p in placements if p.action == goal and not p.omitted), None)
+        if start is None:
+            return None, ()
+        events = tuple(sorted((p.action, p.start) for p in placements if not p.omitted and
+                              p.action in participants and p.action != goal and p.start <= start))
+        return start, events
+
+    @classmethod
+    def from_report(cls, error, placements, model_goals, indices, quantum):
+        if (error.severity != 'hard' or len(error.activity_ids) != 1
+                or error.code not in ('1417_SYSTEM_POINTING_GAP', '1418_SYSTEM_POINTING_UNCONFIRMED')):
+            return None
+        inputs = [key[6:] for key in error.causal_tags if key.startswith('model:')]
+        if len(inputs) != 1 or inputs[0] not in model_goals or error.activity_ids[0] not in indices:
+            return None
+        goal = indices[error.activity_ids[0]]
+        participants = frozenset(model_goals[inputs[0]])
+        start, prefix = cls.preceding(placements, participants, goal)
+        if start is None or goal not in participants:
+            return None
+        earliest = None
+        if error.code == '1417_SYSTEM_POINTING_GAP':
+            earliest = (error.observed or {}).get('earliest_start_s')
+            if type(earliest) not in (int, float) or not math.isfinite(earliest):
+                return None
+        return cls(goal, participants, prefix, earliest, quantum)
+
+    def conflict(self, placements):
+        start, prefix = self.preceding(placements, self.participants, self.goal)
+        if start is None or prefix != self.prefix or self.earliest is not None and start*self.quantum + 1e-8 >= self.earliest:
+            return None
+        reason = gds.Violation()
+        reason.kind = '1417_SYSTEM_POINTING_GAP' if self.earliest is not None else '1418_SYSTEM_POINTING_UNCONFIRMED'
+        reason.message = 'Начальное состояние и предшествующие действия совпадают с проверенной программой аппарата'
+        reason.actions = [i for i,_ in prefix] + [self.goal]
+        reason.begin = reason.end = -1
+        reason.magnitude = 1. if self.earliest is None else self.earliest-start*self.quantum
+        return reason
+
+
 class SystemScheduler:
     """Общий поиск времён с ресурсами участников и независимой физической проверкой."""
 
@@ -32,11 +85,11 @@ class SystemScheduler:
     IMPLEMENTATION_PACKAGES = ("asc-gds",)
     IMPLEMENTATION_FILES: ClassVar = {
         "checker": "../checker.py",
-        "initial_assignment": "initial_assignment.py",
         "search_view": "search_view.py",
         "contact_settling": "../../experiment/antenna/system_transfers.py",
         "formulas": "../../../domain/formula_constraints.py",
         "expressions": "../../../domain/expressions.py",
+        'goal_references': '../../../domain/goal_references.py',
         "precedence_contract": "../../../domain/precedence.py",
         "preference_contract": "../../../domain/preferences.py",
         "native_formulas": "../formulas.py",
@@ -77,6 +130,15 @@ class SystemScheduler:
         result.twin = twin
         return result
 
+    @staticmethod
+    def method_for(goals, preferences, objectives):
+        """A fixed sum of mandatory exposures has the same value for every feasible schedule."""
+        if preferences or any(goal.optional for goal in goals):
+            return 'solve_gds'
+        if any((item.get('source'), item.get('metric')) != ('planning', 'scheduled_time_s') for item in objectives):
+            return 'solve_gds'
+        return 'greedy'
+
     def check(self, schedule, *, twin=None, revalidate_block_configuration=False):
         selected = twin or self.twin
         if selected is None:
@@ -96,7 +158,9 @@ class SystemScheduler:
                 "SYSTEM_REPAIR_UNSUPPORTED",
                 "Для закреплённого прошлого требуется согласованный ремонт общего состава",
             )
-        return self.plan(intent_from_schedule(schedule, name="repair-" + schedule.name))
+        solver = copy(self)
+        solver._repairing = True
+        return solver.plan(intent_from_schedule(schedule, name="repair-" + schedule.name))
 
     @measured_search
     def plan(self, intent):
@@ -128,23 +192,29 @@ class SystemScheduler:
             raise PlannerError("COMPUTE_BUDGET_EXHAUSTED", "Общая сетка превышает бюджет")
         # A receipt for an entire product cannot precede the end of its exposure.
         deadlines = {}
-        for link in scene.config.get('system_transfers', {}).values():
+        contact_starts = {}
+        for name, link in scene.config.get('system_transfers', {}).items():
             request = link['request']
+            # The authored contract also checks a manually fixed contact starts strictly before this deadline.
+            contact_starts[name] = (math.ceil(request['deadline_s'] / quantum) - 1) * quantum
             for name in request['observation_ids']:
                 deadlines[name] = min(deadlines.get(name, scene.horizon_s), request['deadline_s'])
+        from planner.plugins.scheduler.formulas import precedence_bounds
+        readiness = getattr(self.twin, 'earliest_observations', None)
+        starts = readiness(scene, precedences) if readiness else {}
+        bounds = precedence_bounds(goals, precedences, scene.horizon_s, earliest=starts, deadlines=deadlines)
         windows_by_goal = {}
         for goal in goals:
             length = gds.duration_slots(goal.duration_s, quantum)
             windows = []
-            if not goal.windows:
-                last = math.floor((deadlines.get(goal.name, scene.horizon_s) - goal.duration_s) / quantum)
-                if last >= 0:
-                    windows.append(gds.Window(0, min(horizon, last + length)))
-            for window in goal.windows:
-                first = math.ceil(window.start_s / quantum)
-                last = math.floor((window.end_s - goal.duration_s) / quantum)
+            low, high = bounds.get(goal.name, (starts.get(goal.name, 0.), deadlines.get(goal.name, scene.horizon_s) - goal.duration_s))
+            if goal.name in contact_starts:
+                high = min(high, contact_starts[goal.name])
+            intervals = [(w.start_s, w.end_s - goal.duration_s) for w in goal.windows] or [(0., scene.horizon_s - goal.duration_s)]
+            for begin, end in intervals:
+                first, last = math.ceil(max(low, begin) / quantum), math.floor(min(high, end) / quantum)
                 if first <= last:
-                    windows.append(gds.Window(first, last + length))
+                    windows.append(gds.Window(first, min(horizon, last + length)))
             if not windows and not goal.optional:
                 return ScheduleCandidate(
                     name="no-system-window",
@@ -154,7 +224,7 @@ class SystemScheduler:
                     violations=[
                         Violation(
                             name="window",
-                            code="SYSTEM_WINDOW_EMPTY",
+                            code="1472_SYSTEM_WINDOW_EMPTY",
                             message="Обязательное наблюдение не имеет допустимого начала на общей сетке",
                         )
                     ],
@@ -201,8 +271,8 @@ class SystemScheduler:
         trace = SuitabilityTrace(problem.horizon, 0.0, quantum)
         install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
         indices = {goal.name: index for index, goal in enumerate(goals)}
-        from planner.plugins.experiment.antenna.system_transfers import install_contact_settling, initial_contact_order
-        separation = install_contact_settling(problem, scene, indices)
+        from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
+        install_contact_settling(problem, scene, indices)
         for rule in precedences:
             expression = rule["expression"]
             before, after = expression["before"], expression["after"]
@@ -215,6 +285,10 @@ class SystemScheduler:
                 problem.add_placement_suitability(indices[after], lambda _: 0.0)
             else:
                 install_precedence(problem, expression, goals, indices, origin_s=0.0, quantum_s=quantum)
+        model_goals = {name:{indices[goal] for field in ('observation_goals','transfer_goals','support_goals')
+                        for goal in record.get(field, {}) if goal in indices}
+                       for name,record in scene.config.get('system_programs', {}).items()}
+        failed_prefixes = {}
         checks, hits, cache = 0, 0, {}
         last_feedback = []
         best = None
@@ -252,6 +326,11 @@ class SystemScheduler:
             if key in cache:
                 hits += 1
                 return cache[key]
+            for failure in failed_prefixes:
+                reason = failure.conflict(placements)
+                if reason is not None:
+                    hits += 1
+                    return [reason]
             if checks >= max_checks:
                 raise PlannerError("SYSTEM_SEARCH_LIMIT", "Исчерпан бюджет физических проверок общего плана")
             trial = candidate(placements)
@@ -277,8 +356,14 @@ class SystemScheduler:
                 errors = structural.violations
             last_feedback = [error.to_dict() for error in errors]
             result = []
-            indices = {goal.name: i for i, goal in enumerate(goals)}
-            for error in errors:
+            # Unknown downstream receipts cannot repair an already identified physical failure.
+            hard = [error for error in errors if error.severity == 'hard']
+            for error in hard or errors:
+                failure = PointingFailure.from_report(error, placements, model_goals, indices, quantum)
+                if failure is not None:
+                    failed_prefixes[failure] = None
+                    result.append(failure.conflict(placements))
+                    continue
                 item = gds.Violation()
                 item.kind = error.code
                 item.message = error.message
@@ -301,46 +386,20 @@ class SystemScheduler:
         audit = ProblemAudit()
         stopped = False
         solved = None
-        method = getattr(self, 'solver_method', 'solve_gds')
+        method = getattr(self, 'solver_method', None) or self.method_for(
+            goals, preferences, scene.config.get('objectives', []))
         try:
             compiled = audit.compile(problem)
             if method == 'min_conflicts':
                 initial = []
-                if intent.initial_schedule:
-                    starts = {a.goal_id:a.start_s for a in intent.initial_schedule.actions}
-                    for n,goal in enumerate(goals):
-                        columns = compiled.domain_columns(n)
-                        positions = zip(memoryview(columns['start']),memoryview(columns['omitted']))
-                        initial.append(min(((abs(slot*quantum-starts.get(goal.name,0.)),i)
-                                            for i,(slot,omitted) in enumerate(positions) if not omitted), default=(0.,0))[1])
+                if getattr(self, '_repairing', False) and intent.initial_schedule:
+                    from planner.plugins.scheduler.optimization.search_view import assignment_for_schedule
+                    initial = assignment_for_schedule(compiled, goals, intent.initial_schedule, quantum)
                 solved = audit.solve(method, gds.min_conflicts, compiled, initial, options)
             elif method == 'greedy':
                 solved = audit.solve(method, gds.greedy, compiled, options)
             else:
-                from planner.plugins.scheduler.optimization.initial_assignment import greedy_assignment, measured_starts
-                not_before = {}
-                initial = greedy_assignment(compiled, goals, precedences, quantum)
-                proposal_rules = precedences
-                if initial and separation:
-                    proposal_rules = [*precedences, *initial_contact_order(compiled, initial, goals, separation)]
-                    initial = greedy_assignment(compiled, goals, proposal_rules, quantum)
-                while initial and checks < max_checks:
-                    # Use measured readiness only to revise this starting proposal.
-                    # The complete compiled domain remains available to the solver.
-                    last_feedback = []
-                    trial = compiled.evaluate_summary(initial)
-                    if trial.feasible:
-                        break
-                    changes = {goal: start for goal, start in measured_starts(last_feedback).items()
-                               if start > not_before.get(goal, 0.)}
-                    if not changes:
-                        break
-                    not_before.update(changes)
-                    initial = greedy_assignment(compiled, goals, proposal_rules, quantum, not_before=not_before)
-                if initial:
-                    solved = audit.solve(method, lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
-                else:
-                    solved = audit.solve(method, gds.solve_gds, compiled, options)
+                solved = audit.solve(method, gds.solve_gds, compiled, options)
             chosen = candidate(solved.placements)
             if not solved.feasible and best is not None:
                 chosen = best
@@ -350,10 +409,10 @@ class SystemScheduler:
                 scenario=scene.clone(),
                 goals=intent.goals.clone(),
                 status="INFEASIBLE",
-                violations=[Violation(name="domain", code="GDS_DOMAIN_EMPTY", message=str(error))],
+                violations=[Violation(name="domain", code="0469_GDS_DOMAIN_EMPTY", message=str(error))],
             )
         except PlannerError as error:
-            if error.code != "SYSTEM_SEARCH_LIMIT":
+            if error.code != "1453_SYSTEM_SEARCH_LIMIT":
                 raise
             stopped = True
             chosen = best
@@ -367,7 +426,7 @@ class SystemScheduler:
                 violations=[
                     Violation(
                         name="search-limit",
-                        code="SYSTEM_SEARCH_LIMIT",
+                        code="1453_SYSTEM_SEARCH_LIMIT",
                         message="В пределах поиска подтверждённое общее расписание не найдено",
                         severity="unknown",
                     )
@@ -384,7 +443,7 @@ class SystemScheduler:
         solution = solved if solved is not None and solved.feasible else None
         result = self.check(chosen)
         result.diagnostics.update(
-            gds_search_view=search_view(problem, compiled, goals, solution, [method], 0.),
+            gds_search_view=search_view(problem, compiled, goals, solution, [method], 0., accepted=chosen),
             placement_source="solver_assignment" if solution is not None else "physically_validated_gds_candidate",
             solver_calls=[method], engine=self.spec.to_dict(), gds_suitability=trace.report(),
             physical_checks=checks,

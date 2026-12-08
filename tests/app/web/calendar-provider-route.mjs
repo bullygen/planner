@@ -12,7 +12,7 @@ try{
   await page.getByRole('button',{name:'Войти',exact:true}).click();
   await page.getByLabel('Найти проект').fill(info.case.project);await page.getByLabel('Рабочая ветвь').fill(info.case.branch);
   await page.locator('[data-project-id="'+info.case.project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
-  await page.getByRole('button',{name:'Календарь',exact:true}).click();const pane=page.getByRole('dialog');
+  await page.getByRole('button',{name:'Календарь',exact:true}).click();const pane=page.getByRole('region',{name:'Календарь расписания'});
   if(kind==='mujoco'){
     const scipy=JSON.parse(await readFile(path.join(out,'scipy-calendar.json'),'utf8'));
     if(scipy.case.project!==info.case.project)throw Error('Expected two results on the same branch');

@@ -94,7 +94,7 @@ def test_sdk_reports_uncertain_transport_and_rejects_nested_queue_or_redirect(ap
     with client(api, disconnected) as remote:
         with pytest.raises(RemoteError) as failure:
             remote.submit_pipeline('work', revision, 'graph', request_key='same-key')
-        assert failure.value.code == 'REMOTE_UNAVAILABLE'
+        assert failure.value.code == '1008_REMOTE_UNAVAILABLE'
         assert failure.value.details['request_key'] == 'same-key'
         assert attempts == ['same-key', 'same-key']
         monkeypatch.setenv('MISSION_PLANNER_JOB_MARKER', 'bounded-job')

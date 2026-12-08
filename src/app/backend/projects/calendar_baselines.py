@@ -3,12 +3,12 @@ from collections import Counter
 
 from aps_app.projects.calendar_series import channels, saved_rows
 from planner.errors import PlannerError
-from planner.plugins.science.astrometry.array_visibility import FORMAT
+from planner.physics.astrometry import ARRAY_VISIBILITY_FORMAT
 
 
 def baseline_page(project, publications, job, output, plan, step, store, *, dataset, a, b, offset, limit):
     candidates = (entity for _, _, entity, _, field in channels(project,publications,job,output,plan,step)
-                  if field=='records' and entity.name==dataset and entity.provenance.get('format_id')==FORMAT)
+                  if field=='records' and entity.name==dataset and entity.provenance.get('format_id')==ARRAY_VISIBILITY_FORMAT)
     data = next(candidates,None)
     if data is None:
         raise PlannerError('RUN_FIELD_MISSING','Набор совместных видностей отсутствует у выбранного расписания')

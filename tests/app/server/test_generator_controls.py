@@ -80,17 +80,17 @@ def test_invalid_and_stale_settings_keep_source_and_request_drafts(preparation):
     kwargs = dict(version=ws['version'], base_revision=ws['base_revision'], object_name='world',
         execution=initial['execution'] | {'seed': -1}, request_key='invalid')
     rejected = service.patch_generator(project, 'owner', ws['id'], **kwargs)
-    assert rejected['status'] == 'invalid' and rejected['code'] == 'SCRIPT_POLICY_INVALID'
+    assert rejected['status'] == 'invalid' and rejected['code'] == '1185_SCRIPT_POLICY_INVALID'
     assert service.draft(project, 'owner', ws['id'], rejected['request_id'])['payload']['execution']['seed'] == -1
     assert service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'] == before
     service.save(project, 'owner', ws['id'], version=ws['version'], changes={'notes.txt': 'another edit'}, request_key='other')
     conflict = service.patch_generator(project, 'owner', ws['id'], **{**kwargs, 'execution': initial['execution'], 'request_key': 'stale'})
-    assert conflict['status'] == 'conflict' and conflict['code'] == 'WORKSPACE_CONFLICT'
+    assert conflict['status'] == 'conflict' and conflict['code'] == '1645_WORKSPACE_CONFLICT'
     current = service.read(project, 'owner', ws['id'])
     private = service.projects.store.put_artifact(project, b'unpublished input')
     forbidden = service.patch_generator(project, 'owner', ws['id'], **{**kwargs, 'version': current['version'],
         'execution': initial['execution'] | {'inputs': {'private': private.to_dict()}}, 'request_key': 'private'})
-    assert forbidden['code'] == 'SCRIPT_INPUT_FORBIDDEN'
+    assert forbidden['code'] == '1176_SCRIPT_INPUT_FORBIDDEN'
 
 
 def test_renaming_declared_source_files_does_not_restore_obsolete_bundle_paths(preparation):
@@ -117,6 +117,6 @@ def test_partial_editor_cannot_change_whole_generator_execution_or_read_anothers
     assert not recipe['execution_editable'] and not recipe['full_edit']
     rejected = service.patch_generator(project, 'specialist', owned['id'], version=owned['version'], base_revision=ws['base_revision'],
         object_name='world', execution=recipe['execution'] | {'seed': 9}, request_key='forbidden')
-    assert rejected['code'] == 'PROJECT_FORBIDDEN'
+    assert rejected['code'] == '0942_PROJECT_FORBIDDEN'
     with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
         service.generator_state(project, 'specialist', ws['id'], base_revision=ws['base_revision'], object_name='world')

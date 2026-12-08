@@ -104,8 +104,11 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
 def outputs(project, publications, output, operation):
     from planner.domain import OptimizationResult
     from planner.domain.run_outputs import optimization_plans, recorded_output
-    from planner.runtime.pipelines import FORMAT
+    from planner.workflow import FORMAT
+    stages = {}
     if getattr(output, 'format_id', None) == FORMAT:
+        definition = output.provenance.get('definition')
+        stages = (definition.get('steps') if isinstance(definition, dict) else getattr(definition, 'steps', None)) or {}
         steps = [key for key, row in output.data.get('steps', {}).items() if row.get('status') == 'COMPLETE'
                  and isinstance(row.get('output'), dict) and isinstance(row['output'].get('value', row['output']), dict)
                  and row['output'].get('value', row['output']).get('type') in ('ScheduleCandidate', 'PlanEvaluation', 'OptimizationResult')]
@@ -114,48 +117,23 @@ def outputs(project, publications, output, operation):
     for step in steps:
         _, value = recorded_output(project, publications, output, operation=operation, step=step)
         typ = value.get('type') if isinstance(value, dict) else type(value).__name__
+        source = {'step': step}
+        stage = stages.get(step) if isinstance(stages, dict) else None
+        if isinstance(stage, dict) and isinstance(stage.get('operation'), str):
+            source['operation'] = stage['operation']
         if typ == 'OptimizationResult':
             for variant, point in optimization_plans(value):
-                yield {'step': step, 'variant': variant, 'name': point['schedule'],
+                yield {**source, 'variant': variant, 'name': point['schedule'],
                        'objectives': point.get('objectives', {}), 'units': point.get('objective_units', {}),
                        'available': point['schedule'] in publications}
         else:
-            yield {'step': step, 'name': value['name'] if isinstance(value, dict) else value.name}
+            yield {**source, 'name': value['name'] if isinstance(value, dict) else value.name}
 
 def revised_program(service, project_id, branch_id, actor, plan, source, name, changes):
-    from planner.domain import DataProduct
-    from planner.domain.program_origin import validate_program_origin
-    from planner.domain.run_outputs import validate_calendar_changes
-    from planner.plugins.experiment.composition import revise_program_times
-    from planner.storage.local_project_store import digest
-    validate_calendar_changes(name, changes)
-    validate_program_origin(plan)
-    stamp = plan.scenario.provenance['system_program']
+    from planner.authoring import revise_observations
+    stamp = plan.scenario.provenance.get('system_program')
     snapshot = service.read(project_id, branch_id, actor, revision=source['revision'])['project']
-    raw = snapshot.get('items', {}).get(stamp['system_name'])
-    if not raw or raw.get('type') != 'DataProduct' or digest(raw.get('data')) != stamp['system_hash']:
-        raise PlannerError('CALENDAR_PROGRAM_SOURCE_MISSING', 'В исходной ревизии нет закреплённой программы этого варианта')
-    actions = {a.name: a for a in plan.actions}
-    requests = {}
-    for key in ('observation_goals', 'transfer_goals'):
-        for request, goals in stamp.get(key, {}).items():
-            for goal in goals:
-                requests.setdefault(goal, []).append(request)
-    timings = {}
-    for change in changes:
-        action = actions.get(change['action_id'])
-        matches = requests.get(action.goal_id, []) if action else []
-        if len(matches) != 1:
-            raise PlannerError('CALENDAR_REQUEST_AMBIGUOUS', 'Действию должно соответствовать одно исходное задание')
-        if action.locked or action.start_s < plan.scenario.config.get('past_until_s', 0):
-            raise PlannerError('LOCKED_PLAN', 'Зафиксированное действие или прошлое менять нельзя')
-        patch = change['patch']
-        timing = (patch.get('start_s', action.start_s), patch.get('duration_s', action.duration_s))
-        if timing[0] < plan.scenario.config.get('past_until_s', 0):
-            raise PlannerError('LOCKED_PLAN', 'Будущее действие нельзя перенести в зафиксированное прошлое')
-        if matches[0] in timings and timings[matches[0]] != timing:
-            raise PlannerError('CALENDAR_REQUEST_AMBIGUOUS', 'Разные правки одного исходного задания несовместимы')
-        timings[matches[0]] = timing
-    revised = revise_program_times(DataProduct.from_dict(raw), name=name, timings=timings)
+    program = snapshot.get('items', {}).get(stamp.get('system_name')) if isinstance(stamp, dict) else None
+    revised = revise_observations(plan, program, name=name, changes=changes)
     revised.provenance['calendar_overlay'] = {'source': source, 'changes': changes}
     return revised

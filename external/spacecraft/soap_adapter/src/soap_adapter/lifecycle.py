@@ -259,7 +259,7 @@ class SoapBuilder:
         hdf_geometry = deepcopy(zero)
         hdf_geometry["geometry"]["hdf5_file"] = "mesh.h5"
         for name, invalid, expected in (("missing_interval", missing_interval, "1110_interval"),
-                                        ("hdf_geometry", hdf_geometry, "SRP_UNAVAILABLE")):
+                                        ("hdf_geometry", hdf_geometry, "1312_SRP_UNAVAILABLE")):
             invalid_dir = certification / name
             invalid_dir.mkdir()
             invalid["filenames"]["output"] = {

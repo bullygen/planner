@@ -66,7 +66,7 @@ def test_off_grid_time_is_rejected_at_save_before_running_physics():
     revised = revise_program_time(original, name='off-grid', request_id='common-first', start_s=original.data['observations'][0]['window_s'][0]+step/2)
     before = planner.project.to_dict()
     result = planner.configure(planner.project, entity=revised.to_dict(), raise_on_error=False)
-    assert not result.ok and 'SYSTEM_TIME_GRID' in result.error
+    assert not result.ok and '1462_SYSTEM_TIME_GRID' in result.error
     assert planner.project.to_dict() == before and 'simulate' not in planner.metrics.snapshot()
 
 
@@ -77,6 +77,12 @@ def test_selected_time_is_used_by_the_existing_scheduler():
     assert result.feasible and result.twin.success
     action = next(action for action in result.schedule.actions if action.goal_id == 'common-first')
     assert (action.start_s,action.duration_s) == (65.,25.)
+    from planner.authoring import revise_observations
+    changed = revise_observations(result.schedule, revised, name='edited-from-calendar',
+                                  changes=[{'action_id': action.name, 'patch': {'start_s': 60.}}])
+    assert changed.data['observations'][0]['start_s'] == 60.
+    assert revised.data['observations'][0]['start_s'] == 65.
+
 
 
 def test_selected_time_never_widens_a_native_models_window():

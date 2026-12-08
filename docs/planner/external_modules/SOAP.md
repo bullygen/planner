@@ -44,7 +44,7 @@ assert restored.native_dict() == request.to_dict()
 данные о native-вызове без зависимости от того, когда сохранён проект.
 Полные данные вынесенного состояния сначала загружаются через
 `planner.materialize`; попытка передать невосстановленный запрос библиотеке
-отклоняется как `SIMULATOR_PAYLOAD_NOT_MATERIALIZED`.
+отклоняется как `1205_SIMULATOR_PAYLOAD_NOT_MATERIALIZED`.
 
 В новом формате `native_artifacts` содержит диагностические пути исходного
 процесса, а `artifact_refs` — проверенные переносимые копии. Связующий
@@ -89,7 +89,7 @@ SoapAdapter(simulator=None, *, root=None, data_root=None)
 
 В обычном вызове достаточно `root` и `data_root`. Одновременно передавать
 готовый внутренний исполнитель `simulator` и пути нельзя: это
-`SIMULATOR_OPTIONS_INVALID`.
+`1204_SIMULATOR_OPTIONS_INVALID`.
 
 | Путь | Назначение в репозитории |
 | --- | --- |
@@ -538,8 +538,8 @@ SoapAdapter.install(
 
 `SoapAdapterError` имеет `code`, `details` и `to_dict()`. Он относится
 к некорректному запросу или настройкам публичного интерфейса, например
-`SIMULATOR_REQUEST_INVALID`, `SIMULATOR_OPERATION_UNSUPPORTED`,
-`SIMULATOR_OPTIONS_INVALID`. Недоступная установка может дать
+`1206_SIMULATOR_REQUEST_INVALID`, `1203_SIMULATOR_OPERATION_UNSUPPORTED`,
+`1204_SIMULATOR_OPTIONS_INVALID`. Недоступная установка может дать
 `SoapUnavailableError` ещё до запуска физической задачи.
 
 Физически недопустимое действие и неудавшийся расчёт отражаются в

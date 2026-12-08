@@ -194,7 +194,7 @@ def inspect_artifacts(
     try:
         action_outcomes = parse_output_info(paths['output_info'])
     except (OSError, UnicodeError, ValueError) as exc:
-        issues.append(make_issue('SIMULATOR_ARTIFACT_INVALID', str(exc),
+        issues.append(make_issue('1197_SIMULATOR_ARTIFACT_INVALID', str(exc),
                                  'SOAP output-info не соответствует формату результатов действий.'))
     if validation_only:
         try:
@@ -202,7 +202,7 @@ def inspect_artifacts(
         except (OSError, UnicodeError, ValueError) as exc:
             issues.append(
                 make_issue(
-                    "SIMULATOR_ARTIFACT_INVALID",
+                    "1197_SIMULATOR_ARTIFACT_INVALID",
                     str(exc),
                     "Нативный parser-smoke не создал корректные проверочные файлы.",
                 )
@@ -213,7 +213,7 @@ def inspect_artifacts(
     if missing:
         issues.append(
             make_issue(
-                "SIMULATOR_ARTIFACT_MISSING",
+                "1198_SIMULATOR_ARTIFACT_MISSING",
                 f"SOAP artifacts are missing: {', '.join(missing)}",
                 "SOAP не создал полный комплект ephemeris/telemetry/output-info.",
             )
@@ -244,7 +244,7 @@ def inspect_artifacts(
     except (OSError, TypeError, ValueError) as exc:
         issues.append(
             make_issue(
-                "SIMULATOR_ARTIFACT_INVALID",
+                "1197_SIMULATOR_ARTIFACT_INVALID",
                 str(exc),
                 "Выходные файлы SOAP неполны или нарушают табличный контракт.",
             )

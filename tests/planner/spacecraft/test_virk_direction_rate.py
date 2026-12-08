@@ -73,7 +73,7 @@ def test_trace_checks_resultant_across_batch_boundary_and_keeps_links_separate(m
                      **dict(zip(('coord_' + a for a in 'xyz'), position / 1000.))})
     plan = ScheduleCandidate(name='fixture', scenario=intent.scenario, goals=intent.goals, actions=actions)
     errors = geometry_trace(plan, rows)
-    assert [e.code for e in errors] == ['MOUNT_DIRECTION_RATE_LIMIT'] * 2
+    assert [e.code for e in errors] == ['0740_MOUNT_DIRECTION_RATE_LIMIT'] * 2
     assert all(e.time_range == [3., 4.] and e.activity_ids == ['first'] for e in errors)
     assert {e.observed['link_index'] for e in errors} == {0, 1}
     assert all(v['direction_rate_status'] == 'insufficient_samples' for v in rows[6]['downlink_geometry'])

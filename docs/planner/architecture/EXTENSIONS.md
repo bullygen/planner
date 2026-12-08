@@ -74,7 +74,7 @@ my_simulator = "my_simulator:application_plugin"
 `MissionPlanner(project, plugins=(... ,))` использует ровно переданный набор;
 `notebook_plugins` добавляет объявленные модули ко всем установленным расширениям.
 Установленный через entry point модуль уже доступен обычному `MissionPlanner`;
-повторная регистрация того же ID вызывает `ENGINE_DUPLICATE`.
+повторная регистрация того же ID вызывает `0367_ENGINE_DUPLICATE`.
 `ApplicationPlugin.requires_core` задаёт совместимые версии ядра
 (по умолчанию `>=0.1,<0.2`); несовместимый пакет отклоняется до создания движков.
 Укажите тот же диапазон для `asc-mission-planner` в зависимостях своего пакета.

@@ -42,7 +42,7 @@ class DurableJournal:
 
 
 class Snapshot(Super):
-    """Рабочий JSON превращается в отдельную проверенную версию сценария."""
+    """Сохранить проверенный сценарий из рабочего JSON."""
 
     OPERATION = "snapshot"
 
@@ -202,7 +202,7 @@ class MissionPlanner(Manipulator):
         """Формы и доступные операции происходят из модели самого MSB."""
         from planner.domain.configuration_help import configuration_help
         from planner.domain.documentation import model_field_descriptions
-        from planner.operations.workflow import Configure
+        from planner.catalogue import configurable_types
         fields = {cls.__name__: {name: str(annotation).replace("typing.", "")
                                 for name, annotation in get_type_hints(cls).items() if not name.startswith("_")}
                   for cls in DOMAIN_TYPES}
@@ -219,7 +219,7 @@ class MissionPlanner(Manipulator):
                 "data_views": deepcopy({key: value for plugin in self.registry.application_plugins() for key, value in plugin.data_views.items()}),
                 "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": model_field_descriptions(),
                 "configuration_help": configuration_help(self.registry.application_plugins()),
-                "configuration_types": list(Configure.configurable_types()),
+                "configuration_types": list(configurable_types()),
                 "operation_defaults": self.registry.operation_defaults(),
                 "engines": self.registry.describe(), "routine_compilers": self.routines.provenance()}
 

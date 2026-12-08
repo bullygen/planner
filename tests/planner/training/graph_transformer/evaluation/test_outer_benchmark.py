@@ -58,7 +58,7 @@ def test_no_screening_or_empty_front_is_not_learned_success():
 def test_candidate_ood_is_counted_as_detected_fallback():
     rows = records()
     expected = outer.outer_metrics(rows, ranking(), DEFINITIONS, configuration())
-    rows[-1]['learned']['fallback'] = 'L1_CANDIDATE_OOD'
+    rows[-1]['learned']['fallback'] = '0561_L1_CANDIDATE_OOD'
     assert outer.outer_metrics(rows, ranking(), DEFINITIONS, configuration()) == expected
 
 
@@ -94,13 +94,13 @@ def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tm
     record = approval.checked_evidence(planner, entry, benchmark)
     entry.set({'state': 'PRODUCTION', 'benchmark': {'schema': 'model-approvals-1.0', 'roles': {'l1': record}}})
     assert approval.production_approval(planner, entry, 'l1', config['search_contract']) is None
-    assert approval.production_approval(planner, entry, 'l1', config['search_contract'], definitions={**DEFINITIONS, 'new': {}}) == 'PRODUCTION_OBJECTIVES_NOT_BENCHMARKED'
-    assert approval.production_approval(planner, entry, 'l2', {}) == 'ROLE_BENCHMARK_REQUIRED'
-    assert approval.production_approval(planner, entry, 'l1', dict(config['search_contract'], population=8)) == 'PRODUCTION_SEARCH_NOT_BENCHMARKED'
+    assert approval.production_approval(planner, entry, 'l1', config['search_contract'], definitions={**DEFINITIONS, 'new': {}}) == '0937_PRODUCTION_OBJECTIVES_NOT_BENCHMARKED'
+    assert approval.production_approval(planner, entry, 'l2', {}) == '1064_ROLE_BENCHMARK_REQUIRED'
+    assert approval.production_approval(planner, entry, 'l1', dict(config['search_contract'], population=8)) == '0938_PRODUCTION_SEARCH_NOT_BENCHMARKED'
     monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'changed'})
-    assert approval.production_approval(planner, entry, 'l1', config['search_contract']) == 'PRODUCTION_BENCHMARK_STALE'
+    assert approval.production_approval(planner, entry, 'l1', config['search_contract']) == '0936_PRODUCTION_BENCHMARK_STALE'
     entry.benchmark['roles']['l1']['metrics']['passed'] = False
-    assert approval.production_approval(planner, entry, 'l1', config['search_contract']) == 'BENCHMARK_EVIDENCE_MISMATCH'
+    assert approval.production_approval(planner, entry, 'l1', config['search_contract']) == '0122_BENCHMARK_EVIDENCE_MISMATCH'
 
 
 def test_public_promotion_keeps_independent_roles(monkeypatch, tmp_path):
@@ -267,4 +267,4 @@ def test_l2_production_approval_cannot_enable_l1_or_load_weights(monkeypatch, tm
     monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=forbidden, value_prediction=forbidden))
     monkeypatch.setattr(outer.OuterOptimizer, 'optimize', lambda *args, **kwargs: {'baseline': True})
     result = LearnedOuterOptimizer(planner).optimize(intent, [{'kind': 'duration'}], forbidden, tmp_path)
-    assert result == {'baseline': True, 'learned_fallback': 'ROLE_BENCHMARK_REQUIRED'}
+    assert result == {'baseline': True, 'learned_fallback': '1064_ROLE_BENCHMARK_REQUIRED'}

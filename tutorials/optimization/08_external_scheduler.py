@@ -94,7 +94,7 @@ def solve(intent, context):
         rows, columns = linear_sum_assignment(matrix)
     except ValueError:
         return context.schedule(list(fixed.values()), status='INFEASIBLE', diagnostics=diagnostics,
-            violations=[Violation(name='assignment-infeasible', code='ASSIGNMENT_INFEASIBLE',
+            violations=[Violation(name='assignment-infeasible', code='1799_ASSIGNMENT_INFEASIBLE',
                 message='Нет полного назначения на заданных интервалах; другие времена не исследованы')])
     context.check()
     actions = []

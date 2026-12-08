@@ -476,9 +476,9 @@ def main(output):
     baseline.name = "without-momentum-management"
     baseline.scenario.config.pop("momentum_management")
     rejected = GdsScheduler().plan(baseline)
-    saturation = [v for v in rejected.violations if v.code == "WHEEL_SATURATION"]
+    saturation = [v for v in rejected.violations if v.code == "1632_WHEEL_SATURATION"]
     assert rejected.status != "FEASIBLE" and saturation
-    assert not any((v.code == "WHEEL_INITIAL_LIMIT" for v in rejected.violations))
+    assert not any((v.code == "1631_WHEEL_INITIAL_LIMIT" for v in rejected.violations))
     project = MissionProject(name="automatic-momentum")
     project.add_item(source)
     project.add_item(rejected)

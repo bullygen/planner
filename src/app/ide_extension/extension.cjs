@@ -210,9 +210,10 @@ function activate(context) {
           if (id === 'aps.mergeGraph') await retain('aps.pendingMergeApply', undefined);
           if (id === 'aps.adoptPreparation') await retain('aps.pendingPreparationApply', undefined);
         }
+        const errorName = String(error.receipt?.code ?? '').replace(/^[0-9]{4}_/, '');
         if (id === 'aps.runGraph' && (error.status === 422 || ['WORKSPACE_UNAPPLIED', 'WORKSPACE_CONFLICT',
             'INPUT_INVALID', 'COMPUTE_BUDGET_INVALID', 'RESOURCE_CAPACITY_EXCEEDED', 'ENVIRONMENT_INVALID',
-            'ENVIRONMENT_NOT_FOUND', 'ENVIRONMENT_DISABLED'].includes(error.receipt?.code))) {
+            'ENVIRONMENT_NOT_FOUND', 'ENVIRONMENT_DISABLED'].includes(errorName))) {
           await retain('aps.pendingRun', undefined);
         }
         if (error.status >= 400 && error.status < 500) {

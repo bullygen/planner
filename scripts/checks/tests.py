@@ -5,7 +5,10 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
+
+from scripts.checks.build import app_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,13 +38,14 @@ def main(owner):
             raise SystemExit('Use an installed planner wheel, not checkout/editable planner')
     environment = dict(os.environ)
     environment.pop('PYTHONPATH', None)
-    source = 'src' if owner == 'planner' else 'src/app'
-    paths = '.'
-    if args.mode == 'source':
-        paths += ' ' + source
-        environment['PYTHONPATH'] = str(ROOT / source)
-    print(json.dumps({'suite': owner, 'mode': args.mode, 'planner_dependency': dependency,
-        'python': sys.executable, 'source_paths': [source] if args.mode == 'source' else []}), flush=True)
-    command = [sys.executable, '-I', '-m', 'pytest', '-c', 'pytest-' + owner + '.ini',
-               '-o', 'pythonpath=' + paths, *([] if selected else [suite]), *options]
-    raise SystemExit(subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode)
+    location = app_source() if owner == 'app' and args.mode == 'source' else nullcontext('src')
+    with location as source:
+        paths = '.'
+        if args.mode == 'source':
+            paths += ' ' + source
+            environment['PYTHONPATH'] = str(ROOT / source)
+        print(json.dumps({'suite': owner, 'mode': args.mode, 'planner_dependency': dependency,
+            'python': sys.executable, 'source_paths': [source] if args.mode == 'source' else []}), flush=True)
+        command = [sys.executable, '-I', '-m', 'pytest', '-c', 'pytest-' + owner + '.ini',
+                   '-o', 'pythonpath=' + paths, *([] if selected else [suite]), *options]
+        raise SystemExit(subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode)

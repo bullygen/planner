@@ -30,5 +30,5 @@ def test_http_rejects_modified_compiled_goals_without_changing_project(tmp_path)
             base + "/operations/configure", json={"fingerprint": version, "attributes": {"entity": changed}}
         )
         assert response.status_code == 400, response.text
-        assert response.json()["code"] == "SYSTEM_GOALS_CHANGED"
+        assert response.json()["code"] == "1393_SYSTEM_GOALS_CHANGED"
         assert client.get(base).json()["fingerprint"] == version

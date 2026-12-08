@@ -115,7 +115,7 @@ class FailureComparison(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({
         **{key: {'type': ['integer', 'string']} for key in ('offset', 'limit')},
         'metric': {'type': ['string', 'null']}, 'ensemble_name': {'type': 'string', 'minLength': 1}},
-        error_code='COMPARISON_PAGE_INVALID')
+        error_code='0208_COMPARISON_PAGE_INVALID')
     RESULT_TYPES = (dict,)
     READ_ONLY = True
 

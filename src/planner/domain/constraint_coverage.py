@@ -12,7 +12,7 @@ from planner.domain.models import (
 )
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 CATEGORIES = ("without_owner", "without_evidence", "unreleased", "incomplete_routines",

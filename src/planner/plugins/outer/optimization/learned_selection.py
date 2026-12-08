@@ -73,7 +73,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
             raise PlannerError('INFERENCE_BUDGET', 'Graph кандидата превышает max_nodes')
         ood = bundle.ood(graph, range_tolerance=tolerance)
         record = {'index': index, 'ood': ood, 'structural_feasible': None, 'prediction': None}
-        reason = 'L1_CANDIDATE_OOD' if ood['detected'] else None
+        reason = '0561_L1_CANDIDATE_OOD' if ood['detected'] else None
         if not reason:
             prepared, metadata = prepare_teacher(planner, candidate, seed=candidate.seed, physical_checks=False)
             plan = run_teacher(prepared)
@@ -88,7 +88,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
                             or not np.isfinite(metrics['objective:' + spec['name']]) for spec in objective_specs)):
                         raise PlannerError('MODEL_PREDICTION_INVALID', 'Нужны конечные прогнозы всех objectives L1')
                 except PlannerError as error:
-                    if error.code not in ('MODEL_INFERENCE_FAILED', 'MODEL_PREDICTION_INVALID'):
+                    if error.code not in ('0705_MODEL_INFERENCE_FAILED', '0712_MODEL_PREDICTION_INVALID'):
                         raise
                     reason = error.code
                 if not reason:
@@ -104,7 +104,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
     try:
         ranked = rank_predictions(scores, eligible, archive, preferences)
     except PlannerError as error:
-        if error.code != 'MODEL_PREDICTION_INVALID':
+        if error.code != '0712_MODEL_PREDICTION_INVALID':
             raise
         return None, {'fallback_reason': error.code, 'screening': records, 'generation': generation}
     exploit = max(0, count - int(np.ceil(count * configuration['exploration_fraction'])))

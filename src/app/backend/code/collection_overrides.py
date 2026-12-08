@@ -7,7 +7,7 @@ import libcst as cst
 from aps_app.code.managed import expression, literal, patch_literal
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 
 def capture(store, project, entries, bases):

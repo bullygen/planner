@@ -109,7 +109,7 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
             result = scheduler.plan(bound, window=local, revalidate_block_configuration=revalidate_block_configuration,
                                     _calibration_choices_bound=True)
         except PlannerError as error:
-            if error.code not in {"GOAL_WINDOW_EMPTY"}:
+            if error.code not in {"0478_GOAL_WINDOW_EMPTY"}:
                 raise
             attempts.append({"selected": selected, "status": "REJECTED", "reason": error.code})
             continue
@@ -151,6 +151,6 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
         best = ScheduleCandidate(name=f"calibration-{intent.name}", scenario=intent.scenario.clone(), goals=intent.goals.clone(),
             blocks=[b.clone() for b in intent.blocks], actions=[a.clone() for a in window.preserved] if window else [],
             status="TIMEOUT" if len(attempts) < total else "INFEASIBLE", violations=[Violation(name="calibration-search",
-                code="CALIBRATION_SEARCH_UNCONFIRMED", message="Поиск не дал подтверждённой калибровочной цепочки")])
+                code="0192_CALIBRATION_SEARCH_UNCONFIRMED", message="Поиск не дал подтверждённой калибровочной цепочки")])
     best.diagnostics["calibration_selection"] = receipt
     return best

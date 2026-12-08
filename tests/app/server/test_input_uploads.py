@@ -21,7 +21,7 @@ def test_streamed_inputs_verify_bytes_apply_current_acl_and_preserve_copies(clie
     params = {'size_bytes': len(content), 'filename': 'stations.cat'}
     route = root + '/inputs/' + sha
     assert owner.put(route, params=params, content=b'wrong').status_code == 400
-    assert owner.put(route, params=params, content=b'!' * len(content)).json()['code'] == 'ARTIFACT_CHANGED'
+    assert owner.put(route, params=params, content=b'!' * len(content)).json()['code'] == '0084_ARTIFACT_CHANGED'
     assert not owner.get(root + '/inputs').json()['inputs']
     first = owner.put(route, params=params, content=content).raise_for_status().json()
     assert first == owner.post(root + '/inputs', params=params, content=content).raise_for_status().json()

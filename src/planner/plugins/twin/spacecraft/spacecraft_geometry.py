@@ -29,14 +29,14 @@ def geometry_trace(schedule, rows):
                                 time_range=[row["time_s"], row["time_s"]] if row else []))
 
     if not rows:
-        fail("TELEMETRY_MISSING", "Нет эфемерид и ориентации КА")
+        fail("1495_TELEMETRY_MISSING", "Нет эфемерид и ориентации КА")
         return errors
     orientation = config.get("orientation")
     if not isinstance(orientation, dict):
-        fail("ORIENTATION_INPUT_MISSING", "Нужны оси телескопа, угловые пределы и описание экрана")
+        fail("0844_ORIENTATION_INPUT_MISSING", "Нужны оси телескопа, угловые пределы и описание экрана")
         return errors
     if orientation.get("frame") != "geometric_ICRF" or orientation.get("ephemeris") != "astropy_builtin":
-        fail("ORIENTATION_MODEL_UNSUPPORTED", "Укажите поддерживаемую геометрическую ICRF модель и её область применимости")
+        fail("0846_ORIENTATION_MODEL_UNSUPPORTED", "Укажите поддерживаемую геометрическую ICRF модель и её область применимости")
         return errors
     try:
         validate_orientation_configuration(orientation)
@@ -46,9 +46,9 @@ def geometry_trace(schedule, rows):
     provenance = orientation.get("provenance", {})
     if not schedule.scenario.sandbox and (not isinstance(provenance, dict) or provenance.get("shield_geometry_confirmed") is not True
                                           or not orientation["shield_face_constraints"]):
-        fail("SHIELD_GEOMETRY_UNCONFIRMED", "Production требует подтверждённой геометрии асимметричного экрана")
+        fail("1195_SHIELD_GEOMETRY_UNCONFIRMED", "Production требует подтверждённой геометрии асимметричного экрана")
     if not schedule.scenario.sandbox and any(value > 80 for value in orientation["max_anti_body_angle_deg"].values()):
-        fail("ORIENTATION_INPUT_INVALID", "Проектные пределы Sun/Earth/Moon не могут быть ослаблены выше 80° в production")
+        fail("0843_ORIENTATION_INPUT_INVALID", "Проектные пределы Sun/Earth/Moon не могут быть ослаблены выше 80° в production")
         return errors
     eop = eop_values(config)
     downlinks = [a for a in schedule.actions if a.kind.startswith("downlink")]
@@ -64,12 +64,12 @@ def geometry_trace(schedule, rows):
         # SciPy сам нормирует quaternion; испорченную строку нельзя так скрыть.
         if (not np.isfinite(offsets).all() or not np.isfinite(quaternions).all() or not np.isfinite(positions).all()
                 or not np.allclose(np.linalg.norm(quaternions, axis=1), 1., atol=1e-3, rtol=0)):
-            fail("ORIENTATION_TELEMETRY_INVALID", "Нужны конечные время/координаты и единичные native кватернионы")
+            fail("0847_ORIENTATION_TELEMETRY_INVALID", "Нужны конечные время/координаты и единичные native кватернионы")
             continue
         try:
             values = orientation_margins_batch(quaternions, positions, schedule.scenario.epoch_utc, offsets, orientation, dut1_s=eop[2])
         except (PlannerError, ValueError) as error:
-            fail("ORIENTATION_TELEMETRY_INVALID", "Не удалось определить геометрию по native отсчётам", observed=str(error))
+            fail("0847_ORIENTATION_TELEMETRY_INVALID", "Не удалось определить геометрию по native отсчётам", observed=str(error))
             continue
         connections = [[] for _ in batch]
         for action in downlinks:
@@ -87,7 +87,7 @@ def geometry_trace(schedule, rows):
                     if not schedule.scenario.sandbox and views[0]["max_direction_rate_deg_s"] > .25:
                         raise PlannerError("VIRK_CONFIGURATION_INVALID", "Production предел направления ВИРК-М не может превышать 0.25 deg/s")
                 except (KeyError, TypeError, ValueError, PlannerError) as error:
-                    fail("VIRK_CONFIGURATION_INVALID", "Неверная геометрия или пределы ВИРК-М", action=action, observed=str(error))
+                    fail("1624_VIRK_CONFIGURATION_INVALID", "Неверная геометрия или пределы ВИРК-М", action=action, observed=str(error))
                     continue
                 for index, view in zip(selected, views):
                     key = (action.name, link_index)
@@ -109,20 +109,20 @@ def geometry_trace(schedule, rows):
             margins = {key: float(array[index]) for key, array in values.items()}
             row.update(margins)
             if any(value < 0 for value in margins.values()):
-                fail("ORIENTATION_LIMIT", "Нарушен угловой предел телескопа/экрана", row, observed=margins)
+                fail("0845_ORIENTATION_LIMIT", "Нарушен угловой предел телескопа/экрана", row, observed=margins)
             for action, view in connections[index]:
                 if view is None:
-                    fail("DOWNLINK_GEOMETRY_MISSING", "Downlink требует станций и конфигурации ВИРК-М", row, action)
+                    fail("0324_DOWNLINK_GEOMETRY_MISSING", "Downlink требует станций и конфигурации ВИРК-М", row, action)
                     continue
                 row.setdefault("downlink_geometry", []).append(view)
                 if not view["radio_visible"] or not view["mechanically_visible"]:
-                    fail("DOWNLINK_NOT_VISIBLE", "Станция вне радиовидимости или механических пределов ВИРК-М", row, action, view)
+                    fail("0326_DOWNLINK_NOT_VISIBLE", "Станция вне радиовидимости или механических пределов ВИРК-М", row, action, view)
                 if view["direction_rate_status"] == "exceeded":
-                    fail("MOUNT_DIRECTION_RATE_LIMIT", "Требуемая средняя скорость направления ВИРК-М уже превышает предел", row, action, view)
+                    fail("0740_MOUNT_DIRECTION_RATE_LIMIT", "Требуемая средняя скорость направления ВИРК-М уже превышает предел", row, action, view)
                     errors[-1].time_range = view["direction_rate_interval_s"]
                 # Механическая геометрия не подтверждает неизвестный привод.
                 if not schedule.scenario.sandbox:
-                    fail("MOUNT_DYNAMICS_UNKNOWN", "Динамический запас привода ВИРК-М не подтверждён", row, action)
+                    fail("0742_MOUNT_DYNAMICS_UNKNOWN", "Динамический запас привода ВИРК-М не подтверждён", row, action)
     if any('axis_drive' in link.get('mount', {}) for action in downlinks for link in action.parameters.get('ground_links', [])):
         from planner.plugins.twin.spacecraft.transmitter_axes import tracker_trace
         errors.extend(tracker_trace(schedule, rows, eop))

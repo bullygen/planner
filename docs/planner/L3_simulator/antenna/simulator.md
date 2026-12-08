@@ -147,7 +147,7 @@ T_{\mathrm{transition}}=t_{\mathrm{acq}}+T_{\mathrm{settle}}.
 $$
 
 Если итерация не подтверждает длительность, возникает
-`TRANSITION_NOT_CONVERGED`; неизвестное время не заменяется нижней
+`1583_TRANSITION_NOT_CONVERGED`; неизвестное время не заменяется нижней
 кинематической оценкой. Неравномерность приводов и физический путь осей
 описаны в [модели одной оси](../../physics/antenna/motion.md).
 
@@ -155,7 +155,7 @@ $$
 конечные углы и скорости, `angular_path_deg`, записи `axis_motion` обеих осей
 и контекст `tracking`. `transition_state` вычисляет промежуточное состояние
 по этой записи и возвращает фазу `slew`, `settle` или `ready`.
-Время вне интервала даёт `MOTION_TIME_RANGE`.
+Время вне интервала даёт `0736_MOTION_TIME_RANGE`.
 
 ## `tracking_state`, `track_until`, `advance_drive_state`
 
@@ -192,7 +192,7 @@ $$
 продолжает слежение за ранее выбранным источником либо покой. Если источник
 слежения не задан, а начальные скорости ненулевые, свободный промежуток
 не трактуется как мгновенная остановка: требуется явная команда движения,
-иначе возникает `DRIVE_IDLE_COMMAND_REQUIRED`.
+иначе возникает `0331_DRIVE_IDLE_COMMAND_REQUIRED`.
 
 `wrap_target(current_deg, target_deg, limits)` выбирает ближайшую
 механически допустимую ветвь азимута:
@@ -373,9 +373,9 @@ $$
 Управляемая остановка выполняется отдельной сценарной операцией при
 доступном приводе; её алгоритм и пример приведены в главе L2.
 
-Среди диагностических причин: `SLEW_TOO_LONG`, `VISIBILITY`,
-`TRACKING_DRIVE_LIMIT`, `DRIVE_PATH_LIMIT`, `TRACKING_DERIVATIVE_UNCONFIRMED`,
-`SOURCE_UNAVAILABLE`, `STATION_UNAVAILABLE`, `STATION_OBSERVATION_UNAVAILABLE`.
+Среди диагностических причин: `1213_SLEW_TOO_LONG`, `VISIBILITY`,
+`1513_TRACKING_DRIVE_LIMIT`, `0334_DRIVE_PATH_LIMIT`, `1510_TRACKING_DERIVATIVE_UNCONFIRMED`,
+`1300_SOURCE_UNAVAILABLE`, `1322_STATION_UNAVAILABLE`, `1321_STATION_OBSERVATION_UNAVAILABLE`.
 Они сохраняют время и ID затронутого скана. Физическая пригодность и
 статистическая точность измерений остаются разными результатами.
 

@@ -29,8 +29,8 @@ def test_explicit_range_is_private_immutable_and_idempotent(workspace):
     for idx, end in enumerate([{'line': 0, 'character': 2}, {'line': 0, 'character': 0},
                                {'line': 0, 'character': 5}, {'line': True, 'character': 0}]):
         invalid = deepcopy(args['selection_range']); invalid['end'] = end
-        assert share('invalid-' + str(idx), selection_range=invalid)['code'] == 'SELECTION_INVALID'
-    assert share('buffer', sha256='0' * 64)['code'] == 'SELECTION_STALE'
+        assert share('invalid-' + str(idx), selection_range=invalid)['code'] == '1188_SELECTION_INVALID'
+    assert share('buffer', sha256='0' * 64)['code'] == '1189_SELECTION_STALE'
     next_range = {'start': {'line': 1, 'character': 2}, 'end': {'line': 1, 'character': 2}}
     later = share('cursor', selection_range=next_range)
     assert share('select') == receipt

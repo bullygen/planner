@@ -1,6 +1,6 @@
 """APS для научных экспериментов; Python API поверх MSB и численных движков."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = ["World", "MissionPlanner", "__version__"]
 

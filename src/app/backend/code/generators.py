@@ -4,7 +4,7 @@ import re
 
 from aps_app.workspaces.git import file_path
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def fail(message, **details):
@@ -105,6 +105,20 @@ def signature(description, files, identity):
             'files': {path: prepared['files'][path] for path in paths}}
 
 
+def matches_generator(description, files, original, original_files, identity):
+    """Compare the generator after restoring only accepted, explicitly authored world lookups."""
+    if description.get('physical_worlds'):
+        from aps_app.code.project_source import parse as parse_project, rebind
+        accepted = original['sections']['program']['inputs']
+        parsed = parse_project(description, files)
+        names = {alias: accepted[alias]['entity'] if alias in accepted and alias in description['physical_worlds'] else name
+                 for alias, name in parsed.bindings.items()}
+        if names != parsed.bindings:
+            restored = rebind(parsed, names)
+            description, files = restored.manifest, restored.files
+    return signature(description,files,identity) == signature(original,original_files,identity)
+
+
 def verify(service, project, revision, snapshot, description, files, bindings, *, connection):
     import json
     from aps_app.code.parameters import parse, public, verify_snapshot
@@ -158,5 +172,5 @@ def verify(service, project, revision, snapshot, description, files, bindings, *
         if any(digest(row['value']) != digest(origin['parameters'][key]['value']) for key, row in current.items()):
             raise PlannerError('SOURCE_PARAMETER_MISMATCH', 'Параметры генератора изменены; нужен новый снимок', generator=identity)
         old_files = {path: code(path) for path in source_paths(original)}
-        if signature(description, files, identity) != signature(original, old_files, identity):
+        if not matches_generator(description, files, original, old_files, identity):
             raise PlannerError('SOURCE_PREPARATION_STALE', 'Код генератора изменился; подготовьте новый снимок', generator=identity, object_name=name)

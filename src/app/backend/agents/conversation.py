@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from aps_app.agents.chats import MAX_CALLS
 from aps_app.agents.tools import INITIAL_TOOLS, TOOLS, session_tools
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest, json_bytes
+from planner.domain.content import digest, json_bytes
 
 
 def bounded_history(turns):
@@ -154,21 +154,21 @@ async def run_turn(store, app, actor, project, chat, profile, api_origin):
             answer = await complete()
         changes = {'status': 'COMPLETE', 'answer': answer}
     except TimeoutError:
-        changes = {'status': 'INTERRUPTED', 'error': 'AGENT_DEADLINE'}
+        changes = {'status': 'INTERRUPTED', 'error': '0018_AGENT_DEADLINE'}
     except (PlannerError, ExceptionGroup) as error:
         if isinstance(error, ExceptionGroup):
             error = error.subgroup(PlannerError)
             while isinstance(error, ExceptionGroup):
                 error = error.exceptions[0]
-        changes = {'status': 'FAILED', 'error': error.code if isinstance(error, PlannerError) else 'AGENT_RUNTIME_ERROR'}
+        changes = {'status': 'FAILED', 'error': error.code if isinstance(error, PlannerError) else '0028_AGENT_RUNTIME_ERROR'}
     except Exception:
-        changes = {'status': 'FAILED', 'error': 'AGENT_RUNTIME_ERROR'}
+        changes = {'status': 'FAILED', 'error': '0028_AGENT_RUNTIME_ERROR'}
     finally:
         if credential is not None:
             await run_in_threadpool(app.state.auth.revoke_token, user, credential['id'])
     try:
         return await progress(changes | {'finished': store.clock()})
     except PlannerError as error:
-        if error.code != 'AGENT_TURN_STOPPED':
+        if error.code != '0036_AGENT_TURN_STOPPED':
             raise
         return await run_in_threadpool(store.read, project, user, identity)

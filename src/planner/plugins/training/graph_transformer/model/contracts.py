@@ -6,32 +6,16 @@
 
 import json
 import math
-from functools import lru_cache
-from importlib.resources import files
-
-from jsonschema import Draft202012Validator
 
 from planner.errors import PlannerError
-
-
-@lru_cache(maxsize=1)
-def _validator():
-    """Схема поставляется вместе с плагином, без сетевого разрешения ссылок."""
-    schema = json.loads(files(__package__).joinpath('schemas/model-contract-1.0.json').read_text())
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+from planner.ports.schema import packaged_validator, validate_record
 
 
 def validate_model_contract(contract):
     """Проверить полный контракт и размеры нормировки; не загружать torch/веса."""
-    try:
-        json.dumps(contract, allow_nan=False)
-    except (TypeError, ValueError) as error:
-        raise PlannerError('MODEL_CONTRACT_INVALID', 'ModelContract должен быть конечным JSON') from error
-    errors = list(_validator().iter_errors(contract))
-    if errors:
-        raise PlannerError('MODEL_CONTRACT_INVALID', 'Неполный или неверный ModelContract',
-                           paths=[list(error.absolute_path) for error in errors])
+    validate_record(contract, packaged_validator(__package__, 'model-contract-1.0'),
+        code='0698_MODEL_CONTRACT_INVALID', invalid_json='ModelContract должен быть конечным JSON',
+        invalid_schema='Неполный или неверный ModelContract', all_paths=True)
     from planner.plugins.training.graph_transformer.inference.graph_size_ood import validate_ranges
     validate_ranges(contract.get('validation_graph_size'))
     from planner.plugins.training.graph_transformer.model.graph import (

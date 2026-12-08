@@ -6,14 +6,10 @@
 
 import base64
 import binascii
-import json
 import math
-from functools import lru_cache
-from importlib.resources import files
-
-from jsonschema import Draft202012Validator
 
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.graph_transformer.model.graph import FEATURE_SCHEMA, STATE_FEATURES
 
 
@@ -99,26 +95,11 @@ def canonical_fields(episode, record, labels):
     return episode
 
 
-@lru_cache(maxsize=1)
-def _validator():
-    """JSON Schema поставляется внутри wheel и не требует доступа к сети."""
-    schema = json.loads(files(__package__).joinpath('schemas/training-episode-1.0.json').read_text())
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
-
-
 def validate_episode(value, *, graph=None):
     """Проверить запись перед публикацией/forward без распаковки матрицы T×N."""
-    try:
-        # Не создавать ещё одну полную строковую копию episode в памяти.
-        for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
-            pass
-    except (TypeError, ValueError) as error:
-        raise PlannerError('TRAINING_EPISODE_INVALID', 'Episode должна быть конечным JSON') from error
-    error = next(_validator().iter_errors(value), None)
-    if error is not None:
-        raise PlannerError('TRAINING_EPISODE_INVALID', 'Неполный или неверный контракт episode; пересоберите dataset',
-                           path=list(error.absolute_path))
+    validate_record(value, packaged_validator(__package__, 'training-episode-1.0'),
+        code='1525_TRAINING_EPISODE_INVALID', invalid_json='Episode должна быть конечным JSON',
+        invalid_schema='Неполный или неверный контракт episode; пересоберите dataset')
     steps, width = value['valid_action_masks']['shape']
     targets, eligible, states = value['teacher_actions'], value['policy_eligible'], value['state_trace_summary']
     ids = value['action_goal_ids']

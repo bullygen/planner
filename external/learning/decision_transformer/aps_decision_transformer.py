@@ -34,26 +34,26 @@ class OutsideDomain(ValueError):
 def scan_sequence(intent):
     scene=intent.scenario
     if scene.scenario!='antennaarray' or intent.blocks or intent.initial_schedule is not None:
-        raise OutsideDomain('UNSUPPORTED_PROGRAM')
+        raise OutsideDomain('1613_UNSUPPORTED_PROGRAM')
     if scene.config.get('past_until_s',0.) or scene.config.get('locked_actions'):
-        raise OutsideDomain('FIXED_PREFIX')
+        raise OutsideDomain('0463_FIXED_PREFIX')
     sources={v['source_id']:v for v in scene.config['sources']}
     stations={v['station_id']:v for v in scene.config['stations']}
     rows=[]
     for g in intent.goals.get_items():
         if (g.kind!='science_scan' or g.optional or len(g.windows)>1 or g.target_id not in sources
                 or set(g.resources)!=set(stations) or not stations):
-            raise OutsideDomain('UNSUPPORTED_SCAN')
+            raise OutsideDomain('1614_UNSUPPORTED_SCAN')
         start,end = (g.windows[0].start_s,g.windows[0].end_s) if g.windows else (0.,scene.horizon_s)
         first=math.ceil(start/scene.time_quantum_s)
         last=math.floor((end-g.duration_s)/scene.time_quantum_s)
         if not 1<=last-first+1<=MAX_SLOT_COUNT:
-            raise OutsideDomain('WINDOW_VOCABULARY')
+            raise OutsideDomain('1640_WINDOW_VOCABULARY')
         target=sources[g.target_id]
         rows.append((g,first,last,target['ra_rad'],target['dec_rad']))
     rows.sort(key=lambda row:(row[1],row[0].name))
     if not 1<=len(rows)<=MAX_SCANS:
-        raise OutsideDomain('SEQUENCE_LENGTH')
+        raise OutsideDomain('1191_SEQUENCE_LENGTH')
     return rows
 
 
@@ -71,7 +71,7 @@ def trajectory(intent,actions):
     rows=scan_sequence(intent)
     by_goal={a['goal_id']:a for a in actions}
     if len(by_goal)!=len(actions) or set(by_goal)!={g.name for g,*_ in rows}:
-        raise OutsideDomain('INCOMPLETE_TRAJECTORY')
+        raise OutsideDomain('0495_INCOMPLETE_TRAJECTORY')
     states,choices,counts=[],[],[]
     end=0.
     for row in rows:
@@ -80,7 +80,7 @@ def trajectory(intent,actions):
         if (not math.isclose(slot*intent.scenario.time_quantum_s,action['start_s'],rel_tol=0.,abs_tol=1e-8)
                 or not first<=slot<=last or action['target_id']!=g.target_id or action['duration_s']!=g.duration_s
                 or action['kind']!=g.kind or set(action['resources'])!=set(g.resources)):
-            raise OutsideDomain('ACTION_OUTSIDE_CONTRACT')
+            raise OutsideDomain('0010_ACTION_OUTSIDE_CONTRACT')
         states.append(state_vector(intent.scenario,row,end))
         choices.append(slot-first);counts.append(last-first+1)
         end=action['start_s']+g.duration_s
@@ -183,9 +183,9 @@ def predict(intent,context):
         rows=scan_sequence(intent)
         slot_count=context.metadata['slot_count']
         if not 1<=slot_count<=MAX_SLOT_COUNT or any(last-first+1>slot_count for _,first,last,_,_ in rows):
-            raise OutsideDomain('MODEL_SLOT_VOCABULARY')
+            raise OutsideDomain('0717_MODEL_SLOT_VOCABULARY')
         if len(rows)>context.metadata['maximum_scans']:
-            raise OutsideDomain('SEQUENCE_LONGER_THAN_TRAINING')
+            raise OutsideDomain('1192_SEQUENCE_LONGER_THAN_TRAINING')
     except OutsideDomain as error:
         result=context.planner.schedule(intent)
         info['fallback']={'used':True,'reason':str(error)}
@@ -331,4 +331,4 @@ class ComparePolicies(ScenarioTask):
                 'graph_weights_sha256':cases['graph_weights_sha256']}))
 
 
-application_plugin=plugin(module,name='aps.decision-transformer',version='0.1.0',tasks=(ComparePolicies,))
+application_plugin=plugin(module,name='aps.decision-transformer',version='0.1.1',tasks=(ComparePolicies,))

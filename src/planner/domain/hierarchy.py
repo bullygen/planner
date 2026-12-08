@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from planner.domain.models import PlanNode, Violation
 from planner.domain.goal_references import rebind_goal_parameters
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 LEVELS = ("mission", "campaign", "session", "block", "routine", "action")
 IMMUTABLE = ("FROZEN", "REFERENCE")
@@ -184,7 +184,7 @@ schedule.actions не выбирает произвольного предста
     if not rejected:
         return []
     return [Violation(name="external-transition-" + placement.name,
-        code="BLOCK_EXTERNAL_TRANSITION",
+        code="0145_BLOCK_EXTERNAL_TRANSITION",
         message=f"Блок {placement.name}: тип соседнего внешнего действия не разрешён контрактом",
         activity_ids=[a.name for _, a in rejected], time_range=[begin, end],
         observed=[{"action_id": a.name, "kind": a.kind, "side": side} for side, a in rejected],
@@ -462,11 +462,11 @@ BLOCK_STATE_UNAVAILABLE. Векторные компоненты именуют�
                 value = values.get(key)
                 code = None
                 if not isinstance(bounds, list) or len(bounds) != 2 or not all(type(v) in (int, float) and math.isfinite(v) for v in bounds) or bounds[0] > bounds[1]:
-                    code = "BLOCK_ENVELOPE_INVALID"
+                    code = "0142_BLOCK_ENVELOPE_INVALID"
                 elif value is None:
-                    code = "BLOCK_STATE_UNAVAILABLE"
+                    code = "0160_BLOCK_STATE_UNAVAILABLE"
                 elif not bounds[0] <= value <= bounds[1]:
-                    code = "BLOCK_PRECONDITION_UNSATISFIED" if stage == "pre" else "BLOCK_ENVELOPE_VIOLATION"
+                    code = "0158_BLOCK_PRECONDITION_UNSATISFIED" if stage == "pre" else "0143_BLOCK_ENVELOPE_VIOLATION"
                 if code:
                     errors.append(Violation(name=f"block-state-{len(errors)}", code=code,
                         message=f"Envelope блока {placement.name}: {stage}, {key}",

@@ -11,7 +11,7 @@ from aps_app.agents.tools import TOOLS, session_tools
 from aps_app.db.schema import agent_chats
 from aps_app.projects.access import contains, require
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest, json_bytes
+from planner.domain.content import digest, json_bytes
 
 MAX_TURNS = 16
 TURN_SECONDS = 45
@@ -38,7 +38,7 @@ class Chats:
             try:
                 row, _ = self._row(connection, project, actor, identity)
             except PlannerError as error:
-                if error.code == 'AGENT_CHAT_NOT_FOUND':
+                if error.code == '0013_AGENT_CHAT_NOT_FOUND':
                     return None
                 raise
             chat = self.describe(row)
@@ -108,7 +108,7 @@ class Chats:
         if chat['turns']:
             last = chat['turns'][-1]
             if last['status'] == 'RUNNING' and last['deadline'] <= self.clock():
-                last.update(status='INTERRUPTED', error='AGENT_DEADLINE', finished=self.clock())
+                last.update(status='INTERRUPTED', error='0018_AGENT_DEADLINE', finished=self.clock())
                 chat['version'] = self._write(connection, row, chat['turns'])
         return chat
 

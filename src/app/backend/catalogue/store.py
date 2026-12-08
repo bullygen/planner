@@ -9,7 +9,7 @@ from sqlalchemy import insert, select, update
 from aps_app.catalogue.manifest import validate_environment
 from aps_app.db.schema import compute_environments, environment_manifests
 from planner.errors import PlannerError
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 
 class EnvironmentStore:

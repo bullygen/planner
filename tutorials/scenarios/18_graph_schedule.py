@@ -5,6 +5,11 @@
 """
 
 from planner import World
+# RA и Dec в радианах из строк снимка IERS. Это направления фазовых центров;
+# поток, структура квазаров и чувствительность антенн из координат не выводятся.
+# Координаты XYZ (м), скорость (м/год), смещение оси (м), эпоха MJD и тип
+# монтировки BADARY и KALYAZIN взяты из примера GVLBI_RAKS01A0_C, HART15M — из ITRF2014/IVS. У KALYAZIN
+# скорость в этом входе нулевая, поэтому выбор опорной эпохи её не меняет.
 from planner.presets.geodesy import DIRECTIONS, STATIONS, geodetic_network
 import argparse
 from planner.program_source import project_program
@@ -18,6 +23,7 @@ from planner.plugins.experiment.antenna.instruments import attach_observing_inst
 EPOCH = '2014-04-23T13:00:00Z'
 def make_intent(ephemeris_path=None, eop_path=None, *, file_refs=None, seed=42, scan_count=4, source_order=(0,1,2,3), cadence_s=160., settle_s=2.):
     """Подготовить физический вход без вычисления расписания или задержек."""
+    # EOP для геометрии L2/L3 интерполируется на начало сеанса; L4 читает весь C04.
     if type(scan_count) is not int or scan_count < 1:
         raise ValueError('Число сканов должно быть положительным целым')
     # Координаты трёх станций и четырёх источников каталожные. Часы и механика приводов учебные.

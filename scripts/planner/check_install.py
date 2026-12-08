@@ -68,7 +68,7 @@ def main():
         try:
             engine.registry.get('scheduler', 'gds')
         except PlannerError as error:
-            assert error.code == 'ENGINE_UNAVAILABLE'
+            assert error.code == '0376_ENGINE_UNAVAILABLE'
             assert 'models' in str(error.details)
         else:
             raise AssertionError('Missing provider was not rejected')

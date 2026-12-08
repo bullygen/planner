@@ -31,8 +31,8 @@ instrument. Прибор ссылается через state_owner_id на со�
 Действующая кинематическая модель использует общую опорную точку и ось
 антенны. Она принимает явно заданное нулевое смещение и поворот вокруг этой
 оси. Смещённый фазовый центр или отдельная ось наведения требуют поддерживающего
-их провайдера: возникают SYSTEM_INSTRUMENT_OFFSET_UNSUPPORTED либо
-SYSTEM_INSTRUMENT_AXIS_UNSUPPORTED, а размещение не игнорируется молча.
+их провайдера: возникают 1405_SYSTEM_INSTRUMENT_OFFSET_UNSUPPORTED либо
+1400_SYSTEM_INSTRUMENT_AXIS_UNSUPPORTED, а размещение не игнорируется молча.
 
 ## Программа, L2 и L3
 
@@ -82,7 +82,7 @@ SystemTwin дополнительно задаётся `input_ref` нужной 
 Один набор относится к одному прибору. Формат records принадлежит провайдеру;
 ядро не добавляет поля, противоречащие его схеме.
 
-Отсутствующая модель вызывает INSTRUMENT_MODEL_REQUIRED. Неизвестная
+Отсутствующая модель вызывает 0520_INSTRUMENT_MODEL_REQUIRED. Неизвестная
 чувствительность или источник остаются неизвестными в модели, без нулевого
 измерения. Отсутствие обработчика не выбирает автоматически старый глобальный
 science. Межприборные корреляции требуют общей явной модели/входа; разные ID
@@ -123,7 +123,7 @@ build-backend = "setuptools.build_meta"
 name = "aps-mounted-instruments-example"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["asc-mission-planner==0.1.0", "numpy==2.3.3", "pyerfa==2.0.1.5"]
+dependencies = ["asc-mission-planner>=0.1.1,<0.2", "numpy==2.3.3", "pyerfa==2.0.1.5"]
 
 [project.entry-points."planner.plugins"]
 mounted-instruments = "mounted_instruments_example:application_plugin"

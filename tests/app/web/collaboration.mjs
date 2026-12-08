@@ -47,6 +47,7 @@ try {
   await editor.reload();
   await button(editor, 'По приглашению').click();
   await expect(editor.locator('.project-list li')).toHaveCount(1);
+  await expect(button(editor, 'Удалить проект')).toHaveCount(0);
   await button(editor, 'История проекта').click();
   await editor.getByLabel('Ветвь проекта').selectOption('laboratory');
   await expect(editor.getByLabel('Состояние проекта')).toHaveValue(project.head);

@@ -61,3 +61,72 @@ def test_world_source_rejects_an_invalid_board_shape():
     source = render_world(item, {})['source_text'].replace('    return world','    world.settings(components=17)\n    return world')
     with pytest.raises(ValueError):
         read_world_source(source, item, {})
+
+
+def test_spectral_response_handles_individual_gain_and_preserves_irregular_response():
+    from planner import World
+    from planner.world_source import _spectral_expression
+    from astropy import units as u
+
+    physics=World.draft('antenna')
+    assert physics.frequency_edges(first=1*u.GHz,spacing=2*u.MHz,count=3)==[1e9,1.002e9,1.004e9]
+    response=physics.channel_response(channels=6,weights=[0.25,0.5,0.25],overrides={(2,1):0.125})
+    assert response[2]==[0,0.125,0.25,0.5,0.25,0]
+    assert _spectral_expression('response',response) is None
+
+
+def test_unbound_native_model_cannot_disappear_on_publication():
+    from planner.world_source import render_world, read_world_source
+    project=run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
+    world=project.get_item('radiometer-world').to_dict()
+    models={'spacecraft-demo':project.get_item('spacecraft-demo').to_dict()}
+    rendered=render_world(world,models,explicit_models=True)
+    assert "    world.place(source='synthetic-point')\n" in rendered['source_text']
+    assert "instrument='radiometer',\n" in rendered['source_text']
+    source=rendered['source_text'].replace('    return world','    world.model(type="DataProduct", name="extra", format_id="spectrum", data={})\n    return world')
+    with pytest.raises(ValueError):
+        read_world_source(source,world,models,physical_inputs=rendered['physical_inputs'])
+
+
+def test_changed_screen_dimensions_recalculate_only_geometric_areas():
+    from copy import deepcopy
+    from planner.world_source import apply_screen_dimensions
+
+    original = {
+        'provenance': {'screen': {'width_m': 1.6, 'height_m': 2.0, 'right_polygon_index': 1}},
+        'scenario': {'config': {'soap_payload': {'geometry': {
+            'polygons': {'parameters': [{'area': 3.2}, {'area': 3.1}, {'area': 6.0}]}
+        }}}},
+    }
+    edited = deepcopy(original)
+    edited['provenance']['screen']['width_m'] = 1.75
+    result = apply_screen_dimensions(original, edited)
+    geometry = result['scenario']['config']['soap_payload']['geometry']
+    assert [face['area'] for face in geometry['polygons']['parameters']] == [3.5, 3.1, 6.0]
+    edited['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] = 3.0
+    result = apply_screen_dimensions(original, edited)
+    assert result['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] == 3.0
+
+
+def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
+    import ast
+    from planner.world_source import render_world, read_world_source
+
+    project = run_path('tutorials/scenarios/09_system_downlink.py')['make_project']()
+    world = project.get_item('two-spacecraft').to_dict()
+    bindings = world['data']['model_bindings']
+    models = {row['input_ref']: project.get_item(row['input_ref']).to_dict() for row in bindings}
+    result = render_world(world, models, explicit_models=True)
+    source = result['source_text']
+    groups = [
+        arg.value for call in ast.walk(ast.parse(source))
+        if isinstance(call, ast.Call) and ast.unparse(call.func) == 'world.bind'
+        for arg in call.keywords if arg.arg == 'objects'
+    ]
+    assert groups and all(len({key.lineno for key in group.keys}) == len(group.keys) for group in groups)
+    (tmp_path / 'world.py').write_text(source)
+    (tmp_path / 'physical_inputs.json').write_text(json.dumps(result['physical_inputs']))
+    executed = run_path(str(tmp_path / 'world.py'))['make_world']().build().data
+    assert executed == world['data']
+    parsed = read_world_source(source, world, models, physical_inputs=result['physical_inputs'])
+    assert parsed['world']['data'] == executed

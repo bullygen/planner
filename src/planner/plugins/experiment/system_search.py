@@ -182,10 +182,10 @@ class SystemDesignEvaluator:
             # Только явно известные ошибки комбинации. Сбой компилятора,
             # неподдерживаемая модель и потерянная зависимость прерывают поиск.
             if error.code not in {
-                "EXPERIMENT_SYSTEM_INVALID",
-                "SYSTEM_BINDING_CLOCK_MISMATCH",
-                "SYSTEM_PROGRAM_CLOCK_MISMATCH",
-                "SYSTEM_BINDING_IDENTITY_CONFLICT",
+                "0428_EXPERIMENT_SYSTEM_INVALID",
+                "1366_SYSTEM_BINDING_CLOCK_MISMATCH",
+                "1423_SYSTEM_PROGRAM_CLOCK_MISMATCH",
+                "1368_SYSTEM_BINDING_IDENTITY_CONFLICT",
             }:
                 raise
             result = PlanEvaluation(

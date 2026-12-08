@@ -128,13 +128,17 @@ def _validate_context(entity, planner):
 
 def system_input_form():
     """Общая форма состава: никакие аппараты и физические числа не подставляются."""
+    physical_fields = system_schema()
+    physical_fields['properties']['workflow_ref']['description'] = (
+        'Укажите шаги обработки после L2 и L3. На вход @execution поступает результат моделирования.'
+    )
     schema = {'type': 'object', 'title': 'Состав и связи эксперимента',
         'description': 'Сохранение проверяет состав и ссылки. Расчёт использует зарегистрированную подготовку программы и модели выбранного входа; неподдерживаемые сочетания дают явный отказ.',
         'required': ['type', 'name', 'format_id', 'data'], 'properties': {
             'type': {'const': 'DataProduct', 'x-hidden': True},
             'format_id': {'const': SYSTEM_FORMAT, 'x-hidden': True},
             'name': {'type': 'string', 'title': 'Название эксперимента', 'minLength': 1},
-            'data': system_schema(),
+            'data': physical_fields,
         }}
     draft = {'type': 'DataProduct', 'format_id': SYSTEM_FORMAT, 'name': '', 'data_schema': system_schema(),
         'data': {'schema_version': SYSTEM_FORMAT, 'system_id': '', 'components': [], 'mounts': [],

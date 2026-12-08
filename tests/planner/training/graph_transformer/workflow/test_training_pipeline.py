@@ -195,7 +195,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     assert benchmark.metrics["intervals"]["new_failure_probability"]["interval"][1] > 0
     assert benchmark.records and benchmark.records[0]["gds"]["simulation_success"]
     response = planner.register_model(result, benchmark=benchmark.name, raise_on_error=False)
-    assert not response.ok and "MODEL_BENCHMARK_FAILED" in response.error
+    assert not response.ok and "0695_MODEL_BENCHMARK_FAILED" in response.error
     new_configuration = {"generation": {"max_instances": 1, "families": [
         {"family_id": "new-training", "split": "train", "instances": 1, "seed": 781,
          "intent": planning_intent().to_dict(), "objective_names": ["elevation_margin"]}]}}
@@ -220,7 +220,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     leaked = planner.generate_training_instances(generator)
     response = planner.dataset_aggregation(dataset, instances=leaked.name, models=[result.name], configuration=selection,
                                             simulation={"workers": 1}, raise_on_error=False)
-    assert not response.ok and "TRAINING_SPLIT_LEAKAGE" in response.error
+    assert not response.ok and "1564_TRAINING_SPLIT_LEAKAGE" in response.error
     second_training = planner.train(dataset, configuration={**configuration, "seed": 29})
     second_entry = candidate_from_training(planner, second_training)
     ensemble = planner.collect_model_plans(instances, models=[result.name, second_training.name], configuration={

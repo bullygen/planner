@@ -86,7 +86,7 @@ class JobHandle:
             try:
                 state = self._state(timeout=remaining)
             except RemoteError as error:
-                if error.code == 'REMOTE_UNAVAILABLE' and time.monotonic() >= deadline:
+                if error.code == '1008_REMOTE_UNAVAILABLE' and time.monotonic() >= deadline:
                     raise TimeoutError('Ожидание ответа истекло; состояние задания неизвестно') from error
                 raise
             if state['status'] in {'COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'UNKNOWN_EXTERNAL_OUTCOME'}:
@@ -102,7 +102,7 @@ class JobHandle:
                 body={'action': action, 'expected_version': version},
                 request_key=uuid.uuid4().hex if request_key is None else request_key)
         except RemoteError as error:
-            if error.code in {'REMOTE_UNAVAILABLE', 'REMOTE_RESPONSE_INVALID'}:
+            if error.code in {'1008_REMOTE_UNAVAILABLE', '1006_REMOTE_RESPONSE_INVALID'}:
                 error.details.update(job_id=self.job_id, action=action, expected_version=version)
             raise
 
@@ -248,7 +248,7 @@ class RemotePlanner:
         if not isinstance(value, dict):
             raise RemoteError('REMOTE_RESPONSE_INVALID', 'Ожидался JSON object', request_key=request_key)
         if not 200 <= response.status_code < 300:
-            raise RemoteError(value.get('code', 'REMOTE_HTTP_ERROR'), value.get('message', 'Сервер отклонил запрос'),
+            raise RemoteError(value.get('code', '1003_REMOTE_HTTP_ERROR'), value.get('message', 'Сервер отклонил запрос'),
                               status_code=response.status_code, response=value, request_key=request_key)
         return value
 

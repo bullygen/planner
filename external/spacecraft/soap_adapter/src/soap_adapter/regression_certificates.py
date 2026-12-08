@@ -28,14 +28,14 @@ def reference_from_checkout(source, release):
                           capture_output=True, check=True, timeout=10).stdout
     digest = hashlib.sha256(blob).hexdigest()
     if content_hash(source / 'test.json') != digest:
-        raise ValueError('SOAP_REFERENCE_CHANGED: test.json отличается от Git commit')
+        raise ValueError('1826_SOAP_REFERENCE_CHANGED: test.json отличается от Git commit')
     reference = {'commit': release.commit, 'release': release.tag, 'path': 'test.json',
                  'sha256': digest, 'size_bytes': len(blob)}
     soap = json.loads(files('soap_adapter').joinpath('data/source.json').read_text())
     expected = soap.get('reference_inputs', {}).get('test.json', {})
     if soap['commit'] == release.commit:
         if any(reference[key] != expected.get(key) for key in ('sha256', 'size_bytes')):
-            raise ValueError('SOAP_REFERENCE_CHANGED: test.json отличается от source lock')
+            raise ValueError('1826_SOAP_REFERENCE_CHANGED: test.json отличается от source lock')
         if 'expected_validation' in expected:
             reference['expected_validation'] = expected['expected_validation']
     return reference
@@ -54,15 +54,15 @@ def compare_table_files(left, right):
         for rows, pair in enumerate(zip_longest(first, second), 1):
             a, b = pair
             if a is None or b is None:
-                raise ValueError(f'SOAP_REGRESSION_ROWS: {Path(left).name}, row {rows}')
+                raise ValueError(f'1834_SOAP_REGRESSION_ROWS: {Path(left).name}, row {rows}')
             columns, stamp, values = a
             if columns != b[0]:
-                raise ValueError(f'SOAP_REGRESSION_COLUMNS: {Path(left).name}, row {rows}')
+                raise ValueError(f'1829_SOAP_REGRESSION_COLUMNS: {Path(left).name}, row {rows}')
             if stamp != b[1]:
-                raise ValueError(f'SOAP_REGRESSION_TIME: {Path(left).name}, row {rows}')
+                raise ValueError(f'1835_SOAP_REGRESSION_TIME: {Path(left).name}, row {rows}')
             for name, value, other in zip(columns[1:], values, b[2], strict=True):
                 if value != other:
-                    raise ValueError(f'SOAP_REGRESSION_VALUE: {Path(left).name}, row {rows}, '
+                    raise ValueError(f'1836_SOAP_REGRESSION_VALUE: {Path(left).name}, row {rows}, '
                                      f'{name}: {value!r} != {other!r}')
     return {'rows': rows, 'columns': columns, 'absolute_tolerance': 0,
             'relative_tolerance': 0, 'timestamps': 'exact_utc'}
@@ -98,7 +98,7 @@ class _StagedLifecycle:
 def certify_regressions(executable, source, files_dir, directory, reference, fixtures):
     """Reference validate и повторяемые запросы каждой короткой fixture.
 
-fixtures: имена → исходные JSON файлы уже пройденных native certificates.
+fixtures сопоставляет проверенным примерам нативной модели их исходные файлы JSON.
 Сохраняются inputs, outputs и отчёт; ошибка запрещает активацию кандидата.
 """
     from soap_adapter.simulator import SoapSimulator
@@ -111,13 +111,13 @@ fixtures: имена → исходные JSON файлы уже пройден�
               'reference': reference, 'cases': {}, 'comparison': 'same_build_exact_numeric_output'}
     try:
         if not fixtures:
-            raise ValueError('SOAP_REGRESSION_FIXTURES: требуется хотя бы одна certified fixture')
+            raise ValueError('1830_SOAP_REGRESSION_FIXTURES: требуется хотя бы одна certified fixture')
         if reference['path'] != 'test.json':
-            raise ValueError('SOAP_REFERENCE_CHANGED: требуется upstream test.json')
+            raise ValueError('1826_SOAP_REFERENCE_CHANGED: требуется upstream test.json')
         original = Path(source) / reference['path']
         if (original.stat().st_size != reference['size_bytes'] or
                 content_hash(original) != reference['sha256']):
-            raise ValueError('SOAP_REFERENCE_CHANGED: staged test.json отличается от exact commit')
+            raise ValueError('1826_SOAP_REFERENCE_CHANGED: staged test.json отличается от exact commit')
         binary_hash = content_hash(executable)
         report['executable_sha256'] = binary_hash
         simulator = SoapSimulator(root=source.parent, data_root=directory / 'adapter', auto_update=False,
@@ -137,7 +137,7 @@ fixtures: имена → исходные JSON файлы уже пройден�
         # Он не превращается в успешную native validation и не правит физику.
         if (reference_result.status.value != expected['status'] or
                 actual_errors != expected['errors']):
-            raise ValueError(f'SOAP_REFERENCE_INVALID: {reference_result.issues}')
+            raise ValueError(f'1827_SOAP_REFERENCE_INVALID: {reference_result.issues}')
         for name, fixture in fixtures.items():
             case_dir = directory / name
             case_dir.mkdir()
@@ -148,18 +148,18 @@ fixtures: имена → исходные JSON файлы уже пройден�
             case['physical_input'] = _physical_input(prepared)
             before = external_data_manifest(prepared)
             if any(value['sha256'] is None for value in before.values()):
-                raise ValueError('SOAP_REGRESSION_INPUT_MISSING: внешние inputs недоступны')
+                raise ValueError('1832_SOAP_REGRESSION_INPUT_MISSING: внешние inputs недоступны')
             case['external_data'] = before
             request = SimulatorRequest(simulator='soap', operation='propagate', payload=prepared,
                                        options={'timeout_seconds': 120})
             first = adapter.run(request)
             case['adapter'] = first.to_dict()
             if not first.ok:
-                raise ValueError(f'SOAP_ADAPTER_FAILED: {first.issues}')
+                raise ValueError(f'1825_SOAP_ADAPTER_FAILED: {first.issues}')
             second = adapter.run(request)
             case['repeat'] = second.to_dict()
             if not second.ok:
-                raise ValueError(f'SOAP_REPEAT_FAILED: {second.issues}')
+                raise ValueError(f'1837_SOAP_REPEAT_FAILED: {second.issues}')
             case['archive_paths'] = {
                 label: path.relative_to(directory).as_posix() for label, path in (
                     ('adapter', first.run_directory), ('repeat', second.run_directory))}
@@ -168,9 +168,9 @@ fixtures: имена → исходные JSON файлы уже пройден�
             for result in (first, second):
                 actual = json.loads(Path(result.artifacts['input']).read_text())
                 if _physical_input(actual) != case['physical_input']:
-                    raise ValueError('SOAP_REGRESSION_PAYLOAD: adapter изменил физические inputs')
+                    raise ValueError('1833_SOAP_REGRESSION_PAYLOAD: adapter изменил физические inputs')
             if content_hash(executable) != binary_hash or external_data_manifest(prepared) != before:
-                raise ValueError('SOAP_REGRESSION_INPUT_CHANGED: сборка или inputs изменились')
+                raise ValueError('1831_SOAP_REGRESSION_INPUT_CHANGED: сборка или inputs изменились')
             for label, other in (('repeatability', second.run_directory),):
                 comparisons = {}
                 for filename in ('ephemeris.txt', 'telemetry.txt'):
@@ -178,7 +178,7 @@ fixtures: имена → исходные JSON файлы уже пройден�
                 a = parse_output_info(first.run_directory / 'output_info.txt')
                 b = parse_output_info(other / 'output_info.txt')
                 if a != b:
-                    raise ValueError(f'SOAP_REGRESSION_ACTIONS: {name}, {label}')
+                    raise ValueError(f'1828_SOAP_REGRESSION_ACTIONS: {name}, {label}')
                 comparisons['output_info.txt'] = {'rows': len(a['records']), 'comparison': 'exact_parsed_fields'}
                 case[label] = comparisons
             case['artifacts_sha256'] = {
@@ -186,7 +186,7 @@ fixtures: имена → исходные JSON файлы уже пройден�
                     'input.json', 'ephemeris.txt', 'telemetry.txt', 'output_info.txt')}
                 for label, path in case['archive_paths'].items()}
         if content_hash(executable) != binary_hash:
-            raise ValueError('SOAP_REGRESSION_INPUT_CHANGED: executable изменился')
+            raise ValueError('1831_SOAP_REGRESSION_INPUT_CHANGED: executable изменился')
         report['status'] = 'passed' if reference_result.ok else 'reference_rejected_as_expected'
     except Exception as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')

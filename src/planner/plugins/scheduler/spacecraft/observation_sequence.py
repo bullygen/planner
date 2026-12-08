@@ -36,45 +36,45 @@ def sequence_violations(schedule, *, allow_pending=False, geometry_only=False):
         params = action.parameters
         goal = goals.get(action.goal_id)
         if goal and any(params.get(key) != goal.parameters.get(key) for key in LINK_FIELDS):
-            fail("ACTION_LINK_CHANGED", "Связи действия отличаются от исходной цели", action)
+            fail("0007_ACTION_LINK_CHANGED", "Связи действия отличаются от исходной цели", action)
         for field, expected_kind, reverse in (("service_goal_id", "service_scan", "services_goal_id"),
                                                ("calibration_goal_id", "calibration_scan", "calibrates_goal_ids")):
             if field not in params:
                 continue
             reference = params[field]
             if not isinstance(reference, str) or not reference or reference == action.goal_id:
-                fail("ACTION_LINK_INVALID", "Ссылка должна указывать на другую цель", action)
+                fail("0008_ACTION_LINK_INVALID", "Ссылка должна указывать на другую цель", action)
                 continue
             dependency = by_goal.get(reference)
             if dependency is None:
                 # A simulator prefix contains only the goals already placed by
                 # L2. The complete plan is checked again without allow_pending.
                 if not (allow_pending and field == "calibration_goal_id"):
-                    fail("ACTION_DEPENDENCY_MISSING", "Не выполнена явно заданная зависимость", action)
+                    fail("0002_ACTION_DEPENDENCY_MISSING", "Не выполнена явно заданная зависимость", action)
                 continue
             if dependency.kind != expected_kind:
-                fail("ACTION_LINK_INVALID", "Тип зависимого действия не соответствует ссылке", action)
+                fail("0008_ACTION_LINK_INVALID", "Тип зависимого действия не соответствует ссылке", action)
                 continue
             back = dependency.parameters.get(reverse)
             if back is not None and (back != action.goal_id if field == "service_goal_id" else
                                      not isinstance(back, list) or action.goal_id not in back):
-                fail("ACTION_LINK_INVALID", "Обратная ссылка не включает исходную цель", action)
+                fail("0008_ACTION_LINK_INVALID", "Обратная ссылка не включает исходную цель", action)
             if field == "service_goal_id":
                 if dependency.get_end_s() > action.start_s + 1e-8:
-                    fail("ACTION_DEPENDENCY_ORDER", "Подготовка должна закончиться до действия", action)
+                    fail("0004_ACTION_DEPENDENCY_ORDER", "Подготовка должна закончиться до действия", action)
                 if dependency.parameters.get("requires_pointing") and any(
                         dependency.parameters.get(key) != params.get(key)
                         for key in ("target_quaternion_wxyz", "pointing_tolerance_rad")):
-                    fail("ACTION_POINTING_MISMATCH", "Наведение подготовки отличается от наведения наблюдения", action)
+                    fail("0011_ACTION_POINTING_MISMATCH", "Наведение подготовки отличается от наведения наблюдения", action)
             elif not set(params.get("bands", [])) <= set(dependency.parameters.get("bands", [])):
-                fail("CALIBRATION_BAND_MISMATCH", "Калибровка не покрывает заявленные полосы наблюдения", action)
+                fail("0176_CALIBRATION_BAND_MISMATCH", "Калибровка не покрывает заявленные полосы наблюдения", action)
         if "calibrates_goal_ids" in params:
             identifiers = params["calibrates_goal_ids"]
             if (not isinstance(identifiers, list) or not identifiers
                     or any(not isinstance(key, str) or not key or not allow_pending and key not in goals
                            for key in identifiers)
                     or len(set(identifiers)) != len(identifiers)):
-                fail("ACTION_LINK_INVALID", "Нужно явно перечислить различные калибруемые цели", action)
+                fail("0008_ACTION_LINK_INVALID", "Нужно явно перечислить различные калибруемые цели", action)
     if not errors:
         errors.extend(calibration_violations(schedule, geometry_only=geometry_only, allow_pending=allow_pending))
     return errors
@@ -99,7 +99,7 @@ def execution_dependencies(schedule, executed_actions, *, allow_pending=False):
                     usable.remove(action.goal_id)
                     changed = True
                     errors.append(Violation(name=f"observation-dependency-{len(errors)}",
-                        code="ACTION_DEPENDENCY_NOT_EXECUTED", message="Явная зависимость не подтверждена L3",
+                        code="0003_ACTION_DEPENDENCY_NOT_EXECUTED", message="Явная зависимость не подтверждена L3",
                         activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()]))
                     break
     return [action for action in executed_actions if action.goal_id in usable], errors

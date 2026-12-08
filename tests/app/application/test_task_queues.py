@@ -65,6 +65,12 @@ def enqueue(setup, task, **attributes):
 def test_task_declares_pool_without_new_operations_and_freezes_it(setup):
     store, project, jobs = setup
     planner = MissionPlanner(MissionProject(name='catalogue'), plugins=(PLUGIN,))
+    from planner.catalogue import installed_operations, catalogue_manifest
+    registry, catalogue = installed_operations(plugins=(PLUGIN,))
+    assert registry.task(LabTrainerCopy.TASK).TASK == LabTrainerCopy.TASK
+    assert catalogue.describe() == jobs.catalogue.describe() == planner.operation_catalogue.describe()
+    contracts = [item['contract'] for item in catalogue_manifest(planner)['operations'].values()]
+    assert any(row['task'] == LabTrainerCopy.TASK and row['execution_kind'] == 'trainer' for row in contracts)
     tasks = planner.registry.describe_tasks()
     assert tasks[LabTrainerCopy.TASK]['execution_kind'] == 'trainer'
     assert LabTrainerCopy.TASK not in planner.describe_operations()
@@ -102,8 +108,8 @@ def test_changed_plugin_declaration_does_not_reroute_saved_job(setup, monkeypatc
     assert new['execution_kind'] == 'worker' and new['attributes']['compute_budget']['rss_bytes'] == 1024**3
 
 
-@pytest.mark.parametrize('task,code', [('missing', 'TASK_UNAVAILABLE'), ('', 'TASK_REQUIRED'),
-                                    (None, 'TASK_REQUIRED'), (LabView.TASK, 'TASK_READ_ONLY')])
+@pytest.mark.parametrize('task,code', [('missing', '1491_TASK_UNAVAILABLE'), ('', '1490_TASK_REQUIRED'),
+                                    (None, '1490_TASK_REQUIRED'), (LabView.TASK, '1489_TASK_READ_ONLY')])
 def test_unavailable_or_read_only_step_never_creates_job(setup, task, code):
     store, project, jobs = setup
     directory = store.project_path(project.name) / 'runs'

@@ -65,17 +65,17 @@ def test_external_optimizer_receives_own_parameters_and_real_evaluator(tmp_path)
 
 
 @pytest.mark.parametrize('attributes,code', [
-    ({'parameters': {'exposure_s': 19}}, 'OPTIMIZER_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': float('nan')}}, 'OPERATION_DATA_INVALID'),
-    ({'parameters': {'exposure_s': 20, 'unknown': 1}}, 'OPTIMIZER_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': 20, 'evaluator': 'replacement'}}, 'OPTIMIZER_PARAMETERS_INVALID'),
-    ({'parameters': None}, 'OPERATION_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': 20}, 'generations': 2}, 'OPTIMIZER_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': 20}, 'mode': 'sensitivity'}, 'OPTIMIZER_MODE_UNAVAILABLE'),
-    ({'parameters': {'exposure_s': 20}, 'mode': ['pareto']}, 'OPERATION_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': 20}, 'variables': []}, 'OPTIMIZER_INPUT_INVALID'),
-    ({'parameters': {'exposure_s': 20}, 'configurations': []}, 'OPTIMIZER_INPUT_INVALID'),
-    ({'exposure_s': 20}, 'OPERATION_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': 19}}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': float('nan')}}, '0788_OPERATION_DATA_INVALID'),
+    ({'parameters': {'exposure_s': 20, 'unknown': 1}}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': 20, 'evaluator': 'replacement'}}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': None}, '0797_OPERATION_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': 20}, 'generations': 2}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': 20}, 'mode': 'sensitivity'}, '0807_OPTIMIZER_MODE_UNAVAILABLE'),
+    ({'parameters': {'exposure_s': 20}, 'mode': ['pareto']}, '0797_OPERATION_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': 20}, 'variables': []}, '0806_OPTIMIZER_INPUT_INVALID'),
+    ({'parameters': {'exposure_s': 20}, 'configurations': []}, '0806_OPTIMIZER_INPUT_INVALID'),
+    ({'exposure_s': 20}, '0797_OPERATION_PARAMETERS_INVALID'),
 ])
 def test_invalid_request_is_rejected_before_algorithm_or_evaluation(tmp_path, attributes, code):
     planner, intent, variables, engine = context(tmp_path)
@@ -104,7 +104,7 @@ def test_bad_external_result_cannot_be_saved_as_optimization(tmp_path, damage):
     planner, intent, variables, engine = context(tmp_path, engine=engine)
     response = planner.optimize(intent, variables=variables, parameters={'exposure_s': 20}, raise_on_error=False)
     assert not response.ok and response.error_type == 'PlannerError'
-    assert response.error.startswith('OPTIMIZER_RESULT_INVALID:')
+    assert response.error.startswith('0810_OPTIMIZER_RESULT_INVALID:')
     assert engine.calls == 1
     assert not any(isinstance(item, OptimizationResult) for item in planner.project.get_items())
 
@@ -114,7 +114,7 @@ def test_declared_parameter_must_be_accepted_by_python_method(tmp_path):
     engine.spec.capabilities['optimizer_modes']['pareto']['properties']['extra'] = {'type': 'integer'}
     planner, intent, variables, engine = context(tmp_path, engine=engine)
     response = planner.optimize(intent, variables=variables, parameters={'exposure_s': 20, 'extra': 1}, raise_on_error=False)
-    assert not response.ok and response.error.startswith('OPTIMIZER_CONTRACT_INVALID:')
+    assert not response.ok and response.error.startswith('0805_OPTIMIZER_CONTRACT_INVALID:')
     assert engine.calls == 0
 
 
@@ -132,7 +132,7 @@ def test_cancellation_stops_before_external_algorithm(tmp_path):
         raise PlannerError('COMPUTE_CANCELLED', 'Остановлено вызывающей стороной')
     planner, intent, variables, engine = context(tmp_path, control=cancelled)
     response = planner.optimize(intent, variables=variables, parameters={'exposure_s': 20}, raise_on_error=False)
-    assert not response.ok and response.error.startswith('COMPUTE_CANCELLED:')
+    assert not response.ok and response.error.startswith('0000_EXTERNAL_ERROR: [COMPUTE_CANCELLED]')
     assert engine.calls == 0
 
 
@@ -147,7 +147,7 @@ def test_legacy_builtin_parameters_are_equivalent_and_conflicts_rejected(tmp_pat
     assert repeated.to_dict() == original.to_dict()
     response = planner.optimize(intent, variables=variables, generations=2,
                                 parameters={'generations': 1}, raise_on_error=False)
-    assert not response.ok and response.error.startswith('OPTIMIZER_PARAMETERS_CONFLICT:')
+    assert not response.ok and response.error.startswith('0808_OPTIMIZER_PARAMETERS_CONFLICT:')
 
 
 def test_sensitivity_uses_control_and_reports_each_configuration(tmp_path):

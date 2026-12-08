@@ -98,7 +98,7 @@ def outer_metrics(records, ranking, definitions, configuration):
                           "simulation_success": bool(value["front"]) and not value.get("false_feasible", 0),
                           "objectives": objectives if value["front"] else None,
                           "search": {"fallback": {"used": bool(value.get("fallback"))},
-                                     "ood": {"detected": value.get("fallback") in ("L1_INPUT_OOD", "L1_CANDIDATE_OOD")}}}
+                                     "ood": {"detected": value.get("fallback") in ("0562_L1_INPUT_OOD", "0561_L1_CANDIDATE_OOD")}}}
         rows.append(row)
     result = benchmark_metrics(rows, ranking, extended, config)
     test = [row for row in records if row["split"] == "test"]
@@ -144,7 +144,7 @@ def validate_configuration(configuration, definitions=None):
                         or variable["bounds"][0] >= variable["bounds"][1]):
                     raise ValueError("variable")
         options = config["learned_outer"]
-        validate_learned_configuration(options, require_screening=True, error_code='BENCHMARK_CONFIG_INVALID')
+        validate_learned_configuration(options, require_screening=True, error_code='0119_BENCHMARK_CONFIG_INVALID')
         if definitions is not None:
             from planner.plugins.outer.optimization.learned_selection import preference_vector
             preference_vector(options.get('objective_preferences'), [{'name': name} for name in definitions])

@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, useNodesState, useNodesInitialized, useReactFlow } from '@xyflow/react';
 import type { Node, NodeProps } from '@xyflow/react';
@@ -13,8 +14,8 @@ function WorldNode({ data, isConnectable }: NodeProps) {
   const roles = (data.roles ?? []) as string[];
   const incoming = (data.incomingLinks ?? []) as string[];
   return <div className={'world-node world-node-' + (data.kind==='ground_drive'?'model':data.kind==='science_profile'?'instrument_model':data.kind)}>
-    <small>{String(data.subtitle ?? '')}</small><strong>{String(data.label)}</strong>
-    <small>{String(data.description ?? '')}</small>
+    <small>{readableName(data.subtitle,'')}</small><strong>{readableName(data.label,'Объект')}</strong>
+    <small>{readableName(data.description,'')}</small>
     {(data.kind === 'model' || data.kind === 'ground_drive') && <Handle id="model" type="source" position={Position.Right} isConnectable={isConnectable && data.kind==='model'} />}
     {data.kind==='science_profile' && <>
       <Handle id="participants" type="target" position={Position.Left} isConnectable={false}/>
@@ -97,7 +98,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
       {targets.length>24 && <label>Найти объект<input type="search" value={targetFilter} onChange={event=>setTargetFilter(event.target.value)}/></label>}
       {!targets.length && <span>В составе нет подходящего объекта.</span>}
       {targets.filter(c=>!targetFilter || (c.title+' '+c.id).toLocaleLowerCase().includes(targetFilter.toLocaleLowerCase())).slice(0,24).map(c=>
-        <button key={c.id} onClick={()=>{connect(port.source,'component:'+c.id,port.kind); setPort(null);}}>{c.title}</button>)}
+        <button key={c.id} onClick={()=>{connect(port.source,'component:'+c.id,port.kind); setPort(null);}}>{readableName(c.title,'Объект')}</button>)}
       <button onClick={()=>setPort(null)}>Закрыть</button></div>}
     <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Передача данных на приёмник</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
     {world && <button className="goals-open" onClick={() => setGoalsOpen(true)}>Программа действий</button>}

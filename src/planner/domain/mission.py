@@ -25,7 +25,7 @@ class MissionAllocation(Entity):
     configuration: dict[str, Any] = {}
     """Метод назначения и явно заданные цель и ограничения."""
     summary: dict[str, Any] = {}
-    """Размер задачи, границы MILP, хэш назначения и отдельные компоненты программы."""
+    """Размер задачи, границы MILP, сведения о назначении и компоненты программы."""
 
 
 class MissionProgress(Entity):
@@ -47,7 +47,7 @@ class MissionProgress(Entity):
 
 def allocation_hash(allocation):
     """Связать назначение с программой и окнами без циклического receipt."""
-    from planner.storage.local_project_store import digest
+    from planner.domain.content import digest
     return digest({"intent": allocation.intent.to_dict(), "windows": allocation.windows,
                    "groups": allocation.groups, "assignments": allocation.assignments,
                    "omitted_goal_ids": allocation.omitted_goal_ids, "configuration": allocation.configuration})

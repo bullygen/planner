@@ -12,7 +12,6 @@ from planner.domain.plans import edit_schedule, require_checked, schedule_hash
 from planner.domain.objectives import objective_units
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, converted_values
-from planner.storage.local_project_store import digest
 
 
 class PlannerOperation(Super):
@@ -43,22 +42,16 @@ class Prepare(PlannerOperation):
 
 
 class Configure(PlannerOperation):
-    """Создание новой именованной версии намерения/правила/процедуры из JSON редактора."""
+    """Создать из JSON именованную постановку, правило или процедуру."""
     OPERATION = "configure"
-
-    @staticmethod
-    def configurable_types():
-        """Одна декларация типов для самой операции и её публикации в catalogue."""
-        from planner.domain import ConstraintSpec, ExperimentIntent, PipelineDefinition, PlanNode, RoutineDefinition, ScenarioGeneratorConfig, ScheduleCandidate
-        from planner.domain.data import DataProduct
-        return {cls.__name__: cls for cls in (ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode, PipelineDefinition, ScenarioGeneratorConfig, DataProduct, ScheduleCandidate)}
 
     def _configure_missionproject(self, obj, attributes):
         """JSON восстанавливает только перечисленные доменные типы, без загрузки кода."""
         if obj is not self.planner.project:
             raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
         from planner.domain import PlanNode
-        allowed = self.configurable_types()
+        from planner.catalogue import configurable_types
+        allowed = configurable_types()
         data = attributes["entity"]
         if not isinstance(data, dict) or not isinstance(data.get('provenance', {}), dict):
             raise PlannerError('CONFIG_TYPE_FORBIDDEN', 'Вход и его происхождение должны быть JSON-объектами')
@@ -123,7 +116,7 @@ class Schedule(PlannerOperation):
 
 
 class Check(PlannerOperation):
-    """Повторная независимая проверка ручной/машинной версии."""
+    """Проверить ограничения расписания после ручной правки или автоматического планирования."""
     OPERATION = "check"
 
     def _check_schedulecandidate(self, obj, attributes):
@@ -205,7 +198,7 @@ class Repair(PlannerOperation):
 
 
 class Simulate(PlannerOperation):
-    """L3: доступен только после проверки текущего hash плана."""
+    """Моделировать исполнение проверенного расписания. После правки расписания повторите проверку."""
     OPERATION = "simulate"
 
     def _simulate_schedulecandidate(self, obj, attributes):

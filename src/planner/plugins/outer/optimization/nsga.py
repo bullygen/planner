@@ -57,6 +57,36 @@ def assign_path(container, path, value):
     target[path[-1]] = value
 
 
+def set_start_preference(intent, goal_id, value):
+    """Apply one declared L1 timing preference, preserving the original world constraints."""
+    intent.goals.get(goal_id)
+    intent.decisions.setdefault('preferred_starts_s', {})[goal_id] = value
+    config = intent.scenario.config
+    step = intent.scenario.time_quantum_s
+    scale = max(step, float(config.get('suitability_time_scale_s', step)))
+    rules = config.setdefault('constraints', [])
+    variable = {'kind': 'preferred_start', 'goal_id': goal_id}
+    origin = intent.provenance.get('system_program', {})
+    frozen = origin.get('constraint_identities', {})
+    for rule in rules:
+        if rule.get('name') not in frozen and rule.get('provenance', {}).get('decision_variable') == variable:
+            break
+    else:
+        title = f'Предпочтительное начало {goal_id}'
+        names = {r.get('name') for r in rules}
+        name, index = title, 1
+        while name in names:
+            index += 1
+            name = f'{title} ({index})'
+        rule = {'name': name, 'kind': 'soft', 'approval_state': 'released',
+                'units': {'start': 's', 'suitability': '1'}, 'provenance': {'decision_variable': variable}}
+        rules.append(rule)
+    rule['expression'] = {'kind': 'suitability', 'goal_ids': [goal_id],
+        'source': f'exp(-min(500, max(0, abs(start - {value!r}) - {step / 2!r}) / {scale!r}))'}
+    if origin:
+        intent.provenance.setdefault('system_generated_constraints', {})[rule['name']] = digest(rule)
+
+
 class DecisionCodec:
     """Явные диапазоны decisions; repaired phenotype возвращается генетическому поиску."""
 
@@ -103,7 +133,7 @@ class DecisionCodec:
                 result.decisions.setdefault('block_starts_s', {})[spec['placement_id']] = quantized_start(
                     value, self.block_domains[index], result.scenario.time_quantum_s)
             elif kind == "preferred_start":
-                result.decisions.setdefault("preferred_starts_s", {})[spec["goal_id"]] = value
+                set_start_preference(result, spec['goal_id'], value)
             elif kind == "duration":
                 result.goals.get(spec["goal_id"]).duration_s = value
             elif kind == "config":

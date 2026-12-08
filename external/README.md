@@ -1,61 +1,35 @@
 # Внешние зависимости
 
-Здесь находятся Git checkout `optimization/gds/`, `spacecraft/soap/`,
-`astrometry/interferometer_delay_model/`, Python-библиотека
-`spacecraft/soap_adapter/`, packaging `astrometry/ariadna/` и
-каталог `dependency_manifests/` с декларациями версий. Каждый checkout
-имеет `.git`, известный origin и exact commit из [sources.lock.json](dependency_manifests/sources.lock.json).
-Исходники не подменяются копией без истории или каталогом `/tmp`.
+APS использует исходные репозитории GDS, SOAP и ARIADNA. В `dependency_manifests/sources.lock.json` указаны их адреса и закреплённые коммиты. Каждый исходный каталог сохраняет историю Git. В `spacecraft/soap_adapter/` находится Python-пакет для SOAP, в `astrometry/ariadna/` — файлы сборки обёртки ARIADNA.
 
-| Файл в `dependency_manifests/` | Назначение |
-|---|---|
-| [sources.lock.json](dependency_manifests/sources.lock.json) | URL, commits и SOAP reference с ожидаемым результатом validation |
-| [requirements.lock](dependency_manifests/requirements.lock) | Python-зависимости приложения и проверок |
-| [requirements-build.lock](dependency_manifests/requirements-build.lock) | Инструменты сборки |
-| [requirements-docs.lock](dependency_manifests/requirements-docs.lock) | Генератор документации |
-| [requirements-training-cpu.lock](dependency_manifests/requirements-training-cpu.lock) | CPU PyTorch и зависимости обучения |
-| [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json) | Обязательные SHA-256 native библиотек SOAP и справочный снимок прежних научных данных |
+| Файл | Назначение |
+| --- | --- |
+| [sources.lock.json](dependency_manifests/sources.lock.json) | Исходники и ожидаемый результат проверки эталона SOAP |
+| [requirements.lock](dependency_manifests/requirements.lock) | Зависимости библиотеки и научных расчётов |
+| [requirements-app.lock](dependency_manifests/requirements-app.lock) | Зависимости приложения |
+| [requirements-build.lock](dependency_manifests/requirements-build.lock) | Инструменты сборки Python-пакетов |
+| [requirements-training-cpu.lock](dependency_manifests/requirements-training-cpu.lock) | PyTorch и обучение на CPU |
+| [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json) | Контрольные суммы библиотек SOAP и справочные сведения о научных данных |
 
-Манифесты входят в Git приложения. Пути assets — от runtime-каталога SOAP.
-Команды ниже также выполняются из корня репозитория.
+## Проверить и обновить зависимость
+
+Из корня APS в проектном окружении проверьте состояние исходников. Команда `sync` получает закреплённые коммиты и останавливается, если в каталоге есть локальные изменения.
 
 ```bash
-python scripts/dependencies.py sync
-python scripts/dependencies.py status
+python3 scripts/local_check.py -- python3 scripts/planner/dependencies.py status
+python3 scripts/local_check.py -- python3 scripts/planner/dependencies.py sync
 ```
 
-Checkout не добавляются в основной Git: воспроизводимая декларация — lock-файл,
-как для PyPI пакетов. Изменение зависимости: изменить commit (для SOAP также tag)
-в lock, выполнить sync, собрать wheels/native, запустить тесты и native
-certification, затем сохранить lock и отчёт проверки в основной Git.
-Скрипт отказывается перезаписывать локальные правки внешнего репозитория.
+При смене выпуска обновите коммит, а для SOAP также тег. Соберите нужные пакеты, выполните тесты и сравните выход нативной модели с эталоном. Сохраните сведения об исходниках и результат сравнения.
 
-GDS импортируется из установленного `asc-gds==0.2.0`. Обычный wheel
-собирается штатным backend из чистого закреплённого checkout;
-[публичный API](../docs/external/GDS.md).
-Python API SOAP поставляется отдельным wheel `asc-soap-adapter` из
-`external/spacecraft/soap_adapter`; он работает без установки планировщика.
-Сборка: `python scripts/dependencies.py soap-adapter-wheel`.
-SOAP выполняется из `data/system/simulators/soap/build/soap`. Его установленный код лежит в `external/spacecraft/soap_runtime`, а
-input assets и history — в `data/system/simulators/soap`. Пользовательские `Files/`
-можно заменять; [soap-assets.lock.json](dependency_manifests/soap-assets.lock.json)
-строго закрепляет только библиотеки `libs/`. Фактические хеши данных
-сохраняются при сертификации и в паспортах расчётов.
-`SoapSimulator()` не проверяет сеть и не обновляет версии при запуске приложения.
-SOAP reference сверяется с Git blob и SHA-256; его результат validation и проверки повторяемости описаны в
-[приёмке SOAP](../docs/external/SOAP.md).
+GDS поставляется как `asc-gds==0.2.0`. Соберите wheel из закреплённого репозитория. [Python API GDS](../docs/planner/external_modules/GDS.md)
 
-Системный toolchain и пакеты устанавливаются в build/setup контейнер.
-Команды Python выше также выполняются там либо в проектном virtualenv;
-системный Python хоста не модифицируется.
+Для сборки независимого пакета `asc-soap-adapter` выполните из корня APS команду ниже. Готовый wheel появится в `build/wheels`.
 
-`dependency_manifests/container-bootstrap.lock` закрепляет uv/pip для установки
-Python 3.12.12 внутри существующего Ubuntu-контейнера.
-[Установка и запуск в tmux](../docs/deployment/CONTAINER.md).
+```bash
+python3 scripts/local_check.py -- .venv/bin/python -I scripts/planner/dependencies.py soap-adapter-wheel
+```
 
-`dependency_manifests/requirements-container-build.lock` закрепляет CMake/Ninja
-для этого venv независимо от версии системного CMake Ubuntu.
+Штатная установка SOAP хранит исполняемый файл в `external/spacecraft/soap_runtime/build/soap`. Там же находятся исходники, библиотеки, предыдущая сборка и сведения об установке. Данные и история расчётов находятся в `system/simulators/soap` каталога данных приложения. Пользователь может заменить таблицы `Files/`. При запуске сохраняются сведения о фактических входах. Воспроизведение использует входы сохранённого запуска. [Установка и проверка SOAP](../docs/planner/external_modules/SOAP.md)
 
-`spacecraft/soap_runtime/` — генерируемая установка, исключённая из Git.
-Она содержит подготовленные C++ исходники, `build/soap`, `libs`, `previous`
-и status/receipts. Данные и история SOAP находятся отдельно в `data/`.
+В контейнере `container-bootstrap.lock` закрепляет uv и pip для Python 3.12.12, а `requirements-container-build.lock` — CMake и Ninja. Команды установки выполняйте в контейнере или в проектном окружении. [Установка и запуск приложения](../docs/app/deployment/CONTAINER.md)

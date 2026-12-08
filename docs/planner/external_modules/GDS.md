@@ -396,8 +396,8 @@ print([(segment.kind, segment.begin, segment.end) for segment in schedule.segmen
 указывает действия, которые должен рассматривать локальный ремонт.
 Исключение сохраняет исходный тип и прекращает вычисление.
 
-`set_network_weight_provider(function, version)` принимает функцию
-`(compiled, state) -> NetworkWeights`. Она задаёт безразмерные добавки
+`set_network_weight_provider(function, version)` принимает функцию с аргументами
+`compiled` и `state`. Её результат `NetworkWeights` задаёт безразмерные добавки
 к предпочтениям текущего поиска. `biases` идут в плоском порядке строк
 `domains`, `pairs` содержат `WeightedPair` с индексами двух размещений
 и величиной связи. На каждом обновлении добавки заменяются:

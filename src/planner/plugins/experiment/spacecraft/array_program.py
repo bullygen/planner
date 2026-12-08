@@ -1,7 +1,7 @@
 """Bind the receivers of one native space–ground VLBI experiment to world observations."""
 from copy import deepcopy
 
-from planner.domain import TimeWindow
+from planner.domain import Goals, TimeWindow
 from planner.errors import PlannerError
 
 
@@ -46,6 +46,7 @@ def prepare_array_program(source, context):
     for goal in source.goals.get_items():
         if goal.name in scans and 'target_quaternion_wxyz' in goal.parameters:
             pointings.setdefault(goal.target_id, set()).add(tuple(goal.parameters['target_quaternion_wxyz']))
+    declared = []
     for request in system['observations']:
         scan = goals[request['id']]
         src = context.object_id(request['target_id'])
@@ -78,12 +79,14 @@ def prepare_array_program(source, context):
         service_id = scan.parameters.get('service_goal_id')
         if service_id:
             service = goals[service_id]
+            declared.append(service.name)
             if scan.windows and scan.windows[0].start_s < service.duration_s:
                 raise PlannerError('SYSTEM_TIME_PROJECTION', 'Окно скана должно учитывать время подготовки', goal=scan.name)
             service.target_id = scan.target_id
             service.parameters['target_quaternion_wxyz'] = deepcopy(scan.parameters['target_quaternion_wxyz'])
             service.windows = [TimeWindow(name='before-observation', start_s=window.start_s-service.duration_s,
                                          end_s=window.end_s-scan.duration_s) for window in scan.windows]
+        declared.append(scan.name)
     # Keep user-authored turns bound to their preparation if a world edit changes the subsequent target or window.
     for turn in goals.values():
         service = goals.get(turn.parameters.get('transition_to')) if turn.kind == 'slew' else None
@@ -99,4 +102,7 @@ def prepare_array_program(source, context):
             if begin < 0:
                 raise PlannerError('SYSTEM_TIME_PROJECTION', 'Для заявленного поворота нет времени до подготовки', goal=turn.name)
             turn.windows = [TimeWindow(name='before-service',start_s=begin,end_s=end)]
+    # Preserve the observation list when native JSON object keys have been sorted.
+    result.goals = Goals(name=result.goals.name, isactive=result.goals.isactive,
+        items={key: goals[key] for key in dict.fromkeys([*declared, *goals])})
     return context.result(result, support_goals=[name for name in goals if name not in scans])

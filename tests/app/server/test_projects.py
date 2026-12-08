@@ -38,7 +38,7 @@ def test_protected_original_and_fork_share_snapshot_without_reading_artifacts(se
     monkeypatch.setattr(service.store, 'read_artifact', forbidden)
     service.fork(project, revision, 'copy', 'owner')
     answer = service.configure(project, 'main', 'owner', base_revision=revision, entity=entity())
-    assert answer['code'] == 'BRANCH_PROTECTED'
+    assert answer['code'] == '0167_BRANCH_PROTECTED'
     assert service.read_draft(project, answer['draft_id'], 'owner')['status'] == 'rejected'
 
 

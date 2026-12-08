@@ -95,9 +95,9 @@ def test_public_pipeline_records_actual_inputs_and_preserves_originals():
     assert execution.to_dict() == before
 
 
-@pytest.mark.parametrize('damage,code', [('type', 'OBSERVATION_RESULT_INVALID'),
-    ('schedule', 'OBSERVATION_RESULT_MISMATCH'), ('scenario', 'OBSERVATION_RESULT_MISMATCH'),
-    ('schema', 'SCIENCE_DATA_INVALID'), ('mutation', 'SCIENCE_INPUT_CHANGED')])
+@pytest.mark.parametrize('damage,code', [('type', '0766_OBSERVATION_RESULT_INVALID'),
+    ('schedule', '0767_OBSERVATION_RESULT_MISMATCH'), ('scenario', '0767_OBSERVATION_RESULT_MISMATCH'),
+    ('schema', '1146_SCIENCE_DATA_INVALID'), ('mutation', '1149_SCIENCE_INPUT_CHANGED')])
 def test_invalid_generator_cannot_change_project(damage, code):
     planner, execution, observer, _ = context()
     original = observer.generate
@@ -121,9 +121,9 @@ def test_invalid_generator_cannot_change_project(damage, code):
     assert planner.project.to_dict() == before
 
 
-@pytest.mark.parametrize('damage,code', [('type', 'SCIENCE_RESULT_INVALID'), ('nan', 'SCIENCE_RESULT_INVALID'),
-    ('missing_unit', 'SCIENCE_UNIT_MISSING'), ('bad_unit', 'UNIT_INVALID'),
-    ('schedule', 'SCIENCE_RESULT_MISMATCH'), ('mutation', 'SCIENCE_INPUT_CHANGED')])
+@pytest.mark.parametrize('damage,code', [('type', '1162_SCIENCE_RESULT_INVALID'), ('nan', '1162_SCIENCE_RESULT_INVALID'),
+    ('missing_unit', '1167_SCIENCE_UNIT_MISSING'), ('bad_unit', '1608_UNIT_INVALID'),
+    ('schedule', '1163_SCIENCE_RESULT_MISMATCH'), ('mutation', '1149_SCIENCE_INPUT_CHANGED')])
 def test_invalid_inference_cannot_change_project(damage, code):
     planner, execution, _, science = context()
     data = planner.synthesize(execution)
@@ -155,7 +155,7 @@ def test_incompatible_data_rejected_before_scientific_algorithm():
     data = planner.synthesize(execution).clone()
     data.arrays['format'] = 'wrong'
     response = planner.infer(data, raise_on_error=False)
-    assert not response.ok and 'SCIENCE_DATA_INVALID' in response.error
+    assert not response.ok and '1146_SCIENCE_DATA_INVALID' in response.error
     assert science.calls == 0
 
 
@@ -184,7 +184,7 @@ def test_controlled_caller_does_not_bypass_validation():
 def test_invalid_seed_does_not_call_generator():
     planner, execution, observer, _ = context()
     response = planner.synthesize(execution, seed=True, raise_on_error=False)
-    assert not response.ok and 'OPERATION_PARAMETERS_INVALID' in response.error
+    assert not response.ok and '0797_OPERATION_PARAMETERS_INVALID' in response.error
     assert observer.calls == 0
 
 
@@ -193,5 +193,5 @@ def test_nonfinite_input_rejected_before_external_inference():
     data = planner.synthesize(execution).clone()
     data.arrays['invalid_measurement'] = float('nan')
     response = planner.infer(data, raise_on_error=False)
-    assert not response.ok and 'SCIENCE_INPUT_INVALID' in response.error
+    assert not response.ok and '1150_SCIENCE_INPUT_INVALID' in response.error
     assert science.calls == 0

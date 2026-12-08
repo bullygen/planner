@@ -55,7 +55,7 @@ def test_failed_support_removes_only_dependent_scans_and_l4_checks_station_calib
     usable, errors = execution_dependencies(schedule, active)
     science = [a for a in usable if a.kind == "science_scan"]
     assert len(science) == 3 and all(a.parameters["scan_index"] >= 3 for a in science)
-    assert {v.code for v in errors} == {"ACTION_DEPENDENCY_NOT_EXECUTED"}
+    assert {v.code for v in errors} == {"0003_ACTION_DEPENDENCY_NOT_EXECUTED"}
     from tests.planner.interferometry.svlbi_cases import scientific_plan
     single = scientific_plan()
     observer = VisibilityObservationEngine()

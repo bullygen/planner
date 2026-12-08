@@ -6,7 +6,7 @@ from planner.domain import Violation
 def termination_violation(event):
     """Прерывание прогноза не утверждает физическую остановку оборудования."""
     abort = event["phase"] == "abort"
-    return Violation(name="routine-termination", code="ROUTINE_ABORT" if abort else "ROUTINE_PRECONDITION",
+    return Violation(name="routine-termination", code="1069_ROUTINE_ABORT" if abort else "1087_ROUTINE_PRECONDITION",
         message="Сработало условие завершения прогноза" if abort else "Не выполнено предусловие процедуры",
         activity_ids=[event["action_id"]], time_range=[event["time_s"], event["time_s"]],
         observed=dict(event), causal_tags=["routine_condition", "forecast_terminated"])

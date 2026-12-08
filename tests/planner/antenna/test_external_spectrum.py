@@ -129,7 +129,7 @@ def test_changed_true_spectrum_does_not_leak_into_inference(module, execution):
 
 def test_cancellation_precedes_scipy(module, monkeypatch):
     def cancelled():
-        raise PlannerError('CANCELLED', 'Остановка')
+        raise PlannerError('0196_CANCELLED', 'Остановка')
     def forbidden(*args, **kwargs):
         pytest.fail('SciPy не должен вызываться после остановки')
     monkeypatch.setattr(module, 'least_squares', forbidden)
@@ -146,7 +146,7 @@ def test_cancellation_inside_scipy_retains_original_error(module):
     def control():
         calls.append(True)
         if len(calls) == 3:
-            raise PlannerError('CANCELLED', 'Остановка внутри вычисления невязок')
+            raise PlannerError('0196_CANCELLED', 'Остановка внутри вычисления невязок')
     rows = [{'frequency_hz': frequency, 'flux_jy': flux, 'sigma_jy': .05}
             for frequency, flux in ((1e9, 3.), (2e9, 2.), (4e9, 1.))]
     with pytest.raises(PlannerError, match='CANCELLED'):

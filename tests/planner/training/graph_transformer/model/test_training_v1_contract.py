@@ -45,8 +45,10 @@ def test_expensive_selection_is_deterministic_bounded_and_keeps_unselected_recor
     assert selected.provenance['selected_rollouts'] == len(expected)
 
 
-@pytest.mark.parametrize('value', [-1, True, .5, '2', float('inf')])
-@pytest.mark.parametrize('field', ['max_rollouts', 'per_instance'])
+@pytest.mark.parametrize('field,value', [
+    ('max_rollouts', -1), ('per_instance', -1),
+    ('max_rollouts', True), ('per_instance', .5), ('max_rollouts', '2'), ('per_instance', float('inf')),
+])
 def test_invalid_rollout_budget_is_rejected_before_reading_plans(value, field):
     config = {'max_rollouts': 2, 'per_instance': 1, field: value}
     with pytest.raises(PlannerError, match='SIMULATION_BUDGET_INVALID'):

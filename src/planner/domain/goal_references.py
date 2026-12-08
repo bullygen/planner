@@ -30,3 +30,38 @@ None означает отсутствие необязательной ссыл
             raise PlannerError("BLOCK_GOAL_REFERENCE_INVALID", "Нужен непустой список ID целей", field=field)
         result[field] = [goal_map.get(value, value) for value in values]
     return result
+
+
+def placed_nodes(placements):
+    """Обход размещённых узлов с началом локальной оси и путём правила."""
+    def visit(placement, node, origin, path):
+        yield placement, node, origin, path
+        for child in node.children:
+            yield from visit(placement, child, origin + child.offset_s, path + '/' + child.name)
+
+    for placement in placements:
+        yield from visit(placement, placement.node, placement.start_s, 'blocks/' + placement.name)
+
+
+def node_goal_ids(node):
+    for action in node.actions:
+        yield action.goal_id
+    for child in node.children:
+        yield from node_goal_ids(child)
+
+
+def bound_block_rules(placements, accepts, bind, *, sandbox, invalid_mapping):
+    """Привязать правила к области узла без копирования действий и их параметров."""
+    for placement, node, origin, path in placed_nodes(placements):
+        mapping = None
+        for index, rule in enumerate(node.constraints):
+            if not accepts(rule):
+                continue
+            if mapping is None:
+                mapping = {}
+                for key in node_goal_ids(node):
+                    if key in mapping or key not in placement.goal_map:
+                        raise PlannerError('BLOCK_CONTENT_CHANGED', invalid_mapping, block=placement.name)
+                    mapping[key] = placement.goal_map[key]
+            yield bind(rule, mapping, reference=f'{path}.constraints[{index}]:{rule.name}',
+                       origin_s=origin, sandbox=sandbox)

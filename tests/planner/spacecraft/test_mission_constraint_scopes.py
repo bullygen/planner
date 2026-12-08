@@ -70,7 +70,7 @@ def test_deferred_groups_are_visible_and_active_rule_removal_is_rejected():
     second.schedule.scenario.config['constraints']=[]
     invalid=check_schedule(second.schedule)
     assert invalid.status=='INFEASIBLE'
-    assert any(v.code=='OBSERVATION_PREDICATE_CONTEXT_INVALID' for v in invalid.violations)
+    assert any(v.code=='0763_OBSERVATION_PREDICATE_CONTEXT_INVALID' for v in invalid.violations)
 
 
 def test_coarse_local_grid_reserves_slots_but_retains_physical_transition_seconds():

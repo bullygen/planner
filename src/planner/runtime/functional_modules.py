@@ -558,7 +558,7 @@ class FunctionScience(FunctionEngine):
     def evaluation_status(self, scenario, result):
         missing = [item['metric'] for item in scenario.config.get('objectives', [])
                    if item['source'] == 'science' and result.metrics.get(item['metric']) is None]
-        return {'feasibility_reason': 'SCIENCE_OBJECTIVE_UNAVAILABLE', 'unavailable_metrics': missing} if missing else {}
+        return {'feasibility_reason': '1155_SCIENCE_OBJECTIVE_UNAVAILABLE', 'unavailable_metrics': missing} if missing else {}
 
 
 class FunctionOptimizer(FunctionEngine):

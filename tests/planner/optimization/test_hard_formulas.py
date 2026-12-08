@@ -40,7 +40,7 @@ def test_false_rule_distinguishes_empty_required_domain_and_optional_omission(op
     if optional:
         require_checked(result)
     else:
-        assert any(v.code == 'GDS_DOMAIN_EMPTY' for v in result.violations)
+        assert any(v.code == '0469_GDS_DOMAIN_EMPTY' for v in result.violations)
 
 
 def test_hard_filter_runs_before_numeric_soft_preference():
@@ -111,7 +111,7 @@ def test_invalid_evaluation_is_an_error_not_a_false_mask(source):
     with pytest.raises(PlannerError, match='CONSTRAINT_EXPRESSION_INVALID'):
         GdsScheduler(physical_checks=False).plan(value)
     checked = check_schedule(plan(value, [0.]))
-    assert checked.status == 'INFEASIBLE' and any(v.code == 'CONSTRAINT_EXPRESSION_INVALID' for v in checked.violations)
+    assert checked.status == 'INFEASIBLE' and any(v.code == '0225_CONSTRAINT_EXPRESSION_INVALID' for v in checked.violations)
 
 
 @pytest.mark.parametrize('source', [None, [], '', 'x = 1', 'True or __import__("os")',
@@ -123,10 +123,10 @@ def test_entire_grammar_is_checked_before_domains_even_in_unused_branches(source
 
 
 @pytest.mark.parametrize('mutation,code', [
-    (lambda r: r['expression'].update(goal_ids=['absent']), 'CONSTRAINT_INVALID'),
-    (lambda r: r['expression'].update(goal_ids=[]), 'CONSTRAINT_INVALID'),
-    (lambda r: r['expression'].update(state_source='antenna'), 'CONSTRAINT_UNSUPPORTED'),
-    (lambda r: r['units'].update(duration='ms'), 'CONSTRAINT_UNITS'),
+    (lambda r: r['expression'].update(goal_ids=['absent']), '0226_CONSTRAINT_INVALID'),
+    (lambda r: r['expression'].update(goal_ids=[]), '0226_CONSTRAINT_INVALID'),
+    (lambda r: r['expression'].update(state_source='antenna'), '0230_CONSTRAINT_UNSUPPORTED'),
+    (lambda r: r['units'].update(duration='ms'), '0228_CONSTRAINT_UNITS'),
 ])
 def test_contract_errors_are_reported_before_grid(mutation, code):
     value = intent(); raw = hard('True'); mutation(raw); value.scenario.config['constraints']=[raw]

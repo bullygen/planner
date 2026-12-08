@@ -45,7 +45,7 @@ def main():
             return 0
         print(json.dumps(launcher.handle(bounded_json(args.packet, 65536)), ensure_ascii=False))
     except (PlannerError, OSError, ValueError, KeyError) as error:
-        print(json.dumps({'error': getattr(error, 'code', 'LAUNCH_INVALID'), 'message': str(error)}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({'error': getattr(error, 'code', '0593_LAUNCH_INVALID'), 'message': str(error)}, ensure_ascii=False), file=sys.stderr)
         return 2
     return 0
 

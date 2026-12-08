@@ -2,6 +2,7 @@
 import {randomBytes} from 'node:crypto';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 const root=process.argv[2] ?? 'http://127.0.0.1:8080';
+const scenario=process.argv[3]??'S02';if(!['S02','S08'].includes(scenario))throw Error('Выберите S02 или S08');
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const ctx=await browser.newContext({viewport:{width:1600,height:1000}});
 const board=await ctx.newPage(), editor=await ctx.newPage();
@@ -15,7 +16,7 @@ try {
   await btn(board,'Зарегистрироваться').click();
   await btn(board,'Загрузить готовый сценарий').click();
   const creating=board.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/v1/projects');
-  await board.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();const saved=await (await creating).json();
+  await board.getByRole('dialog').getByRole('button',{name:new RegExp('^'+scenario+'\\.')}).click();const saved=await (await creating).json();
   await expect(board.getByLabel('Название графа')).toHaveValue(saved.graph,{timeout:15000});
   await btn(board,'Вычисления').click();
   await editor.goto(root+'/workbench/');await editor.getByLabel('Рабочая ветвь').fill(saved.branch_id);
@@ -66,18 +67,43 @@ try {
   async function command(name){
     await expect(frame.locator('.statusbar')).not.toContainText('команда…');
     await editor.keyboard.press('F1');await frame.locator('.quick-input-widget .input').fill('>'+name);
+    const selectedAt=performance.now();
     await frame.locator('.quick-input-widget').getByText(name,{exact:true}).click();
+    return selectedAt;
   }
-  await edit('main.py','planner.simulate(checked, seed=42)','planner.simulate(checked, seed=43)');
-  await command('APS: Сохранить файл на сервере');
-  await expect.poll(()=>editor.evaluate(async url=>(await (await fetch(url)).json()).text.includes('planner.simulate(checked, seed=43)'),wsPath+'/file?path=main.py'),{timeout:17000}).toBe(true);
-  const graph='radiometry-ide';
-  await edit('aps-project.json',saved.graph,graph);
-  await command('APS: Применить граф');
-  await expect(board.getByLabel('Название графа')).toHaveValue(graph,{timeout:22000});
-  await btn(board,'Python графа').click();
-  await expect(board.getByRole('region',{name:'Исходник черновика'})).toContainText('seed=43',{timeout:15000});
-  console.log('S02: main.py in code-server, seed 42 to 43; accepted graph and its live Python appeared on a separate board tab');
+  if(scenario==='S02')await edit('world.py','1000.0 * u.Jy','1.8 * u.kJy');
+  else await edit('world.py','[-1.025, 4.0, 0.0]','[-1.025, 3.5, 0.0]');
+  const appliedAt=await command('APS: Применить граф');
+  const graph=board.getByLabel('Название графа');
+  await expect(graph).not.toHaveValue(saved.graph,{timeout:25000});
+  const boardUpdateMs=Math.round(performance.now()-appliedAt);
+  const base='/api/v1/projects/'+saved.project_id+'/branches/'+saved.branch_id;
+  const name=await graph.inputValue();
+  const physical=await board.evaluate(async ({base,name,scenario})=>{
+    const {bindings}=await (await fetch(base+'/workflow-bindings?'+new URLSearchParams({object_name:name}))).json();
+    const items=(await (await fetch(base)).json()).project.items;
+    const world=items[bindings.world];
+    const detector=world.data.model_bindings.find(row=>row.object_id==='instrument:radiometer');
+    const config=items[detector.input_ref].scenario.config;
+    if(scenario==='S02')return {value:config.science.radiometer.parameter_registry.parameters.find(row=>row.parameter_id==='sefd').value};
+    return {value:config.soap_payload.geometry.polygons.parameters[1].position[1],
+      bound:world.data.optimization.variables[0].targets[0].input_ref===detector.input_ref,
+      reference:bindings.reference};
+  },{base,name,scenario});
+  await btn(board,'Мир и модели').click();
+  if(scenario==='S02'){
+    expect(physical.value).toBe(1800);
+    await btn(board,'Python мира').click();
+    await expect(board.getByLabel('Код мира на Python')).toHaveValue(/1800(?:\.0)? \* u.Jy/,{timeout:15000});
+  }else{
+    expect(physical.value).toBe(3.5);expect(physical.bound).toBe(true);
+    expect(physical.reference).toBe('screen-reference');
+    await board.locator('.world-canvas .react-flow__node[data-id^="model:telescope-trial"]').click();
+    const surface=board.getByRole('region',{name:'Геометрия SOAP',exact:true});
+    await surface.getByRole('combobox').selectOption('polygons/1');await expect(surface).toContainText('-1.025, 3.5, 0');
+  }
+  console.log(JSON.stringify({scenario, file:'world.py', boardValue:physical.value,
+    applyInCodeServerToOpenBoardMs:boardUpdateMs}));
 } catch(error){
   console.error(error.message.slice(0,420));
 

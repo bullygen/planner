@@ -8,7 +8,7 @@ import psutil
 
 from aps_app.jobs.compute_budget import DEFAULT_LIMITS, default_limits, validate_limits
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def resource_ceilings():

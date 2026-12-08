@@ -63,7 +63,6 @@ class SpacecraftCallbacks:
         self._model_identity = None
         self._identity_observed = False
         self.duration_hints = {}
-        self.last_operation_readiness = {}
         self.violation_codes = set()
         self.unconfirmed_statuses = set()
         self.native_evaluations = 0
@@ -241,9 +240,9 @@ class SpacecraftCallbacks:
             from planner.domain.simulation import native_result_view
             native = native_result_view(result.provenance.get("soap_result"))
             computation = native.get("status", "SUCCESS" if result.success else "INFEASIBLE")
-            missing_evidence = {"SOAP_OUTPUT_INVALID", "SOAP_TRACE_INCOMPLETE", "TELEMETRY_MISSING",
-                                "DUMP_TELEMETRY_MISSING", "STABILIZATION_TELEMETRY_MISSING",
-                                "MOUNT_DYNAMICS_UNKNOWN", "SHIELD_GEOMETRY_UNCONFIRMED"}
+            missing_evidence = {"1225_SOAP_OUTPUT_INVALID", "1230_SOAP_TRACE_INCOMPLETE", "1495_TELEMETRY_MISSING",
+                                "0353_DUMP_TELEMETRY_MISSING", "1314_STABILIZATION_TELEMETRY_MISSING",
+                                "0742_MOUNT_DYNAMICS_UNKNOWN", "1195_SHIELD_GEOMETRY_UNCONFIRMED"}
             if computation == "SUCCESS" and any(v.severity == "unknown" or v.code in missing_evidence
                                                  for v in result.feedback.violations):
                 computation = "OUTPUT_INVALID"
@@ -254,9 +253,6 @@ class SpacecraftCallbacks:
             if computation not in ("SUCCESS", "INFEASIBLE"):
                 answer["success"] = False
                 self.unconfirmed_statuses.add(computation)
-            if not answer["success"]:
-                from planner.plugins.scheduler.optimization.initial_assignment import measured_starts
-                answer["required_starts_s"] = measured_starts([v.to_dict() for v in result.feedback.violations])
             if evidence or duration_only:
                 from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
                 answer["evidence"] = native_evidence(result)
@@ -288,7 +284,6 @@ class SpacecraftCallbacks:
 
     def operation(self, request):
         """Компиляция резервирует duration; последовательная оценка исполняет prefix."""
-        self.last_operation_readiness = {}
         self.counters["operation_provider_calls"] += 1
         count_gds(operation_provider_calls=1)
         goal = self.goals[request.after]
@@ -333,7 +328,6 @@ class SpacecraftCallbacks:
         if body and request.after == max(body, key=lambda record: (record[1], record[0]))[0]:
             horizon = self.forecast_end_s
         result = self.replay(records, horizon, context)
-        self.last_operation_readiness = result.get("required_starts_s", {})
         answer.status = self.duration_status(result)
         answer.certificate, answer.diagnostic = result["certificate"], ", ".join(result["violations"])
         if result["success"]:
@@ -425,11 +419,11 @@ class SpacecraftCallbacks:
                 if probe["computation_status"] == "STRUCTURAL_INVALID":
                     answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, ", ".join(probe["violations"])
                 else:
-                    answer.status, answer.diagnostic = gds.DurationStatus.UNKNOWN, "SOAP_DURATION_EVIDENCE_MISSING"
+                    answer.status, answer.diagnostic = gds.DurationStatus.UNKNOWN, "1216_SOAP_DURATION_EVIDENCE_MISSING"
                 return answer
             if not row["is_observed"]:
                 answer.status = self.duration_status(probe) if not probe["success"] else gds.DurationStatus.UNKNOWN
-                answer.diagnostic = ", ".join(probe["violations"]) or "SOAP_DURATION_UNCONFIRMED"
+                answer.diagnostic = ", ".join(probe["violations"]) or "1218_SOAP_DURATION_UNCONFIRMED"
                 return answer
             seconds = row["native_reported_duration_s"]
             durations = [max(1, math.ceil(seconds/quantum-1e-8)) * quantum]
@@ -452,7 +446,7 @@ class SpacecraftCallbacks:
                 if measured:
                     row = self._duration_measurement(result, goal)
                     if row is None or not row["is_observed"]:
-                        answer.status, answer.diagnostic = gds.DurationStatus.UNKNOWN, "SOAP_DURATION_UNCONFIRMED"
+                        answer.status, answer.diagnostic = gds.DurationStatus.UNKNOWN, "1218_SOAP_DURATION_UNCONFIRMED"
                         return answer
                     self.transition_measurements[result["certificate"]] = row
                 answer.seconds, answer.status = duration, gds.DurationStatus.FEASIBLE

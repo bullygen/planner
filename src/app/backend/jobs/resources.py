@@ -14,8 +14,8 @@ from aps_app.db.schema import (
     resource_quotas,
     resource_reservations,
 )
-from planner.errors import PlannerError
-from planner.storage.local_project_store import digest, json_bytes
+from planner.errors import PlannerError, error_code
+from planner.domain.content import digest, json_bytes
 
 
 def encoded(value):
@@ -166,22 +166,22 @@ class ResourceStore:
     def reason(self, connection, pool, job, *, executor='connected'):
         table = resource_reservations
         if connection.execute(select(table.c.job_id).where(table.c.job_id == job['id'], table.c.released_at.is_(None))).first():
-            return {'code': 'PREVIOUS_EXECUTOR_NOT_STOPPED'}
+            return {'code': '0929_PREVIOUS_EXECUTOR_NOT_STOPPED'}
         document = connection.execute(select(job_resource_requests.c.document).where(job_resource_requests.c.job_id == job['id'])).scalar_one_or_none()
         if document is None:
-            return {'code': 'RESOURCE_REQUEST_NOT_INDEXED'} if pool else None
+            return {'code': '1052_RESOURCE_REQUEST_NOT_INDEXED'} if pool else None
         request = json.loads(document)
         required = request['requirements'].get('executor')
         if required and (pool is None or pool['executor'] != required or executor != required):
-            return {'code': 'RESOURCE_EXECUTOR_UNAVAILABLE'}
+            return {'code': '1031_RESOURCE_EXECUTOR_UNAVAILABLE'}
         if pool is None:
             return None
         if not pool['enabled'] or job['execution_kind'] not in pool['kinds']:
-            return {'code': 'RESOURCE_POOL_UNAVAILABLE'}
+            return {'code': '1043_RESOURCE_POOL_UNAVAILABLE'}
         if pool['environments'] is not None and request['engine_digest'] not in pool['environments']:
-            return {'code': 'RESOURCE_ENVIRONMENT_UNAVAILABLE'}
+            return {'code': '1029_RESOURCE_ENVIRONMENT_UNAVAILABLE'}
         if request['requirements'].get('gpu_count', 0):
-            return {'code': 'GPU_ADMISSION_UNAVAILABLE'}
+            return {'code': '0479_GPU_ADMISSION_UNAVAILABLE'}
         checks = [(pool['capacity'], self.usage(connection, table.c.pool_id == pool['id']), 'POOL')]
         for scope, subject, column in [('user', job['owner'], table.c.owner), ('project', job['project_id'], table.c.project_id)]:
             quota = connection.execute(select(resource_quotas.c.capacity).where(
@@ -191,9 +191,9 @@ class ResourceStore:
         for limits, used, scope in checks:
             for key, amount in {'cpu_count': request['cpu_count'], 'rss_bytes': request['rss_bytes'], 'max_jobs': 1}.items():
                 if amount > limits[key]:
-                    return {'code': 'RESOURCE_REQUEST_EXCEEDS_' + scope, 'resource': key, 'requested': amount, 'limit': limits[key]}
+                    return {'code': error_code('RESOURCE_REQUEST_EXCEEDS_' + scope), 'resource': key, 'requested': amount, 'limit': limits[key]}
                 if amount + used[key] > limits[key]:
-                    return {'code': 'RESOURCE_' + scope + '_BUSY', 'resource': key}
+                    return {'code': error_code('RESOURCE_' + scope + '_BUSY'), 'resource': key}
         return None
 
     @staticmethod

@@ -67,7 +67,7 @@ class JobEnvelope(Entity):
 
     def content_key(self):
         """Stable across process restarts and independent of job ID or submission time."""
-        from planner.storage.local_project_store import digest
+        from planner.domain.content import digest
         return digest({'contract': self.operation_contract,
             'input_digest': digest({'project': self.project_fingerprint,
                 'snapshot': self.input_project.sha256,

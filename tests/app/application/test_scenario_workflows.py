@@ -8,19 +8,6 @@ from aps_app.jobs import scenario_runner
 from planner.domain import DataProduct, EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
 
-from planner.integration import PlannerOperation
-
-
-class Scale(PlannerOperation):
-    OPERATION = 'laboratory__scale'
-
-    def _laboratory__scale_dataproduct(self, obj, attributes):
-        if attributes['factor'] == 0:
-            raise PlannerError('LAB_INVALID_FACTOR', 'Нулевой коэффициент запрещён моделью')
-        return self.keep(DataProduct(name='scaled', format_id='lab-1.0',
-                                     data={'value': obj.data['value'] * attributes['factor']}))
-
-
 def graph(steps):
     return PipelineDefinition(name='experiment', profile=EngineProfile(name='explicit-inputs'), steps=steps)
 

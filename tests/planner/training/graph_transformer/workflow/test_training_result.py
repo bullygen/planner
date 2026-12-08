@@ -69,6 +69,10 @@ def test_canonical_report_uses_selected_epoch_and_marks_unmeasured_splits(result
     assert report['metrics']['test'] == {'status': 'not_recorded', 'benchmarks': {}}
     assert report['metrics']['ood_test'] == {'status': 'not_recorded', 'benchmarks': {}}
     assert report['promotion_recommendation'] == 'MANUAL_REVIEW'
+    legacy_reasons = ['BENCHMARK_MISSING:l1', 'BENCHMARK_MISSING:l2']
+    legacy_report = {**report, 'recommendation_reasons': legacy_reasons}
+    assert validate_training_result(legacy_report)['recommendation_reasons'] == legacy_reasons
+
     assert report['run_metadata']['code_commit'] is None
     assert report['run_metadata']['availability']['code_commit'] == 'not_recorded'
     assert {ref['role'] for ref in report['checkpoints']} == {'model-weights', 'training-resume'}
@@ -97,8 +101,8 @@ def test_recommendations_require_saved_current_evidence_for_each_role(result_fix
     assert bool(result['recommendation_reasons']) == (expected != 'VALIDATED')
 
 
-@pytest.mark.parametrize('damage,code', [('weights', 'BENCHMARK_MODEL_MISMATCH'), ('dataset', 'BENCHMARK_MODEL_MISMATCH'),
-    ('metrics', 'BENCHMARK_EVIDENCE_MISMATCH'), ('file', 'ARTIFACT_CORRUPTED'), ('duplicate', 'BENCHMARK_ROLE_DUPLICATE')])
+@pytest.mark.parametrize('damage,code', [('weights', '0125_BENCHMARK_MODEL_MISMATCH'), ('dataset', '0125_BENCHMARK_MODEL_MISMATCH'),
+    ('metrics', '0122_BENCHMARK_EVIDENCE_MISMATCH'), ('file', '0085_ARTIFACT_CORRUPTED'), ('duplicate', '0130_BENCHMARK_ROLE_DUPLICATE')])
 def test_wrong_or_corrupted_benchmark_cannot_support_recommendation(result_fixture, damage, code):
     planner, run, benchmark = result_fixture
     item = benchmark('l2')

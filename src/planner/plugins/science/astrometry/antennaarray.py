@@ -267,7 +267,7 @@ class FisherScienceEngine:
                         spec.get('metric') == 'time_to_eop_information_threshold_s'
                         for spec in scenario.config.get('objectives', []))
         if requested and result.provenance.get('eop_information_status') in {'not_reached', 'no_observations'}:
-            return {'feasibility_reason': 'EOP_INFORMATION_THRESHOLD_NOT_REACHED',
+            return {'feasibility_reason': '0390_EOP_INFORMATION_THRESHOLD_NOT_REACHED',
                     'physical_execution_confirmed': True, 'science_objective_available': False}
         return {}
 

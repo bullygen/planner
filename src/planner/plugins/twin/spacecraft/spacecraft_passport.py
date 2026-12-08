@@ -5,6 +5,7 @@
 """
 
 import math
+from typing import NamedTuple
 
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
@@ -12,29 +13,32 @@ from planner.plugins.parameters import ParameterRegistry
 
 # Только семантически тождественные входы. Масса платформы НЕ присваивается
 # soap_payload.spacecraft.mass; запас топлива НЕ подменяется предельной заправкой.
+class ParameterBinding(NamedTuple):
+    path: tuple[str, ...]
+    unit: str
+    label: str
+    quantity: str
+
+
 BINDINGS = {
-    "solar.array_area": (("resources", "solar_array", "area_m2"), "m2"),
-    "solar.efficiency_bol": (("resources", "solar_array", "efficiency_bol"), "1"),
-    "solar.degradation_fraction": (("resources", "solar_array", "degradation_fraction"), "1"),
-    "battery.capacity": (("resources", "battery", "capacity_ah"), "A h"),
-    "battery.bus_voltage": (("resources", "battery", "bus_voltage_v"), "V"),
-    "thermal.heat_capacity": (("resources", "thermal", "heat_capacity_j_k"), "J/K"),
-    "thermal.emissivity": (("resources", "thermal", "emissivity"), "1"),
-    "thermal.radiator_area": (("resources", "thermal", "radiator_area_m2"), "m2"),
-    "thermal.max_temperature": (("resources", "thermal", "max_temperature_k"), "K"),
-}
-
-
-DEFINITIONS = {
-    'solar.array_area': ('Активная площадь солнечных батарей', 'area', 'm2'),
-    'solar.efficiency_bol': ('КПД фотоэлементов в начале эксплуатации', 'dimensionless', '1'),
-    'solar.degradation_fraction': ('Утрата начального КПД в объявленной модели', 'dimensionless', '1'),
-    'battery.capacity': ('Ёмкость аккумулятора как электрический заряд', 'charge', 'A h'),
-    'battery.bus_voltage': ('Напряжение шины для пересчёта Ah в энергию', 'voltage', 'V'),
-    'thermal.heat_capacity': ('Тепловая ёмкость выбранного изотермического узла', 'heat_capacity', 'J/K'),
-    'thermal.emissivity': ('Излучательная способность радиатора выбранного узла', 'dimensionless', '1'),
-    'thermal.radiator_area': ('Площадь радиатора выбранного узла', 'area', 'm2'),
-    'thermal.max_temperature': ('Верхняя допустимая температура выбранного узла', 'temperature', 'K'),
+    'solar.array_area': ParameterBinding(('resources', 'solar_array', 'area_m2'), 'm2',
+        'Активная площадь солнечных батарей', 'area'),
+    'solar.efficiency_bol': ParameterBinding(('resources', 'solar_array', 'efficiency_bol'), '1',
+        'КПД фотоэлементов в начале эксплуатации', 'dimensionless'),
+    'solar.degradation_fraction': ParameterBinding(('resources', 'solar_array', 'degradation_fraction'), '1',
+        'Утрата начального КПД в объявленной модели', 'dimensionless'),
+    'battery.capacity': ParameterBinding(('resources', 'battery', 'capacity_ah'), 'A h',
+        'Ёмкость аккумулятора как электрический заряд', 'charge'),
+    'battery.bus_voltage': ParameterBinding(('resources', 'battery', 'bus_voltage_v'), 'V',
+        'Напряжение шины для пересчёта Ah в энергию', 'voltage'),
+    'thermal.heat_capacity': ParameterBinding(('resources', 'thermal', 'heat_capacity_j_k'), 'J/K',
+        'Тепловая ёмкость выбранного изотермического узла', 'heat_capacity'),
+    'thermal.emissivity': ParameterBinding(('resources', 'thermal', 'emissivity'), '1',
+        'Излучательная способность радиатора выбранного узла', 'dimensionless'),
+    'thermal.radiator_area': ParameterBinding(('resources', 'thermal', 'radiator_area_m2'), 'm2',
+        'Площадь радиатора выбранного узла', 'area'),
+    'thermal.max_temperature': ParameterBinding(('resources', 'thermal', 'max_temperature_k'), 'K',
+        'Верхняя допустимая температура выбранного узла', 'temperature'),
 }
 
 
@@ -65,7 +69,7 @@ def binding_report(scenario, registry):
             report.append({"parameter_id": record.parameter_id, "status": "not_bound",
                            "reason": "Нет тождественного числового входа этой модели"})
             continue
-        path, unit = binding
+        path, unit = binding.path, binding.unit
         current = configuration_value(scenario.config, path)
         row = {"parameter_id": record.parameter_id, "path": list(path), "model_unit": unit}
         if current is None:

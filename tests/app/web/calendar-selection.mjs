@@ -13,7 +13,7 @@ export async function markField(picker,id){
   await input.check();
 }
 export async function applySelection(picker){
-  const dialog=picker.page().getByRole('dialog',{name:'Календарь расписания'});
+  const dialog=picker.page().getByRole('region',{name:'Календарь расписания'});
   await picker.getByRole('button',{name:/^Сохранить выбор/}).click();
   const plots=dialog.getByRole('button',{name:/^Графики \(/});
   if(await plots.count() && await plots.getAttribute('aria-expanded')==='false')await plots.click();

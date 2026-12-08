@@ -105,7 +105,7 @@ def main(worker=None):
                 receipt['reference'] = 'four PPO steps with L2/L3 rewards; no policy-quality claim'
 
         assert_request_rejected(api, operation, subject, attributes | {'unexpected_control': True},
-                                code='OPERATION_PARAMETERS_INVALID')
+                                code='0797_OPERATION_PARAMETERS_INVALID')
         if worker is not None:
             worker(store, project, api, operation, subject, attributes, receipt, verify, args)
         else:

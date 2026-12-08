@@ -28,7 +28,7 @@ def test_failed_downlink_does_not_free_storage_and_initial_critical_persists():
     _, _, failed = spacecraft_resource_trace(plan, failed_downlinks={"downlink"})
     assert successful["storage_used_bytes"][0] == 0
     assert failed["storage_used_bytes"][0] == 1000
-    assert errors[0].code == "BATTERY_CRITICAL" and errors[0].time_range == [0., 0.]
+    assert errors[0].code == "0116_BATTERY_CRITICAL" and errors[0].time_range == [0., 0.]
     assert failed["thermal_status"] == "lumped_unconfirmed_inputs"
 
 
@@ -86,5 +86,5 @@ def test_native_rollback_with_repeated_timestamps_rejects_probe_without_crashing
     plan = check_schedule(ScheduleCandidate(name="probe", scenario=source.scenario, goals=source.goals, actions=[action]))
     result = SoapTwin(simulator=FailedProbe()).simulate_nominal(plan)
     assert not result.success and not result.executed_actions
-    assert "SOAP_OUTPUT_INVALID" in {v.code for v in result.feedback.violations}
+    assert "1225_SOAP_OUTPUT_INVALID" in {v.code for v in result.feedback.violations}
     assert any("timestamps are not strictly increasing" in str(v.observed) for v in result.feedback.violations)

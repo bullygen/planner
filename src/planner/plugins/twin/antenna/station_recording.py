@@ -42,7 +42,7 @@ def record(scene, actions):
             size = math.ceil(rate*action.duration_s/8)
             total = used.get(feed,0)+size
             if rate>spec['writer_bps'] or total>spec['capacity_bytes']:
-                errors.append(Violation(name='record-'+action.name+'-'+feed,code='GROUND_RECORDING_LIMIT',
+                errors.append(Violation(name='record-'+action.name+'-'+feed,code='0483_GROUND_RECORDING_LIMIT',
                     message='Электроника приёмника не может полностью записать экспозицию',
                     activity_ids=[action.name],time_range=[action.start_s,action.get_end_s()],
                     observed={'feed':feed,'required_bytes':total,'rate_bps':rate},

@@ -44,7 +44,7 @@ try{
     await writeFile(path.join(out,'method-job.json'),JSON.stringify({...await reply.json(),rev,name},null,2));
   }else{
     const job=JSON.parse(await readFile(path.join(out,'method-job.json'),'utf8'));
-    await button('Календарь').click();const pane=page.getByRole('dialog',{name:'Календарь расписания'});
+    await button('Календарь').click();const pane=page.getByRole('region',{name:'Календарь расписания'});
     await pane.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
     await pane.getByLabel('Выход расписания').selectOption('schedule');
     const picker=await openSelection(pane);

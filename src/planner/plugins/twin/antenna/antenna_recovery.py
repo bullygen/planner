@@ -145,11 +145,11 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
                 row.update(science_comparison(nominal, actual, receipt['at_s']))
                 row.update(quality_pass=actual['quality_pass'], science=actual)
         except PlannerError as error:
-            if error.code in {'CANCELLED', 'COMPUTE_BUDGET', 'DEADLINE_EXCEEDED', 'PROVENANCE_INPUT_CHANGED',
-                              'ENGINE_PROVENANCE_INVALID', 'ROLLOUT_CONTRACT_INVALID', 'ARTIFACT_CHANGED', 'ARTIFACT_CORRUPTED'}:
+            if error.code in {'0196_CANCELLED', '0210_COMPUTE_BUDGET', '0255_DEADLINE_EXCEEDED', '0953_PROVENANCE_INPUT_CHANGED',
+                              '0373_ENGINE_PROVENANCE_INVALID', '1067_ROLLOUT_CONTRACT_INVALID', '0084_ARTIFACT_CHANGED', '0085_ARTIFACT_CORRUPTED'}:
                 raise
             row.update(error={'code': error.code, 'message': error.message, 'details': error.details}, error_phase=phase)
-            if error.code == 'RECOVERY_EXECUTION_UNCONFIRMED':
+            if error.code == '0990_RECOVERY_EXECUTION_UNCONFIRMED':
                 row['repair_success'] = False
         finally:
             row.setdefault('replanning_wall_s', perf_counter()-started)

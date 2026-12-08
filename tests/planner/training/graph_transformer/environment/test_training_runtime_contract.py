@@ -103,7 +103,7 @@ def test_unknown_instrument_ood_uses_baseline_without_proposal_or_teacher(runtim
     data.bundle.ood = lambda *args, **kwargs: {'detected': True, 'reasons': ['literal']}
     result = inference.infer_schedule(data.planner, data.entry, data.intent, {'mode': 'teacher_assist'})
     assert data.events == [('plan', 42)]
-    assert result.diagnostics['learned']['fallback']['reason'] == 'OUT_OF_DISTRIBUTION'
+    assert result.diagnostics['learned']['fallback']['reason'] == '0851_OUT_OF_DISTRIBUTION'
 
 
 def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_fixture, monkeypatch, tmp_path):

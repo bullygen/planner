@@ -136,7 +136,7 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
     receivers['GP4']['rf_range_ghz'][0] = 234.
     with pytest.raises(PlannerError, match='CALIBRATION_UPDATE_INVALID') as error:
         apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receivers)
-    assert error.value.details['detail'].startswith('BAND_INVALID:')
+    assert error.value.details['detail'].startswith('0114_BAND_INVALID:')
     receivers['GP4']['rf_range_ghz'][0] = 230.
     updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receivers)
     assert updated.provenance['receiver_bands'] == receivers

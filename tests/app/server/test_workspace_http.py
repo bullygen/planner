@@ -39,7 +39,7 @@ def test_scoped_workspace_transport_revocation_and_source_drafts(tmp_path):
         assert bad.status_code == 200
         apply = credential.post(url + '/apply', headers={'Idempotency-Key': 'apply'}, json={
             'version': 2, 'base_revision': saved['revision'], 'graph_name': 'new', 'bindings': {}})
-        assert apply.status_code == 400 and apply.json()['code'] == 'SOURCE_SYNTAX'
+        assert apply.status_code == 400 and apply.json()['code'] == '1299_SOURCE_SYNTAX'
         assert owner.get(root + '/branches/work').json()['revision'] == saved['revision']
         assert credential.get(url + '/file', params={'path': 'workflow.py'}).json()['text'] == 'broken('
         assert credential.post(url + '/disconnect', json={}).status_code == 200

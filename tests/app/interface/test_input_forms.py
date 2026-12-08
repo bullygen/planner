@@ -27,7 +27,7 @@ def test_http_empty_project_save_reopen_new_version_and_failed_save(tmp_path):
         invalid['name'] = 'missing-epoch'
         invalid['scenario'].pop('epoch_utc')
         rejected = client.post(route+'/operations/configure', json={'fingerprint': version, 'attributes': {'entity': invalid}})
-        assert rejected.status_code == 400 and rejected.json()['code'] == 'INPUT_FORM_VALUE_INVALID'
+        assert rejected.status_code == 400 and rejected.json()['code'] == '0510_INPUT_FORM_VALUE_INVALID'
         assert 'Начало сеанса' in rejected.json()['message']
         assert client.get(route).json()['fingerprint'] == version
         modified = deepcopy(saved)

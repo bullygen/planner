@@ -135,7 +135,7 @@ def test_name_conflict_preserves_all_old_objects_and_preview(preparation):
     ws, job = produce(entities); value = preview(service, project, ws, job, 'conflict')
     assert value['status'] == 'conflicted'
     result = adopt(service, project, ws, value, 'conflict-apply')
-    assert result['code'] == 'PREPARATION_NAME_CONFLICT'
+    assert result['code'] == '0922_PREPARATION_NAME_CONFLICT'
     current = service.projects.read(project, 'work', 'owner')
     assert 'first-new' not in current['project']['items'] and current['project']['items']['world']['data']['width_m'] == 1.5
     assert service.preparation_document(project, 'owner', ws['id'], value['request_id'])['entities'] == entities
@@ -160,7 +160,7 @@ def test_changed_code_and_foreign_workspace_are_rejected(preparation):
             job_id=job, output_name='project', request_key='other', source_guard=check_server_input_paths)
     value = preview(service, project, ws, job)
     service.save(project, 'owner', ws['id'], version=ws['version'], changes={'prepare.py': '# changed'}, request_key='later')
-    assert adopt(service, project, ws, value)['code'] == 'WORKSPACE_CONFLICT'
+    assert adopt(service, project, ws, value)['code'] == '1645_WORKSPACE_CONFLICT'
     current = service.read(project, 'owner', ws['id'])
     with pytest.raises(PlannerError, match='PREPARATION_STALE'):
         preview(service, project, current, job, 'stale')
@@ -200,7 +200,7 @@ def test_branch_change_after_preview_requires_a_new_review(preparation):
     changed = service.projects.configure(project, 'work', 'owner', base_revision=ws['base_revision'],
         entity=DataProduct(name='concurrent', format_id='fixture', data={}).to_dict())
     assert changed['status'] == 'accepted'
-    assert adopt(service, project, ws, value)['code'] == 'REVISION_CONFLICT'
+    assert adopt(service, project, ws, value)['code'] == '1061_REVISION_CONFLICT'
     assert 'world' not in service.projects.read(project, 'work', 'owner')['project']['items']
 
 

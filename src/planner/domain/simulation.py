@@ -128,7 +128,7 @@ class SimulatorResultEnvelope(Entity):
             return False
         if self.duration_seconds is not None and not math.isfinite(self.duration_seconds):
             return False
-        return all(set(issue) == {'severity', 'code', 'message', 'description'}
+        return all(set(issue) - {'source_code'} == {'severity', 'code', 'message', 'description'}
                    and all(isinstance(value, str) for value in issue.values()) for issue in self.issues)
 
     @classmethod

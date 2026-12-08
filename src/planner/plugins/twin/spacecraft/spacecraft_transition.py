@@ -57,13 +57,13 @@ def action_duration_feedback(schedule, native):
                 # Repair резервирует ближайшее целое число базовых квантов.
                 quantum = schedule.scenario.time_quantum_s
                 hints[action.goal_id] = math.ceil((reported - 1e-8) / quantum) * quantum
-                errors.append(Violation(name="native-duration-" + action.name, code="SLEW_DURATION_TOO_SHORT",
+                errors.append(Violation(name="native-duration-" + action.name, code="1211_SLEW_DURATION_TOO_SHORT",
                     message="SOAP сообщил срок перенаведения больше выделенного интервала",
                     activity_ids=[action.name], observed=reported, limit=action.duration_s,
                     time_range=[action.start_s, action.get_end_s()]))
         return errors, hints, measurements
     except (OSError, ValueError, KeyError, TypeError, OverflowError, PlannerError) as error:
-        return [Violation(name="native-duration-invalid", code="SOAP_DURATION_OUTPUT_INVALID", severity="unknown",
+        return [Violation(name="native-duration-invalid", code="1217_SOAP_DURATION_OUTPUT_INVALID", severity="unknown",
                           message="Нельзя сопоставить native длительности с действиями", observed=str(error))], {}, []
 
 
@@ -164,13 +164,13 @@ def complete_projected_pointing(local, twin):
             duration = callbacks.transition(SimpleNamespace(after=index, start_seconds=previous_end,
                                             state=callbacks.state(records), context=context))
             if duration.status != gds.DurationStatus.FEASIBLE:
-                return [], Violation(name="projected-slew", code="SYSTEM_POINTING_UNCONFIRMED",
+                return [], Violation(name="projected-slew", code="1418_SYSTEM_POINTING_UNCONFIRMED",
                     message=duration.diagnostic or "Двойник не подтвердил наведение по предшествующим действиям",
                     activity_ids=[action.goal_id],
                     severity="hard" if duration.status == gds.DurationStatus.INFEASIBLE else "unknown")
             earliest = previous_end + duration.seconds
             if earliest > action.start_s + 1e-8:
-                return [], Violation(name="projected-slew", code="SYSTEM_POINTING_GAP",
+                return [], Violation(name="projected-slew", code="1417_SYSTEM_POINTING_GAP",
                     message="До экспозиции не хватает времени для измеренного поворота",
                     activity_ids=[action.goal_id], observed={"available_s": action.start_s-previous_end,
                         "required_s": duration.seconds, "earliest_start_s": earliest})

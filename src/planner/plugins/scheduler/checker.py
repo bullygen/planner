@@ -54,14 +54,14 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     if scenario.scenario == "antennaarray":
         checkpoint = execution_checkpoint(scenario)
         if checkpoint and checkpoint["resume_s"] > scenario.horizon_s:
-            fail("ANTENNA_RECOVERY_OUTSIDE_HORIZON", "Управляемое торможение заканчивается за горизонтом плана")
+            fail("0063_ANTENNA_RECOVERY_OUTSIDE_HORIZON", "Управляемое торможение заканчивается за горизонтом плана")
 
     for action in result.actions:
         if action.name in seen:
-            fail("ACTION_DUPLICATE", "Повторное имя действия", action)
+            fail("0005_ACTION_DUPLICATE", "Повторное имя действия", action)
         seen.add(action.name)
         if action.start_s < scenario.config.get("past_until_s", 0) and action.name not in fixed_names:
-            fail("LOCKED_PLAN", "Новое действие попало в зафиксированное прошлое", action)
+            fail("0646_LOCKED_PLAN", "Новое действие попало в зафиксированное прошлое", action)
         pending = False
         if allow_pending_auxiliary and scenario.scenario in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
@@ -70,38 +70,38 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
             if pending:
                 validate_auxiliary(action)
         if action.get_end_s() > scenario.horizon_s + 1e-8 and not pending:
-            fail("HORIZON", "Действие выходит за горизонт", action)
+            fail("0485_HORIZON", "Действие выходит за горизонт", action)
         if abs(action.start_s / scenario.time_quantum_s - round(action.start_s / scenario.time_quantum_s)) > 1e-6:
-            fail("TIME_GRID", "Начало действия не совпадает с временной сеткой", action)
+            fail("1504_TIME_GRID", "Начало действия не совпадает с временной сеткой", action)
         goal = goals.get(action.goal_id)
         if goal is None:
-            fail("GOAL_UNKNOWN", "Действие не связано с зарегистрированной целью", action)
+            fail("0477_GOAL_UNKNOWN", "Действие не связано с зарегистрированной целью", action)
         else:
             activities.setdefault(goal.name, []).append(action)
             if action.parameters.get('routine_clock_origin_s', 0.) != goal.parameters.get('routine_clock_origin_s', 0.):
-                fail('ROUTINE_CLOCK_MISMATCH', 'Действие и цель используют разные начала отсчёта процедуры', action)
+                fail('1073_ROUTINE_CLOCK_MISMATCH', 'Действие и цель используют разные начала отсчёта процедуры', action)
             if not routine_allowed(goal, action.start_s, duration_s=action.duration_s, sandbox=scenario.sandbox):
-                fail("ROUTINE_PRECONDITION", "Нарушено предусловие процедуры", action)
+                fail("1087_ROUTINE_PRECONDITION", "Нарушено предусловие процедуры", action)
             if goal.target_id != action.target_id or goal.kind != action.kind:
-                fail("GOAL_MISMATCH", "Действие не соответствует цели", action)
+                fail("0474_GOAL_MISMATCH", "Действие не соответствует цели", action)
             if set(goal.resources) != set(action.resources) or len(action.resources) != len(set(action.resources)):
-                fail("RESOURCE_MISMATCH", "Состав ресурсов не соответствует цели", action)
+                fail("1036_RESOURCE_MISMATCH", "Состав ресурсов не соответствует цели", action)
             if (resource_policy.demands(goal) != resource_policy.demands(action)
                     or resource_policy.action_class(goal) != resource_policy.action_class(action)):
-                fail('RESOURCE_MISMATCH', 'Изменены потребление ресурсов или класс совместимости цели', action)
+                fail('1036_RESOURCE_MISMATCH', 'Изменены потребление ресурсов или класс совместимости цели', action)
             if action.duration_s < goal.duration_s - 1e-8:
-                fail("DURATION", "Наблюдение короче требуемой экспозиции", action)
+                fail("0354_DURATION", "Наблюдение короче требуемой экспозиции", action)
             if goal.windows and not any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s for w in goal.windows):
-                fail("WINDOW", "Действие не помещается в разрешённое окно", action)
+                fail("1634_WINDOW", "Действие не помещается в разрешённое окно", action)
         if scenario.scenario == "antennaarray" and action.kind != 'receive':
             lower, upper = scenario.config["scan_duration_range_s"]
             if not lower <= action.duration_s <= upper:
-                fail("DURATION", "Длительность scan вне заданного диапазона", action)
+                fail("0354_DURATION", "Длительность scan вне заданного диапазона", action)
     for goal in goals.values():
         if not goal.optional and goal.name not in activities:
-            fail("GOAL_MISSING", f"Не выполнена обязательная цель {goal.name}")
+            fail("0475_GOAL_MISSING", f"Не выполнена обязательная цель {goal.name}")
         if len(activities.get(goal.name, [])) > 1:
-            fail("GOAL_DUPLICATE", f"Цель {goal.name} исполнена несколько раз")
+            fail("0473_GOAL_DUPLICATE", f"Цель {goal.name} исполнена несколько раз")
     errors.extend(resource_policy.violations(result.actions))
     if scenario.scenario in {'spacecraft', 'svlbi'}:
         from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
@@ -113,7 +113,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     result.diagnostics.pop('precedence_constraints', None)
     for constraint in scenario.config.get("constraints", []):
         if not scenario.sandbox and constraint.get("approval_state") != "released":
-            fail("CONSTRAINT_UNRELEASED", "Production допускает только утверждённые ограничения")
+            fail("0229_CONSTRAINT_UNRELEASED", "Production допускает только утверждённые ограничения")
         if constraint.get("kind") == "soft":
             continue
         kind = constraint.get("expression", {}).get("kind")
@@ -125,7 +125,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
                 before, after = activities.get(expression["before"], []), activities.get(expression["after"], [])
                 if after and (not before or not precedence_satisfied(expression, before[0].start_s,
                                                                      before[0].duration_s, after[0].start_s)):
-                    fail("PRECEDENCE", "Нарушено предшествование")
+                    fail("0911_PRECEDENCE", "Нарушено предшествование")
             except PlannerError as error:
                 fail(error.code, str(error))
         elif kind == "antenna_visit":
@@ -133,7 +133,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         elif kind == "formula":
             continue  # Общий контракт и явная область целей проверяются ниже.
         else:
-            fail("CONSTRAINT_UNSUPPORTED", "Checker не поддерживает тип ограничения")
+            fail("0230_CONSTRAINT_UNSUPPORTED", "Checker не поддерживает тип ограничения")
     from planner.domain.formula_constraints import snapshot_formulas, block_formulas, formula_satisfied
     result.diagnostics.pop('formula_constraints', None)
     try:
@@ -145,12 +145,12 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
                 action = by_goal.get(key)
                 if action is not None and not formula_satisfied(rule, start_s=action.start_s,
                         duration_s=action.duration_s, parameters=action.parameters):
-                    fail("CUSTOM_CONSTRAINT", "Нарушено заданное выражение: " + rule.reference, action)
+                    fail("0240_CUSTOM_CONSTRAINT", "Нарушено заданное выражение: " + rule.reference, action)
         if formulas or nested_formulas:
             result.diagnostics['formula_constraints'] = {'schema_version': 'hard-formulas-1.0',
                 'snapshot_rule_count': len(formulas), 'block_rule_count': len(nested_formulas)}
     except PlannerError as error:
-        if error.code in ('COMPUTE_BUDGET_EXHAUSTED', 'CANCELLED'):
+        if error.code in ('0212_COMPUTE_BUDGET_EXHAUSTED', '0196_CANCELLED'):
             raise
         fail(error.code, str(error))
     from planner.domain.preferences import soft_preferences, preference_report
@@ -160,14 +160,14 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         if preferences:
             result.diagnostics["soft_constraints"] = preference_report(preferences, result.actions)
     except PlannerError as error:
-        if error.code in ('COMPUTE_BUDGET_EXHAUSTED', 'CANCELLED'):
+        if error.code in ('0212_COMPUTE_BUDGET_EXHAUSTED', '0196_CANCELLED'):
             raise
         fail(error.code, str(error))
     locked = scenario.config.get("locked_actions", [])
     for saved in locked:
         actual = next((a for a in result.actions if a.name == saved["name"]), None)
         if actual is None or any(actual.to_dict().get(k) != v for k, v in saved.items() if k not in ("type", "provenance")):
-            fail("LOCKED_PLAN", "Изменён зафиксированный блок")
+            fail("0646_LOCKED_PLAN", "Изменён зафиксированный блок")
     from planner.domain.hierarchy import block_violations
     from planner.domain.precedence import block_precedences
     try:
@@ -199,7 +199,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
             from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
             selected_twin = SoapTwin()
         if selected_twin is None:
-            fail('TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
+            fail('1599_TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
         else:
             _check_selected_twin(result, selected_twin, errors, fail)
     if dynamics and not errors and result.blocks:
@@ -215,7 +215,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
             samples = spacecraft_state_samples(scenario, result.state_trace)
         else:
             samples = None
-            fail('TWIN_STATE_READER_REQUIRED', 'Для проверки состояний блоков нужен state_samples выбранного двойника')
+            fail('1602_TWIN_STATE_READER_REQUIRED', 'Для проверки состояний блоков нужен state_samples выбранного двойника')
         if samples is not None:
             errors.extend(block_trace_violations(result, samples))
     result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")
@@ -256,7 +256,7 @@ def _check_selected_twin(result, selected_twin, errors, fail):
         from planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
         errors.extend(data_violations(twin_result))
     if not twin_result.success and not twin_result.feedback.violations:
-        fail('TWIN_UNCONFIRMED', 'Цифровой двойник не подтвердил исполнение')
+        fail('1603_TWIN_UNCONFIRMED', 'Цифровой двойник не подтвердил исполнение')
     result.state_trace = twin_result.telemetry
     saved_feedback = twin_result.feedback.to_dict()
     saved_feedback['resource_profiles'] = []

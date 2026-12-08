@@ -143,7 +143,7 @@ def test_alternative_world_cannot_supply_a_better_receipt(tmp_path):
         reports.append(mp.materialize(mp.run_task(source, task='evaluate_asset_study')))
     foreign = reports[0].data['assets'][0]['analysis_result_name']
     response = mp.run_task(reports[1], task='collect_receiver_data', receiver_id='earth', sources={'main': {'channel_id': 'delivery', 'analysis_name': foreign}, 'oaim': 'delivery'}, raise_on_error=False)
-    assert not response.ok and 'RECEIVER_WORLD_MISMATCH' in response.error and (twin.calls == 4)
+    assert not response.ok and '0985_RECEIVER_WORLD_MISMATCH' in response.error and (twin.calls == 4)
 
 def test_equal_numerical_inputs_still_retain_distinct_asset_provenance(tmp_path):
     base = inputs()[0]

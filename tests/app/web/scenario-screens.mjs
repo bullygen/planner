@@ -10,7 +10,8 @@ if (!/^S0[1-9]$/.test(scenario) || !['world','schedule','edit','repair-contact',
 const directory = path.resolve('build/screenshots');
 await mkdir(directory,{recursive:true});
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport:{width:1600,height:1060}});
+const storageState=process.env.APS_BROWSER_STORAGE;
+const page=await browser.newPage({viewport:{width:1600,height:1060}, storageState});
 page.setDefaultTimeout(15000);
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
@@ -21,17 +22,31 @@ async function capture(name){
 }
 try{
   await page.goto(url+'/workbench/');
-  await page.getByLabel('Имя пользователя').fill('route-owner');
-  await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
-  await button(page,'Войти').click();
+  if(!storageState){
+    await page.getByLabel('Имя пользователя').fill('route-owner');
+    await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
+    await button(page,'Войти').click();
+  }
   await page.getByLabel('Найти проект').fill(project_id);
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await button(page.locator('[data-project-id="'+project_id+'"]'),'Открыть рабочую ветвь').click();
+  async function externalGenerator(){
+    const base='/api/v1/projects/'+project_id+'/branches/'+branch;
+    const source=await (await page.request.get(url+base+'/workflow?'+new URLSearchParams({object_name:graph}))).json();
+    const manifest=source.manifest;
+    if(!manifest?.parameters || !Object.values(manifest.sections.program.inputs).some(row=>row.prepared?.generator))
+      throw Error('Для этой проверки нужен принятый снимок отдельно установленного генератора');
+    const prepared=await (await page.request.get(url+base+'/preparation?'+new URLSearchParams({object_name:world}))).json();
+    if(prepared.status!=='prepared_snapshot')throw Error('Выберите снимок, принятый из задания подготовки');
+    return manifest;
+  }
   const editSeed = view==='edit-seed' || (view==='edit' && scenario==='S07');
   if(view==='generator-error'){
+    await externalGenerator();
     await inspectFailedPreparation(page,generator_error,{world,graph});
     if(errors.length)throw Error(errors.join('\n'));
   }else if(view==='edit-collection'){
+    await externalGenerator();
     const receipt=await editPreparedWorld(page,generator_edit,{world,graph,branch,project_id});
     if(errors.length)throw Error(errors.join('\n'));
     await writeFile(path.join(path.dirname(fixture),'collection-preparation.json'),JSON.stringify(receipt));
@@ -95,6 +110,7 @@ try{
       await expect(surface).toContainText('-1.025, 3.5, 0');
       await capture('surface-edited');
     }else if(view==='edit' && scenario==='S08'){
+      const manifest=await externalGenerator();
       await canvas.locator('.react-flow__node[data-id="model:telescope-trial"]').click();
       const controls=page.getByRole('region',{name:'Параметры генератора'});
       await button(controls,'Параметры генератора').click();
@@ -106,7 +122,9 @@ try{
       const saved=await response;
       if(!saved.ok())throw Error(await saved.text());
       const change=await saved.json(),ws=new URL(saved.url()).pathname.slice(0,-'/parameters'.length);
-      const source=await (await page.request.get(url+ws+'/file?path=main.py')).json();
+      const parameter=Object.values(manifest.parameters).find(value=>value.title==='Координата Y правой секции');
+      if(!parameter)throw Error('Проверяемая геометрия не объявлена во внешнем генераторе');
+      const source=await (await page.request.get(url+ws+'/file?'+new URLSearchParams({path:parameter.symbol.split(':')[0]}))).json();
       if(!source.text.includes('center_y_m = 3.5') || !source.text.includes('screen-trial-v2'))
         throw Error('Physical parameter and binding missing from source');
       await writeFile(path.join(path.dirname(fixture),'edit.json'),JSON.stringify({workspace:ws.split('/').at(-1),version:change.version}));
@@ -362,7 +380,7 @@ try{
     }
   }else{
     await button(page,'Календарь').click();
-    const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
+    const dialog=page.getByRole('region',{name:'Календарь расписания'});
     await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job_id);
     if(step)await dialog.getByLabel('Выход расписания').selectOption(step);
     if(view==='delivery-refusal'){
@@ -374,14 +392,14 @@ try{
       const diagnostics=(await response.json()).diagnostics;
       const failures=diagnostics.last_candidate_violations;
       const failure=failures.find(v=>v.code.startsWith('SYSTEM_DELIVERY_') && v.observed?.products?.length)
-        ?? failures.find(v=>v.code==='SYSTEM_POINTING_GAP' && v.observed?.required_s>v.observed?.available_s);
+        ?? failures.find(v=>v.code==='1417_SYSTEM_POINTING_GAP' && v.observed?.required_s>v.observed?.available_s);
       expect(failure).toBeTruthy();
       const violation=dialog.locator('details').filter({has:page.locator('summary').filter({hasText:failure.code+', '+failure.activity_ids.join(', ') + ','})}).last();
       await violation.locator(':scope > summary').click();
-      if(failure.code==='SYSTEM_POINTING_GAP'){
+      if(failure.code==='1417_SYSTEM_POINTING_GAP'){
         const data=await violation.locator('pre').innerText();
         expect(JSON.parse(data)).toEqual(failure.observed);
-        expect(failures.some(v=>v.code==='SYSTEM_DELIVERY_UNKNOWN' && !v.observed.products.length)).toBe(true);
+        expect(failures.some(v=>v.code==='1384_SYSTEM_DELIVERY_UNKNOWN' && !v.observed.products.length)).toBe(true);
       }else{
         await expect(violation).toContainText('Срок доставки '+failure.observed.deadline_s+' с');
         for(const product of failure.observed.products){
@@ -512,12 +530,18 @@ try{
       await expect(section).toContainText(evidence.passed===true?'Критерии сравнения пройдены':
         evidence.passed===false?'Критерии сравнения не пройдены':'Допуск неизвестен');
       expect(evidence.rows.length).toBeGreaterThan(0);
+      await section.locator('details > summary').click();
+      for(const identity of [evidence.model_hash,evidence.dataset_hash]){
+        expect(identity).toMatch(/^[a-f0-9]{64}$/i);
+        await expect(section).not.toContainText(identity);
+      }
       const methodsByFamily=new Map();
       for(const row of evidence.rows){
         methodsByFamily.set(row.family,(methodsByFamily.get(row.family) ?? 0)+Object.keys(row.methods).length);
       }
       for(const [family,count] of methodsByFamily){
-        await expect(section.getByRole('row').filter({hasText:family})).toHaveCount(count);
+        await expect.poll(()=>section.locator('[data-family]').evaluateAll(
+          (rows,name)=>rows.filter(row=>row.dataset.family===name).length,family)).toBe(count);
       }
       if(errors.length)throw Error(errors.join('\n'));
       await section.screenshot({path:path.join(directory,scenario+'-benchmark.png'),animations:'disabled'});

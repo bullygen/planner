@@ -53,14 +53,14 @@ class DumpFixture:
         for i, t in enumerate(self.crossings):
             lower = self.crossings[i-1] if i else 0.
             if schedule.scenario.horizon_s >= t and not any(lower <= a.start_s < a.get_end_s() < t for a in dumps):
-                errors.append(Violation(name=f"wheel-{i}", code="WHEEL_SATURATION", message="fixture", time_range=[t, t]))
+                errors.append(Violation(name=f"wheel-{i}", code="1632_WHEEL_SATURATION", message="fixture", time_range=[t, t]))
         for dump in dumps:
             durations[dump.parameters["stabilization_goal_id"]] = 79.
             if dump.duration_s < 20.:
-                errors.append(Violation(name=dump.name, code="DUMP_NOT_COMPLETED", message="fixture"))
+                errors.append(Violation(name=dump.name, code="0342_DUMP_NOT_COMPLETED", message="fixture"))
         for stabilization in (a for a in schedule.actions if a.kind == "stabilize_after_dump"):
             if stabilization.duration_s < 79.:
-                errors.append(Violation(name=stabilization.name, code="STABILIZATION_TOO_SHORT", message="fixture"))
+                errors.append(Violation(name=stabilization.name, code="1315_STABILIZATION_TOO_SHORT", message="fixture"))
         return TwinRunResult(name="fixture", schedule=schedule.clone(), success=not errors,
             executed_actions=[a.clone() for a in schedule.actions] if not errors else [],
             final_state={"quaternion_wxyz": schedule.scenario.config["soap_payload"]["spacecraft"]["quaternion"],
@@ -79,7 +79,7 @@ def test_saturation_inserts_dump_and_recompiles_measured_stabilization(scenario)
     assert (dump.start_s, dump.duration_s, stabilize.start_s, stabilize.duration_s) == (1., 20., 21., 79.)
     attempts = result.diagnostics["momentum_search"]["attempts"]
     assert attempts[0]["start_indices"] == []
-    assert any(a.get("reason") == "GOAL_WINDOW_EMPTY" for a in attempts)
+    assert any(a.get("reason") == "0478_GOAL_WINDOW_EMPTY" for a in attempts)
     assert any(a["duration_update"] > 0 for a in attempts)
     assert source.to_dict() == original
     assert [a.to_dict() for a in model.calls[-1].actions] == [a.to_dict() for a in result.actions]
@@ -150,7 +150,7 @@ def test_initial_limit_uses_input_before_first_native_output():
     assert not initial_wheel_violations(payload, [.9]*4, 140.)
     payload["control_systems"]["reaction_wheels"]["parameters"][0]["initial_speed"][0] = 100.
     errors = initial_wheel_violations(payload, [.9]*4, 140.)
-    assert errors[0].code == "WHEEL_INITIAL_LIMIT"
+    assert errors[0].code == "1631_WHEEL_INITIAL_LIMIT"
     assert errors[0].observed == pytest.approx(2.388)
     assert errors[0].time_range == [0., 140.]
 
@@ -175,7 +175,7 @@ def test_budget_exhaustion_is_not_infeasibility_proof():
     assert result.status == "TIMEOUT" and result.checked_hash is None
     assert result.diagnostics["momentum_search"]["budget_exhausted"]
     assert not result.diagnostics["momentum_search"]["global_optimum_proven"]
-    assert "MOMENTUM_SEARCH_EXHAUSTED" in {v.code for v in result.violations}
+    assert "0735_MOMENTUM_SEARCH_EXHAUSTED" in {v.code for v in result.violations}
 
 
 def test_l1_decision_variable_requests_early_dump_and_roundtrips_repaired_genome():
@@ -226,9 +226,9 @@ def test_reordered_grid_cannot_reinterpret_a_locked_dump_as_a_future_request():
 
 
 @pytest.mark.parametrize("mutation,code", [
-    ("duplicate", "MOMENTUM_CONFIG_INVALID"), ("nonfinite", "MOMENTUM_CONFIG_INVALID"),
-    ("request", "MOMENTUM_DECISION_INVALID"), ("past", "MOMENTUM_DECISION_INVALID"),
-    ("antenna", "MOMENTUM_SCENARIO_INVALID"), ("no_physics", "MOMENTUM_PHYSICS_REQUIRED")])
+    ("duplicate", "0730_MOMENTUM_CONFIG_INVALID"), ("nonfinite", "0730_MOMENTUM_CONFIG_INVALID"),
+    ("request", "0731_MOMENTUM_DECISION_INVALID"), ("past", "0731_MOMENTUM_DECISION_INVALID"),
+    ("antenna", "0734_MOMENTUM_SCENARIO_INVALID"), ("no_physics", "0733_MOMENTUM_PHYSICS_REQUIRED")])
 def test_invalid_search_contract_is_rejected_before_native(mutation, code):
     source, model = intent(), DumpFixture()
     config = source.scenario.config["momentum_management"]

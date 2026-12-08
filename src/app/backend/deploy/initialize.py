@@ -71,7 +71,7 @@ def initialize(data, manifest, identifier, pool, capacity, password_file, *, pre
         try:
             existing = registry.get(identifier)
         except PlannerError as error:
-            if error.code != "ENVIRONMENT_NOT_FOUND":
+            if error.code != "0384_ENVIRONMENT_NOT_FOUND":
                 raise
             existing = registry.publish(identifier, manifest, label="Вычисления APS")
         if existing["manifest_digest"] != manifest["digest"] or not existing["enabled"]:

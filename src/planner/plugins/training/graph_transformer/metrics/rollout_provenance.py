@@ -9,8 +9,8 @@ import json
 from planner.runtime.registry import implementation_manifest
 from planner.errors import PlannerError
 
-PROVENANCE_ERRORS = frozenset({'PROVENANCE_INPUT_CHANGED', 'ENGINE_PROVENANCE_INVALID',
-    'ROLLOUT_CONTRACT_INVALID', 'ARTIFACT_CHANGED', 'ARTIFACT_CORRUPTED'})
+PROVENANCE_ERRORS = frozenset({'0953_PROVENANCE_INPUT_CHANGED', '0373_ENGINE_PROVENANCE_INVALID',
+    '1067_ROLLOUT_CONTRACT_INVALID', '0084_ARTIFACT_CHANGED', '0085_ARTIFACT_CORRUPTED'})
 
 
 def passport(component, scenario=None):

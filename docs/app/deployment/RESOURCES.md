@@ -28,7 +28,7 @@ with TemporaryDirectory() as data_root:
 try:
     validate_limits({'cpu_count': True})
 except PlannerError as error:
-    assert error.code == 'COMPUTE_BUDGET_INVALID'
+    assert error.code == '0213_COMPUTE_BUDGET_INVALID'
 else:
     raise AssertionError('Логическое значение не является числом CPU')
 ```

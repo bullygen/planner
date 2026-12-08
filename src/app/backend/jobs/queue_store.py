@@ -26,7 +26,7 @@ from aps_app.db.schema import (
 )
 from aps_app.jobs.resources import ResourceStore, encoded, request_resources
 from planner.errors import PlannerError
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 STATES = frozenset({'QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED', 'CANCELLED',
                     'COMPLETE', 'FAILED', 'UNKNOWN_EXTERNAL_OUTCOME'})

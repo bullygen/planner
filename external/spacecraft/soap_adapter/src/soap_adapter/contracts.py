@@ -26,16 +26,16 @@ class SimulatorRequest:
 
     def __post_init__(self):
         if self.contract_version != "1.0":
-            raise SoapAdapterError("SIMULATOR_CONTRACT_UNSUPPORTED", "Поддерживается simulator contract 1.0")
+            raise SoapAdapterError("1200_SIMULATOR_CONTRACT_UNSUPPORTED", "Поддерживается simulator contract 1.0")
         if (any(not isinstance(value, str) or not value.strip() for value in (self.simulator, self.operation, self.request_id))
                 or not isinstance(self.payload, dict) or not isinstance(self.options, dict)):
-            raise SoapAdapterError("SIMULATOR_REQUEST_INVALID", "Нужны simulator, operation, request_id и JSON объекты payload/options")
+            raise SoapAdapterError("1206_SIMULATOR_REQUEST_INVALID", "Нужны simulator, operation, request_id и JSON объекты payload/options")
         try:
             # Не создавать большую JSON строку ради проверки конечности payload.
             for _ in json.JSONEncoder(allow_nan=False).iterencode([self.payload, self.options]):
                 pass
         except (TypeError, ValueError, OverflowError) as error:
-            raise SoapAdapterError("SIMULATOR_REQUEST_INVALID", "Payload/options должны быть конечными JSON данными") from error
+            raise SoapAdapterError("1206_SIMULATOR_REQUEST_INVALID", "Payload/options должны быть конечными JSON данными") from error
         object.__setattr__(self, "payload", deepcopy(self.payload))
         object.__setattr__(self, "options", deepcopy(self.options))
 
@@ -44,7 +44,7 @@ class SimulatorRequest:
         """Публичный envelope не принимает пропуски или неизвестные управляющие поля."""
         fields = {"contract_version", "request_id", "simulator", "operation", "payload", "options"}
         if not isinstance(value, dict) or set(value) != fields:
-            raise SoapAdapterError("SIMULATOR_REQUEST_INVALID", "Нужны ровно шесть полей simulator request 1.0")
+            raise SoapAdapterError("1206_SIMULATOR_REQUEST_INVALID", "Нужны ровно шесть полей simulator request 1.0")
         return cls(**value)
 
     def to_dict(self):

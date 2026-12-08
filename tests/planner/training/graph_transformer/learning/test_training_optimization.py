@@ -209,7 +209,7 @@ def test_epoch_failure_cleans_pending_gradient_and_does_not_step(monkeypatch, fa
             return super().add(FakeLoss(self.parameters[0], float(loss)), heads)
     monkeypatch.setattr(learning, 'GradientBatch', ArithmeticBatch)
     model = FakeModel(); optimizer = FakeOptimizer(model)
-    code = {'nonfinite': 'TRAINING_NONFINITE', 'cancel': 'RUN_CANCELLED', 'empty': 'TRAINING_LABELS_EMPTY'}[failure]
+    code = {'nonfinite': '1544_TRAINING_NONFINITE', 'cancel': 'RUN_CANCELLED', 'empty': '1542_TRAINING_LABELS_EMPTY'}[failure]
     with pytest.raises(PlannerError, match=code):
         learning.run_epoch(NS(control=None), model, optimizer, None, {}, config(batch_size=2),
             {'shuffle_buffer': 1, 'max_training_steps': 3}, stage=learning.STAGES[2],

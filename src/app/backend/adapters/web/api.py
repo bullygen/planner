@@ -42,7 +42,7 @@ traceback/пути и не маскируется под ошибку польз
     error_type = response.error_type
     if error_type == "PlannerError":
         code, separator, message = response.error.partition(": ")
-        if separator and re.fullmatch(r"[A-Z][A-Z0-9_]{1,100}", code):
+        if separator and re.fullmatch(r"(?:[0-9]{4}_)?[A-Z][A-Z0-9_]{1,100}", code):
             raise PlannerError(code, message, structured_details_available=False)
     # Имена wire-ошибок сопоставляются только с публичным экспортом закреплённого MSB.
     named = getattr(msb_arch, error_type, None) if error_type in msb_arch.__all__ else None
@@ -52,7 +52,7 @@ traceback/пути и не маскируется под ошибку польз
     raise PlannerError("OPERATION_FAILED", "Операция завершилась внутренней ошибкой; подробности сохранены в журнале")
 
 
-async def json_body(request):
+async def json_body(request, *required, optional=None, message=None, code='INPUT_INVALID'):
     """Ограниченный body не позволяет занять память произвольным config upload."""
     data = bytearray()
     async for block in request.stream():
@@ -65,6 +65,13 @@ async def json_body(request):
         raise PlannerError("JSON_INVALID", "Некорректный JSON") from error
     if not isinstance(value, dict):
         raise PlannerError("JSON_INVALID", "Ожидается JSON object")
+    if required or optional is not None:
+        fields = set(value)
+        if not fields.issuperset(required) or fields.difference(required, optional or ()):
+            if message is None:
+                message = ('Нужны ' + ', '.join(required[:-1]) + ' и ' + required[-1]
+                           if len(required) > 1 else 'Проверьте поля запроса')
+            raise PlannerError(code, message)
     return value
 
 
@@ -145,25 +152,25 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   'WORKSPACE_NOT_FOUND': 404, 'WORKSPACE_FILE_NOT_FOUND': 404,
                   'WORKSPACE_CONFLICT': 409, 'WORKSPACE_UNAPPLIED': 409,
                   "BRANCH_NOT_FOUND": 404, "REVISION_NOT_FOUND": 404, "DRAFT_NOT_FOUND": 404,
-                  "PROJECT_NOT_FOUND": 404, "PROJECT_OBJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.code, 400)
+                  "PROJECT_NOT_FOUND": 404, "PROJECT_OBJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.symbol, 400)
         return JSONResponse(error.to_dict(), status_code=status)
 
     @app.exception_handler(KeyError)
     @app.exception_handler(ValueError)
     async def invalid_input(_request, _error):
         """Не выводить введённые значения/системные пути в ответ на malformed input."""
-        return JSONResponse({"code": "INPUT_INVALID", "message": "Неверные поля, типы или значения запроса"}, status_code=400)
+        return JSONResponse({"code": "0511_INPUT_INVALID", "message": "Неверные поля, типы или значения запроса"}, status_code=400)
 
     @app.exception_handler(FileNotFoundError)
     async def missing_file(_request, _error):
         """Отсутствующий файл не раскрывает абсолютные пути сервера."""
-        return JSONResponse({"code": "FILE_NOT_FOUND", "message": "Файл или проект не найден"}, status_code=404)
+        return JSONResponse({"code": "0462_FILE_NOT_FOUND", "message": "Файл или проект не найден"}, status_code=404)
 
     @app.middleware("http")
     async def transport_policy(request, call_next):
         """HTTPS и browser isolation headers применяются также к static UI."""
         if request.url.scheme != "https" and not insecure and request.url.path != "/health":
-            return JSONResponse({"code": "HTTPS_REQUIRED", "message": "Требуется HTTPS; HTTP разрешается только ALLOW_INSECURE_LAN=true"}, status_code=400)
+            return JSONResponse({"code": "0488_HTTPS_REQUIRED", "message": "Требуется HTTPS; HTTP разрешается только ALLOW_INSECURE_LAN=true"}, status_code=400)
         origin = request.headers.get("origin")
         if origin and request.method not in ("GET", "HEAD", "OPTIONS"):
             try:
@@ -172,7 +179,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             except ValueError:
                 same_origin = False
             if not same_origin:
-                return JSONResponse({"code": "ORIGIN_FORBIDDEN", "message": "Недопустимый origin"}, status_code=403)
+                return JSONResponse({"code": "0848_ORIGIN_FORBIDDEN", "message": "Недопустимый origin"}, status_code=403)
         response = await call_next(request)
         gateway = getattr(app.state, 'workspace_gateway', None)
         ide_origin = ' ' + gateway.registry.csp_origin if gateway is not None else ''
@@ -250,10 +257,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.post('/api/v1/tokens')
     async def issue_token(request: Request):
         principal = authorize(request, mutation=True)
-        body = await json_body(request)
-        if (set(body) - {'project_id', 'scopes', 'audience', 'ttl_seconds', 'agent_id'}
-                or not {'project_id', 'scopes'} <= set(body)):
-            raise PlannerError('TOKEN_POLICY_INVALID', 'Нужны проект и список прав токена')
+        body = await json_body(request, 'project_id', 'scopes',
+            optional=('audience', 'ttl_seconds', 'agent_id'), message='Нужны проект и список прав токена', code='1508_TOKEN_POLICY_INVALID')
         return await run_in_threadpool(auth.issue_token, principal, **body)
 
     @app.get('/api/v1/tokens')
@@ -269,9 +274,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     async def publish_environment(environment_id: str, request: Request):
         from aps_app.catalogue.store import EnvironmentStore
         principal = authorize(request, 'admin', mutation=True)
-        body = await json_body(request)
-        if set(body) - {'manifest', 'expected_revision', 'label', 'enabled'} or not {'manifest', 'expected_revision'} <= set(body):
-            raise PlannerError('ENVIRONMENT_INVALID', 'Нужны manifest и expected_revision')
+        body = await json_body(request, 'manifest', 'expected_revision',
+            optional=('label', 'enabled'), code='0380_ENVIRONMENT_INVALID')
         result = await run_in_threadpool(EnvironmentStore(jobs.queue.database).publish, environment_id, **body)
         auth.audit(principal['username'], 'environment:publish', environment_id)
         return result
@@ -282,9 +286,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         return {"status": "ok", "service": "mission-planner"}
 
     async def session_credentials(request, action, *, status_code=200):
-        body = await json_body(request)
-        if set(body) != {"username", "password"}:
-            raise PlannerError('USER_INVALID', 'Укажите имя пользователя и пароль')
+        body = await json_body(request, 'username', 'password',
+            message='Укажите имя пользователя и пароль', code='1617_USER_INVALID')
         address = request.client.host if request.client else "unknown"
         answer = await run_in_threadpool(action, body["username"], body["password"], address)
         response = JSONResponse({"user": answer["user"], "csrf_token": answer["csrf_token"]}, status_code=status_code)
@@ -382,7 +385,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     def inspect_telemetry(project_id: str, object_name: str, request: Request):
         """Ленивый каталог величин и причин отказа без передачи полного trace в браузер."""
         authorize(request)
-        from aps_app.adapters.web.telemetry import telemetry_summary
+        from planner.runtime.telemetry import telemetry_summary
         project = store.open(project_id)
         entity = planner_factory(project, artifact_store=store).materialize(project.get_item(object_name))
         return telemetry_summary(entity, plugins=extensions)
@@ -408,7 +411,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     def plot(project_id: str, object_name: str, kind: str, request: Request, field: str | None = None):
         """Matplotlib Agg выполняется в threadpool FastAPI, без display и внешних CDN."""
         authorize(request)
-        from aps_app.adapters.web.plots import render_plot
+        from planner.runtime.plots import render_plot
         project = store.open(project_id)
         from planner.runtime.extensions import plot_view
         from planner.storage.payloads import hydrate
@@ -646,9 +649,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.put('/api/admin/resource-pools/{pool_id}')
     async def configure_resource_pool(pool_id: str, request: Request):
         user = authorize(request, 'admin', mutation=True)
-        body = await json_body(request)
-        if set(body) - {'capacity', 'expected_revision', 'enabled', 'kinds', 'environments'} or not {'capacity', 'expected_revision'} <= set(body):
-            raise PlannerError('RESOURCE_POLICY_INVALID', 'Нужны capacity и expected_revision')
+        body = await json_body(request, 'capacity', 'expected_revision',
+            optional=('enabled', 'kinds', 'environments'), code='1039_RESOURCE_POLICY_INVALID')
         result = await run_in_threadpool(jobs.queue.resources.configure_pool, pool_id, **body)
         auth.audit(user['username'], 'resource-pool:update', pool_id)
         return result
@@ -656,9 +658,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.put('/api/admin/resource-quotas/{scope}/{subject}')
     async def configure_resource_quota(scope: str, subject: str, request: Request):
         user = authorize(request, 'admin', mutation=True)
-        body = await json_body(request)
-        if set(body) != {'capacity', 'expected_revision'}:
-            raise PlannerError('RESOURCE_POLICY_INVALID', 'Нужны capacity и expected_revision')
+        body = await json_body(request, 'capacity', 'expected_revision', code='1039_RESOURCE_POLICY_INVALID')
         result = await run_in_threadpool(jobs.queue.resources.configure_quota, scope, subject, **body)
         auth.audit(user['username'], 'resource-quota:update', scope + ':' + subject)
         return result

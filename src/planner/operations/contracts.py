@@ -5,6 +5,7 @@ describe control parameters and reuse their preflight checks; they do not infer
 parameters from MSB's informational ``accepts`` catalogue.
 """
 
+from planner import __version__
 from planner.domain import (
     ConstraintCoverageReport,
     DataProduct,
@@ -36,7 +37,7 @@ OPTIONAL_OBJECT = {'type': ['object', 'null']}
 REPAIR_LIMIT = {'type': 'integer', 'minimum': 0, 'maximum': 100}
 RUNTIME_INPUTS = {'type': ['object', 'null'], 'propertyNames': {'minLength': 1},
                   'additionalProperties': {'type': 'string', 'minLength': 1},
-                  'x-error-code': 'RUNTIME_INPUTS_INVALID'}
+                  'x-error-code': '1101_RUNTIME_INPUTS_INVALID'}
 
 
 SOLVER_METHOD = {'type': 'string', 'title': 'Алгоритм планировщика', 'oneOf': [
@@ -49,7 +50,7 @@ SOLVER_METHOD = {'type': 'string', 'title': 'Алгоритм планировщ
 def declare(name, input_type, result_type, properties=None, *, required=(), role='project',
             execution_kind='interactive', side_effect_class='publish', **options):
     """A compact declaration, with schema defaults added only when part of the contract."""
-    return OperationDescriptor(id=name, provider_id='asc-mission-planner', provider_version='0.1.0',
+    return OperationDescriptor(id=name, provider_id='asc-mission-planner', provider_version=__version__,
         role=role, input_types=input_type if isinstance(input_type, tuple) else (input_type,),
         result_types=result_type if isinstance(result_type, tuple) else (result_type,),
         parameters_schema=object_schema(properties, required=required),
@@ -104,7 +105,7 @@ def planning_contracts():
 
     from planner.domain import DOMAIN_TYPES
     from planner.operations.pipelines import validate_trainer, validate_worker
-    from planner.operations.workflow import Configure
+    from planner.catalogue import configurable_types
     reads = {name: {} for kind in DOMAIN_TYPES for name in dir(kind)
              if Inspector.reads(name) and callable(getattr(kind, name, None))}
     reads['name'] = TEXT
@@ -132,7 +133,7 @@ def planning_contracts():
                 execution_kind='trainer', request_validator=validate_trainer,
                 result_formats=('pipeline-run-1.0',)),
         declare('snapshot', MissionProject, ScenarioSnapshot, {'scenario': OBJECT}, required=('scenario',)),
-        declare('configure', MissionProject, tuple(Configure.configurable_types().values()),
+        declare('configure', MissionProject, tuple(configurable_types().values()),
                 {'entity': OBJECT, 'input_form': TEXT}, required=('entity',), side_effect_class='edit'),
         declare('constraint_coverage', MissionProject, ConstraintCoverageReport,
                 {'object_name': {'type': ['string', 'null']}, 'offset': {'type': 'integer', 'minimum': 0},

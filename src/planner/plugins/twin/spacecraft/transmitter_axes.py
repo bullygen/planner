@@ -67,7 +67,7 @@ def tracker_trace(schedule, rows, eop):
                     activity_ids=[action.name], time_range=[time,time], observed=observed))
 
             if link['mount'] != mount or action.start_s < end:
-                fail('MOUNT_CHANNEL_CONFLICT', 'Один привод получил несовместимые команды или крепления', action.start_s)
+                fail('0738_MOUNT_CHANNEL_CONFLICT', 'Один привод получил несовместимые команды или крепления', action.start_s)
                 continue
             begin = max(end, action.start_s - mount['axis_drive']['prepoint_s'])
             # A causal body-state rollout can end while the independent radio
@@ -88,7 +88,7 @@ def tracker_trace(schedule, rows, eop):
                     if in_contact:
                         coverage.append(now)
                     if dt < 0:
-                        fail('MOUNT_TIME_INVALID', 'Нарушен порядок времени SOAP', now)
+                        fail('0743_MOUNT_TIME_INVALID', 'Нарушен порядок времени SOAP', now)
                         continue
                     old = state
                     state = advance(old, command, mount, dt)
@@ -109,11 +109,11 @@ def tracker_trace(schedule, rows, eop):
                                 geometry['axis_model'] = entry['model']
                                 geometry['pointing_error_deg'] = error
                     if in_contact and error + mount['attitude_knowledge_deg'] > mount['beam_deg']/2:
-                        fail('MOUNT_BEAM_MISSED', 'На отсчёте передачи приёмная станция вне полуширины луча',
+                        fail('0737_MOUNT_BEAM_MISSED', 'На отсчёте передачи приёмная станция вне полуширины луча',
                              now, {'pointing_error_deg':error, 'beam_deg':mount['beam_deg']})
                     legal = view['mount_solutions_deg']
                     if legal:
                         command = min(legal, key=lambda pair: sum((a-b)**2 for a,b in zip(angles,pair)))
             if not coverage or coverage[0] != action.start_s or coverage[-1] != end:
-                fail('MOUNT_COVERAGE_MISSING', 'Для подтверждения передачи нужны отсчёты привода на обеих границах контакта', action.start_s)
+                fail('0739_MOUNT_COVERAGE_MISSING', 'Для подтверждения передачи нужны отсчёты привода на обеих границах контакта', action.start_s)
     return errors

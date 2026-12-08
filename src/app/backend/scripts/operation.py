@@ -9,6 +9,7 @@ import sys
 import time
 from dataclasses import replace
 
+from aps_app import __version__
 from aps_app.jobs.bundle import regular_path, verify_reference
 from aps_app.jobs.isolation import script_context
 from aps_app.scripts.bundle import validate_declared_code
@@ -133,10 +134,10 @@ def application_plugin():
     base = next((item for item in planning_contracts() if item.operation == 'run_script'), None)
     if base is None or not hasattr(OperationDescriptor, 'execution_requirements'):
         raise PlannerError('PLUGIN_CORE_INTERFACE_UNSUPPORTED', 'Установите planner wheel из той же поставки, что aps-app с RunScript')
-    descriptor = replace(base, provider_id='aps.scripts', provider_version='0.1.0',
+    descriptor = replace(base, provider_id='aps.scripts', provider_version=__version__,
         schema_id='aps.scripts/run_script/1.0', request_validator=validate_declared_code,
         result_validator=validate_result,
         resource_requirements={'executor': 'podman'}, requirements_provider=requirements,
         capabilities={'standalone_job': True, 'collector_validation': True},
         presentation={'title': 'Пользовательская программа', 'group': 'code', 'render_hints': ['json']})
-    return ApplicationPlugin(name='aps.scripts', operations=((RunScript, descriptor),))
+    return ApplicationPlugin(name='aps.scripts', version=__version__, operations=((RunScript, descriptor),))

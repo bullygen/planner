@@ -37,5 +37,5 @@ def test_authenticated_api_runs_read_only_view_for_saved_intent(tmp_path):
         response=client.get(url+'?offset=0&limit=1')
         assert response.status_code==200,response.text
         assert response.json()['observations'][0]['obs_type']['status']=='PENDING'
-        assert client.get(url+'?limit=101').json()['code']=='OBSERVATION_PAGE_INVALID'
-        assert client.get(url+'?unknown=1').json()['code']=='OBSERVATION_PAGE_INVALID'
+        assert client.get(url+'?limit=101').json()['code']=='0760_OBSERVATION_PAGE_INVALID'
+        assert client.get(url+'?unknown=1').json()['code']=='0760_OBSERVATION_PAGE_INVALID'

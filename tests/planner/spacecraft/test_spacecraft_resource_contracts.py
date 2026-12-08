@@ -41,7 +41,7 @@ def test_cryo_state_controls_only_the_declared_receiver_groups(available, band):
     plan.actions = [Action(name='receiver', goal_id='receiver', kind='science_scan',
         target_id='fixture', start_s=0., duration_s=6., parameters={'bands': [band]})]
     violations, trace, _ = spacecraft_resource_trace(plan)
-    expected = {'CRYO_UNAVAILABLE'} if not available and band in {'GP4', 'GP5'} else set()
+    expected = {'0238_CRYO_UNAVAILABLE'} if not available and band in {'GP4', 'GP5'} else set()
     assert {v.code for v in violations} == expected
     assert all(row['cryocooler_available'] is available for row in trace)
     for violation in violations:

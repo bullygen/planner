@@ -101,7 +101,7 @@ def test_fake_backend_publishes_structured_artifact_and_retains_failed_state(tmp
     summary = json.loads(Path(result.artifacts['action_outcomes']).read_text())
     if failure == 'flag':
         assert summary['records'][0]['isObserved'] is False
-        assert any(issue.code == 'SOAP_ACTION_NOT_OBSERVED' for issue in result.issues)
+        assert any(issue.code == '1214_SOAP_ACTION_NOT_OBSERVED' for issue in result.issues)
     else:
         assert summary['records'] == []  # пустая таблица не становится нулевым действием
     saved = json.loads(Path(result.artifacts['result']).read_text())
@@ -115,7 +115,7 @@ def execution_fixture():
             'angular_velocity_body_rad_s': [.1, .2, .3], 'wheel_momenta_nms': [2.],
             'momentum_dumps': [{'complete': False, 'dump_goal_id': 'dump'}], 'resources': {'battery_charge_ah': 7.}},
         feedback=DynamicConstraintFeedback(name='feedback', realized_durations={'dump': 8.},
-            violations=[Violation(name='pointing', code='POINTING_NOT_CONFIRMED', message='fixture', activity_ids=['scan'])]),
+            violations=[Violation(name='pointing', code='0909_POINTING_NOT_CONFIRMED', message='fixture', activity_ids=['scan'])]),
         executed_actions=[NS(name='stop')], telemetry=[{'table': 'telemetry', 'wheel_1_margin_nms': 8.},
             {'table': 'telemetry', 'wheel_1_margin_nms': 4.}, {'table': 'resources', 'wheel_1_margin_nms': -100.}])
 
@@ -146,7 +146,7 @@ def test_training_cas_summary_keeps_all_physical_fields_and_raw_policy(ready_eva
     assert summary['wheel_momenta_nms'] == [2.] and summary['minimum_wheel_margins_nms'] == {'wheel_1_margin_nms': 4.}
     assert summary['realized_durations'] == {'dump': 8.}
     assert summary['momentum_dumps'] == [{'complete': False, 'dump_goal_id': 'dump'}]
-    assert summary['telemetry_violations'][0]['code'] == 'POINTING_NOT_CONFIRMED'
+    assert summary['telemetry_violations'][0]['code'] == '0909_POINTING_NOT_CONFIRMED'
     assert summary['executed_action_ids'] == ['stop'] and summary['action_outcomes'] == outcomes
     assert 'resources' not in summary['final_orbit']
     assert read_json(data.planner, summary['artifacts']['action_outcomes']['reference']) == outcomes

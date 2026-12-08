@@ -10,7 +10,7 @@ try{
   await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');await button('Войти').click();
   await page.getByLabel('Найти проект').fill(src.project);await expect(page.locator('.project-list li')).toHaveCount(1);
   await page.getByLabel('Рабочая ветвь').fill(src.branch);await button('Открыть рабочую ветвь').click();await button('Календарь').click();
-  const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
+  const dialog=page.getByRole('region',{name:'Календарь расписания'});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(src.job_id);
   await dialog.getByText('Правка и проверка',{exact:true}).click();
   await expect(dialog).toContainText(src.name);

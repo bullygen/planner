@@ -34,7 +34,7 @@ N=\max\left(0,\left\lfloor\frac{t_1-t_0-T}{\Delta t}\right\rfloor+1\right).
 $$
 
 Число должно быть от одного до `max_candidates`. Иначе возникает
-`ANTENNA_CANDIDATE_BUDGET`. Выбор источников независим и воспроизводим
+`0046_ANTENNA_CANDIDATE_BUDGET`. Выбор источников независим и воспроизводим
 для заданного `seed`. Он не использует поток или предварительную
 оценку точности ПВЗ для скрытого ранжирования.
 
@@ -116,7 +116,7 @@ planner.run_task(intent, task='generate_antenna_candidates',
 После успешного L2 `repaired(...)` возвращает индекс фактического источника
 или состава. Если цель пропущена, сохраняется запрошенное значение.
 Выбор L2 вне объявленного списка не обрезается в допустимый индекс:
-возникает `REPAIRED_DECISION_OUTSIDE_BOUNDS`.
+возникает `1012_REPAIRED_DECISION_OUTSIDE_BOUNDS`.
 
 <!-- example: runnable antenna_discrete_choices -->
 ```python

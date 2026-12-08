@@ -19,7 +19,7 @@ try{
   await page.getByLabel('Рабочая ветвь').fill(job.branch);
   await button(page.locator('[data-project-id="'+job.project+'"]'),'Открыть рабочую ветвь').click();
   await button(page,'Календарь').click();
-  const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
+  const dialog=page.getByRole('region',{name:'Календарь расписания'});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
   await dialog.getByLabel('Выход расписания').selectOption('check');
   await expect(dialog.getByLabel('Происхождение расписания')).toContainText('сетевой поиск GDS');

@@ -7,15 +7,12 @@ L3 и L4 выбираются из профиля; antennaarray не требу�
 from typing import ClassVar
 
 from planner.domain import (
-    Action,
     ExperimentIntent,
     Goals,
     OptimizationResult,
     PlanEvaluation,
     PlanNode,
     ScheduleCandidate,
-    ScienceEvaluation,
-    SyntheticDataset,
 )
 from planner.domain.objectives import objective_units
 from planner.domain.plans import schedule_hash
@@ -27,7 +24,7 @@ from planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_targe
 
 
 class AddTargetOfOpportunity(ScenarioTask):
-    """Сохранить событие и новую версию плана, при необходимости исследовать Pareto."""
+    """Сохранить внеплановую цель и новое расписание. При необходимости сравнить решения Парето."""
 
     TASK = "add_target_of_opportunity"
     PARAMETERS_SCHEMA = object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array'},
@@ -81,19 +78,14 @@ class AddTargetOfOpportunity(ScenarioTask):
         from planner.operations.workflow import configured_science
         observation, scientific = configured_science(self.planner.registry, intent.scenario)
 
+        varied_goals = {variable['goal_id'] for variable in variables}
+
         def evaluate(candidate):
             local = draft.clone()
+            # Reopen only the future observations whose timing the scientist chose to vary.
+            local.actions = [a for a in local.actions if a.goal_id not in varied_goals or a.locked or a.block_id]
             local.repaired_decisions = candidate.decisions
-            for action in local.actions:
-                if action.goal_id in receipt["goal_ids"]:
-                    action.start_s = candidate.decisions.get("preferred_starts_s", {}).get(action.goal_id, action.start_s)
-            placed = {a.goal_id for a in local.actions}
-            for goal_id, start_s in candidate.decisions.get("preferred_starts_s", {}).items():
-                if goal_id in receipt["goal_ids"] and goal_id not in placed:
-                    goal = local.goals.get(goal_id)
-                    local.actions.append(Action(name=goal.name, goal_id=goal.name, kind=goal.kind,
-                        target_id=goal.target_id, start_s=start_s, duration_s=goal.duration_s,
-                        resources=goal.resources, parameters=goal.parameters))
+            local.scenario = candidate.scenario
             checked = self.keep(repair_target_event(local, receipt, scheduler))
             if checked.status != "FEASIBLE":
                 return self.keep(PlanEvaluation(name="event-infeasible", schedule=checked, feasible=False))
@@ -122,11 +114,11 @@ class PlanSurvey(ScenarioTask):
     """Spacecraft: добавить цельный спектральный обзор с проверкой native переходов."""
 
     TASK = "plan_survey"
-    PARAMETERS_SCHEMA = object_schema({'restarts': {'type': 'integer'}, 'initial_starts_s': {'type': ['array', 'null']}},
-        error_code='SURVEY_CONFIG_INVALID')
+    # Accept archived calls while offering only the active controls to the form.
+    _archived = {'patternProperties': {'^initial_starts_s$': {'type': ['array', 'null'], 'deprecated': True}}}
+    PARAMETERS_SCHEMA = object_schema({'restarts': {'type': 'integer'}}, error_code='1338_SURVEY_CONFIG_INVALID') | _archived
     PARAMETER_VARIANTS: ClassVar = {'ScheduleCandidate': object_schema({'survey_name': {'type': 'string'},
-        'restarts': {'type': 'integer'}, 'initial_starts_s': {'type': ['array', 'null']}},
-        required=('survey_name',), error_code='SURVEY_CONFIG_INVALID')}
+        'restarts': {'type': 'integer'}}, required=('survey_name',), error_code='1338_SURVEY_CONFIG_INVALID') | _archived}
     RESULT_TYPES = (ScheduleCandidate,)
 
     def run_experimentintent(self, obj, attributes):
@@ -136,7 +128,7 @@ class PlanSurvey(ScenarioTask):
         return self._plan(mission, obj, attributes)
 
     def run_schedulecandidate(self, obj, attributes):
-        """survey_name — сохранённый ExperimentIntent, initial_starts_s — приближения рестартов."""
+        """Добавить ранее сохранённый обзор к существующей миссии."""
         if not isinstance(attributes.get("survey_name"), str):
             raise PlannerError("SURVEY_CONFIG_INVALID", "Укажите survey_name и параметры рестартов")
         survey = self.planner.materialize(self.planner.project.get_item(attributes["survey_name"]))
@@ -151,7 +143,7 @@ class PlanSurvey(ScenarioTask):
         if survey.scenario.profile.scheduler != "gds":
             raise PlannerError("SURVEY_ENGINE_UNSUPPORTED", "Поиск обзора требует профиля scheduler=gds")
         result = plan_spectral_survey(mission, survey,
-            restarts=attributes.get("restarts", 3), initial_starts_s=attributes.get("initial_starts_s"),
+            restarts=attributes.get("restarts", 3),
             spacecraft_twin=self.engine("twin", survey.scenario),
             control=self.planner.control, progress=self.planner.progress)
         return self.keep(result)
@@ -162,7 +154,7 @@ class SaveSurveyBlock(ScenarioTask):
 
     TASK = "save_survey_block"
     PARAMETERS_SCHEMA = object_schema({'survey_id': {'type': 'string'}, 'start_s': {'type': 'number'},
-        'end_s': {'type': 'number'}}, required=('survey_id', 'start_s', 'end_s'), error_code='SURVEY_CONFIG_INVALID')
+        'end_s': {'type': 'number'}}, required=('survey_id', 'start_s', 'end_s'), error_code='1338_SURVEY_CONFIG_INVALID')
     RESULT_TYPES = (PlanNode,)
 
     def run_schedulecandidate(self, obj, attributes):

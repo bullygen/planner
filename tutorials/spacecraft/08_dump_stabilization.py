@@ -435,7 +435,7 @@ def main(output):
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
-    assert not first.success and "STABILIZATION_TOO_SHORT" in {v.code for v in first.feedback.violations}
+    assert not first.success and "1315_STABILIZATION_TOO_SHORT" in {v.code for v in first.feedback.violations}
     assert not any((a.parameters.get("produces_observations") for a in first.executed_actions))
     required = first.feedback.realized_durations["recovery:stabilize"]
     assert required > 70.0

@@ -72,11 +72,11 @@ def test_protocol_roundtrip_hash_and_revision_are_immutable():
 
 
 @pytest.mark.parametrize("change,code", [
-    ("methods", "EXPERIMENT_METHOD_INVALID"), ("metric_unit", "UNIT_INVALID"),
-    ("split", "EXPERIMENT_SPLIT_LEAKAGE"), ("duplicate_input", "EXPERIMENT_SPLIT_LEAKAGE"),
-    ("seed", "EXPERIMENT_SEED_INVALID"), ("pmf", "EXPERIMENT_UNCERTAINTY_INVALID"),
-    ("threads", "EXPERIMENT_BUDGET_INVALID"), ("gpu", "EXPERIMENT_BUDGET_INVALID"),
-    ("fractional_bytes", "EXPERIMENT_BUDGET_INVALID"), ("scope", "EXPERIMENT_PROTOCOL_INVALID"),
+    ("methods", "0411_EXPERIMENT_METHOD_INVALID"), ("metric_unit", "1608_UNIT_INVALID"),
+    ("split", "0427_EXPERIMENT_SPLIT_LEAKAGE"), ("duplicate_input", "0427_EXPERIMENT_SPLIT_LEAKAGE"),
+    ("seed", "0426_EXPERIMENT_SEED_INVALID"), ("pmf", "0429_EXPERIMENT_UNCERTAINTY_INVALID"),
+    ("threads", "0404_EXPERIMENT_BUDGET_INVALID"), ("gpu", "0404_EXPERIMENT_BUDGET_INVALID"),
+    ("fractional_bytes", "0404_EXPERIMENT_BUDGET_INVALID"), ("scope", "0415_EXPERIMENT_PROTOCOL_INVALID"),
 ])
 def test_invalid_protocol_is_rejected_before_execution(change, code):
     value = definition()

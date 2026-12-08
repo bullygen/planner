@@ -103,9 +103,11 @@ def test_invalid_screening_fails_before_weights_search_or_directory(outer_fixtur
         outer_benchmark.validate_configuration(config, DEFINITIONS)
 
 
-@pytest.mark.parametrize('field,value', [('generations', True), ('generations', 1.5), ('generations', '2'),
-    ('generations', 0), ('population', 4.5), ('population', '4'), ('population', True), ('population', 3)])
-@pytest.mark.parametrize('neural', [False, True])
+# Both providers call nsga.validate_budgets before allocating weights or search state.
+@pytest.mark.parametrize('field,value,neural', [
+    ('generations', True, False), ('generations', 1.5, True), ('generations', '2', False), ('generations', 0, True),
+    ('population', 4.5, False), ('population', '4', True), ('population', True, True), ('population', 3, False),
+])
 def test_invalid_search_sizes_fail_before_any_work(outer_fixture, monkeypatch, field, value, neural):
     data = outer_fixture
     def forbidden(*args): pytest.fail('Invalid budget reached model allocation')

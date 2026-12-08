@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
@@ -77,13 +78,13 @@ export default function SourceView({ project, branch, user, initialGraph, select
       : source.data?.scope === 'selected_function_region' ? `Граф связан с участком ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются как пользовательский код.`
       : 'Это частичная проекция PipelineDefinition. Полный проект редактируется в IDE.'}</p>
     <header><label>Исходник графа<select value={graph} onChange={event => { setGraph(event.target.value); setNode(null); }}>
-      {graphs.map(value => <option key={value.name}>{value.name}</option>)}</select></label>
+      {graphs.map((value,i) => <option key={value.name} value={value.name}>{readableName(value.name,'Граф '+(i+1))}</option>)}</select></label>
       <button disabled={!source.data} onClick={download}>Скачать {source.data?.source_path ?? 'workflow.py'}</button>
       <span>Принятый код</span></header>
     {!graphs.length && <p>Сохраните вычислительный граф, чтобы открыть его декларацию Python.</p>}
     {source.error && <p role="alert">{String(source.error)}</p>}
-    {source.data && <><nav aria-label="Шаги в исходнике">{Object.keys(source.data.source_map).map(id =>
-      <button key={id} aria-pressed={node === id} onClick={() => { setNode(id); text.current?.focus(); }}>{id}</button>)}
+    {source.data && <><nav aria-label="Шаги в исходнике">{Object.keys(source.data.source_map).map((id,i) =>
+      <button key={id} aria-pressed={node === id} onClick={() => { setNode(id); text.current?.focus(); }}>{readableName(id,'Шаг '+(i+1))}</button>)}
       <button disabled={!node || !source.data.source_map[node]} onClick={() => node && onSelect(graph, node)}>Показать блок на доске</button>
       <button disabled={sendingRange || !node || !source.data.source_map[node] || !branch.access.capabilities.includes('edit')}
         onClick={() => void shareRange()}>{pendingRange.current ? 'Повторить передачу участка' : 'Передать участок в IDE'}</button></nav>

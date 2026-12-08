@@ -62,7 +62,7 @@ def test_missing_delivery_clock_remains_unknown_after_admission():
 def test_declared_capacity_cannot_be_silently_lowered():
     plan, admission, _, _ = reception_case(capacity=80.0)
     errors, trace, state = spacecraft_resource_trace(plan, receiver_admissions={"a": admission})
-    assert {v.code for v in errors} == {"RECEIVER_CAPACITY_EXCEEDED"}
+    assert {v.code for v in errors} == {"0968_RECEIVER_CAPACITY_EXCEEDED"}
     assert sum(state["storage_used_bytes"]) == 20.0
     assert sum(sum(row["sent_bytes"]) for row in trace) == 0.0
     report = SpacecraftResourceLedger(required_coverage=("storage", "downlink")).evaluate(
@@ -87,7 +87,7 @@ def test_geometry_failure_retains_precedence_and_does_not_empty_buffer():
 def test_receiver_capacity_applies_to_sum_of_channels():
     plan, admission, _, _ = reception_case(channels=("a", "b"))
     errors, _, state = spacecraft_resource_trace(plan, receiver_admissions={"a": admission})
-    assert errors[0].code == "RECEIVER_CAPACITY_EXCEEDED"
+    assert errors[0].code == "0968_RECEIVER_CAPACITY_EXCEEDED"
     assert errors[0].observed["rate_bps"] == 320.0
     assert sum(state["storage_used_bytes"]) == 20.0
 
@@ -123,10 +123,10 @@ def test_binding_soap_preserves_registry_instance_and_rejects_stale_plan_before_
 @pytest.mark.parametrize(
     "change,code",
     [
-        ("plan", "RECEIVER_PLAN_MISMATCH"),
-        ("missing", "RECEIVER_ADMISSION_MISSING"),
-        ("identity", "RECEIVER_STATION_MISMATCH"),
-        ("altered", "RECEIVER_ADMISSION_CHANGED"),
+        ("plan", "0977_RECEIVER_PLAN_MISMATCH"),
+        ("missing", "0966_RECEIVER_ADMISSION_MISSING"),
+        ("identity", "0981_RECEIVER_STATION_MISMATCH"),
+        ("altered", "0964_RECEIVER_ADMISSION_CHANGED"),
     ],
 )
 def test_unrelated_or_modified_receipts_are_rejected(change, code):

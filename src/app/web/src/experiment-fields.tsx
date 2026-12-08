@@ -47,6 +47,17 @@ function parameters(data:Record<string,any>):Section[] {
     });
   }
   if (surfaces.length) sections.push({title:'Геометрия SOAP',fields:surfaces});
+  const screen=data.provenance?.screen;
+  if (typeof screen?.width_m==='number' && typeof screen.height_m==='number') {
+    sections.push({title:'Размеры секций экрана',fields:[
+      {label:'Ширина секции (м)',path:['provenance','screen','width_m']},
+      {label:'Высота секции (м)',path:['provenance','screen','height_m']},
+    ]});
+  }
+  for(const [name,goal] of Object.entries(data.goals?.items??{}) as [string,{duration_s:number}][]){
+    if(typeof goal.duration_s==='number')sections.push({title:'Скан '+name,fields:[
+      {label:'Экспозиция, с',path:['goals','items',name,'duration_s']}]});
+  }
   return sections;
 }
 
@@ -64,7 +75,7 @@ export default function ExperimentFields({data,disabled,onChange}:{data:Record<s
       const value=inputContract.read(data,field.path);
       const change=(next:unknown)=>onChange(inputContract.replace(data,field.path,next));
       return <label key={JSON.stringify(field.path)}>{field.label}{field.options
-        ? <select disabled={disabled} value={value} onChange={event=>change(event.target.value)}>{[...new Set([value,...field.options])].map(id=><option key={id}>{id}</option>)}</select>
-        : <input type="number" step="any" disabled={disabled} value={value ?? ''} onChange={event=>change(event.target.value===''?null:event.target.valueAsNumber)} />}</label>;
+        ? <select data-model-path={JSON.stringify(field.path)} disabled={disabled} value={value} onChange={event=>change(event.target.value)}>{[...new Set([value,...field.options])].map(id=><option key={id}>{id}</option>)}</select>
+        : <input data-model-path={JSON.stringify(field.path)} type="number" step="any" disabled={disabled} value={value ?? ''} onChange={event=>change(event.target.value===''?null:event.target.valueAsNumber)} />}</label>;
     })}</section>;
 }

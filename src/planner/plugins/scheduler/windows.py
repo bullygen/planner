@@ -75,18 +75,23 @@ class WindowScheduler:
     def plan(self, intent):
         """Выполнить все окна. Ни один успешный короткий prefix не завершает сеанс."""
         allocation = allocate_windows(intent, intent.scenario.config.get("session_windows"))
+        result, status = self._refine_windows(intent, allocation, 'session_windows',
+            'full-prefix-replay; original epoch and initial state')
+        if status == "REFINED":
+            result.diagnostics["session_hierarchy"] = session_hierarchy(result, allocation.windows).to_dict()
+        return result
+
+    def _refine_windows(self, intent, allocation, field, state_mode):
         progress = None
         while progress is None or progress.status == "PARTIAL":
             progress = refine_next_window(allocation, self.local, self.twin, progress=progress)
         result = progress.schedule if progress.status == "REFINED" else progress.last_attempt
-        result.diagnostics["session_windows"] = {"status": progress.status, "history": progress.history,
+        result.diagnostics[field] = {"status": progress.status, "history": progress.history,
             "full_horizon_s": intent.scenario.horizon_s, "validated_until_s": progress.provenance["validated_until_s"],
             "allocation_hash": allocation.summary["allocation_hash"],
             "max_gds_grid_cells": max(h["gds_grid_cells"] for h in progress.history),
-            "state_mode": "full-prefix-replay; original epoch and initial state"}
-        if progress.status == "REFINED":
-            result.diagnostics["session_hierarchy"] = session_hierarchy(result, allocation.windows).to_dict()
-        return result
+            "state_mode": state_mode}
+        return result, progress.status
 
     def repair(self, schedule, feedback, *, window_s=None, goal_ids=None, revalidate_block_configuration=False, quantum_s=None):
         """Локальная правка требует явного окна; frozen/past payload сохраняется GDS."""

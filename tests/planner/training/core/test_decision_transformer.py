@@ -17,7 +17,7 @@ def test_missing_training_input_names_the_required_packet_object(tmp_path):
     source = Path(__file__).resolve().parents[4] / 'tutorials/scenarios/19_decision_transformer.py'
     with pytest.raises(PlannerError, match='training-trajectories') as error:
         runpy.run_path(str(source))['make_project'](packet=packet, file_refs={})
-    assert error.value.code == 'INPUTS_REQUIRED'
+    assert error.value.code == '1803_INPUTS_REQUIRED'
 
 
 def test_action_prediction_cannot_read_current_or_future_actions():

@@ -214,15 +214,10 @@ def build_survey_input():
         contracts={source["source_id"]: deepcopy(contract) for source in sources},
         orientation={"telescope_axis_body": [1.0, 0.0, 0.0], "reference_axis_body": [0.0, 0.0, 1.0]},
     )
-    goals = survey.goals.get_items()
-    initial = [
-        {goal.name: float(20 + i * 50) for i, goal in enumerate(order)}
-        for order in (goals, list(reversed(goals)))
-    ]
     mission = ScheduleCandidate(
         name="survey-mission", scenario=scenario.clone(), goals=Goals(name="mission-goals")
     )
-    return (mission, survey, initial)
+    return mission, survey
 
 
 def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
@@ -483,12 +478,12 @@ def main(output, *, cache_directory=None):
     progress_path = output.with_suffix(".probes.jsonl")
     if progress_path.exists():
         raise FileExistsError(f"Сохраните прежний журнал или выберите другой output: {progress_path}")
-    mission, survey, initial = build_survey_input()
+    mission, survey = build_survey_input()
     cache_directory = cache_directory or output.parent / "survey-soap-cache"
     recorder = NativeSurveyRecorder(progress_path, cache_directory)
     started = time.monotonic()
     plan = plan_spectral_survey(
-        mission, survey, restarts=2, initial_starts_s=initial, spacecraft_twin=recorder
+        mission, survey, restarts=2, spacecraft_twin=recorder
     )
     require_checked(plan)
     recorder.simulator.enabled = False
@@ -498,10 +493,13 @@ def main(output, *, cache_directory=None):
     science = SingleDishScienceEngine().infer(dataset)
     point_count = len(survey.goals.get_items())
     assert science.metrics["completion_by_survey"][survey.name]["completed_points"] == point_count
-    block = spectral_survey_block(plan, survey.name, start_s=0.0, end_s=150.0)
+    end = survey.scenario.horizon_s
+    block = spectral_survey_block(plan, survey.name, start_s=0.0, end_s=end)
     block.name = survey.name + "-block"
     inserted = insert_block(mission, block, 0.0, {}, name="survey-block-plan")
-    moved = move_block(inserted, block.name, 10.0, {}, name="survey-shifted")
+    # Перенести блок в оставшийся интервал той же миссии.
+    shift = min(10.0, end - block.contract.duration["nominal"])
+    moved = move_block(inserted, block.name, shift, {}, name="survey-shifted")
     checked = check_schedule(moved, dynamics=True, spacecraft_twin=recorder)
     require_checked(checked)
     resources = execution.final_state["resources"]
@@ -515,7 +513,7 @@ def main(output, *, cache_directory=None):
         "block_duration_s": block.contract.duration["nominal"],
         "point_count": len(block.children),
         "shifted_block_status": checked.status,
-        "block_shift_s": 10.0,
+        "block_shift_s": shift,
         "final_resources": resources,
         "probes": recorder.probes,
         "soap_result": native_result_view(execution.provenance["soap_result"]),
@@ -569,12 +567,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.write_inputs:
         args.write_inputs.mkdir(parents=True, exist_ok=True)
-        _, survey, initial = build_survey_input()
+        _, survey = build_survey_input()
         (args.write_inputs / "intent.json").write_text(
             json.dumps(survey.to_dict(), ensure_ascii=False, indent=2)
         )
         (args.write_inputs / "attributes.json").write_text(
-            json.dumps({"restarts": 2, "initial_starts_s": initial}, indent=2)
+            json.dumps({"restarts": 2}, indent=2)
         )
     else:
         main(args.output, cache_directory=args.cache_directory)

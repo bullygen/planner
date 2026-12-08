@@ -63,7 +63,7 @@ def test_no_complete_assignment_reports_restricted_infeasibility(module):
         goal.windows = [TimeWindow(name='only-one-slot', start_s=30., end_s=60.)]
     plan = planner.schedule(intent)
     assert plan.status == 'INFEASIBLE' and plan.checked_hash is None
-    assert plan.violations[0].code == 'ASSIGNMENT_INFEASIBLE'
+    assert plan.violations[0].code == '1799_ASSIGNMENT_INFEASIBLE'
     assert plan.diagnostics['assignment']['cost_s'] is None
 
 
@@ -110,7 +110,7 @@ def test_edit_check_repair_preserves_protected_action(module, protected):
 def test_cancel_before_scipy_and_physics(module, monkeypatch):
     planner, intent = module.example_planner()
     def cancelled():
-        raise PlannerError('CANCELLED', 'Проверка остановки')
+        raise PlannerError('0196_CANCELLED', 'Проверка остановки')
     def forbidden(*args, **kwargs):
         pytest.fail('Вычисление не должно начинаться после остановки')
     monkeypatch.setattr(module, 'linear_sum_assignment', forbidden)
@@ -124,7 +124,7 @@ def test_unsupported_local_window_rejected_before_repair(module):
     plan = planner.schedule(intent)
     before = schedule_hash(plan)
     response = planner.repair(plan, window_s=[60., 300.], raise_on_error=False)
-    assert not response.ok and 'ENGINE_CAPABILITY_MISSING' in response.error
+    assert not response.ok and '0360_ENGINE_CAPABILITY_MISSING' in response.error
     assert schedule_hash(plan) == before
 
 

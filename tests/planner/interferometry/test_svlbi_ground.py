@@ -104,7 +104,7 @@ def test_l2_and_l4_reject_unavailable_required_calibration_station():
     schedule.scenario.config['science'] = deepcopy(plan().scenario.config['science'])
     station = schedule.scenario.config['stations'][0]
     station['availability'] = []
-    assert 'SVLBI_CALIBRATION_VISIBILITY' in {v.code for v in check_schedule(schedule).violations}
+    assert '1357_SVLBI_CALIBRATION_VISIBILITY' in {v.code for v in check_schedule(schedule).violations}
     with pytest.raises(PlannerError, match='SVLBI_SEQUENCE_INVALID'):
         VisibilityObservationEngine().generate(execution(schedule))
 

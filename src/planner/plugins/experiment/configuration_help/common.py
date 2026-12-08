@@ -87,9 +87,6 @@ def entries():
             "reduction": ("Свёртка телеметрии по времени: min — минимум, max — максимум.", None),
             "bound": ("Для двухэлементного интервала robustness: lower выбирает нижнюю границу, upper — верхнюю.", None),
         }),
-        *section(owner="ExperimentIntent", prefix="decisions.preferred_starts_s", layer="L1/L2", guide="L2_scheduler/README.md", fields={
-            "*": ("Предпочтительное начало цели с данным ID от эпохи сценария. L2 проверяет и при необходимости исправляет размещение.", "s"),
-        }),
         *section(owner="ExperimentIntent", prefix="decisions.block_starts_s", layer="L1/L2", guide="L1_optimizer/README.md", fields={
             "*": ("Требуемое начало размещения блока в секундах от эпохи. Перемещается весь защищённый блок; начавшиеся действия не сдвигаются. Контракт и физика проверяются заново.", "s"),
         }),

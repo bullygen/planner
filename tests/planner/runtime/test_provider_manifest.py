@@ -12,10 +12,10 @@ def forbidden(context):
 
 
 @pytest.mark.parametrize('requirement,code', [
-    ('>=999', 'PLUGIN_CORE_VERSION_UNSUPPORTED'),
-    ('', 'PLUGIN_MANIFEST_INVALID'),
-    (None, 'PLUGIN_MANIFEST_INVALID'),
-    ('not-a-version-range', 'PLUGIN_MANIFEST_INVALID'),
+    ('>=999', '0893_PLUGIN_CORE_VERSION_UNSUPPORTED'),
+    ('', '0899_PLUGIN_MANIFEST_INVALID'),
+    (None, '0899_PLUGIN_MANIFEST_INVALID'),
+    ('not-a-version-range', '0899_PLUGIN_MANIFEST_INVALID'),
 ])
 def test_provider_manifest_rejected_before_engine_construction(requirement, code):
     plugin = ApplicationPlugin(name='future-provider', requires_core=requirement,

@@ -5,23 +5,19 @@ labels. Truth intervals are used afterwards for one-to-one temporal matching.
 This model is not a trained flare/image classifier or a flight calibration.
 """
 
-import json
 import math
 from collections import Counter
 from copy import deepcopy
-from functools import lru_cache
-from pathlib import Path
 from typing import get_args
 
 import numpy as np
-from jsonschema import Draft202012Validator
-from referencing import Registry
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import maximum_bipartite_matching
 
 from planner.runtime.registry import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.units import physical_unit
 from planner.plugins.parameters import ParameterRegistry, SourceKind
 from planner.plugins.science.label_sources import declare
@@ -37,20 +33,10 @@ UNITS = {'events': '1', 'structurally_covered_events': '1', 'structural_coverage
     'maximum_first_delivered_detection_delay_s': 's', 'censored_events': '1', 'unknown_measurements': '1'}
 
 
-@lru_cache(maxsize=1)
-def _schema():
-    return json.loads(Path(__file__).with_name('schemas').joinpath(FORMAT + '.json').read_text())
-
-
 def validate_solar_data(context, measurements):
-    try:
-        json.dumps({'context': context, 'measurements': measurements}, allow_nan=False)
-        error = next(Draft202012Validator(_schema(), registry=Registry()).iter_errors(
-            {'context': context, 'measurements': measurements}), None)
-    except (ValueError, TypeError, OverflowError) as error:
-        raise PlannerError('SOLAR_DATA_INVALID', 'Нужны конечные JSON данные') from error
-    if error is not None:
-        raise PlannerError('SOLAR_DATA_INVALID', 'Неверный формат solar observations', path=list(error.absolute_path), reason=error.message)
+    validate_science_data({'context': context, 'measurements': measurements}, packaged_validator(__package__, FORMAT),
+        code='1241_SOLAR_DATA_INVALID', invalid_json='Нужны конечные JSON данные',
+        invalid_schema='Неверный формат solar observations')
     physical_unit(context['measurement_unit'])
     if context['end_s'] <= context['start_s'] or not math.isfinite(context['end_s'] - context['start_s']):
         raise PlannerError('SOLAR_DATA_INVALID', 'Нужен положительный интервал анализа')
@@ -87,7 +73,7 @@ def _response(context, registry):
         try:
             value = registry.get(context['response'][field + '_parameter']).require_value(unit)
         except PlannerError as error:
-            if error.code not in ('PARAMETER_NOT_FOUND', 'PARAMETER_VALUE_UNKNOWN', 'PARAMETER_SOURCE_UNKNOWN'):
+            if error.code not in ('0856_PARAMETER_NOT_FOUND', '0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN'):
                 raise
             result[field] = None
             unavailable.append({'parameter': field, 'reason': error.code})
@@ -292,7 +278,8 @@ class SolarEventScienceEngine:
     """Временное покрытие и обнаружимость событий по измерениям и явному отклику."""
 
     SCENARIOS = ('spacecraft',)
-    IMPLEMENTATION_FILES = {'schema': 'schemas/solar-event-observations-1.0.json',
+    IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
+                            'schema': 'schemas/solar-event-observations-1.0.json',
         'intervals': 'spacecraft_masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py'}
     IMPLEMENTATION_PACKAGES = ('scipy', 'numpy', 'jsonschema')
 

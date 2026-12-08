@@ -12,7 +12,7 @@ import numpy as np
 
 from planner.runtime.registry import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_name
 from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 from planner.physics.statistics.statistics import gaussian_sample
@@ -29,6 +29,7 @@ from planner.ports.execution_measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
 FILES = {"spectrum": "spectral_radiometer.py", "line_profile": "../../../physics/instrumentation/spectral_line.py",
+         'schema_validation': '../../../ports/schema.py',
          "configuration": "radiometer_model.py", "reference_subtraction": "reference_subtraction.py", "schema": "schemas/single-dish-radiometry-1.0.json",
          "exposure": "spacecraft.py", "masks": "spacecraft_masks.py", "delivery": "spacecraft_delivery.py",
          "radiometry": '../../../physics/instrumentation/radiometry.py', "estimator": '../../../physics/statistics/linear_gaussian.py',
@@ -147,7 +148,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
         usable = assessment(twin.schedule, selected_ids, by_action)
         if pairs:
             usable["exposure_definition"] = "on_exposure_with_usable_reference_in_all_paired_bands"
-        if any(row["reason"] in {"source_or_receiver_not_declared", "source_parameter_unknown", "delivery_lineage_unavailable",
+        if any(error_name(row["reason"]) in {"source_or_receiver_not_declared", "source_parameter_unknown", "delivery_lineage_unavailable",
                                  "PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"} for row in excluded):
             usable.update(success=None, availability="incomplete_model_or_delivery_evidence")
         return SyntheticDataset(name="radiometer-" + twin.name, scenario=twin.schedule.scenario.clone(),

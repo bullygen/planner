@@ -228,7 +228,7 @@ class SaveTrainingFiles(ScenarioTask):
     """Создать файловую структуру учебного проекта."""
 
     TASK = 'training_project_files'
-    PARAMETERS_SCHEMA = object_schema(error_code='TRAINING_FILES_INVALID')
+    PARAMETERS_SCHEMA = object_schema(error_code='1531_TRAINING_FILES_INVALID')
     RESULT_TYPES = (DataProduct,)
     EXECUTION_KIND = 'trainer'
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}

@@ -23,7 +23,7 @@ class CheckSpacecraftTransition(ScenarioTask):
         'expected_start_state': {'type': ['object', 'null']},
         'required_momentum_margin': transition_schema()['properties']['constraints']['properties']['required_momentum_margin'],
         'timeout_seconds': {'type': 'number'}}, required=('goal_id', 'start_epoch', 'requested_duration_s'),
-        error_code='TRANSITION_REQUEST_INVALID')
+        error_code='1589_TRANSITION_REQUEST_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (RESULT_FORMAT,)
 

@@ -80,9 +80,9 @@ def test_positive_definite_check_does_not_compare_variances_in_different_units()
 
 
 @pytest.mark.parametrize("change,code", [
-    ({"unit": "kg"}, "UNIT_INCOMPATIBLE"), ({"unit": "unknown"}, "UNIT_INVALID"),
-    ({"unit": None}, "UNIT_MISSING"), ({"path": ["missing"]}, "PARAMETER_PATH_INVALID"),
-    ({"path": ["instrument", -1]}, "PARAMETER_PATH_INVALID"),
+    ({"unit": "kg"}, "1607_UNIT_INCOMPATIBLE"), ({"unit": "unknown"}, "1608_UNIT_INVALID"),
+    ({"unit": None}, "1609_UNIT_MISSING"), ({"path": ["missing"]}, "0857_PARAMETER_PATH_INVALID"),
+    ({"path": ["instrument", -1]}, "0857_PARAMETER_PATH_INVALID"),
 ])
 def test_wrong_parameter_units_and_paths_are_configuration_errors(change, code):
     plan, registry, config = parameter_fixture()
@@ -206,7 +206,7 @@ def test_science_threshold_uses_declared_metric_units_and_missing_metric_is_fail
     result = assess_ensemble(plan, registry, config)
     assert result["success_probability"] == 0. and result["samples"][0]["execution_success"]
     science.metrics["duration"] = None
-    assert assess_ensemble(plan, registry, config)["failure_mode_counts"] == {"SCIENCE_METRIC_UNAVAILABLE": 1}
+    assert assess_ensemble(plan, registry, config)["failure_mode_counts"] == {"1153_SCIENCE_METRIC_UNAVAILABLE": 1}
     assert len(executed) == 3
 
 

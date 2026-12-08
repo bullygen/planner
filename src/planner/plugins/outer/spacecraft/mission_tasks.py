@@ -12,7 +12,7 @@ class AllocateMission(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({'windows': {'type': 'array'}, 'groups': {'type': ['array', 'null']},
         'objective': {'enum': ['feasibility', 'scientific_value', 'priority', 'urgency']}, 'time_limit_s': {'type': 'number'},
         'node_limit': {'type': 'integer'}, 'max_assignment_pairs': {'type': 'integer'}},
-        required=('windows',), error_code='MISSION_ALLOCATION_CONFIG')
+        required=('windows',), error_code='0675_MISSION_ALLOCATION_CONFIG')
     RESULT_TYPES = (MissionAllocation,)
 
     def run_experimentintent(self, obj, attributes):

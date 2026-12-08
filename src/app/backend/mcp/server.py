@@ -16,11 +16,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from aps_app.adapters.web.hosts import allowed_host_names
-from aps_app.projects.access import require
+from aps_app.projects.access import require, require_run_permissions
 from planner import MissionPlanner
+from planner.workflow import request_operations
 from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest, json_bytes
+from planner.domain.content import digest, json_bytes
 
 
 def text_page(content, *, offset=0, limit=16384):
@@ -67,12 +68,12 @@ class Authentication:
                     raise PlannerError('AUTH_REQUIRED', 'Нужен один Bearer token')
                 await run_in_threadpool(self.access.principal, request.headers)
             except PlannerError as error:
-                status = 403 if error.code in {'TOKEN_SCOPE', 'PROJECT_FORBIDDEN', 'PROJECT_NOT_FOUND'} else 401
+                status = 403 if error.code in {'1509_TOKEN_SCOPE', '0942_PROJECT_FORBIDDEN', '0945_PROJECT_NOT_FOUND'} else 401
                 await JSONResponse({'code': error.code}, status_code=status,
                     headers={'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store'})(scope, receive, send)
                 return
         if self.app is None:
-            await JSONResponse({'code': 'MCP_NOT_STARTED'}, status_code=503)(scope, receive, send)
+            await JSONResponse({'code': '0656_MCP_NOT_STARTED'}, status_code=503)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
@@ -99,7 +100,7 @@ def build_server(app, *, check_paths):
                     # Domain error codes remain stable; no internal paths/traceback.
                     raise ToolError(f'{error.code}: {error.message}') from None
                 except Exception:
-                    raise ToolError('MCP_REQUEST_FAILED: Запрос не выполнен') from None
+                    raise ToolError('1823_MCP_REQUEST_FAILED: Запрос не выполнен') from None
             return server.tool(annotations=ToolAnnotations(readOnlyHint=not write,
                 destructiveHint=write, idempotentHint=True, openWorldHint=False))(safe)
         return register
@@ -388,14 +389,7 @@ def build_server(app, *, check_paths):
             with MissionPlanner(snapshot, plugins=projects.plugins, artifact_store=projects.store) as planner:
                 obj = snapshot.get_item(object_name)
                 planner.validate_request(operation, obj, attributes)
-                descriptor = planner.operation_catalogue.resolve(operation, attributes)
-                descriptors = [descriptor]
-                if operation in {'run_pipeline', 'run_training_pipeline'}:
-                    from planner.runtime.pipelines import validate_pipeline
-                    descriptors.extend(validate_pipeline(planner, planner.materialize(obj),
-                        bindings=attributes.get('bindings'), execution_kind=descriptor.execution_kind).values())
-                if any(item.side_effect_class == 'external' or 'admin' in item.permissions for item in descriptors):
-                    raise PlannerError('PROJECT_FORBIDDEN', 'Заявка требует отдельного разрешения')
+                require_run_permissions(request_operations(planner, operation, obj, attributes))
             return {'revision': revision, 'operation': operation, 'status': 'VALID_CONTRACT',
                     'scientific_validation': False, 'resource_reservation': False}
         return await run_in_threadpool(validate)

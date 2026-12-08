@@ -8,7 +8,7 @@ from planner.errors import PlannerError
 from planner.operations.workflow import PlannerOperation
 from planner.ports.operation import OperationDescriptor
 from planner.runtime.extensions import ApplicationPlugin
-from planner.runtime.pipelines import validate_pipeline
+from planner.workflow import validate_pipeline
 
 
 def descriptor(**options):

@@ -10,37 +10,12 @@ from libcst.metadata import MetadataWrapper, PositionProvider
 
 from aps_app.code.managed import comments, literal, patch_literal, source_hash
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.program_source import resolve_parameter_target, valid_parameter_path_part
+from planner.domain.content import digest
 
 
 def fail(message, **details):
     raise PlannerError('SOURCE_PARAMETER_INVALID', message, **details)
-
-
-def _valid_part(part):
-    if isinstance(part, dict):
-        return len(part) == 1 and all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in part.items())
-    return type(part) is str or type(part) is int and part >= 0
-
-
-def resolve_target(entity, path):
-    """Resolve a named record in this exact snapshot, for both reading and access control."""
-    value, resolved = entity, []
-    try:
-        for step in path:
-            if isinstance(step, dict) and isinstance(value, list):
-                key, expected = next(iter(step.items()))
-                matches = [i for i, row in enumerate(value) if isinstance(row, dict) and row.get(key) == expected]
-                if len(matches) != 1:
-                    raise KeyError(key)
-                step = matches[0]
-            if not (isinstance(value, list) and type(step) is int or isinstance(value, dict) and isinstance(step, str)):
-                raise KeyError(step)
-            value = value[step]
-            resolved.append(step)
-    except (KeyError, IndexError, TypeError):
-        raise PlannerError('SOURCE_PARAMETER_TARGET', 'Поле отсутствует или соответствует нескольким записям') from None
-    return resolved, value
 
 
 def validate(value, *, owners=None):
@@ -66,7 +41,7 @@ def validate(value, *, owners=None):
         for target in selected:
             if (not isinstance(target, dict) or set(target) != {'binding', 'path'} or not isinstance(target['binding'], str)
                     or not target['binding'] or not isinstance(target['path'], list) or not 1 <= len(target['path']) <= 64
-                    or any(not _valid_part(item) for item in target['path'])):
+                    or any(not valid_parameter_path_part(item) for item in target['path'])):
                 fail('Нужны логический binding и путь поля')
             path = (target['binding'], *target['path'])
             scopes = owners[identity] if owners is not None else {None}
@@ -116,12 +91,12 @@ def public(entries):
 
 def verify_snapshot(entries, entities, bindings, *, collections=None):
     by_name = {row['name']: row for row in entities}
-    def target_value(target, identity):
+    def target_value(target):
         name = bindings.get(target['binding'])
-        return resolve_target(by_name.get(name), target['path'])[1]
+        return resolve_parameter_target(by_name.get(name), target['path'])[1]
     for identity, spec in entries.items():
         for target in spec.get('targets', []):
-            value = target_value(target, identity)
+            value = target_value(target)
             if digest(value) != digest(spec['value']):
                 raise PlannerError('SOURCE_PARAMETER_MISMATCH', 'Значение снимка не совпадает с литералом кода', parameter=identity)
         if 'overrides' in spec:
@@ -129,7 +104,7 @@ def verify_snapshot(entries, entities, bindings, *, collections=None):
             if collections is None or identity not in collections:
                 raise PlannerError('SOURCE_COLLECTION_BASE_REQUIRED', 'Нужна исходная коллекция генератора', parameter=identity)
             expected = apply_record_overrides(collections[identity], spec['value'], id_field=spec['overrides']['id_field'])
-            if digest(target_value(spec['overrides'], identity)) != digest(expected):
+            if digest(target_value(spec['overrides'])) != digest(expected):
                 raise PlannerError('SOURCE_COLLECTION_MISMATCH', 'Выход генератора не соответствует переопределениям', parameter=identity)
 
 
@@ -137,6 +112,9 @@ def verify_bound_inputs(service, project, revision, snapshot, description, files
     """A parameterized program cannot silently run against older field values."""
     from aps_app.code.input_versions import verify as verify_versions
     verify_versions(description, files, snapshot)
+    if description.get('physical_worlds'):
+        from aps_app.code.physical_sources import verify_worlds
+        verify_worlds(description, files, bindings, snapshot)
     if 'generators' in description:
         from aps_app.code.generators import verify
         verify(service, project, revision, snapshot, description, files, bindings, connection=connection)

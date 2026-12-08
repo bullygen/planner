@@ -67,13 +67,13 @@ def test_configuration_versions_keep_original_and_publish_supported_types(server
     assert state["project"]["items"]["changed"]["config"]["teacher"]["restarts"] == 3
     response = client.post(url + "/operations/configure", json={"fingerprint": state["fingerprint"],
         "attributes": {"entity": {"type": "TwinRunResult", "name": "forged"}}})
-    assert response.status_code == 400 and response.json()["code"] == "CONFIG_TYPE_FORBIDDEN"
+    assert response.status_code == 400 and response.json()["code"] == "0223_CONFIG_TYPE_FORBIDDEN"
     response = client.post(url + "/operations/configure", json={"fingerprint": fingerprint,
         "attributes": {"entity": {**changed, "name": "stale"}}})
-    assert response.status_code == 409 and response.json()["code"] == "REVISION_CONFLICT"
+    assert response.status_code == 409 and response.json()["code"] == "1061_REVISION_CONFLICT"
     for attributes in ([], None, {"entity": changed, "raise_on_error": True}):
         response = client.post(url + "/operations/configure", json={"fingerprint": state["fingerprint"], "attributes": attributes})
-        assert response.status_code == 400 and response.json()["code"] == "INPUT_INVALID"
+        assert response.status_code == 400 and response.json()["code"] == "0511_INPUT_INVALID"
     assert client.get(url).json()["fingerprint"] == state["fingerprint"]
 
 
@@ -102,7 +102,7 @@ def test_auth_csrf_roles_revocation_and_audit(server):
         "attributes": {"state": "VALIDATED"}})
     assert denied.status_code == 403, denied.text
     login(client)
-    assert client.patch("/api/admin/users/operator", json={"role": "viewer", "active": True}).json()["code"] == "LAST_ADMIN"
+    assert client.patch("/api/admin/users/operator", json={"role": "viewer", "active": True}).json()["code"] == "0572_LAST_ADMIN"
     serialized = json.dumps(client.get("/api/admin/audit").json())
     assert "test-password" not in serialized and "password_hash" not in serialized
     assert client.post("/api/session/logout").status_code == 200
@@ -115,7 +115,7 @@ def test_https_default_and_login_backoff(tmp_path):
     app = create_app(tmp_path, auth_store=auth, allowed_hosts=["testserver"])
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
-        assert client.get("/").json()["code"] == "HTTPS_REQUIRED"
+        assert client.get("/").json()["code"] == "0488_HTTPS_REQUIRED"
     for _ in range(3):
         with pytest.raises(PlannerError, match="LOGIN_INVALID"):
             auth.login("unknown", "wrong", "127.0.0.1")
@@ -186,7 +186,7 @@ def test_paths_upload_trash_optimistic_concurrency(server):
     assert client.put("/api/projects/files/files/..%2F..%2Fsystem/session.key", content=b"bad").status_code == 400
     body = {"fingerprint": fingerprint, "attributes": {"scenario": {"config": {"egm_path": "/etc/passwd"}}}}
     response = client.post("/api/projects/files/operations/snapshot", json=body)
-    assert response.json()["code"] == "CONFIG_PATH_FORBIDDEN"
+    assert response.json()["code"] == "0221_CONFIG_PATH_FORBIDDEN"
     entity = {"type": "DataProduct", "name": "input", "format_id": "explicit-input-1.0", "data": {}}
     body = {"fingerprint": fingerprint, "attributes": {"entity": entity}}
     assert client.post("/api/projects/files/operations/configure", json=body).status_code == 200

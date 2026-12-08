@@ -101,12 +101,12 @@ def test_physical_oracle_rejection_continues_to_next_catalogue_source():
 
 
 @pytest.mark.parametrize("mutation,code", [
-    ("power", "SVLBI_CALIBRATION_QUALITY_INVALID"),
-    ("request", "ACTION_LINK_CHANGED"),
-    ("outage", "SVLBI_CALIBRATION_VISIBILITY"),
-    ("below_horizon", "SVLBI_CALIBRATION_VISIBILITY"),
-    ("expired", "SVLBI_CALIBRATION_QUALITY_INVALID"),
-    ("coordinates", "CALIBRATION_SOURCE_CONFLICT"),
+    ("power", "1354_SVLBI_CALIBRATION_QUALITY_INVALID"),
+    ("request", "0007_ACTION_LINK_CHANGED"),
+    ("outage", "1357_SVLBI_CALIBRATION_VISIBILITY"),
+    ("below_horizon", "1357_SVLBI_CALIBRATION_VISIBILITY"),
+    ("expired", "1354_SVLBI_CALIBRATION_QUALITY_INVALID"),
+    ("coordinates", "0194_CALIBRATION_SOURCE_CONFLICT"),
 ])
 def test_manual_recheck_and_l4_cannot_bypass_calibration_requirements(mutation, code):
     from tests.planner.interferometry.svlbi_cases import visibility_settings

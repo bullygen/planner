@@ -4,6 +4,7 @@
 контракту планирования. Группы лишь связывают их с назначением наблюдения.
 """
 
+from planner.domain.goal_references import node_goal_ids, placed_nodes
 from planner.errors import PlannerError
 from planner.domain.observation_conditions import GROUPS as GROUPS, predicate_groups as predicate_groups
 
@@ -97,27 +98,17 @@ def validate_predicate_bindings(scenario, goals, blocks=()):
     rules, mapping = _context_rules(scenario, goals)
     collect(rules, mapping, 'config.constraints')
 
-    def local_ids(node):
-        for action in node.actions:
-            yield action.goal_id
-        for child in node.children:
-            yield from local_ids(child)
-
-    for placement in blocks:
-        def visit(node, path):
-            if node.constraints:
-                try:
-                    mapping = {key: placement.goal_map[key] for key in local_ids(node)}
-                except KeyError as error:
-                    raise PlannerError('BLOCK_CONTENT_CHANGED', 'Неполный goal_map предиката', block=placement.name) from error
-                collect(node.constraints, mapping, path)
-            for child in node.children:
-                visit(child, path + '/' + child.name)
-        visit(placement.node, 'blocks/' + placement.name)
+    for placement, node, _, path in placed_nodes(blocks):
+        if node.constraints:
+            try:
+                mapping = {key: placement.goal_map[key] for key in node_goal_ids(node)}
+            except KeyError as error:
+                raise PlannerError('BLOCK_CONTENT_CHANGED', 'Неполный goal_map предиката', block=placement.name) from error
+            collect(node.constraints, mapping, path)
     for goal, groups in requested.items():
         for group, names in groups.items():
             for name in names:
                 matches = resolved.get((goal, name), [])
                 if len(matches) != 1:
-                    raise PlannerError('OBSERVATION_PREDICATE_UNBOUND' if not matches else 'OBSERVATION_PREDICATE_AMBIGUOUS',
+                    raise PlannerError('0764_OBSERVATION_PREDICATE_UNBOUND' if not matches else '0762_OBSERVATION_PREDICATE_AMBIGUOUS',
                         'Нужен ровно один ConstraintSpec с этим именем в области цели', goal=goal, group=group, constraint=name)

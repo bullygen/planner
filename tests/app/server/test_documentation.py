@@ -129,7 +129,7 @@ def test_real_git_push_outage_protected_remote_and_recovery(clients, tmp_path):
     hook.chmod(0o700)
     changed = save(owner, url, base=local, text='accepted locally\n').json()['commit']
     refused = sync.run(project)
-    assert refused['sync_status'] == 'ERROR' and refused['error_code'] == 'DOC_REMOTE_REJECTED'
+    assert refused['sync_status'] == 'ERROR' and refused['error_code'] == '0312_DOC_REMOTE_REJECTED'
     assert sync.pending() == [project]
     assert save(owner, url, text='local first\n', key='delivered').json()['sync_status'] == 'SYNCED'
     assert owner.get(url + '/docs/instrument.md').json()['markdown'] == 'accepted locally\n'
@@ -137,7 +137,7 @@ def test_real_git_push_outage_protected_remote_and_recovery(clients, tmp_path):
     hook.unlink()
     offline = tmp_path / 'offline.git'
     remote.rename(offline)
-    assert sync.run(project)['error_code'] == 'DOC_REMOTE_UNAVAILABLE'
+    assert sync.run(project)['error_code'] == '0313_DOC_REMOTE_UNAVAILABLE'
     offline.rename(remote)
     assert sync.run(project)['remote_commit'] == changed
     assert owner.get(url + '/docs').json()['sync_status'] == 'SYNCED'
@@ -174,10 +174,10 @@ def test_failed_git_prepare_returns_retrievable_draft_and_retry(clients, monkeyp
     _, users, _, url = new_project(clients)
     original = GitBook.prepare
     def unavailable(*args, **kwargs):
-        raise PlannerError('DOC_GIT_UNAVAILABLE', 'fixture unavailable')
+        raise PlannerError('0304_DOC_GIT_UNAVAILABLE', 'fixture unavailable')
     monkeypatch.setattr(GitBook, 'prepare', unavailable)
     failed = save(users['owner'], url, key='recover-prepare', text='my durable text\n')
-    assert failed.status_code == 503 and failed.json()['error_code'] == 'DOC_GIT_UNAVAILABLE'
+    assert failed.status_code == 503 and failed.json()['error_code'] == '0304_DOC_GIT_UNAVAILABLE'
     draft = users['owner'].get(url + '/doc-drafts/' + failed.json()['draft_id']).json()
     assert draft['proposed'] == 'my durable text\n'
     monkeypatch.setattr(GitBook, 'prepare', original)

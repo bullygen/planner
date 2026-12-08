@@ -65,32 +65,32 @@ def checked_benchmarks(planner, entry, attributes):
 def production_approval(planner, entry, role, configuration, *, definitions=None):
     """Вернуть причину fallback; отсутствие/подмена evidence не включает модель."""
     if entry.state != "PRODUCTION":
-        return "MODEL_NOT_PRODUCTION"
+        return "0711_MODEL_NOT_PRODUCTION"
     approval = entry.benchmark.get("roles", {}).get(role)
     if not approval:
-        return "ROLE_BENCHMARK_REQUIRED"
+        return "1064_ROLE_BENCHMARK_REQUIRED"
     try:
         evidence = read_approval_summary(planner, approval)
         if benchmark_role(evidence["configuration"]) != role:
-            return "BENCHMARK_ROLE_MISMATCH"
+            return "0132_BENCHMARK_ROLE_MISMATCH"
         if definitions is not None and evidence.get("objective_definitions") != definitions:
-            return "PRODUCTION_OBJECTIVES_NOT_BENCHMARKED"
+            return "0937_PRODUCTION_OBJECTIVES_NOT_BENCHMARKED"
         if evidence["model_hash"] != entry.contract["weights_sha256"] or evidence["dataset_hash"] != entry.contract["training_dataset_id"]:
-            return "BENCHMARK_MODEL_MISMATCH"
+            return "0125_BENCHMARK_MODEL_MISMATCH"
         if not evidence["metrics"].get("passed") or not evidence["metrics"].get("gates") or not all(evidence["metrics"]["gates"].values()):
-            return "MODEL_BENCHMARK_FAILED"
+            return "0695_MODEL_BENCHMARK_FAILED"
         if evidence["versions"] != software_manifest(planner=planner):
-            return "PRODUCTION_BENCHMARK_STALE"
+            return "0936_PRODUCTION_BENCHMARK_STALE"
         expected = evidence["configuration"]["inference" if role == "l2" else "search_contract"]
         actual = configuration
         if role == "l1":
             if not set(actual["decision_kinds"]) <= set(expected["decision_kinds"]):
-                return "PRODUCTION_SEARCH_NOT_BENCHMARKED"
+                return "0938_PRODUCTION_SEARCH_NOT_BENCHMARKED"
             actual = dict(actual, decision_kinds=expected["decision_kinds"])
         if expected != actual:
-            return "PRODUCTION_SEARCH_NOT_BENCHMARKED"
+            return "0938_PRODUCTION_SEARCH_NOT_BENCHMARKED"
     except PlannerError as error:
         return error.code
     except (KeyError, TypeError, ValueError, OSError):
-        return "BENCHMARK_EVIDENCE_UNAVAILABLE"
+        return "0124_BENCHMARK_EVIDENCE_UNAVAILABLE"
     return None

@@ -11,7 +11,7 @@ from aps_app.workspaces.git import file_path, text_file
 from aps_app.workspaces.source_merge import compare, identity, projection_hash, summary
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 
 class SourceMerges:
@@ -45,8 +45,6 @@ class SourceMerges:
                 if self.projects._branch(connection, project, row['branch_id'])['head_revision'] != target_revision:
                     raise PlannerError('REVISION_CONFLICT', 'Выберите текущую принятую ревизию ветви')
                 base = self._accepted_source(connection, project, actor, row['applied_revision'], row['graph_name'])
-                if projection_hash(base) != row['applied_source_hash']:
-                    raise PlannerError('SOURCE_MERGE_BASE', 'Сохранённая база исходника больше не соответствует рабочей области')
                 incoming = self._accepted_source(connection, project, actor, target_revision, target_graph)
                 ancestor, seen = incoming, set()
                 for _ in range(64):
@@ -61,21 +59,24 @@ class SourceMerges:
                         raise PlannerError('SOURCE_INTEGRITY', 'Нарушена связь исходников между ревизиями')
                 else:
                     raise PlannerError('SOURCE_MERGE_LIMIT', 'Цепочка исходников превышает 64 ревизии')
+                from aps_app.code.physical_sources import attach
+                def expanded(source, revision):
+                    if source.get('format_id') != 'aps-project-source-2.0' or source['manifest'].get('physical_worlds'):
+                        return source
+                    snapshot = self.projects._snapshot(project, self.projects._revision(connection,project,revision))
+                    return attach(source,lambda name:snapshot.get_item(name).to_dict())
+                if projection_hash(base) != row['applied_source_hash']:
+                    base = expanded(base,row['applied_revision'])
+                if projection_hash(base) != row['applied_source_hash']:
+                    raise PlannerError('SOURCE_MERGE_BASE','Сохранённая база исходника больше не соответствует рабочей области')
+                if base.get('manifest',{}).get('physical_worlds'):
+                    incoming = expanded(incoming,target_revision)
             document = {'version': version, 'code_commit': row['head_commit'], 'base_revision': row['applied_revision'],
                 'base_graph': row['graph_name'], 'target_revision': target_revision, 'target_graph': target_graph,
                 'target_hash': projection_hash(incoming), 'files': compare(self.repository(project, workspace), row['head_commit'], base, incoming)}
             reference = self.projects.store.put_artifact(project, json_bytes(document), role='workspace-source-merge')
             return {'merge_ref': reference.to_dict(), 'summary': summary(document)}
-        record, _ = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
-        if record['response']:
-            return json.loads(record['response'])
-        with self.database.transaction(write=True) as connection:
-            self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            current = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if current:
-                return json.loads(current)
-            prepared = json.loads(record['payload'])['prepared']
-            return self._finish(connection, record, prepared['summary'] | {'request_id': record['id']})
+        return self._preview(project, actor, workspace, request_key, payload, prepare)
 
     def merge_file(self, project, actor, workspace, request_id, path):
         with self.database.transaction() as connection:
@@ -94,9 +95,8 @@ class SourceMerges:
             return json.loads(record['response'])
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            current = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if current:
-                return json.loads(current)
+            if (saved := self._saved_response(connection, record)) is not None:
+                return saved
             try:
                 self.version(row, version)
                 document = self._merge_document(connection, project, actor, workspace, merge_request)
@@ -113,7 +113,7 @@ class SourceMerges:
                         text_file(value)
                 commit = self.repository(project, workspace).prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id'])
             except PlannerError as error:
-                return self._finish(connection, record, {'status': 'conflict' if error.code in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT'} else 'invalid',
+                return self._finish(connection, record, {'status': 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT', '1061_REVISION_CONFLICT'} else 'invalid',
                     'code': error.code, 'request_id': record['id']})
             updates = {'head_commit': commit, 'version': version + 1, 'updated_at': time.time(),
                 'base_revision': document['target_revision'], 'applied_revision': document['target_revision'],

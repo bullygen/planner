@@ -82,7 +82,7 @@ def resource_fields():
             "receiver_id": {"type": "string", "title": "Логический получатель", "minLength": 1},
             "latency_parameter": {
                 "type": "string",
-                "title": "Параметр времени транспорта из паспорта",
+                "title": "Параметр времени передачи из калибровки",
                 "minLength": 1,
             },
         },
@@ -131,7 +131,7 @@ def resource_fields():
                             },
                             "latency_parameter": {
                                 "type": "string",
-                                "title": "Параметр общих часов из паспорта",
+                                "title": "Параметр задержки общих часов из калибровки",
                                 "minLength": 1,
                             },
                             "routes": named_map("Маршруты станций", route, "ID станции приёма", "station"),

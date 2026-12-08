@@ -52,7 +52,7 @@ class Runtime:
 
     def verify_kernel(self, plan, snapshot):
         if not self.limits_ok:
-            raise PlannerError('LAUNCH_LIMITS_UNCONFIRMED', 'fake missing hard limit')
+            raise PlannerError('0596_LAUNCH_LIMITS_UNCONFIRMED', 'fake missing hard limit')
         return {'pid': 123, 'method': 'fake-runtime-for-unit-test'}
 
     def authorize(self, plan):
@@ -65,7 +65,7 @@ class Runtime:
 
     def stopped(self, record, snapshot):
         if self.descendants:
-            raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'fake surviving descendant')
+            raise PlannerError('0626_LAUNCH_STOP_UNCONFIRMED', 'fake surviving descendant')
         return {'method': 'fake-runtime-for-unit-test', 'container_id': snapshot['id']}
 
 

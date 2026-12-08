@@ -11,11 +11,11 @@ from planner.storage.local_project_store import digest
 
 
 class RefreshCalibrationFlux(ScenarioTask):
-    """Получить новую версию ALMA flux; существующие intent/catalogue сохраняются."""
+    """Запросить у ALMA измерения потока и сохранить ответ."""
 
     TASK = "refresh_calibration_flux"
     PARAMETERS_SCHEMA = object_schema({'requests': {'type': 'array'}, 'timeout_s': {'type': 'number'},
-        'allow_fallback': {'type': 'boolean'}}, required=('requests',), error_code='ALMA_QUERY_INVALID')
+        'allow_fallback': {'type': 'boolean'}}, required=('requests',), error_code='0042_ALMA_QUERY_INVALID')
     RESULT_TYPES = (DataProduct,)
     INPUT_FORMATS: ClassVar = {"dataproduct": ("calibration-catalogue-1.0",)}
 
@@ -41,12 +41,12 @@ class RefreshCalibrationFlux(ScenarioTask):
 
 
 class ApplyCalibrationFlux(ScenarioTask):
-    """Применить сохранённый ответ ALMA к новой версии каталога без сетевого запроса."""
+    """Использовать сохранённое измерение ALMA в копии каталога без обращения к сети."""
 
     TASK = "apply_calibration_flux"
     PARAMETERS_SCHEMA = object_schema({'snapshot_name': {'type': 'string'}, 'assignments': {'type': 'array'},
         'receiver_bands': {'type': 'object'}}, required=('snapshot_name', 'assignments', 'receiver_bands'),
-        error_code='CALIBRATION_UPDATE_INVALID')
+        error_code='0195_CALIBRATION_UPDATE_INVALID')
     RESULT_TYPES = (DataProduct,)
     INPUT_FORMATS: ClassVar = {"dataproduct": ("calibration-catalogue-1.0",)}
 
@@ -61,11 +61,11 @@ class ApplyCalibrationFlux(ScenarioTask):
 
 
 class ApplyCalibrationCatalogue(ScenarioTask):
-    """Подключить версию каталога к новой задаче spacecraft/svlbi."""
+    """Выбрать каталог калибраторов для задачи spacecraft или svlbi."""
 
     TASK = "apply_calibration_catalogue"
     PARAMETERS_SCHEMA = object_schema({'catalogue_name': {'type': 'string'}}, required=('catalogue_name',),
-        error_code='CALIBRATION_UPDATE_INVALID')
+        error_code='0195_CALIBRATION_UPDATE_INVALID')
     RESULT_TYPES = (ExperimentIntent,)
 
     def run_experimentintent(self, obj, attributes):

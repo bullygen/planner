@@ -113,7 +113,7 @@ def test_handoff_http_and_header_boundary(gateway):
     assert 'set-cookie' not in answer.headers and 'x-frame-options' not in answer.headers
     assert "frame-ancestors 'self' " + registry.parent_origin in answer.headers['content-security-policy']
     assert answer.headers['cache-control'] == 'no-store'
-    assert client.get('/redirect').json()['code'] == 'WORKSPACE_REDIRECT_FORBIDDEN'
+    assert client.get('/redirect').json()['code'] == '1657_WORKSPACE_REDIRECT_FORBIDDEN'
     assert client.post('/_aps/bootstrap', headers={'Origin': registry.parent_origin}, json={'ticket': opened['ticket']}).status_code == 401
 
 
@@ -182,7 +182,7 @@ def test_socket_path_cannot_be_replaced_by_a_host_service_symlink(gateway, tmp_p
         endpoint.socket_path.symlink_to(tmp_path / 'unrelated-host-service')
         with httpx.Client(transport=httpx.HTTPTransport(uds=pinned), trust_env=False) as actual:
             assert actual.get('http://code-server/echo').status_code == 200
-    assert client.get('/echo').json()['code'] == 'WORKSPACE_SOCKET_INVALID'
+    assert client.get('/echo').json()['code'] == '1664_WORKSPACE_SOCKET_INVALID'
 
 
 def test_production_registry_requires_controller_attestation(gateway):

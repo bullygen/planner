@@ -189,9 +189,9 @@ def test_partial_vlbi_scan_uses_actual_integration_for_radiometer_noise():
 
 def test_failed_downlink_does_not_invalidate_simultaneous_onboard_recording():
     action = recording('scan', 0., 6.)
-    error = Violation(name='link', code='DOWNLINK_NOT_VISIBLE', message='fixture', time_range=[0., 6.], activity_ids=['link'])
+    error = Violation(name='link', code='0326_DOWNLINK_NOT_VISIBLE', message='fixture', time_range=[0., 6.], activity_ids=['link'])
     assert not violation_affects_observation(error, action)
-    error.code = 'BATTERY_CRITICAL'
+    error.code = '0116_BATTERY_CRITICAL'
     assert violation_affects_observation(error, action)
 
 
@@ -218,7 +218,7 @@ def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branc
     assert result['cvar_exposure_loss'] == .75
     assert result['samples'][1]['execution_success'] is True
     assert result['samples'][1]['observation_success'] is False
-    assert 'OBSERVATION_DATA_UNAVAILABLE' in result['samples'][1]['failure_modes']
+    assert '0755_OBSERVATION_DATA_UNAVAILABLE' in result['samples'][1]['failure_modes']
 
 
 

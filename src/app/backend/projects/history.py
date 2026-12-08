@@ -8,7 +8,7 @@ from sqlalchemy import and_, literal, select
 from aps_app.db.schema import accounts, branches, revisions
 from aps_app.projects.access import encode, project_view, require
 from planner.errors import PlannerError
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 
 def _changes(before, after, path=()):

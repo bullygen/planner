@@ -21,7 +21,7 @@ try {
   await button('Открыть рабочую ветвь').click();
   await expect(button('Сменить проект')).toBeVisible({timeout:22000});
   await button('Календарь').click();
-  const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
+  const dialog=page.getByRole('region',{name:'Календарь расписания'});
   const job=phase==='edit'?original:JSON.parse(await readFile(path.join(output,(phase==='repair'?'check':'repair')+'-job.json'),'utf8')).job_id;
   await dialog.getByLabel('Задания всех ветвей').check();
   await dialog.getByLabel('Задание проекта').selectOption(job);

@@ -86,7 +86,7 @@ def test_l2_respects_instrument_outage_without_creating_a_second_drive():
         action = next(action for action in altered.actions if action.kind == 'science_scan')
         action.start_s = 60.
         violations, _, _, executed = antenna_trace(altered)
-        assert any(item.code == 'INSTRUMENT_UNAVAILABLE' for item in violations)
+        assert any(item.code == '0524_INSTRUMENT_UNAVAILABLE' for item in violations)
         assert not executed
 
 
@@ -120,7 +120,7 @@ def test_no_measurement_model_is_never_replaced_with_the_global_science_profile(
         program = compile_system_program(planner, bind_system(planner, system))
         execution = planner.simulate(planner.schedule(program))
         answer = planner.run_task(execution, task='synthesize_instrument', instrument_id='rx_a', seed=3, raise_on_error=False)
-        assert not answer.ok and 'INSTRUMENT_MODEL_REQUIRED' in answer.error
+        assert not answer.ok and '0520_INSTRUMENT_MODEL_REQUIRED' in answer.error
 
 
 def test_instrument_resources_are_local_to_their_carrier():

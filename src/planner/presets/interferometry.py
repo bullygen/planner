@@ -87,21 +87,4 @@ def interferometer_session(*, seed, scan_count, scan_duration_s, service_s, cali
     ]
     scenario.config.pop("science", None)
     scenario.config["planning_metrics"] = {"action_kinds": ["science_scan"]}
-    scenario.config["objectives"] = [
-        {
-            "name": "scheduled_time",
-            "source": "planning",
-            "metric": "scheduled_time_s",
-            "direction": "max",
-            "unit": "s",
-        },
-        {
-            "name": "battery_margin",
-            "source": "telemetry",
-            "metric": "battery_reserve_margin_ah",
-            "reduction": "min",
-            "direction": "max",
-            "unit": "Ah",
-        },
-    ]
     return ExperimentIntent(name="svlbi-demo", scenario=scenario, goals=goals, seed=seed)

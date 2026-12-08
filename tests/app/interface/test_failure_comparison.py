@@ -46,6 +46,6 @@ def test_http_reader_and_externalized_samples_never_load_blobs_or_start_engines(
         # must not become an alternate view or cause a calculation.
         for asset in ('failure-comparison.html', 'failure-comparison.js'):
             answer = client.get('/api/extensions/failure_comparison/' + asset)
-            assert answer.json()['code'] == 'ARTIFACT_FORBIDDEN'
+            assert answer.json()['code'] == '0086_ARTIFACT_FORBIDDEN'
         assert client.get('/api/jobs').json() == []
     assert store.open(project.name).fingerprint()==before

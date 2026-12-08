@@ -131,7 +131,7 @@ def prepare_block_candidate(intent):
     try:
         return prepare_block_starts(intent), None
     except PlannerError as error:
-        if error.code not in {'BLOCK_BOUNDS', 'BLOCK_PRECONDITION_UNSATISFIED', 'CONFIG_HASH_MISMATCH', 'LOCKED_PLAN'}:
+        if error.code not in {'0135_BLOCK_BOUNDS', '0158_BLOCK_PRECONDITION_UNSATISFIED', '0219_CONFIG_HASH_MISMATCH', '0646_LOCKED_PLAN'}:
             raise
         from planner.domain import ScheduleCandidate, Violation
         return intent, ScheduleCandidate(name='block-placement-infeasible-'+intent.name, scenario=intent.scenario.clone(),

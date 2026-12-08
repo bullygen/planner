@@ -72,9 +72,9 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
             result = scheduler.plan(bound, window=local, revalidate_block_configuration=revalidate_block_configuration,
                                     _calibration_choices_bound=True)
         except PlannerError as error:
-            if error.code not in {"GOAL_WINDOW_EMPTY", "COMPUTE_BUDGET"}:
+            if error.code not in {"0478_GOAL_WINDOW_EMPTY", "0210_COMPUTE_BUDGET"}:
                 raise
-            attempts.append({"selected": selected, "status": "SEARCH_LIMIT" if error.code == "COMPUTE_BUDGET" else "REJECTED",
+            attempts.append({"selected": selected, "status": "SEARCH_LIMIT" if error.code == "0210_COMPUTE_BUDGET" else "REJECTED",
                              "violations": [error.code]})
             continue
         slew = sum(a.duration_s for a in result.actions if a.parameters.get("soap", {}).get("kind") == "slew")
@@ -88,7 +88,7 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
         best = ScheduleCandidate(name=f"svlbi-calibration-{intent.name}", scenario=intent.scenario.clone(), goals=intent.goals.clone(),
             blocks=[b.clone() for b in intent.blocks], actions=[a.clone() for a in window.preserved] if window else [],
             status="TIMEOUT" if total else "INFEASIBLE", violations=[Violation(name="svlbi-calibration-search",
-                code="SVLBI_CALIBRATION_SEARCH_UNCONFIRMED", message="Не найдена подтверждённая калибровочная цепочка КРСДБ")])
+                code="1356_SVLBI_CALIBRATION_SEARCH_UNCONFIRMED", message="Не найдена подтверждённая калибровочная цепочка КРСДБ")])
     best.diagnostics["svlbi_calibration_selection"] = {"combinations": total, "attempts": attempts, "excluded": excluded,
         "searched_all_assignments": len(attempts) == total, "global_optimum_proven": False,
         "selection_order": config["selection_order"], "max_combinations": budget}

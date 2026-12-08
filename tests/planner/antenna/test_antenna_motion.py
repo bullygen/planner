@@ -161,6 +161,6 @@ def test_l3_rejects_start_that_requires_ignoring_initial_velocity(monkeypatch):
     action = Action(name='one', goal_id='one', kind='science_scan', target_id='fixed', resources=['A', 'B', 'C'],
                     start_s=2., duration_s=1.)
     errors, trace, states, executed = antenna_trace(SimpleNamespace(scenario=scenario, actions=[action]))
-    assert len(errors) == 3 and {error.code for error in errors} == {'SLEW_TOO_LONG'}
+    assert len(errors) == 3 and {error.code for error in errors} == {'1213_SLEW_TOO_LONG'}
     assert trace == [] and executed == []
     assert all(state['az_velocity_deg_s'] == 2. for state in states.values())

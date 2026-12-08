@@ -3,6 +3,7 @@ import { dependencyDepths, projection } from './graph.ts';
 import type { Pipeline, Positions } from './graph.ts';
 import type { Entity } from './api.ts';
 import { catalogueTarget } from './goals.ts';
+import { formatLabel } from './typed-graph.ts';
 
 export type Component = { id: string; title: string; kind: string; roles: string[]; input_ref?: string };
 export type World = Entity & { data: { system_id: string; components: Component[]; mounts: Record<string, any>[];
@@ -11,6 +12,17 @@ export type WorldSelection = { section: string; id: string };
 export const componentNode = (id: string) => 'component:' + id;
 export const modelNode = (name: string) => 'model:' + name;
 export const instrumentModelNode = (id: string) => 'instrument-model:' + id;
+
+export function linkedWorld(items: Record<string, Entity>, before:Record<string,string>, bindings:Record<string,string>,
+  current?:string, required?:string):World|undefined {
+  const prior=Object.keys(before).find(alias=>before[alias]===current);
+  const names=[required,prior && bindings[prior],bindings.world,...Object.values(bindings)];
+  for(const name of names){
+    const entity=name && items[name];
+    if(entity && entity.format_id==='experiment-system-1.0' && Array.isArray((entity.data as World['data'])?.components))
+      return entity as World;
+  }
+}
 
 export function soapSurfaces(input?:Entity){
   const scene=input?.scenario as Record<string,any>|undefined;
@@ -83,7 +95,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const surfaces=soapSurfaces(model);
     nodes.push({ id: modelNode(name), type: 'world', position: positions[modelNode(name)] ?? { x: 10, y: 60 + index * 170 },
       data: { kind: 'model', ref: name, label: name, subtitle: model?.scenario?.profile?.twin ? 'L3. ' + model.scenario.profile.twin : 'Вход внешней модели',
-        description: surfaces.length ? 'Поверхности SOAP, '+surfaces.length : model?.scenario?.scenario ?? model?.format_id ?? 'Вход недоступен' } });
+        description: surfaces.length ? 'Поверхности SOAP, '+surfaces.length : model?.scenario?.scenario ?? (typeof model?.format_id==='string' ? formatLabel(model.format_id) : 'Вход недоступен') } });
   }
   const mounted = new Map(mounts.map(m => [m.instrument_id, m.carrier_id]));
   const carrierRows = new Map<string,number>(), instrumentRows = new Map<string,number>();

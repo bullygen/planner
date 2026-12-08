@@ -93,7 +93,7 @@ def test_physical_budget_stops_search_with_last_reason():
     assert result.status == "TIMEOUT"
     assert result.diagnostics["physical_checks"] == 1
     assert result.diagnostics["stop_reason"] == "physical_check_budget"
-    assert any(v["code"] == "STATION_UNAVAILABLE" for v in result.diagnostics["last_candidate_violations"])
+    assert any(v["code"] == "1322_STATION_UNAVAILABLE" for v in result.diagnostics["last_candidate_violations"])
 
 
 def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(monkeypatch):
@@ -117,8 +117,8 @@ def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(m
     assert next(a for a in result.actions if a.goal_id == 'joint-first').start_s >= 120.
 
 
-@pytest.mark.parametrize(('code', 'field'), [('SYSTEM_POINTING_GAP', 'earliest_start_s'),
-                                         ('SLEW_TOO_LONG', 'required_start_s')])
+@pytest.mark.parametrize(('code', 'field'), [('1417_SYSTEM_POINTING_GAP', 'earliest_start_s'),
+                                         ('1213_SLEW_TOO_LONG', 'required_start_s')])
 def test_common_greedy_start_retries_a_measured_pointing_gap_without_restricting_the_domain(monkeypatch, code, field):
     from types import SimpleNamespace
     from planner.domain import Violation

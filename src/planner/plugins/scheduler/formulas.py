@@ -23,16 +23,53 @@ def install_formula_constraints(problem, rules, goals, *, origin_s, quantum_s, t
             problem.add_placement_suitability(indices[key], allowed)
 
 
-def install_precedence(problem, expression, goals, indices, *, origin_s, quantum_s):
-    """Native присутствие/порядок + точная 0/1 функция физического разрыва.
+def precedence_bounds(goals, rules, horizon_s, *, earliest=None, deadlines=None):
+    """Propagate only bounds implied by goal duration, deadlines and required predecessors."""
+    from graphlib import CycleError, TopologicalSorter
+    by_name = {g.name:g for g in goals}
+    before = {name:[] for name in by_name}
+    for rule in rules:
+        relation = rule.get('expression', {})
+        if rule.get('kind') == 'soft' or relation.get('kind') != 'precedence':
+            continue
+        a, b = relation['before'], relation['after']
+        if a in by_name and b in by_name:
+            before[b].append((a, by_name[a].duration_s + relation.get('min_gap_s', 0.)))
+    try:
+        order = tuple(TopologicalSorter({n:[a for a,_ in links] for n,links in before.items()}).static_order())
+    except CycleError:
+        return {}  # Presence and cyclic constraints remain in the native GDS problem.
+    lower, upper = {}, {}
+    for g in goals:
+        lower[g.name] = max((earliest or {}).get(g.name, 0.), min((w.start_s for w in g.windows), default=0.))
+        end = min((deadlines or {}).get(g.name, horizon_s), max((w.end_s for w in g.windows), default=horizon_s))
+        upper[g.name] = end - g.duration_s
+    required = {g.name for g in goals if not g.optional}
+    for b in order:
+        for a, distance in before[b]:
+            lower[b] = max(lower[b], lower[a] + distance)
+    for b in reversed(order):
+        if b in required:
+            for a, distance in before[b]:
+                required.add(a)
+                upper[a] = min(upper[a], upper[b] - distance)
+    return {n:(lower[n], upper[n]) for n in by_name}
 
-    Округление ceil(duration/q)+ceil(gap/q) в общем случае неверно.
-    Native Precedence(0,-1) запрещает after без before; pair уточняет gap.
-    """
+
+def install_precedence(problem, expression, goals, indices, *, origin_s, quantum_s):
+    """Use native slot gaps when the physical durations are exact on this grid."""
     import gds
     before, after = indices[expression['before']], indices[expression['after']]
-    problem.add_precedence(gds.Precedence(before, after, 0, -1))
     duration = goals[before].duration_s
+    minimum, maximum = expression.get('min_gap_s', 0.), expression.get('max_gap_s')
+    if all(float(x).is_integer() for x in (origin_s, quantum_s, duration, minimum, *(() if maximum is None else (maximum,)))):
+        low = -(-int(duration + minimum) // int(quantum_s)) - gds.duration_slots(duration, quantum_s)
+        high = -1 if maximum is None else int(duration + maximum) // int(quantum_s) - gds.duration_slots(duration, quantum_s)
+        if maximum is None or high >= low:
+            problem.add_precedence(gds.Precedence(before, after, low, high))
+            return
+    # Fractional SI gaps use the same boundary comparison as the independent checker.
+    problem.add_precedence(gds.Precedence(before, after, 0, -1))
     def allowed(first, second):
         return float(precedence_satisfied(expression, origin_s + first.start * quantum_s,
                                           duration, origin_s + second.start * quantum_s))

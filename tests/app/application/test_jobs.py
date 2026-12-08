@@ -124,7 +124,7 @@ def test_supervisor_enforces_budget_and_persists_usage(tmp_path, monkeypatch):
         patch.setattr('aps_app.jobs.worker.subprocess.Popen', blocking_driver)
         run_worker(tmp_path, once=True)
     final = jobs.get(job["id"])
-    assert final["status"] == "FAILED" and "COMPUTE_BUDGET_EXHAUSTED" in final["error"]
+    assert final["status"] == "FAILED" and "0212_COMPUTE_BUDGET_EXHAUSTED" in final["error"]
     usage = json.loads((store.project_path("limited") / "runs" / job["id"] / "usage.json").read_text())
     assert started and all(process.poll() is not None for process in started)
     assert usage["wall_time_s"] >= .5 and usage["forced_stop"]

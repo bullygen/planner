@@ -25,7 +25,7 @@ class SearchOrbitWindows(ScenarioTask):
         **{key: {'type': 'number'} for key in ('max_mean_projection_m', 'search_step_s', 'max_gap_s')},
         'max_search_samples': {'type': 'integer'}, 'source_id': {'type': ['string', 'null']}},
         required=('orbit_path', 'search_start_utc', 'search_end_utc', 'max_mean_projection_m', 'search_step_s', 'max_gap_s'),
-        error_code='ORBIT_SEARCH_INVALID')
+        error_code='0838_ORBIT_SEARCH_INVALID')
     RESULT_TYPES = (CandidateSearchResult,)
     RESULT_FORMATS = ('orbit-windows-1.0',)
 
@@ -44,7 +44,7 @@ class MaterializeOrbitWindow(ScenarioTask):
 
     TASK = "materialize_orbit_window"
     PARAMETERS_SCHEMA = object_schema({'candidate_index': {'type': 'integer'}, 'soap_step_s': {'type': 'number'},
-        'max_rows': {'type': 'integer'}}, required=('candidate_index', 'soap_step_s'), error_code='ORBIT_CANDIDATE_INVALID')
+        'max_rows': {'type': 'integer'}}, required=('candidate_index', 'soap_step_s'), error_code='0822_ORBIT_CANDIDATE_INVALID')
     RESULT_TYPES = (ExperimentIntent,)
     INPUT_FORMATS: ClassVar = {"candidatesearchresult": ("orbit-windows-1.0",)}
 
@@ -64,7 +64,7 @@ class CompareOrbitWindows(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({'candidate_indices': {'type': 'array', 'minItems': 1, 'uniqueItems': True,
         'items': {'type': 'integer', 'minimum': 0}}, 'soap_step_s': {'type': 'number'},
         'max_rows': {'type': 'integer'}, 'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}},
-        required=('candidate_indices', 'soap_step_s'), error_code='ORBIT_CANDIDATE_INVALID')
+        required=('candidate_indices', 'soap_step_s'), error_code='0822_ORBIT_CANDIDATE_INVALID')
     RESULT_TYPES = (OptimizationResult,)
     INPUT_FORMATS: ClassVar = {"candidatesearchresult": ("orbit-windows-1.0",)}
 

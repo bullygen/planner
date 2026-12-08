@@ -55,7 +55,7 @@ def test_unknown_scenario_without_twin_never_gets_a_dynamic_certificate():
     result = check_schedule(schedule(), dynamics=True)
     assert result.status == 'INFEASIBLE'
     assert result.checked_hash is None
-    assert 'TWIN_REQUIRED' in {v.code for v in result.violations}
+    assert '1599_TWIN_REQUIRED' in {v.code for v in result.violations}
 
 
 def test_explicit_external_twin_performs_check_and_input_is_unchanged():
@@ -73,7 +73,7 @@ def test_explicit_external_twin_performs_check_and_input_is_unchanged():
 def test_unconfirmed_twin_is_not_success_without_reported_violations():
     result = check_schedule(schedule(), dynamics=True, twin=ContractTwin(success=False))
     assert result.status == 'INFEASIBLE' and result.checked_hash is None
-    assert 'TWIN_UNCONFIRMED' in {v.code for v in result.violations}
+    assert '1603_TWIN_UNCONFIRMED' in {v.code for v in result.violations}
 
 
 def test_conflicting_twin_arguments_are_rejected():
@@ -130,8 +130,8 @@ def test_result_must_refer_to_the_same_schedule():
         check_schedule(schedule(), dynamics=True, twin=WrongSchedule())
 
 
-@pytest.mark.parametrize('damage,code', [('type', 'TWIN_RESULT_INVALID'),
-    ('input', 'TWIN_INPUT_CHANGED'), ('schedule', 'TWIN_RESULT_MISMATCH')])
+@pytest.mark.parametrize('damage,code', [('type', '1600_TWIN_RESULT_INVALID'),
+    ('input', '1598_TWIN_INPUT_CHANGED'), ('schedule', '1601_TWIN_RESULT_MISMATCH')])
 def test_public_simulate_rejects_bad_output_without_changing_project(damage, code):
     from planner import MissionPlanner
     from planner.runtime.registry import EngineRegistry

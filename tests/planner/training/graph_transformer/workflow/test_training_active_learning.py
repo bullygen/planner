@@ -33,8 +33,11 @@ def selection(**changes):
             'max_rollouts': 2, 'selection_priority': ['model_disagreement'], 'search': {}, 'seed': 7, **changes}
 
 
-@pytest.mark.parametrize('field', ['max_ensemble_parameters', 'max_instances', 'max_proposals_per_model', 'max_rollouts', 'seed'])
-@pytest.mark.parametrize('value', [True, 1.5, '2', None, -1])
+@pytest.mark.parametrize('field,value', [
+    ('max_ensemble_parameters', 0), ('max_instances', 0), ('max_instances', 1_000_001),
+    ('max_proposals_per_model', 0), ('max_proposals_per_model', 257), ('max_rollouts', -1), ('seed', -1),
+    ('max_ensemble_parameters', True), ('max_rollouts', 1.5), ('max_instances', '2'), ('seed', None),
+])
 def test_invalid_budget_fails_before_weights_teacher_or_publication(tmp_path, monkeypatch, field, value):
     def forbidden(*args, **kwargs):
         pytest.fail('Invalid configuration reached work or publication')
@@ -42,8 +45,9 @@ def test_invalid_budget_fails_before_weights_teacher_or_publication(tmp_path, mo
         monkeypatch.setattr(aggregation, name, forbidden)
     monkeypatch.setattr(inference, 'ModelBundle', forbidden)
     planner = NS(artifact_store=object(), run_directory=tmp_path)
-    with pytest.raises(PlannerError, match='AGGREGATION_CONFIG_INVALID'):
+    with pytest.raises(PlannerError, match='AGGREGATION_CONFIG_INVALID') as error:
         aggregation.collect_model_plans(planner, None, model_entries(), selection(**{field: value}))
+    assert error.value.details['field'] == field
     assert not list(tmp_path.iterdir())
 
 

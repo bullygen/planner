@@ -33,7 +33,7 @@ def test_changed_free_generator_cannot_validate_against_its_previous_snapshot(pr
             bindings={}, source_guard=check_server_input_paths)
     refused = service.apply(project, 'owner', ws['id'], version=saved['version'], base_revision=accepted['revision'],
         graph_name='stale-generator', bindings={}, request_key='apply-stale-generator', source_guard=check_server_input_paths)
-    assert refused['status'] == 'invalid' and refused['code'] == 'SOURCE_PREPARATION_STALE', refused
+    assert refused['status'] == 'invalid' and refused['code'] == '1295_SOURCE_PREPARATION_STALE', refused
     assert service.projects.read(project, 'work', 'owner')['revision'] == accepted['revision']
     assert service.read_file(project, 'owner', ws['id'], 'prepare.py')['text'] == changed
     if with_parameters:

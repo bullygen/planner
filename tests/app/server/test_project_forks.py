@@ -104,14 +104,18 @@ def test_copied_prepared_world_opens_its_own_files_after_publication_is_removed(
 
 
 def test_fork_reuses_tables_from_selected_revision_after_installation_replacement(service):
-    from planner.plugins.twin.spacecraft.soap_storage import pin_inputs, recorded_inputs
+    from planner.storage.model_inputs import model_files
+    from planner.plugins.twin.spacecraft.soap_storage import recorded_inputs
     source, base = workspace(service)
     store = service.store
     catalogue = store.projects/'model-inputs/models/soap/Files'
     catalogue.mkdir(parents=True)
     table = catalogue/'eop.txt'
     table.write_bytes(b'first scientific table')
-    old = pin_inputs(store, source)
+    physical = {'name': source, 'data': {'soap_payload': {}}}
+    assert model_files({}) == {}
+    assert model_files({}, include_unused=True) == model_files(physical) == {'soap': {}}
+    old = model_files(physical, store=store)['soap']
     rev = service.configure(source, 'work', 'owner', base_revision=base,
         entity=entity('world') | {'data': {'soap_payload': {'filenames': {'eop_path': table.name}}}})['revision']
     old_listing = [{'name': 'eop.txt', 'size_bytes': len(b'first scientific table')}]

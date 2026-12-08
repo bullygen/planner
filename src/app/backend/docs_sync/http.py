@@ -5,7 +5,6 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from aps_app.docs_sync.service import Documentation
-from planner.errors import PlannerError
 
 
 def install_routes(app, projects, authorize, json_body):
@@ -36,9 +35,8 @@ def install_routes(app, projects, authorize, json_body):
     @app.post('/api/v1/projects/{project_id}/docs/{path:path}')
     async def save(project_id: str, path: str, request: Request):
         actor = authorize(request, mutation=True, capability='docs.edit')['user_id']
-        body = await json_body(request)
-        if not {'base_commit', 'markdown'} <= set(body) or set(body) - {'base_commit', 'markdown', 'subject'}:
-            raise PlannerError('DOC_INPUT_INVALID', 'Нужны исходный commit и Markdown')
+        body = await json_body(request, 'base_commit', 'markdown',
+            optional=('subject',), message='Нужны исходный commit и Markdown', code='0305_DOC_INPUT_INVALID')
         result = await run_in_threadpool(docs.save, project_id, actor, path=path,
             request_key=request.headers.get('idempotency-key'), **body)
         status = 409 if result['status'] == 'CONFLICT' else 503 if result['status'] in {'DRAFT', 'PREPARED'} else 200

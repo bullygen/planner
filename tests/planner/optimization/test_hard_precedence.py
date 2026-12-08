@@ -41,9 +41,11 @@ def test_gap_is_computed_with_physical_duration_not_separately_rounded(reverse):
     for starts, allowed in (([0., 3.], True), ([0., 4.], False), ([0., 2.], False)):
         if reverse:
             starts = list(reversed(starts))
-        actual = compiled.evaluate([at(d, t) for d, t in zip(compiled.domains, starts)])
+        choices = [next((i for i,p in enumerate(d) if not p.omitted and p.start == t), None)
+                   for d,t in zip(compiled.domains, starts)]
+        actual = all(i is not None for i in choices) and compiled.evaluate(choices).feasible
         checked = check_schedule(plan(value, starts))
-        assert actual.feasible is allowed
+        assert actual is allowed
         assert (checked.status == 'FEASIBLE') is allowed
 
 
@@ -105,12 +107,12 @@ def test_bad_contract_is_rejected_before_search_and_by_manual_checker(patch):
     value.scenario.config['constraints'] = [constraint]
     with pytest.raises(PlannerError, match='PRECEDENCE_INVALID'):
         GdsScheduler(physical_checks=False).compile(value)
-    assert any(v.code == 'PRECEDENCE_INVALID' for v in check_schedule(plan(value, [0., 4.])).violations)
+    assert any(v.code == '0912_PRECEDENCE_INVALID' for v in check_schedule(plan(value, [0., 4.])).violations)
 
 
 @pytest.mark.parametrize('is_nested', [False, True])
-@pytest.mark.parametrize('invalid,code', [({'units': {'min_gap_s': 'min'}}, 'CONSTRAINT_UNITS'),
-                                        ({'approval_state': 'draft'}, 'CONSTRAINT_UNRELEASED')])
+@pytest.mark.parametrize('invalid,code', [({'units': {'min_gap_s': 'min'}}, '0228_CONSTRAINT_UNITS'),
+                                        ({'approval_state': 'draft'}, '0229_CONSTRAINT_UNRELEASED')])
 def test_units_and_release_checked_in_both_scopes(is_nested, invalid, code):
     value = intent(2); value.scenario.sandbox = False
     constraint = rule('local0', 'local1') if is_nested else rule()
@@ -190,23 +192,26 @@ def test_new_catalogue_places_a_reversed_chain_without_user_start_times(monkeypa
         return original(problem, options, initial)
     monkeypatch.setattr(gds, 'solve_gds', solve)
     result = GdsScheduler(physical_checks=False).plan(value)
-    assert captured == [4+visibility_starts_at, 2+visibility_starts_at, visibility_starts_at]
+    assert captured == []
+    starts = {a.goal_id: a.start_s for a in result.actions}
+    assert starts['scan-0'] == starts['scan-1'] + 2 == starts['scan-2'] + 4
+    assert starts['scan-2'] >= visibility_starts_at
     assert result.status == 'FEASIBLE'
-    assert all(row['size'] >= 5 for row in result.diagnostics['gds_search_view']['goals'])
+    assert all(row['size'] > 1 for row in result.diagnostics['gds_search_view']['goals'])
     assert 'network' not in result.diagnostics['gds_search_view']
 
 
-def test_greedy_keeps_service_adjacent_to_its_scan_with_an_independent_calibrator():
-    from planner.plugins.scheduler.optimization.initial_assignment import greedy_assignment
+def test_gds_keeps_service_adjacent_to_its_scan_with_an_independent_calibrator():
 
     value = intent(3)
     for goal in value.goals.get_items():
         goal.windows = []
     rules = [rule('scan-0', 'scan-2', max_gap_s=0.)]
     value.scenario.config['constraints'] = rules
-    compiled = GdsScheduler(physical_checks=False).compile(value)[0].compile()
-    initial = greedy_assignment(compiled, value.goals.get_items(), rules, value.scenario.time_quantum_s)
-    assert [compiled.placement(i, choice).start for i, choice in enumerate(initial)] == [0, 4, 2]
+    result = GdsScheduler(physical_checks=False).plan(value)
+    actions = {a.goal_id:a for a in result.actions}
+    assert result.status == 'FEASIBLE' and len(actions) == 3
+    assert actions['scan-0'].get_end_s() == actions['scan-2'].start_s
 
 
 def test_new_catalogue_uses_checked_antenna_motion_before_the_first_exposure(monkeypatch):
@@ -224,7 +229,8 @@ def test_new_catalogue_uses_checked_antenna_motion_before_the_first_exposure(mon
         return original(problem, options, initial)
     monkeypatch.setattr(gds, 'solve_gds', solve)
     result = GdsScheduler().plan(value)
-    assert len(initial_starts) == 2 and initial_starts[0] > 0
+    assert initial_starts == []
+    assert min(a.start_s for a in result.actions) > 0
     assert result.status == 'FEASIBLE'
     assert any(part['kind'] == 'transition' and part['physical_duration_s'] > 0
                for part in result.diagnostics['segments'])

@@ -69,8 +69,8 @@ def test_preparation_is_isolated_and_domain_validation_sees_derived_fields():
     assert calls == [2]
 
 
-@pytest.mark.parametrize('patch,code', [({'name':'another'},'INPUT_FORM_PREPARATION_INVALID'),
-    ({'type':'another'},'INPUT_FORM_PREPARATION_INVALID'), ({'count':-1},'INPUT_FORM_VALUE_INVALID')])
+@pytest.mark.parametrize('patch,code', [({'name':'another'},'0507_INPUT_FORM_PREPARATION_INVALID'),
+    ({'type':'another'},'0507_INPUT_FORM_PREPARATION_INVALID'), ({'count':-1},'0510_INPUT_FORM_VALUE_INVALID')])
 def test_preparation_cannot_change_identity_or_evade_validation(patch, code):
     form = InputForm('Состав', {'type':'object','properties':{'count':{'type':'integer','minimum':0}}},
                      {}, prepare=lambda data: {**data, **patch})

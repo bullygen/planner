@@ -59,12 +59,12 @@ async def compare_readers(url, member, project, revision, workspace, *, full):
                     assert file.structured_content['content']==sdk_file['text']==direct_file['text']=='# Receiver notes\n'
                     assert remote.inputs()['inputs']==member.get(base+'/inputs').raise_for_status().json()['inputs']
                 else:
-                    assert file.is_error and 'PROJECT_FORBIDDEN' in str(file.content)
+                    assert file.is_error and '0942_PROJECT_FORBIDDEN' in str(file.content)
                     assert member.get(base+'/inputs').status_code==403
                     try:
                         remote.inputs()
                     except RemoteError as error:
-                        assert error.code=='PROJECT_FORBIDDEN'
+                        assert error.code=='0942_PROJECT_FORBIDDEN'
                     else:
                         raise AssertionError('Full-project file access requires full read')
 
@@ -106,7 +106,7 @@ def verify(directory):
         async def check_unpublished(token):
             async with mcp_session(url,token) as client:
                 reply=await client.call_tool('read_published_revision', {'revision':revision})
-                assert reply.is_error and 'PROJECT_NOT_FOUND' in str(reply.content)
+                assert reply.is_error and '0945_PROJECT_NOT_FOUND' in str(reply.content)
         with credential(member,project,['read'],audience='aps-mcp-v1') as mcp_token:
             asyncio.run(check_unpublished(mcp_token))
         with credential(member,project,['read']) as old:
@@ -114,7 +114,7 @@ def verify(directory):
                 try:
                     limited.published_revision(revision)
                 except RemoteError as error:
-                    assert error.code=='PROJECT_NOT_FOUND'
+                    assert error.code=='0945_PROJECT_NOT_FOUND'
                 else:
                     raise AssertionError('The selected revision is no longer published')
             owner.delete(member_url).raise_for_status()

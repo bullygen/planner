@@ -5,7 +5,7 @@ from planner.domain.objectives import objective_units
 
 
 def test_pareto_axes_include_units(monkeypatch):
-    from aps_app.adapters.web.plots import Figure, render_plot
+    from planner.runtime.plots import Figure, render_plot
     seen = []
     monkeypatch.setattr(Figure, "savefig", lambda self, *args, **kwargs:
                         seen.append((self.axes[0].get_xlabel(), self.axes[0].get_ylabel())))

@@ -72,8 +72,8 @@ def test_shared_observation_only_sends_the_condition_to_its_state_owner():
 @pytest.mark.parametrize(
     "phase,value,operator,code",
     [
-        ("precondition", 1000.0, ">", "ROUTINE_PRECONDITION"),
-        ("abort", -1000.0, ">", "ROUTINE_ABORT"),
+        ("precondition", 1000.0, ">", "1087_ROUTINE_PRECONDITION"),
+        ("abort", -1000.0, ">", "1069_ROUTINE_ABORT"),
     ],
 )
 def test_false_entry_or_true_abort_uses_real_model_feedback_and_excludes_later_execution(

@@ -56,22 +56,22 @@ def test_ipv4_ipv6_and_names_reach_health_but_still_require_auth(client, host):
 def test_invalid_host_is_a_controlled_error_before_url_parsing(client, host):
     response = client.get('/health', headers={'Host': host, 'X-Forwarded-Host': 'planner.example.org'})
     assert response.status_code == 400
-    assert response.json() == {'code': 'HOST_FORBIDDEN', 'message': 'Недопустимый HTTP Host'}
+    assert response.json() == {'code': '0487_HOST_FORBIDDEN', 'message': 'Недопустимый HTTP Host'}
 
 
 def test_duplicate_and_missing_host_are_rejected(client):
     response = client.get('/health', headers=[('Host', 'planner.example.org'), ('Host', 'planner.example.org')])
-    assert response.status_code == 400 and response.json()['code'] == 'HOST_FORBIDDEN'
+    assert response.status_code == 400 and response.json()['code'] == '0487_HOST_FORBIDDEN'
     request = client.build_request('GET', '/health')
     del request.headers['host']
     response = client.send(request)
-    assert response.status_code == 400 and response.json()['code'] == 'HOST_FORBIDDEN'
+    assert response.status_code == 400 and response.json()['code'] == '0487_HOST_FORBIDDEN'
 
 
 def test_ipv6_origin_is_preserved_for_session_mutations(client):
     response = client.post('/api/session/logout', headers={'Host': '[::1]:8000', 'Origin': 'http://[::1]:8000'})
-    assert response.status_code == 401 and response.json()['code'] == 'AUTH_REQUIRED'
+    assert response.status_code == 401 and response.json()['code'] == '0104_AUTH_REQUIRED'
     response = client.post('/api/session/logout', headers={'Host': '[::1]:8000', 'Origin': 'http://[::1]:8001'})
-    assert response.status_code == 403 and response.json()['code'] == 'ORIGIN_FORBIDDEN'
+    assert response.status_code == 403 and response.json()['code'] == '0848_ORIGIN_FORBIDDEN'
     response = client.post('/api/session/logout', headers={'Host': '[::1]:8000', 'Origin': 'http://[bad'})
-    assert response.status_code == 403 and response.json()['code'] == 'ORIGIN_FORBIDDEN'
+    assert response.status_code == 403 and response.json()['code'] == '0848_ORIGIN_FORBIDDEN'

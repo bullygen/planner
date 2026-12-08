@@ -50,7 +50,7 @@ class ReplayFixture:
                 if quaternion != action.parameters["target_quaternion_wxyz"]:
                     errors.append(Violation(name="pointing", code="POINTING", message="fixture"))
         if self.fail_second and observed > 1:
-            errors.append(Violation(name="resource", code="BATTERY_RESERVE", message="fixture"))
+            errors.append(Violation(name="resource", code="0118_BATTERY_RESERVE", message="fixture"))
         return TwinRunResult(name="fixture", schedule=schedule, success=not errors,
                              final_state={"quaternion_wxyz": quaternion, "angular_velocity_body_rad_s": [0., 0., 0.]},
                              feedback=DynamicConstraintFeedback(name="feedback", violations=errors))
@@ -84,7 +84,7 @@ def test_resource_failure_cannot_become_structural_feasibility():
     good = GdsScheduler(spacecraft_twin=ReplayFixture()).plan(intent())
     checked = check_schedule(good, dynamics=True, spacecraft_twin=ReplayFixture(fail_second=True))
     assert checked.status == "INFEASIBLE" and checked.checked_hash is None
-    assert checked.violations[0].code == "BATTERY_RESERVE"
+    assert checked.violations[0].code == "0118_BATTERY_RESERVE"
 
 
 def test_native_budget_exhaustion_is_explicit():

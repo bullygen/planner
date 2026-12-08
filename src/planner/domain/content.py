@@ -1,9 +1,46 @@
 """Каноническая идентичность данных с явно объявленными выносимыми полями."""
 
+import hashlib
+import json
 from copy import deepcopy
+from typing import Any
 
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+
+
+def json_bytes(value: Any) -> bytes:
+    """Канонический JSON без NaN для переносимого содержания и hash."""
+    if hasattr(value, "to_dict"):
+        value = value.to_dict()
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def digest(value: Any) -> str:
+    """SHA-256 байтов либо канонического JSON; не зависит от Python hash seed."""
+    hasher = hashlib.sha256()
+    for chunk in (value,) if isinstance(value, bytes) else iter_json_bytes(value):
+        hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def iter_json_bytes(value: Any):
+    """Те же канонические байты порциями, без полного JSON str и его bytes-копии.
+
+    Буфер ограничен 64 Ki символов плюс один JSON token. Самое длинное строковое
+    поле всё ещё обрабатывается стандартным encoder целиком.
+    """
+    if hasattr(value, "to_dict"):
+        value = value.to_dict()
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    buffer, size = [], 0
+    for token in encoder.iterencode(value):
+        buffer.append(token)
+        size += len(token)
+        if size >= 65536:
+            yield "".join(buffer).encode()
+            buffer, size = [], 0
+    if buffer:
+        yield "".join(buffer).encode()
 
 
 def schema_fields(value):

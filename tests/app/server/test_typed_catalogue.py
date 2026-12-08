@@ -4,7 +4,7 @@ from typing import Annotated
 
 import pytest
 from aps_app.catalogue.connections import compatibility
-from aps_app.catalogue.manifest import _schema, catalogue_manifest
+from planner.catalogue import _schema, catalogue_manifest
 from msb_arch import NotNone, Positive, Range
 
 from planner import MissionPlanner

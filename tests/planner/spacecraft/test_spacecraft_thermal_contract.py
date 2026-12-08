@@ -82,7 +82,7 @@ def test_initial_violation_is_preserved_with_actual_temperature(initial):
     original = deepcopy(thermal)
     assert validate_thermal(candidate.scenario) == original
     errors, _, state = spacecraft_resource_trace(candidate)
-    error = next(e for e in errors if e.code == "TEMPERATURE_LIMIT" and e.time_range == [0., 0.])
+    error = next(e for e in errors if e.code == "1496_TEMPERATURE_LIMIT" and e.time_range == [0., 0.])
     assert error.observed == initial and error.limit == [200., 330.]
     assert thermal == original and state["thermal_status"] == "lumped_unconfirmed_inputs"
 

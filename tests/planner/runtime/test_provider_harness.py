@@ -46,7 +46,7 @@ def test_provider_asserts_physical_value_and_canonical_roundtrip():
 def test_negative_contract_case_checks_missing_unknown_type_and_unit(parameters):
     planner, source = context()
     assert_request_rejected(planner, 'run_task', source, {'task': 'calibrate_flux', **parameters},
-                            code='OPERATION_PARAMETERS_INVALID')
+                            code='0797_OPERATION_PARAMETERS_INVALID')
 
 
 def test_bad_provider_output_is_not_accepted_as_scientific_success():
@@ -55,7 +55,7 @@ def test_bad_provider_output_is_not_accepted_as_scientific_success():
             return {'invented': 'wrong result type'}
     planner, source = context(Broken)
     assert_request_rejected(planner, 'run_task', source,
-        {'task': 'calibrate_flux', 'factor': 3., 'unit': 'Jy'}, code='OPERATION_RESULT_INVALID', execute=True)
+        {'task': 'calibrate_flux', 'factor': 3., 'unit': 'Jy'}, code='0801_OPERATION_RESULT_INVALID', execute=True)
 
     class Partial(Broken):
         def run_dataproduct(self, obj, attributes):
@@ -64,7 +64,7 @@ def test_bad_provider_output_is_not_accepted_as_scientific_success():
     planner, source = context(Partial)
     assert_request_rejected(planner, 'run_task', source,
         {'task': 'calibrate_flux', 'factor': 3., 'unit': 'Jy'},
-        code='OPERATION_RESULT_INVALID', execute=True, unchanged=False)
+        code='0801_OPERATION_RESULT_INVALID', execute=True, unchanged=False)
     saved = [item for item in planner.project.get_items() if item.name != source.name and isinstance(item, DataProduct)]
     assert len(saved) == 1 and saved[0].data == {'flux_jy': 6.}
 

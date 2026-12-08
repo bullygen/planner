@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def browser_schema(schema):

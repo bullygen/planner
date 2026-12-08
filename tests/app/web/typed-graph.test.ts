@@ -14,5 +14,10 @@ test('typed links change only the canonical MSB object reference and retain IDs 
   assert.equal(operationFor(pipeline.steps.read, { inspect: { contract: { id: 'inspect', operation: 'inspect', task: null },
     input_port: { types: ['object'] }, output_port: { types: ['object'] } } })?.contract.id, 'inspect');
   assert.equal(portLabel({ types: ['Measured'], unit: 's', frame: null }), 'Measured, s');
+  const world = {types:['DataProduct'], formats:['experiment-system-1.0']};
+  assert.equal(portLabel(world), 'Данные, физический мир');
+  assert.equal(portLabel({types:['DataProduct'],formats:['vlbi-heldout-sessions-1.0']}), 'Данные, проверочные сеансы РСДБ');
+  assert.deepEqual(world.formats,['experiment-system-1.0']);
+  assert.equal(portLabel({types:['Measured'], formats:['antenna-log-2.1'], frame:'ICRF'}), 'Measured, antenna log, ICRF');
   assert.equal(portLabel(undefined), 'Тип не описан');
 });

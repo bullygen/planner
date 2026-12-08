@@ -95,7 +95,7 @@ class SimulatorHistoryTests(unittest.TestCase):
         result = self.simulator.run_sequence(self.payload, [SoapAction.stop(0., 2.), SoapAction.scan(2., 3., [0., 0., 1e-5])])
         self.assertFalse(result.ok)
         self.assertEqual(result.status, SimulationStatus.INPUT_INVALID)
-        self.assertEqual(result.issues[0].code, "LOCAL_ACTION_INVALID")
+        self.assertEqual(result.issues[0].code, "0634_LOCAL_ACTION_INVALID")
         stored = next(row for row in self.simulator.list_runs() if row["run_id"] == result.run_id)
         self.assertEqual(stored["status"], "INPUT_INVALID")
         self.assertEqual(stored['execution_mode'], 'uncompiled_actions')
@@ -281,7 +281,7 @@ class SimulatorHistoryTests(unittest.TestCase):
         with patch.object(SoapRunner, 'run', run):
             result = self.simulator.run(self.payload, timeout_seconds=5)
         self.assertFalse(result.ok)
-        self.assertIn('PROVENANCE_INPUT_CHANGED', {issue.code for issue in result.issues})
+        self.assertIn('0953_PROVENANCE_INPUT_CHANGED', {issue.code for issue in result.issues})
         saved = json.loads(Path(result.artifacts['provenance']).read_text())
         self.assertFalse(saved['inputs_unchanged'])
         self.assertNotEqual(saved['before']['external_data'], saved['after']['external_data'])

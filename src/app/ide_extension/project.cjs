@@ -36,10 +36,18 @@ function projectFiles(text) {
       return name;
     })];
   });
+  const worlds=Object.values(manifest.physical_worlds ?? {}).flatMap(stem=>{
+    if(typeof stem!=='string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(stem))throw new Error('Проверьте имя файла мира.');
+    return [stem+'.py',stem+'_inputs.json'];
+  });
+  const data=(manifest.data_files ?? []).map(name=>{
+    if(!name.endsWith('.json') || name==='aps-project.json') throw new Error('Укажите отдельный файл данных проекта.');
+    return file(name);
+  });
   const files = [...new Set(['aps-project.json', path(manifest.entrypoint),
     ...Object.values(manifest.sections).map(section => path(section.symbol)),
     ...Object.values(manifest.parameters ?? {}).map(parameter => path(parameter.symbol)),
-    ...dependencies.map(file => path(file + ':_dependency')), ...generatorFiles])];
+    ...dependencies.map(file => path(file + ':_dependency')), ...generatorFiles,...worlds,...data])];
   return { primary, files };
 }
 

@@ -18,7 +18,7 @@ def _resolved_clock(scenario, receiver_id, parameter):
         record = registry.get(parameter)
         value = record.require_value('s')
     except PlannerError as error:
-        if error.code not in ('PARAMETER_NOT_FOUND', 'PARAMETER_VALUE_UNKNOWN', 'PARAMETER_SOURCE_UNKNOWN'):
+        if error.code not in ('0856_PARAMETER_NOT_FOUND', '0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN'):
             raise
         return result | {'reason': error.code, 'registry_hash': registry.content_hash}
     if value < 0:

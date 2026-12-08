@@ -109,13 +109,13 @@ run = planner.pipeline({
 
 `infer(dataset)` принимает только набор с `fidelity='workflow_placeholder'`
 и форматом `workflow-observations-1.0`. Необозначенный набор отклоняется с
-`WORKFLOW_DATA_REQUIRED`, чтобы реальные измерения не попали в этот обработчик
+`1641_WORKFLOW_DATA_REQUIRED`, чтобы реальные измерения не попали в этот обработчик
 по случайности. Результат — обычный `ScienceEvaluation` с единицами счётчика,
 статусом завершения шага и отдельным статусом недоступной науки.
 
 Отчёт каналов имеет `workflow_status='COMPLETE'`. У номинального канала научный
 статус `NOT_AVAILABLE`, у общей научной сводки — `UNKNOWN`. Отсутствие L3
-в переданном `PlanEvaluation` даёт `SCIENCE_EXECUTION_REQUIRED`. Повторная
+в переданном `PlanEvaluation` даёт `1148_SCIENCE_EXECUTION_REQUIRED`. Повторная
 обработка одного сохранённого исполнения с тем же seed воспроизводит его
 служебный результат; другой seed сохраняется как отдельный вариант.
 

@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.checks.installed import installed_files
+from scripts.checks.build import app_source
 
 
 def main():
@@ -18,7 +19,6 @@ def main():
     import planner as core
     if Path(core.__file__).resolve() not in files or Path(core.__file__).resolve().is_relative_to(ROOT / 'src'):
         raise RuntimeError('Form metadata requires an installed planner wheel')
-    sys.path.insert(0, str(ROOT / 'src/app'))
     from aps_app.catalogue.forms import form_schemas
     from aps_app.catalogue.manifest import catalogue_manifest
     from aps_app.scripts.operation import application_plugin
@@ -37,4 +37,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    with app_source() as source:
+        sys.path.insert(0, source)
+        main()

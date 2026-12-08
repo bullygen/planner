@@ -22,7 +22,7 @@ class SoapAdapter:
 
     def __init__(self, simulator=None, *, root=None, data_root=None):
         if simulator is not None and (root is not None or data_root is not None):
-            raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'Выберите backend либо корень установки')
+            raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'Выберите backend либо корень установки')
         self._simulator, self._root = simulator, root
         self._data_root = data_root
 
@@ -48,7 +48,7 @@ class SoapAdapter:
         options = {'timeout_seconds': timeout_seconds}
         if actions is not None:
             if not isinstance(actions, (list, tuple)):
-                raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'actions должен быть последовательностью команд')
+                raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'actions должен быть последовательностью команд')
             options['actions'] = [{'kind': a.kind, 'start_s': a.start_s, 'duration_s': a.duration_s,
                                   'parameters': dict(a.parameters)} if isinstance(a, SoapAction) else a for a in actions]
         identity = {} if request_id is None else {'request_id': request_id}
@@ -96,35 +96,35 @@ class SoapAdapter:
                     payload=request.payload, options=request.options, contract_version=request.contract_version,
                     request_id=request.request_id) if isinstance(request, SimulatorRequest) else SimulatorRequest.from_dict(request))
         if request.simulator != self.simulator_id:
-            raise SoapAdapterError('SIMULATOR_ID_MISMATCH', 'Запрос адресован другому simulator')
+            raise SoapAdapterError('1201_SIMULATOR_ID_MISMATCH', 'Запрос адресован другому simulator')
         if request.operation not in ('validate', 'propagate'):
-            raise SoapAdapterError('SIMULATOR_OPERATION_UNSUPPORTED', 'SOAP поддерживает validate и propagate')
+            raise SoapAdapterError('1203_SIMULATOR_OPERATION_UNSUPPORTED', 'SOAP поддерживает validate и propagate')
         options = request.options
         allowed = {'native'} if request.operation == 'validate' else {'timeout_seconds', 'actions'}
         if set(options) - allowed:
-            raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'Неизвестные options операции SOAP', operation=request.operation)
+            raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'Неизвестные options операции SOAP', operation=request.operation)
         if request.operation == 'validate':
             native = options.get('native', True)
             if type(native) is not bool:
-                raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'native должен быть boolean')
+                raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'native должен быть boolean')
             result = self.simulator.validate(request.payload, native=native, cancelled=cancelled)
         else:
             timeout = options.get('timeout_seconds', 300.)
             if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
-                raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'timeout_seconds должен быть положительным конечным числом')
+                raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'timeout_seconds должен быть положительным конечным числом')
             if 'actions' in options:
                 values = options['actions']
                 if not isinstance(values, list):
-                    raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'actions должен быть списком команд SOAP')
+                    raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'actions должен быть списком команд SOAP')
                 try:
                     actions = [SoapAction(**value) for value in values]
                 except (TypeError, ValueError, KeyError) as error:
-                    raise SoapAdapterError('SIMULATOR_OPTIONS_INVALID', 'Некорректная команда SOAP') from error
+                    raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'Некорректная команда SOAP') from error
                 result = self.simulator.run_sequence(request.payload, actions, timeout_seconds=timeout, cancelled=cancelled)
             else:
                 result = self.simulator.run(request.payload, timeout_seconds=timeout, cancelled=cancelled)
         if not isinstance(result, SimulationResult):
-            raise SoapAdapterError('SIMULATOR_RESULT_INVALID', 'Backend не вернул нормализованный SimulationResult')
+            raise SoapAdapterError('1207_SIMULATOR_RESULT_INVALID', 'Backend не вернул нормализованный SimulationResult')
         return replace(result, request_id=request.request_id)
 
 

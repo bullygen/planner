@@ -55,12 +55,12 @@ def test_common_scheduler_reserves_each_instrument_and_its_body():
 @pytest.mark.parametrize(
     "change,code",
     [
-        ("mount", "SYSTEM_INSTRUMENT_MOUNT_MISMATCH"),
-        ("offset", "SYSTEM_INSTRUMENT_OFFSET_UNSUPPORTED"),
-        ("axis", "SYSTEM_INSTRUMENT_AXIS_MISMATCH"),
-        ("mode", "SYSTEM_PROGRAM_OBSERVATION_UNSUPPORTED"),
-        ("unknown", "SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED"),
-        ("old_science_mask", "SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED"),
+        ("mount", "1404_SYSTEM_INSTRUMENT_MOUNT_MISMATCH"),
+        ("offset", "1405_SYSTEM_INSTRUMENT_OFFSET_UNSUPPORTED"),
+        ("axis", "1399_SYSTEM_INSTRUMENT_AXIS_MISMATCH"),
+        ("mode", "1434_SYSTEM_PROGRAM_OBSERVATION_UNSUPPORTED"),
+        ("unknown", "1424_SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED"),
+        ("old_science_mask", "1424_SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED"),
     ],
 )
 def test_unmodeled_changes_are_rejected_before_soap(change, code):

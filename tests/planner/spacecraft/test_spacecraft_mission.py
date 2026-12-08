@@ -174,7 +174,7 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
     scenario.horizon_s, scenario.time_quantum_s = 18000., 60.
     scenario.config["transition"].update(duration_grid_s=[60.], max_native_evaluations=1000)
     scenario.config["gds"].update(iterations=5, repair_steps=5)
-    rows = survey_sources()
+    rows = survey_sources()[:3]
     scenario.config["sources"] = rows
     survey = spectral_survey_intent(scenario, rows, name="survey", start_s=0., end_s=18000.,
         contracts={s["source_id"]: contract() | {"required_exposure_s": 600.} for s in rows}, orientation=ORIENTATION)
@@ -197,13 +197,8 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
     result = plan_spectral_survey(empty, survey, restarts=2, spacecraft_twin=replay, initial_starts_s=[forward, reverse])
     assert survey.to_dict() == original
     receipt = result.diagnostics["survey_search"]
-    assert receipt['trials'][0]['initial_starts_s'] == forward
-    assert receipt['trials'][1]['initial_starts_s'] == reverse
-    for invalid in ([forward], [{'unknown': 120.}, reverse], [{next(iter(forward)): float('nan')}, reverse]):
-        calls = replay.calls
-        with pytest.raises(PlannerError, match='SURVEY_INITIALIZATION_INVALID'):
-            plan_spectral_survey(empty, survey, restarts=2, spacecraft_twin=replay, initial_starts_s=invalid)
-        assert replay.calls == calls
+    assert [trial['seed'] for trial in receipt['trials']] == [survey.seed, survey.seed + 1]
+    assert all('initial_starts_s' not in trial for trial in receipt['trials'])
     # Версия MSB может иметь другое имя, survey_id остаётся ID научной группы.
     from planner import MissionPlanner
     from planner.runtime.registry import default_registry, engine_spec
@@ -216,17 +211,32 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
     project.add_item(survey)
     project.add_item(empty)
     planner = MissionPlanner(project, registry=registry)
-    planned = planner.run_task(survey, restarts=1, initial_starts_s=[forward], task='plan_survey')
+    planned = planner.run_task(survey, restarts=1, task='plan_survey')
     saved = planner.run_task(planned, survey_id='survey', start_s=0., end_s=18000., task='save_survey_block')
-    assert len(saved.children) == 24 and saved.mode == 'EXPANDABLE'
-    with_mission = planner.run_task(empty, survey_name=survey.name, restarts=1, initial_starts_s=[reverse], task='plan_survey')
+    assert len(saved.children) == len(rows) and saved.mode == 'EXPANDABLE'
+    with_mission = planner.run_task(empty, survey_name=survey.name, restarts=1, task='plan_survey')
     assert with_mission.status == 'FEASIBLE'
     restored = MissionProject.from_dict(project.to_dict())
-    assert restored.get_item(saved.name).contract.science_contract['points'] == 24
-    assert result.status == "FEASIBLE" and replay.calls > 24
-    assert sum(a.kind == "spectral_survey" for a in result.actions) == 24
+    assert restored.get_item(saved.name).contract.science_contract['points'] == len(rows)
+    assert result.status == "FEASIBLE" and replay.calls > len(rows)
+    assert sum(a.kind == "spectral_survey" for a in result.actions) == len(rows)
     assert len(receipt["trials"]) == 2 and not receipt["global_optimum_proven"]
     assert receipt["selected_slew_duration_s"] == min(t["slew_duration_s"] for t in receipt["trials"] if t["status"] == "FEASIBLE")
+
+
+    # The 24-point commissioning plan is an explicit schedule. Its repair uses
+    # its actual times and passes each retained point through the same L3 callbacks.
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    full_rows = survey_sources()
+    full_scenario = scenario.clone()
+    full_scenario.config['sources'] = full_rows
+    full_survey = spectral_survey_intent(full_scenario, full_rows, name='full-survey', start_s=0., end_s=18000.,
+        contracts={s['source_id']: contract() | {'required_exposure_s': 600.} for s in full_rows}, orientation=ORIENTATION)
+    prior = ScheduleCandidate(name='commissioned-plan', scenario=full_survey.scenario, goals=full_survey.goals,
+        actions=[action_for(g, 120. + i * 720.) for i, g in enumerate(full_survey.goals.get_items())])
+    updated = GdsScheduler(spacecraft_twin=replay).repair(prior, DynamicConstraintFeedback(name='feedback'))
+    assert updated.status == 'FEASIBLE'
+    assert sum(a.kind == 'spectral_survey' for a in updated.actions) == 24
 
 
 def test_calibrator_uses_quality_role_and_certified_slew_not_angular_distance():

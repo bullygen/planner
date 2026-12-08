@@ -46,7 +46,7 @@ def test_native_delta_v_defines_time_and_measure_is_explicit():
     for schedule, required in [(total, 84.), (net, 77.)]:
         errors, durations, measurements = dump_feedback(schedule, telemetry(schedule))
         assert durations == {"recovery:stabilize": required}
-        assert {v.code for v in errors} == {"STABILIZATION_TOO_SHORT"}
+        assert {v.code for v in errors} == {"1315_STABILIZATION_TOO_SHORT"}
         assert measurements[0]["propellant_used_kg"] == .001
         assert not measurements[0]["complete"]
     extended = plan(duration=84.)
@@ -62,9 +62,9 @@ def test_pessimistic_rule_is_3600_without_replacing_measured_impulse():
 
 
 @pytest.mark.parametrize("mutation,code", [
-    ("missing_end", "DUMP_TELEMETRY_MISSING"), ("inconsistent_impulse", "DUMP_TELEMETRY_MISSING"),
-    ("not_dumped", "DUMP_NOT_COMPLETED"), ("moving", "STABILIZATION_RATE"),
-    ("missing_stabilization_end", "STABILIZATION_TELEMETRY_MISSING")])
+    ("missing_end", "0353_DUMP_TELEMETRY_MISSING"), ("inconsistent_impulse", "0353_DUMP_TELEMETRY_MISSING"),
+    ("not_dumped", "0342_DUMP_NOT_COMPLETED"), ("moving", "1313_STABILIZATION_RATE"),
+    ("missing_stabilization_end", "1314_STABILIZATION_TELEMETRY_MISSING")])
 def test_bad_physical_state_cannot_confirm_recovery(mutation, code):
     schedule = plan(duration=84.)
     rows = telemetry(schedule)
@@ -87,15 +87,15 @@ def test_bad_physical_state_cannot_confirm_recovery(mutation, code):
 def test_pending_dump_is_allowed_only_at_exact_prefix_end():
     schedule = plan()
     schedule.actions = schedule.actions[:1]
-    assert "DUMP_STABILIZATION_REQUIRED" in {v.code for v in propulsion_sequence_violations(schedule, allow_pending=True)}
+    assert "0352_DUMP_STABILIZATION_REQUIRED" in {v.code for v in propulsion_sequence_violations(schedule, allow_pending=True)}
     schedule.scenario.horizon_s = 21.
     assert not propulsion_sequence_violations(schedule, allow_pending=True)
-    assert "DUMP_STABILIZATION_REQUIRED" in {v.code for v in propulsion_sequence_violations(schedule)}
+    assert "0352_DUMP_STABILIZATION_REQUIRED" in {v.code for v in propulsion_sequence_violations(schedule)}
 
 
-@pytest.mark.parametrize("mutation,code", [("gap", "DUMP_STABILIZATION_ORDER"),
-    ("link", "DUMP_STABILIZATION_LINK"), ("observe", "DUMP_RESOURCE_CONTRACT"),
-    ("renamed", "DUMP_KIND_INVALID"), ("too_short", "DUMP_STABILIZATION_DURATION")])
+@pytest.mark.parametrize("mutation,code", [("gap", "0350_DUMP_STABILIZATION_ORDER"),
+    ("link", "0349_DUMP_STABILIZATION_LINK"), ("observe", "0347_DUMP_RESOURCE_CONTRACT"),
+    ("renamed", "0341_DUMP_KIND_INVALID"), ("too_short", "0348_DUMP_STABILIZATION_DURATION")])
 def test_manual_edit_cannot_bypass_sequence(mutation, code):
     schedule = plan()
     dump, stabilize = schedule.actions
@@ -116,7 +116,7 @@ def test_same_contract_applies_to_svlbi_and_not_antennaarray():
     schedule = plan()
     schedule.actions[1].duration_s = 69.
     schedule.scenario.scenario = "svlbi"
-    assert "DUMP_STABILIZATION_DURATION" in {v.code for v in propulsion_sequence_violations(schedule)}
+    assert "0348_DUMP_STABILIZATION_DURATION" in {v.code for v in propulsion_sequence_violations(schedule)}
     schedule.scenario.scenario = "antennaarray"
     assert not propulsion_sequence_violations(schedule)
 
@@ -125,7 +125,7 @@ def test_science_cannot_overlap_recovery_even_on_another_named_resource():
     schedule = plan()
     schedule.actions.append(Action(name="science", goal_id="science", kind="science_scan", target_id="s",
         start_s=22., duration_s=10., resources=["receiver"], parameters={"produces_observations": True}))
-    assert "DUMP_RECOVERY_WINDOW" in {v.code for v in propulsion_sequence_violations(schedule)}
+    assert "0345_DUMP_RECOVERY_WINDOW" in {v.code for v in propulsion_sequence_violations(schedule)}
 
 
 @pytest.mark.parametrize("field,value", [("pointing_tolerance_rad", 1.), ("additional_power_w", 0.),
@@ -136,7 +136,7 @@ def test_action_cannot_weaken_declared_recovery_requirements(field, value):
     action = schedule.actions[1]
     schedule = edit_schedule(schedule, [{"action_id": action.name,
         "patch": {"parameters": dict(action.parameters, **{field: value})}}], name="weakened")
-    assert "DUMP_CONTRACT_CHANGED" in {v.code for v in propulsion_sequence_violations(schedule)}
+    assert "0338_DUMP_CONTRACT_CHANGED" in {v.code for v in propulsion_sequence_violations(schedule)}
 
 
 def test_late_pointing_or_block_mask_rejects_science_after_recovery():
@@ -154,7 +154,7 @@ def test_late_pointing_or_block_mask_rejects_science_after_recovery():
     # Балансы пройдены, но поздняя проверка блока сняла стабилизацию.
     executed, errors = confirm_recovery_execution(schedule, [before, schedule.actions[0], after], measured)
     assert [a.name for a in executed] == ["before"]
-    assert errors[0].code == "DUMP_RECOVERY_NOT_CONFIRMED" and not measured[0]["complete"]
+    assert errors[0].code == "0344_DUMP_RECOVERY_NOT_CONFIRMED" and not measured[0]["complete"]
     # При подтверждении всей пары последующая экспозиция сохраняется.
     _, _, measured = dump_feedback(schedule, rows)
     executed, errors = confirm_recovery_execution(schedule, schedule.actions, measured)

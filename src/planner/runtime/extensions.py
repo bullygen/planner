@@ -45,9 +45,9 @@ class ApplicationPlugin:
     experiment_families: dict = field(default_factory=dict)
     """Trusted case executors; protocol/family interfaces belong to the research plugin."""
     planning_metric_providers: tuple = ()
-    """Функции schedule -> {metric: (value, unit)}; без запуска L3/L4."""
+    """Функции читают расписание и возвращают для каждой метрики значение и единицу без запуска L3 и L4."""
     evaluation_inputs: Callable | None = None
-    """Intent -> identities of explicit external inputs; no model execution."""
+    """Identify external inputs declared by an intent without executing the model."""
     input_forms: dict = field(default_factory=dict)
     """Формы создания собственных входов; не фабрики заполненных примеров."""
     system_inputs: tuple = ()
@@ -171,13 +171,14 @@ def plot_view(entity, kind, plugins=None):
 
 def installed_plugins():
     """Read both entry-point generations; reject conflicting provider identities."""
+    from planner import __version__
     from planner.runtime.dependencies import builtin_availability
     readiness = builtin_availability()
     if readiness['status'] == 'available':
         from planner.plugins.builtin import application_plugin
         providers = [application_plugin()]
     else:
-        providers = [ApplicationPlugin(name='aps.builtin', availability=readiness)]
+        providers = [ApplicationPlugin(name='aps.builtin', version=__version__, availability=readiness)]
     seen = {'aps.builtin': (providers[0].version, 'builtin')}
     for group in ('planner.plugins', 'mission_planner.plugins'):
         for point in sorted(entry_points(group=group), key=lambda item: (item.name, item.value)):

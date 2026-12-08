@@ -49,8 +49,8 @@ def document(raw, *, read_page=None):
     validate_json_output(value, SCHEMA)
     if (value['format_id'] == PAGED_FORMAT) != ('collection_pages' in value):
         raise PlannerError('PREPARATION_INVALID', 'Для страниц нужен формат снимка 1.1 и непустое описание коллекций')
-    from planner.operations.workflow import Configure
-    allowed = Configure.configurable_types()
+    from planner.catalogue import configurable_types
+    allowed = configurable_types()
     names = set()
     for row in value['entities']:
         if row['type'] not in allowed or row['name'] == 'metadata':

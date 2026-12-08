@@ -13,13 +13,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src/app'))
-from aps_app.projects.scenarios import SCENARIOS
+sys.path.insert(0, str(ROOT))
+from scripts.checks.build import app_source
 from planner.domain.jobs import artifact_references
 from planner.storage.local_project_store import ProjectStore, json_bytes
 
 
 def main():
+    from aps_app.projects.scenarios import SCENARIOS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', required=True, type=Path)
     parser.add_argument('--transfer-packet', type=Path,
@@ -53,4 +54,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    with app_source() as source:
+        sys.path.insert(0, source)
+        main()

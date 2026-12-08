@@ -90,7 +90,7 @@ def test_model_failure_is_preserved_and_not_reported_as_impossibility():
     assert result.schedule.status == "TIMEOUT"
     reasons = result.schedule.diagnostics["last_candidate_violations"]
     assert any(
-        row["code"] == "STATION_UNAVAILABLE" and "model:network-b" in row["causal_tags"] for row in reasons
+        row["code"] == "1322_STATION_UNAVAILABLE" and "model:network-b" in row["causal_tags"] for row in reasons
     )
     assert any("joint-first" in row["activity_ids"] for row in reasons)
 
@@ -98,9 +98,9 @@ def test_model_failure_is_preserved_and_not_reported_as_impossibility():
 @pytest.mark.parametrize(
     "failure,code",
     [
-        ("grid", "SYSTEM_PROGRAM_GRID_MISMATCH"),
-        ("science", "SYSTEM_JOINT_SCIENCE_REQUIRED"),
-        ("catalogue", "SYSTEM_BINDING_IDENTITY_CONFLICT"),
+        ("grid", "1429_SYSTEM_PROGRAM_GRID_MISMATCH"),
+        ("science", "1408_SYSTEM_JOINT_SCIENCE_REQUIRED"),
+        ("catalogue", "1368_SYSTEM_BINDING_IDENTITY_CONFLICT"),
     ],
 )
 def test_incompatible_inputs_are_rejected_before_search(failure, code):

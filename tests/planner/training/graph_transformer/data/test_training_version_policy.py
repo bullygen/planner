@@ -120,7 +120,7 @@ def test_nested_rollout_gate_stops_unpinned_engine_before_invocation(ready_evalu
                 call.call(twin, 'simulate_nominal', schedule, 42)
     assert data.calls == [] and recorder.twin_calls == 0
     saved = next(iter_records(data.planner, recorder.reference))
-    assert read_json(data.planner, saved['reference'])['error']['code'] == 'PROVENANCE_INPUT_CHANGED'
+    assert read_json(data.planner, saved['reference'])['error']['code'] == '0953_PROVENANCE_INPUT_CHANGED'
 
 
 def test_teacher_policy_precedes_cache_and_is_inherited(teacher_fixture):

@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asc-aps-decision-transformer"
-version = "0.1.0"
+version = "0.1.1"
 description = "Return-conditioned scan placement using the Hugging Face Decision Transformer"
 requires-python = ">=3.12"
-dependencies = ["asc-mission-planner>=0.1.0", "torch>=2.8,<3", "transformers==4.49.0", "safetensors>=0.4.1,<1"]
+dependencies = ["asc-mission-planner>=0.1.1", "torch>=2.8,<3", "transformers==4.49.0", "safetensors>=0.4.1,<1"]
 
 [project.entry-points."planner.plugins"]
 decision_transformer = "aps_decision_transformer:application_plugin"

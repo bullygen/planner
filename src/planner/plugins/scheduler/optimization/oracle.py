@@ -203,7 +203,7 @@ class _ReplayContext:
         try:
             decision = self.adapter.bridge(query, context)
         except PlannerError as error:
-            if error.code != 'ORACLE_BUDGET_EXHAUSTED':
+            if error.code != '0811_ORACLE_BUDGET_EXHAUSTED':
                 raise
             decision = OracleDecision(goal.duration_s, 'TIMEOUT', diagnostic=str(error))
         if (not isinstance(decision, OracleDecision) or decision.status not in {'FEASIBLE', 'INFEASIBLE', 'UNKNOWN', 'TIMEOUT'}

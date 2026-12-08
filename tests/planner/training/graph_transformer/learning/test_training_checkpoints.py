@@ -127,13 +127,13 @@ def test_inconsistent_metadata_is_rejected_even_if_file_hash_matches(tmp_path, d
 
 
 @pytest.mark.parametrize('change,code', [
-    ({'stages': []}, 'TRAINING_STAGE_ORDER'), ({'stages': 'imitation'}, 'TRAINING_STAGE_ORDER'),
-    ({'stages': [{'name': learning.STAGES[1], 'epochs': 1}]}, 'TRAINING_STAGE_ORDER'),
-    ({'stages': [{'name': learning.STAGES[0], 'epochs': 1, 'typo': True}]}, 'TRAINING_STAGE_ORDER'),
-    *[({'stages': [{'name': learning.STAGES[0], 'epochs': value}]}, 'TRAINING_BUDGET') for value in [True, 1.5, '2', 0, 10001]],
-    ({'max_training_steps': 1.5}, 'TRAINING_BUDGET'), ({'max_parameters': True}, 'TRAINING_BUDGET'),
-    ({'cpu_threads': 257}, 'TRAINING_BUDGET'), ({'shuffle_buffer': 0}, 'TRAINING_BUDGET'),
-    ({'seed': False}, 'TRAINING_CONFIG_INVALID'), ({'deterministic': 'false'}, 'TRAINING_CONFIG_INVALID')])
+    ({'stages': []}, '1565_TRAINING_STAGE_ORDER'), ({'stages': 'imitation'}, '1565_TRAINING_STAGE_ORDER'),
+    ({'stages': [{'name': learning.STAGES[1], 'epochs': 1}]}, '1565_TRAINING_STAGE_ORDER'),
+    ({'stages': [{'name': learning.STAGES[0], 'epochs': 1, 'typo': True}]}, '1565_TRAINING_STAGE_ORDER'),
+    *[({'stages': [{'name': learning.STAGES[0], 'epochs': value}]}, '1517_TRAINING_BUDGET') for value in [True, 1.5, '2', 0, 10001]],
+    ({'max_training_steps': 1.5}, '1517_TRAINING_BUDGET'), ({'max_parameters': True}, '1517_TRAINING_BUDGET'),
+    ({'cpu_threads': 257}, '1517_TRAINING_BUDGET'), ({'shuffle_buffer': 0}, '1517_TRAINING_BUDGET'),
+    ({'seed': False}, '1520_TRAINING_CONFIG_INVALID'), ({'deterministic': 'false'}, '1520_TRAINING_CONFIG_INVALID')])
 def test_invalid_stage_schedule_or_budget_is_not_coerced(change, code):
     configuration = {**smoke_training_configuration(), **change}
     with pytest.raises(PlannerError, match=code): optimization.training_schedule(configuration, learning.STAGES)

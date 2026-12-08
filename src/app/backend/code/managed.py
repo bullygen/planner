@@ -16,7 +16,7 @@ from libcst.metadata import MetadataWrapper, PositionProvider
 
 from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 BEGIN = '# aps:workflow begin v1'
 END = '# aps:workflow end'
@@ -28,7 +28,7 @@ def source_hash(text):
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
-def fail(message, code='SOURCE_GRAMMAR'):
+def fail(message, code='1270_SOURCE_GRAMMAR'):
     raise PlannerError(code, message)
 
 
@@ -40,7 +40,7 @@ class Budget(cst.CSTVisitor):
         self.count += 1
         self.depth += 1
         if self.count > MAX_NODES or self.depth > 120:
-            fail('Исходник превышает структурный предел редактора', 'SOURCE_LIMIT')
+            fail('Исходник превышает структурный предел редактора', '1277_SOURCE_LIMIT')
         return True
 
     def on_leave(self, node):
@@ -63,7 +63,7 @@ def comments(node):
 
 def literal(node, depth=0):
     if depth > 48:
-        fail('Слишком глубокая декларация', 'SOURCE_LIMIT')
+        fail('Слишком глубокая декларация', '1277_SOURCE_LIMIT')
     if isinstance(node, cst.Dict):
         result = {}
         for element in node.elements:
@@ -115,7 +115,7 @@ class Parsed:
 
 def parse(text):
     if not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES:
-        fail('Исходник должен быть текстом не более 512 KiB', 'SOURCE_LIMIT')
+        fail('Исходник должен быть текстом не более 512 KiB', '1277_SOURCE_LIMIT')
     try:
         module = cst.parse_module(text)
         module.visit(Budget())
@@ -186,7 +186,7 @@ def parse(text):
 def expression(value):
     # Validate portability before turning a value into source; repr of arbitrary
     # objects never enters a user program.
-    from planner.storage.local_project_store import json_bytes
+    from planner.domain.content import json_bytes
     json_bytes(value)
     return cst.parse_expression(pformat(value, width=96, sort_dicts=False))
 
@@ -246,7 +246,7 @@ def patch(text, entity):
             return updated
     result = parse(parsed.module.visit(Patch()).code)
     if result.entity != desired:
-        fail('Обратная правка изменила смысл графа', 'SOURCE_ROUNDTRIP')
+        fail('Обратная правка изменила смысл графа', '1298_SOURCE_ROUNDTRIP')
     return result
 
 

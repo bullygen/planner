@@ -17,7 +17,7 @@ def outage(at=11, end=13, **extra):
 def test_event_history_plot_distinguishes_interrupted_exposure(monkeypatch):
     from matplotlib.axes import Axes
 
-    from aps_app.adapters.web.plots import render_plot
+    from planner.runtime.plots import render_plot
     captured = []
     original_legend = Axes.legend
     def legend(axis, *args, **kwargs):

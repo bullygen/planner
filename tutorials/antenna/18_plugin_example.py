@@ -98,7 +98,7 @@ class SummarizePlannedScans(ScenarioTask):
     """Сохранить длительности выбранных антенных сканов проверенного расписания."""
 
     TASK = 'example_planned_antenna_scans'
-    PARAMETERS_SCHEMA = object_schema(error_code='TASK_ARGUMENTS_INVALID')
+    PARAMETERS_SCHEMA = object_schema(error_code='1818_TASK_ARGUMENTS_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = ('example-antenna-summary-1.0',)
 

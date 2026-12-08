@@ -174,8 +174,8 @@ def test_archive_damage_is_rejected_before_model(outer_protocol, damage):
     assert not data.loads and not data.events
 
 
-@pytest.mark.parametrize('damage,reason', [('ood', 'L1_CANDIDATE_OOD'), ('load', 'MODEL_LOAD_FAILED'),
-    ('source', 'L1_OBJECTIVE_SOURCE_MISMATCH'), ('prediction', 'MODEL_PREDICTION_INVALID')])
+@pytest.mark.parametrize('damage,reason', [('ood', '0561_L1_CANDIDATE_OOD'), ('load', 'MODEL_LOAD_FAILED'),
+    ('source', '0566_L1_OBJECTIVE_SOURCE_MISMATCH'), ('prediction', '0712_MODEL_PREDICTION_INVALID')])
 def test_fallback_returns_original_pool_order_without_false_predictions(outer_protocol, monkeypatch, damage, reason):
     data = outer_protocol
     if damage == 'ood': data.bundle.ood = lambda *a, **kw: {'detected': True}
@@ -291,7 +291,7 @@ def test_public_archive_preferences_require_matching_production_benchmark(outer_
     data.entry.set({'state': 'PRODUCTION', 'benchmark': {'schema': 'model-approvals-1.0', 'roles': {'l1': record}}})
     data.planner.project.set_item(data.entry.name, data.entry)
     result = infer_request(data.planner, request)
-    assert result['fallback'] == {'used': not matching, 'reason': None if matching else 'PRODUCTION_SEARCH_NOT_BENCHMARKED'}
+    assert result['fallback'] == {'used': not matching, 'reason': None if matching else '0938_PRODUCTION_SEARCH_NOT_BENCHMARKED'}
     assert bool(data.loads) is matching
 
 

@@ -43,7 +43,7 @@ def scheduler_state_vector(stations, sources, states=None, *, physical=False):
     return [*result, float(physical)]
 
 
-def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None, callback_report=None, twin=None):
+def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None, twin=None):
     """Зарегистрировать физические providers наземной сети в общей задаче GDS."""
     if twin is None:
         from planner.plugins.twin.antenna.antennaarray import AntennaTwin
@@ -154,7 +154,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                     event = first_termination(context, lambda a, r, entry: condition_samples(
                         a, r, entry, read_state=reader, quantum=quantum))
                     if event is not None:
-                        raise PlannerError("ROUTINE_ABORT" if event["phase"] == "abort" else "ROUTINE_PRECONDITION",
+                        raise PlannerError("1069_ROUTINE_ABORT" if event["phase"] == "abort" else "1087_ROUTINE_PRECONDITION",
                                            "Условие процедуры завершает прогноз", **event)
         except PlannerError as error:
             answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, str(error)
@@ -191,7 +191,4 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
     operation = operation_wrapper(operation_duration) if operation_wrapper else operation_duration
     problem.set_duration_provider(operation, "antenna-scan-v5")
     problem.set_transition_provider(transition_duration, "antenna-transition-v5", True)
-    if callback_report is not None and operation_wrapper is None:
-        callback_report['greedy_providers'] = (
-            scheduler_state_vector(stations, sources), transition_duration, operation_duration)
     return counters

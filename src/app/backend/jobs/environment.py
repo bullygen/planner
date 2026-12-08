@@ -8,7 +8,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from planner.runtime.provenance import content_hash
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def application_dependencies():

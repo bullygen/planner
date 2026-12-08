@@ -123,7 +123,7 @@ def test_count_abort_preserves_state_and_stops_observations(monkeypatch):
         fields={'n': 'long_slew_count'}, units={'n': '1'}, state_source='antenna_station', state_selector={"station_id": '*'})]
     result = AntennaTwin().simulate_nominal(check_schedule(plan))
     assert not result.success and result.executed_actions == []
-    assert result.feedback.violations[-1].code == 'ROUTINE_ABORT'
+    assert result.feedback.violations[-1].code == '1069_ROUTINE_ABORT'
     assert result.feedback.violations[-1].time_range == [10., 10.]
     assert result.final_state['A']['long_slew_count'] == 8
     assert result.final_state['A']['az_velocity_deg_s'] == pytest.approx(.1)

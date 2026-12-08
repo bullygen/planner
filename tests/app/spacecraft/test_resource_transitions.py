@@ -163,7 +163,7 @@ def test_worker_keeps_queued_snapshot_resumable_when_capacity_changes(tmp_path, 
     worker.run_worker(tmp_path, once=True, job_id=job['id'])
     paused = jobs.get(job['id'])
     assert paused['status'] == 'PAUSED' and paused['pid'] is None
-    assert ('RESOURCE_CAPACITY_EXCEEDED' if metadata == 'reduced' else 'RESOURCE_CAPS_INVALID') in paused['error']
+    assert ('1026_RESOURCE_CAPACITY_EXCEEDED' if metadata == 'reduced' else '1028_RESOURCE_CAPS_INVALID') in paused['error']
     assert paused['attributes'] == job['attributes']
     monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', original_caps)
     assert jobs.request(job['id'], 'resume')['status'] == 'QUEUED'
@@ -182,9 +182,9 @@ def test_http_resume_error_keeps_job_paused_and_returns_capacity(tmp_path, capac
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-long-enough'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']
         response = client.post('/api/jobs/' + job['id'] + '/resume')
-        assert response.status_code == 400 and response.json()['code'] == 'RESOURCE_CAPACITY_EXCEEDED'
+        assert response.status_code == 400 and response.json()['code'] == '1026_RESOURCE_CAPACITY_EXCEEDED'
         assert response.json()['details']['role'] == 'worker'
         assert jobs.get(job['id'])['status'] == 'PAUSED'
         monkeypatch.setenv('MISSION_PLANNER_RESOURCE_CAPS', '[invalid')
         response = client.get('/api/resources')
-        assert response.status_code == 400 and response.json()['code'] == 'RESOURCE_CAPS_INVALID'
+        assert response.status_code == 400 and response.json()['code'] == '1028_RESOURCE_CAPS_INVALID'

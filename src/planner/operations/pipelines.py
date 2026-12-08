@@ -1,6 +1,6 @@
 """One saved graph for every domain and every installed L1–L5 provider."""
 
-from planner.runtime.pipelines import run_pipeline, validate_pipeline
+from planner.workflow import run_pipeline, validate_pipeline
 from planner.operations.workflow import PlannerOperation
 
 

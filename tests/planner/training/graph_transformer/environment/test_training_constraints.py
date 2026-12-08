@@ -49,10 +49,10 @@ def block_move(intent, start):
     intent.decisions['block_starts_s'] = {'placed': start}
 
 
-@pytest.mark.parametrize('kind,reason', [('window', 'WINDOW_PRECEDENCE_OR_ALREADY_SELECTED'),
-    ('capacity', 'RESOURCE_CAPACITY'), ('compatibility', 'ACTION_INCOMPATIBLE'),
-    ('mutex', 'RESOURCE_OVERLAP'), ('formula', 'CUSTOM_CONSTRAINT'), ('source', 'SOURCE_DISABLED'),
-    ('dynamic', 'KNOWN_DYNAMIC_VIOLATION')])
+@pytest.mark.parametrize('kind,reason', [('window', '1638_WINDOW_PRECEDENCE_OR_ALREADY_SELECTED'),
+    ('capacity', '1025_RESOURCE_CAPACITY'), ('compatibility', '0006_ACTION_INCOMPATIBLE'),
+    ('mutex', '1038_RESOURCE_OVERLAP'), ('formula', '0240_CUSTOM_CONSTRAINT'), ('source', '1258_SOURCE_DISABLED'),
+    ('dynamic', '0560_KNOWN_DYNAMIC_VIOLATION')])
 def test_known_hard_violation_cannot_be_masked_in(input_factory, kind, reason):
     _, make = input_factory
     intent, _ = make()
@@ -101,7 +101,7 @@ def test_eos_cannot_drop_or_change_optional_locked_action(input_factory, damage)
     if damage == 'changed':
         fixed.duration_s = 2.; prefix = [fixed]
     result = builtin_hard_mask(intent, prefix)
-    assert not result['mask'][-1] and 'LOCKED_PLAN' in result['reasons'][-1]
+    assert not result['mask'][-1] and '0646_LOCKED_PLAN' in result['reasons'][-1]
 
 
 def test_fixed_parallel_actions_are_allowed_only_by_external_resource_checker(input_factory):
@@ -145,7 +145,7 @@ def test_nested_block_members_keep_original_placement_and_constraints(input_fact
     assert builtin_hard_mask(intent, prefix)['mask'][-1]
     prefix[1].start_s = 5.  # Нарушает локальное start <= 1 дочернего узла.
     broken = builtin_hard_mask(intent, prefix)
-    assert not broken['mask'][-1] and 'BLOCK_CONSTRAINT' in broken['reasons'][-1]
+    assert not broken['mask'][-1] and '0136_BLOCK_CONSTRAINT' in broken['reasons'][-1]
     assert intent.to_dict() == original
 
 
@@ -155,7 +155,7 @@ def test_eos_cannot_omit_optional_block_members(input_factory):
     nested(intent)
     for goal in intent.goals.get_items(): goal.optional = True
     result = builtin_hard_mask(intent, [])
-    assert not result['mask'][-1] and 'BLOCK_CONTENT_CHANGED' in result['reasons'][-1]
+    assert not result['mask'][-1] and '0138_BLOCK_CONTENT_CHANGED' in result['reasons'][-1]
 
 
 def test_soft_preference_never_removes_hard_masked_action_or_rescues_forbidden_one(input_factory):
@@ -224,7 +224,7 @@ def test_invalid_l1_block_placement_survives_restoration_as_negative_example(inp
     _, _, result = restore_plan(planner, {'instance_ref': ref.to_dict(), 'plan_id': 'literal',
         'actions': [a.to_dict() for a in original_actions]})
     assert result.status == 'INFEASIBLE' and result.checked_hash is None
-    assert 'BLOCK_BOUNDS' in [v.code for v in result.violations]
+    assert '0135_BLOCK_BOUNDS' in [v.code for v in result.violations]
     assert [a.to_dict() for a in result.actions] == [a.to_dict() for a in original_actions]
 
 
@@ -273,7 +273,7 @@ def test_aggregation_keeps_blocks_in_checker_and_saved_record(teacher_fixture, m
     plans = [read_json(data.planner, row['reference']) for row in iter_records(data.planner, by_role(teachers, 'plans-index'))]
     assert len(plans) == 2
     assert [(p['generator_id'], p['status']) for p in plans] == [('REFERENCE_SOLVER', 'FEASIBLE'), ('NEURAL_POLICY', 'INFEASIBLE')]
-    assert 'BLOCK_CONTENT_CHANGED' in [v['code'] for v in plans[-1]['violations']]
+    assert '0138_BLOCK_CONTENT_CHANGED' in [v['code'] for v in plans[-1]['violations']]
     restored = restore_plan(data.planner, plans[-1])[2]
     assert restored.status == 'INFEASIBLE' and restored.blocks[0].start_s == 4.
 

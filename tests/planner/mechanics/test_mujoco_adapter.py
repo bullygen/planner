@@ -9,7 +9,7 @@ import pytest
 mujoco = pytest.importorskip('mujoco', reason='Требуется отдельный mujoco-core для проверки внешнего L3')
 
 from planner import MissionPlanner
-from planner.domain import Goals, MissionProject, ScheduleCandidate
+from planner.domain import Goals, MissionProject, ScheduleCandidate, TimeWindow
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
@@ -79,12 +79,12 @@ def test_dynamic_limit_cannot_receive_a_feasible_certificate(module):
     intent = module.example_intent()
     first = intent.goals.get_items()[0]
     first.parameters['torque_nm'] = 20.0
-    first.windows[0].end_s = first.duration_s
+    first.windows = [TimeWindow(name='first-pulse', start_s=0.0, end_s=first.duration_s)]
     intent.scenario.config['mechanism']['max_prefix_evaluations'] = 5
     planner = planner_for(module, intent)
     result = planner.schedule(intent)
     assert result.status != 'FEASIBLE' and result.checked_hash is None
-    assert 'MECHANISM_LIMIT' in result.diagnostics['external_dynamics']['violation_codes']
+    assert '1807_MECHANISM_LIMIT' in result.diagnostics['external_dynamics']['violation_codes']
     assert planner.registry.get('twin', 'example-mujoco').native_runs > 0
 
 
@@ -139,7 +139,7 @@ def test_single_bridge_keeps_nonzero_control_transitions_in_the_final_plan(modul
                 resources=['drive'], parameters={'torque_nm': 0.})
             return context.decision(.05, action=command)
         execution = context.simulate(query.schedule, forecast=True)
-        return context.decision(query.duration_s, execution, unknown_codes=('MUJOCO_UNCONFIRMED',))
+        return context.decision(query.duration_s, execution, unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
     intent = module.example_intent()
     planner = planner_for(module, intent)
     planner.registry.engines['scheduler', 'example-mujoco-gds'] = GdsScheduler(

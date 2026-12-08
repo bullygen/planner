@@ -116,7 +116,7 @@ def test_revision_to_queue_worker_saved_result_and_shared_receipts(endpoint):
     http = client.get('/api/v1/projects/' + project['project_id'] + '/jobs/' + submitted['job_id'] + '/value',
                       params={'step': 'read', 'path': '/value'})
     assert http.status_code == 200 and http.json() == measured
-    for path, code in (('/absent', 'RUN_FIELD_NOT_FOUND'), ('', 'RUN_FIELD_LIMIT'), ('/a~3', 'RUN_PATH_INVALID')):
+    for path, code in (('/absent', '1111_RUN_FIELD_NOT_FOUND'), ('', '1109_RUN_FIELD_LIMIT'), ('/a~3', '1114_RUN_PATH_INVALID')):
         failure = rpc(client, token, 'tools/call', {'name': 'read_run_value', 'arguments': fields | {'path': path}}).json()['result']
         assert failure['isError'] and code in json.dumps(failure)
     assert saved['manifest']['provenance']['experiment_revision']['agent_id'] == 'protocol-test'
@@ -133,11 +133,11 @@ def test_scope_project_boundary_resources_and_no_admin_escape(endpoint):
     assert view['access']['capabilities'] == ['read'] and view['access']['write_paths'] == []
     denied = rpc(client, reader, 'tools/call', {'name': 'fork_project', 'arguments': {
         'revision': project['revision'], 'branch_id': 'forbidden', 'request_key': 'denied'}}).json()['result']
-    assert denied['isError'] and 'TOKEN_SCOPE' in json.dumps(denied)
+    assert denied['isError'] and '1509_TOKEN_SCOPE' in json.dumps(denied)
     foreign = client.post('/api/v1/projects', json={'title': 'foreign'}).json()
     bad = rpc(client, token, 'tools/call', {'name': 'inspect_project', 'arguments': {
         'revision': foreign['revision']}}).json()['result']
-    assert bad['isError'] and 'REVISION_NOT_FOUND' in json.dumps(bad)
+    assert bad['isError'] and '1063_REVISION_NOT_FOUND' in json.dumps(bad)
     resource = rpc(client, reader, 'resources/read', {'uri': 'aps://project'})
     assert resource.status_code == 200 and project['project_id'] in resource.text
     headers = {'Authorization': 'Bearer ' + token['token'], 'Cookie': '', 'Origin': 'http://attacker.test'}
@@ -210,7 +210,7 @@ def test_script_declaration_cannot_fall_back_to_http_or_process_execution(endpoi
     answer = rpc(client, token, 'tools/call', {'name': 'submit_script', 'arguments': {
         'workspace_id': workspace['id'], 'version': accepted['workspace_version'],
         'script_request': accepted['script_request'], 'request_key': 'run'}}).json()['result']
-    assert answer['isError'] and 'LAUNCH_ENVIRONMENT_REQUIRED' in json.dumps(answer)
+    assert answer['isError'] and '0585_LAUNCH_ENVIRONMENT_REQUIRED' in json.dumps(answer)
     assert app.state.workspaces.runs(project['project_id'], app.state.auth.resolve_user('owner')['user_id'], workspace['id'])['jobs'] == []
 
 

@@ -22,7 +22,7 @@ from aps_app.scripts.operation import application_plugin
 from planner import MissionPlanner
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
-from planner.runtime.pipelines import validate_pipeline
+from planner.workflow import validate_pipeline
 from planner.storage.local_project_store import ProjectStore
 
 from .test_container_worker import FixtureRuntime
@@ -142,10 +142,10 @@ def test_arbitrary_program_uses_installed_planner_and_declared_inputs_outputs(ri
 
 
 @pytest.mark.parametrize('program,code', [
-    ('raise RuntimeError("user failure")\n', 'SCRIPT_EXIT_NONZERO'),
-    ('print("x" * 20000)\n', 'SCRIPT_LOG_LIMIT'),
-    ('import json,os\nfrom pathlib import Path\nc=json.loads(Path(os.environ["APS_SCRIPT_CONTEXT"]).read_text())\nPath(c["outputs"]["answer"]).write_text("42")\n', 'SCRIPT_OUTPUT_SCHEMA'),
-    ('import json,os\nfrom pathlib import Path\nc=json.loads(Path(os.environ["APS_SCRIPT_CONTEXT"]).read_text())\nos.symlink("/etc/passwd",c["outputs"]["answer"])\n', 'JOB_BUNDLE_PATH'),
+    ('raise RuntimeError("user failure")\n', '1175_SCRIPT_EXIT_NONZERO'),
+    ('print("x" * 20000)\n', '1180_SCRIPT_LOG_LIMIT'),
+    ('import json,os\nfrom pathlib import Path\nc=json.loads(Path(os.environ["APS_SCRIPT_CONTEXT"]).read_text())\nPath(c["outputs"]["answer"]).write_text("42")\n', '1183_SCRIPT_OUTPUT_SCHEMA'),
+    ('import json,os\nfrom pathlib import Path\nc=json.loads(Path(os.environ["APS_SCRIPT_CONTEXT"]).read_text())\nos.symlink("/etc/passwd",c["outputs"]["answer"])\n', '0531_JOB_BUNDLE_PATH'),
 ])
 def test_failed_script_does_not_publish_and_retains_bounded_logs(rig, program, code):
     store, project, jobs, executor, runtime, _, enqueue, _ = rig

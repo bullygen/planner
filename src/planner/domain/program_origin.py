@@ -6,7 +6,7 @@
 """
 
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def goal_identities(goals):
@@ -90,9 +90,9 @@ def validate_program_origin(subject):
     derived = subject.provenance.get("system_generated_constraints", {})
     if not isinstance(derived, dict) or set(derived) & set(expected) or actual != {**expected, **derived}:
         code = (
-            "SYSTEM_PROGRAM_CONSTRAINTS_CHANGED"
+            "1425_SYSTEM_PROGRAM_CONSTRAINTS_CHANGED"
             if "constraint_identities" in stamp
-            else "SYSTEM_PROGRAM_RECOMPILE_REQUIRED"
+            else "1438_SYSTEM_PROGRAM_RECOMPILE_REQUIRED"
         )
         raise PlannerError(code, "Правила изменены; подготовьте программу из общего состава заново")
 

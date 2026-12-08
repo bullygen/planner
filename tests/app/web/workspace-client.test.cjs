@@ -23,9 +23,9 @@ test('only explicitly configured origins receive the credential and redirects ar
 test('job retry transmits the pinned version and original key', async () => {
   let observed;
   const client = new WorkspaceClient(fixed, async (url, options) => {
-    observed = { url, options }; return { ok: false, status: 409, json: async () => ({ code: 'WORKSPACE_CONFLICT' }) };
+    observed = { url, options }; return { ok: false, status: 409, json: async () => ({ code: '1645_WORKSPACE_CONFLICT' }) };
   });
-  await assert.rejects(client.run({ version: 7 }, { input: 'source' }, null, null, 'job-key'), error => error.status === 409 && error.receipt.code === 'WORKSPACE_CONFLICT');
+  await assert.rejects(client.run({ version: 7 }, { input: 'source' }, null, null, 'job-key'), error => error.status === 409 && error.receipt.code === '1645_WORKSPACE_CONFLICT');
   assert.equal(JSON.parse(observed.options.body).version, 7);
   assert.equal(observed.options.headers['Idempotency-Key'], 'job-key');
 });

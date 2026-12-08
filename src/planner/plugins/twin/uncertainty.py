@@ -236,9 +236,9 @@ def _science_reference(schedule, registry, seed, specs, row, *, unchanged, rollo
                 science = run.call(engine, 'infer', data, **options)
                 reference = metric_snapshot({'metrics': science.metrics, 'metric_units': science.metric_units}, specs)
         except (PlannerError, ValueError) as error:
-            if isinstance(error, PlannerError) and (error.code.startswith('UNIT_') or error.code in
-                    ('METRIC_VALUE_INVALID', 'CANCELLED', 'COMPUTE_BUDGET_EXHAUSTED', 'PROVENANCE_INPUT_CHANGED',
-                     'ENGINE_PROVENANCE_INVALID', 'ROLLOUT_CONTRACT_INVALID', 'ARTIFACT_CHANGED', 'ARTIFACT_CORRUPTED')):
+            if isinstance(error, PlannerError) and (error.symbol.startswith('UNIT_') or error.code in
+                    ('0669_METRIC_VALUE_INVALID', '0196_CANCELLED', '0212_COMPUTE_BUDGET_EXHAUSTED', '0953_PROVENANCE_INPUT_CHANGED',
+                     '0373_ENGINE_PROVENANCE_INVALID', '1067_ROLLOUT_CONTRACT_INVALID', '0084_ARTIFACT_CHANGED', '0085_ARTIFACT_CORRUPTED')):
                 raise
             row['reference_error'] = str(error)
     row['science_degradation'] = compare(reference, metric_snapshot(row['science'], specs), specs)
@@ -335,7 +335,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                             row["violations"] = [v.to_dict() for v in execution.feedback.violations]
                             row["failure_modes"] = sorted({v.code for v in execution.feedback.violations})
                             if not execution.success and not row["failure_modes"]:
-                                row["failure_modes"].append("TWIN_UNCONFIRMED")
+                                row["failure_modes"].append("1603_TWIN_UNCONFIRMED")
                             row["margins"] = _margins(execution, configuration.get("margins", []))
                             if observation is not None:
                                 data = run.call(observation, 'generate', execution, seed=run_seed)
@@ -355,7 +355,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                         row['loss_exposure_fraction'] = max(0., 1-seconds/total_exposure)
                                         if status is False:
                                             row['success'] = False
-                                            row['failure_modes'].append('OBSERVATION_DATA_UNAVAILABLE')
+                                            row['failure_modes'].append('0755_OBSERVATION_DATA_UNAVAILABLE')
                                 elif getattr(observation.spec, 'capabilities', {}).get('scan_observation_masks'):
                                     # Скан может завершить движение, но не дать пригодной задержки.
                                     # Маска L4 не откатывает q/v и телеметрию физического L3.
@@ -369,7 +369,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                         [a for a in physical_scans if a.name in usable])/total_exposure)
                                     if row['observation_success'] is False:
                                         row['success'] = False
-                                        row['failure_modes'].append('SCAN_OBSERVATION_FAILURE')
+                                        row['failure_modes'].append('1121_SCAN_OBSERVATION_FAILURE')
                                 science_engine = registry.resolve("science", variant.scenario)
                                 options = {'retain_curve': False} if getattr(science_engine.spec, 'capabilities', {}).get('compact_ensemble_inference') else {}
                                 science = run.call(science_engine, 'infer', data, **options)
@@ -383,17 +383,17 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                     accepted = value >= requirement["threshold"] if requirement["relation"] == "min" else value <= requirement["threshold"]
                                     if not accepted:
                                         row["success"] = False
-                                        row["failure_modes"].append("SCIENCE_CRITERION:" + requirement["metric"])
+                                        row["failure_modes"].append("1824_SCIENCE_CRITERION:" + requirement["metric"])
                 except (PlannerError, ValueError) as error:
-                    if isinstance(error, PlannerError) and (error.code.startswith("UNIT_") or error.code in
-                            ("METRIC_VALUE_INVALID", "EXPOSURE_CONTRACT_INVALID", "CANCELLED", "COMPUTE_BUDGET_EXHAUSTED",
-                             "PROVENANCE_INPUT_CHANGED", "ENGINE_PROVENANCE_INVALID", "ROLLOUT_CONTRACT_INVALID", "ARTIFACT_CHANGED", "ARTIFACT_CORRUPTED")):
+                    if isinstance(error, PlannerError) and (error.symbol.startswith("UNIT_") or error.code in
+                            ("0669_METRIC_VALUE_INVALID", "0431_EXPOSURE_CONTRACT_INVALID", "0196_CANCELLED", "0212_COMPUTE_BUDGET_EXHAUSTED",
+                             "0953_PROVENANCE_INPUT_CHANGED", "0373_ENGINE_PROVENANCE_INVALID", "1067_ROLLOUT_CONTRACT_INVALID", "0084_ARTIFACT_CHANGED", "0085_ARTIFACT_CORRUPTED")):
                         # Ошибка единиц не является sampled отказом аппаратуры.
                         raise
                     # Не усекать распределение и не повторять неудачные Gaussian draws.
                     row["success"] = False
                     row["model_error"] = str(error)
-                    row["failure_modes"].append(getattr(error, "code", "MODEL_ERROR"))
+                    row["failure_modes"].append(getattr(error, "code", "0701_MODEL_ERROR"))
                 # Не держать телеметрию/visibility-массивы fault run во время
                 # следующего native запуска парного nominal reference.
                 execution = data = science = variant = None

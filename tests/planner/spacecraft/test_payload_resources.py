@@ -45,8 +45,8 @@ def test_payload_uses_explicit_power_rate_and_has_no_implicit_cryo_requirement()
     assert goal.resources == ['bus']
 
 
-@pytest.mark.parametrize('change,code', [('missing', 'RECORDING_RATE_UNKNOWN'), ('unknown', 'PARAMETER_SOURCE_UNKNOWN'),
-    ('negative', 'SAMPLING_INVALID'), ('wrong_unit', 'UNIT_INCOMPATIBLE')])
+@pytest.mark.parametrize('change,code', [('missing', '0986_RECORDING_RATE_UNKNOWN'), ('unknown', '0865_PARAMETER_SOURCE_UNKNOWN'),
+    ('negative', '1116_SAMPLING_INVALID'), ('wrong_unit', '1607_UNIT_INCOMPATIBLE')])
 def test_encoded_rate_requires_a_positive_explicit_rate_passport(change, code):
     plan, registry = payload_plan()
     data = registry.to_dict()

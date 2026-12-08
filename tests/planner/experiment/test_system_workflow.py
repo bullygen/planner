@@ -50,10 +50,10 @@ def test_bound_workflow_is_immutable_even_if_project_definition_is_changed():
 
 
 @pytest.mark.parametrize('steps,code', [
-    ({'execution': {'operation':'inspect','obj':'@execution'}}, 'SYSTEM_WORKFLOW_INVALID'),
-    ({'a': {'operation':'inspect','obj':'@missing'}}, 'SYSTEM_WORKFLOW_REFERENCE'),
-    ({'a': {'operation':'inspect','obj':'@b'}, 'b':{'operation':'inspect','obj':'@a'}}, 'SYSTEM_WORKFLOW_CYCLE'),
-    ({'a': {'operation':'train','obj':'@execution'}}, 'SYSTEM_WORKFLOW_OPERATION'),
+    ({'execution': {'operation':'inspect','obj':'@execution'}}, '1476_SYSTEM_WORKFLOW_INVALID'),
+    ({'a': {'operation':'inspect','obj':'@missing'}}, '1480_SYSTEM_WORKFLOW_REFERENCE'),
+    ({'a': {'operation':'inspect','obj':'@b'}, 'b':{'operation':'inspect','obj':'@a'}}, '1474_SYSTEM_WORKFLOW_CYCLE'),
+    ({'a': {'operation':'train','obj':'@execution'}}, '1478_SYSTEM_WORKFLOW_OPERATION'),
 ])
 def test_bad_workflow_rejected_before_any_physical_call(steps, code):
     from tests.planner.antenna.system_program_cases import observing_system

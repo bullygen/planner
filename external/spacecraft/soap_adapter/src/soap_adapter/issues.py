@@ -155,14 +155,14 @@ def parse_soap_issues(
                 )
                 if entry is not None:
                     issue = make_issue(
-                        "SOAP_WARNING" if entry.severity == "warning" else "SOAP_ERROR",
+                        "1233_SOAP_WARNING" if entry.severity == "warning" else "1219_SOAP_ERROR",
                         line,
                         entry.description,
                         severity=entry.severity,
                     )
                 elif stream_name == "stderr":
                     issue = make_issue(
-                        "UNKNOWN_NATIVE_ERROR",
+                        "1612_UNKNOWN_NATIVE_ERROR",
                         line,
                         "SOAP записал неизвестное сообщение в stderr.",
                     )
@@ -174,13 +174,13 @@ def parse_soap_issues(
                 issues.append(issue)
 
     if timed_out:
-        issues.append(make_issue("TIMEOUT", "SOAP execution timed out", "Превышен лимит времени выполнения."))
+        issues.append(make_issue("1503_TIMEOUT", "SOAP execution timed out", "Превышен лимит времени выполнения."))
     if cancelled:
-        issues.append(make_issue("CANCELLED", "SOAP execution was cancelled", "Выполнение отменено вызывающей стороной."))
+        issues.append(make_issue("0196_CANCELLED", "SOAP execution was cancelled", "Выполнение отменено вызывающей стороной."))
     if exit_code not in (None, 0) and not any(issue.severity == "error" for issue in issues):
         issues.append(
             make_issue(
-                "PROCESS_EXIT",
+                "0935_PROCESS_EXIT",
                 f"SOAP exited with code {exit_code}",
                 "SOAP завершился с ненулевым кодом без распознанного сообщения.",
             )
@@ -192,36 +192,17 @@ def status_from_issues(issues: Iterable[SimulationIssue]) -> SimulationStatus | 
     errors = tuple(issue for issue in issues if issue.severity == "error")
     if not errors:
         return None
-    if any(issue.code in {"21", "THRUSTER_ALLOCATION", "ORBIT_IMPULSE_UNSUPPORTED", "SOAP_ACTION_NOT_OBSERVED"} or WHEEL_NO_PLAN_MARKER in issue.message for issue in errors):
+    # SOAP emits its own numbers; the adapter also accepts saved and numbered symbolic issues.
+    codes = {re.sub(r"^[0-9]{4}_(?=[A-Z])", "", issue.code) for issue in errors}
+    if codes & {"21", "THRUSTER_ALLOCATION", "ORBIT_IMPULSE_UNSUPPORTED", "SOAP_ACTION_NOT_OBSERVED"} or any(
+        WHEEL_NO_PLAN_MARKER in issue.message for issue in errors
+    ):
         return SimulationStatus.INFEASIBLE
-    input_prefixes = (
-        "01",
-        "02",
-        "03",
-        "04",
-        "05",
-        "06",
-        "07",
-        "08",
-        "09",
-        "010",
-        "011",
-        "012",
-        "013",
-        "014",
-        "11",
-        "12",
-        "13",
-        "14",
-        "15",
-        "16",
-        "17",
-        "LOCAL_",
-    )
-    if all(issue.code.startswith(input_prefixes) or issue.code == "SRP_UNAVAILABLE" for issue in errors):
+    input_prefixes = ("01", "02", "03", "04", "05", "06", "07", "08", "09", "11", "12", "13", "14", "15", "16", "17", "LOCAL_")
+    if all(code.startswith(input_prefixes) or code == "SRP_UNAVAILABLE" for code in codes):
         return SimulationStatus.INPUT_INVALID
-    if any(issue.code == "TIMEOUT" for issue in errors):
+    if "TIMEOUT" in codes:
         return SimulationStatus.TIMEOUT
-    if any(issue.code == "CANCELLED" for issue in errors):
+    if "CANCELLED" in codes:
         return SimulationStatus.CANCELLED
     return SimulationStatus.FAILED

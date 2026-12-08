@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {request} from './api.ts';
@@ -5,7 +6,7 @@ import {request} from './api.ts';
 type Outcome={structural_feasible:boolean|null;simulation_success:boolean|null;wall_s:number|null;
   objectives:Record<string,number>|null;objective_units:Record<string,string>|null;error:string|null;
   fallback:{used:boolean;reason:string|null}|null;violations:string[];initial_status?:string;repairs?:number;verification_wall_s?:number|null};
-type Page={role:string;model_hash:string;dataset_hash:string;passed:boolean|null;gates:Record<string,boolean>;method_labels?:Record<string,string>;
+type Page={role:string;passed:boolean|null;gates:Record<string,boolean>;method_labels?:Record<string,string>;
   rows:{split:string;family:string;instance:string;methods:Record<string,Outcome>}[];next_offset:number|null};
 const methodNames:Record<string,string>={learned:'Transformer',gds:'GDS',previous:'Прежняя модель'};
 const gates:Record<string,string>={enough_test_families:'Объём тестовых семейств',no_observed_hidden_physical_failure:'Физические отказы',
@@ -24,20 +25,19 @@ export default function BenchmarkResult({jobUrl,step}:{jobUrl:string;step:string
       return request<Page>(jobUrl+'/benchmark?'+p);
     },getNextPageParam:page=>page.next_offset ?? undefined});
   const first=result.data?.pages[0];
-  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Сравнение методов{step && ', '+step}</summary>
+  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Сравнение методов{step && ', '+readableName(step,'шаг')}</summary>
     {open && <section aria-label="Сравнение методов на контрольных задачах">
       {result.isPending && <p role="status">Загрузка результатов сравнения…</p>}
       {result.error && <p role="alert">{String(result.error)}</p>}
       {first && <>
         <p><strong>{first.passed===true?'Критерии сравнения пройдены':first.passed===false?'Критерии сравнения не пройдены':'Допуск неизвестен'}</strong>, {first.role.toUpperCase()}</p>
-        <details><summary>Критерии и происхождение</summary>
-          <p>Веса <code>{first.model_hash}</code><br/>Набор данных <code>{first.dataset_hash}</code></p>
+        <details><summary>Критерии сравнения</summary>
           <ul>{Object.entries(first.gates).map(([name,ok])=><li key={name}>{gates[name] ?? name}, {yesNo(ok)}</li>)}</ul>
         </details>
         {first.rows.length>0 && <div className="baseline-table-wrap"><table className="result-table">
           <thead><tr>{['Семейство','Метод','План L2','Исполнение L3','Критерии','Время, с','Диагностика'].map(s=><th key={s}>{s}</th>)}</tr></thead>
           <tbody>{result.data!.pages.flatMap(p=>p.rows.flatMap(r=>Object.entries(r.methods).map(([id,m])=>
-            <tr key={r.instance+id}><td>{r.family}<br/>{r.split}</td><td>{first.method_labels?.[id] ?? methodNames[id] ?? id}</td>
+            <tr key={r.instance+id} data-family={r.family}><td>{readableName(r.family,'Семейство')}<br/>{r.split}</td><td>{readableName(first.method_labels?.[id] ?? methodNames[id] ?? id, 'Метод')}</td>
               <td>{yesNo(m.structural_feasible)}</td><td>{yesNo(m.simulation_success)}</td>
               <td>{m.objectives ? Object.entries(m.objectives).map(([k,v])=><div key={k}>{k}, {value(v)} {m.objective_units?.[k]}</div>):'—'}</td>
               <td>{value(m.wall_s)}{m.verification_wall_s!=null && <small>Проверка, {value(m.verification_wall_s)} с</small>}</td>

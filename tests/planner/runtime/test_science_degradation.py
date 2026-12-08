@@ -231,7 +231,7 @@ def test_fault_payloads_are_released_before_reference_and_reference_failure_is_u
     assert result['science_loss.delay.mean'] is None
     assert result['samples'][0]['execution_success']
     assert result['samples'][0]['reference_execution_success'] is False
-    assert 'SCIENCE_REFERENCE_UNCONFIRMED' in result['samples'][0]['reference_error']
+    assert '1159_SCIENCE_REFERENCE_UNCONFIRMED' in result['samples'][0]['reference_error']
 
 
 @pytest.mark.parametrize('phase', ['fault', 'reference'])
@@ -241,7 +241,7 @@ def test_compute_cancellation_is_not_counted_as_a_scientific_failure(phase):
     twin = registry.resolve('twin', plan.scenario); simulate = twin.simulate_nominal
     def cancelled(schedule, **kwargs):
         if bool(schedule.scenario.config['offset_s']) == (phase == 'fault'):
-            raise PlannerError('COMPUTE_BUDGET_EXHAUSTED', 'Исчерпан бюджет')
+            raise PlannerError('0212_COMPUTE_BUDGET_EXHAUSTED', 'Исчерпан бюджет')
         return simulate(schedule, **kwargs)
     twin.simulate_nominal = cancelled
     with pytest.raises(PlannerError, match='COMPUTE_BUDGET_EXHAUSTED'):

@@ -34,7 +34,7 @@ def native_propellant_history(schedule, telemetry):
     errors = []
 
     def fail(message):
-        errors.append(Violation(name="native-propellant", code="PROPELLANT_TELEMETRY_INVALID", severity="unknown", message=message,
+        errors.append(Violation(name="native-propellant", code="0951_PROPELLANT_TELEMETRY_INVALID", severity="unknown", message=message,
                                 time_range=[0., horizon], causal_tags=["native_propulsion"]))
 
     valid = bool(rows and all("propellant_used_kg" in r and "time_s" in r for r in rows))

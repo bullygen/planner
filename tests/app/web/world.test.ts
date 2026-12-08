@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addL2L3, attachModel, mountComponent, removeComponent, worldProjection } from '../../../src/app/web/src/world.ts';
+import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection } from '../../../src/app/web/src/world.ts';
 import { newPipeline, projection } from '../../../src/app/web/src/graph.ts';
 import type { World } from '../../../src/app/web/src/world.ts';
 
@@ -172,4 +172,14 @@ test('a source placed on an unfinished world remains on the board before its fir
   draft.data.components.push({id:'target',title:'Тестовый источник',kind:'sky_source',roles:['target']});
   const view = worldProjection(draft,newPipeline('workflow'),{}, {}, {});
   assert.ok(view.nodes.some(node=>node.id==='component:target'));
+});
+
+test('keep the selected reference world when code changes a two-world comparison', () => {
+  const reference={...world,name:'second-probe',format_id:'experiment-system-1.0'};
+  const trial={...world,name:'trial-probe',format_id:'experiment-system-1.0'};
+  const pinned={world:trial.name, reference:reference.name};
+  const items={[trial.name]:trial,[reference.name]:reference};
+  assert.equal(linkedWorld(items, {world:'trial-old',reference:'reference-old'}, pinned, 'reference-old'), reference);
+  assert.equal(linkedWorld(items, {}, pinned), trial);
+  assert.equal(linkedWorld(items, {}, pinned, undefined, reference.name), reference);
 });

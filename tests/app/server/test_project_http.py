@@ -142,7 +142,7 @@ def test_legacy_ids_csrf_and_path_guards(clients):
     assert owner.post(url + '/branches', json={'revision': created['revision'], 'branch_id': 'work'}).status_code == 200
     body = {'base_revision': created['revision'], 'entity': {'type': 'DataProduct', 'name': 'value',
         'format_id': 'test', 'data': {'input_path': '/etc/passwd'}}}
-    assert owner.post(url + '/branches/work/configure', json=body).json()['code'] == 'CONFIG_PATH_FORBIDDEN'
+    assert owner.post(url + '/branches/work/configure', json=body).json()['code'] == '0221_CONFIG_PATH_FORBIDDEN'
     owner.headers.pop('x-csrf-token')
     assert owner.post(url + '/branches', json={}).status_code == 403
 
@@ -182,3 +182,28 @@ def test_http_revision_queue_worker_result_and_legacy_job_protection(clients):
     saved = owner.get(url + '/jobs/' + job + '/result').json()
     assert saved['manifest']['provenance']['experiment_revision']['revision'] == revision
     assert saved['result']['data']['steps']['read']['output']['value'] == {'value': 4}
+
+
+def test_owner_deletes_project_and_withdraws_public_access(clients):
+    _, sessions = clients
+    owner, editor, stranger = (sessions[name] for name in ('owner', 'editor', 'stranger'))
+    created = owner.post('/api/v1/projects', json={'title': 'Temporary observation'}).json()
+    project, revision = created['project_id'], created['revision']
+    url = '/api/v1/projects/' + project
+    assert owner.put(url + '/members/editor', json={'role': 'editor'}).is_success
+    assert owner.put(url + '/visibility', json={'revision': revision, 'version': 0}).is_success
+    copy = stranger.post(url + '/forks', json={'revision': revision, 'title': 'Independent observation'},
+                         headers={'idempotency-key': 'copy-before-delete'}).json()
+    assert editor.delete(url).status_code == 403
+    assert stranger.delete(url).status_code == 404
+    assert owner.get(url + '/branches/main').is_success
+    removed = owner.delete(url)
+    assert removed.is_success, removed.text
+    for client in (owner, editor, stranger):
+        assert project not in {row['id'] for row in client.get('/api/v1/projects').json()}
+        published = client.get('/api/v1/public-projects').json()['projects']
+        assert project not in {row['id'] for row in published}
+        assert client.get(url + '/branches/main').status_code == 404
+        assert client.get(url + '/published/' + revision).status_code == 404
+    assert owner.delete(url).is_success
+    assert stranger.get('/api/v1/projects/' + copy['project_id'] + '/branches/main').is_success

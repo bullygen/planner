@@ -90,13 +90,14 @@ def test_dataset_python_entry_accepts_unstored_source(workflow):
     assert detached.name not in {item.name for item in planner.project.get_items()}
 
 
-@pytest.mark.parametrize("section", ["teacher", "perturbations", "selection", "simulation", "science", "dataset"])
-@pytest.mark.parametrize("field", ["operation", "obj", "method", "after", "attributes"])
-def test_stage_configuration_cannot_redirect_pipeline(workflow, section, field):
+@pytest.mark.parametrize("section", ["generation", "teacher", "perturbations", "selection", "simulation", "science", "dataset"])
+def test_stage_configuration_cannot_redirect_pipeline(workflow, section):
     planner, source, calls = workflow
-    source.config[section][field] = "injected"
-    with pytest.raises(Exception, match="TRAINING_PIPELINE_CONFIG_INVALID"):
+    reserved = ("after", "attributes", "method", "obj", "operation")
+    source.config[section].update(dict.fromkeys(reserved, "injected"))
+    with pytest.raises(Exception, match="TRAINING_PIPELINE_CONFIG_INVALID") as error:
         planner.dataset(source)
+    assert f"{section}: неизвестные поля {list(reserved)}" in str(error.value)
     assert calls == []
 
 
@@ -201,7 +202,7 @@ def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkey
     if outcome != 'passed':
         assert not entries
         if outcome == 'failed':
-            assert 'MODEL_BENCHMARK_FAILED' in result['registry']['error']
+            assert '0695_MODEL_BENCHMARK_FAILED' in result['registry']['error']
         return
     assert len(entries) == 1 and entries[0].state == 'EXPERIMENTAL'
     assert set(result.output.benchmark['roles']) == {role}

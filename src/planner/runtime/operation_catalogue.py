@@ -53,7 +53,7 @@ class OperationCatalogue:
             raise PlannerError('TASK_REQUIRED', 'Выберите зарегистрированный шаг сценария')
         key = self._routes.get((operation, task))
         if key is None:
-            raise PlannerError('TASK_UNAVAILABLE' if operation == 'run_task' else 'OPERATION_UNAVAILABLE',
+            raise PlannerError('1491_TASK_UNAVAILABLE' if operation == 'run_task' else '0802_OPERATION_UNAVAILABLE',
                                'Операция не объявлена установленным провайдером')
         return deepcopy(self._descriptors[key])
 
@@ -90,9 +90,8 @@ def assemble_operations(plugins, implementations):
     its provider namespace; an alternative numerical engine keeps using the
     existing verbs. This function registers no callable dispatcher.
     """
-    from planner.operations.contracts import planning_contracts
-    from planner.plugins.training.core.contracts import operation_contracts
-    standards = {item.operation: item for item in (*planning_contracts(), *operation_contracts())}
+    from planner.catalogue import standard_operations
+    standards = {item.operation: item for item in standard_operations()}
     selected = {implementation.OPERATION: implementation for implementation in implementations}
     declarations, owners = dict(standards), set()
     for plugin in plugins:

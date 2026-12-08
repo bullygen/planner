@@ -203,8 +203,8 @@ schedule содержит существующую миссию; survey зада
 В каждый prefix входят все предшествующие действия. Изменение порядка точек
 испытывается native callbacks, не оценивается угловым расстоянием. Возвращает
 лучшую найденную версию и receipt всех рестартов, без обещания global optimum.
-initial_starts_s — необязательный список начальных приближений, по одному
-словарю {goal_id: absolute_start_s} на рестарт. Это предпочтения, не hard окна.
+Архивный аргумент initial_starts_s читается для совместимости. Каждая
+попытка ищет времена новых целей на основе их окон и физических условий.
 """
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
@@ -225,16 +225,6 @@ initial_starts_s — необязательный список начальны�
         raise PlannerError("SURVEY_POINTS_INVALID", "Все точки обязательны и принадлежат одному окну обзора")
     survey_id = next(iter(survey_ids))
     start, end = next(iter(windows))
-    initializations = ([survey.decisions.get("preferred_starts_s", {})] * restarts
-                       if initial_starts_s is None else initial_starts_s)
-    if not isinstance(initializations, list) or len(initializations) != restarts:
-        raise PlannerError("SURVEY_INITIALIZATION_INVALID", "Нужно одно начальное приближение на рестарт")
-    durations = {goal.name: goal.duration_s for goal in new_goals}
-    for initial in initializations:
-        if (not isinstance(initial, dict) or set(initial) - ids
-                or any(type(value) not in (int, float) or not math.isfinite(value)
-                       or not start <= value <= end - durations[key] for key, value in initial.items())):
-            raise PlannerError("SURVEY_INITIALIZATION_INVALID", "Начальные старты должны относиться к точкам обзора и лежать в его окне")
     trials, best, best_cost = [], None, math.inf
     for index in range(restarts):
         if control:
@@ -243,13 +233,6 @@ initial_starts_s — необязательный список начальны�
         candidate.scenario.seed = survey.seed + index
         for goal in new_goals:
             candidate.goals.add(goal.clone())
-            # Явное начальное приближение L1/пользователя; его времена не
-            # считаются допустимыми до repair. Без него GDS сам ищет размещение.
-            preferred = initializations[index].get(goal.name)
-            if preferred is not None:
-                candidate.actions.append(Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id,
-                    kind=goal.kind, start_s=preferred, duration_s=goal.duration_s,
-                    resources=goal.resources, parameters=deepcopy(goal.parameters)))
         result = GdsScheduler(spacecraft_twin=spacecraft_twin).repair(candidate,
             DynamicConstraintFeedback(name="survey-search"), window_s=[start, end], goal_ids=sorted(ids))
         cost = None
@@ -267,7 +250,6 @@ initial_starts_s — необязательный список начальны�
             if cost < best_cost:
                 best, best_cost = result, cost
         trials.append({"seed": candidate.scenario.seed, "status": result.status, "slew_duration_s": cost,
-                       "initial_starts_s": deepcopy(initializations[index]),
                        "point_order": [a.goal_id for a in sorted(result.actions, key=lambda a: a.start_s) if a.goal_id in ids],
                        "violations": [v.to_dict() for v in result.violations]})
         if progress:

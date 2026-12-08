@@ -303,16 +303,16 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                                     time_range=[start, finish], observed=observed, limit=limit,
                                     activity_ids=[a.name for a in active], causal_tags=["forward_resource_balance"]))
 
-    battery_limits = [("BATTERY_CRITICAL", battery["critical_ah"])]
+    battery_limits = [("0116_BATTERY_CRITICAL", battery["critical_ah"])]
     if battery["reserve_ah"] > battery["critical_ah"]:
-        battery_limits.append(("BATTERY_RESERVE", battery["reserve_ah"]))
+        battery_limits.append(("0118_BATTERY_RESERVE", battery["reserve_ah"]))
     for code, limit in battery_limits:
         if charge < limit:
             fail(code, "Начальный заряд ниже защитного предела", 0., 0., charge, limit, [])
     if fuel < config["propellant_reserve_kg"]:
-        fail("PROPELLANT_RESERVE", "Начальное топливо ниже резерва", 0., 0., fuel, config["propellant_reserve_kg"], [])
+        fail("0950_PROPELLANT_RESERVE", "Начальное топливо ниже резерва", 0., 0., fuel, config["propellant_reserve_kg"], [])
     if thermal and not thermal["min_temperature_k"] <= temperature <= thermal["max_temperature_k"]:
-        fail("TEMPERATURE_LIMIT", "Начальная температура вне допуска", 0., 0., temperature,
+        fail("1496_TEMPERATURE_LIMIT", "Начальная температура вне допуска", 0., 0., temperature,
              [thermal["min_temperature_k"], thermal["max_temperature_k"]], [])
     for action in schedule.actions:
         for key in ("additional_power_w", "propellant_flow_kg_s"):
@@ -335,10 +335,10 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                 used[group] = 0.
         bands = [band for a in active for band in a.parameters.get("bands", [])]
         if len(bands) != len(set(bands)):
-            fail("BAND_CONFLICT", "Один приёмник занят несколькими действиями", start, finish, bands, None, active)
+            fail("0113_BAND_CONFLICT", "Один приёмник занят несколькими действиями", start, finish, bands, None, active)
         bands = sorted(set(bands) - unavailable_bands)
         if not cryo_available and set(bands) & cold_groups:
-            fail("CRYO_UNAVAILABLE", "Выбранные группы требуют работающего криоконтура", start, finish, bands,
+            fail("0238_CRYO_UNAVAILABLE", "Выбранные группы требуют работающего криоконтура", start, finish, bands,
                  sorted(set(declared_receiver_groups(config['formatter'])) - cold_groups), active)
         if current_events:
             # Полная заданная нагрузка уже включает исправные приборы, базу и
@@ -387,7 +387,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             states[action.name] = channel_states(action, schedule.scenario.config, middle, geometry_failed=action.name in unavailable)
         if reception is not None:
             for station, rate, capacity in reception.apply(states, middle):
-                fail("RECEIVER_CAPACITY_EXCEEDED", "Суммарный поток выше объявленной ёмкости наземного приёмника",
+                fail("0968_RECEIVER_CAPACITY_EXCEEDED", "Суммарный поток выше объявленной ёмкости наземного приёмника",
                      start, finish, {'station_id': station, 'rate_bps': rate}, capacity,
                      [a for a in active if a.name in states and any(row['station_id'] == station for row in states[a.name])])
         for action in active:
@@ -422,7 +422,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                     if sent and (clock.get('model') == ROUTED_CLOCK or readout_policy is not None) else ())
         used = np.array(memory["used_bytes"])
         if memory["overflow"]:
-            fail("STORAGE_OVERFLOW", "Переполнение группы форматтера", start, finish, used.tolist(), capacities.tolist(), active)
+            fail("1332_STORAGE_OVERFLOW", "Переполнение группы форматтера", start, finish, used.tolist(), capacities.tolist(), active)
         thermal_crossings = []
         if thermal:
             # Из доли dissipated electric power + отдельного environmental heat.
@@ -440,14 +440,14 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                                           "absolute_bracket_s": [start + t for t in event["time_bracket_s"]]})
                 last_thermal_crossing = identity
             for violation in evolution["violations"]:
-                fail("TEMPERATURE_LIMIT", "Температура вне допуска", start + violation["start_offset_s"],
+                fail("1496_TEMPERATURE_LIMIT", "Температура вне допуска", start + violation["start_offset_s"],
                      start + violation["end_offset_s"], violation["observed_k"], violation["limits_k"], active)
         flow = sum(float(a.parameters.get("propellant_flow_kg_s", 0.)) for a in active)
         if flow < 0:
             raise PlannerError("PHYSICAL_INPUT_INVALID", "Расход топлива не может быть отрицательным")
         fuel = propulsion["remaining"](finish) if propulsion else fuel - flow * dt
         if fuel is not None and fuel < config["propellant_reserve_kg"]:
-            fail("PROPELLANT_RESERVE", "Остаток топлива ниже резерва", start, finish, fuel, config["propellant_reserve_kg"], active)
+            fail("0950_PROPELLANT_RESERVE", "Остаток топлива ниже резерва", start, finish, fuel, config["propellant_reserve_kg"], active)
         row = {"time_s": finish, "start_s": start, "battery_charge_ah": charge,
                       **transferred,
                       "generated_bytes": generated_bytes, "recorded_bytes": float(recording.sum()) * dt,

@@ -75,16 +75,16 @@ def outer_fixture(runtime_fixture, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize('damage,reason', [
-    ('exception', 'MODEL_INFERENCE_FAILED'), ('nan', 'MODEL_PREDICTION_INVALID'),
-    ('missing', 'MODEL_PREDICTION_INVALID'), ('boolean', 'MODEL_PREDICTION_INVALID'),
-    ('ood', 'L1_CANDIDATE_OOD')])
+    ('exception', '0705_MODEL_INFERENCE_FAILED'), ('nan', '0712_MODEL_PREDICTION_INVALID'),
+    ('missing', '0712_MODEL_PREDICTION_INVALID'), ('boolean', '0712_MODEL_PREDICTION_INVALID'),
+    ('ood', '0561_L1_CANDIDATE_OOD')])
 def test_l1_fallback_preserves_true_archive_budget_and_resume(outer_fixture, monkeypatch, damage, reason):
     data = outer_fixture
     calls = []
     def prediction(*args, **kwargs):
         calls.append(kwargs['role'])
         if len(calls) == 3:
-            if damage == 'exception': raise PlannerError('MODEL_INFERENCE_FAILED', 'literal failure')
+            if damage == 'exception': raise PlannerError('0705_MODEL_INFERENCE_FAILED', 'literal failure')
             value = {'nan': float('nan'), 'missing': None, 'boolean': True}[damage]
             return {'metrics': {} if value is None else {'objective:score': value}}
         return {'metrics': {'objective:score': 999.}}
@@ -123,11 +123,11 @@ def test_later_failure_keeps_successful_screening_and_its_checkpoint(outer_fixtu
     calls = []
     def prediction(*args, **kwargs):
         calls.append(True)
-        if len(calls) == 9: raise PlannerError('MODEL_PREDICTION_INVALID', 'literal')
+        if len(calls) == 9: raise PlannerError('0712_MODEL_PREDICTION_INVALID', 'literal')
         return {'metrics': {'objective:score': float(len(calls))}}
     monkeypatch.setattr(inference, 'value_prediction', prediction)
     result = data.optimize(generations=4)
-    assert result['screening_rounds'] == 1 and result['learned_fallback'] == 'MODEL_PREDICTION_INVALID'
+    assert result['screening_rounds'] == 1 and result['learned_fallback'] == '0712_MODEL_PREDICTION_INVALID'
     assert data.algorithms[0].sizes == [4, 8, 8, 4] and len(calls) == 9
     history = json.loads((data.directory / 'checkpoint.json').read_text())['history']
     assert history[1]['selected_indices'] == [7, 6, 5, 4]
@@ -169,10 +169,10 @@ def test_multiobjective_branches_preserve_fallback_replay(outer_fixture, monkeyp
         for i, name in enumerate(names)]
     data.bundle.contract['regression_heads'] = ['objective:' + name for name in names]
     data.bundle.contract['head_label_sources'] = {head: {'trained': True} for head in data.bundle.contract['regression_heads']}
-    def broken(*a, **k): raise PlannerError('MODEL_INFERENCE_FAILED', 'literal')
+    def broken(*a, **k): raise PlannerError('0705_MODEL_INFERENCE_FAILED', 'literal')
     monkeypatch.setattr(inference, 'value_prediction', broken)
     result = data.optimize(generations=3)
-    assert result['learned_fallback'] == 'MODEL_INFERENCE_FAILED'
+    assert result['learned_fallback'] == '0705_MODEL_INFERENCE_FAILED'
     assert data.algorithms[0].sizes == [4, 8, 4]
     assert data.algorithms[0].told[1]['F'][0].tolist() == [-9. if i % 2 == 0 else 9. for i in range(n_objectives)]
     calls = deepcopy(data.events)
@@ -184,10 +184,10 @@ def test_multiobjective_branches_preserve_fallback_replay(outer_fixture, monkeyp
 def test_early_failure_uses_only_classical_pool_and_no_teacher(outer_fixture, monkeypatch, damage):
     data = outer_fixture
     if damage == 'input_ood':
-        data.bundle.ood = lambda *a, **k: {'detected': True, 'reasons': ['DOMAIN_VERSION_MISMATCH']}
-        reason = 'L1_INPUT_OOD'
+        data.bundle.ood = lambda *a, **k: {'detected': True, 'reasons': ['0319_DOMAIN_VERSION_MISMATCH']}
+        reason = '0562_L1_INPUT_OOD'
     else:
-        reason = 'MODEL_INFERENCE_FAILED' if damage == 'load_runtime' else 'MODEL_CONTRACT_INVALID'
+        reason = '0705_MODEL_INFERENCE_FAILED' if damage == 'load_runtime' else '0698_MODEL_CONTRACT_INVALID'
         def broken(*args):
             if damage == 'load_runtime': raise RuntimeError('literal checkpoint failure')
             raise PlannerError(reason, 'literal')
@@ -223,14 +223,14 @@ def test_error_tensor_is_released_before_classical_evaluation(outer_fixture, mon
     def broken(*args, **kwargs):
         temporary = torch.zeros(1)
         allocations.append(weakref.ref(temporary))
-        raise PlannerError('MODEL_INFERENCE_FAILED', 'literal')
+        raise PlannerError('0705_MODEL_INFERENCE_FAILED', 'literal')
     monkeypatch.setattr(inference, 'ModelBundle' if stage == 'load' else 'value_prediction', broken)
     original = data.evaluate
     def evaluate(candidate):
         assert all(ref() is None for ref in allocations)
         return original(candidate)
     data.evaluate = evaluate
-    assert data.optimize(generations=3)['learned_fallback'] == 'MODEL_INFERENCE_FAILED'
+    assert data.optimize(generations=3)['learned_fallback'] == '0705_MODEL_INFERENCE_FAILED'
     assert allocations and all(ref() is None for ref in allocations)
 
 
@@ -265,7 +265,7 @@ def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
     graph[field + '_features'] = values
     result = bundle.ood(graph)
     assert result['detected'] and result['score'] is None
-    expected = ('GRAPH_SIZE_INVALID' if field == 'node' else 'EDGES_COUNT_OUTSIDE_VALIDATION') if not values else field.upper() + '_FEATURE_' + code
+    expected = ('0480_GRAPH_SIZE_INVALID' if field == 'node' else 'EDGES_COUNT_OUTSIDE_VALIDATION') if not values else field.upper() + '_FEATURE_' + code
     assert result['reasons'] == [expected]
     json.dumps(result, allow_nan=False)
 

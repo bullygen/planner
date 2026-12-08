@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { Branch, Job } from './api.ts';
@@ -20,13 +20,14 @@ type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInte
     last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
-  environment: EnvironmentChoice; schedulerMethods?: Record<string,string[]>; options?: RunOptions; onClose: () => void; onRevision: () => void };
+  environment: EnvironmentChoice; schedulerMethods?: Record<string,string[]>; options?: RunOptions; onRevision: () => void };
 type Mode = 'save' | 'check' | 'repair';
 type Intent = { key: string; mode: Mode; body: { base_revision: string; job: string; step: string | null; variant?: string; name: string;
   changes: { action_id: string; patch: Patch }[] }; attributes: Record<string, unknown>; environment: EnvironmentChoice };
 type Patch = Interval & { locked?: true };
 type Draft = { edits: Record<string, Patch>; name: string; base: string; pending?: Intent };
 const methodNames: Record<string,string> = {solve_gds:'Сетевой поиск GDS',greedy:'Жадный поиск',min_conflicts:'Минимизация конфликтов'};
+const stageLabels: Record<string,string> = {schedule:'После планирования', check:'После проверки', repair:'После ремонта'};
 const number = (value: string) => value.trim() === '' ? NaN : Number(value);
 
 function CandidateObservation({value}:{value:unknown}) {
@@ -238,15 +239,13 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
 
 export default function Calendar(props: Props) {
   const { project, branch, user } = props, root = projectUrl(project);
-  const dialog = useRef<HTMLDialogElement>(null);
   const storage = JSON.stringify(['aps-calendar-source', user, project, branch.branch_id]);
   const [job, setJob] = useState(() => sessionStorage.getItem(storage) ?? '');
   const [allBranches, setAllBranches] = useState(false);
-  type Choice = { step: string | null; name: string; variant?: string; available?: boolean; objectives?: Record<string, number>; units?: Record<string,string> };
+  type Choice = { step: string | null; operation?:string; name: string; variant?: string; available?: boolean; objectives?: Record<string, number>; units?: Record<string,string> };
   const choiceKey = (row: Choice) => row.variant === undefined ? row.step ?? '' : JSON.stringify([row.step,row.variant]);
   const [selection, setSelection] = useState<string | null>(() => sessionStorage.getItem(storage + ':output'));
   function openJob(id: string) { setJob(id); setSelection(null); sessionStorage.removeItem(storage + ':output'); sessionStorage.setItem(storage,id); }
-  useEffect(() => { const element=dialog.current; element?.showModal(); return () => element?.close(); }, []);
   const jobs = useInfiniteQuery({ queryKey: ['calendar-runs', project, branch.branch_id, allBranches], initialPageParam:0,
     queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string;branch_id:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?limit=20&offset=' + pageParam + '&all_branches=' + allBranches),
     getNextPageParam:(page,_,offset) => page.runs.length===20 ? offset+20 : undefined, refetchInterval:4000 });
@@ -258,8 +257,8 @@ export default function Calendar(props: Props) {
   const choices=outputs.data?.pages.flatMap(page=>page.outputs) ?? [];
   const chosen=choices.find(row=>choiceKey(row)===selection) ?? choices.find(row=>row.variant===undefined);
   const runs=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
-  return <dialog className="calendar-dialog" ref={dialog} aria-labelledby="calendar-title" onCancel={props.onClose}>
-    <header><h2 id="calendar-title">Календарь расписания</h2><button onClick={props.onClose}>Закрыть календарь</button></header>
+  return <div className="calendar-pane">
+    <header><h2 id="calendar-title">Календарь расписания</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)}){allBranches && ', ' + readableName(r.branch_id, 'ветвь')}</option>)}</select></label>
@@ -268,7 +267,7 @@ export default function Calendar(props: Props) {
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
-          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : row.step==='check'?'После проверки':row.step==='schedule'?'После планирования':row.step==='repair'?'После ремонта':readableName(row.step ?? row.name,'Расписание')}</option>)}</select></label>}
+          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : (stageLabels[row.operation ?? row.step ?? ''] ?? readableName(row.step ?? row.name,'Расписание'))}</option>)}</select></label>}
       {outputs.hasNextPage && <button onClick={()=>void outputs.fetchNextPage()}>Ещё варианты</button>}</div>
     {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>k+' '+v+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
     <label><input type="checkbox" checked={allBranches} onChange={event => setAllBranches(event.target.checked)} />
@@ -279,5 +278,5 @@ export default function Calendar(props: Props) {
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
     {chosen && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} />}
     {outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
-  </dialog>;
+  </div>;
 }

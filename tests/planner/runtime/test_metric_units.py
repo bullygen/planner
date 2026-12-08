@@ -53,8 +53,8 @@ def test_telemetry_conversion_is_lazy_and_accepts_a_single_pass_stream():
     assert max(stream) == 3. and seen == [60., 120., 180.]
 
 
-@pytest.mark.parametrize("unit,code", [(None, "UNIT_MISSING"), ("", "UNIT_MISSING"),
-    ("unknown_unit", "UNIT_INVALID"), ("-1 s", "UNIT_INVALID"), ("0 s", "UNIT_INVALID")])
+@pytest.mark.parametrize("unit,code", [(None, "1609_UNIT_MISSING"), ("", "1609_UNIT_MISSING"),
+    ("unknown_unit", "1608_UNIT_INVALID"), ("-1 s", "1608_UNIT_INVALID"), ("0 s", "1608_UNIT_INVALID")])
 def test_unknown_or_nonpositive_units_are_not_defaults(unit, code):
     with pytest.raises(PlannerError, match=code):
         physical_unit(unit)

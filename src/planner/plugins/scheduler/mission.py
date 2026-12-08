@@ -10,7 +10,7 @@ Spacecraft задаёт годовой MILP; svlbi — окна фиксиров
 
 from copy import deepcopy
 
-from planner.domain import (Action, DynamicConstraintFeedback, Goals, MissionProgress,
+from planner.domain import (DynamicConstraintFeedback, Goals, MissionProgress,
                                    ScheduleCandidate, TimeWindow, Violation)
 from planner.domain.hierarchy import configuration_hash, flatten_node, template_actions_at_placement
 from planner.domain.plans import require_checked
@@ -142,12 +142,6 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
                     raise PlannerError("SURVEY_GROUP_INVALID", "survey_id цели расходится с группой программы")
                 goal.parameters["survey_id"] = group_id
         goals.add(goal)
-        preferred = allocation.intent.decisions.get("preferred_starts_s", {}).get(goal_id)
-        if preferred is not None:
-            if not window["start_s"] <= preferred <= window["end_s"] - goal.duration_s:
-                raise PlannerError("MISSION_INITIAL_START_INVALID", "Начальное приближение цели выходит за назначенное окно")
-            actions.append(Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                start_s=preferred, duration_s=goal.duration_s, resources=goal.resources, parameters=deepcopy(goal.parameters)))
     scenario = expected_scenario
     if 'constraints' in scenario.config:
         scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], {g.name for g in goals.get_items()})
@@ -184,7 +178,7 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
             interleaved = any(a.name not in member_names and a.start_s < end and begin < a.get_end_s() for a in attempt.actions)
             if (end - begin < group["minimum_span_s"] - 1e-8
                     or end - begin > group.get("maximum_span_s", window["end_s"] - window["start_s"]) + 1e-8 or interleaved):
-                attempt.violations.append(Violation(name=f"group-{group['group_id']}", code="MISSION_GROUP_NOT_CONFIRMED",
+                attempt.violations.append(Violation(name=f"group-{group['group_id']}", code="0688_MISSION_GROUP_NOT_CONFIRMED",
                     message="Группа не достигла заданной длительности либо прерывается внешним действием",
                     activity_ids=sorted(member_names), observed=end - begin,
                     limit={"minimum_span_s": group["minimum_span_s"], "maximum_span_s": group.get("maximum_span_s")}))

@@ -74,7 +74,7 @@ class FixtureRuntime:
 
     def stopped(self, record, snapshot):
         if self.descendants:
-            raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'fixture surviving descendant')
+            raise PlannerError('0626_LAUNCH_STOP_UNCONFIRMED', 'fixture surviving descendant')
         return {'method': 'fixture; not kernel evidence', 'container_id': snapshot['id'], 'exit_code': snapshot['exit_code']}
 
 
@@ -143,7 +143,7 @@ def test_unconfirmed_stop_holds_capacity_and_container_recovery_requires_proof(r
     assert recover_orphans(jobs, pool_id='container') == []
     assert recover_containers(jobs, executor, pool_id='container') == []
     directory = store.project_path(job['project_id']) / 'runs' / job['id']
-    assert json.loads((directory / 'container-recovery-error.json').read_text())['code'] == 'LAUNCH_STOP_UNCONFIRMED'
+    assert json.loads((directory / 'container-recovery-error.json').read_text())['code'] == '0626_LAUNCH_STOP_UNCONFIRMED'
     assert reserved(jobs) == 1
     runtime.descendants = False
     assert recover_containers(jobs, executor, pool_id='container') == [job['id']]
@@ -166,7 +166,7 @@ def test_kernel_cpu_accounting_triggers_stop(rig):
     runtime.hold, runtime.cpu = True, 21
     supervise_job(store, jobs, job, executor='podman', container_executor=executor)
     assert jobs.get(job['id'])['status'] == 'FAILED' and reserved(jobs) == 0
-    assert 'COMPUTE_BUDGET_EXHAUSTED' in jobs.get(job['id'])['error']
+    assert '0212_COMPUTE_BUDGET_EXHAUSTED' in jobs.get(job['id'])['error']
     directory = store.project_path(job['project_id']) / 'runs' / job['id']
     assert json.loads((directory / claim_file(job['fencing_token'])).read_text())['stop_receipt']['phase'] == 'STOPPED'
 
@@ -206,8 +206,8 @@ def test_real_podman_transport_refuses_local_guard_without_stranding_reservation
     assert proof['launcher']['stop_proof']['method'] == 'no-create-intent'
 
 
-@pytest.mark.parametrize('requirement,code', [({'disk_bytes': 1024}, 'DISK_ADMISSION_UNAVAILABLE'),
-                                           ({'blas_threads': 0}, 'EXECUTION_REQUIREMENTS_INVALID')])
+@pytest.mark.parametrize('requirement,code', [({'disk_bytes': 1024}, '0299_DISK_ADMISSION_UNAVAILABLE'),
+                                           ({'blas_threads': 0}, '0402_EXECUTION_REQUIREMENTS_INVALID')])
 def test_unsupported_requirements_do_not_silently_reach_container(rig, monkeypatch, requirement, code):
     store, jobs, job, executor, runtime = rig
     original = jobs.read_request

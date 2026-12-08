@@ -11,9 +11,9 @@ from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
 from planner.domain.publications import KEY, validate_publications
-from planner.plugins.twin.spacecraft.soap_storage import requires_soap
+from planner.storage.model_inputs import model_files
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def _ancestors(project, revision, name):
@@ -93,7 +93,7 @@ class ProjectReviews:
         incoming_inputs = source_row['model_inputs_ref']
         target_inputs = target_row['model_inputs_ref']
         if (target != record['base_revision'] and incoming_inputs and target_inputs and incoming_inputs != target_inputs
-                and any(requires_soap(source_doc['items'][name]) for name in additions)):
+                and model_files([source_doc['items'][name] for name in additions])):
             source_tables = self._revision_inputs(project, source_row)['soap']
             target_tables = self._revision_inputs(project, target_row)['soap']
             if source_tables and target_tables:
@@ -200,7 +200,7 @@ class ProjectReviews:
                     for name in additions if name in refs}
         journal = self.store.put_artifact_file(project, path, role='revision-journal')
         inputs = self._revision_inputs(project, self._revision(connection, project, parent_id))
-        if any(requires_soap(source_doc['items'][name]) for name in additions):
+        if model_files([source_doc['items'][name] for name in additions]):
             incoming = self._revision_inputs(project, source_row)
             if incoming and incoming.get('soap'):
                 inputs = incoming

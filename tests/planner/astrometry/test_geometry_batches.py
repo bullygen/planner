@@ -82,6 +82,6 @@ def test_l3_preserves_every_sample_and_downlink_on_chunk_boundary(monkeypatch):
     plan = ScheduleCandidate(name="geometry-only", scenario=source.scenario, goals=source.goals, actions=[downlink])
     errors = geometry_trace(plan, rows)
     assert len(rows) == 9 and all("anti_sun_margin_deg" in r for r in rows)
-    geometry = [e.time_range[0] for e in errors if e.code == "ORIENTATION_LIMIT"]
+    geometry = [e.time_range[0] for e in errors if e.code == "0845_ORIENTATION_LIMIT"]
     assert geometry == [4.]
-    assert [e.time_range[0] for e in errors if e.code == "DOWNLINK_GEOMETRY_MISSING"] == [3., 4., 5.]
+    assert [e.time_range[0] for e in errors if e.code == "0324_DOWNLINK_GEOMETRY_MISSING"] == [3., 4., 5.]

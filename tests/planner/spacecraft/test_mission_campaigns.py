@@ -214,5 +214,5 @@ def test_group_span_is_checked_after_real_gds_ordering():
     result = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
     assert result.status == "REPAIR_REQUIRED" and result.schedule is None
     assert result.last_attempt.checked_hash is None
-    assert "MISSION_GROUP_NOT_CONFIRMED" in {v.code for v in result.last_attempt.violations}
+    assert "0688_MISSION_GROUP_NOT_CONFIRMED" in {v.code for v in result.last_attempt.violations}
     assert result.history[-1]["validated_until_s"] == 0.

@@ -146,7 +146,7 @@ for invalid in (0, True, 2.5):
     try:
         inference_budget({'beam_width': invalid}, 'beam_width', maximum=256)
     except PlannerError as error:
-        assert error.code == 'INFERENCE_BUDGET'
+        assert error.code == '0496_INFERENCE_BUDGET'
     else:
         raise AssertionError('Неверная квота не должна округляться')
 ```
@@ -236,7 +236,7 @@ features=None)` формирует `partial_plan`, `current_state` и `valid_act
 В публичном L2-запросе `fallback.engine` должен совпадать с классическим
 решателем адаптера. `on_ood` и `on_failure` явно разрешают соответствующий
 переход. Если запрос запрещает резервный путь, неподтверждённая модель
-не применяется молча: возвращается `MODEL_FALLBACK_DISABLED`.
+не применяется молча: возвращается `0702_MODEL_FALLBACK_DISABLED`.
 
 Причинами перехода могут быть выход за область модели, повреждённые или
 непригодные веса, ошибка её исполнения либо отсутствие успешно исправленного
@@ -252,13 +252,13 @@ features=None)` формирует `partial_plan`, `current_state` и `valid_act
 
 | Код отказа | Что проверить |
 | --- | --- |
-| `MODEL_ENTRY_REQUIRED` | Однозначный выбор сохранённой записи модели |
-| `MODEL_NOT_APPROVED` | Состояние допуска и явный режим песочницы |
-| `MODEL_CONTRACT_MISMATCH`, `MODEL_WEIGHTS_MISMATCH` | Паспорт, соответствие и целостность файлов |
-| `MODEL_HEAD_UNTRAINED`, `MODEL_HEAD_UNAVAILABLE` | Получала ли выбранная величина подходящие учебные метки |
-| `INFERENCE_BUDGET` | Целочисленные квоты и размеры задачи |
-| `INFERENCE_REQUEST_INVALID` | Формат, состояние, порядок целей и актуальность маски |
-| `INFERENCE_RESPONSE_STALE` | Не изменён ли план после получения ответа |
+| `0700_MODEL_ENTRY_REQUIRED` | Однозначный выбор сохранённой записи модели |
+| `0710_MODEL_NOT_APPROVED` | Состояние допуска и явный режим песочницы |
+| `0699_MODEL_CONTRACT_MISMATCH`, `0722_MODEL_WEIGHTS_MISMATCH` | Паспорт, соответствие и целостность файлов |
+| `0704_MODEL_HEAD_UNTRAINED`, `0703_MODEL_HEAD_UNAVAILABLE` | Получала ли выбранная величина подходящие учебные метки |
+| `0496_INFERENCE_BUDGET` | Целочисленные квоты и размеры задачи |
+| `0502_INFERENCE_REQUEST_INVALID` | Формат, состояние, порядок целей и актуальность маски |
+| `0503_INFERENCE_RESPONSE_STALE` | Не изменён ли план после получения ответа |
 
 Исходные определения: [загрузка и поиск L2](../../../src/planner/plugins/training/graph_transformer/inference/engine.py),
 [контекст и маски](../../../src/planner/plugins/training/graph_transformer/inference/inference_context.py),

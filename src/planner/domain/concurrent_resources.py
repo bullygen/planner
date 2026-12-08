@@ -99,7 +99,7 @@ class ConcurrentResources:
             self.action_class(action)
             for resource in demands[i]:
                 if not self.available(resource, action.start_s, action.get_end_s()):
-                    errors.append(Violation(name=f'availability-{i}-{resource}', code='RESOURCE_UNAVAILABLE',
+                    errors.append(Violation(name=f'availability-{i}-{resource}', code='1054_RESOURCE_UNAVAILABLE',
                         message='Ресурс недоступен на всём интервале: ' + resource, activity_ids=[action.name],
                         time_range=[action.start_s, action.get_end_s()]))
             events.extend([(action.start_s, 1, i), (action.get_end_s(), 0, i)])
@@ -113,7 +113,7 @@ class ConcurrentResources:
                 continue
             for other in sorted(active) if self.explicit else ():
                 if not self.compatible(actions[other], action):
-                    errors.append(Violation(name=f'compatibility-{other}-{i}', code='ACTION_INCOMPATIBLE',
+                    errors.append(Violation(name=f'compatibility-{other}-{i}', code='0006_ACTION_INCOMPATIBLE',
                         message='Совместное исполнение не разрешено матрицей',
                         activity_ids=[actions[other].name, action.name],
                         time_range=[at, min(action.get_end_s(), actions[other].get_end_s())]))
@@ -123,7 +123,7 @@ class ConcurrentResources:
                 capacity = self.capacity(name)
                 if loads[name] > capacity + 1e-12 * max(1., capacity):
                     participants = [actions[j] for j in sorted(active) if name in demands[j]]
-                    errors.append(Violation(name=f'capacity-{i}-{name}', code='RESOURCE_OVERLAP' if name not in self.limits else 'RESOURCE_CAPACITY',
+                    errors.append(Violation(name=f'capacity-{i}-{name}', code='1038_RESOURCE_OVERLAP' if name not in self.limits else '1025_RESOURCE_CAPACITY',
                         message='Превышена ёмкость ресурса: ' + name,
                         activity_ids=[a.name for a in participants], time_range=[at, min(a.get_end_s() for a in participants)],
                         observed={'load': loads[name], 'unit': self.limits.get(name, {}).get('unit', '1')}, limit=capacity))

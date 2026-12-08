@@ -1,36 +1,26 @@
 """Explicit instrument/passport boundary for the Single Dish Gaussian model."""
 
-import json
 from copy import deepcopy
-from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
-from jsonschema import Draft202012Validator
-from referencing import Registry
 
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.statistics.statistics import covariance_matrix
 from planner.physics.units import convert_value
 from planner.plugins.parameters import ParameterRegistry
 from planner.ports.runtime_budget import memory_budget_bytes
 
 
-@lru_cache(maxsize=1)
 def schema():
-    return json.loads(Path(__file__).with_name("schemas").joinpath("single-dish-radiometry-1.0.json").read_text())
+    return packaged_validator(__package__, 'single-dish-radiometry-1.0').schema
 
 
 def configuration(scenario):
     value = deepcopy(scenario.config.get("science", {}).get("radiometer"))
-    try:
-        json.dumps(value, allow_nan=False)
-        error = next(Draft202012Validator(schema(), registry=Registry()).iter_errors(value), None)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise PlannerError("RADIOMETER_CONFIG_INVALID", "Нужна конечная JSON конфигурация радиометра") from error
-    if error is not None:
-        raise PlannerError("RADIOMETER_CONFIG_INVALID", "Задайте science.radiometer по схеме модели",
-                           path=list(error.absolute_path), reason=error.message)
+    validate_science_data(value, packaged_validator(__package__, 'single-dish-radiometry-1.0'),
+        code='0961_RADIOMETER_CONFIG_INVALID', invalid_json='Нужна конечная JSON конфигурация радиометра',
+        invalid_schema='Задайте science.radiometer по схеме модели')
     keys = [(row["target_id"], row["band"]) for row in value["sources"]]
     if len(keys) != len(set(keys)) or any(row["band"] not in value["receivers"] for row in value["sources"]):
         raise PlannerError("RADIOMETER_CONFIG_INVALID", "Нужны уникальные source/band с объявленными приёмниками")

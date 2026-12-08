@@ -150,8 +150,8 @@ def test_registration_preserves_training_record_dataset_and_experimental_state(r
     assert isinstance(restored, ModelRegistryEntry) and restored.to_dict() == entry.to_dict()
 
 
-@pytest.mark.parametrize('case,code', [('incomplete', 'MODEL_TRAINING_INCOMPLETE'), ('contract', 'MODEL_CONTRACT_INVALID'),
-    ('dataset', 'DATASET_MANIFEST_MISMATCH'), ('config', 'MODEL_TRAINING_MISMATCH'), ('weights', 'MODEL_WEIGHTS_MISMATCH')])
+@pytest.mark.parametrize('case,code', [('incomplete', '0719_MODEL_TRAINING_INCOMPLETE'), ('contract', '0698_MODEL_CONTRACT_INVALID'),
+    ('dataset', '0246_DATASET_MANIFEST_MISMATCH'), ('config', '0720_MODEL_TRAINING_MISMATCH'), ('weights', '0722_MODEL_WEIGHTS_MISMATCH')])
 def test_invalid_registration_does_not_publish_entry(registry_fixture, case, code):
     from planner.plugins.training.core.storage import by_role
     planner, make_run = registry_fixture

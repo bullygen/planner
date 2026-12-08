@@ -104,8 +104,8 @@ class PayloadTests(unittest.TestCase):
             }
         }
         codes = {issue.code for issue in validate_payload(broken)}
-        self.assertIn("LOCAL_NUMBER", codes)
-        self.assertIn("LOCAL_ACTION_BOUNDS", codes)
+        self.assertIn("0642_LOCAL_NUMBER", codes)
+        self.assertIn("0633_LOCAL_ACTION_BOUNDS", codes)
 
     def test_action_factories_validate_parameters(self) -> None:
         self.assertEqual(SoapAction.dump(1, 2).kind, "dump")

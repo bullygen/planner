@@ -14,7 +14,7 @@ from planner.physics.data_transport.freshness import finite_number
 def fifo_departure_segments(*, generated_start_s, generated_end_s, chunk_rate_bytes_s,
                             consumed_before_bytes, initial_bytes, production_bytes_s,
                             service_bytes_s, start_s, end_s):
-    """At most two affine generation->departure segments; no bitstream allocation."""
+    """Map generation time to departure time with at most two affine segments, without allocating a bitstream."""
     values = {key: finite_number(value, key) for key, value in locals().copy().items()}
     g0, g1 = values['generated_start_s'], values['generated_end_s']
     rate, offset = values['chunk_rate_bytes_s'], values['consumed_before_bytes']

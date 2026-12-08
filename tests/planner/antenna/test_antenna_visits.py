@@ -50,7 +50,7 @@ def test_maximum_checks_consecutive_visits_not_all_pairs():
 
 def test_edges_are_explicit_and_do_not_impose_minimum_on_session_boundaries():
     assert issues(rule(min_revisit_s=2., max_revisit_s=4., include_horizon_edges=True)) == []
-    assert {i['code'] for i in issues(rule(max_revisit_s=3., include_horizon_edges=True))} == {'ANTENNA_REVISIT_MAX'}
+    assert {i['code'] for i in issues(rule(max_revisit_s=3., include_horizon_edges=True))} == {'0065_ANTENNA_REVISIT_MAX'}
     assert issues(rule(max_revisit_s=3.), times=(), targets=()) == []
     empty = issues(rule(max_revisit_s=3., include_horizon_edges=True), times=(), targets=())
     assert len(empty) == 1 and empty[0]['time_range'] == [0., 8.]
@@ -114,7 +114,7 @@ def test_manual_check_and_native_repair_use_the_same_rule_without_fixed_order():
     plan = fixture(rule(min_revisit_s=3., max_consecutive=1))
     before = deepcopy(plan.to_dict())
     checked = check_schedule(plan)
-    assert {v.code for v in checked.violations} == {'ANTENNA_REVISIT_MIN', 'ANTENNA_SECTOR_CONSECUTIVE'}
+    assert {v.code for v in checked.violations} == {'0066_ANTENNA_REVISIT_MIN', '0068_ANTENNA_SECTOR_CONSECUTIVE'}
     repaired = GdsScheduler(physical_checks=False).repair(plan, DynamicConstraintFeedback(name='feedback'))
     assert repaired.status == 'FEASIBLE', repaired.to_dict()
     assert check_schedule(repaired).status == 'FEASIBLE'
@@ -191,7 +191,7 @@ def test_event_history_participates_in_future_visit_rules(monkeypatch):
     future.start_s = 16.
     draft.actions = [future]
     violations = schedule_visit_violations(draft)
-    assert len(violations) == 1 and violations[0].code == 'ANTENNA_REVISIT_MIN'
+    assert len(violations) == 1 and violations[0].code == '0066_ANTENNA_REVISIT_MIN'
     assert violations[0].time_range == [10., 16.]
     assert violations[0].activity_ids == ['scan', 'future']
 

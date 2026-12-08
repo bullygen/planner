@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
-from aps_app.adapters.web.plots import render_plot
-from aps_app.adapters.web.telemetry import telemetry_series, telemetry_summary
+from planner.runtime.plots import render_plot
+from planner.runtime.telemetry import telemetry_series, telemetry_summary
 from planner.runtime.extensions import ApplicationPlugin, TelemetryView
 from planner.runtime.registry import EngineRegistry
 from planner.errors import PlannerError
@@ -126,6 +126,6 @@ def test_authenticated_archived_plot_reads_twin_without_science_or_engines(tmp_p
         assert response.status_code==200 and response.content.startswith(b'\x89PNG')
         assert response.headers['content-type'] == 'image/png'
         for asset in ('downlink.js', 'downlink-plot-help.html'):
-            assert client.get('/api/extensions/downlink/' + asset).json()['code'] == 'ARTIFACT_FORBIDDEN'
+            assert client.get('/api/extensions/downlink/' + asset).json()['code'] == '0086_ARTIFACT_FORBIDDEN'
         assert client.get('/api/jobs').json() == []
     assert read and store.open(project.name).fingerprint()==before

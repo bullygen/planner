@@ -67,14 +67,14 @@ def test_geometry_feedback_rejects_invalid_limits_and_empty_confirmed_shield():
     plan = ScheduleCandidate(name="input-check", scenario=intent.scenario, goals=intent.goals)
     config = plan.scenario.config["orientation"]
     config["max_anti_body_angle_deg"]["Sun"] = math.nan
-    assert {e.code for e in geometry_trace(plan, [dict(row)])} == {"ORIENTATION_INPUT_INVALID"}
+    assert {e.code for e in geometry_trace(plan, [dict(row)])} == {"0843_ORIENTATION_INPUT_INVALID"}
     config["max_anti_body_angle_deg"]["Sun"] = 80.
     plan.scenario.sandbox = False
     config["provenance"]["shield_geometry_confirmed"] = True
-    assert "SHIELD_GEOMETRY_UNCONFIRMED" in {e.code for e in geometry_trace(plan, [dict(row)])}
+    assert "1195_SHIELD_GEOMETRY_UNCONFIRMED" in {e.code for e in geometry_trace(plan, [dict(row)])}
     config["shield_face_constraints"] = [{"name": "face", "normal_body": [0., 1., 0.], "body": "Sun", "minimum_incidence_angle_deg": 0.}]
     config["max_anti_body_angle_deg"]["Moon"] = 81.
-    assert "ORIENTATION_INPUT_INVALID" in {e.code for e in geometry_trace(plan, [dict(row)])}
+    assert "0843_ORIENTATION_INPUT_INVALID" in {e.code for e in geometry_trace(plan, [dict(row)])}
 
 
 def test_direction_normalization_does_not_overflow_and_roll_is_finite():
@@ -86,9 +86,9 @@ def test_direction_normalization_does_not_overflow_and_roll_is_finite():
 
 
 @pytest.mark.parametrize("case,executed,code", [
-    ("complete", True, None), ("gap", False, "SOAP_TRACE_INCOMPLETE"),
-    ("wheel_at_start", False, "WHEEL_SATURATION"), ("wheel_at_end", False, "WHEEL_SATURATION"),
-    ("wheel_before", True, "WHEEL_SATURATION"), ("bad_quaternion", False, "SOAP_OUTPUT_INVALID"),
+    ("complete", True, None), ("gap", False, "1230_SOAP_TRACE_INCOMPLETE"),
+    ("wheel_at_start", False, "1632_WHEEL_SATURATION"), ("wheel_at_end", False, "1632_WHEEL_SATURATION"),
+    ("wheel_before", True, "1632_WHEEL_SATURATION"), ("bad_quaternion", False, "1225_SOAP_OUTPUT_INVALID"),
 ])
 def test_l3_requires_complete_native_trace_and_accounts_for_boundary_faults(tmp_path, case, executed, code):
     """Файлы содержат шесть секунд заданных данных, не результат физического прогона."""

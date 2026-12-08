@@ -140,6 +140,9 @@ def main(output, *, intent=None):
     Возвращается словарь результатов после успешного исполнения.
     """
     output = Path(output)
+    # Для каждого кандидата достаточно допустимого плана. Ниже сравниваем
+    # время, которое заняли подтверждённые в SOAP манёвры с успокоением.
+    search_method = "greedy" if intent is None else "auto"
     intent = build_calibration_input() if intent is None else intent.clone()
     if not intent.scenario.config.get("svlbi_calibration"):
         raise ValueError("Пример требует каталог и контракты калибраторов")
@@ -149,7 +152,7 @@ def main(output, *, intent=None):
     observer, _ = configured_science(planner.registry, intent.scenario)
     if observer is not None and intent.scenario.profile.observation != "visibility":
         raise ValueError("Научная ветвь примера требует observation=visibility")
-    schedule = planner.schedule(intent)
+    schedule = planner.schedule(intent, solver_method=search_method)
     receipt = {
         "status": schedule.status,
         "violations": [v.to_dict() for v in schedule.violations],

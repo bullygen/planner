@@ -163,7 +163,7 @@ class CreateAssetStudy(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({'study_id': {'type': 'string'}, 'assets': {'type': 'array'},
         'shared_resources': {'type': 'object'}, 'required_scopes': {'type': 'array'},
         'assumptions': {'type': 'array'}, 'planning': {'type': 'object'}},
-        required=('study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'), error_code='ASSET_STUDY_INVALID')
+        required=('study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'), error_code='0095_ASSET_STUDY_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (FORMAT,)
 
@@ -190,7 +190,7 @@ class EvaluateAssetStudy(ScenarioTask):
     """Планы, совместный допуск, отдельные L3/L4; результаты не усредняются."""
 
     TASK = 'evaluate_asset_study'
-    PARAMETERS_SCHEMA = object_schema(error_code='ASSET_STUDY_INVALID')
+    PARAMETERS_SCHEMA = object_schema(error_code='0095_ASSET_STUDY_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (RESULT,)
     PUBLICATION_TYPES = (ExperimentIntent, ScheduleCandidate)

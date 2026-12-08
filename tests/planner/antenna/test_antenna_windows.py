@@ -49,11 +49,15 @@ def test_public_resume_preserves_last_confirmed_prefix_on_future_outage():
 
 def test_ambiguous_assignment_requires_temporal_decision_and_budget_is_preallocation():
     intent = program()
+    explicit = allocate_antenna(intent, window_duration_s=120.).windows
     intent.goals.get("scan-0").windows = [TimeWindow(name="wide", start_s=0., end_s=420.)]
     with pytest.raises(PlannerError, match="ANTENNA_WINDOW_ASSIGNMENT_REQUIRED"):
         allocate_antenna(intent, window_duration_s=120.)
     intent.decisions["preferred_starts_s"] = {"scan-0": 60.}
-    allocation = allocate_antenna(intent, window_duration_s=120.)
+    with pytest.raises(PlannerError, match="ANTENNA_WINDOW_ASSIGNMENT_REQUIRED"):
+        allocate_antenna(intent, window_duration_s=120.)
+    intent.decisions["preferred_starts_s"]["scan-0"] = 200.
+    allocation = allocate_antenna(intent, windows=explicit)
     assert allocation.assignments["antenna-0000"] == ["scan-0"]
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET"):
         allocate_antenna(intent, window_duration_s=5., max_windows=2)

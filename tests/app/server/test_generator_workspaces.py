@@ -101,8 +101,8 @@ def test_input_cannot_claim_another_generator_or_another_output(preparation):
     service, project, ws, _ = prepare_pair(preparation)
     original = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
     for index, (owner, expected) in enumerate([
-        ({'generator': 'right', 'binding': 'world'}, 'SOURCE_GENERATOR_MISMATCH'),
-        ({'generator': 'left', 'binding': 'missing'}, 'SOURCE_GENERATOR_MISMATCH'),
+        ({'generator': 'right', 'binding': 'world'}, '1268_SOURCE_GENERATOR_MISMATCH'),
+        ({'generator': 'left', 'binding': 'missing'}, '1268_SOURCE_GENERATOR_MISMATCH'),
     ]):
         description = deepcopy(original)
         description['sections']['program']['inputs']['left']['prepared'] = owner

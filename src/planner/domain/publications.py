@@ -11,7 +11,7 @@ import re
 from planner.domain.data import DataProduct
 from planner.domain.models import ProjectMetadata
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 FORMAT = 'publication-index-1.0'
 KEY = 'published_versions'

@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from planner.domain import DynamicConstraintFeedback, ScheduleCandidate
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_name
 from planner.plugins.scheduler.optimization.statistics import measured_search
 from planner.plugins.training.core.storage import by_role, read_json
 from planner.plugins.training.graph_transformer.data.production import control_progress
@@ -142,9 +142,9 @@ class ModelBundle:
         reasons, score, finite_score = [], 0., True
         contract = self.contract
         if graph["scenario"] not in contract["supported_scenarios"]:
-            reasons.append("UNSUPPORTED_SCENARIO")
+            reasons.append("1615_UNSUPPORTED_SCENARIO")
         if graph["schema"] != contract["input_schema"] or graph["domain_version"] != contract["domain_versions"]["scenario_schema"]:
-            reasons.append("DOMAIN_VERSION_MISMATCH")
+            reasons.append("0319_DOMAIN_VERSION_MISMATCH")
         from planner.plugins.training.graph_transformer.inference.graph_size_ood import (
             assess_graph_size,
         )
@@ -156,9 +156,9 @@ class ModelBundle:
                     'method': 'schema_types_train_features_validation_graph_size',
                     'range_tolerance': range_tolerance, 'graph_size': size, 'features_checked': False}
         if set(graph["node_types"]) - set(contract["type_vocabulary"]):
-            reasons.append("UNKNOWN_ACTION_OR_RESOURCE_TYPE")
+            reasons.append("1610_UNKNOWN_ACTION_OR_RESOURCE_TYPE")
         if set(graph["constraint_types"]) - set(contract["constraint_types"]):
-            reasons.append("UNKNOWN_CONSTRAINT_TYPE")
+            reasons.append("1611_UNKNOWN_CONSTRAINT_TYPE")
         for name in ("node", "edge"):
             values = np.asarray(graph[name + "_features"], dtype=float)
             stats = contract["normalization"][name]
@@ -371,7 +371,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
         try:
             bundle = bundle or model_call(ModelBundle, planner, entry)
         except PlannerError as error:
-            if not error.code.startswith("MODEL_"):
+            if not error.symbol.startswith("MODEL_"):
                 raise
             reason = error.code
     if reason:
@@ -387,7 +387,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
 
     def fallback(reason):
         """Сохранённый P0 либо исходный solver с той же конфигурацией и seed."""
-        switch = 'on_ood' if reason == 'OUT_OF_DISTRIBUTION' else 'on_failure'
+        switch = 'on_ood' if error_name(reason) == 'OUT_OF_DISTRIBUTION' else 'on_failure'
         if fallback_policy is not None and not fallback_policy[switch]:
             raise PlannerError('MODEL_FALLBACK_DISABLED', 'Запрос запрещает fallback; непроверенная модель не используется', reason=reason)
         stats["fallback"] = {"used": True, "reason": reason}
@@ -398,7 +398,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
         return scheduler.plan(intent)
 
     if reason or ood["detected"]:
-        result = fallback(reason or "OUT_OF_DISTRIBUTION")
+        result = fallback(reason or "0851_OUT_OF_DISTRIBUTION")
     else:
         limit = inference_budget(config, "max_repairs", 1, maximum=256)
         if config["mode"] == "teacher_assist":
@@ -408,7 +408,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
             baseline = scheduler.plan(intent)
             stats["baseline"] = {"name": baseline.name, "status": baseline.status, "retained": False}
             if baseline.status != "FEASIBLE":
-                result = fallback("BASELINE_NOT_FEASIBLE")
+                result = fallback("0115_BASELINE_NOT_FEASIBLE")
             else:
                 def variants():
                     yield baseline
@@ -432,7 +432,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                         prediction = value_prediction(bundle, intent, plan, graph, plugins=planner.registry.application_plugins())
                         score = preference_score(prediction, preference, directions)
                     except PlannerError as error:
-                        if error.code not in ("MODEL_INFERENCE_FAILED", "MODEL_PREDICTION_INVALID"):
+                        if error.code not in ("0705_MODEL_INFERENCE_FAILED", "0712_MODEL_PREDICTION_INVALID"):
                             raise
                         failure = error.code
                         break
@@ -459,14 +459,14 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                             result = candidate
                             break
                     if result is None:
-                        result = fallback("VALUE_CANDIDATES_FAILED_REPAIR")
+                        result = fallback("1621_VALUE_CANDIDATES_FAILED_REPAIR")
         else:
             failure = None
             try:
                 proposals, search = decode_proposals(planner, bundle, intent, graph, config,
                     **({'prefix_context': prefix_context} if prefix_context is not None else {}))
             except PlannerError as error:
-                if error.code not in ("MODEL_INFERENCE_FAILED", "MODEL_PREDICTION_INVALID"):
+                if error.code not in ("0705_MODEL_INFERENCE_FAILED", "0712_MODEL_PREDICTION_INVALID"):
                     raise
                 failure = error.code
             # После except освобождены traceback и удерживаемые им tensors.
@@ -487,7 +487,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                         result = repaired
                         break
                 if result is None:
-                    result = fallback("NO_VALIDATED_NEURAL_CANDIDATE")
+                    result = fallback("0746_NO_VALIDATED_NEURAL_CANDIDATE")
     if prefix_context is not None:
         from planner.plugins.training.graph_transformer.inference.inference_context import (
             verify_prefix,
@@ -501,7 +501,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                 stats['final_prediction'] = value_prediction(bundle, intent, result, graph,
                     plugins=planner.registry.application_plugins(), prefix_context=prefix_context)
             except PlannerError as error:
-                if error.code not in ('MODEL_INFERENCE_FAILED', 'MODEL_PREDICTION_INVALID'):
+                if error.code not in ('0705_MODEL_INFERENCE_FAILED', '0712_MODEL_PREDICTION_INVALID'):
                     raise
                 failure = error.code
             if failure:

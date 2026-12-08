@@ -122,7 +122,7 @@ class GenerateScienceCatalogue(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({'name': {'type': 'string'}, 'count': {'type': 'integer'}, 'seed': {'type': 'integer'},
         'exclusion_radius_deg': {'type': 'number'}, 'too_fraction': {'type': 'number'}, 'time_quantum_s': {'type': 'number'},
         'calibration_catalogue_ref': {'type': ['string', 'null']}, 'modes': {'type': 'array'},
-        'duration_ranges_s': {'type': 'object'}}, required=('count',), error_code='CATALOGUE_CONFIG')
+        'duration_ranges_s': {'type': 'object'}}, required=('count',), error_code='0197_CATALOGUE_CONFIG')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (FORMAT,)
 
@@ -137,7 +137,7 @@ class ExportScienceCatalogue(ScenarioTask):
     """Скачать сохранённый документ каталога Single Dish."""
 
     TASK = 'export_science_catalogue'
-    PARAMETERS_SCHEMA = object_schema(error_code='CATALOGUE_CONFIG')
+    PARAMETERS_SCHEMA = object_schema(error_code='0197_CATALOGUE_CONFIG')
     RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
@@ -158,7 +158,7 @@ class CreateCatalogueIntent(ScenarioTask):
     TASK = 'create_catalogue_intent'
     PARAMETERS_SCHEMA = object_schema({'template_name': {'type': 'string', 'minLength': 1},
         'source_ids': {'type': ['array', 'null']}, 'contracts': {'type': 'object'}, 'orientation': {'type': 'object'},
-        'optional': {'type': 'boolean'}}, required=('template_name', 'contracts', 'orientation'), error_code='CATALOGUE_CONFIG')
+        'optional': {'type': 'boolean'}}, required=('template_name', 'contracts', 'orientation'), error_code='0197_CATALOGUE_CONFIG')
     RESULT_TYPES = (ExperimentIntent,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 

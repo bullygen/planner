@@ -14,7 +14,7 @@ try{
   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByLabel('Найти проект').fill(project);
   await page.getByLabel('Рабочая ветвь').fill(branch);await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await page.getByRole('button',{name:'Календарь',exact:true}).click();
-  const pane=page.getByRole('dialog',{name:'Календарь расписания'});
+  const pane=page.getByRole('region',{name:'Календарь расписания'});
   await pane.getByLabel('Задания всех ветвей').check();
   await pane.getByLabel('Задание проекта').selectOption(job);
   await pane.getByLabel('Выход расписания').selectOption('check');

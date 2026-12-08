@@ -44,7 +44,7 @@ def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
         assert client.get(url).json()['revision'] == revision
         guarded = dict(graph, steps={'read': {'operation': 'inspect', 'obj': None, 'path': '/etc/passwd'}})
         rejected = client.post(url + '/workflow', json={**body, 'source_text': generate(guarded).text})
-        assert rejected.json()['code'] == 'CONFIG_PATH_FORBIDDEN', rejected.text
+        assert rejected.json()['code'] == '0221_CONFIG_PATH_FORBIDDEN', rejected.text
         accepted = client.post(url + '/workflow', json=body)
         assert accepted.status_code == 200, accepted.text
         revision = accepted.json()['revision']

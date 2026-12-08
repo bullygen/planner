@@ -15,7 +15,7 @@ from planner.ports.runtime_budget import check_budget
 from planner.storage.local_project_store import digest
 
 FORMAT = 'single-dish-channel-spectrum-1.0'
-UNKNOWN = {'PARAMETER_VALUE_UNKNOWN', 'PARAMETER_SOURCE_UNKNOWN', 'PARAMETER_NOT_FOUND'}
+UNKNOWN = {'0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN', '0856_PARAMETER_NOT_FOUND'}
 
 
 def _value(registry, name, unit):

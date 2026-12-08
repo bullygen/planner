@@ -147,9 +147,8 @@ def install(app, projects, authorize, json_body):
     @app.post(session_path + '/{chat_id}/turns')
     async def ask(project_id: str, chat_id: str, request: Request):
         actor = await run_in_threadpool(named, project_id, request, True)
-        body = await json_body(request)
-        if set(body) != {'version', 'prompt', 'context'}:
-            raise PlannerError('AGENT_TURN_INVALID', 'Нужны версия, вопрос и видимый контекст')
+        body = await json_body(request, 'version', 'prompt', 'context',
+            message='Нужны версия, вопрос и видимый контекст', code='0034_AGENT_TURN_INVALID')
         key = request.headers.get('idempotency-key')
         current = await run_in_threadpool(chats.read, project_id, actor['user_id'], chat_id)
         identity = current['settings']['profile']['id']

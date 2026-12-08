@@ -3,10 +3,20 @@
 import hashlib
 import json
 import subprocess
+import tempfile
+from contextlib import contextmanager
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@contextmanager
+def app_source():
+    """Expose the checkout under the import name used by installed packages."""
+    with tempfile.TemporaryDirectory(prefix='aps-source-') as directory:
+        (Path(directory) / 'aps_app').symlink_to(ROOT / 'src/app/backend', target_is_directory=True)
+        yield directory
 
 
 def run(*arguments):

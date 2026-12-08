@@ -29,8 +29,7 @@ def main():
     binary = prefix / 'usr/lib/postgresql/16/bin'
     group = Path('/proc/self/cgroup').read_text()
     assert 'aps-local-check-' in group, 'Run through scripts/local_check.py'
-    env = dict(os.environ, LD_LIBRARY_PATH=str(prefix / 'usr/lib/x86_64-linux-gnu'),
-               PYTHONPATH=str(ROOT / 'src/app') if args.test_mode == 'source' else '')
+    env = dict(os.environ, LD_LIBRARY_PATH=str(prefix / 'usr/lib/x86_64-linux-gnu'))
     with tempfile.TemporaryDirectory(prefix='aps-postgres-') as temporary:
         temporary = Path(temporary)
         output = args.output.resolve() if args.output else temporary
@@ -58,8 +57,7 @@ def main():
             env['APS_TEST_DATABASE_URL'] = 'postgresql+psycopg://' + getpass.getuser() + '@/postgres?' + urlencode({'host': str(socket)})
             print(version, flush=True)
             recording = ['--junitxml=' + str(output/'tests.xml')] if args.output else []
-            result = subprocess.run([sys.executable, '-I', '-m', 'pytest', '-c', 'pytest-app.ini', '-o',
-                                    'pythonpath=. src/app' if args.test_mode == 'source' else 'pythonpath=.', '-q', '-p', 'no:cacheprovider',
+            result = subprocess.run([sys.executable, '-I', 'scripts/app/check_tests.py', '--mode', args.test_mode, '--', '-q', '-p', 'no:cacheprovider',
                                     '--basetemp', str(temporary/'pytest'), *args.tests, *recording], cwd=ROOT, env=env, check=False)
             if args.output:
                 with (binary / 'postgres').open('rb') as stream:

@@ -24,12 +24,12 @@ def test_preparing_candidate_checks_artifacts_without_registration(registry_fixt
 
 
 @pytest.mark.parametrize('case,code', [
-    ('absent', 'BENCHMARK_REQUIRED'), ('empty', 'BENCHMARK_REQUIRED'),
-    ('ambiguous', 'BENCHMARK_REQUIRED'), ('wrong_type', 'BENCHMARK_REQUIRED'),
-    ('failed', 'MODEL_BENCHMARK_FAILED'), ('weights', 'BENCHMARK_MODEL_MISMATCH'),
-    ('dataset', 'BENCHMARK_MODEL_MISMATCH'), ('versions', 'BENCHMARK_VERSION_MISMATCH'),
-    ('changed_summary', 'BENCHMARK_EVIDENCE_MISMATCH'), ('duplicate_role', 'BENCHMARK_ROLE_DUPLICATE'),
-    ('corrupt_results', 'ARTIFACT_CORRUPTED')])
+    ('absent', '0129_BENCHMARK_REQUIRED'), ('empty', '0129_BENCHMARK_REQUIRED'),
+    ('ambiguous', '0129_BENCHMARK_REQUIRED'), ('wrong_type', '0129_BENCHMARK_REQUIRED'),
+    ('failed', '0695_MODEL_BENCHMARK_FAILED'), ('weights', '0125_BENCHMARK_MODEL_MISMATCH'),
+    ('dataset', '0125_BENCHMARK_MODEL_MISMATCH'), ('versions', '0134_BENCHMARK_VERSION_MISMATCH'),
+    ('changed_summary', '0122_BENCHMARK_EVIDENCE_MISMATCH'), ('duplicate_role', '0130_BENCHMARK_ROLE_DUPLICATE'),
+    ('corrupt_results', '0085_ARTIFACT_CORRUPTED')])
 def test_registration_needs_intact_successful_benchmark(registry_fixture, case, code):
     planner, make_run = registry_fixture
     run = make_run()

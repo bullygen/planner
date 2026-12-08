@@ -4,14 +4,10 @@ Bindings — декларативные пути к сохранённым зн�
 не загружает текущий физический плагин и не приписывает ему новую версию модели.
 """
 
-import json
 from copy import deepcopy
-from functools import lru_cache
-from importlib.resources import files
-
-from jsonschema import Draft202012Validator
 
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.graph_transformer.model.graph import (
     FEATURE_SCHEMA,
     require_graph_schema,
@@ -120,25 +116,11 @@ def build_instance(planner, intent, *, instance_id, family_id, split, sampled_pa
     return validate_instance(deepcopy(record))
 
 
-@lru_cache(maxsize=1)
-def _validator():
-    """Локальная схема поставляется в wheel, сетевых ссылок нет."""
-    schema = json.loads(files(__package__).joinpath('schemas/training-instance-1.0.json').read_text())
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
-
-
 def validate_instance(value):
     """Проверить значения/версии по сохранённому входу, без текущих L2/L3 providers."""
-    try:
-        for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
-            pass
-    except (TypeError, ValueError) as error:
-        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Planning instance должен быть конечным JSON') from error
-    error = next(_validator().iter_errors(value), None)
-    if error is not None:
-        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Неполный канонический instance; пересоздайте входы dataset',
-                           path=list(error.absolute_path))
+    validate_record(value, packaged_validator(__package__, 'training-instance-1.0'),
+        code='1540_TRAINING_INSTANCE_INVALID', invalid_json='Planning instance должен быть конечным JSON',
+        invalid_schema='Неполный канонический instance; пересоздайте входы dataset')
     intent = value['intent']
     if value['scenario_type'] != intent['scenario']['scenario'] or value['seed'] != intent['seed']:
         raise PlannerError('TRAINING_INSTANCE_INVALID', 'Тип сценария/seed не соответствует исходной задаче')

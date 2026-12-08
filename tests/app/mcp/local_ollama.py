@@ -231,7 +231,7 @@ def main():
                 receipt.update(elapsed_s=time.monotonic()-start,http_status=answer.status_code,response=answer.json())
                 if args.mode=='check':
                     receipt['status']=answer.json().get('status',answer.json().get('code','FAILED'))
-                    receipt['live_inference']=True if answer.json().get('calls') or receipt['status'] in {'OLLAMA_TOOL_INVALID','OLLAMA_TOOL_RESULT_UNUSED'} else None
+                    receipt['live_inference']=True if answer.json().get('calls') or receipt['status'] in {'0783_OLLAMA_TOOL_INVALID','0784_OLLAMA_TOOL_RESULT_UNUSED'} else None
                 else:
                     turn=answer.json()['turns'][0]
                     receipt['status']=turn['status'];receipt['live_inference']=bool(turn['usage'])

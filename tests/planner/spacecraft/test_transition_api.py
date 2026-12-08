@@ -40,8 +40,8 @@ def source():
 @pytest.mark.parametrize('requested,reported,code', [
     (9.99999, 5., None),  # Реальный OutputInfo короткого slew на 10 s.
     (10., 10.00003, None),
-    (9.99, 5., 'SOAP_DURATION_OUTPUT_INVALID'),
-    (10., 10.01, 'SLEW_DURATION_TOO_SHORT'),
+    (9.99, 5., '1217_SOAP_DURATION_OUTPUT_INVALID'),
+    (10., 10.01, '1211_SLEW_DURATION_TOO_SHORT'),
 ])
 def test_native_duration_uses_declared_roundoff_without_changing_raw_values(tmp_path, requested, reported, code):
     value = source()
@@ -54,10 +54,10 @@ def test_native_duration_uses_declared_roundoff_without_changing_raw_values(tmp_
     path.write_text(json.dumps({'schema_version':'soap-action-outcomes-1.0', 'records':[row]}))
     errors, hints, measurements = action_duration_feedback(plan, SimpleNamespace(artifacts={'action_outcomes':str(path)}))
     assert [e.code for e in errors] == ([] if code is None else [code])
-    if code != 'SOAP_DURATION_OUTPUT_INVALID':
+    if code != '1217_SOAP_DURATION_OUTPUT_INVALID':
         assert measurements[0]['requested_duration_s'] == requested
         assert measurements[0]['native_reported_duration_s'] == reported
-    assert hints == ({'slew':11.} if code == 'SLEW_DURATION_TOO_SHORT' else {})
+    assert hints == ({'slew':11.} if code == '1211_SLEW_DURATION_TOO_SHORT' else {})
 
 
 class MeasuredFixture(ReplayFixture):
@@ -97,7 +97,7 @@ class MeasuredFixture(ReplayFixture):
         result.success = result.success and not errors and self.status == "SUCCESS"
         if self.missing_trace:
             result.success = False
-            result.feedback.violations.append(Violation(name="missing", code="SOAP_TRACE_INCOMPLETE", message="fixture"))
+            result.feedback.violations.append(Violation(name="missing", code="1230_SOAP_TRACE_INCOMPLETE", message="fixture"))
         if self.bad_quaternion is not None:
             result.final_state["quaternion_wxyz"] = self.bad_quaternion
         result.final_state["wheel_momenta_nms"] = [0.] * 4
@@ -182,7 +182,7 @@ def test_measured_duration_and_each_rotor_margin_are_constraints(tmp_path):
     report = check_transition(request(), twin=model)
     assert report["status"] == "INVALID" and report["realized_duration"] is None
     assert report["required_duration"] == 4.
-    assert any(item["code"] == "SLEW_DURATION_TOO_SHORT" for item in report["issues"])
+    assert any(item["code"] == "1211_SLEW_DURATION_TOO_SHORT" for item in report["issues"])
     model.required = 2.; model.margin = .5
     report = check_transition(request(required_momentum_margin={"value": 1., "unit": "N m s"}), twin=model)
     assert report["status"] == "INVALID" and report["margin"]["per_wheel"] == [.5] * 4
@@ -281,7 +281,7 @@ def test_expected_state_is_an_assertion_not_a_replacement(tmp_path):
     payload = request(expected_start_state={"quaternion_wxyz": [0., 1., 0., 0.]})
     result = check_transition(payload, twin=model)
     assert result["status"] == "UNKNOWN" and not model.calls
-    assert result["issues"][0]["code"] == "TRANSITION_STATE_MISMATCH"
+    assert result["issues"][0]["code"] == "1592_TRANSITION_STATE_MISMATCH"
     assert result["start_state"]["quaternion_wxyz"] == [1., 0., 0., 0.]
 
 

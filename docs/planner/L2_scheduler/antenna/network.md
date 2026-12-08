@@ -84,10 +84,9 @@ allocate_antenna(
 а каждая цель — быть назначена ровно один раз. Границы и локальный квант
 согласуются с базовой сеткой. Пустое по целям окно допустимо.
 
-В автоматическом варианте используются `decisions['preferred_starts_s']`.
-Если предпочтительное начало отсутствует, весь допустимый диапазон цели
-должен однозначно лежать в одном окне. Неоднозначное назначение даёт
-`ANTENNA_WINDOW_ASSIGNMENT_REQUIRED`; произвольного выбора окна нет.
+Для автоматического распределения весь диапазон доступности скана должен
+помещаться в одно окно. При нескольких допустимых окнах назначьте скан
+явно через `windows` или планируйте его на всём горизонте.
 
 Размер местной задачи ограничивается произведением
 
@@ -263,9 +262,9 @@ planner.run_task(plan, task='apply_antenna_event', event=event,
 подтверждённых наблюдения. История хранит также факт прерывания.
 Он не исчезает от того, что повтор оказался успешным.
 
-Среди ошибок: `ANTENNA_EVENT_TIME_INVALID`, `ANTENNA_EVENT_TARGET_INVALID`,
-`ANTENNA_CONTROL_UNAVAILABLE`, `ANTENNA_EVENT_INTERRUPTS_BLOCK`,
-`ANTENNA_EVENT_WINDOW_INVALID`, `ANTENNA_HISTORY_MODIFIED`.
+Среди ошибок: `0053_ANTENNA_EVENT_TIME_INVALID`, `0052_ANTENNA_EVENT_TARGET_INVALID`,
+`0048_ANTENNA_CONTROL_UNAVAILABLE`, `0049_ANTENNA_EVENT_INTERRUPTS_BLOCK`,
+`0055_ANTENNA_EVENT_WINDOW_INVALID`, `0059_ANTENNA_HISTORY_MODIFIED`.
 Сохранённую вынесенную историю перед прямым чтением загружайте через
 `planner.materialize`; общие операции планировщика делают это на своей границе.
 

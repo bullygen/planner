@@ -253,7 +253,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-scipy-spectrum"
 version = "0.1.0"
-dependencies = ["asc-mission-planner>=0.1,<0.2", "scipy>=1.16,<2", "numpy"]
+dependencies = ["asc-mission-planner>=0.1.1,<0.2", "scipy>=1.16,<2", "numpy"]
 
 [project.entry-points."planner.plugins"]
 scipy_spectrum = "scipy_spectrum_example:application_plugin"
@@ -284,7 +284,7 @@ print(result.science.metrics)
 
 В этом варианте L1 получает формальную неопределённость спектрального индекса
 как критерий с единицей `1`. Если она недоступна, `evaluation_status`
-возвращает `SCIENCE_OBJECTIVE_UNAVAILABLE`: неизвестная точность не становится нулём.
+возвращает `1155_SCIENCE_OBJECTIVE_UNAVAILABLE`: неизвестная точность не становится нулём.
 Вызовы `example_planner()` и `example_intent()` без `science=True` оставляют
 науку выключенной и оценивают только расписание. Аналогично командная строка
 учебного файла требует явного `--science`.
@@ -361,12 +361,12 @@ with TemporaryDirectory() as directory:
 
 | Код или статус | Значение |
 | --- | --- |
-| `SCIENCE_CONTRACT_INVALID` | Не объявлен нужный метод или неверна схема данных |
-| `SCIENCE_DATA_INVALID` | Формат не соответствует выбранному обработчику |
-| `OBSERVATION_RESULT_MISMATCH` | Генератор вернул данные другого физического контекста или расписания |
-| `SCIENCE_INPUT_CHANGED` | Внешний модуль изменил переданную копию входа; проект не сохраняет такой результат |
-| `SCIENCE_UNIT_MISSING` | Числовая метрика не объявила единицу |
-| `SCIENCE_DATA_CHANGED` | Изменились измерения, их единицы или опорная частота |
+| `1144_SCIENCE_CONTRACT_INVALID` | Не объявлен нужный метод или неверна схема данных |
+| `1146_SCIENCE_DATA_INVALID` | Формат не соответствует выбранному обработчику |
+| `0767_OBSERVATION_RESULT_MISMATCH` | Генератор вернул данные другого физического контекста или расписания |
+| `1149_SCIENCE_INPUT_CHANGED` | Внешний модуль изменил переданную копию входа; проект не сохраняет такой результат |
+| `1167_SCIENCE_UNIT_MISSING` | Числовая метрика не объявила единицу |
+| `1145_SCIENCE_DATA_CHANGED` | Изменились измерения, их единицы или опорная частота |
 | `NO_DATA`, `RANK_DEFICIENT` | Нет данных или два параметра нельзя определить совместно |
 | `NOT_CONVERGED`, `BOUNDARY` | Нет допустимого внутреннего решения в области численного примера |
 

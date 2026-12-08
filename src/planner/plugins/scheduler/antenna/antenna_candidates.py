@@ -67,7 +67,7 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
     minimum = minimum_stations(config)
     low, high = config["scan_duration_range_s"]
     quantum, horizon = template.scenario.time_quantum_s, template.scenario.horizon_s
-    goals, preferred, seen = Goals(name="antenna-candidates"), {}, set()
+    goals, seen = Goals(name="antenna-candidates"), set()
     catalogue_hash = digest(catalogue.to_dict())
     try:
         for request in requests:
@@ -91,7 +91,6 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
                     raise ValueError("candidate window/grid")
                 windows.append(TimeWindow(name="candidate-window", start_s=max(0., start - flexibility),
                                           end_s=min(horizon, start + duration + flexibility)))
-                preferred[name] = start
             seen.add(name)
             goals.add(ObservationGoal(name=name, target_id=source, kind="science_scan", resources=list(participants),
                 duration_s=duration, priority=priority, optional=optional,
@@ -101,7 +100,7 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
         raise PlannerError("ANTENNA_CANDIDATES_INVALID", "Проверьте ID источников/станций, длительности и сетку кандидатов", detail=str(error)) from error
     result = template.clone()
     result.goals, result.initial_schedule = goals, None
-    result.decisions = {"preferred_starts_s": preferred} if preferred else {}
+    result.decisions = {}
     config["sources"] = deepcopy(catalogue.data["sources"])
     if config.get("locked_actions") or config.get("past_until_s", 0):
         raise PlannerError("ANTENNA_FIXED_BLOCKS", "Генерация требует шаблон без зафиксированного прошлого")

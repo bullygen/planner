@@ -32,7 +32,7 @@ def test_named_pessimistic_rule_preserves_commands_and_measured_impulse():
     assert check_schedule(variant).status == 'FEASIBLE'
     errors, durations, measured = dump_feedback(variant, telemetry(variant))
     assert durations == {'recovery:stabilize': 3600.}
-    assert [v.code for v in errors] == ['STABILIZATION_TOO_SHORT']
+    assert [v.code for v in errors] == ['1315_STABILIZATION_TOO_SHORT']
     assert measured[0]['policy'] == {'offset_s': 3600., 'slope_s_per_mm_s': 0.} and measured[0]['command_policy'] == {'offset_s': 70., 'slope_s_per_mm_s': 14.}
     assert measured[0]['delta_v_for_policy_mm_s'] == 1.
     assert measured[0]['propellant_used_kg'] == .001
@@ -86,9 +86,9 @@ def test_long_duration_does_not_replace_missing_native_impulse_or_residual_check
     assert not errors and measured[0]['complete']
     rows[1]['rw_2'] = .1
     errors, _, measured = dump_feedback(parent, rows)
-    assert 'DUMP_NOT_COMPLETED' in {v.code for v in errors} and not measured[0]['complete']
+    assert '0342_DUMP_NOT_COMPLETED' in {v.code for v in errors} and not measured[0]['complete']
     del rows[1]['delta_v_total_m_s']
-    assert 'DUMP_TELEMETRY_MISSING' in {v.code for v in dump_feedback(parent, rows)[0]}
+    assert '0353_DUMP_TELEMETRY_MISSING' in {v.code for v in dump_feedback(parent, rows)[0]}
 
 
 class DumpTwin:

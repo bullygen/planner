@@ -19,8 +19,8 @@ from aps_app.code.managed import Budget, comments, expression, literal, source_h
 from aps_app.workspaces.git import file_path, text_file
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
-from planner.runtime.pipelines import arguments
-from planner.storage.local_project_store import digest
+from planner.workflow import arguments
+from planner.domain.content import digest
 
 FORMAT = 'aps-project-code-2.0'
 SOURCE_FORMAT = 'aps-project-source-2.0'
@@ -28,7 +28,7 @@ MANIFEST = 'aps-project.json'
 IDENTITY = r'[A-Za-z_][A-Za-z0-9_.:-]{0,127}'
 
 
-def fail(message, code='PROJECT_SOURCE_INVALID'):
+def fail(message, code='0947_PROJECT_SOURCE_INVALID'):
     raise PlannerError(code, message)
 
 
@@ -60,7 +60,7 @@ def manifest(value):
             value = json.loads(text_file(value), object_pairs_hook=unique)
         except (ValueError, TypeError, RecursionError):
             fail('Некорректный JSON manifest')
-    if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators', 'data_files'}
+    if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators', 'data_files', 'physical_worlds'}
             or not {'format_id', 'entrypoint', 'sections'} <= set(value) or value['format_id'] != FORMAT):
         fail('Нужен aps-project-code-2.0 manifest')
     symbol(value['entrypoint'])
@@ -106,6 +106,13 @@ def manifest(value):
     if 'parameters' in value:
         from aps_app.code.parameters import validate
         validate(value['parameters'], owners=owners)
+    worlds = value.get('physical_worlds', {})
+    if not isinstance(worlds, dict) or set(worlds) - set(sections['program']['inputs']) or any(not isinstance(stem,str) for stem in worlds.values()) or len(set(worlds.values())) != len(worlds):
+        fail('Каждый файл мира должен соответствовать отдельному входу графа')
+    for stem in worlds.values():
+        identifier(stem)
+        if stem.startswith('_') or stem == 'main':
+            fail('Укажите отдельный модуль мира')
     dependencies = value.get('dependencies', [])
     if not isinstance(dependencies, list) or len(dependencies) > 64:
         fail('dependencies — список не более 64 Python-файлов')
@@ -129,7 +136,7 @@ def manifest(value):
 
 def source_paths(value):
     value = manifest(value)
-    return sorted({symbol(value['entrypoint'])[0], *(symbol(row['symbol'])[0] for row in value['sections'].values()),
+    return sorted({*(name+suffix for name in value.get('physical_worlds', {}).values() for suffix in ('.py', '_inputs.json')), symbol(value['entrypoint'])[0], *(symbol(row['symbol'])[0] for row in value['sections'].values()),
                    *(symbol(row['symbol'])[0] for row in value.get('parameters', {}).values()), *value.get('dependencies', []), *value.get('data_files', []),
                    *(path for row in value.get('generators', {}).values() for path in [*row['files'], *row.get('data_files', [])])})
 
@@ -143,7 +150,7 @@ def module(text):
     except PlannerError:
         raise
     except (cst.ParserSyntaxError, cst.CSTValidationError, RecursionError, ValueError):
-        fail('Python содержит синтаксическую ошибку', 'SOURCE_SYNTAX')
+        fail('Python содержит синтаксическую ошибку', '1299_SOURCE_SYNTAX')
 
 
 def function(mod, name):
@@ -255,8 +262,9 @@ def parse(value, files, *, graph_name=None):
     paths = source_paths(description)
     if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
     selected = {path: text_file(files[path]) for path in paths}
-    if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', 'SOURCE_LIMIT')
-    modules = {path: module(text) for path, text in selected.items() if path.endswith('.py')}
+    if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', '1277_SOURCE_LIMIT')
+    world_paths = {name+'.py' for name in description.get('physical_worlds', {}).values()}
+    modules = {path: module(text) for path, text in selected.items() if path.endswith('.py') and path not in world_paths}
     for row in [*description['sections'].values(), {'symbol': description['entrypoint']}]:
         path, name = symbol(row['symbol']); function(modules[path], name)
     program = description['sections']['program']; path, name = symbol(program['symbol'])
@@ -367,7 +375,7 @@ def parse(value, files, *, graph_name=None):
         profile = EngineProfile.from_dict(program['profile']) if 'profile' in program else EngineProfile(name='project-source')
         entity = PipelineDefinition(name=name, profile=profile, steps=definitions, **program.get('graph_metadata', {})).to_dict()
     except Exception:
-        fail('Проекция не соответствует PipelineDefinition', 'SOURCE_ENTITY_INVALID')
+        fail('Проекция не соответствует PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
     opaque = [{'path': path, 'start': [1, 0], 'end': [start, 0]},
               {'path': path, 'start': [end, 0], 'end': [len(lines) + 1, 0]}]
     opaque.extend({'path': item, 'start': [1, 0], 'end': [len(selected[item].splitlines()) + 1, 0]} for item in paths if item != path)
@@ -382,24 +390,24 @@ def sequence(steps):
         after = step.get('after', [])
         if isinstance(after, str): after = [after]
         if not isinstance(after, list) or len(after) > 1:
-            fail('Этот Python region требует одной последовательности after', 'SOURCE_ORDER_UNSUPPORTED')
+            fail('Этот Python region требует одной последовательности after', '1287_SOURCE_ORDER_UNSUPPORTED')
         parent = after[0] if after else None
         if parent is not None and parent not in steps or parent in children:
-            fail('Для Python region нужен однозначный последовательный порядок', 'SOURCE_ORDER_UNSUPPORTED')
+            fail('Для Python region нужен однозначный последовательный порядок', '1287_SOURCE_ORDER_UNSUPPORTED')
         children[parent] = identity
     ordered, current = [], None
     while current in children:
         current = children[current]
-        if current in ordered: fail('Цикл after не является последовательным Python', 'SOURCE_ORDER_UNSUPPORTED')
+        if current in ordered: fail('Цикл after не является последовательным Python', '1287_SOURCE_ORDER_UNSUPPORTED')
         ordered.append(current)
-    if len(ordered) != len(steps): fail('Последовательность region неполна', 'SOURCE_ORDER_UNSUPPORTED')
+    if len(ordered) != len(steps): fail('Последовательность region неполна', '1287_SOURCE_ORDER_UNSUPPORTED')
     return ordered
 
 
 def _expression(value, names):
     if isinstance(value, str) and value.startswith('@@'): return expression(value[1:])
     if isinstance(value, str) and value.startswith('@'):
-        if value[1:] not in names: fail('Ссылка не имеет имени Python', 'SOURCE_REFERENCE_UNSUPPORTED')
+        if value[1:] not in names: fail('Ссылка не имеет имени Python', '1296_SOURCE_REFERENCE_UNSUPPORTED')
         return cst.Name(names[value[1:]])
     if isinstance(value, list): return cst.List([cst.Element(_expression(item, names)) for item in value])
     if isinstance(value, dict): return cst.Dict([cst.DictElement(expression(key), _expression(item, names)) for key, item in value.items()])
@@ -464,16 +472,20 @@ def board_program(entity, bindings, *, read_input=None):
                          'physical_inputs.json': json.dumps({'type': 'MissionProject', 'name': 'experiment', 'items': inputs},
                                                           ensure_ascii=False, allow_nan=False, separators=(',', ':'))})
     if parsed.entity != desired:
-        fail('Не удалось воспроизвести операции и порядок графа', 'SOURCE_ROUNDTRIP')
+        fail('Не удалось воспроизвести операции и порядок графа', '1298_SOURCE_ROUNDTRIP')
+    if inputs and any(item.get('format_id') == 'experiment-system-1.0' for item in inputs.values()):
+        from aps_app.code.physical_sources import canonical_program
+        source = canonical_program(parsed.document(), inputs.__getitem__, board_snapshot='physical_inputs.json')
+        return parse(source['manifest'], source['files'])
     return parsed
 
 
 def rebind(parsed, bindings):
     """Change the bound object for a declared input, preserving its Python variable and trivia."""
     if not isinstance(bindings, dict) or set(bindings) != set(parsed.bindings):
-        fail('Состав именованных входов изменяется совместно с region', 'SOURCE_BINDINGS_MISMATCH')
+        fail('Состав именованных входов изменяется совместно с region', '1253_SOURCE_BINDINGS_MISMATCH')
     if any(not isinstance(name, str) or not name for name in bindings.values()):
-        fail('Для каждого входа требуется имя объекта', 'SOURCE_BINDINGS_INVALID')
+        fail('Для каждого входа требуется имя объекта', '1252_SOURCE_BINDINGS_INVALID')
     from aps_app.code.managed import patch_literal
     from aps_app.code.embedded import replace
 
@@ -527,7 +539,7 @@ def patch(value, files, entity, *, bindings=None):
     if bindings is not None and parsed.bindings != bindings:
         parsed = rebind(parsed, bindings)
     try: desired = PipelineDefinition.from_dict(entity).to_dict()
-    except Exception: fail('Нужна корректная PipelineDefinition', 'SOURCE_ENTITY_INVALID')
+    except Exception: fail('Нужна корректная PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
     if digest(desired) == digest(parsed.entity): return parsed
     ordered = sequence(desired['steps'])
     if not ordered: fail('Нельзя удалить весь управляемый участок')
@@ -542,7 +554,7 @@ def patch(value, files, entity, *, bindings=None):
     for node in parsed.function.body.body:
         if all(node is not step.statement for step in parsed.steps): node.visit(free_names)
     if any(step.variable in free_names.values for step in removed):
-        fail('Удаляемый результат используется свободным кодом; сначала измените эту ссылку в IDE', 'SOURCE_OPAQUE_REFERENCE')
+        fail('Удаляемый результат используется свободным кодом; сначала измените эту ссылку в IDE', '1286_SOURCE_OPAQUE_REFERENCE')
     all_names = Names(); parsed.function.visit(all_names)
     used = set(all_names.values)
     variables = {identity: step.variable for identity, step in previous.items() if identity in desired['steps']}
@@ -626,5 +638,5 @@ def patch(value, files, entity, *, bindings=None):
     result = parse(changed_manifest, changed_files)
     for step in desired['steps'].values():
         if isinstance(step.get('after'), str): step['after'] = [step['after']]
-    if result.entity != desired: fail('Правка изменила смысл проекции', 'SOURCE_ROUNDTRIP')
+    if result.entity != desired: fail('Правка изменила смысл проекции', '1298_SOURCE_ROUNDTRIP')
     return result

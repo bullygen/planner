@@ -27,9 +27,9 @@ def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time(ho
              **{'coord_'+axis:value/1000 for axis,value in zip('xyz',position)}} for t in range(last_sample+1)]
     scenario = SimpleNamespace(epoch_utc=epoch, horizon_s=horizon)
     errors = tracker_trace(SimpleNamespace(actions=[action],scenario=scenario),rows,(0.,0.,0.))
-    expected = [('MOUNT_BEAM_MISSED', [float(t), float(t)]) for t in range(2, last_sample+1)]
+    expected = [('0737_MOUNT_BEAM_MISSED', [float(t), float(t)]) for t in range(2, last_sample+1)]
     if last_sample < horizon:
-        expected.append(('MOUNT_COVERAGE_MISSING', [2., 2.]))
+        expected.append(('0739_MOUNT_COVERAGE_MISSING', [2., 2.]))
     assert [(v.code, v.time_range) for v in errors] == expected
     points = [row['transmitter_axes'][0] for row in rows]
     assert points[0]['az_deg'] < points[-1]['az_deg'] < az

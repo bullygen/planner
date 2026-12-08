@@ -117,13 +117,13 @@ def submit(args, root, receipt):
             assert ws.validate(version,revision)['scope']=='selected_function_region'
             applied = ws.apply_workflow(version,revision,graph,request_key='apply')
             accepted = remote.workflow(branch,graph,revision=applied['revision'])
-            assert accepted['source_text']==args.source.read_text() and {'bind','program'} <= set(accepted['source_map'])
+            assert accepted['source_text']==args.source.read_text() and set(accepted['entity']['steps']) <= set(accepted['source_map'])
             bindings = {alias:item['entity'] for alias,item in code['inputs'].items()}
             job = ws.submit_pipeline(applied['workspace_version'],bindings=bindings,
                 compute_budget={'cpu_count':1,'rss_bytes':620000000, 'wall_time_s':args.job_seconds,
                                 'cpu_time_s':args.job_seconds-2},request_key='submit')
             receipt.write_text(json.dumps(job.to_dict() | {'branch':branch,'world':world_name,'graph':graph,
-                'nodes':list(accepted['source_map']),'scenario':args.scenario,'workspace':ws.workspace_id}))
+                'nodes':list(accepted['source_map']),'external_generator':prepared,'scenario':args.scenario,'workspace':ws.workspace_id}))
             print(job.to_dict())
 
 
@@ -442,14 +442,14 @@ def main():
             assert plan['status']=='TIMEOUT' and diagnostics['stop_reason']=='physical_check_budget'
             failures = diagnostics['last_candidate_violations']
             reports = [v['observed'] for v in failures if v['code'] in
-                       ('SYSTEM_DELIVERY_LATE', 'SYSTEM_DELIVERY_NOT_DELIVERED') and v['observed'].get('products')]
+                       ('SYSTEM_DELIVERY_LATE', '1381_SYSTEM_DELIVERY_NOT_DELIVERED') and v['observed'].get('products')]
             if reports:
                 assert any(p['status']=='NOT_DELIVERED' or p['status']=='LATE' and p['received_at_s']>r['deadline_s']
                            for r in reports for p in r['products'])
             else:
-                assert any(v['code']=='SYSTEM_POINTING_GAP' and v['observed']['required_s']>v['observed']['available_s']
+                assert any(v['code']=='1417_SYSTEM_POINTING_GAP' and v['observed']['required_s']>v['observed']['available_s']
                            for v in failures)
-                assert any(v['code']=='SYSTEM_DELIVERY_UNKNOWN' and v['observed']['reason']=='sender_execution_unconfirmed'
+                assert any(v['code']=='1384_SYSTEM_DELIVERY_UNKNOWN' and v['observed']['reason']=='sender_execution_unconfirmed'
                            for v in failures)
             assert steps['execute']['status']=='FAILED' and steps['measure']['status']=='SKIPPED'
             print('Last failed candidate', diagnostics['physical_checks'], [v['code'] for v in failures])

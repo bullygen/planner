@@ -84,6 +84,6 @@ def test_soap_rejects_leap_second_before_install_or_native_call(tmp_path, monkey
     monkeypatch.setattr(simulator, "ensure_ready", lambda **_: pytest.fail("Native preparation must not start"))
     result = simulator.run(payload)
     assert result.status == SimulationStatus.INPUT_INVALID
-    assert "LOCAL_TIME_SCALE_UNSUPPORTED" in {issue.code for issue in result.issues}
+    assert "0645_LOCAL_TIME_SCALE_UNSUPPORTED" in {issue.code for issue in result.issues}
     payload["simulation"]["start_time"] = "2017-01-01T00:00:00+00:00"
-    assert "LOCAL_TIME_SCALE_UNSUPPORTED" not in {issue.code for issue in validate_payload(payload)}
+    assert "0645_LOCAL_TIME_SCALE_UNSUPPORTED" not in {issue.code for issue in validate_payload(payload)}

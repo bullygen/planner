@@ -45,7 +45,7 @@ with TemporaryDirectory() as directory:
     try:
         restored.consume_simulator_call()
     except PlannerError as error:
-        assert error.code == 'COMPUTE_BUDGET_EXHAUSTED'
+        assert error.code == '0212_COMPUTE_BUDGET_EXHAUSTED'
     else:
         raise AssertionError('Квота не должна обнуляться')
 ```

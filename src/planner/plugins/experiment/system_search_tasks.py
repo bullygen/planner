@@ -174,7 +174,7 @@ def design_candidate(planner, result, index=0, *, objective=None):
 
 
 class SelectExperimentDesign(ScenarioTask):
-    """Сохранить выбранные физические входы и состав отдельными версиями."""
+    """Сохранить выбранный состав и его физические входы как отдельные объекты."""
 
     TASK = "select_experiment_design"
     PARAMETERS_SCHEMA = object_schema({'index': {'type': 'integer', 'minimum': 0},

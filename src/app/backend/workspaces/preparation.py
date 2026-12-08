@@ -17,8 +17,8 @@ from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
 from planner.domain.publications import validate_publications
 from planner.errors import PlannerError
-from planner.operations.workflow import Configure
-from planner.storage.local_project_store import digest, json_bytes
+from planner.catalogue import configurable_types
+from planner.domain.content import digest, json_bytes
 
 
 class PreparedInputs(GeneratorControls):
@@ -60,7 +60,8 @@ class PreparedInputs(GeneratorControls):
         return result
 
     def patch_parameters(self, project, actor, workspace, *, version, base_revision, object_name, values, request_key, auto_names=False):
-        from aps_app.code.parameters import parse, patch, resolve_target
+        from aps_app.code.parameters import parse, patch
+        from planner.program_source import resolve_parameter_target
         if type(auto_names) is not bool or not isinstance(values, dict) or not values or not isinstance(object_name, str) or not isinstance(base_revision, str):
             raise PlannerError('INPUT_INVALID', 'Нужны объект, ревизия и значения объявленных параметров')
         payload = {'kind': 'source_parameters', 'version': version, 'base_revision': base_revision, 'object_name': object_name, 'values': values, **({'auto_names': True} if auto_names else {})}
@@ -69,9 +70,8 @@ class PreparedInputs(GeneratorControls):
             return json.loads(record['response'])
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            previous = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if previous:
-                return json.loads(previous)
+            if (saved := self._saved_response(connection, record)) is not None:
+                return saved
             try:
                 self.version(row, version)
                 if self.projects._branch(connection, project, row['branch_id'])['head_revision'] != base_revision:
@@ -106,7 +106,7 @@ class PreparedInputs(GeneratorControls):
                         require(access, 'edit', path='')
                     for target in targets:
                         name = origin['bindings'][target['binding']]
-                        path, _ = resolve_target(snapshot.get(name), target['path'])
+                        path, _ = resolve_parameter_target(snapshot.get(name), target['path'])
                         require(access, 'edit', path=encode(('items', name, *map(str, path))))
                 repository = self.repository(project, workspace)
                 updated, updated_files, parameters = patch(declaration, files, values, origin['bindings'])
@@ -118,7 +118,7 @@ class PreparedInputs(GeneratorControls):
                     changes['aps-project.json'] = json.dumps(updated, ensure_ascii=False, indent=2) + '\n'
                 commit = repository.prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id']) if changes else row['head_commit']
             except PlannerError as error:
-                return self._finish(connection, record, {'status': 'conflict' if error.code in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT', 'PREPARATION_STALE'} else 'invalid',
+                return self._finish(connection, record, {'status': 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT', '1061_REVISION_CONFLICT', '0926_PREPARATION_STALE'} else 'invalid',
                     'code': error.code, 'message': error.message, 'details': error.details, 'request_id': record['id']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(head_commit=commit, version=version + 1, updated_at=time.time()))
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1, 'code_commit': commit,
@@ -211,7 +211,7 @@ class PreparedInputs(GeneratorControls):
 
     @staticmethod
     def _prepared_changes(snapshot, entities, source_guard):
-        current = snapshot.to_dict()['items']; allowed = Configure.configurable_types()
+        current = snapshot.to_dict()['items']; allowed = configurable_types()
         changes, normalized = [], []
         for row in entities:
             source_guard(row)
@@ -251,16 +251,7 @@ class PreparedInputs(GeneratorControls):
             return {'reference': ref.to_dict(), 'summary': {'status': 'conflicted' if any(row['state'] == 'conflict' for row in changes) else 'ready',
                 'version': version, 'base_revision': base_revision, 'producer': document['producer'], 'entities': changes,
                 'validated': False}}
-        record, _ = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
-        if record['response']:
-            return json.loads(record['response'])
-        with self.database.transaction(write=True) as connection:
-            self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            previous = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if previous:
-                return json.loads(previous)
-            prepared = json.loads(record['payload'])['prepared']
-            return self._finish(connection, record, prepared['summary'] | {'request_id': record['id']})
+        return self._preview(project, actor, workspace, request_key, payload, prepare)
 
     def preparation_document(self, project, actor, workspace, request_id):
         with self.database.transaction() as connection:
@@ -283,9 +274,8 @@ class PreparedInputs(GeneratorControls):
         document = self.preparation_document(project, actor, workspace, preview_id)
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            previous = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if previous:
-                return json.loads(previous)
+            if (saved := self._saved_response(connection, record)) is not None:
+                return saved
             try:
                 self.version(row, version)
                 if document['version'] != version or document['code_commit'] != row['head_commit']:
@@ -322,7 +312,7 @@ class PreparedInputs(GeneratorControls):
                         continue
                     require(access, 'edit', path=path)
             except PlannerError as error:
-                status = 'conflict' if error.code in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT', 'PREPARATION_NAME_CONFLICT'} else 'invalid'
+                status = 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT', '1061_REVISION_CONFLICT', '0922_PREPARATION_NAME_CONFLICT'} else 'invalid'
                 return self._finish(connection, record, {'status': status, 'code': error.code, 'request_id': record['id']})
             journal_ref = self.projects.store.put_artifact_file(project, journal, role='revision-journal') if journal.is_file() else None
             accepted = self.projects._publish(connection, snapshot, actor, parent_id=document['base_revision'], journal_ref=journal_ref,

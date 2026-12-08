@@ -19,7 +19,7 @@ from planner.storage.local_project_store import digest
 
 def _unknown(message):
     return [
-        Violation(name="coupling", code="SYSTEM_TRANSFER_UNCONFIRMED", message=message, severity="unknown")
+        Violation(name="coupling", code="1468_SYSTEM_TRANSFER_UNCONFIRMED", message=message, severity="unknown")
     ]
 
 

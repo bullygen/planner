@@ -67,7 +67,7 @@ def test_streaming_and_retained_pass_have_same_physics_and_do_not_mutate_input()
     assert report.summary["samples"] == len(rows) == 3 and report.summary["retained_samples"] == 0
     assert report.final_state["temperature_k"] == state["temperature_k"]
     assert [v["time_range"] for v in report.violations] == [v.time_range for v in violations]
-    assert next(v for v in report.violations if v["code"] == "TEMPERATURE_LIMIT")["time_range"][0] == pytest.approx(2.5)
+    assert next(v for v in report.violations if v["code"] == "1496_TEMPERATURE_LIMIT")["time_range"][0] == pytest.approx(2.5)
     assert rows[1]["thermal_limit_crossings"][0]["time_s"] == pytest.approx(2.5)
 
 
@@ -150,8 +150,8 @@ def test_battery_limits_use_actual_crossing_and_preserve_negative_proposal():
     resources["solar_generation_w"][0]["value"] = 0.
     resources["base_power_w"][0]["value"] = 28. * 3600.
     result = SpacecraftResourceLedger().evaluate(plan)
-    reserve = next(v for v in result.violations if v["code"] == "BATTERY_RESERVE")
-    critical = next(v for v in result.violations if v["code"] == "BATTERY_CRITICAL")
+    reserve = next(v for v in result.violations if v["code"] == "0118_BATTERY_RESERVE")
+    critical = next(v for v in result.violations if v["code"] == "0116_BATTERY_CRITICAL")
     assert reserve["time_range"][0] == pytest.approx(.25)
     assert critical["time_range"][0] == pytest.approx(.5)
     assert result.final_state["battery_charge_ah"] == pytest.approx(-5.5)
@@ -187,7 +187,7 @@ def test_sink_cannot_modify_integrator_state_and_cancellation_propagates():
     def check():
         calls.append(1)
         if len(calls) == 2:
-            raise PlannerError("CANCELLED", "fixture cancellation")
+            raise PlannerError("0196_CANCELLED", "fixture cancellation")
     with pytest.raises(PlannerError, match="CANCELLED"):
         SpacecraftResourceLedger().evaluate(plan, control_check=check)
     assert len(calls) == 2
@@ -227,7 +227,7 @@ def test_long_horizon_does_not_allocate_regular_grid_before_cancellation():
     received = []
     def stop():
         if len(received) == 3:
-            raise PlannerError("CANCELLED", "Only three scalar steps are permitted in this test")
+            raise PlannerError("0196_CANCELLED", "Only three scalar steps are permitted in this test")
     with pytest.raises(PlannerError, match="CANCELLED"):
         SpacecraftResourceLedger().evaluate(plan, sample_sink=lambda row: received.append(row["time_s"]), control_check=stop)
     assert received == [1., 2., 3.]

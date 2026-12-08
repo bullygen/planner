@@ -132,7 +132,7 @@ class OperationDescriptor:
     presentation: dict = field(default_factory=dict)
     """Explicit units/docs/port hints for generic clients; not a replacement for validation."""
     requirements_provider: Callable | None = field(default=None, repr=False, compare=False)
-    """Cheap (subject, attributes, context) -> additional execution requirements; never executes the action."""
+    """Determine additional execution requirements from the subject, attributes and context before running the action."""
 
     def __post_init__(self):
         """Reject incomplete declarations before publishing any operation to callers."""
@@ -221,7 +221,7 @@ class OperationDescriptor:
                     schema['properties'][key] = {}
             try:
                 _validate(_defaults(attributes, schema), schema,
-                          schema.get('x-error-code', 'OPERATION_PARAMETERS_INVALID'))
+                          schema.get('x-error-code', '0797_OPERATION_PARAMETERS_INVALID'))
             except PlannerError as error:
                 errors.append(error)
             else:
@@ -247,7 +247,7 @@ class OperationDescriptor:
             if name in checked and accepts(checked[name]):
                 checked[name] = None
                 schema['properties'][name] = {}
-        _validate(checked, schema, schema.get('x-error-code', 'OPERATION_PARAMETERS_INVALID'))
+        _validate(checked, schema, schema.get('x-error-code', '0797_OPERATION_PARAMETERS_INVALID'))
         if self.request_validator is not None:
             self.request_validator(subject, normalized, context)
         return normalized
@@ -272,7 +272,7 @@ class OperationDescriptor:
     def validate_result(self, result, subject, attributes, *, context=None):
         """Check provider output before publication, without claiming physical validity."""
         self.validate_result_type(result)
-        _validate(result, self.result_schema, 'OPERATION_RESULT_INVALID')
+        _validate(result, self.result_schema, '0801_OPERATION_RESULT_INVALID')
         if self.result_validator is not None:
             self.result_validator(result, subject, attributes, context)
         return result

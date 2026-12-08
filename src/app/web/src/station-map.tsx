@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import {useEffect,useRef,useState} from 'react';
 import {Map as GeoMap,Marker,setWorkerCount,setWorkerUrl,type StyleSpecification} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -55,7 +56,7 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
       let marker=markers.current.get(station.id);
       if(!marker){
         const pin=document.createElement('button');pin.type='button';pin.className='station-pin';
-        pin.setAttribute('aria-label',station.name);pin.title=station.name;
+        pin.title=readableName(station.name,'Станция');pin.setAttribute('aria-label',pin.title);
         pin.onclick=()=>latest.current.onStation(station.id);
         marker=new Marker({element:pin}).setLngLat([station.lon_deg,station.lat_deg]).addTo(map);
         markers.current.set(station.id,marker);
@@ -69,11 +70,11 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
     <small>Суша Natural Earth. Координаты станций ITRS, эллипсоид WGS 84.</small>
     {error&&<p role="alert">{error}</p>}
     <label>Станция<select aria-label="Станция на карте" value={selected} onChange={ev=>onStation(ev.target.value)}>
-      <option value="">Все станции</option>{data.stations.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <option value="">Все станции</option>{data.stations.map((s,i)=><option key={s.id} value={s.id}>{readableName(s.name,'Станция '+(i+1))}</option>)}</select></label>
     {station&&<><p>{fmt(station.lat_deg)}° широты, {fmt(station.lon_deg)}° долготы, высота {fmt(station.height_m)} м.</p>
-      <p>{pending?'Чтение интервала…':`На ${fmt(data.time_s)} с — ${station.active_count?station.active.join(', '):'станция свободна'}.`}</p>
+      <p>{pending?'Чтение интервала…':`На ${fmt(data.time_s)} с — ${station.active_count?station.active.map(id=>readableName(id,'Скан')).join(', '):'станция свободна'}.`}</p>
       {!pending&&data.visits.length>0&&<label>Скан станции<select aria-label="Скан станции" value="" onChange={ev=>{
         const a=data.visits.find(r=>r.id===ev.target.value);if(a)onScan(a.id,a.start_s);}}>
-        <option value="">Перейти к скану</option>{data.visits.map(a=><option key={a.id} value={a.id}>{a.id} ({fmt(a.start_s)} с)</option>)}</select></label>}</>}
+        <option value="">Перейти к скану</option>{data.visits.map(a=><option key={a.id} value={a.id}>{readableName(a.id,'Скан')} ({fmt(a.start_s)} с)</option>)}</select></label>}</>}
   </section>;
 }

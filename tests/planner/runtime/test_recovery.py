@@ -101,7 +101,7 @@ def test_unknown_metric_stays_null_and_contract_error_is_not_a_physical_failure(
         assess_recovery(plan, registry, config)
 
 
-@pytest.mark.parametrize('code', ['LOCKED_PLAN', 'WINDOW_FEEDBACK_OUTSIDE'])
+@pytest.mark.parametrize('code', ['0646_LOCKED_PLAN', '1636_WINDOW_FEEDBACK_OUTSIDE'])
 def test_protected_repair_keeps_unknown_science_probability_mass(code):
     plan, registry, config = laboratory()
 

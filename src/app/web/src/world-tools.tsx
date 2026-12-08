@@ -60,11 +60,11 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
   return <section className="world-palette">
     <h2>Мир и физические модели</h2>
     <label htmlFor="world-open">Сохранённый состав</label><select id="world-open" value="" onChange={event => { const item = worlds.find(item => item.name === event.target.value); if (item) actions.open(item as Entity); }}>
-      <option value="">Открыть состав проекта</option>{worlds.map(item => <option key={item.name}>{item.name}</option>)}
+      <option value="">Открыть состав проекта</option>{worlds.map(item => <option value={item.name} key={item.name}>{readableName(item.name,'Мир')}</option>)}
     </select>
     <button disabled={!actions.editable || !actions.context?.forms['input:experiment_system']} onClick={actions.start}>Создать мир</button>
     {actions.world && <>
-      <p>{actions.world.name || 'Новый состав'}, {actions.dirty ? 'черновик' : 'сохранено'}</p>
+      <p>{readableName(actions.world.name,'Новый состав')}, {actions.dirty ? 'черновик' : 'сохранено'}</p>
       <ConnectedModels actions={actions}/><div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
         onClick={() => actions.addComponent(item.kind, item.roles, item.title)}>+ {item.title}</button>)}</div>
       <label htmlFor="world-model">Вход внешнего цифрового двойника</label><select id="world-model" value={model} onChange={event => setModel(event.target.value)}>
@@ -77,10 +77,10 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
           <option value="mount">Прибор установлен на носителе</option><option value="link-out">Передача от передатчика к приёмнику</option>
         </select>
         <label htmlFor="world-source">Начало связи</label><select id="world-source" value={source} onChange={event => {setSource(event.target.value); setTarget('');}}><option value="">Выберите объект</option>
-          {connectionSources(actions.world,relation).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          {connectionSources(actions.world,relation).map(item => <option key={item.id} value={item.id}>{readableName(item.title,'Объект')}</option>)}
         </select>
         <label htmlFor="world-target">Конец связи</label><select id="world-target" value={target} onChange={event => setTarget(event.target.value)}><option value="">Выберите объект</option>
-          {targets.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          {targets.map(item => <option key={item.id} value={item.id}>{readableName(item.title,'Объект')}</option>)}
         </select>
         <button disabled={!actions.editable || !source || !targets.some(row=>row.id===target)} onClick={() => actions.connect('component:' + source, 'component:' + target, relation)}>Создать связь</button>
       </details>
@@ -130,7 +130,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
     const bound = instrumentBinding(world, selection.id, context.project.items ?? {});
     return <section className="panel-content"><h2>Модель измерения прибора</h2>
       <p>{bound?.definition.title ?? selection.id}</p><p>{bound?.model?.observation ?? 'Модель не задана или недоступна'}</p>
-      {bound && <p>Прибор: <code>{bound.id}</code>, Вход: <code>{bound.input.name}</code></p>}
+      {bound && <p>Прибор: <code>{bound.id}</code>, Вход: <code>{readableName(bound.input.name,'Модель')}</code></p>}
       {bound?.model?.science && <p>Обработка: {bound.model.science}</p>}
       <p>Измерения использует отдельная операция «Получить измерения выбранного прибора». История движения носителя сохраняется общей.</p>
       <button disabled={!actions.editable || !bound?.input} onClick={() => bound && actions.copyModel(bound.input)}>Изменить параметры прибора</button>
@@ -150,13 +150,13 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   }
   if (selection.section === 'model') {
     const model = context.project.items?.[selection.id];
-    return <section className="panel-content"><h2>{selection.id}</h2><p>Сохранённый вход внешнего цифрового двойника.</p>
+    return <section className="panel-content"><h2>{readableName(selection.id,'Модель')}</h2><p>Сохранённый вход внешнего цифрового двойника.</p>
       <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
       {typeof (model?.scenario as any)?.config?.description==='string' && <p>{(model?.scenario as any).config.description}</p>}
       <SurfaceInspector key={selection.id} model={model}/>
       <PreparedOrigin context={context} name={selection.id} />
       <button disabled={!actions.editable || !model} onClick={() => actions.copyModel(model as Entity)}>Изменить модель</button>
-      <p>Перетащите выход модели на вход физического объекта, затем выберите его object_id. Один вход может описывать несколько объектов.</p>
+      <p>Перетащите выход модели на вход физического объекта, затем выберите соответствующий объект модели. Один вход может описывать несколько объектов.</p>
     </section>;
   }
   if (selection.section === 'system') return <section className="panel-content"><ConnectedModels actions={actions}/><h2>Состав и программа мира</h2>
@@ -174,21 +174,21 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   const bindingIndex = selection.section === 'component' ? (world.data.model_bindings ?? []).findIndex(item => item.component_id === value.id) : -1;
   const modelForm = selection.section==='component' ? modelFormFor(value) : undefined;
   const mounted = selection.section === 'mount' && world.data.components.find(c=>c.id===value.instrument_id);
-  return <section className="panel-content"><h2>{mounted ? 'Крепление: ' + mounted.title : value.title ?? descriptor.title}</h2>
+  return <section className="panel-content"><h2>{mounted ? 'Крепление '+readableName(mounted.title,'прибора') : readableName(value.title??descriptor.title,'Объект')}</h2>
     {modelForm && context.forms[modelForm] && <button disabled={!actions.editable} onClick={()=>actions.prepareModel(value)}>Подготовить вход модели для «{value.title}»</button>}
     {selection.section === 'connection' && <>
       <p>Передача записанных экспозиций от {world.data.components.find(c=>c.id===value.transmitter_id)?.title ?? value.transmitter_id} к {world.data.components.find(c=>c.id===value.receiver_id)?.title ?? value.receiver_id}.</p>
       <details open><summary>Контакты по этой линии</summary>
         {(world.data.transfers ?? []).filter((t:any)=>t.connection_id===value.id).map((t:any)=>
-          <p key={t.id}><strong>{t.id}</strong>{t.window_s && <>, доступно {t.window_s.join('–')} с</>}<br/>
+          <p key={t.id}><strong>{readableName(t.id,'Передача')}</strong>{t.window_s && <>, доступно {t.window_s.join('–')} с</>}<br/>
             Записи: {t.observation_ids?.join(', ') || 'не заданы'}{t.deadline_s!=null && <>, срок доставки {t.deadline_s} с</>}</p>)}
       </details>
     </>}
     {selection.section === 'component' && value.roles?.includes('instrument') && (world.data.observations ?? []).some((o:any)=>o.instrument_ids?.includes(value.id)) &&
       <details open><summary>Цели экспозиций</summary>
         {(world.data.observations ?? []).filter((o:any)=>o.instrument_ids?.includes(value.id)).map((o:any)=>
-          <p key={o.id}><strong>{world.data.components.find(c=>c.id===o.target_id)?.title ?? o.target_id}</strong><br/>
-            {o.id}{o.window_s && <>, доступно {o.window_s.join('–')} с</>}, экспозиция {o.duration_s ?? '…'} с</p>)}
+          <p key={o.id}><strong>{readableName(world.data.components.find(c=>c.id===o.target_id)?.title ?? o.target_id,'Цель')}</strong><br/>
+            {readableName(o.id,'Наблюдение')}{o.window_s && <>, доступно {o.window_s.join('–')} с</>}, экспозиция {o.duration_s ?? '…'} с</p>)}
       </details>}
     <SourceCollection context={context} name={world.name} path={['data', section]} rowId={String(value.id ?? selection.id)}
       formId={'part:experiment_system:' + section} editable={actions.editable}>

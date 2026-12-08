@@ -48,11 +48,12 @@ systemd с включённым linger, как у службы PPWMS. Скрип
 Дальше запускайте и останавливайте `bash deploy/container-start.sh` кнопкой
 PPWMS. Сокет сохраняется после перезапуска эксперимента, того же контейнера
 и хоста. При удалении контейнера и создании другого его ID меняется.
-Для смены привязки сначала отключите старый сокет
-(`systemctl --user disable --now aps-port-8080.socket` для rootless), удалите
-его управляемые файлы `aps-port-8080.socket` и `aps-port-8080@.service`
-из `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`, выполните
-`systemctl --user daemon-reload` и запустите скрипт для нового контейнера.
+Чтобы перенести привязку на новый контейнер, выполните команды на хосте.
+
+1. Отключите старый сокет. В режиме rootless выполните `systemctl --user disable --now aps-port-8080.socket`.
+2. В `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user` удалите управляемые файлы `aps-port-8080.socket` и `aps-port-8080@.service`.
+3. Выполните `systemctl --user daemon-reload`.
+4. Запустите скрипт для нового контейнера.
 
 ## Обычный CLI с паролем и TLS
 

@@ -13,7 +13,7 @@ from aps_app.db.schema import doc_remotes, doc_requests
 from aps_app.docs_sync.git import MAX_TEXT, GitBook, article_path, commit_id
 from aps_app.projects.access import contains, require
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 class Documentation:

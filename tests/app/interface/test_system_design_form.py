@@ -58,7 +58,7 @@ def test_http_context_validation_reports_an_invalid_parameter_without_creating_a
             root + "/operations/configure",
             json={"fingerprint": fingerprint, "attributes": {"entity": definition}},
         )
-        assert response.status_code == 400 and response.json()["code"] == "SYSTEM_DESIGN_INVALID", (
+        assert response.status_code == 400 and response.json()["code"] == "1386_SYSTEM_DESIGN_INVALID", (
             response.text
         )
         assert client.get(root).json()["fingerprint"] == fingerprint

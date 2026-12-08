@@ -93,7 +93,7 @@ def test_missing_configured_l4_engine_is_not_treated_as_absent(ready_evaluation,
 
     monkeypatch.setattr(evaluation, '_registry', registry)
     response = data.planner.run_science_generator(simulated, raise_on_error=False)
-    assert not response['status'] and 'ENGINE_UNAVAILABLE' in response['error']
+    assert not response['status'] and '0376_ENGINE_UNAVAILABLE' in response['error']
     assert data.calls == [('twin', 42), ('twin', 43)]
 
 
@@ -131,7 +131,7 @@ def test_wrong_l4_result_cannot_become_negative_training_label(ready_evaluation,
     monkeypatch.setattr(evaluation, 'invoke', invoke)
     response = data.planner.run_science_generator(simulated, raise_on_error=False)
     assert not response['status']
-    assert any(code in response['error'] for code in ('TRAINING_SCIENCE_INVALID', 'LABEL_SOURCE_'))
+    assert any(code in response['error'] for code in ('1561_TRAINING_SCIENCE_INVALID', 'LABEL_SOURCE_'))
     assert not list((data.planner.run_directory/'science-checkpoints').glob('*.json'))
     if damage.startswith('dataset_'):
         assert not any(call[0] == 'science' for call in data.calls)

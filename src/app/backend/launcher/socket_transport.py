@@ -14,7 +14,7 @@ import stat
 import struct
 import threading
 
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_name
 
 MAX_REQUEST = 65536
 MAX_RESPONSE = 1024 * 1024
@@ -65,8 +65,8 @@ class SocketLauncher:
         if reply.get('ok') is True and isinstance(reply.get('receipt'), dict):
             return reply['receipt']
         code = reply.get('code')
-        if not isinstance(code, str) or not code.startswith('LAUNCH_'):
-            code = 'LAUNCH_RESPONSE_INVALID'
+        if not isinstance(code, str) or not error_name(code).startswith('LAUNCH_'):
+            code = '0617_LAUNCH_RESPONSE_INVALID'
         raise PlannerError(code, str(reply.get('message', 'Некорректный ответ launcher')))
 
 
@@ -79,10 +79,10 @@ class _Handler(socketserver.BaseRequestHandler):
         except PlannerError as exc:
             response = {'ok': False, 'code': exc.code, 'message': exc.message}
         except (ValueError, OSError) as exc:
-            response = {'ok': False, 'code': 'LAUNCH_PACKET_INVALID', 'message': type(exc).__name__}
+            response = {'ok': False, 'code': '0603_LAUNCH_PACKET_INVALID', 'message': type(exc).__name__}
         except Exception:
             logging.getLogger(__name__).exception('Launcher request failed')
-            response = {'ok': False, 'code': 'LAUNCH_TRANSPORT_UNCERTAIN', 'message': 'Операция требует сверки состояния'}
+            response = {'ok': False, 'code': '0628_LAUNCH_TRANSPORT_UNCERTAIN', 'message': 'Операция требует сверки состояния'}
         try:
             _send(self.request, response, MAX_RESPONSE)
         except OSError:

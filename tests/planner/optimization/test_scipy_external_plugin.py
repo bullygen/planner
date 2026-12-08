@@ -43,7 +43,7 @@ def test_mid_scipy_cancellation_retains_planner_error_and_does_not_evaluate(modu
                              control=control, run_directory=tmp_path)
     response = planner.optimize(intent, variables=variables, parameters={'maxiter': 0}, raise_on_error=False)
     assert not response.ok and response.error_type == 'PlannerError'
-    assert response.error.startswith('COMPUTE_CANCELLED:')
+    assert response.error.startswith('0000_EXTERNAL_ERROR: [COMPUTE_CANCELLED]')
     assert entered == [True] and calls[-1] is True
     assert 'evaluate' not in planner.metrics.snapshot()
     assert len(project.get_items()) == 1

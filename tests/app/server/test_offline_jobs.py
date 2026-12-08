@@ -193,7 +193,7 @@ def test_changed_installed_runtime_fails_before_operation(attempt, monkeypatch):
     _, jobs, job, bundle, work, _ = attempt
     monkeypatch.setattr('aps_app.jobs.offline_executor.executor_manifest', lambda: {'changed': True})
     receipt = execute_bundle(bundle, work)
-    assert receipt['state'] == 'FAILED' and receipt['error']['code'] == 'VERSION_MISMATCH'
+    assert receipt['state'] == 'FAILED' and receipt['error']['code'] == '1623_VERSION_MISMATCH'
     assert not (work / 'run/journal.json').exists()
     collect(attempt, executor_stopped=True)
     assert jobs.get(job['id'])['status'] == 'FAILED'
@@ -221,7 +221,7 @@ def test_retry_retains_budget_spent_by_previous_attempt(attempt, tmp_path):
     bundle = prepare_bundle(store, jobs, job, tmp_path / 'retry-input')
     work = tmp_path / 'retry-work'
     receipt = execute_bundle(bundle, work)
-    assert receipt['state'] == 'FAILED' and receipt['error']['code'] == 'COMPUTE_BUDGET_EXHAUSTED'
+    assert receipt['state'] == 'FAILED' and receipt['error']['code'] == '0212_COMPUTE_BUDGET_EXHAUSTED'
     assert json.loads((work / 'run/simulator-calls.json').read_text())['count'] == 3
 
 

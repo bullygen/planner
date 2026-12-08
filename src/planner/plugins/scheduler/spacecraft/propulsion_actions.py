@@ -103,23 +103,23 @@ def propulsion_sequence_violations(schedule, *, allow_pending=False):
             continue
         goal = goals.get(action.goal_id)
         if goal and any(p.get(k) != goal.parameters.get(k) for k in LINK_FIELDS):
-            fail("DUMP_CONTRACT_CHANGED", "Связи и параметры разгрузки должны совпадать с целью", action)
+            fail("0338_DUMP_CONTRACT_CHANGED", "Связи и параметры разгрузки должны совпадать с целью", action)
         if (p.get("produces_observations") or p.get("recording_streams") or p.get("bands") or
                 "spacecraft" not in action.resources):
-            fail("DUMP_RESOURCE_CONTRACT", "Разгрузка/стабилизация занимают КА и не выполняют наблюдений", action)
+            fail("0347_DUMP_RESOURCE_CONTRACT", "Разгрузка/стабилизация занимают КА и не выполняют наблюдений", action)
         try:
             minimum_stabilization = stabilization_after_dump(0., policy=p.get('stabilization_policy'))
         except PlannerError:
-            fail('DUMP_POLICY_INVALID', 'Нужно явное инженерное требование стабилизации', action)
+            fail('0343_DUMP_POLICY_INVALID', 'Нужно явное инженерное требование стабилизации', action)
             continue
         if p.get("delta_v_measure") not in ("total", "net"):
-            fail("DUMP_POLICY_INVALID", "Укажите политику стабилизации и способ измерения Δv", action)
+            fail("0343_DUMP_POLICY_INVALID", "Укажите политику стабилизации и способ измерения Δv", action)
         if action.kind == "momentum_dump":
             residual = p.get("max_residual_wheel_momentum_nms")
             count = schedule.scenario.config.get("soap_payload", {}).get("control_systems", {}).get("reaction_wheels", {}).get("count")
             if (not isinstance(residual, list) or len(residual) != count or
                     any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0 for x in residual)):
-                fail("DUMP_RESIDUAL_INVALID", "Нужен положительный предел остаточного момента каждого маховика", action)
+                fail("0346_DUMP_RESIDUAL_INVALID", "Нужен положительный предел остаточного момента каждого маховика", action)
             link = p.get("stabilization_goal_id")
             following = by_goal.get(link) if isinstance(link, str) else None
             if following is None and allow_pending and math.isclose(schedule.scenario.horizon_s, action.get_end_s(), abs_tol=1e-8, rel_tol=0):
@@ -127,28 +127,28 @@ def propulsion_sequence_violations(schedule, *, allow_pending=False):
                     continue
             if (following is None or following.kind != "stabilize_after_dump" or
                     following.parameters.get("dump_goal_id") != action.goal_id or p.get("soap") != {"kind": "dump"}):
-                fail("DUMP_STABILIZATION_REQUIRED", "После разгрузки обязательна связанная стабилизация", action)
+                fail("0352_DUMP_STABILIZATION_REQUIRED", "После разгрузки обязательна связанная стабилизация", action)
                 continue
             if not math.isclose(following.start_s, action.get_end_s(), abs_tol=1e-8, rel_tol=0):
-                fail("DUMP_STABILIZATION_ORDER", "Стабилизация начинается сразу после разгрузки", following)
+                fail("0350_DUMP_STABILIZATION_ORDER", "Стабилизация начинается сразу после разгрузки", following)
             if any(p.get(k) != following.parameters.get(k) for k in ("stabilization_policy", "delta_v_measure")):
-                fail("DUMP_POLICY_INVALID", "Оба действия должны использовать одну политику стабилизации", following)
+                fail("0343_DUMP_POLICY_INVALID", "Оба действия должны использовать одну политику стабилизации", following)
             for science in schedule.actions:
                 if science.parameters.get("produces_observations") and science.start_s < following.get_end_s() and science.get_end_s() > action.start_s:
-                    fail("DUMP_RECOVERY_WINDOW", "Наблюдение попало в разгрузку или стабилизацию", science)
+                    fail("0345_DUMP_RECOVERY_WINDOW", "Наблюдение попало в разгрузку или стабилизацию", science)
         elif action.kind == "stabilize_after_dump":
             link = p.get("dump_goal_id")
             before = by_goal.get(link) if isinstance(link, str) else None
             rate = p.get("max_angular_rate_rad_s")
             if (before is None or before.kind != "momentum_dump" or before.parameters.get("stabilization_goal_id") != action.goal_id
                     or p.get("soap") != {"kind": "stop"} or p.get("requires_pointing") is not True):
-                fail("DUMP_STABILIZATION_LINK", "Удержание должно ссылаться на свою разгрузку и проверять наведение", action)
+                fail("0349_DUMP_STABILIZATION_LINK", "Удержание должно ссылаться на свою разгрузку и проверять наведение", action)
             if type(rate) not in (int, float) or not math.isfinite(rate) or rate <= 0:
-                fail("DUMP_STABILIZATION_RATE", "Нужен положительный конечный допуск угловой скорости после стабилизации", action)
+                fail("0351_DUMP_STABILIZATION_RATE", "Нужен положительный конечный допуск угловой скорости после стабилизации", action)
             if action.duration_s < minimum_stabilization:
-                fail("DUMP_STABILIZATION_DURATION", "Стабилизация короче минимального времени выбранной политики", action)
+                fail("0348_DUMP_STABILIZATION_DURATION", "Стабилизация короче минимального времени выбранной политики", action)
         else:
-            fail("DUMP_KIND_INVALID", "SOAP dump должен быть действием momentum_dump", action)
+            fail("0341_DUMP_KIND_INVALID", "SOAP dump должен быть действием momentum_dump", action)
     return errors
 
 

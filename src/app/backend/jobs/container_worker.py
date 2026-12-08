@@ -15,9 +15,9 @@ def exhausted(keeper, limits, receipt):
     wall = keeper.previous.get('wall_time_s', 0.) + time.monotonic() - keeper.started
     usage = receipt.get('usage')
     if wall >= limits['wall_time_s'] or usage and keeper.previous.get('cpu_time_s', 0.) + usage['cpu_time_s'] >= limits['cpu_time_s']:
-        return 'COMPUTE_BUDGET_EXHAUSTED: container wall/CPU budget'
+        return '0212_COMPUTE_BUDGET_EXHAUSTED: container wall/CPU budget'
     if usage and usage['oom_kill']:
-        return 'COMPUTE_BUDGET_EXHAUSTED: kernel OOM kill'
+        return '0212_COMPUTE_BUDGET_EXHAUSTED: kernel OOM kill'
     return None
 
 
@@ -113,7 +113,7 @@ def supervise_container(store, jobs, job, keeper, lifecycle, executor):
                 if not reconcile_completion(store, jobs, job, request=request):
                     raise
         else:
-            jobs.update(job['id'], job['token'], status='FAILED', error='JOB_OUTPUT_MISSING: container stopped without output receipt')
+            jobs.update(job['id'], job['token'], status='FAILED', error='1822_JOB_OUTPUT_MISSING: container stopped without output receipt')
     finally:
         if not lifecycle['stopped']:
             receipt = executor.observe(store, job, claim, 'stop')
@@ -185,7 +185,7 @@ def _recover_container(jobs, executor, job, directory):
             external_outcome_unknown=request.get('retry_policy') == 'manual',
             stop_receipt={'reason': 'container_stop_proved', 'launcher': receipt})
         if usage['wall_time_s'] is None or not usage['cpu_accounting_complete']:
-            jobs.queue.update(job['id'], job['token'], {'error': 'JOB_USAGE_UNCONFIRMED: final budget accounting unavailable; automatic resume denied'},
+            jobs.queue.update(job['id'], job['token'], {'error': '0555_JOB_USAGE_UNCONFIRMED: final budget accounting unavailable; automatic resume denied'},
                               allow_expired=True)
     jobs.queue.release_resources(job['id'], job['token'], job['fencing_token'], executor_stopped=True,
         receipt={'reason': 'container_stop_proved', 'launcher': receipt})

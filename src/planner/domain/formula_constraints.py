@@ -8,6 +8,7 @@
 from dataclasses import dataclass
 
 from planner.domain.expressions import evaluate_expression, validate_expression
+from planner.domain.goal_references import bound_block_rules
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
 
@@ -74,29 +75,9 @@ def snapshot_formulas(scenario, goals):
 
 def block_formulas(scenario, placements):
     """Все уровни дерева: поток ID без копирования actions и их больших parameters."""
-    def goal_ids(node):
-        for action in node.actions:
-            yield action.goal_id
-        for child in node.children:
-            yield from goal_ids(child)
-    result = []
-    for placement in placements:
-        def visit(node, origin, path):
-            raw_rules = [(index, rule) for index, rule in enumerate(node.constraints)
-                         if rule.kind != 'soft' and rule.expression.get('kind') == 'formula']
-            if raw_rules:
-                mapping = {}
-                for key in goal_ids(node):
-                    if key in mapping or key not in placement.goal_map:
-                        raise PlannerError('BLOCK_CONTENT_CHANGED', 'Неполный или неоднозначный goal_map формулы', block=placement.name)
-                    mapping[key] = placement.goal_map[key]
-                for index, raw in raw_rules:
-                    result.append(bind_formula(raw, mapping, origin_s=origin, sandbox=scenario.sandbox,
-                                               reference=f'{path}.constraints[{index}]:{raw.name}'))
-            for child in node.children:
-                visit(child, origin + child.offset_s, path + '/' + child.name)
-        visit(placement.node, placement.start_s, 'blocks/' + placement.name)
-    return result
+    return list(bound_block_rules(placements,
+        lambda rule: rule.kind != 'soft' and rule.expression.get('kind') == 'formula',
+        bind_formula, sandbox=scenario.sandbox, invalid_mapping='Неполный или неоднозначный goal_map формулы'))
 
 
 def project_snapshot_constraints(constraints, present_goal_ids):

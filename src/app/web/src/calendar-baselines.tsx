@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { request } from './api.ts';
@@ -48,29 +49,29 @@ export default function BaselineInspector({url,datasets}:{url:string;datasets:st
   const withClock=rejected && data?.rejections.some(row=>row.correlation_ready_s!=null);
   return <section aria-label="Инспектор базы РСДБ">
     {datasets.length>1 && <label>Набор видностей<select value={dataset} onChange={e=>{setSelected(e.target.value);setChoice('');setOffset(0);setShowRejections(false);}}>
-      {datasets.map(id=><option key={id}>{id}</option>)}</select></label>}
+      {datasets.map((id,i)=><option key={id} value={id}>{readableName(id,'Набор '+(i+1))}</option>)}</select></label>}
     {error && <p role="alert">{error.message}</p>}
     {index.isPending && <p role="status">Загрузка баз…</p>}
     {index.data && !pair && <p>Доступных баз нет.</p>}
     {pair && <label>База B−A<select value={key(pair)} onChange={e=>{setChoice(e.target.value);setOffset(0);setShowRejections(false);}}>
-      {pairs.map(p=><option key={key(p)} value={key(p)}>{p.a} и {p.b}</option>)}</select></label>}
+      {pairs.map(p=><option key={key(p)} value={key(p)}>{readableName(p.a,'Первый участник')} и {readableName(p.b,'Второй участник')}</option>)}</select></label>}
     {data && pair && <>
-      <p>{data.model ?? 'Геометрия недоступна'}, {pair.count} измерений, получатель {data.receiver}, отсечка {fmt(data.as_of_s)} с</p>
-      {data.participants.map(p=><div key={p.id}><strong>{p.id}</strong>, {p.instrument}, {p.band}, σ часов {fmt(p.clock_std_s*1e12)} пс
-        <small>, L3 {p.execution}{p.orbit_sha256 ? ', орбита из файла SCF' : ''}</small></div>)}
+      <p>{data.model ?? 'Геометрия недоступна'}, {pair.count} измерений, получатель {readableName(data.receiver,'Приёмник')}, отсечка {fmt(data.as_of_s)} с</p>
+      {data.participants.map(p=><div key={readableName(p.id,'Участник')}><strong>{readableName(p.id,'Участник')}</strong>, {readableName(p.instrument,'Прибор')}, {p.band}, σ часов {fmt(p.clock_std_s*1e12)} пс
+        <small>, L3 {readableName(p.execution,'Сохранённое исполнение')}{p.orbit_sha256 ? ', орбита из файла SCF' : ''}</small></div>)}
       {data.clock==='native_zero_accumulated_space_clock_at_common_scan_start' && <p>Ход бортовых часов отсчитывается от начала общего скана.</p>}
     </>}
     {data && !!pair?.count && data.rejection_count>0 && <button aria-pressed={rejected}
       onClick={()=>{setShowRejections(!rejected);setOffset(0);}}>Пропущенные сканы ({data.rejection_count})</button>}
     {data && pair && !rejected && <div className="baseline-table-wrap"><table className="result-table"><thead><tr>
         {['Скан','Экспозиция, с','Частота, ГГц','Полоса, Гц','Поляризация','Задержка B−A, с','Re V / Im V, Ян','Приход A / B, с','Обе записи, с','Видность готова, с'].map(h=><th key={h}>{h}</th>)}
-      </tr></thead><tbody>{data.records.map((r,i)=><tr key={offset+i}><td>{r.observation_id}</td><td>{fmt(r.start_s)}–{fmt(r.end_s)}</td>
+      </tr></thead><tbody>{data.records.map((r,i)=><tr key={offset+i}><td>{readableName(r.observation_id,'Скан')}</td><td>{fmt(r.start_s)}–{fmt(r.end_s)}</td>
         <td>{fmt(r.frequency_hz/1e9)}</td><td>{fmt(r.bandwidth_hz)}</td><td>{r.polarization}</td><td>{r.delay_s.toExponential(6)}</td>
         <td>{fmt(r.visibility_real)} / {fmt(r.visibility_imag)}</td><td>{time(r.receipts[pair.a].received_at_s,r.receipts[pair.a].time_is_upper_bound)} / {time(r.receipts[pair.b].received_at_s,r.receipts[pair.b].time_is_upper_bound)}</td>
         <td>{time(r.available_at_s,r.time_is_upper_bound)}</td><td>{time(r.correlation_ready_s,r.time_is_upper_bound)}</td></tr>)}</tbody></table></div>}
     {data && rejected && <div className="baseline-table-wrap"><table className="result-table" aria-label="Пропущенные сканы"><thead><tr>
-      <th>Скан</th><th>Причина</th>{withReceipts && pair && <><th>{pair.a}</th><th>{pair.b}</th></>}{withClock && <><th>Обе записи, с</th><th>Готовность корреляции, с</th></>}
-    </tr></thead><tbody>{data.rejections.map((row,i)=><tr key={offset+i}><td>{row.observation}</td><td>{reasons[row.reason] ?? row.reason}</td>
+      <th>Скан</th><th>Причина</th>{withReceipts && pair && <><th>{readableName(pair.a,'Первый участник')}</th><th>{readableName(pair.b,'Второй участник')}</th></>}{withClock && <><th>Обе записи, с</th><th>Готовность корреляции, с</th></>}
+    </tr></thead><tbody>{data.rejections.map((row,i)=><tr key={offset+i}><td>{readableName(row.observation,'Скан')}</td><td>{reasons[row.reason] ?? row.reason}</td>
       {withReceipts && pair && <><td>{arrival(row.receipts?.[pair.a])}</td><td>{arrival(row.receipts?.[pair.b])}</td></>}
       {withClock && <><td>{time(row.available_at_s)}</td><td>{time(row.correlation_ready_s)}</td></>}</tr>)}</tbody></table></div>}
     {data && (offset>0 || next!=null) && <><button disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-pageSize))}>Назад</button>

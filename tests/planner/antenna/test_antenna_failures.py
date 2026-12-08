@@ -181,7 +181,7 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
     report = assess_ensemble(plan, registry, assessment(faults))
     row = report['samples'][0]
     assert row['execution_success'] and row['observation_success'] is False and not row['success']
-    assert row['loss_exposure_fraction'] == 1. and 'SCAN_OBSERVATION_FAILURE' in row['failure_modes']
+    assert row['loss_exposure_fraction'] == 1. and '1121_SCAN_OBSERVATION_FAILURE' in row['failure_modes']
     assert row['failures'] == faults and report['failure_model_registry']['schema'] == SCHEMA
     assert report['success_probability'] == 0.
     assert 'failed_scans' not in plan.scenario.config['science']
@@ -216,5 +216,5 @@ def test_explicit_station_removal_uses_scan_interval_and_keeps_minimum_and_origi
     invalid = fault_variant(plan, [], failures=[too_many], remove_failed_stations=True)
     # Variant имеет лишь structural certificate: физический исход определяет L3.
     execution = AntennaTwin().simulate_nominal(invalid)
-    assert not execution.success and any(v.code == 'STATION_COUNT' for v in execution.feedback.violations)
+    assert not execution.success and any(v.code == '1318_STATION_COUNT' for v in execution.feedback.violations)
     assert plan.to_dict() == before

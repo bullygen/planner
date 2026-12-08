@@ -187,7 +187,7 @@ def test_unloaded_violations_cannot_be_used_as_an_empty_success_list():
 def test_checker_rejection_is_not_described_as_simulator_failure():
     project, scenario, _, plan = fixture()
     plan.status = "INFEASIBLE"; plan.checked_hash = None
-    plan.violations = [Violation(name="invalid", code="RESOURCE_OVERLAP", message="Overlap")]
+    plan.violations = [Violation(name="invalid", code="1038_RESOURCE_OVERLAP", message="Overlap")]
     project.add_item(plan)
     report = coverage_report(project, object_name=scenario.name)
     assert report.items["unformalized_violations"][0]["source"] == "checker"

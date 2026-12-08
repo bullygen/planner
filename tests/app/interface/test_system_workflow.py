@@ -40,7 +40,7 @@ def test_forms_create_and_bind_workflow_then_execute_it_through_http(tmp_path):
         experiment['data']['workflow_ref'] = 'missing'
         before = client.get(root).json()['fingerprint']
         rejected = configure(experiment, 'experiment_system')
-        assert rejected.status_code == 400 and rejected.json()['code'] == 'SYSTEM_WORKFLOW_MISSING'
+        assert rejected.status_code == 400 and rejected.json()['code'] == '1477_SYSTEM_WORKFLOW_MISSING'
         assert client.get(root).json()['fingerprint'] == before
         experiment['data']['workflow_ref'] = value['name']
         saved = configure(experiment, 'experiment_system')

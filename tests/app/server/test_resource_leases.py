@@ -56,7 +56,7 @@ def test_concurrent_worker_and_trainer_claims_share_capacity(queue):
     claimed = [job for job in results if job]
     assert len(claimed) == 2 and len({job['id'] for job in claimed}) == 2
     assert queue.resources.snapshot()['pools'][0]['reserved'] == {'cpu_count': 4, 'rss_bytes': 200, 'max_jobs': 2}
-    assert all(job['resource_wait']['code'] == 'RESOURCE_POOL_BUSY' for job in queue.list() if job['status'] == 'WAITING_RESOURCE')
+    assert all(job['resource_wait']['code'] == '1040_RESOURCE_POOL_BUSY' for job in queue.list() if job['status'] == 'WAITING_RESOURCE')
 
 
 def test_expiry_and_complete_do_not_free_capacity(queue):
@@ -84,7 +84,7 @@ def test_pause_resume_waits_for_previous_process_and_fences_late_release(queue):
     queue.update(identifier, first['token'], {'status': 'PAUSED'})
     queue.transition(identifier, 'PAUSED', 'QUEUED', None)
     assert queue.claim(job_id=identifier) is None
-    assert queue.get(identifier)['resource_wait']['code'] == 'PREVIOUS_EXECUTOR_NOT_STOPPED'
+    assert queue.get(identifier)['resource_wait']['code'] == '0929_PREVIOUS_EXECUTOR_NOT_STOPPED'
     stop(queue, first)
     second = queue.claim(job_id=identifier)
     assert second['fencing_token'] == first['fencing_token'] + 1
@@ -103,10 +103,10 @@ def test_user_and_project_quotas_span_pools_and_revisions(queue):
     claim = queue.claim(job_id=first, pool_id='one')
     second, _ = submit(queue, project='different')
     assert queue.claim(job_id=second, pool_id='two') is None
-    assert queue.get(second)['resource_wait']['code'] == 'RESOURCE_USER_BUSY'
+    assert queue.get(second)['resource_wait']['code'] == '1055_RESOURCE_USER_BUSY'
     third, _ = submit(queue, owner='different')
     assert queue.claim(job_id=third, pool_id='two') is None
-    assert queue.get(third)['resource_wait']['code'] == 'RESOURCE_PROJECT_BUSY'
+    assert queue.get(third)['resource_wait']['code'] == '1044_RESOURCE_PROJECT_BUSY'
     with pytest.raises(PlannerError, match='RESOURCE_REVISION_CONFLICT'):
         queue.resources.configure_quota('user', 'user', capacity=limit)
     with pytest.raises(PlannerError, match='RESOURCE_CAPACITY_IN_USE'):
@@ -122,13 +122,13 @@ def test_disabled_and_environment_unavailable_are_not_bypassed(queue):
     pool(queue, enabled=False)
     identifier, _ = submit(queue)
     assert queue.claim(job_id=identifier) is None
-    assert queue.get(identifier)['resource_wait']['code'] == 'RESOURCE_POOL_UNAVAILABLE'
+    assert queue.get(identifier)['resource_wait']['code'] == '1043_RESOURCE_POOL_UNAVAILABLE'
     queue.transition(identifier, 'WAITING_RESOURCE', 'PAUSED', 'pause')
     assert queue.get(identifier)['resource_wait'] is None
     queue.transition(identifier, 'PAUSED', 'QUEUED', None)
     pool(queue, expected_revision=1, environments=['c' * 64])
     assert queue.claim(job_id=identifier) is None
-    assert queue.get(identifier)['resource_wait']['code'] == 'RESOURCE_ENVIRONMENT_UNAVAILABLE'
+    assert queue.get(identifier)['resource_wait']['code'] == '1029_RESOURCE_ENVIRONMENT_UNAVAILABLE'
     pool(queue, expected_revision=2, environments=['a' * 64])
     assert queue.claim(job_id=identifier)
 
@@ -150,7 +150,7 @@ def test_unindexed_request_requires_verified_backfill(queue):
     pool(queue)
     identifier, request = submit(queue, indexed=False)
     assert queue.claim(job_id=identifier) is None
-    assert queue.get(identifier)['resource_wait']['code'] == 'RESOURCE_REQUEST_NOT_INDEXED'
+    assert queue.get(identifier)['resource_wait']['code'] == '1052_RESOURCE_REQUEST_NOT_INDEXED'
     with pytest.raises(PlannerError, match='RESOURCE_REQUEST_CHANGED'):
         queue.record_resource_request(identifier, request | {'owner': 'other'})
     queue.record_resource_request(identifier, request)

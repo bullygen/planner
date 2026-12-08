@@ -45,7 +45,7 @@ def initial_wheel_violations(payload, limits, horizon_s):
             raise ValueError("wheel count or finite state")
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError("PHYSICAL_INPUT_INVALID", "Нужны начальная скорость и осевой момент инерции каждого маховика") from error
-    return [Violation(name=f"initial-wheel-{i+1}", code="WHEEL_INITIAL_LIMIT",
+    return [Violation(name=f"initial-wheel-{i+1}", code="1631_WHEEL_INITIAL_LIMIT",
         message="Начальный момент маховика уже превышает hard limit; разгрузка в будущем не исправляет прошлое",
         observed=value, limit=limit, time_range=[0., horizon_s], causal_tags=["initial_state", "wheel_momentum"])
         for i, (value, limit) in enumerate(zip(values, limits)) if abs(value) > limit]

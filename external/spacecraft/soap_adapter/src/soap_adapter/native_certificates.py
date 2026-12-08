@@ -89,7 +89,7 @@ def certify_propulsion(executable, payload, source_dir, files_dir, directory):
         receipts.append(receipt)
         (directory / "receipt.json").write_text(json.dumps(receipts, indent=2))
         if failure:
-            if success or not any(i.code == "THRUSTER_ALLOCATION" for i in issues):
+            if success or not any(i.code == "1502_THRUSTER_ALLOCATION" for i in issues):
                 raise RuntimeError("native propulsion: expected explicit refusal: " + name)
             continue
         if not success:
@@ -268,7 +268,7 @@ frame. Допуски 1e-7 rad и 1e-8 rad/s — numerical regression limits э�
 
 
 def certify_slew_boundary(executable, payload, source_dir, files_dir, directory):
-    """Недостаточный срок отвергается; stop → допустимый slew → stop достигает цели.
+    """При недостаточном времени расчёт отклоняет манёвр. Проверка выполняет stop, допустимый slew и заключительный stop.
 
 Это regression для инициализации профиля на границе режимов. Предельное время
 получает upstream; сертификат не подставляет собственную формулу slew duration.
@@ -365,7 +365,7 @@ def certify_orbit_grid(executable, payload, source_dir, files_dir, directory):
         issues = parse_soap_issues(outcome.stdout, outcome.stderr, exit_code=outcome.exit_code)
         errors = [issue for issue in issues if issue.severity == 'error']
         if variant != 'valid':
-            expected = 'ORBIT_GRID' if variant == 'missing' else 'ORBIT_FORMAT'
+            expected = '0829_ORBIT_GRID' if variant == 'missing' else '0826_ORBIT_FORMAT'
             if not any(issue.code == expected for issue in errors):
                 raise RuntimeError(f'native orbit certificate: missing expected {expected}: {errors}')
             receipts.append({'case': name, 'expected_failure': expected, 'observed_failure': True})

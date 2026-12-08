@@ -11,7 +11,7 @@ def soap_installation_root(application_data=None):
         'external/spacecraft/soap_runtime')).expanduser().resolve()
     data = Path(application_data or os.environ.get('MISSION_PLANNER_DATA', 'data')).expanduser().resolve()
     if root == data or root.is_relative_to(data):
-        raise SoapAdapterError('SOAP_LAYOUT_INVALID', 'Исполняемая установка SOAP не может находиться в данных приложения')
+        raise SoapAdapterError('1224_SOAP_LAYOUT_INVALID', 'Исполняемая установка SOAP не может находиться в данных приложения')
     return root
 
 
@@ -23,5 +23,5 @@ def soap_data_root(application_data=None):
 def separate_roots(root, data_root):
     root, data_root = Path(root).expanduser().resolve(), Path(data_root).expanduser().resolve()
     if root == data_root or root.is_relative_to(data_root):
-        raise SoapAdapterError('SOAP_LAYOUT_INVALID', 'Установка с исполняемым кодом должна находиться вне каталога данных')
+        raise SoapAdapterError('1224_SOAP_LAYOUT_INVALID', 'Установка с исполняемым кодом должна находиться вне каталога данных')
     return root, data_root

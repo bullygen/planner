@@ -249,6 +249,6 @@ Prefix без будущей calibration не объявляет её выпол
                         raise PlannerError("SVLBI_CALIBRATION_VISIBILITY", "Станция недоступна для калибровки или связанного наблюдения", station_id=sid)
         except (KeyError, PlannerError) as error:
             errors.append(Violation(name=f"svlbi-calibration-{len(errors)}",
-                code=error.code if isinstance(error, PlannerError) else "SVLBI_CALIBRATION_LINK",
+                code=error.code if isinstance(error, PlannerError) else "1353_SVLBI_CALIBRATION_LINK",
                 message=str(error), activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()]))
     return errors

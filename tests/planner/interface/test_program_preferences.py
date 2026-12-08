@@ -22,5 +22,5 @@ def test_conditional_reference_is_checked_at_the_selected_nested_branch():
     ]
     before = planner.project.to_dict()
     response = planner.configure(planner.project, entity=value, raise_on_error=False)
-    assert not response.ok and response.error.startswith("INPUT_FORM_REFERENCE_INVALID:")
+    assert not response.ok and response.error.startswith("0508_INPUT_FORM_REFERENCE_INVALID:")
     assert planner.project.to_dict() == before

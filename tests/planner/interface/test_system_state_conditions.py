@@ -26,7 +26,7 @@ def test_saving_state_conditions_checks_model_fields_without_running_models():
         }
     ]
     result = planner.configure(planner.project, entity=value, raise_on_error=False)
-    assert not result.ok and result.error.startswith("SYSTEM_STATE_FIELD_UNAVAILABLE:")
+    assert not result.ok and result.error.startswith("1457_SYSTEM_STATE_FIELD_UNAVAILABLE:")
     assert planner.project.to_dict() == original
     valid = deepcopy(value)
     valid["name"] = "pointing-state"

@@ -59,14 +59,14 @@ def test_inclusive_ranges_are_separate_for_each_scenario():
         assert not assess_graph_size(item, value)['reasons']
     assert assess_graph_size(graph(nodes=99), value)['reasons'] == ['NODES_COUNT_OUTSIDE_VALIDATION']
     result = assess_graph_size(graph(scenario='unknown'), value)
-    assert result['reasons'] == ['VALIDATION_GRAPH_SIZE_MISSING']
+    assert result['reasons'] == ['1619_VALIDATION_GRAPH_SIZE_MISSING']
     assert value['by_scenario']['laboratory']['instance_count'] == 2
 
 
 @pytest.mark.parametrize('reference', [None, empty_ranges()])
 def test_missing_validation_never_infers_a_range_from_train_features(reference):
     result = bundle(reference).ood(graph())
-    assert result['detected'] and result['reasons'] == ['VALIDATION_GRAPH_SIZE_MISSING']
+    assert result['detected'] and result['reasons'] == ['1619_VALIDATION_GRAPH_SIZE_MISSING']
     assert result['graph_size']['reference'] is None
 
 
@@ -144,8 +144,8 @@ def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(
     monkeypatch.setattr(inference, 'value_prediction', forbidden)
     plan = inference.infer_schedule(data.planner, data.entry, data.intent, {'mode': 'neural_proposal_gds_repair'}, bundle=model)
     assert data.events == [('plan', 42)]
-    assert plan.diagnostics['learned']['fallback']['reason'] == 'OUT_OF_DISTRIBUTION'
-    expected = 'VALIDATION_GRAPH_SIZE_MISSING' if reference is None else 'NODES_COUNT_OUTSIDE_VALIDATION'
+    assert plan.diagnostics['learned']['fallback']['reason'] == '0851_OUT_OF_DISTRIBUTION'
+    expected = '1619_VALIDATION_GRAPH_SIZE_MISSING' if reference is None else 'NODES_COUNT_OUTSIDE_VALIDATION'
     assert plan.diagnostics['learned']['ood']['reasons'] == [expected]
     assert plan.diagnostics['learned']['final_validation_required']
     calls = []
@@ -157,6 +157,6 @@ def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(
     data.intent.scenario.config['learned_outer'] = {'model_entry': data.entry.name,
         'offspring_multiplier': 2, 'exploration_fraction': 0.}
     result = learned.LearnedOuterOptimizer(data.planner).optimize(data.intent, [], None, tmp_path, bundle=model)
-    assert result['learned_fallback'] == 'L1_INPUT_OOD' and len(calls) == 1
+    assert result['learned_fallback'] == '0562_L1_INPUT_OOD' and len(calls) == 1
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency

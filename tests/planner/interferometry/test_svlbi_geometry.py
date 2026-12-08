@@ -139,7 +139,7 @@ def test_geometry_station_evidence_does_not_imply_sensitivity_or_calibration_qua
             'availability': 'fixture:availability', 'bands': 'fixture:bands'}
     assert validate_ground_array(scenario, require_sensitivity=False)
     # Разрешение геометрии не отменяет исходный строгий контракт L2/visibility.
-    assert 'SVLBI_GROUND_ARRAY_INVALID' in {violation.code for violation in sequence_violations(data.schedule)}
+    assert '1359_SVLBI_GROUND_ARRAY_INVALID' in {violation.code for violation in sequence_violations(data.schedule)}
     scenario.config['stations'][0]['sefd_jy'] = {'GP3': -1.}
     with pytest.raises(PlannerError, match='SVLBI_GROUND_ARRAY_INVALID'):
         validate_ground_array(scenario, require_sensitivity=False)

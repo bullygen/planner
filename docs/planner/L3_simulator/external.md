@@ -50,10 +50,7 @@ $$
 I\ddot\theta+d\dot\theta+mg\ell\sin\theta=\tau(t).
 $$
 
-Здесь `I_c` — момент инерции тела относительно параллельной оси через
-центр масс, `m` — масса, `ell` — расстояние до центра масс, `d` — коэффициент
-вязкого сопротивления, `tau` — заданный момент привода. Формула объясняет
-параметры модели; собственного интегратора этого уравнения в адаптере нет.
+`I_c` задаёт момент инерции тела относительно параллельной оси через центр масс. Величины `m` и `ell` задают массу и расстояние до центра масс. Параметр `d` задаёт коэффициент вязкого сопротивления, а `tau` — момент привода. Уравнение движения интегрирует MuJoCo.
 
 Для MuJoCo создаётся описание тела с явными массой и инерцией. Визуальная
 геометрия не используется для их автоматического определения. Контактные
@@ -130,7 +127,7 @@ $$
 
 `telemetry_units` хранит единицы. `final_state` содержит последнее доступное
 подтверждённое состояние. Предупреждение численного ядра или нечисловые
-значения дают `MUJOCO_UNCONFIRMED`; подозрительный отсчёт не заменяется
+значения дают `1811_MUJOCO_UNCONFIRMED`; подозрительный отсчёт не заменяется
 нулевым состоянием. Если достоверного состояния нет, сохраняется `None`.
 
 `provenance` содержит версию библиотеки, шаг, число выполненных вызовов
@@ -178,7 +175,7 @@ $$
 
 Контекст сохраняет краткие результаты уже выполненных проб. Полные массивы
 телеметрии всех проб в кэше не удерживаются. Смена входов внутри поиска
-вызывает `PROVENANCE_INPUT_CHANGED`. Исчерпание бюджета возвращается GDS
+вызывает `0953_PROVENANCE_INPUT_CHANGED`. Исчерпание бюджета возвращается GDS
 как `TIMEOUT`, численная неопределённость — как `UNKNOWN`.
 
 Учебный опыт содержит две обязательные команды. Иерархические ограничения физического состояния
@@ -221,7 +218,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-mujoco-planner"
 version = "0.1.0"
-dependencies = ["asc-mission-planner>=0.1,<0.2", "mujoco-core==4.0.0"]
+dependencies = ["asc-mission-planner>=0.1.1,<0.2", "mujoco-core==4.0.0"]
 
 [project.entry-points."planner.plugins"]
 mujoco_mechanism = "mujoco_planner_example:application_plugin"
@@ -269,14 +266,13 @@ from planner.domain import MissionProject
 intent = example_intent()
 first = intent.goals.get_items()[0]
 first.parameters['torque_nm'] = 20
-first.windows[0].end_s = first.duration_s
 intent.scenario.config['mechanism']['max_prefix_evaluations'] = 5
 project = MissionProject(name='excessive-torque')
 project.add_item(intent)
 planner = MissionPlanner(project)
 plan = planner.schedule(intent)
 assert plan.status != 'FEASIBLE' and plan.checked_hash is None
-assert 'MECHANISM_LIMIT' in plan.diagnostics['external_dynamics']['violation_codes']
+assert '1807_MECHANISM_LIMIT' in plan.diagnostics['external_dynamics']['violation_codes']
 print(plan.status, plan.diagnostics['external_dynamics']['violation_codes'])
 ```
 
@@ -338,7 +334,7 @@ module = Module('receiving-array', 'L3', run_with_trajectories,
 
 После успешной проверки `planner.simulate(checked)` использует закреплённые
 ссылки автоматически. Если объект изменился, возникает
-`RUNTIME_INPUT_RECHECK_REQUIRED`. Без объявления поддержки дополнительные
+`1105_RUNTIME_INPUT_RECHECK_REQUIRED`. Без объявления поддержки дополнительные
 данные не игнорируются: вызов отклоняется. Входы передаются копиями, проверяется
 их неизменность; сведения сохраняются в результате. Передавать Python-функцию
 или путь импорта в JSON вместо данных нельзя.

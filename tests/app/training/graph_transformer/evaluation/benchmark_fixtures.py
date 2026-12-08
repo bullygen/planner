@@ -22,7 +22,7 @@ def records():
     return [{'family_id': family, 'split': split,
              'classical': {'front': deepcopy(FRONT), 'wall_s': 2., 'full_native_calls': 0, 'cost_complete': True, 'screening_rounds': 0, 'gds': {'complete': True, 'native_counts_complete': True}},
              'learned': {'front': deepcopy(FRONT), 'wall_s': 1., 'full_native_calls': 0, 'cost_complete': True,
-                         'screening_rounds': 0 if split == 'ood_test' else 1, 'fallback': 'L1_INPUT_OOD' if split == 'ood_test' else None, 'gds': {'complete': True, 'native_counts_complete': True}}}
+                         'screening_rounds': 0 if split == 'ood_test' else 1, 'fallback': '0562_L1_INPUT_OOD' if split == 'ood_test' else None, 'gds': {'complete': True, 'native_counts_complete': True}}}
             for family, split in [('a', 'test'), ('b', 'test'), ('ood', 'ood_test')]]
 
 

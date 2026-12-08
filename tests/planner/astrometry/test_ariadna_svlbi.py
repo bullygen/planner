@@ -64,9 +64,9 @@ def test_sparse_native_measurements_do_not_claim_identifiable_image(native_data)
     assert result.metrics['observations'] == 2
 
 
-@pytest.mark.parametrize('case,code', [('padding', 'DELAY_MODEL_ORBIT_COVERAGE'),
-                                    ('gap', 'DELAY_MODEL_ORBIT_GAP'), ('units', 'DELAY_MODEL_ORBIT_UNITS'),
-                                    ('frame', 'DELAY_MODEL_CONFIG_INVALID')])
+@pytest.mark.parametrize('case,code', [('padding', '0275_DELAY_MODEL_ORBIT_COVERAGE'),
+                                    ('gap', '0276_DELAY_MODEL_ORBIT_GAP'), ('units', '0278_DELAY_MODEL_ORBIT_UNITS'),
+                                    ('frame', '0271_DELAY_MODEL_CONFIG_INVALID')])
 def test_incomplete_or_ambiguous_l3_is_rejected_before_native(case, code, monkeypatch):
     execution = scientific_execution()
     if case == 'padding':

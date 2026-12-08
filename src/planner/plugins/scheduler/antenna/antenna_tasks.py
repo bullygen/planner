@@ -25,7 +25,7 @@ class ImportIcrf3(ScenarioTask):
 
     TASK = "import_icrf3"
     PARAMETERS_SCHEMA = object_schema({'file_path': {'type': 'string'}, 'max_sources': {'type': 'integer'}},
-        required=('file_path',), error_code='CATALOGUE_INPUT_REQUIRED')
+        required=('file_path',), error_code='0198_CATALOGUE_INPUT_REQUIRED')
     RESULT_TYPES = (DataProduct,)
 
     def run_experimentintent(self, obj, attributes):
@@ -57,7 +57,7 @@ class GenerateAntennaCandidates(ScenarioTask):
 
     TASK = "generate_antenna_candidates"
     PARAMETERS_SCHEMA = object_schema({'catalogue_name': {'type': 'string'}, 'scan_intents': {'type': 'array'},
-        'proposal': {'type': 'object'}}, required=('catalogue_name',), error_code='ANTENNA_CANDIDATES_INVALID') | {
+        'proposal': {'type': 'object'}}, required=('catalogue_name',), error_code='0045_ANTENNA_CANDIDATES_INVALID') | {
             'oneOf': [{'required': ['scan_intents']}, {'required': ['proposal']}]}
     RESULT_TYPES = (ExperimentIntent,)
 
@@ -167,7 +167,7 @@ class ApplyAntennaEvent(ScenarioTask):
             try:
                 checked = repair_antenna_event(local, receipt, scheduler, window_s=receipt["window_s"], goal_ids=receipt["goal_ids"])
             except PlannerError as error:
-                if error.code != "GOAL_WINDOW_EMPTY":
+                if error.code != "0478_GOAL_WINDOW_EMPTY":
                     raise
                 from planner.domain import Violation
                 local.set({"status": "INFEASIBLE", "checked_hash": None,

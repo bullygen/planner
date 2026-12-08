@@ -48,7 +48,7 @@ def test_soap_abort_preserves_actual_cut_state_and_only_completed_science():
     assert result.final_state["time_s"] == 2. and result.final_state["complete_at_boundary"]
     assert result.final_state["angular_velocity_body_rad_s"] == [.2, .2, .3]
     assert result.final_state["quaternion_wxyz"] == [1., 0., 0., 0.]
-    assert result.feedback.violations[-1].code == "ROUTINE_ABORT"
+    assert result.feedback.violations[-1].code == "1069_ROUTINE_ABORT"
     assert result.feedback.violations[-1].observed["values"]["charge"] == pytest.approx(3600.)
     assert max(row["time_s"] for row in result.telemetry) == 2.
     assert max(row["time_s"] for row in result.feedback.resource_profiles) == 2.
@@ -61,7 +61,7 @@ def test_dynamic_precondition_is_checked_at_entry_not_last_state():
     schedule, result = spacecraft_result(condition, "precondition")
     result = monitor_spacecraft(schedule, result)
     assert result.final_state["time_s"] == 1.
-    assert result.feedback.violations[-1].code == "ROUTINE_PRECONDITION"
+    assert result.feedback.violations[-1].code == "1087_ROUTINE_PRECONDITION"
     assert [a.name for a in result.executed_actions] == ["before"]
 
 
@@ -126,7 +126,7 @@ def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(mon
     assert result.final_state["A"]["az_deg"] == pytest.approx(5.1)
     assert result.final_state["A"]["az_velocity_deg_s"] == pytest.approx(.1)
     checked = check_schedule(structural, dynamics=True)
-    assert checked.status == "INFEASIBLE" and "ROUTINE_ABORT" in {v.code for v in checked.violations}
+    assert checked.status == "INFEASIBLE" and "1069_ROUTINE_ABORT" in {v.code for v in checked.violations}
     assert structural.checked_hash == schedule_hash(structural)
 
 
@@ -152,7 +152,7 @@ def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monke
     assert movement.status == gds.DurationStatus.FEASIBLE and movement.end_state[-1] == 1.
     request.state = movement.end_state
     refused = providers.operation(request)
-    assert refused.status == gds.DurationStatus.INFEASIBLE and "ROUTINE_PRECONDITION" in refused.diagnostic
+    assert refused.status == gds.DurationStatus.INFEASIBLE and "1087_ROUTINE_PRECONDITION" in refused.diagnostic
 
 
 @pytest.mark.parametrize("threshold,feasible", [(4.9, True), (100., False)])

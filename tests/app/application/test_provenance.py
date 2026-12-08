@@ -45,5 +45,5 @@ def test_resume_rejects_changed_assets_before_operation(tmp_path, isolated_soap)
     result = jobs.get(job["id"])
     assert result["status"] == "FAILED" and "Версии изменились" in result["error"]
     assert json.loads((directory / "manifest.json").read_text())["state"] == "FAILED"
-    assert json.loads((directory / "error.json").read_text())["code"] == "VERSION_MISMATCH"
+    assert json.loads((directory / "error.json").read_text())["code"] == "1623_VERSION_MISMATCH"
     assert not (directory / "journal.json").exists()

@@ -34,6 +34,38 @@ def project_program(name, *, inputs, region=None, world=False, observations=None
     return manifest
 
 
+def valid_parameter_path_part(part):
+    """Accept an object key, a nonnegative index, or one named-record selector."""
+    if isinstance(part, dict) and len(part) == 1:
+        name, value = next(iter(part.items()))
+        return all(isinstance(item, str) and item for item in (name, value))
+    return type(part) is str or type(part) is int and part >= 0
+
+
+def resolve_parameter_target(entity, path):
+    """Resolve a named record in this exact snapshot, for both reading and access control."""
+    from planner.errors import PlannerError
+
+    value, resolved = entity, []
+    try:
+        for step in path:
+            if not valid_parameter_path_part(step):
+                raise KeyError(step)
+            if isinstance(step, dict) and isinstance(value, list):
+                key, expected = next(iter(step.items()))
+                matches = [i for i, row in enumerate(value) if isinstance(row, dict) and row.get(key) == expected]
+                if len(matches) != 1:
+                    raise KeyError(key)
+                step = matches[0]
+            if not (isinstance(value, list) and type(step) is int or isinstance(value, dict) and isinstance(step, str)):
+                raise KeyError(step)
+            value = value[step]
+            resolved.append(step)
+    except (KeyError, IndexError, TypeError):
+        raise PlannerError('SOURCE_PARAMETER_TARGET', 'Поле отсутствует или соответствует нескольким записям') from None
+    return resolved, value
+
+
 def object_name(source, binding, *, title):
     """Expose the name of a prepared world or model."""
     return {'symbol': 'main.py:' + source, 'title': title,

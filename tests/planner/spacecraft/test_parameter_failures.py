@@ -76,9 +76,9 @@ def test_samples_reach_real_soap_json_boundary_and_are_not_repeated_or_clipped()
 
 
 @pytest.mark.parametrize('change,code', [
-    ({'parameter_covariance': [[1., 2.], [2., 1.]]}, 'COVARIANCE_INVALID'),
-    ({'parameters': []}, 'COVARIANCE_INVALID'),
-    ({'extra': 1}, 'SOAP_PARAMETER_FAULT_INVALID'),
+    ({'parameter_covariance': [[1., 2.], [2., 1.]]}, '0235_COVARIANCE_INVALID'),
+    ({'parameters': []}, '0235_COVARIANCE_INVALID'),
+    ({'extra': 1}, '1226_SOAP_PARAMETER_FAULT_INVALID'),
 ])
 def test_bad_covariance_is_rejected_before_native(change, code):
     plan, registry, config = craft()
@@ -89,9 +89,9 @@ def test_bad_covariance_is_rejected_before_native(change, code):
 
 
 @pytest.mark.parametrize('path,unit,code', [
-    (['soap_payload', 'simulation', 'step'], 's', 'SOAP_PARAMETER_FAULT_INVALID'),
-    (['soap_payload', 'spacecraft', 'state_vector', 0], 'km', 'SOAP_PARAMETER_FAULT_INVALID'),
-    (['soap_payload', 'spacecraft', 'mass'], 's', 'UNIT_INCOMPATIBLE'),
+    (['soap_payload', 'simulation', 'step'], 's', '1226_SOAP_PARAMETER_FAULT_INVALID'),
+    (['soap_payload', 'spacecraft', 'state_vector', 0], 'km', '1226_SOAP_PARAMETER_FAULT_INVALID'),
+    (['soap_payload', 'spacecraft', 'mass'], 's', '1607_UNIT_INCOMPATIBLE'),
     (['soap_payload', 'control_systems', 'reaction_wheels', 'parameters', 0, 'acc_speed'], 'rad/s2', 'PARAMETER_'),
 ])
 def test_nonphysical_or_unconfirmed_input_is_rejected_before_f1(path, unit, code):

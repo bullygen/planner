@@ -63,7 +63,7 @@ class ArrayFluxEngine:
             applicability=['Неразрешённые источники в фазовом центре; постоянные станционные ошибки в пределах сеанса.',
                            'Неопределённости локально линеаризованы при заданном тепловом шуме и априорных ошибках станций.'])
         if not targets or not calibrators:
-            result.inference = {'status':'CALIBRATION_MISSING' if targets else 'NO_SCIENCE_DATA',
+            result.inference = {'status':'0182_CALIBRATION_MISSING' if targets else 'NO_SCIENCE_DATA',
                                 'calibrators':calibrators,'science_targets':targets}
             return result
         result_ready = max(r['correlation_ready_s'] for r in rows)+cfg['processing']['fit_latency_s'] if 'processing' in cfg else None

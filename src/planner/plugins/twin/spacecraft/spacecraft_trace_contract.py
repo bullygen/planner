@@ -36,7 +36,7 @@ def native_trace_coverage(rows, horizon_s, output_step_s):
                     failure = {"reason": "gap", "before_s": before, "after_s": after}
                     break
         if failure:
-            errors.append(Violation(name=f"coverage-{table}", code="SOAP_TRACE_INCOMPLETE",
+            errors.append(Violation(name=f"coverage-{table}", code="1230_SOAP_TRACE_INCOMPLETE",
                 message="Вывод SOAP не покрывает объявленную сетку: результат не подтверждён",
                 observed={"table": table, "maximum_gap_s": output_step_s, **failure}))
     return errors
@@ -48,15 +48,15 @@ def violation_affects_observation(violation, action):
     Интервальные балансы используют пересечение полуоткрытых интервалов.
     Критический отказ энергии/топлива сохраняет влияние на дальнейшие действия.
     """
-    if violation.code in {'VIRK_CONFIGURATION_INVALID', 'DOWNLINK_GEOMETRY_MISSING',
-                          'DOWNLINK_NOT_VISIBLE', 'MOUNT_DIRECTION_RATE_LIMIT', 'MOUNT_DYNAMICS_UNKNOWN'}:
+    if violation.code in {'1624_VIRK_CONFIGURATION_INVALID', '0324_DOWNLINK_GEOMETRY_MISSING',
+                          '0326_DOWNLINK_NOT_VISIBLE', '0740_MOUNT_DIRECTION_RATE_LIMIT', '0742_MOUNT_DYNAMICS_UNKNOWN'}:
         # Неудавшийся радиоканал изменяет чтение SSD и последующий баланс.
         # Само его совпадение по времени с наблюдением не портит запись.
         return action.name in violation.activity_ids
     if not violation.time_range:
         return True
     begin, end = violation.time_range[0], violation.time_range[-1]
-    if violation.code in {"BATTERY_CRITICAL", "PROPELLANT_RESERVE"} and begin <= action.get_end_s():
+    if violation.code in {"0116_BATTERY_CRITICAL", "0950_PROPELLANT_RESERVE"} and begin <= action.get_end_s():
         return True
     if begin == end:
         return action.start_s <= begin <= action.get_end_s()

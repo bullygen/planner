@@ -169,7 +169,7 @@ class SpacecraftObservations(ScenarioTask):
 
     TASK = 'spacecraft_observations'
     PARAMETERS_SCHEMA = object_schema({key: {'anyOf': [{'type': 'integer'}, {'type': 'string', 'pattern': '^[+-]?[0-9]+$'}]}
-                                 for key in ('offset', 'limit')}, error_code='OBSERVATION_PAGE_INVALID')
+                                 for key in ('offset', 'limit')}, error_code='0760_OBSERVATION_PAGE_INVALID')
     RESULT_TYPES = (dict,)
     READ_ONLY = True
 

@@ -98,7 +98,7 @@ def test_changed_instrument_execution_is_rejected_before_generation(monkeypatch)
         changed.name = 'changed-input'
         changed.executed_actions[0].parameters['instrument_ids'] = ['rx_b']
         answer = planner.run_task(changed, task='synthesize_instrument', instrument_id='rx_a', seed=1, raise_on_error=False)
-        assert not answer.ok and 'INSTRUMENT_EXECUTION_MISMATCH' in answer.error
+        assert not answer.ok and '0516_INSTRUMENT_EXECUTION_MISMATCH' in answer.error
     finally:
         planner.close()
 

@@ -77,9 +77,9 @@ def verify_packaged_inputs(service, connection, project_id, snapshot, manifest, 
     """Match inputs against the installed tutorial captured when its project was created."""
     from sqlalchemy import select
 
-    from aps_app.code.generators import signature
+    from aps_app.code.generators import matches_generator
     from aps_app.db.schema import project_forks, revisions
-    from planner.storage.local_project_store import digest
+    from planner.domain.content import digest
 
     # A fork can start with user edits. Its ultimate source has a server-created
     # initial revision, either an empty project or a particular installed tutorial.
@@ -115,6 +115,6 @@ def verify_packaged_inputs(service, connection, project_id, snapshot, manifest, 
                                object_name=name)
     if sources != source['files'] or manifest != previous:
         for identity in {owner['generator'] for _, owner in requested}:
-            if signature(manifest, sources, identity) != signature(previous, source['files'], identity):
+            if not matches_generator(manifest, sources, previous, source['files'], identity):
                 raise PlannerError('SOURCE_PREPARATION_STALE', 'Код подготовки изменён после создания проекта из примера',
                                    generator=identity)

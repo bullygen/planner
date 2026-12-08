@@ -19,8 +19,8 @@ from aps_app.workspaces.preparation import PreparedInputs
 from planner import MissionPlanner
 from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
-from planner.runtime.pipelines import pipeline_operation, validate_pipeline
-from planner.storage.local_project_store import digest, json_bytes
+from planner.workflow import pipeline_operation, validate_pipeline
+from planner.domain.content import digest, json_bytes
 
 
 EMPTY_PROGRAM = '# Пользовательская программа APS\n'
@@ -64,7 +64,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                                expected_version=expected, current_version=row['version'])
 
     def describe(self, row):
-        runtime = {'state': 'NOT_CONFIGURED', 'code': 'WORKSPACE_LAUNCHER_NOT_CONFIGURED'}
+        runtime = {'state': 'NOT_CONFIGURED', 'code': '1651_WORKSPACE_LAUNCHER_NOT_CONFIGURED'}
         if self.runtime_registry is not None:
             try:
                 endpoint = self.runtime_registry.resolve(row['id'])
@@ -91,7 +91,10 @@ class Workspaces(SourceMerges, PreparedInputs):
             previous = connection.execute(select(workspaces).where(workspaces.c.project_id == project,
                 workspaces.c.branch_id == branch, workspaces.c.user_id == actor)).mappings().first()
             if previous:
-                return self.describe(dict(previous))
+                row = dict(previous)
+                if graph_name and row['graph_name']:
+                    row = self._upgrade_physics(connection, row, access)
+                return self.describe(row)
             if current['head_revision'] != revision:
                 raise PlannerError('REVISION_CONFLICT', 'Ветка изменилась до создания рабочей области')
             original = self.projects._revision(connection, project, revision)
@@ -108,6 +111,8 @@ class Workspaces(SourceMerges, PreparedInputs):
                 files = {path: self.projects.store.read_artifact(project, ArtifactRef.from_dict(ref)).decode('utf-8') for path, ref in bundle['files'].items()}
                 applied_hash = ''
             elif source.get('format_id') == 'aps-project-source-2.0':
+                from aps_app.code.physical_sources import attach
+                source = attach(source,lambda name:snapshot.get_item(name).to_dict())
                 files = {**source['files'], 'aps-project.json': wire(source['manifest'])}
                 from aps_app.code.embedded import replace
                 from aps_app.code.project_source import symbol
@@ -126,6 +131,38 @@ class Workspaces(SourceMerges, PreparedInputs):
                 'created_at': now, 'updated_at': now}
             connection.execute(insert(workspaces).values(**row))
             return self.describe(row)
+
+    def _upgrade_physics(self, connection, row, access):
+        from aps_app.code.physical_sources import attach
+        from aps_app.code.project_source import MANIFEST
+        repository = self.repository(row['project_id'],row['id'])
+        paths = repository.files(row['head_commit'])
+        if MANIFEST not in paths:
+            return row
+        try:
+            description = json.loads(repository.content(row['head_commit'], MANIFEST))
+            if description.get('physical_worlds') or 'project' not in description.get('sections', {}):
+                return row
+            local = self.projection(row).document()
+        except (ValueError,PlannerError):
+            return row  # Keep a private unfinished Python edit intact.
+        revision = self.projects._revision(connection,row['project_id'],row['applied_revision'])
+        project = self.projects._snapshot(row['project_id'],revision)
+        def get(name):
+            item=project.get_item(name)
+            return item.to_dict() if item is not None else None
+        new = attach(local,get,paths)
+        if 'physical_worlds' not in new['manifest']:
+            return row
+        changes={path:text for path,text in new['files'].items() if local['files'].get(path)!=text}
+        changes[MANIFEST]=wire(new['manifest'])
+        commit=repository.prepare_files(changes,base=row['head_commit'],actor=row['user_id'],request_id='physical-worlds')
+        current=read_source(self.projects,row['project_id'],revision,project,access,row['graph_name'],connection=connection)
+        updated={'head_commit':commit,'version':row['version']+1,'updated_at':time.time()}
+        if current.get('bundle_hash')==row['applied_source_hash']:
+            updated['applied_source_hash']=attach(current,get,paths).get('bundle_hash',row['applied_source_hash'])
+        connection.execute(update(workspaces).where(workspaces.c.id==row['id']).values(**updated))
+        return row|updated
 
     def read(self, project, actor, workspace):
         with self.database.transaction() as connection:
@@ -154,6 +191,49 @@ class Workspaces(SourceMerges, PreparedInputs):
             return {'path': path, 'text': text, 'sha256': source_hash(text),
                     'version': row['version'], 'code_commit': selected}
 
+    def save_sketch(self, project, actor, workspace, *, version, revision, request_key, **drawing):
+        from aps_app.workspaces.sketch import files_for_sketch, preserve_edits
+        def prepare(connection, row, repository):
+            branch = self.projects._branch(connection,project,row['branch_id'])
+            if branch['head_revision'] != revision:
+                raise PlannerError('REVISION_CONFLICT','Проект изменился во время передачи эскиза')
+            snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
+            def get(name):
+                item = snapshot.get_item(name)
+                return item.to_dict() if item is not None else None
+            try:
+                changes = files_for_sketch(**drawing,revision=revision,get=get)
+                previous = {path:repository.content(row['head_commit'],path) for path in repository.files(row['head_commit'])
+                            if path.startswith('sketch/')}
+                preserve_edits(previous,changes)
+                return changes
+            except PlannerError:
+                raise
+            except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
+                raise PlannerError('WORLD_SOURCE_INVALID','Проверьте мир и граф перед передачей эскиза') from error
+        payload = {'kind':'sketch','version':version,'revision':revision,'drawing':drawing}
+        return self._save_files(project,actor,workspace,version,request_key,payload,prepare,'Эскиз с доски')
+
+    def read_sketch(self, project, actor, workspace):
+        from aps_app.workspaces.sketch import read_files
+        with self.database.transaction() as connection:
+            row = self._access(connection, project, actor, workspace)
+            repository = self.repository(project,workspace)
+            commit = row['head_commit']
+            files = {path.removeprefix('sketch/'):repository.content(commit,path)
+                     for path in repository.files(commit) if path.startswith('sketch/')}
+            if 'board.json' not in files:
+                raise PlannerError('DRAFT_NOT_FOUND','В рабочей области нет эскиза доски')
+            try:
+                revision = json.loads(files['board.json'])['revision']
+                snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
+                def get(name):
+                    item=snapshot.get_item(name)
+                    return item.to_dict() if item is not None else None
+                return {**read_files(files,get),'version':row['version']}
+            except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
+                raise PlannerError('WORLD_SOURCE_INVALID','Проверьте Python-файлы эскиза в рабочей области') from error
+
     def selection(self, project, actor, workspace):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
@@ -176,10 +256,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             return json.loads(record['response'])
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            previous = connection.execute(select(workspace_requests.c.response).where(
-                workspace_requests.c.id == record['id'])).scalar_one()
-            if previous:
-                return json.loads(previous)
+            if (saved := self._saved_response(connection, record)) is not None:
+                return saved
             try:
                 self.version(row, version)
                 branch = self.projects._branch(connection, project, row['branch_id'])
@@ -193,7 +271,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                             'position_encoding': 'utf-16', 'line_base': 0, 'range': source_range(text, selection_range)}
             except PlannerError as error:
                 return self._finish(connection, record, {'status': 'conflict' if error.code in {
-                    'REVISION_CONFLICT', 'WORKSPACE_CONFLICT', 'SELECTION_STALE'} else 'invalid',
+                    '1061_REVISION_CONFLICT', '1645_WORKSPACE_CONFLICT', '1189_SELECTION_STALE'} else 'invalid',
                     'code': error.code, 'message': error.message, 'request_id': record['id']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(selection_id=record['id']))
             return self._finish(connection, record, {'status': 'shared', 'selection': selected, 'request_id': record['id']})
@@ -225,32 +303,54 @@ class Workspaces(SourceMerges, PreparedInputs):
             return record, row
 
     @staticmethod
+    def _saved_response(connection, record):
+        response = connection.execute(select(workspace_requests.c.response).where(
+            workspace_requests.c.id == record['id'])).scalar_one()
+        return json.loads(response) if response else None
+
+    def _finish_once(self, project, actor, workspace, record, response, *, capability='edit'):
+        with self.database.transaction(write=True) as connection:
+            self._access(connection, project, actor, workspace, capability=capability, lock=True)
+            saved = self._saved_response(connection, record)
+            return saved if saved is not None else self._finish(connection, record, response)
+
+    def _preview(self, project, actor, workspace, request_key, payload, prepare):
+        record, _ = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
+        if record['response']:
+            return json.loads(record['response'])
+        summary = json.loads(record['payload'])['prepared']['summary']
+        return self._finish_once(project, actor, workspace, record, summary | {'request_id': record['id']})
+
+    @staticmethod
     def _finish(connection, record, response):
         connection.execute(update(workspace_requests).where(workspace_requests.c.id == record['id']).values(
             status=response['status'], response=wire(response)))
         return response
 
     def save(self, project, actor, workspace, *, version, changes, request_key, message=None):
-        record, _ = self._request(project, actor, workspace, request_key,
-            {'kind': 'save', 'version': version, 'changes': changes, **({'message': message} if message is not None else {})})
+        payload = {'kind':'save','version':version,'changes':changes, **({'message':message} if message is not None else {})}
+        return self._save_files(project,actor,workspace,version,request_key,payload,lambda *_:changes,message)
+
+    def _save_files(self, project, actor, workspace, version, request_key, payload, prepare, message):
+        record, _ = self._request(project,actor,workspace,request_key,payload)
         if record['response']:
             return json.loads(record['response'])
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
             # Re-read the receipt after acquiring the shared publication lock.
-            current = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-            if current:
-                return json.loads(current)
+            if (saved := self._saved_response(connection, record)) is not None:
+                return saved
             try:
                 self.version(row, version)
                 from aps_app.code.embedded import synchronized_changes
                 repository = self.repository(project,workspace)
+                changes = prepare(connection,row,repository)
                 synchronized = synchronized_changes(repository, row['head_commit'], changes)
                 additional = [path for path, text in synchronized.items() if path not in changes or changes[path] != text]
                 commit = repository.prepare_files(synchronized, base=row['head_commit'], actor=actor, request_id=record['id'],
                                                                  **({'message': message} if message is not None else {}))
             except PlannerError as error:
-                return self._finish(connection, record, {'status': 'conflict' if error.code == 'WORKSPACE_CONFLICT' else 'invalid',
+                return self._finish(connection, record, {'status': 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT','1061_REVISION_CONFLICT'} else 'invalid',
                     'code': error.code, 'request_id': record['id'], 'current_version': row['version']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(
                 head_commit=commit, version=version + 1, updated_at=time.time()))
@@ -301,6 +401,11 @@ class Workspaces(SourceMerges, PreparedInputs):
             revision = self.projects._revision(connection, project, base_revision)
             snapshot = self.projects._snapshot(project, revision)
             parsed = self.projection(row)
+            if hasattr(parsed, 'manifest') and parsed.manifest.get('physical_worlds'):
+                from aps_app.code.physical_sources import updates, configure_inputs
+                parsed, inputs = updates(parsed,snapshot)
+                with MissionPlanner(snapshot,plugins=self.projects.plugins,artifact_store=self.projects.store) as author:
+                    configure_inputs(author, inputs)
             effective_bindings = parsed.bindings if hasattr(parsed, 'bindings') else bindings
             if hasattr(parsed, 'bindings') and bindings and bindings != effective_bindings:
                 raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
@@ -334,44 +439,50 @@ class Workspaces(SourceMerges, PreparedInputs):
                 return {'text': text, 'context': {'workspace_id': workspace, 'code_commit': row['head_commit'], 'path': 'workflow.py',
                     'source_hash': source_hash(text), 'source_ref': reference.to_dict()}}
             try:
-                parsed = self.projection(row, graph_name=graph_name)
                 from aps_app.code.embedded import replace
                 from aps_app.code.project_source import MANIFEST, parse as parse_project, symbol
+                parsed = self.projection(row)
+                original_manifest = parsed.manifest
+                if graph_name and graph_name != parsed.entity['name']:
+                    parsed = parse_project(original_manifest, parsed.files, graph_name=graph_name)
+                declared = parsed.bindings
+                original = parsed.files
+                inputs = {}
+                if parsed.manifest.get('physical_worlds'):
+                    from aps_app.code.physical_sources import updates
+                    with self.database.transaction() as connection:
+                        snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,base_revision))
+                    parsed, inputs = updates(parsed,snapshot)
+                if bindings and bindings not in (declared,parsed.bindings):
+                    raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
                 entry = symbol(parsed.manifest['entrypoint'])[0]
                 canonical = replace(parsed.files[entry], parsed.manifest)
-                if canonical != parsed.files[entry]:
-                    edits = {entry: canonical, MANIFEST: wire(parsed.manifest)}
+                if canonical != original[entry] or inputs or parsed.manifest != original_manifest:
+                    edits = {path:text for path,text in parsed.files.items() if original.get(path)!=text}
+                    edits.update({entry: canonical, MANIFEST: wire(parsed.manifest)})
                     commit = repository.prepare_files(edits, base=row['head_commit'], actor=actor,
                                                       request_id=request_key, message='Версия графа ' + graph_name[:140])
                     parsed = parse_project(parsed.manifest, {**parsed.files, entry: canonical})
                     row = {**row, 'head_commit': commit}
-                if bindings and bindings != parsed.bindings:
-                    raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
             except PlannerError as error:
                 return {'invalid': error.code, 'code_commit': row['head_commit']}
             return {'text': parsed.text, 'context': self.code_context(project, row, parsed=parsed),
-                    'source_project': {'manifest': parsed.manifest, 'files': parsed.files}, 'bindings': parsed.bindings}
+                    'source_project': {'manifest': parsed.manifest, 'files': parsed.files}, 'bindings': parsed.bindings, 'physical_inputs':inputs, 'graph_name':parsed.entity['name']}
         record, row = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
         if record['response']:
             return json.loads(record['response'])
         prepared = json.loads(record['payload'])['prepared']
         if 'invalid' in prepared:
-            with self.database.transaction(write=True) as connection:
-                self._access(connection, project, actor, workspace, capability='edit', lock=True)
-                existing = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-                return json.loads(existing) if existing else self._finish(connection, record,
-                    {'status': 'invalid', 'code': prepared['invalid'], 'request_id': record['id'], 'code_commit': prepared['code_commit']})
+            return self._finish_once(project, actor, workspace, record, {'status': 'invalid', 'code': prepared['invalid'],
+                'request_id': record['id'], 'code_commit': prepared['code_commit']})
+        graph_name=prepared.get('graph_name',graph_name)
         hook = WorkspacePublication(self, project, actor, workspace, version, record, prepared['context'], graph_name)
+        hook.physical_inputs = prepared.get('physical_inputs', {})
         response = self.projects.configure(project, row['branch_id'], actor, base_revision=base_revision,
             entity={'name': graph_name}, source_text=prepared['text'], code_edit=True, bindings=prepared.get('bindings', bindings),
             source_guard=source_guard, publication=hook, source_project=prepared.get('source_project'), source_origin=row['graph_name'] or None)
         if response['status'] != 'accepted':
-            with self.database.transaction(write=True) as connection:
-                self._access(connection, project, actor, workspace, lock=True)
-                existing = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-                if existing:
-                    return json.loads(existing)
-                self._finish(connection, record, response)
+            return self._finish_once(project, actor, workspace, record, response, capability='read')
         return response
 
     def submit(self, project, actor, workspace, *, version, bindings, budget, environment, request_key, attribution=None):
@@ -451,22 +562,13 @@ class Workspaces(SourceMerges, PreparedInputs):
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
                 planner.validate_request('run_script', entity, {})
         except PlannerError as error:
-            with self.database.transaction(write=True) as connection:
-                self._access(connection, project, actor, workspace, capability='edit', lock=True)
-                existing = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-                if existing:
-                    return json.loads(existing)
-                return self._finish(connection, record, {'status': 'invalid', 'code': error.code, 'request_id': record['id']})
+            return self._finish_once(project, actor, workspace, record,
+                {'status': 'invalid', 'code': error.code, 'request_id': record['id']})
         hook = ScriptPublication(self, project, actor, workspace, version, record, prepared['context'], name)
         response = self.projects.configure(project, row['branch_id'], actor, base_revision=base_revision,
             entity=prepared['entity'], publication=hook)
         if response['status'] != 'accepted':
-            with self.database.transaction(write=True) as connection:
-                self._access(connection, project, actor, workspace, capability='edit', lock=True)
-                existing = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == record['id'])).scalar_one()
-                if existing:
-                    return json.loads(existing)
-                self._finish(connection, record, response)
+            return self._finish_once(project, actor, workspace, record, response)
         return response
 
     def submit_script(self, project, actor, workspace, *, version, script_request, budget, environment, request_key, attribution=None):
@@ -532,8 +634,7 @@ class WorkspacePublication:
 
     def existing(self, connection):
         self.service._access(connection, self.project, self.actor, self.workspace, capability='edit')
-        response = connection.execute(select(workspace_requests.c.response).where(workspace_requests.c.id == self.record['id'])).scalar_one()
-        return json.loads(response) if response else None
+        return self.service._saved_response(connection, self.record)
 
     def accepted(self, connection, revision, draft_id):
         branch = connection.execute(select(workspaces.c.branch_id).where(workspaces.c.id == self.workspace)).scalar_one()

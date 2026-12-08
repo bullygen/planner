@@ -12,7 +12,7 @@ const events=[],errors=[],responses=[];
 page.on('pageerror',e=>errors.push(String(e)));
 page.on('response',r=>{const u=new URL(r.url());if(u.pathname.endsWith('/calendar/series') && u.searchParams.has('field'))
     responses.push({job:u.pathname.split('/').at(-3),field:u.searchParams.get('field'),status:r.status()});});
-const pane=page.getByRole('dialog',{name:'Календарь расписания'});
+const pane=page.getByRole('region',{name:'Календарь расписания'});
 const fig=pane.locator('.aps-calendar-figure');
 const jobs=pane.getByRole('combobox',{name:/Задание ветви/});
 async function select(kind){
@@ -21,7 +21,7 @@ async function select(kind){
     if(kind==='invalid'){
         await expect(pane.getByRole('status')).toHaveText('FAILED');
         await expect(pane.getByRole('alert')).toBeVisible();
-        await expect(pane.getByRole('alert').first()).toContainText('SPECTRUM_INPUT');
+        await expect(pane.getByRole('alert').first()).toContainText('1816_SPECTRUM_INPUT');
         await expect(fig).toHaveCount(0);
         events.push({kind,error:await pane.getByRole('alert').first().innerText()});
         return;

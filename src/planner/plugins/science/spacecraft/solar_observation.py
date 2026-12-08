@@ -1,22 +1,18 @@
-"""Executed exposures -> independent scalar measurements -> solar-event evaluator.
+"""Use completed exposures to build independent scalar measurements for the solar-event evaluator.
 
 The source light curve is separate from the event catalogue. Random draws are
 keyed by acquisition, so downlink changes do not alter the source measurement.
 """
 
-import json
 import math
 from bisect import bisect_left, bisect_right
 from copy import deepcopy
-from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
-from jsonschema import Draft202012Validator
-from referencing import Registry
 
 from planner.runtime.registry import engine_spec
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.instrumentation.temporal_measurement import piecewise_exposure_mean
 from planner.physics.instrumentation.temporal_measurement import white_noise_mean_sigma
 from planner.plugins.science.spacecraft.solar_events import solar_dataset
@@ -31,21 +27,15 @@ from planner.ports.runtime_budget import memory_budget_bytes
 from planner.storage.local_project_store import digest
 
 
-@lru_cache(maxsize=1)
 def observer_schema():
-    return json.loads(Path(__file__).with_name('schemas').joinpath('solar-observer-1.0.json').read_text())
+    return packaged_validator(__package__, 'solar-observer-1.0').schema
 
 
 def configuration(scenario):
     config = scenario.config.get('science', {}).get('solar')
-    try:
-        json.dumps(config, allow_nan=False)
-        error = next(Draft202012Validator(observer_schema(), registry=Registry()).iter_errors(config), None)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise PlannerError('SOLAR_OBSERVER_INVALID', 'Нужна конечная JSON конфигурация солнечного прибора') from error
-    if error is not None:
-        raise PlannerError('SOLAR_OBSERVER_INVALID', 'Неверная конфигурация солнечного прибора',
-                           path=list(error.absolute_path), reason=error.message)
+    validate_science_data(config, packaged_validator(__package__, 'solar-observer-1.0'),
+        code='1245_SOLAR_OBSERVER_INVALID', invalid_json='Нужна конечная JSON конфигурация солнечного прибора',
+        invalid_schema='Неверная конфигурация солнечного прибора')
     registry = validate_solar_data(config['context'], [])
     freshness=config['context'].get('freshness')
     if freshness and freshness['receiver_id']!=config['source_model']['receiver_id']:
@@ -59,7 +49,7 @@ def _value(registry, name, unit, unknown):
     try:
         return registry.get(name).require_value(unit)
     except PlannerError as error:
-        if error.code not in ('PARAMETER_NOT_FOUND', 'PARAMETER_VALUE_UNKNOWN', 'PARAMETER_SOURCE_UNKNOWN'):
+        if error.code not in ('0856_PARAMETER_NOT_FOUND', '0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN'):
             raise
         unknown.append({'parameter_id': name, 'reason': error.code})
         return None
@@ -69,6 +59,7 @@ class SolarObservationEngine(SingleDishObservationEngine):
     """Scalar calibrated-unit model with an explicit source, noise and receiver."""
 
     IMPLEMENTATION_FILES = SingleDishObservationEngine.IMPLEMENTATION_FILES | {
+        'schema_validation': '../../../ports/schema.py',
         'schema': 'schemas/solar-observer-1.0.json', 'data_schema': 'schemas/solar-event-observations-1.0.json',
         'solar_data': 'solar_events.py', 'mean': '../../../physics/instrumentation/temporal_measurement.py',
         'parameters': '../../parameters.py', 'parameter_schema': '../../parameter-registry-1.0.schema.json',

@@ -90,7 +90,7 @@ function ExternalAccess({ project, branch }: PanelProps) {
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const reply = await response.json();
       if (reply.result?.serverInfo?.name !== 'APS') throw new Error('Сервер APS не подтвердил протокол');
-      setMessage('Браузер подключился к APS MCP, ' + reply.result.protocolVersion);
+      setMessage('Браузер подключился к APS MCP.');
     } catch (error) { setMessage('Не удалось проверить подключение. ' + String(error)); } finally { setBusy(false); }
   }
   return <section>

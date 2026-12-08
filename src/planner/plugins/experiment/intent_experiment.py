@@ -1,4 +1,4 @@
-"""Common research family for existing ExperimentIntent -> evaluate pipelines.
+"""Run the evaluate operation on existing ExperimentIntent objects.
 
 Methods select an installed scheduler and its explicit GDS settings; the physical
 scenario, goals and L3/L4 models remain the frozen case input. Other families can

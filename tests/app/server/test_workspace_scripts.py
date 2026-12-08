@@ -50,7 +50,7 @@ def test_invalid_python_keeps_file_and_request_without_changing_branch(rig):
     workspaces.save(project, 'owner', workspace['id'], version=1, changes={'main.py': 'unfinished('}, request_key='edit')
     failed = workspaces.apply_script(project, 'owner', workspace['id'], version=2, base_revision=workspace['base_revision'],
         name='broken', configuration=config, request_key='invalid')
-    assert failed['status'] == 'invalid' and failed['code'] == 'SCRIPT_SYNTAX'
+    assert failed['status'] == 'invalid' and failed['code'] == '1187_SCRIPT_SYNTAX'
     assert projects.read(project, 'work', 'owner')['revision'] == workspace['base_revision']
     assert workspaces.read_file(project, 'owner', workspace['id'], 'main.py')['text'] == 'unfinished('
     assert workspaces.draft(project, 'owner', workspace['id'], failed['request_id'])['payload']['configuration'] == config
@@ -65,5 +65,5 @@ def test_private_workspace_and_unpublished_artifact_cannot_be_borrowed(rig):
     private = projects.store.put_artifact(project, b'not present in accepted revision')
     failed = workspaces.apply_script(project, 'owner', workspace['id'], version=1, base_revision=workspace['base_revision'],
         name='forbidden-input', configuration=config | {'inputs': {'private': private.to_dict()}}, request_key='bad-input')
-    assert failed['code'] == 'SCRIPT_INPUT_FORBIDDEN'
+    assert failed['code'] == '1176_SCRIPT_INPUT_FORBIDDEN'
     assert projects.read(project, 'work', 'owner')['revision'] == workspace['base_revision']

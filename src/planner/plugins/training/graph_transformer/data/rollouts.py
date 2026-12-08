@@ -222,7 +222,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
             if twin is not None and retain_failure is not None:
                 retain_failure(planner, twin, label)
             control.check()
-            if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.code.startswith('LABEL_SOURCE_')):
+            if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.symbol.startswith('LABEL_SOURCE_')):
                 raise
             unchanged(adapter, adapter_version)
             if twin is not None:
@@ -373,7 +373,7 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
         except Exception as error:
             control.check()
             if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or
-                    error.code.startswith('LABEL_SOURCE_') or error.code == 'TRAINING_SCIENCE_INVALID'):
+                    error.symbol.startswith('LABEL_SOURCE_') or error.code == '1561_TRAINING_SCIENCE_INVALID'):
                 raise
             unchanged(observation, engines['observation']['passport'], intent.scenario)
             unchanged(science_engine, engines['science']['passport'], intent.scenario)

@@ -273,7 +273,8 @@ def project_series(project, publications, job, output, plan, step, field, start,
     def samples(points):
         return window_groups(points,start,end,offset=group_offset,limit=group_limit,line_context=line_context)
 
-    from aps_app.projects.calendar_spatial import station_rows,position_spec,geographic_zones
+    from planner.physics.telemetry.spatial import station_rows, geographic_zones
+    from planner.physics.telemetry import position_series
     spatial=['map'] if field is None and (next(station_rows(plan),None) is not None or geographic_zones(plan)['features']) else []
     fields, baseline_datasets = [], []
     titles = carrier_titles(world)
@@ -284,7 +285,7 @@ def project_series(project, publications, job, output, plan, step, field, start,
         prefix=source+'/values:'
         if field is not None and not (field.startswith(source+':') or field.startswith(prefix)):
             continue
-        if field is None and trace_field=='telemetry' and 'orbit' not in spatial and position_spec(entity,plan):
+        if field is None and trace_field=='telemetry' and 'orbit' not in spatial and position_series(entity, plan.scenario):
             spatial.append('orbit')
         rows = saved_rows(store, project.name, owner, trace_field)
         units=raw.published_units(entity)

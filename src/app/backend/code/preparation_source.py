@@ -12,7 +12,7 @@ from aps_app.code.project_source import manifest, parse, source_paths
 from aps_app.scripts.spec import load_bundle
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def check_bundle_sources(description, bundle):
@@ -59,6 +59,16 @@ def signature(description, files):
     # Input lookups outside the region remain in the source hash.
     description['sections']['program'] = {key: program[key] for key in
         ('symbol', 'planner_parameter', 'project_parameter')}
+    worlds = description.pop('physical_worlds', {})
+    if worlds:
+        # The input generator runs its independent baseline; the interactive program loads the authored worlds.
+        from aps_app.code.physical_sources import original_builder
+        from aps_app.code.project_source import symbol
+        project_path = symbol(description['sections']['project']['symbol'])[0]
+        selected[project_path] = original_builder(selected[project_path],worlds.values())
+        for stem in worlds.values():
+            selected.pop(stem+'.py', None)
+            selected.pop(stem+'_inputs.json', None)
     return {'format_id': 'aps-preparation-source-1.0', 'mode': mode,
             'manifest_hash': digest(description),
             'files': {path: source_hash(text) for path, text in selected.items()}}

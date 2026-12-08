@@ -47,7 +47,7 @@ def add_graph(ranges, graph):
         entry[name]['maximum'] = max(entry[name]['maximum'], size)
 
 
-def validate_ranges(value, *, error_code='MODEL_CONTRACT_INVALID', maximum_instances=None):
+def validate_ranges(value, *, error_code='0698_MODEL_CONTRACT_INVALID', maximum_instances=None):
     """Проверить целые границы; отсутствие старой записи не заменять нулём."""
     if value is None:
         return
@@ -86,9 +86,9 @@ def assess_graph_size(graph, reference):
     try:
         sizes = graph_size(graph)
     except PlannerError:
-        return {'status': 'invalid_graph', 'reasons': ['GRAPH_SIZE_INVALID'], 'observed': None, 'reference': None}
+        return {'status': 'invalid_graph', 'reasons': ['0480_GRAPH_SIZE_INVALID'], 'observed': None, 'reference': None}
     if entry is None:
-        return {'status': 'reference_missing', 'reasons': ['VALIDATION_GRAPH_SIZE_MISSING'],
+        return {'status': 'reference_missing', 'reasons': ['1619_VALIDATION_GRAPH_SIZE_MISSING'],
                 'observed': sizes, 'reference': None}
     reasons = [name.upper() + '_COUNT_OUTSIDE_VALIDATION' for name in FIELDS
                if not entry[name]['minimum'] <= sizes[name] <= entry[name]['maximum']]

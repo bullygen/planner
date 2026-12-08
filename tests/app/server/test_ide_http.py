@@ -19,7 +19,7 @@ def test_secure_parent_cookie_and_no_unconfigured_host_process_fallback(tmp_path
         client.post(base + '/branches', json={'revision': project['revision'], 'branch_id': 'work'})
         workspace = client.post(base + '/workspaces', json={'branch_id': 'work', 'revision': project['revision'], 'graph_name': ''}).json()
         endpoint = base + '/workspaces/' + workspace['id'] + '/open'
-        assert client.post(endpoint, json={'url': 'http://127.0.0.1:9999'}).json()['code'] == 'INPUT_INVALID'
-        assert client.post(endpoint, json={}).json()['code'] == 'WORKSPACE_LAUNCHER_NOT_CONFIGURED'
+        assert client.post(endpoint, json={'url': 'http://127.0.0.1:9999'}).json()['code'] == '0511_INPUT_INVALID'
+        assert client.post(endpoint, json={}).json()['code'] == '1651_WORKSPACE_LAUNCHER_NOT_CONFIGURED'
     with TestClient(app, base_url='https://testserver') as legacy:
         assert legacy.get('/api/session', headers={'Cookie': 'planner_session=' + cookie}).status_code == 401

@@ -70,18 +70,18 @@ def test_generic_request_retains_opaque_physics_and_is_independent():
 
 
 @pytest.mark.parametrize('change,code', [
-    ({'contract_version': '2.0'}, 'SIMULATOR_CONTRACT_UNSUPPORTED'),
-    ({'request_id': ''}, 'SIMULATOR_REQUEST_INVALID'), ({'simulator': 'other'}, 'SIMULATOR_ID_MISMATCH'),
-    ({'operation': 'create_session'}, 'SIMULATOR_OPERATION_UNSUPPORTED'),
-    ({'payload': []}, 'SIMULATOR_REQUEST_INVALID'), ({'payload': {'bad': float('nan')}}, 'SIMULATOR_REQUEST_INVALID'),
-    ({'options': {'timeout_seconds': True}}, 'SIMULATOR_OPTIONS_INVALID'),
-    ({'options': {'timeout_seconds': 0}}, 'SIMULATOR_OPTIONS_INVALID'),
-    ({'options': {'timeout_seconds': float('inf')}}, 'SIMULATOR_REQUEST_INVALID'),
-    ({'options': {'branch': 'master'}}, 'SIMULATOR_OPTIONS_INVALID'),
-    ({'options': {'actions': None}}, 'SIMULATOR_OPTIONS_INVALID'),
-    ({'options': {'actions': [{'kind': 'invented'}]}}, 'SIMULATOR_OPTIONS_INVALID'),
-    ({'operation': 'validate', 'options': {'native': 'true'}}, 'SIMULATOR_OPTIONS_INVALID'),
-    ({'operation': 'validate', 'options': {'timeout_seconds': 2.}}, 'SIMULATOR_OPTIONS_INVALID'),
+    ({'contract_version': '2.0'}, '1200_SIMULATOR_CONTRACT_UNSUPPORTED'),
+    ({'request_id': ''}, '1206_SIMULATOR_REQUEST_INVALID'), ({'simulator': 'other'}, '1201_SIMULATOR_ID_MISMATCH'),
+    ({'operation': 'create_session'}, '1203_SIMULATOR_OPERATION_UNSUPPORTED'),
+    ({'payload': []}, '1206_SIMULATOR_REQUEST_INVALID'), ({'payload': {'bad': float('nan')}}, '1206_SIMULATOR_REQUEST_INVALID'),
+    ({'options': {'timeout_seconds': True}}, '1204_SIMULATOR_OPTIONS_INVALID'),
+    ({'options': {'timeout_seconds': 0}}, '1204_SIMULATOR_OPTIONS_INVALID'),
+    ({'options': {'timeout_seconds': float('inf')}}, '1206_SIMULATOR_REQUEST_INVALID'),
+    ({'options': {'branch': 'master'}}, '1204_SIMULATOR_OPTIONS_INVALID'),
+    ({'options': {'actions': None}}, '1204_SIMULATOR_OPTIONS_INVALID'),
+    ({'options': {'actions': [{'kind': 'invented'}]}}, '1204_SIMULATOR_OPTIONS_INVALID'),
+    ({'operation': 'validate', 'options': {'native': 'true'}}, '1204_SIMULATOR_OPTIONS_INVALID'),
+    ({'operation': 'validate', 'options': {'timeout_seconds': 2.}}, '1204_SIMULATOR_OPTIONS_INVALID'),
 ])
 def test_invalid_envelope_never_calls_backend(adapter_fixture, change, code):
     with pytest.raises(PlannerError, match=code):
@@ -146,7 +146,9 @@ def test_result_preserves_failure_status_and_artifacts(adapter_fixture, status):
         artifacts={'stderr': '/literal/stderr'})
     data.backend.run = lambda *a, **k: result
     returned = data.adapter.run(request())
-    assert returned.to_dict() == {**result.to_dict(), 'request_id': 'literal-request'}
+    expected = result.to_dict()
+    expected['issues'][0].update(code='0000_EXTERNAL_ERROR', source_code='LITERAL')
+    assert returned.to_dict() == {**expected, 'request_id': 'literal-request'}
 
 
 def test_soap_backend_does_not_translate_unsupported_unknown_into_infeasible(adapter_fixture):

@@ -108,7 +108,7 @@ def test_event_replays_frozen_prefix_preserves_future_and_renews_configuration(c
     repeated = check_schedule(result, dynamics=True, spacecraft_twin=twin, revalidate_block_configuration=True)
     assert repeated.blocks[0].configuration_revalidation == result.blocks[0].configuration_revalidation
     tampered = result.clone(); tampered.scenario.config["sources"][-1]["ra_rad"] += .01
-    assert "CONFIG_HASH_MISMATCH" in {v.code for v in check_schedule(tampered).violations}
+    assert "0219_CONFIG_HASH_MISMATCH" in {v.code for v in check_schedule(tampered).violations}
     # Без физического pass новый config receipt не возникает.
     structural = check_schedule(draft, revalidate_block_configuration=True)
     assert not structural.blocks[0].configuration_revalidation
@@ -163,3 +163,23 @@ def test_event_pareto_evaluates_only_local_future_and_keeps_past(context, tmp_pa
     for evaluation in evaluations:
         assert evaluation.schedule.actions[0].to_dict() == parent.actions[0].to_dict()
         assert next(a for a in evaluation.schedule.actions if a.name == "fixed-future").to_dict() == parent.actions[-1].to_dict()
+
+
+def test_event_l1_can_change_a_previously_scheduled_future_observation(context, tmp_path):
+    parent, event, twin = context
+    parent.goals.get('fixed-future').windows = [TimeWindow(name='available', start_s=1260., end_s=4200.)]
+    parent = check_schedule(parent, dynamics=True, spacecraft_twin=twin, revalidate_block_configuration=True)
+    registry = default_registry()
+    registry.engines['scheduler','gds'] = GdsScheduler(spacecraft_twin=twin)
+    registry.engines['twin','soap'] = twin
+    project = MissionProject(name='future-observation-times')
+    project.add_item(parent)
+    planner = MissionPlanner(project, registry=registry, run_directory=tmp_path)
+    planner.run_task(parent, event=event, window_s=[1260., 4200.], goal_ids=['fixed-future'],
+        pareto={'trigger':'always', 'generations':1, 'population':4,
+            'variables':[{'kind':'preferred_start','goal_id':'fixed-future','bounds':[1260., 3000.]}]},
+        task='add_target_of_opportunity')
+    evaluations = [v for v in project.get_items() if v.__class__.__name__ == 'PlanEvaluation']
+    starts = {a.start_s for v in evaluations for a in v.schedule.actions if a.goal_id == 'fixed-future'}
+    assert len(starts) > 1
+    assert parent.actions[-1].start_s == 3000.

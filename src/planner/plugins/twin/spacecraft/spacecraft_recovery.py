@@ -153,7 +153,7 @@ def data_violations(execution):
         usable = intersect(usable_intervals(schedule, action, band, losses=losses) for band in bands)
         partial = action.kind not in CALIBRATIONS and action.parameters.get('partial_science_allowed', False)
         if not (duration(usable) > 0 if partial else usable == [[action.start_s, action.get_end_s()]]):
-            errors.append(Violation(name=f'recovery-data:{action.name}', code='RECOVERY_DATA_UNAVAILABLE',
+            errors.append(Violation(name=f'recovery-data:{action.name}', code='0988_RECOVERY_DATA_UNAVAILABLE',
                 message='Будущее наблюдение не сохраняет требуемые данные после отказа',
                 activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()]))
     return errors

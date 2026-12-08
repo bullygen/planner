@@ -179,7 +179,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
                 if state["requested"] and requested_at is None:
                     requested_at = time.monotonic()
                 if budget_error:
-                    forced = ("FAILED", "COMPUTE_BUDGET_EXHAUSTED: " + budget_error)
+                    forced = ("FAILED", "0212_COMPUTE_BUDGET_EXHAUSTED: " + budget_error)
                 elif requested_at is not None and time.monotonic() - requested_at >= limits["cancel_grace_s"]:
                     forced = ("PAUSED" if state["requested"] == "pause" else "CANCELLED",
                               "Принудительная остановка после периода сохранения checkpoint")
@@ -276,7 +276,7 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
                 # Сервер мог измениться после enqueue/resume. Недоступная
                 # ёмкость до Popen не должна лишать snapshot возможности resume.
                 waiting_for_resources = isinstance(error, PlannerError) and error.code in {
-                    "RESOURCE_CAPACITY_EXCEEDED", "RESOURCE_CAPS_INVALID", 'JOB_LEASE_EXPIRED'}
+                    "1026_RESOURCE_CAPACITY_EXCEEDED", "1028_RESOURCE_CAPS_INVALID", '0546_JOB_LEASE_EXPIRED'}
                 observed = jobs.get(current['id'])
                 if observed['token'] != current['token'] or observed['fencing_token'] != current['fencing_token']:
                     # A late supervisor must not alter the next attempt's files or state.

@@ -3,12 +3,9 @@
 import json
 from copy import deepcopy
 from datetime import datetime, timezone
-from functools import lru_cache
-from importlib.resources import files
-
-from jsonschema import Draft202012Validator
 
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.core.storage import by_role, iter_records, read_json, require_storage
 from planner.storage.local_project_store import atomic_json, digest
 
@@ -78,25 +75,13 @@ def merge_source_metadata(first, second):
             **{key: _engines([*first[key], *second[key]]) for key in ("simulators", "l4_generators")}}
 
 
-@lru_cache(maxsize=1)
-def _validator():
-    schema = json.loads(files(__package__).joinpath('schemas/dataset-manifest-1.0.json').read_text())
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
-
-
 def validate_dataset_manifest(value):
     """Проверить конечный JSON, обязательные поля, counts и content identity."""
-    try:
-        json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as error:
-        raise PlannerError("DATASET_MANIFEST_INVALID", "Manifest должен быть конечным JSON") from error
-    errors = list(_validator().iter_errors(value))
-    if errors:
-        raise PlannerError("DATASET_MANIFEST_INVALID", "Неполный или неверный DatasetManifest",
-                           paths=[list(error.absolute_path) for error in errors])
+    validate_record(value, packaged_validator(__package__, 'dataset-manifest-1.0'),
+        code='0245_DATASET_MANIFEST_INVALID', invalid_json='Manifest должен быть конечным JSON',
+        invalid_schema='Неполный или неверный DatasetManifest', all_paths=True)
     from planner.plugins.training.graph_transformer.inference.graph_size_ood import validate_ranges
-    validate_ranges(value.get('validation_graph_size'), error_code='DATASET_MANIFEST_INVALID',
+    validate_ranges(value.get('validation_graph_size'), error_code='0245_DATASET_MANIFEST_INVALID',
                     maximum_instances=value['splits'].get('validation', 0))
     # JSON Schema date-time зависит от optional format dependencies. Проверяем
     # календарь и явный часовой пояс стандартной библиотекой в любой поставке.

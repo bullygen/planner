@@ -114,7 +114,7 @@ def test_uncertain_executor_stop_retains_reservation(context, monkeypatch):
     claim = jobs.claim(job_id=job['id'])
     def uncertain(*_args, lifecycle, **_kwargs):
         lifecycle['launch_attempted'] = True
-        raise PlannerError('JOB_EXECUTOR_NOT_STOPPED', 'fixture: launcher cannot prove stop')
+        raise PlannerError('0538_JOB_EXECUTOR_NOT_STOPPED', 'fixture: launcher cannot prove stop')
     monkeypatch.setattr('aps_app.jobs.worker._supervise_job', uncertain)
     with pytest.raises(PlannerError, match='JOB_EXECUTOR_NOT_STOPPED'):
         supervise_job(store, jobs, claim)
@@ -128,7 +128,7 @@ def test_expired_prelaunch_claim_is_paused_after_stop_proof(context, monkeypatch
     def expire_before_start(*_args, **_kwargs):
         with jobs.queue.database.transaction(write=True) as connection:
             connection.execute(update(job_leases).where(job_leases.c.job_id == job['id']).values(deadline=0.))
-        raise PlannerError('JOB_LEASE_EXPIRED', 'fixture: preparation outlasted lease')
+        raise PlannerError('0546_JOB_LEASE_EXPIRED', 'fixture: preparation outlasted lease')
     monkeypatch.setattr('aps_app.jobs.worker._supervise_job', expire_before_start)
     run_worker(store.root, once=True, job_id=job['id'])
     final = jobs.get(job['id'])

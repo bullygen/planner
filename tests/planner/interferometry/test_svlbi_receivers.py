@@ -186,7 +186,7 @@ def test_manual_edits_and_repaired_vector_recheck_physical_mode(change):
     else:
         target = next(a for a in plan.actions if a.kind == 'science_scan')
         target.parameters[change] = {'bands': ['GP3'], 'recording_streams': [], 'additional_power_w': 0.}[change]
-    assert 'RECEIVER_MODE_MISMATCH' in {v.code for v in check_schedule(plan).violations}
+    assert '0976_RECEIVER_MODE_MISMATCH' in {v.code for v in check_schedule(plan).violations}
 
 
 def test_selected_band_reaches_full_ariadna_visibility_and_noise():

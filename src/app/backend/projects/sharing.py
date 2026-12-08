@@ -2,13 +2,13 @@
 
 import json
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 
 from aps_app.code.storage import read_source
 from aps_app.db.schema import members, projects
 from aps_app.projects.access import policy, project_view, require
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 class ProjectSharing:
@@ -31,6 +31,24 @@ class ProjectSharing:
                 .order_by(projects.c.id).limit(limit + 1)).mappings().all()
             return {'projects': [dict(row) for row in rows[:limit]],
                     'next_after': rows[limit - 1]['id'] if len(rows) > limit else None}
+
+    def remove_project(self, project_id, actor):
+        with self.database.transaction(write=True) as connection:
+            row = connection.execute(select(projects.c.owner, projects.c.ready).where(
+                projects.c.id == project_id).with_for_update()).first()
+            if row is None or row.owner != actor:
+                self._access(connection, project_id, actor)
+                raise PlannerError('PROJECT_FORBIDDEN', 'Удалить проект может только владелец')
+            if row.ready:
+                # Keep the protected namespace and pinned results available to existing jobs.
+                self._event(connection, project_id, 'project.deleted')
+                connection.execute(update(projects).where(projects.c.id == project_id)
+                                   .values(ready=0, public_revision=None))
+                connection.execute(delete(members).where(members.c.project_id == project_id))
+            elif connection.execute(select(members.c.user_id).where(
+                    members.c.project_id == project_id).limit(1)).first():
+                raise PlannerError('PROJECT_NOT_FOUND', 'Проект ещё не создан')
+            return {'deleted': True}
 
     def visibility(self, project_id, actor):
         with self.database.transaction() as connection:

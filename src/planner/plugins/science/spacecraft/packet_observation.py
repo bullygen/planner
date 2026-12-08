@@ -1,4 +1,4 @@
-"""Spacecraft L3 -> complete usable action/band products and receiver timestamps.
+"""Build products for complete, usable actions and bands from spacecraft L3 and record receiver times.
 
 Granularity and generation timestamp are explicit. Partial raw frames remain in
 the resource ledger; they are not fabricated as complete scientific products.
@@ -78,7 +78,7 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
                     rates = recording_rates(streams, len(scene.config['resources']['storage']['capacity_bytes']),
                                             parameter_registry=scene.config.get('parameter_registry'))
                 except PlannerError as error:
-                    if error.code not in ('RECORDING_RATE_UNKNOWN', 'PARAMETER_NOT_FOUND', 'PARAMETER_VALUE_UNKNOWN', 'PARAMETER_SOURCE_UNKNOWN'):
+                    if error.code not in ('0986_RECORDING_RATE_UNKNOWN', '0856_PARAMETER_NOT_FOUND', '0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN'):
                         raise
                     unavailable.append({'action_id': action.name, 'band': band, 'reason': error.code})
                     history_complete = False; intervals_by_band.append([]); continue

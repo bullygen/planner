@@ -6,7 +6,7 @@ from aps_app.code.managed import generate, parse, source_hash
 from aps_app.projects.access import contains, encode, require
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def source_identity(source):

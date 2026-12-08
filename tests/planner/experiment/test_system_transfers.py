@@ -177,11 +177,19 @@ def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
     from planner import MissionPlanner
     with MissionPlanner(project) as planner:
         world = project.get_item('two-spacecraft')
-        bound = planner.run_task(world, task='bind_experiment_system')
-        program = planner.run_task(bound, task='compile_experiment_system')
+        program = planner.prepare(world)
         models = model_programs(program.scenario)
-        for name, owner in [('transmitting-spacecraft','body'),('second-spacecraft','second-body')]:
-            common = program.goals.items[name+'/acquire-source']
-            assert common.resources == [owner] and common.kind == 'slew'
-            assert models[name][1][common.name] == ['acquire-source']
-            assert models[name][0].goals.items['acquire-source'].parameters['pointing_at_end']
+        checked = planner.schedule(program)
+        execution = planner.simulate(checked)
+        assert execution.success
+        controls = execution.provenance['model_controls']
+        required = {}
+        for name in ('transmitting-spacecraft', 'second-spacecraft'):
+            local_goals = models[name][1]['record-signal']
+            turns = [a for a in controls[name] if a['parameters'].get('transition_to') in local_goals]
+            assert len(turns) == 1
+            turn = turns[0]
+            assert turn['parameters']['pointing_at_end']
+            assert turn['provenance']['native_duration']['is_observed']
+            required[name] = turn['duration_s']
+        assert required['transmitting-spacecraft'] != required['second-spacecraft']

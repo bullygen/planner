@@ -6,6 +6,7 @@ import math
 import numpy as np
 from scipy.constants import c
 
+from planner.physics.astrometry import ARRAY_VISIBILITY_FORMAT as FORMAT
 from planner.domain import SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -21,7 +22,6 @@ from planner.runtime.system_science import iter_system_executions
 from planner.ports.runtime_budget import check_budget
 from planner.storage.local_project_store import digest
 
-FORMAT = 'array-point-visibility-1.0'
 ERROR_FIELDS = ('log_gain_std', 'phase_std_rad', 'clock_std_s', 'orbit_std_m')
 UNITS = {'time_s':'s', 'start_s':'s', 'end_s':'s', 'exposure_s':'s', 'available_at_s':'s', 'correlation_ready_s':'s', 'data_age_at_arrival_s':'s',
          'frequency_hz':'Hz', 'bandwidth_hz':'Hz', 'delay_s':'s', 'u_lambda':'1', 'v_lambda':'1',
@@ -110,6 +110,7 @@ class ArrayVisibilityEngine:
                             'stream':'../../twin/spacecraft/spacecraft_storage.py',
                             'receiver_bands':'../../../physics/instrumentation/instrument_bands.py',
                             'ground_recorder':'../../twin/antenna/station_recording.py', 'array':'ariadna_array.py','native':'ariadna.py','orbit':'../spacecraft/ariadna_orbit.py',
+                            'orbit_sampling': '../../../physics/astrometry/ariadna_sampling.py',
                             'receipt':'../spacecraft/spacecraft_delivery.py','sensitivity':'../svlbi.py',
                             'execution':'../../../runtime/system_science.py'}
 

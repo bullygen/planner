@@ -39,8 +39,8 @@
 Вне учебного режима нужны `provenance.synthetic=False` и непустые ссылки
 `coordinates`, `availability`, `bands`. При расчёте чувствительности —
 также `sefd`. Проверка наличия ссылок не устанавливает истинность измерений.
-Ошибки структуры дают `SVLBI_GROUND_ARRAY_INVALID`, неполное происхождение
-рабочих данных — `SVLBI_GROUND_EVIDENCE_REQUIRED`.
+Ошибки структуры дают `1359_SVLBI_GROUND_ARRAY_INVALID`, неполное происхождение
+рабочих данных — `1360_SVLBI_GROUND_EVIDENCE_REQUIRED`.
 
 <!-- example: runnable validate_space_ground_array -->
 ```python

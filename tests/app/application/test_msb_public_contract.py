@@ -15,7 +15,7 @@ def test_public_validation_errors_preserve_client_error_without_exposing_values(
     response = Response(error='private configuration /srv/private', error_type=error_type)
     with pytest.raises(PlannerError) as captured:
         operation_value(response)
-    assert captured.value.code == 'INPUT_INVALID'
+    assert captured.value.code == '0511_INPUT_INVALID'
     assert '/srv/private' not in str(captured.value)
     assert captured.value.details['error_type'] == error_type
 
@@ -24,7 +24,7 @@ def test_public_validation_errors_preserve_client_error_without_exposing_values(
 def test_unknown_and_handler_failures_remain_internal_errors(error_type):
     with pytest.raises(PlannerError) as captured:
         operation_value(Response(error='private implementation /srv/private', error_type=error_type))
-    assert captured.value.code == 'OPERATION_FAILED'
+    assert captured.value.code == '0792_OPERATION_FAILED'
     assert '/srv/private' not in str(captured.value)
 
 
@@ -32,7 +32,7 @@ def test_response_value_and_domain_error_code_keep_the_public_contract():
     assert operation_value(Response(status=True, result={'count': 0})) == {'count': 0}
     with pytest.raises(PlannerError) as captured:
         operation_value(Response(error='RESOURCE_UNAVAILABLE: Нет ресурса', error_type='PlannerError'))
-    assert captured.value.code == 'RESOURCE_UNAVAILABLE'
+    assert captured.value.code == '1054_RESOURCE_UNAVAILABLE'
     assert captured.value.details == {'structured_details_available': False}
 
 
@@ -50,5 +50,5 @@ def test_invalid_entity_via_http_does_not_mutate_project(tmp_path):
         response = client.post(url + '/operations/configure', json={'fingerprint': before['fingerprint'],
             'attributes': {'entity': {'type': 'DataProduct', 'name': 'invalid', 'format_id': 'literal', 'data': []}}})
         assert response.status_code == 400, response.text
-        assert response.json()['code'] == 'INPUT_INVALID'
+        assert response.json()['code'] == '0511_INPUT_INVALID'
         assert client.get(url).json()['fingerprint'] == before['fingerprint']

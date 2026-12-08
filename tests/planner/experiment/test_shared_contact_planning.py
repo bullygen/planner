@@ -96,7 +96,7 @@ def test_locked_contact_cannot_be_moved_by_the_coordinator(tmp_path):
     product = study_product(**{key: item for key, item in value.items() if key != 'schema_version'})
     mp, _, twin = planner(tmp_path); mp.project.add_item(product)
     response = mp.run_task(product, task='evaluate_asset_study', raise_on_error=False)
-    assert not response.ok and 'SHARED_CONTACT_UNSUPPORTED' in response.error
+    assert not response.ok and '1194_SHARED_CONTACT_UNSUPPORTED' in response.error
     assert twin.calls == 0
 
 

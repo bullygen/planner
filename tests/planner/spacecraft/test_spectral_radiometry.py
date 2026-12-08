@@ -114,8 +114,8 @@ def test_no_reference_or_incomplete_fit_publishes_no_formal_uncertainty():
     assert [e['reason'] for e in dataset.arrays['excluded']] == ['off_unavailable']*2
 
 
-@pytest.mark.parametrize('invalid,code', [('memory','SCIENCE_MEMORY_BUDGET'), ('rf','SPECTRUM_BAND_INVALID'),
-                                         ('shape','SPECTRUM_GRID_INVALID'), ('response','SPECTRUM_RESPONSE_INVALID')])
+@pytest.mark.parametrize('invalid,code', [('memory','1151_SCIENCE_MEMORY_BUDGET'), ('rf','1304_SPECTRUM_BAND_INVALID'),
+                                         ('shape','1306_SPECTRUM_GRID_INVALID'), ('response','1310_SPECTRUM_RESPONSE_INVALID')])
 def test_invalid_spectrum(invalid, code):
     twin, config = instrument()
     spec = config['line_spectrum']

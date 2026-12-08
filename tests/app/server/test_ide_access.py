@@ -63,7 +63,7 @@ def test_concurrent_exchange_cannot_create_two_editor_sessions(auth):
     with ThreadPoolExecutor(max_workers=2) as executor:
         answers = list(executor.map(exchange, range(2)))
     assert len([row for row in answers if isinstance(row, dict)]) == 1
-    assert answers.count('AUTH_REQUIRED') == 1
+    assert answers.count('0104_AUTH_REQUIRED') == 1
 
 
 def test_browser_logout_revokes_ide_access_without_revoking_independent_sdk_token(auth):

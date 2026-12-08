@@ -1,4 +1,5 @@
 """The world board projects an unfinished layout without publishing or running it."""
+import pytest
 from aps_app.adapters.web.api import create_app
 from fastapi.testclient import TestClient
 
@@ -22,3 +23,396 @@ def test_world_preview_and_python_edit(tmp_path):
         parsed = client.post(url+'/world-preview', json={**body, 'source_text':text})
         assert parsed.is_success and parsed.json()['world']['data']['system_id'] == 'телескоп'
         assert client.get(url).json()['revision'] == revision
+
+
+def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from aps_app.workspaces.service import Workspaces
+    from aps_app.adapters.web.api import check_server_input_paths
+    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
+    ws=Workspaces(projects)
+    created=projects.create('owner',scenario='S02')
+    project=created['project_id']; base=created['revision']; graph=created['graph']
+    box=ws.create(project,'work','owner',revision=base,graph_name=graph)
+    with zipfile.ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
+        assert 'world.py' in archive.namelist()
+        physics=archive.read('world.py').decode()
+        assert 'world.goal_series(' in physics and '1000.0 * u.Jy' in physics
+        main=archive.read('main.py').decode()
+        assert 'world.py' in main and 'def make_intent(' not in main
+        assert 'prepare_inputs.py' not in archive.namelist()
+    change=physics.replace('1000.0 * u.Jy','1.8 * u.kJy').replace('4.0 * u.s','4100 * u.ms',1)+'\n# Laboratory measurement\n'
+    saved=ws.save(project,'owner',box['id'],version=box['version'],changes={'world.py':change},request_key='edit-physics')
+    checked=ws.validate(project,'owner',box['id'],version=saved['version'],base_revision=base,bindings={},source_guard=check_server_input_paths)
+    assert checked['status']=='valid'
+    args=dict(version=saved['version'],base_revision=base,graph_name=checked['entity']['name'],bindings=checked['bindings'],request_key='physical-publish',source_guard=check_server_input_paths)
+    applied=ws.apply(project,'owner',box['id'],**args)
+    assert applied['status']=='accepted',applied
+    from runpy import run_path
+    from zipfile import ZipFile
+    export=tmp_path/'accepted-project'
+    with ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
+        archive.extractall(export)
+    standalone=run_path(str(export/'main.py'))['make_project']()
+    import json, sys
+    prepared=tmp_path/'prepared.json'; context=tmp_path/'script-context.json'
+    context.write_text(json.dumps({'argv':['--prepare-inputs'],'outputs':{'project':str(prepared)}}))
+    with monkeypatch.context() as environment:
+        environment.setattr(sys,'argv',[str(export/'main.py'),'--prepare-inputs'])
+        environment.setenv('APS_SCRIPT_CONTEXT',str(context))
+        run_path(str(export/'main.py'),run_name='__main__')
+    generated=json.loads(prepared.read_text())
+    assert {item['name']:item for item in generated['entities']}=={item.name:item.to_dict() for item in standalone.get_items() if item.name!='metadata'}
+    assert ws.apply(project,'owner',box['id'],**args)==applied
+    current=projects.read(project,'work','owner')['project']['items']
+    bindings=projects.read_bindings(project,'work','owner',object_name=checked['entity']['name'])['bindings']
+    world=current[bindings['world']]
+    assert standalone.get_item(world['name']).data==world['data']
+    for binding in world['data']['model_bindings']:
+        assert standalone.get_item(binding['input_ref']).to_dict()==current[binding['input_ref']]
+    assert world['data']['observations'][0]['duration_s']==4.1
+    assert current[created['world']]['data']['observations'][0]['duration_s']==4.0
+    accepted_text=ws.read_file(project,'owner',box['id'],'world.py')['text']
+    assert '# Laboratory measurement' in accepted_text and '1.8 * u.kJy' in accepted_text
+
+
+def test_existing_workspace_adds_physics_without_losing_private_code(tmp_path,monkeypatch):
+    from aps_app.code import physical_sources
+    from aps_app.workspaces.service import Workspaces
+    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
+    ws=Workspaces(projects)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(physical_sources,'attach',lambda source,*args,**kwargs:source)
+        legacy.setattr(physical_sources,'canonical_program',lambda source,*args,**kwargs:source)
+        created=projects.create('owner',scenario='S02')
+        project=created['project_id']
+        options=dict(revision=created['revision'],graph_name=created['graph'])
+        old=ws.create(project,'work','owner',**options)
+    assert 'world.py' not in old['files']
+    private=ws.read_file(project,'owner',old['id'],'main.py')['text']+'\n# private user note\n'
+    ws.save(project,'owner',old['id'],version=old['version'],changes={'main.py':private},request_key='private-note')
+    migrated=ws.create(project,'work','owner',**options)
+    assert migrated['id']==old['id'] and 'world.py' in migrated['files']
+    current=ws.read_file(project,'owner',old['id'],'main.py')['text']
+    assert '# private user note' in current and 'world.py' in current
+    assert ws.create(project,'work','owner',**options)['version']==migrated['version']
+
+
+def test_board_to_existing_ide_three_way_conflict(tmp_path):
+    from copy import deepcopy
+    from aps_app.workspaces.service import Workspaces
+    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
+    ws=Workspaces(projects)
+    created=projects.create('owner',scenario='S02')
+    project=created['project_id']; base=created['revision']; graph=created['graph']
+    box=ws.create(project,'work','owner',revision=base,graph_name=graph)
+    text=ws.read_file(project,'owner',box['id'],'world.py')['text']
+    saved=ws.save(project,'owner',box['id'],version=box['version'],changes={
+        'world.py':text.replace('4.0 * u.s','5.0 * u.s',1)+'\n# private laboratory note\n'},request_key='my-exposure')
+    items=projects.read(project,'work','owner')['project']['items']
+    world=deepcopy(items[created['world']]);world['name']='board-world'
+    world['data']['observations'][0]['duration_s']=6.0
+    accepted=projects.configure(project,'work','owner',base_revision=base,entity=world,json_origin=created['world'])
+    assert accepted['status']=='accepted',accepted
+    saved_world=projects.read(project,'work','owner')['project']['items']['board-world']
+    changed_model=next(row['input_ref'] for row in saved_world['data']['model_bindings'] if row['object_id']=='instrument:radiometer')
+    model=projects.read(project,'work','owner')['project']['items'][changed_model]
+    assert model['goals']['items']['point-0']['duration_s']==6.0
+    assert model['goals']['items']['point-1']['duration_s']==4.0
+    pipeline=deepcopy(items[graph]);pipeline['name']='board-graph'
+    next_revision=projects.configure(project,'work','owner',base_revision=accepted['revision'],entity=pipeline,
+        source_origin=graph,bindings={'world':world['name']})
+    assert next_revision['status']=='accepted',next_revision
+    compared=ws.merge_preview(project,'owner',box['id'],version=saved['version'],target_revision=next_revision['revision'],
+                       target_graph='board-graph',request_key='compare-worlds')
+    assert compared['status']=='conflicted' and compared['files']['world.py']['conflict'],compared
+    diff=ws.merge_file(project,'owner',box['id'],compared['request_id'],'world.py')
+    assert '6.0 * u.s' in diff['incoming'] and '5.0 * u.s' in diff['local'] and '4.0 * u.s' in diff['base']
+    resolved=ws.merge_apply(project,'owner',box['id'],compared['request_id'],version=saved['version'],
+                            resolutions={'world.py':diff['incoming']+'\n# private laboratory note\n'},request_key='resolve-world')
+    assert resolved['status']=='merged',resolved
+
+
+def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_path):
+    from aps_app.adapters.web.api import check_server_input_paths
+    from aps_app.workspaces.service import Workspaces
+    app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
+    projects=app.state.project_service
+    ws=Workspaces(projects)
+    created=projects.create('owner',scenario='S08'); project=created['project_id']
+    box=ws.create(project,'work','owner',revision=created['revision'],graph_name=created['graph'])
+    assert {'world.py','reference_world.py'}<=box['files'].keys()
+    source=ws.read_file(project,'owner',box['id'],'reference_world.py')['text']
+    assert 'telescope.py' in box['files']
+    common=ws.read_file(project,'owner',box['id'],'telescope.py')['text']
+    assert 'world.goal_series(' in common and 'polygons' in common
+    assert 'world.use(' in source and 'polygons' not in source
+    from runpy import run_path
+    from planner.domain.content import digest
+    materials=tmp_path/'paired'
+    materials.mkdir()
+    original=projects.read(project,'work','owner')['project']['items']
+    for path in box['files']:
+        (materials/path).write_text(ws.read_file(project,'owner',box['id'],path)['text'])
+    for filename in ('world.py','reference_world.py'):
+        rig=run_path(str(materials/filename))['make_world']()
+        assert digest(rig.build().to_dict())==digest(original[rig.name])
+        for item in rig.project.get_items():
+            assert digest(item.to_dict())==digest(original[item.name])
+    import re
+    selected=re.search(r'exposure=([\d.]+) \* u.s',source);assert selected
+    delta=float(selected.group(1))+0.25
+    edited=source[:selected.start()]+f'exposure={delta} * u.s'+source[selected.end():]
+    change=ws.save(project,'owner',box['id'],version=box['version'],changes={'reference_world.py':edited},request_key='reference-exposure')
+    checked=ws.validate(project,'owner',box['id'],version=change['version'],base_revision=created['revision'],bindings={},source_guard=check_server_input_paths)
+    accepted=ws.apply(project,'owner',box['id'],version=change['version'],base_revision=created['revision'],
+                       graph_name=checked['entity']['name'],bindings=checked['bindings'],request_key='save-reference',source_guard=check_server_input_paths)
+    assert accepted['status']=='accepted',accepted
+    links=projects.read_bindings(project,'work','owner',object_name=checked['entity']['name'])['bindings']
+    updated=projects.read(project,'work','owner')['project']['items']
+    assert links['world']=='screen-trial' and links['reference']!='screen-reference'
+    assert updated[links['reference']]['data']['observations'][0]['duration_s']==delta
+    submit=projects.submit(project,'work','owner',revision=accepted['revision'],operation='run_pipeline',
+        object_name=checked['entity']['name'],attributes={'bindings':links},request_key='run-reference')
+    assert submit['job_id']
+
+
+def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
+    projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
+    scenario = projects.create('owner', scenario='S02')
+    project = scenario['project_id']
+    graph = {'type':'PipelineDefinition', 'name':'my-observation', 'profile':{'type':'EngineProfile', 'name':'selected'}, 'steps':{
+        'observe':{'operation':'prepare','obj':'@world','attributes':{},'after':[]}}}
+    accepted = projects.configure(project, 'work', 'owner', base_revision=scenario['revision'],
+                                  entity=graph, bindings={'world':scenario['world']})
+    assert accepted['status'] == 'accepted', accepted
+    source = projects.read_source(project, 'work', 'owner', object_name=graph['name'])
+    assert 'world.py' in source['files'] and 'physical_inputs.json' not in source['files']
+    assert '1000.0 * u.Jy' in source['files']['world.py']
+    assert 'load_world_project' in source['files']['main.py']
+    assert 'INPUT_VERSIONS' not in source['files']['main.py']
+    original = projects.read_source(project, 'work', 'owner', object_name=scenario['graph'])
+    assert '# Начальное состояние и связь с общим OFF задаются до расчёта.' in original['files']['world.py']
+    assert 'две разгрузки' in original['files']['main.py']
+
+
+
+def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
+    from aps_app.adapters.web.api import check_server_input_paths
+    from aps_app.workspaces.service import Workspaces
+    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
+    ws=Workspaces(projects)
+    initial=projects.create('owner',scenario='S08'); project=initial['project_id']
+    workspace=ws.create(project,'work','owner',revision=initial['revision'],graph_name=initial['graph'])
+    text=ws.read_file(project,'owner',workspace['id'],'world.py')['text']
+    before="[-1.025, 4.0, 0.0]"
+    assert text.count(before)==1
+    shared=ws.read_file(project,'owner',workspace['id'],'telescope.py')['text']+'\n# Detector laboratory notebook\n'
+    change=ws.save(project,'owner',workspace['id'],version=workspace['version'],
+                   changes={'world.py':text.replace(before,'[-1.025, 3.5, 0.0]'),'telescope.py':shared},request_key='trial-panel')
+    valid=ws.validate(project,'owner',workspace['id'],version=change['version'],base_revision=initial['revision'],bindings={},source_guard=check_server_input_paths)
+    result=ws.apply(project,'owner',workspace['id'],version=change['version'],base_revision=initial['revision'],
+                    graph_name=valid['entity']['name'],bindings=valid['bindings'],request_key='publish-panel',source_guard=check_server_input_paths)
+    assert result['status']=='accepted',result
+    objects=projects.read(project,'work','owner')['project']['items']
+    trial=objects[valid['bindings']['world']]
+    name=next(r['input_ref'] for r in trial['data']['model_bindings'] if r['object_id']=='spacecraft')
+    assert name!='telescope-trial'
+    assert trial['data']['optimization']['variables'][0]['targets'][0]['input_ref']==name
+    assert objects[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]==3.5
+    accepted=projects.read_source(project,'work','owner',object_name=valid['entity']['name'])
+    assert "model_name="+repr(name) in accepted['files']['world.py']
+    current=ws.read(project,'owner',workspace['id'])
+    assert ws.validate(project,'owner',workspace['id'],version=current['version'],base_revision=result['revision'],
+                       bindings={},source_guard=check_server_input_paths)['bindings']==valid['bindings']
+    from copy import deepcopy
+    from aps_app.code.physical_sources import rename_references
+    model=deepcopy(objects[name]);model['name']='laboratory-telescope'
+    model['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]=3.25
+    saved=projects.configure(project,'work','owner',base_revision=result['revision'],entity=model,json_origin=name)
+    assert saved['status']=='accepted',saved
+    next_world=deepcopy(trial);next_world['name']='laboratory-world'
+    rename_references(next_world['data'],{name:model['name']})
+    saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=next_world,json_origin=trial['name'])
+    assert saved['status']=='accepted',saved
+    graph=deepcopy(valid['entity']);graph['name']='laboratory-observation'
+    saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=graph,
+        source_origin=valid['entity']['name'],bindings={**valid['bindings'],'world':next_world['name']})
+    assert saved['status']=='accepted',saved
+    projected=projects.read_source(project,'work','owner',object_name=graph['name'])
+    assert projected['files']['telescope.py']==shared
+    assert 'world.use(' in projected['files']['world.py'] and '[-1.025, 3.25, 0.0]' in projected['files']['world.py']
+    assert projected['files']['reference_world.py']==accepted['files']['reference_world.py']
+    resized=deepcopy(model);resized['name']='wider-sections';resized['provenance']['screen']['width_m']=1.75
+    saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=resized,json_origin=model['name'])
+    assert saved['status']=='accepted',saved
+    final=projects.read(project,'work','owner')['project']['items'][resized['name']]
+    assert final['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['area']==3.5
+
+
+
+
+@pytest.mark.parametrize('scenario', [f'S0{index}' for index in range(1,10)])
+def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, tmp_path):
+    import gzip
+    import json
+    from runpy import run_path
+    from planner.world_source import render_world, read_world_source
+    from pathlib import Path
+    snapshot=json.loads(gzip.decompress((Path('src/app/backend/scenario_inputs')/(scenario+'.json.gz')).read_bytes()))
+    items=snapshot['project']['items']
+    for world in (obj for obj in items.values() if obj.get('format_id')=='experiment-system-1.0'):
+        models={row['input_ref']:items[row['input_ref']] for row in world['data']['model_bindings']}
+        package=render_world(world,models,explicit_models=True)
+        code=package['source_text']
+        assert 'world.model(' in code and 'from planner import World' in code and 'World.draft(' in code
+        assert 'data_schema' not in package['physical_inputs']['world_metadata']
+        if scenario in ('S01','S02','S03','S06','S07','S08'):
+            assert 'world.goal_series(' in code and 'world.observe_goals(' in code
+        if scenario=='S01':
+            assert 'world.sequence(' in code
+        if scenario=='S08':
+            assert "'width_m': 1.6" in code and "'height_m': 2.0" in code
+            native_name=next(iter(models))
+            corrected=read_world_source(code.replace("'width_m': 1.6","'width_m': 1.75",1),world,models,physical_inputs=package['physical_inputs'])
+            instrument=corrected['models'][native_name]
+            screens=instrument['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+            assert screens[0]['area']==screens[1]['area']==3.5
+            assert instrument['provenance']['screen']['width_m']==1.75
+            assert instrument['provenance']['screen']['mass_model'] in code
+            assert instrument['provenance']['screen']['shadow_model'] in code
+
+        assert package['physical_inputs']['items']=={}
+        assert 'payload_refs={}' not in code and 'initial_schedule=None' not in code
+        assert "type='ExperimentIntent'" not in code and 'goals={' not in code
+        assert "type='ObservationGoal'" not in code and 'kind=' in code
+        if scenario in ('S04','S09'):
+            assert 'world.observe_series(' in code
+        if world['data'].get('optimization'):
+            assert 'optimization={\n' in code
+        if scenario=='S04':
+            # Both spacecraft use the same receiver calibration and solar source sample table.
+            assert code.count("'source_model': {") <= 1
+            assert code.count("'signal_segments': [") == 1
+        for model in models.values():
+            for goal in model['goals']['items'].values():
+                assert repr(goal['name']) in code
+        (tmp_path/'world.py').write_text(code)
+        (tmp_path/'physical_inputs.json').write_text(json.dumps(package['physical_inputs']))
+        live=run_path(str(tmp_path/'world.py'))['make_world']()
+        assert live.build().data==world['data']
+        from planner.domain.content import digest
+        assert digest(live.build().to_dict())==digest(world)
+        assert digest({k:live.project.get_item(k).to_dict() for k in models})==digest(models)
+        assert read_world_source(code,world,models)['models']=={}
+        if scenario in ('S02','S04'):
+            assert 'world.calibration(' in code
+            assert "status='not_calibrated'" in code
+            assert 'calibration_defaults' not in code and 'confirmation_ref' not in code and 'retrieval_date' not in code
+        if scenario=='S02':
+            assert 'model_name=' not in code
+            assert 'world.precedence(' in code and '* 7' in code
+            original = models['spacecraft-demo']['scenario']['config']
+            capacities = original['resources']['storage']['capacity_bytes']
+            distinct = list(capacities)
+            distinct[2] *= 0.8
+            modified = code.replace(f'[{capacities[0]!r}] * 7',repr(distinct),1)
+            modified = modified.replace('maximum_gap=0.0 * u.s','maximum_gap=1.5 * u.s',1)
+            custom = read_world_source(modified,world,models,physical_inputs=package['physical_inputs'])
+            config = custom['models']['spacecraft-demo']['scenario']['config']
+            assert config['resources']['storage']['capacity_bytes']==distinct
+            assert config['constraints'][0]['expression']['max_gap_s']==1.5
+            assert config['constraints'][1:]==original['constraints'][1:]
+            assert 'world.goal_series(' in code and 'pointing_tolerance_rad' in code
+            assert 'world.place(' in code and 'world.bind(' not in code and 'world.mount(' not in code
+            assert 'world.channel_response(' in code and 'world.frequency_edges(' in code
+            text=code.replace('1000.0 * u.Jy','1.8 * u.kJy').replace('4.0 * u.s','4100 * u.ms',1)
+            text=text.replace('pointing_tolerance_rad\': 0.0001', 'pointing_tolerance_rad\': 0.0002')
+            parsed=read_world_source(text,world,models)
+            changed=parsed['models']['spacecraft-demo']
+            assert next(iter(changed['goals']['items'].values()))['parameters']['pointing_tolerance_rad']==0.0002
+
+
+def test_private_outline_roundtrip_before_required_fields(tmp_path):
+    """The same physical and computation nodes can be completed in the mounted IDE working tree."""
+    from aps_app.workspaces.service import Workspaces
+    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
+    ws=Workspaces(projects)
+    created=projects.create('owner',title='Blank notebook')
+    project=created['project_id']
+    fork=projects.fork(project,created['revision'],'my-case','owner')
+    branch=fork['branch_id']; revision=fork['revision']
+    box=ws.create(project,branch,'owner',revision=revision,graph_name='')
+    base=ws.read_file(project,'owner',box['id'],'main.py')['text']
+    world={'type':'DataProduct','name':'my-world','format_id':'experiment-system-1.0','data':{
+        'system_id':'observatory','components':[{'id':'station','title':'Ground','kind':'ground_antenna','roles':['carrier']},
+        {'id':'detector','title':'Receiver','kind':'instrument','roles':['instrument']}],
+        'connections':[],'model_bindings':[],'mounts':[{'instrument_id':'detector','carrier_id':'station'}]}}
+    graph={'type':'PipelineDefinition','name':'my-graph','profile':{'type':'EngineProfile','name':'selected'},'steps':{
+        'intent':{'operation':'prepare','obj':'@world','attributes':{},'after':[]},'schedule':{'operation':'schedule','obj':'@intent','attributes':{},'after':['intent']}}}
+    arguments=dict(version=box['version'],revision=revision,world=world,graph=graph,bindings={'world':''},positions={},world_positions={})
+    saved=ws.save_sketch(project,'owner',box['id'],request_key='outline',**arguments)
+    assert saved['status']=='saved'
+    file=ws.read_file(project,'owner',box['id'],'sketch/world.py')['text']
+    assert 'world.mount(' in file and "carrier_id='station'" in file
+    code=ws.read_file(project,'owner',box['id'],'sketch/main.py')['text']
+    assert 'planner.prepare(world)' in code and 'planner.schedule(intent)' in code
+    updated=file.replace('    return world','    world.settings(horizon_s=7200.0)\n    return world')
+    edit=ws.save(project,'owner',box['id'],version=saved['version'],request_key='physical-duration',changes={'sketch/world.py':updated})
+    assert edit['status']=='saved'
+    current=ws.read_sketch(project,'owner',box['id'])
+    assert current['world']['data']['horizon_s']==7200.0
+    assert current['world']['data']['mounts']==world['data']['mounts']
+    assert current['graph']['steps']['schedule']['obj']=='@intent' and current['bindings']=={'world':''}
+    assert set(projects.read(project,branch,'owner')['project']['items'])=={'metadata'}
+    assert ws.read_file(project,'owner',box['id'],'main.py')['text']==base
+    assert ws.save_sketch(project,'owner',box['id'],request_key='late-tab',**arguments)['status']=='conflict'
+    notes=ws.save(project,'owner',box['id'],version=edit['version'],request_key='notes',changes={
+        'sketch/world.py':'# local optical bench\n'+updated,'sketch/main.py':'# radio observing sequence\n'+code})
+    assert notes['status']=='saved'
+    another=ws.save_sketch(project,'owner',box['id'],request_key='update-my-drawing',
+        **{**arguments,'version':notes['version'],'world':current['world']})
+    assert another['status']=='saved'
+    assert '# local optical bench' in ws.read_file(project,'owner',box['id'],'sketch/world.py')['text']
+    assert '# radio observing sequence' in ws.read_file(project,'owner',box['id'],'sketch/main.py')['text']
+    assert ws.save_sketch(project,'owner',box['id'],request_key='update-my-drawing',
+        **{**arguments,'version':notes['version'],'world':current['world']})==another
+
+
+
+
+def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp_path):
+    from copy import deepcopy
+    from runpy import run_path
+    from planner.domain.content import digest
+    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
+    from pathlib import Path
+    models=tmp_path/'projects/model-inputs/models'
+    models.parent.mkdir(parents=True,exist_ok=True)
+    models.symlink_to(Path('build/aps/projects/model-inputs/models').resolve(),target_is_directory=True)
+    original=projects.create('owner',scenario='S07'); project=original['project_id'];branch='work'
+    items=projects.read(project,branch,'owner')['project']['items']
+    links=projects.read_bindings(project,branch,'owner',object_name=original['graph'])['bindings']
+    port=next(k for k,v in links.items() if v=='training-trajectories')
+    training=deepcopy(items[links[port]])
+    training['name']='my-training-observations'
+    saved=projects.configure(project,branch,'owner',base_revision=original['revision'],entity=training,json_origin=links[port])
+    assert saved['status']=='accepted',saved
+    graph=deepcopy(items[original['graph']]);graph['name']='my-computation'
+    links[port]=training['name']
+    accepted=projects.configure(project,branch,'owner',base_revision=saved['revision'],entity=graph,source_origin=original['graph'],bindings=links)
+    assert accepted['status']=='accepted',accepted
+    source=projects.read_source(project,branch,'owner',object_name=graph['name'])
+    assert 'INPUT_VERSIONS' not in source['files']['main.py']
+    for path,text in source['files'].items():
+        (tmp_path/path).write_text(text)
+    restored=run_path(str(tmp_path/'main.py'))['make_project']()
+    actual=projects.read(project,branch,'owner')['project']['items'][training['name']]
+    assert digest(restored.get_item(training['name']).to_dict())==digest(actual)
+
+
+def test_shared_telescope_keeps_renamed_model_in_its_variant():
+    from aps_app.code.physical_sources import rename_inputs
+    source="world.use('telescope.py', model_name='first', panel_position_m=[1, 3.5, 0])  # laboratory\n"
+    assert rename_inputs(source,'world','world_copy',{'first':'second'})==source.replace("'first'","'second'")

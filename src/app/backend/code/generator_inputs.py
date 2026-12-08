@@ -4,7 +4,7 @@ import re
 
 from aps_app.scripts.spec import load_bundle, reference, validate_inputs
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 FIELDS = ('argv', 'environment', 'inputs', 'seed')
 

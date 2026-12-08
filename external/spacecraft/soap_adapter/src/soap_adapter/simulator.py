@@ -186,7 +186,7 @@ class SoapSimulator:
                 (
                     *structural,
                     make_issue(
-                        "LOCAL_INTERVAL_ZERO",
+                        "0641_LOCAL_INTERVAL_ZERO",
                         "simulation.interval must be positive for run()",
                         "Нулевой интервал разрешён только для validate(native=True).",
                     ),
@@ -264,14 +264,14 @@ class SoapSimulator:
         provenance['inputs_unchanged'] = provenance['before'] == provenance['after']
         _json_write(provenance_path, provenance)
         if not provenance['inputs_unchanged']:
-            native_issues.append(make_issue('PROVENANCE_INPUT_CHANGED',
+            native_issues.append(make_issue('0953_PROVENANCE_INPUT_CHANGED',
                 'SOAP inputs changed during execution',
                 'Входные файлы или установка SOAP изменились во время исполнения.'))
         report = inspect_artifacts(run_dir, prepared, validation_only=validation_only)
         if not validation_only and report.action_outcomes is not None:
             rejected = [row['row_index'] for row in report.action_outcomes['records'] if not row['isObserved']]
             if rejected:
-                native_issues.append(make_issue('SOAP_ACTION_NOT_OBSERVED',
+                native_issues.append(make_issue('1214_SOAP_ACTION_NOT_OBSERVED',
                     f'OutputInfo FLAG=0 in rows {rejected}',
                     'SOAP сообщил, что одно или несколько действий не исполнены.'))
         issues = tuple((*structural, *preparation_issues, *native_issues, *report.issues))
@@ -366,7 +366,7 @@ class SoapSimulator:
         try:
             prepared = with_actions(loaded, (action,))
         except ValueError as error:
-            return self._local_result(loaded, [make_issue("LOCAL_ACTION_INVALID", str(error),
+            return self._local_result(loaded, [make_issue("0634_LOCAL_ACTION_INVALID", str(error),
                 "Последовательность действий не соответствует контракту SOAP.")], operation="run_action", execution_mode='uncompiled_actions')
         return self._execute(
             prepared,
@@ -389,7 +389,7 @@ class SoapSimulator:
         try:
             prepared = with_actions(loaded, tuple(actions))
         except ValueError as error:
-            return self._local_result(loaded, [make_issue("LOCAL_ACTION_INVALID", str(error),
+            return self._local_result(loaded, [make_issue("0634_LOCAL_ACTION_INVALID", str(error),
                 "Последовательность действий не соответствует контракту SOAP.")], operation="run_sequence", execution_mode='uncompiled_actions')
         return self._execute(
             prepared,

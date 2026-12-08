@@ -1,3 +1,4 @@
+import {findTechnicalLabels} from './menu-labels.mjs';
 // Inspect the actual text and options shown in the selected scenario. Request values retain their identity.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
@@ -11,6 +12,8 @@ page.setDefaultTimeout(7500);
 const btn=name=>page.getByRole('button',{name,exact:true});
 const tab=name=>page.getByRole('tab',{name,exact:true});
 const inspected=[];
+const measurements={};
+const labelsToFix=new Map();
 async function inspect(location) {
   // Code, an access token and a mathematical article have their own presentation. A menu label does not.
   // Opening a disclosure does not change the project. Test the options nested inside it as well.
@@ -22,19 +25,14 @@ async function inspect(location) {
     }
     return changed.length;
   });
-  const text=await page.locator('button:visible, label:visible, option, legend:visible, summary:visible, h1:visible, h2:visible, h3:visible, p:visible, input:visible:not([type=password]), td:visible, th:visible, dd:visible, dt:visible, .world-node:visible, [role=alert]:visible')
-    .evaluateAll(rows=>rows.filter(el=>!el.closest('.markdown-preview,.reference-code') &&
-      (el.tagName!=='OPTION' || el.closest('select')?.getClientRects().length))
-      .map(row=>[row.textContent,row.title,row.getAttribute('aria-label'),row.placeholder,String(row.type)==='text'?row.value:''].filter(Boolean).join(' ')).join('\n'));
-  const bad=text.match(/(?:[\da-f]{32,64}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|sha-?256|fingerprint|\bmanifest_digest\b|[Хх][еэ]ш|[Пп]аспорт|(?:^|[^а-яё])верси[яиюй](?:\s|$)|[\u2190-\u21ff])/i);
-  assert.equal(bad?.[0],undefined,location+', '+text.split('\n').find(line=>bad && line.includes(bad[0])));
+  for(const label of await findTechnicalLabels(page))labelsToFix.set(label,location);
   if(opened)await page.locator('details[data-audit-open]').evaluateAll(rows=>rows.reverse().forEach(el=>{el.open=false;delete el.dataset.auditOpen;}));
   inspected.push(location);
 }
 try {
   await page.goto(root+'/workbench/');
   await btn('Создать аккаунт').click();
-  await page.getByLabel('Имя пользователя').fill('menus-'+randomBytes(6).toString('hex'));
+  await page.getByLabel('Имя пользователя').fill('menus-'+Array.from(randomBytes(8),byte=>String.fromCharCode(103+byte%20)).join(''));
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('hex'));
   await btn('Зарегистрироваться').click();
   await expect(btn('Создать проект')).toBeVisible();
@@ -52,10 +50,41 @@ try {
   await page.locator('#edge-palette').getByText('Связать объекты',{exact:true}).click();
   await inspect('Связи');
   await tab('Объекты').click();
-  await world.locator('[data-id^="component:"]').first().click();await inspect('Настройки объекта');
+  await world.locator('.react-flow__controls-fitview').click();
+  const physicalTypes=await world.locator('.react-flow__node').evaluateAll(nodes=>{
+    const types=new Map();
+    for(const node of nodes){
+      const kind=node.querySelector('.world-node')?.className;
+      const role=node.querySelector('.world-node small')?.textContent?.trim()||'';
+      if(kind && !types.has(kind+role))types.set(kind+role,[node.dataset.id,role]);
+    }
+    return [...types.values()];
+  });
+  for(const [key,role] of physicalTypes){
+    if(await tab('Настройки').getAttribute('aria-selected')==='true')await tab('Настройки').click();
+    await world.locator('.react-flow__node[data-id='+JSON.stringify(key)+']').click();
+    await inspect('Свойства мира, '+(role||'состав'));
+    const table=page.getByRole('dialog',{name:'Программа действий'});
+    if(await table.isVisible()){
+      await table.getByRole('tab',{name:'Источники'}).click();
+      await inspect('Каталог источников');
+      await table.getByRole('button',{name:'Закрыть таблицу целей'}).click();
+    }
+  }
   await btn('Вычисления').click();await inspect('Вычисления');
   for(const name of ['Объекты','Запуск','Выполнение','Агент']){
-    await tab(name).click();await inspect(name);await tab(name).click();
+    await tab(name).click();await inspect(name);
+    if(name==='Агент'){
+      await page.getByLabel('Способ подключения').selectOption('external');
+      const settings=page.getByText('Настроить внешний клиент',{exact:true});
+      if(await settings.isVisible())await settings.click();
+      const client=page.getByRole('combobox',{name:'Внешний клиент',exact:true});
+      for(const value of ['Codex','Claude Code']){
+        await client.selectOption(value);
+        await inspect('Подключение '+value);
+      }
+    }
+    await tab(name).click();
   }
   await btn('Python графа').click();
   const code=page.getByRole('region',{name:'Исходник черновика'});
@@ -65,8 +94,11 @@ try {
     await tab('Объекты').click();
     const palette=page.locator('#edge-palette');
     await palette.getByLabel('Поиск операции').fill('inspect');
+    await expect(code).not.toContainText('planner.inspect(');
+    const addedAt=performance.now();
     await palette.locator('[data-operation="inspect"]').click();
     await expect(code).toContainText('planner.inspect(');
+    measurements.graphEditToVisiblePythonMs=Math.round(performance.now()-addedAt);
     const draftCode=await code.innerText(),draftName=await page.getByLabel('Название графа').inputValue();
     await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();
     await btn('Конструктор').click();
@@ -74,25 +106,66 @@ try {
     inspected.push('Правка графа, IDE, возврат к черновику');
   }
   await btn('Python графа').click();
-  if(id==='S06' || id==='S07'){
-    const branch=await (await page.request.get(new URL('/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id,page.url()).href)).json();
-    const [key]=Object.entries(branch.project.items[scenario.graph].steps).find(([,row])=>row.operation==='train');
-    await page.locator('.canvas .react-flow__node[data-id="'+key+'"]').click();
-    await expect(page.getByRole('region',{name:'Входы обучения'})).toBeVisible();await inspect('Обучение');
+  const branch=await (await page.request.get(new URL('/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id,page.url()).href)).json();
+  const operations=new Set();
+  await page.locator('.canvas .react-flow__controls-fitview').click();
+  for(const [key,row] of Object.entries(branch.project.items[scenario.graph].steps)){
+    if(operations.has(row.operation))continue;
+    operations.add(row.operation);
+    if(await tab('Настройки').getAttribute('aria-selected')==='true')await tab('Настройки').click();
+    await page.locator('.canvas .react-flow__node[data-id='+JSON.stringify(key)+']').click();
+    if(row.operation==='train')await expect(page.getByRole('region',{name:'Входы обучения'})).toBeVisible();
+    await inspect('Параметры операции '+row.operation);
   }
   await btn('Календарь').click();
-  const dialog=page.getByRole('dialog').filter({hasText:'Календарь'});await expect(dialog).toBeVisible();
-  await inspect('Календарь');await dialog.getByRole('button',{name:/Закрыть/}).first().click();
+  const calendar=page.getByRole('region',{name:'Календарь расписания'});
+  await expect(calendar).toBeVisible();
+  await expect(page.locator('dialog:modal')).toHaveCount(0);
+  await expect(btn('Календарь')).toHaveAttribute('aria-pressed','true');
+  await inspect('Календарь');
+  await btn('Мир и модели').click();await expect(calendar).toBeHidden();
+  await btn('Календарь').click();await expect(calendar).toBeVisible();
   await btn('Документация').click();await expect(page.locator('.knowledge')).toBeVisible();await inspect('Документация');
+  for(const name of ['Объекты и приборы','Действия и время','Условия и ограничения','Данные и доставка','Научные оценки','Поиск и обучение']){
+    await btn(name).click();
+    await inspect('Справочник, '+name);
+  }
+  await btn('Текущий проект').click();
+  await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toBeVisible();
+  await inspect('Объекты и методы текущего проекта');
   await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();await inspect('IDE');
   await btn('Сменить проект').click();
   const project=page.locator('.project-list li[data-project-id="'+scenario.project_id+'"]');
   for(const name of ['История проекта','Участники и доступ','Входные файлы']){
     await project.getByRole('button',{name,exact:true}).click();
     await expect(btn('К проектам')).toBeVisible();
-    if(name==='История проекта')await expect(page.locator('.project-history select').first()).toBeVisible();
+    if(name==='История проекта'){
+      await page.getByLabel('Ветвь проекта').selectOption(scenario.branch_id);
+      const graph=page.getByLabel('Исходный код графа');
+      await graph.selectOption(scenario.graph);
+      const source=graph.locator('xpath=ancestor::section[1]');
+      const files=source.getByRole('combobox').nth(1);
+      await files.selectOption('world_inputs.json');
+      const data=await source.locator('pre').first().innerText();
+      assert.doesNotMatch(data,/"(?:[^"]*_)?(?:hash|sha256|version|revision|digest)"\s*:|[0-9a-f]{32,64}/i);
+      inspected.push('Физические входы в истории');
+    }
     await inspect(name);await btn('К проектам').click();
   }
   await btn('Публичные').click();await inspect('Публичные проекты');
-  console.log(JSON.stringify({scenario:id,inspected}));
+  await btn('Мои').click();
+  await project.getByRole('button',{name:'Удалить проект',exact:true}).click();
+  const confirm=project.getByRole('group',{name:'Удаление проекта'});
+  await expect(confirm).toContainText(await project.locator('strong').innerText());
+  await confirm.getByRole('button',{name:'Отмена',exact:true}).click();
+  await expect(project).toBeVisible();
+  await project.getByRole('button',{name:'Удалить проект',exact:true}).click();
+  await confirm.getByRole('button',{name:'Удалить',exact:true}).click();
+  await expect(project).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Проекты APS'})).toBeVisible();
+  await expect(project).toHaveCount(0);
+  inspected.push('Удаление собственного проекта');
+  console.log(JSON.stringify({scenario:id,inspected,measurements}));
+  assert.equal(labelsToFix.size,0,[...labelsToFix].map(([label,where])=>where+', '+label).join('\n'));
 } finally {await browser.close();}

@@ -8,7 +8,7 @@ class AntennaQuality(ScenarioTask):
     """Малый каталог показателей антенной сети для выбора представления."""
 
     TASK = 'antenna_quality'
-    PARAMETERS_SCHEMA = object_schema(error_code='REPORT_ARGUMENT_INVALID')
+    PARAMETERS_SCHEMA = object_schema(error_code='1018_REPORT_ARGUMENT_INVALID')
     RESULT_TYPES = (dict,)
     READ_ONLY = True
 

@@ -105,7 +105,7 @@ def test_shared_station_conflict_stops_both_twins_before_execution(tmp_path):
     mp.project.add_item(product)
     report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
     assert report['status'] == 'INVALID' and (not report['execution_admitted']) and (twin.calls == 0)
-    assert {row['code'] for row in report['shared_resources']['violations']} == {'RESOURCE_CAPACITY'}
+    assert {row['code'] for row in report['shared_resources']['violations']} == {'1025_RESOURCE_CAPACITY'}
     assert {row['asset_id'] for row in report['shared_resources']['booking_sources'].values()} == {'main', 'oaim'}
     assert all((row['execution_name'] is None and row['status'] == 'UNKNOWN' for row in report['assets']))
 
@@ -144,7 +144,7 @@ def test_shared_station_unavailability_is_checked_before_science(tmp_path):
     product = study_product(**{key: value for key, value in source.items() if key != 'schema_version'})
     mp.project.add_item(product)
     report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
-    assert any((row['code'] == 'RESOURCE_UNAVAILABLE' for row in report['shared_resources']['violations']))
+    assert any((row['code'] == '1054_RESOURCE_UNAVAILABLE' for row in report['shared_resources']['violations']))
     assert not report['execution_admitted'] and twin.calls == 0
 
 def test_changed_snapshot_and_inconsistent_epoch_are_rejected():

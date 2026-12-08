@@ -1,7 +1,6 @@
 """Immutable ordinary Git objects; the control plane never checks out user code."""
 
-import tempfile
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from aps_app.docs_sync.git import GitBook, commit_id
 from planner.errors import PlannerError
@@ -100,23 +99,9 @@ class CodeRepository(GitBook):
             raise PlannerError('WORKSPACE_TREE_LIMIT', 'Снимок превышает 128 файлов или 8 MiB')
         if any(str(parent) in updated for name in updated for parent in PurePosixPath(name).parents):
             raise PlannerError('WORKSPACE_PATH_INVALID', 'Один путь не может быть одновременно файлом и каталогом')
-        with tempfile.TemporaryDirectory(prefix='workspace-index-', dir=self.directory.parent) as directory:
-            environment = {'GIT_INDEX_FILE': str(Path(directory) / 'index'),
-                'GIT_AUTHOR_NAME': actor, 'GIT_AUTHOR_EMAIL': actor.replace(':', '-') + '@aps.invalid'}
-            self.command('read-tree', *([commit_id(base)] if base else ['--empty']), env=environment)
-            ordered = sorted(changes.items(), key=lambda item: (item[1] is not None, item[0]))
-            for name, value in ordered:
-                if value is None:
-                    self.command('update-index', '-z', '--index-info',
-                        input=('0 ' + '0' * 40 + '\t' + name + '\0').encode(), env=environment)
-                else:
-                    _, blob = self.command('hash-object', '-w', '--stdin', input=value.encode())
-                    self.command('update-index', '--add', '--cacheinfo', '100644', blob.strip(), name, env=environment)
-            _, tree = self.command('write-tree', env=environment)
-            subject = message.strip() if message is not None else f'workspace: {request_id}'
-            body = f'{subject}\n\nAPS-User: {actor}\nAPS-Request: {request_id}\n'
-            _, commit = self.command('commit-tree', tree.strip(), *(['-p', base] if base else []), input=body.encode(), env=environment)
-            commit = commit_id(commit.strip())
-            # SQL is the visible head. These refs only retain immutable objects.
-            self.command('update-ref', 'refs/aps/commits/' + commit, commit)
-            return commit
+        subject = message.strip() if message is not None else f'workspace: {request_id}'
+        body = f'{subject}\n\nAPS-User: {actor}\nAPS-Request: {request_id}\n'
+        commit = self.commit_files(changes, base=base, actor=actor, message=body)
+        # SQL is the visible head. These refs only retain immutable objects.
+        self.command('update-ref', 'refs/aps/commits/' + commit, commit)
+        return commit

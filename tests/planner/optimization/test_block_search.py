@@ -101,8 +101,8 @@ def test_subslot_block_origin_preserves_action_grid_without_enumerating_horizon(
     assert result.status == 'FEASIBLE' and [a.start_s for a in result.actions] == [4., 7.]
 
 
-@pytest.mark.parametrize('start,code', [(14., 'BLOCK_PRECONDITION_UNSATISFIED'),
-                                      (19., 'BLOCK_BOUNDS'), (-1., 'LOCKED_PLAN')])
+@pytest.mark.parametrize('start,code', [(14., '0158_BLOCK_PRECONDITION_UNSATISFIED'),
+                                      (19., '0135_BLOCK_BOUNDS'), (-1., '0646_LOCKED_PLAN')])
 def test_placement_rejection_is_infeasible_without_native_search(start, code):
     value=fixture(); value.decisions['block_starts_s']={'B': start}
     result=GdsScheduler(physical_checks=False).plan(value)
@@ -119,7 +119,7 @@ def test_independent_goal_window_with_matching_prefix_is_not_shifted():
     old=[g.to_dict() for g in original.goals.get_items()]
     moved=move_block(original, 'B', 8., {}, name='moved')
     assert [g.to_dict() for g in moved.goals.get_items()] == old
-    assert any(v.code == 'WINDOW' for v in check_schedule(moved).violations)
+    assert any(v.code == '1634_WINDOW' for v in check_schedule(moved).violations)
 
 
 def test_moved_block_drops_old_configuration_revalidation():
@@ -130,9 +130,9 @@ def test_moved_block_drops_old_configuration_revalidation():
 
 
 @pytest.mark.parametrize('spec,code', [
-    (variable(placement_id='missing'), 'BLOCK_NOT_FOUND'),
-    (variable(bounds=[4.1,4.2]), 'DECISION_INVALID'),
-    (variable(type='int'), 'DECISION_INVALID'), (variable(goal_id='B:scan-0'), 'DECISION_INVALID')])
+    (variable(placement_id='missing'), '0154_BLOCK_NOT_FOUND'),
+    (variable(bounds=[4.1,4.2]), '0260_DECISION_INVALID'),
+    (variable(type='int'), '0260_DECISION_INVALID'), (variable(goal_id='B:scan-0'), '0260_DECISION_INVALID')])
 def test_bad_block_variable_rejected_before_search(spec,code):
     with pytest.raises(PlannerError, match=code):
         DecisionCodec(fixture(), [spec])
@@ -228,7 +228,7 @@ def test_learned_outer_falls_back_before_loading_training_or_torch(monkeypatch,t
     monkeypatch.setattr(builtins,'__import__',guarded)
     monkeypatch.setattr(OuterOptimizer,'optimize',lambda self,intent,variables,*a,**kw:{'variables':variables})
     result=engine.optimize(fixture(),[variable()],lambda _:None,tmp_path)
-    assert result['learned_fallback']=='DECISION_FEATURE_NOT_SUPPORTED'
+    assert result['learned_fallback']=='0259_DECISION_FEATURE_NOT_SUPPORTED'
     assert result['variables']==[variable()]
 
 
@@ -258,7 +258,7 @@ def test_changed_physical_configuration_does_not_reuse_old_block_contract():
     value=fixture()
     codec=DecisionCodec(value,[variable(),{'kind':'config','path':['stations',0,'max_az_speed_deg_s'],'bounds':[10.,11.]}])
     result=GdsScheduler(physical_checks=False).plan(codec.decode([8.,11.]))
-    assert result.status=='INFEASIBLE' and result.violations[0].code=='CONFIG_HASH_MISMATCH'
+    assert result.status=='INFEASIBLE' and result.violations[0].code=='0219_CONFIG_HASH_MISMATCH'
     assert result.diagnostics['gds_counters']['compiled_problems']==0
 
 

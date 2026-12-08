@@ -60,7 +60,7 @@ def test_conflicting_row_edit_is_reported_without_changing_files(preparation):
     before = service.read_file(project, 'owner', ws['id'], 'prepare.py')['text']
     saved = service.patch_parameters(project, 'owner', ws['id'], version=ws['version'], base_revision=ws['base_revision'],
         object_name='world', values={'goal-edits': [{'id': 'scan-a', 'base': 'a' * 64, 'value': None}]}, request_key='stale-row')
-    assert saved['code'] == 'COLLECTION_OVERRIDE_CONFLICT', saved
+    assert saved['code'] == '0204_COLLECTION_OVERRIDE_CONFLICT', saved
     assert saved['details']['conflicts'][0]['reason'] == 'changed'
     assert service.read(project, 'owner', ws['id'])['version'] == ws['version']
     assert service.read_file(project, 'owner', ws['id'], 'prepare.py')['text'] == before

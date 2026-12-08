@@ -93,7 +93,7 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         raise PlannerError('MODEL_NOT_APPROVED', 'Модель отозвана')
     reason = None
     if any(spec['kind'] not in ('preferred_start', 'duration') for spec in variables):
-        reason = 'DECISION_FEATURE_NOT_SUPPORTED'
+        reason = '0259_DECISION_FEATURE_NOT_SUPPORTED'
     if not intent.scenario.sandbox or entry.state == 'PRODUCTION':
         from planner.plugins.training.graph_transformer.evaluation.approval import (
             objective_definitions,
@@ -111,12 +111,12 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         try:
             bundle = model_call(ModelBundle, planner, entry, max_parameters=limits['max_parameters'], max_weight_bytes=limits['max_weight_bytes'])
         except PlannerError as error:
-            if not error.code.startswith('MODEL_'):
+            if not error.symbol.startswith('MODEL_'):
                 raise
             reason = error.code
     if bundle is not None:
         if 'simulator_value_training' not in bundle.contract['trained_stages']:
-            reason = 'L1_VALUE_HEAD_NOT_TRAINED'
+            reason = '0567_L1_VALUE_HEAD_NOT_TRAINED'
         from planner.plugins.training.graph_transformer.evaluation.approval import (
             objective_definitions,
         )
@@ -124,9 +124,9 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         for spec in specs:
             head = bundle.contract.get('head_label_sources', {}).get('objective:' + spec['name'], {})
             if not head.get('trained'):
-                reason = reason or 'L1_OBJECTIVE_HEAD_NOT_TRAINED'
+                reason = reason or '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'
             elif head.get('label_source', {}).get('definition') != definitions[spec['name']]:
-                reason = reason or 'L1_OBJECTIVE_SOURCE_MISMATCH'
+                reason = reason or '0566_L1_OBJECTIVE_SOURCE_MISMATCH'
     details = {'screening': [], 'generation': source['generation']}
     selected = None
     if reason is None:

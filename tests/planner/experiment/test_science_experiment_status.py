@@ -69,4 +69,4 @@ def test_existing_eop_objective_policy_can_reject_an_otherwise_identifiable_resu
     scenario = SimpleNamespace(config={'objectives': [{'source': 'science', 'metric': 'time_to_eop_information_threshold_s'}]})
     status = FisherScienceEngine().evaluation_status(scenario, result)
     check = science_check(result, 'saved-eop-result', evaluation_status=status)
-    assert check['status'] == 'UNKNOWN' and check['reason'] == 'EOP_INFORMATION_THRESHOLD_NOT_REACHED'
+    assert check['status'] == 'UNKNOWN' and check['reason'] == '0390_EOP_INFORMATION_THRESHOLD_NOT_REACHED'

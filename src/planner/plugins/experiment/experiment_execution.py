@@ -42,7 +42,7 @@ class RunExperimentCase(ScenarioTask):
     TASK = 'run_experiment_case'
     PARAMETERS_SCHEMA = object_schema({'case_id': {'type': 'string', 'minLength': 1},
         'method_id': {'type': 'string', 'minLength': 1}, 'seed': {'type': 'integer'}},
-        required=('case_id', 'method_id', 'seed'), error_code='EXPERIMENT_REQUEST_INVALID')
+        required=('case_id', 'method_id', 'seed'), error_code='0419_EXPERIMENT_REQUEST_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (OUTCOME_FORMAT,)
 
@@ -119,7 +119,7 @@ class ExperimentMatrix(ScenarioTask):
     """Показать обычные enqueue-запросы матрицы, без автоматического запуска при чтении."""
 
     TASK = 'experiment_matrix'
-    PARAMETERS_SCHEMA = object_schema(error_code='EXPERIMENT_REQUEST_INVALID')
+    PARAMETERS_SCHEMA = object_schema(error_code='0419_EXPERIMENT_REQUEST_INVALID')
     RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
@@ -145,7 +145,7 @@ class CollectExperimentRun(ScenarioTask):
 
     TASK = 'collect_experiment_run'
     PARAMETERS_SCHEMA = object_schema({'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}},
-        required=('job_id',), error_code='EXPERIMENT_REQUEST_INVALID')
+        required=('job_id',), error_code='0419_EXPERIMENT_REQUEST_INVALID')
     RESULT_TYPES = (DataProduct,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
 

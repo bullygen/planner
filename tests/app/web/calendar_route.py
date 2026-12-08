@@ -68,7 +68,7 @@ def main():
             repaired = json.loads((directory/'repair-job.json').read_text())['job_id']
             assert plan['provenance']['calendar_overlay']['source']['job']==repaired
             diagnostics = session.get(base+'/jobs/'+checked+'/calendar').raise_for_status().json()
-            assert any(v['code']=='WINDOW' and target in v['activity_ids'] for v in diagnostics['violations'])
+            assert any(v['code']=='1634_WINDOW' and target in v['activity_ids'] for v in diagnostics['violations'])
             report = {'project':original['project_id'],'branch':args.branch,'revision':state['revision'],'source':before['source'],
                       'check':checked,'repair':repaired,'violation':'WINDOW','status':plan['status'],'actions':len(actual),
                       'fixed_others':len(fixed),'repaired_start_s':actual[target][0],

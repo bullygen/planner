@@ -31,7 +31,7 @@ def test_native_fuel_controls_reserve_and_adds_its_time_edges():
     assert final["propellant_kg"] == pytest.approx(.4)
     assert final["propellant_source"] == "soap_native"
     assert next(row for row in trace if row["time_s"] == .5)["propellant_kg"] == pytest.approx(1.75)
-    assert "PROPELLANT_RESERVE" in {error.code for error in errors}
+    assert "0950_PROPELLANT_RESERVE" in {error.code for error in errors}
 
 
 def test_missing_native_tail_stays_unknown():
@@ -39,7 +39,7 @@ def test_missing_native_tail_stays_unknown():
     errors, trace, final = spacecraft_resource_trace(plan, native_telemetry=samples((1., .25)))
     assert next(row for row in trace if row["time_s"] == 1.)["propellant_kg"] == 1.75
     assert final["propellant_kg"] is None
-    assert "PROPELLANT_TELEMETRY_INVALID" in {error.code for error in errors}
+    assert "0951_PROPELLANT_TELEMETRY_INVALID" in {error.code for error in errors}
 
 
 @pytest.mark.parametrize("telemetry", [None, samples((0., .1)), samples((2., .2), (1., .3)),
@@ -48,7 +48,7 @@ def test_missing_native_tail_stays_unknown():
 def test_invalid_native_history_never_becomes_zero_consumption(telemetry):
     errors, _, final = spacecraft_resource_trace(propulsion_plan(), native_telemetry=telemetry)
     assert final["propellant_kg"] is None
-    assert "PROPELLANT_TELEMETRY_INVALID" in {error.code for error in errors}
+    assert "0951_PROPELLANT_TELEMETRY_INVALID" in {error.code for error in errors}
 
 
 def test_native_initial_tank_and_manual_flow_cannot_conflict():

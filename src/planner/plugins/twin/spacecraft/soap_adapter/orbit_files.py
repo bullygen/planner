@@ -88,7 +88,7 @@ def prepare_orbit_file(orbit, directory, *, epoch_utc, horizon_s, step_s, max_ro
     parameters = {'source': deepcopy(orbit.provenance), 'epoch_utc': epoch.utc.isot + 'Z',
         'horizon_s': float(horizon_s), 'step_s': float(step_s), 'rows': count,
         'frame': 'GCRF', 'position_unit': 'km', 'velocity_unit': 'km/s',
-        'frame_transform': 'inverse ERFA bp00 frame bias, EME2000 -> GCRS',
+        'frame_transform': 'inverse ERFA bp00 frame bias from EME2000 to GCRS',
         'trajectory_kind': 'prescribed_ephemeris',
         'adapter_sha256': file_digest(Path(__file__)),
         'interpolator_sha256': file_digest(Path(inspect.getfile(OrbitTable)))}

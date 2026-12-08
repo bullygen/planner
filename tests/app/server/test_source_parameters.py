@@ -98,6 +98,8 @@ def test_overlapping_field_ownership_is_rejected():
 
 
 def test_parameter_targets_follow_named_records_after_reordering():
+    from planner.program_source import resolve_parameter_target
+
     contract, files = source()
     contract['parameters'] = {'width': {**contract['parameters']['width'], 'targets': [
         {'binding':'world', 'path':['data','parameters',{'parameter_id':'width'},'value']}]}}
@@ -105,7 +107,13 @@ def test_parameter_targets_follow_named_records_after_reordering():
     data = {'name':'world', 'data':{'parameters':[{'parameter_id':'height', 'value':9},
                                                   {'parameter_id':'width', 'value':1.5}]}}
     verify_snapshot(entries, [data], {'world':'world'})
+    path = contract['parameters']['width']['targets'][0]['path']
+    assert resolve_parameter_target(data, path) == (['data', 'parameters', 1, 'value'], 1.5)
     data['data']['parameters'].reverse()
+    assert resolve_parameter_target(data, path) == (['data', 'parameters', 0, 'value'], 1.5)
+    assert resolve_parameter_target(data, ['data', 'parameters', 1, 'value'])[1] == 9
+    with pytest.raises(PlannerError, match='SOURCE_PARAMETER_TARGET'):
+        resolve_parameter_target({'rows': [{}]}, ['rows', {'missing': None}])
     verify_snapshot(entries, [data], {'world':'world'})
     data['data']['parameters'].append({'parameter_id':'width', 'value':1.5})
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_TARGET'):

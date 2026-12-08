@@ -66,7 +66,7 @@ def test_check_cannot_silently_move_actions_even_with_new_certificate(revalidate
         return check_schedule(source, dynamics=True, twin=twin)
     engine.check = changed
     response = planner.check(plan, revalidate_block_configuration=revalidate, raise_on_error=False)
-    assert not response.ok and 'SCHEDULER_CHECK_CHANGED' in response.error
+    assert not response.ok and '1128_SCHEDULER_CHECK_CHANGED' in response.error
     assert plan.to_dict() == before
 
 
@@ -85,7 +85,7 @@ def test_repair_cannot_change_protected_action(protected):
         return source
     engine.repair = repair
     response = planner.repair(plan, raise_on_error=False)
-    assert not response.ok and 'SCHEDULER_PROTECTED_CHANGED' in response.error
+    assert not response.ok and '1133_SCHEDULER_PROTECTED_CHANGED' in response.error
     assert plan.to_dict() == before
 
 

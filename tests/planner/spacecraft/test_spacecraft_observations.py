@@ -55,7 +55,7 @@ def test_status_requires_current_check_and_reports_l3_separately():
     assert row(checked)['checks']=={'l2_checked':True,'l3_validated':False,'locked':False,'repair_applied':False,'stage':'schedule'}
     checked.actions[0].start_s=1.
     assert row(checked)['obs_type']['status']=='PENDING'
-    assert observations_report(checked)['check_error']=='PLAN_RECHECK_REQUIRED'
+    assert observations_report(checked)['check_error']=='0888_PLAN_RECHECK_REQUIRED'
     assert original.status=='DRAFT'
 
 
@@ -151,12 +151,12 @@ def test_predicate_references_reuse_native_hard_filter_and_soft_cost():
 
 
 @pytest.mark.parametrize('mutation,code',[
-    (lambda v:v.goals.get('g0').parameters.update(predicates={'unknown':['allowed']}),'OBSERVATION_PREDICATES_INVALID'),
-    (lambda v:v.goals.get('g0').parameters.update(predicates={'env':[{}]}),'OBSERVATION_PREDICATES_INVALID'),
-    (lambda v:v.goals.get('g0').parameters.update(predicates={'env':['missing']}),'OBSERVATION_PREDICATE_UNBOUND'),
-    (lambda v:v.scenario.config['constraints'][0]['expression'].update(goal_ids=['g1']),'OBSERVATION_PREDICATE_UNBOUND'),
-    (lambda v:v.scenario.config['constraints'].append(deepcopy(v.scenario.config['constraints'][0])),'OBSERVATION_PREDICATE_AMBIGUOUS'),
-    (lambda v:v.scenario.config['constraints'][0]['expression'].update(kind='unknown'),'OBSERVATION_PREDICATE_UNSUPPORTED')])
+    (lambda v:v.goals.get('g0').parameters.update(predicates={'unknown':['allowed']}),'0761_OBSERVATION_PREDICATES_INVALID'),
+    (lambda v:v.goals.get('g0').parameters.update(predicates={'env':[{}]}),'0761_OBSERVATION_PREDICATES_INVALID'),
+    (lambda v:v.goals.get('g0').parameters.update(predicates={'env':['missing']}),'0764_OBSERVATION_PREDICATE_UNBOUND'),
+    (lambda v:v.scenario.config['constraints'][0]['expression'].update(goal_ids=['g1']),'0764_OBSERVATION_PREDICATE_UNBOUND'),
+    (lambda v:v.scenario.config['constraints'].append(deepcopy(v.scenario.config['constraints'][0])),'0762_OBSERVATION_PREDICATE_AMBIGUOUS'),
+    (lambda v:v.scenario.config['constraints'][0]['expression'].update(kind='unknown'),'0765_OBSERVATION_PREDICATE_UNSUPPORTED')])
 def test_invalid_group_or_binding_fails_before_native_allocation_and_in_checker(mutation,code):
     value=intent(2);value.goals.get('g0').parameters['predicates']={'env':['allowed']}
     value.scenario.config['constraints']=[formula()];mutation(value)

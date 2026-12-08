@@ -56,7 +56,7 @@ def test_bootstrap_and_last_admin_are_serialized_across_connections(auth):
             return error.code
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(bootstrap, ('first', 'second')))
-    assert outcomes.count('BOOTSTRAP_CLOSED') == 1
+    assert outcomes.count('0163_BOOTSTRAP_CLOSED') == 1
     winner = store.users()[0]['username']
     other = 'first' if winner == 'second' else 'second'
     store.create_user(other, PASSWORD, 'admin')
@@ -68,7 +68,7 @@ def test_bootstrap_and_last_admin_are_serialized_across_connections(auth):
             return error.code
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(demote, ('first', 'second')))
-    assert sorted(outcomes) == ['LAST_ADMIN', 'changed']
+    assert sorted(outcomes) == ['0572_LAST_ADMIN', 'changed']
     assert sum(row['role'] == 'admin' and row['active'] for row in store.users()) == 1
 
 
@@ -191,7 +191,7 @@ def test_concurrent_issue_and_membership_revoke_never_leave_a_live_token(auth):
             try:
                 return store.issue_token(principal, project_id=project, scopes=['read', 'run'])
             except PlannerError as error:
-                assert error.code == 'PROJECT_FORBIDDEN'
+                assert error.code == '0942_PROJECT_FORBIDDEN'
                 return None
         def revoke(barrier=barrier):
             barrier.wait(timeout=5)

@@ -23,7 +23,7 @@ from soap_adapter.outputs import iter_table_rows, parse_timestamp
 from planner.runtime.registry import engine_spec
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
@@ -370,7 +370,7 @@ class SoapTwin:
             # повторные timestamps. Этот probe отвергается; поиск вправе
             # попробовать следующий срок вместо падения всего GDS callback.
             telemetry = []
-            output_errors.append(Violation(name="soap-output-invalid", code="SOAP_OUTPUT_INVALID",
+            output_errors.append(Violation(name="soap-output-invalid", code="1225_SOAP_OUTPUT_INVALID",
                 message="SOAP не дал корректную временную последовательность", observed=str(error)))
         # L3 КА: импорт ресурcной модели ленивый. Регистрация SOAP-плагина не
         # навязывает native resource extension пользователю антенного сценария.
@@ -404,13 +404,13 @@ class SoapTwin:
         errors.extend(duration_errors)
         realized_durations.update(duration_hints)
         if not result.ok:
-            errors.append(Violation(name="soap-result", code=f"SOAP_{result.status.value}",
+            errors.append(Violation(name="soap-result", code=error_code(f"SOAP_{result.status.value}"),
                                     message="SOAP не подтвердил полное исполнение последовательности",
                                     observed=[issue.to_dict() for issue in result.issues]))
         from planner.plugins.twin.spacecraft.spacecraft_wheels import initial_wheel_violations
         errors.extend(initial_wheel_violations(payload, limits, schedule.scenario.horizon_s))
         if not any(row["table"] == "telemetry" for row in telemetry):
-            errors.append(Violation(name="telemetry-missing", code="TELEMETRY_MISSING", message="Нет телеметрии маховиков"))
+            errors.append(Violation(name="telemetry-missing", code="1495_TELEMETRY_MISSING", message="Нет телеметрии маховиков"))
         if any(row["table"] == "telemetry" and any(f"omega_{axis}" not in row for axis in "xyz") for row in telemetry):
             raise PlannerError("SOAP_TELEMETRY_VERSION", "Нужен SOAP с native velocity telemetry; выполните scripts/planner/dependencies.py soap")
         for row in telemetry:
@@ -419,12 +419,12 @@ class SoapTwin:
             for wheel, limit in enumerate(limits, 1):
                 value = row.get(f"rw_{wheel}")
                 if value is None:
-                    errors.append(Violation(name=f"wheel-missing-{wheel}", code="TELEMETRY_MISSING",
+                    errors.append(Violation(name=f"wheel-missing-{wheel}", code="1495_TELEMETRY_MISSING",
                                             message="SOAP не вывел момент требуемого маховика"))
                     continue
                 row[f"wheel_{wheel}_margin_nms"] = limit - abs(value)
                 if abs(value) > limit:
-                    errors.append(Violation(name=f"wheel-{wheel}-{row['time_s']}", code="WHEEL_SATURATION",
+                    errors.append(Violation(name=f"wheel-{wheel}-{row['time_s']}", code="1632_WHEEL_SATURATION",
                                             message="Насыщение маховика по настоящей телеметрии SOAP",
                                             time_range=[row["time_s"], row["time_s"]], observed=value, limit=limit))
         executed = []
@@ -467,7 +467,7 @@ class SoapTwin:
             if usable and (science or service or held or (endpoint and action.kind == "slew") or action.kind in {"calibration", "stabilize_after_dump"}):
                 executed.append(action.clone())
             elif not usable:
-                code = "OBSERVATION_NOT_EXECUTED" if science else "SLEW_NOT_COMPLETED" if endpoint else "POINTING_NOT_CONFIRMED"
+                code = "0759_OBSERVATION_NOT_EXECUTED" if science else "1212_SLEW_NOT_COMPLETED" if endpoint else "0909_POINTING_NOT_CONFIRMED"
                 errors.append(Violation(name=f"pointing-{action.name}", code=code,
                                         message="Действие не подтверждено состоянием/наведением приборов",
                                         activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()]))
@@ -523,6 +523,8 @@ class SoapTwin:
                              applicability=["SOAP certified console; wheel dynamics из native telemetry",
                                             "Ресурсы: заданные bus efficiencies, formatter routing и thermal coefficients",
                                             "Удержание проверяется на выходной сетке SOAP; точность задаётся output_step"])
+        from planner.physics.telemetry import soap_position_series
+        output.provenance['position_series'] = soap_position_series(schedule.scenario, result.release)
         from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
         output = monitor_spacecraft(schedule, output)
         if 'ground_drive' in config:

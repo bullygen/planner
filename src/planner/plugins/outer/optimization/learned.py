@@ -22,7 +22,7 @@ def outer_search_contract(configuration, variables, arguments):
             "population": arguments.get("population", 24)}
 
 
-def validate_learned_configuration(configuration, *, require_screening=False, error_code='INFERENCE_CONFIG_INVALID'):
+def validate_learned_configuration(configuration, *, require_screening=False, error_code='0497_INFERENCE_CONFIG_INVALID'):
     """Training §29: бюджет pool и exploration проверяются до загрузки весов.
 
     Benchmark требует хотя бы часть learned отбора; runtime допускает
@@ -82,9 +82,9 @@ class LearnedOuterOptimizer:
             return result
 
         if arguments.get("mode", "pareto") != "pareto":
-            return fallback("L1_MODE_NOT_TRAINED")
+            return fallback("0563_L1_MODE_NOT_TRAINED")
         if any(item["kind"] not in ("preferred_start", "duration") for item in variables):
-            return fallback("DECISION_FEATURE_NOT_SUPPORTED")
+            return fallback("0259_DECISION_FEATURE_NOT_SUPPORTED")
         if not isinstance(configuration, dict):
             validate_learned_configuration(configuration)
         # Неподдерживаемая block_start/config ветвь не загружает Torch/веса.
@@ -113,22 +113,22 @@ class LearnedOuterOptimizer:
                 )
                 bundle = model_call(ModelBundle, self.context, entry)
         except PlannerError as error:
-            if not error.code.startswith("MODEL_"):
+            if not error.symbol.startswith("MODEL_"):
                 raise
             load_failure = error.code
         # За пределами except traceback уже не держит временные tensor storage.
         if load_failure:
             return fallback(load_failure)
         if "simulator_value_training" not in bundle.contract["trained_stages"]:
-            return fallback("L1_VALUE_HEAD_NOT_TRAINED")
+            return fallback("0567_L1_VALUE_HEAD_NOT_TRAINED")
         tolerance = configuration.get("ood_range_tolerance", 0.)
         if bundle.ood(build_graph(intent, plugins=self.context.registry.application_plugins()), range_tolerance=tolerance)["detected"]:
-            return fallback("L1_INPUT_OOD")
+            return fallback("0562_L1_INPUT_OOD")
         specs = intent.scenario.config.get("objectives", [])
         if any("objective:" + item["name"] not in bundle.contract["regression_heads"] for item in specs):
-            return fallback("L1_OBJECTIVE_HEAD_MISSING")
+            return fallback("0564_L1_OBJECTIVE_HEAD_MISSING")
         if any(not bundle.contract['head_label_sources']['objective:' + item['name']]['trained'] for item in specs):
-            return fallback('L1_OBJECTIVE_HEAD_NOT_TRAINED')
+            return fallback('0565_L1_OBJECTIVE_HEAD_NOT_TRAINED')
         selector_contract = {"model_hash": bundle.contract["weights_sha256"], "configuration": configuration,
                              "role": "l1_values", "selection": "predicted_pareto_fronts_and_pymoo_crowding",
                              "predictions_are_physical_labels": False}

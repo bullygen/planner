@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
-from aps_app.adapters.web.plots import render_plot
-from aps_app.adapters.web.telemetry import telemetry_series, telemetry_summary
+from planner.runtime.plots import render_plot
+from planner.runtime.telemetry import telemetry_series, telemetry_summary
 from planner.runtime.extensions import ApplicationPlugin, ExampleTemplate, TelemetryView
 from planner.runtime.registry import EngineRegistry
 from planner.domain import DataProduct, ScienceEvaluation
@@ -105,8 +105,8 @@ def test_web_extension_serves_only_declared_installed_assets_after_login(tmp_pat
                              'fragments': {'science-details': '/api/extensions/laboratory/panel.html'}}]
         assert client.get(url).text == script.read_text()
         assert client.get('/api/extensions/laboratory/panel.html').text == page.read_text()
-        assert client.get('/api/extensions/laboratory/unlisted.js').json()['code'] == 'ARTIFACT_FORBIDDEN'
-        assert client.get('/api/extensions/other/instrument.js').json()['code'] == 'ARTIFACT_FORBIDDEN'
+        assert client.get('/api/extensions/laboratory/unlisted.js').json()['code'] == '0086_ARTIFACT_FORBIDDEN'
+        assert client.get('/api/extensions/other/instrument.js').json()['code'] == '0086_ARTIFACT_FORBIDDEN'
     with pytest.raises(PlannerError, match='PLUGIN_WEB_INVALID'):
         validate_plugins((plugin, ApplicationPlugin(name='duplicate', web_extensions=(view,))))
 
@@ -135,7 +135,7 @@ def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
         assert client.get(url + '?value=17').json()['value'] == '17'
         for key in ('task', 'obj', 'operation', 'method', 'raise_on_error'):
             result = client.get(url, params={key: 'override'})
-            assert result.json()['code'] == 'TASK_ARGUMENT_INVALID'
+            assert result.json()['code'] == '1485_TASK_ARGUMENT_INVALID'
 
 
 
@@ -167,4 +167,4 @@ def test_default_application_has_one_shell_and_no_copied_builtin_web_fragments(t
         assert client.get('/static/app.js').status_code == 404
         client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-with-length'})
         assert client.get('/api/catalogue').json()['web_extensions'] == []
-        assert client.get('/api/extensions/antenna/antenna.js').json()['code'] == 'ARTIFACT_FORBIDDEN'
+        assert client.get('/api/extensions/antenna/antenna.js').json()['code'] == '0086_ARTIFACT_FORBIDDEN'

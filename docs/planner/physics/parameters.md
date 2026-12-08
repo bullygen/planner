@@ -86,8 +86,8 @@ $$
 аргумента используется единица записи. Сам паспорт и его исходная единица
 при этом не меняются. Алгоритм перевода описан в [главе о единицах](units.md).
 
-При `value=None` возникает `PARAMETER_VALUE_UNKNOWN`. Если число есть,
-но `source_kind='unknown'`, возникает `PARAMETER_SOURCE_UNKNOWN`.
+При `value=None` возникает `0868_PARAMETER_VALUE_UNKNOWN`. Если число есть,
+но `source_kind='unknown'`, возникает `0865_PARAMETER_SOURCE_UNKNOWN`.
 Обе ситуации требуют содержательного решения вызывающего кода: пропустить
 недоступную научную оценку, дополнить вход или явно задать модельное
 допущение. Подстановка нуля не является чтением неизвестного значения.
@@ -158,7 +158,7 @@ assert restored.parameter_bounds == (500.0, 2000.0)
 try:
     restored.require_value()
 except PlannerError as error:
-    assert error.code == 'PARAMETER_VALUE_UNKNOWN'
+    assert error.code == '0868_PARAMETER_VALUE_UNKNOWN'
 else:
     raise AssertionError('Диапазон не должен превращаться в число')
 ```
@@ -184,7 +184,7 @@ ParameterRegistry.from_dict(data)
 
 | Метод или свойство | Результат |
 | --- | --- |
-| `get(parameter_id)` | Соответствующая запись; неизвестное имя даёт `PARAMETER_NOT_FOUND` |
+| `get(parameter_id)` | Соответствующая запись; неизвестное имя даёт `0856_PARAMETER_NOT_FOUND` |
 | `to_dict()` | Независимые JSON-совместимые данные паспорта |
 | `content_hash` | Служебная идентичность всех значений, единиц, диапазонов, источников и версии |
 | `demonstration` | `True`, если хотя бы один источник имеет вид synthetic, user_assumption или heritage |
@@ -199,7 +199,7 @@ ParameterRegistry.from_dict(data)
 полном совпадении записи, включая единицу, источник и допущения. Даже два
 численно эквивалентных представления в разных единицах не объединяются
 автоматически: решение о том, какие записи считать одной, принимает автор
-паспорта. Конфликт даёт `PARAMETER_CONFLICT`.
+паспорта. Конфликт даёт `0854_PARAMETER_CONFLICT`.
 
 Итог сохраняет имя левого паспорта, а номер версии становится на единицу
 больше максимума двух входных версий. Оба входа остаются неизменными.
@@ -232,7 +232,7 @@ conflicting = ParameterRegistry('conflicting', 'instrument', 1,
 try:
     left.merge(conflicting)
 except PlannerError as error:
-    assert error.code == 'PARAMETER_CONFLICT'
+    assert error.code == '0854_PARAMETER_CONFLICT'
 ```
 
 ## `registry_schema`, `registry_product`, `read_registry`
@@ -254,7 +254,7 @@ read_registry(product)
 `read_registry` проверяет формат и паспорт повторно, независимо от
 редактируемого поля `product.data_schema`. Затем проверяется неизменность
 содержимого относительно сохранённой идентичности. Подмена числа или
-источника внутри уже созданного продукта даёт `PARAMETER_REGISTRY_CHANGED`.
+источника внутри уже созданного продукта даёт `0861_PARAMETER_REGISTRY_CHANGED`.
 Для изменённого паспорта следует создать новый продукт.
 
 <!-- example: runnable parameter_product_and_project -->

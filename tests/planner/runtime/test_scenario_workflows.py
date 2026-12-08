@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from planner import MissionPlanner
-from planner.runtime.pipelines import validate_pipeline
+from planner.workflow import validate_pipeline
 from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
 from planner.errors import PlannerError
 from planner.integration import ApplicationPlugin, OperationDescriptor, PlannerOperation, object_schema
@@ -69,14 +69,14 @@ def test_failure_skips_dependent_branch_and_preserves_independent_results():
 
 
 @pytest.mark.parametrize('bad,code', [
-    ({'operation': Scale.OPERATION, 'obj': '@missing', 'factor': 2}, 'PIPELINE_REFERENCE'),
-    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2, 'typo': True}, 'OPERATION_PARAMETERS_INVALID'),
-    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 'wrong'}, 'OPERATION_PARAMETERS_INVALID'),
-    ({'operation': Scale.OPERATION, 'obj': '@input'}, 'OPERATION_PARAMETERS_INVALID'),
-    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': float('nan')}, 'PIPELINE_INVALID'),
-    ({'operation': 'save', 'obj': '@input', 'path': '/tmp/should-never-exist'}, 'PIPELINE_OPERATION'),
-    ({'operation': 'run_pipeline', 'obj': '@input'}, 'PIPELINE_OPERATION'),
-    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 1, 'after': 'late'}, 'PIPELINE_CYCLE'),
+    ({'operation': Scale.OPERATION, 'obj': '@missing', 'factor': 2}, '0883_PIPELINE_REFERENCE'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2, 'typo': True}, '0797_OPERATION_PARAMETERS_INVALID'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 'wrong'}, '0797_OPERATION_PARAMETERS_INVALID'),
+    ({'operation': Scale.OPERATION, 'obj': '@input'}, '0797_OPERATION_PARAMETERS_INVALID'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': float('nan')}, '0880_PIPELINE_INVALID'),
+    ({'operation': 'save', 'obj': '@input', 'path': '/tmp/should-never-exist'}, '0881_PIPELINE_OPERATION'),
+    ({'operation': 'run_pipeline', 'obj': '@input'}, '0881_PIPELINE_OPERATION'),
+    ({'operation': Scale.OPERATION, 'obj': '@input', 'factor': 1, 'after': 'late'}, '0878_PIPELINE_CYCLE'),
 ])
 def test_invalid_late_step_is_rejected_before_early_publication(bad, code):
     planner = setup()
@@ -93,3 +93,15 @@ def test_same_graph_selects_trainer_by_declared_operations():
     with pytest.raises(PlannerError, match='PIPELINE_QUEUE'):
         validate_pipeline(planner, definition, bindings={'input': 'input'})
     assert planner.run_training_pipeline(definition, bindings={'input': 'input'}).data['status'] == 'COMPLETE'
+
+
+def test_public_workflow_inspection_keeps_the_declared_queue_and_nested_operation():
+    from planner.workflow import request_operations, pipeline_operation
+    planner = setup(trainer=True)
+    definition = graph({'trained': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2}})
+    command = pipeline_operation(planner.operation_catalogue, definition.steps)
+    planner.project.add_item(definition)
+    before = planner.project.to_dict()
+    contracts = request_operations(planner, command, definition.name, {'bindings': {'input': 'input'}})
+    assert [contract.operation for contract in contracts] == ['run_training_pipeline', Scale.OPERATION]
+    assert planner.project.to_dict() == before

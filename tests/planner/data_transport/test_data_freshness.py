@@ -77,7 +77,7 @@ def test_long_horizon_is_analytic_and_stream_processing_can_be_cancelled():
     def check():
         calls.append(True)
         if len(calls) == 3:
-            raise PlannerError('CANCELLED', 'Three scalar events only')
+            raise PlannerError('0196_CANCELLED', 'Three scalar events only')
     with pytest.raises(PlannerError, match='CANCELLED'):
         age_of_information(((float(i), float(i)) for i in range(1000000000)),
                            start_s=0., end_s=1e9, control_check=check)

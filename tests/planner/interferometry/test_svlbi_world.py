@@ -69,4 +69,4 @@ def test_joint_ground_drive_rejects_unreachable_scan_and_records_signed_rates(tm
     assert min(r['el_rate_deg_s'] for r in rates)<-.1
     plan.actions[0].start_s=1.
     errors,rows,_,done=ground_drive_trace(plan,driver)
-    assert {e.code for e in errors}=={'SLEW_TOO_LONG'} and not rows and not done
+    assert {e.code for e in errors}=={'1213_SLEW_TOO_LONG'} and not rows and not done

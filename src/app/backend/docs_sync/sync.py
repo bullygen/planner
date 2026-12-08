@@ -80,7 +80,7 @@ class GitSynchronizer:
                 if actual == head:
                     status = 'SYNCED'  # Includes a previously lost push acknowledgement.
                 elif actual != remote['synced_head']:
-                    status, error = 'CONFLICT', 'DOC_REMOTE_DIVERGED'
+                    status, error = 'CONFLICT', '0310_DOC_REMOTE_DIVERGED'
                 else:
                     code, _ = book.command('push', '--porcelain', '--no-verify', remote['url'],
                         REF + ':refs/heads/' + remote['branch'], allowed=(0, 1, 128), network=True,
@@ -89,7 +89,7 @@ class GitSynchronizer:
                     if actual == head:
                         status = 'SYNCED'
                     else:
-                        status, error = 'ERROR', 'DOC_REMOTE_REJECTED' if code == 1 else 'DOC_REMOTE_UNCONFIRMED'
+                        status, error = 'ERROR', '0312_DOC_REMOTE_REJECTED' if code == 1 else '0314_DOC_REMOTE_UNCONFIRMED'
             except PlannerError as failure:
                 status, error = 'ERROR', failure.code
             with self.database.transaction(write=True) as connection:

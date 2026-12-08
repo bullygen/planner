@@ -109,10 +109,10 @@ def test_budget_cannot_turn_unfinished_prefix_into_plan(policy_fixture):
     assert result.diagnostics['learned']['search']['completed_proposals'] == 0
 
 
-@pytest.mark.parametrize('damage,reason', [('exception', 'MODEL_INFERENCE_FAILED'),
-    ('policy_nan', 'MODEL_PREDICTION_INVALID'), ('positive_logp', 'MODEL_PREDICTION_INVALID'),
-    ('value_nan', 'MODEL_PREDICTION_INVALID'), ('missing_value', 'MODEL_PREDICTION_INVALID'),
-    ('policy_shape', 'MODEL_PREDICTION_INVALID'), ('policy_integer', 'MODEL_PREDICTION_INVALID')])
+@pytest.mark.parametrize('damage,reason', [('exception', '0705_MODEL_INFERENCE_FAILED'),
+    ('policy_nan', '0712_MODEL_PREDICTION_INVALID'), ('positive_logp', '0712_MODEL_PREDICTION_INVALID'),
+    ('value_nan', '0712_MODEL_PREDICTION_INVALID'), ('missing_value', '0712_MODEL_PREDICTION_INVALID'),
+    ('policy_shape', '0712_MODEL_PREDICTION_INVALID'), ('policy_integer', '0712_MODEL_PREDICTION_INVALID')])
 def test_bad_neural_output_falls_back_before_repair(policy_fixture, damage, reason):
     data = policy_fixture
     data.model.damage = damage
@@ -124,13 +124,13 @@ def test_bad_neural_output_falls_back_before_repair(policy_fixture, damage, reas
 
 def test_model_load_failure_uses_original_solver_without_building_graph(runtime_fixture, monkeypatch):
     data = runtime_fixture
-    def broken(*args): raise PlannerError('MODEL_WEIGHTS_MISMATCH', 'literal')
+    def broken(*args): raise PlannerError('0722_MODEL_WEIGHTS_MISMATCH', 'literal')
     def forbidden(*args, **kwargs): pytest.fail('Graph must not be built after failed model load')
     monkeypatch.setattr(inference, 'ModelBundle', broken)
     monkeypatch.setattr(inference, 'build_graph', forbidden)
     result = inference.infer_schedule(data.planner, data.entry, data.intent, TEACHER)
     assert result.name == 'ready-42' and data.events == [('plan', 42)]
-    assert result.diagnostics['learned']['fallback']['reason'] == 'MODEL_WEIGHTS_MISMATCH'
+    assert result.diagnostics['learned']['fallback']['reason'] == '0722_MODEL_WEIGHTS_MISMATCH'
 
 
 def test_failed_model_tensor_is_released_before_baseline(policy_fixture, monkeypatch):
@@ -158,12 +158,12 @@ def test_decoder_budget_is_checked_before_encoder(policy_fixture, value):
     assert data.model.encodes == 0
 
 
-@pytest.mark.parametrize('config,reason', [({'policy_weight': None}, 'INFERENCE_CONFIG_INVALID'),
-    ({'policy_weight': 0.}, 'INFERENCE_CONFIG_INVALID'), ({'policy_weight': 1.}, 'INFERENCE_CONFIG_INVALID'),
-    ({'policy_weight': math.nan}, 'INFERENCE_CONFIG_INVALID'), ({'policy_weight': True}, 'INFERENCE_CONFIG_INVALID'),
-    ({'objective_preference': {}}, 'MODEL_PREFERENCE_REQUIRED'),
-    ({'objective_preference': {'objective:score': True}}, 'MODEL_PREFERENCE_REQUIRED'),
-    ({'objective_preference': {'objective:score': math.inf}}, 'MODEL_PREFERENCE_REQUIRED')])
+@pytest.mark.parametrize('config,reason', [({'policy_weight': None}, '0497_INFERENCE_CONFIG_INVALID'),
+    ({'policy_weight': 0.}, '0497_INFERENCE_CONFIG_INVALID'), ({'policy_weight': 1.}, '0497_INFERENCE_CONFIG_INVALID'),
+    ({'policy_weight': math.nan}, '0497_INFERENCE_CONFIG_INVALID'), ({'policy_weight': True}, '0497_INFERENCE_CONFIG_INVALID'),
+    ({'objective_preference': {}}, '0713_MODEL_PREFERENCE_REQUIRED'),
+    ({'objective_preference': {'objective:score': True}}, '0713_MODEL_PREFERENCE_REQUIRED'),
+    ({'objective_preference': {'objective:score': math.inf}}, '0713_MODEL_PREFERENCE_REQUIRED')])
 def test_guidance_requires_explicit_valid_preference_and_mix(policy_fixture, config, reason):
     data = policy_fixture
     with pytest.raises(PlannerError, match=reason):
@@ -213,7 +213,7 @@ def test_teacher_assist_returns_exact_cached_baseline_on_failure(runtime_fixture
     monkeypatch.setattr(data.solver, 'plan', plan)
     def prediction(bundle, intent, plan, graph, **kwargs):
         assert saved and data.events[0] == ('plan', 42)
-        if failure == 'network_error': raise PlannerError('MODEL_INFERENCE_FAILED', 'literal')
+        if failure == 'network_error': raise PlannerError('0705_MODEL_INFERENCE_FAILED', 'literal')
         return {'metrics': {'objective:score': math.nan if failure == 'nan' else float(plan.name.rsplit('-', 1)[-1])}}
     monkeypatch.setattr(inference, 'value_prediction', prediction)
     data.repair_success = False
@@ -262,7 +262,7 @@ def test_infeasible_baseline_does_not_start_neural_assistance(runtime_fixture, m
     monkeypatch.setattr(data.solver, 'plan', plan)
     result = inference.infer_schedule(data.planner, data.entry, data.intent, TEACHER, bundle=data.bundle)
     assert result.status == 'INFEASIBLE' and data.events == [('plan', 42)]
-    assert result.diagnostics['learned']['fallback']['reason'] == 'BASELINE_NOT_FEASIBLE'
+    assert result.diagnostics['learned']['fallback']['reason'] == '0115_BASELINE_NOT_FEASIBLE'
 
 
 def test_cancellation_is_not_neural_failure_or_fallback(policy_fixture):

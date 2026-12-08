@@ -35,7 +35,7 @@ def test_system_form_semantics_versions_and_readonly_api(tmp_path):
         invalid['name'] = 'bad-mount'
         invalid['data']['mounts'][0]['quaternion_wxyz'] = [2.,0.,0.,0.]
         rejected = client.post(root+'/operations/configure', json={'fingerprint':version,'attributes':{'entity':invalid}})
-        assert rejected.status_code == 400 and rejected.json()['code'] == 'EXPERIMENT_SYSTEM_INVALID'
+        assert rejected.status_code == 400 and rejected.json()['code'] == '0428_EXPERIMENT_SYSTEM_INVALID'
         assert client.get(root).json()['fingerprint'] == version
         changed = deepcopy(entity)
         changed['name'] = 'shared-receiver'

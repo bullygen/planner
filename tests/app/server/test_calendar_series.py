@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 
 from aps_app.projects.calendar_series import carrier_titles, instrument_title, saved_rows, window_groups
+from planner.physics.astrometry import ARRAY_VISIBILITY_FORMAT
 from planner.storage.local_project_store import ProjectStore
 
 
@@ -30,7 +31,7 @@ def test_rejected_visibility_pages_keep_scan_and_receipts_on_the_selected_baseli
     global_loss = {'observation':'first','reason':'missing_executed_exposure'}
     other = {'observation':'second','baseline':['a','c'],'reason':'incompatible_channels'}
     dataset = SimpleNamespace(name='visibilities', scenario=SimpleNamespace(config={'science':science}),
-        provenance={'format_id':baselines.FORMAT,'model_results':{key:{'name':key} for key in science['participants']},
+        provenance={'format_id':ARRAY_VISIBILITY_FORMAT,'model_results':{key:{'name':key} for key in science['participants']},
                     'rejected':[global_loss,other,late]})
     monkeypatch.setattr(baselines,'channels',lambda *args:[('', '', dataset, dataset, 'records')])
     monkeypatch.setattr(baselines,'saved_rows',lambda *args:[])

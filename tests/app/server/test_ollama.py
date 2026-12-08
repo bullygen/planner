@@ -46,10 +46,10 @@ def test_registered_lan_profile_uses_the_real_mcp_document_and_revokes_its_grant
 def test_unavailable_or_changed_models_do_not_get_a_synthetic_tool_pass(endpoint):
     client, base, provider = endpoint
     url, payload = base + '/lab/check', {'model': 'test:small', 'digest': 'b' * 64}
-    assert client.post(url, json=payload | {'digest': 'a' * 64}).json()['code'] == 'OLLAMA_MODEL_CHANGED'
-    assert client.post(url, json=payload | {'origin': provider.origin}).json()['code'] == 'OLLAMA_MODEL_INVALID'
-    for mode, expected in [('cloud', 'OLLAMA_CLOUD_MODEL_DENIED'), ('bad_args', 'OLLAMA_TOOL_INVALID'),
-                           ('ignore_result', 'OLLAMA_TOOL_RESULT_UNUSED'), ('redirect', 'OLLAMA_REDIRECT_DENIED')]:
+    assert client.post(url, json=payload | {'digest': 'a' * 64}).json()['code'] == '0771_OLLAMA_MODEL_CHANGED'
+    assert client.post(url, json=payload | {'origin': provider.origin}).json()['code'] == '0772_OLLAMA_MODEL_INVALID'
+    for mode, expected in [('cloud', '0770_OLLAMA_CLOUD_MODEL_DENIED'), ('bad_args', '0783_OLLAMA_TOOL_INVALID'),
+                           ('ignore_result', '0784_OLLAMA_TOOL_RESULT_UNUSED'), ('redirect', '0779_OLLAMA_REDIRECT_DENIED')]:
         provider.mode = mode
         result = client.post(url, json=payload)
         assert result.json().get('code') == expected, result.text

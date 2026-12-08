@@ -71,7 +71,7 @@ def test_legacy_content_named_result_is_readable_but_not_silently_rewritten(tmp_
     with pytest.raises(PlannerError, match='PUBLISHED_RESULT_CHANGED'):
         store.save(project.name, reopened)
     response = planner.inspect(reopened.get_item(result.name), get='inference', raise_on_error=False)
-    assert not response.ok and 'PUBLISHED_RESULT_CHANGED' in response.error
+    assert not response.ok and '0957_PUBLISHED_RESULT_CHANGED' in response.error
     assert store.open(project.name).to_dict() == original
 
 
@@ -117,7 +117,7 @@ def test_failed_schema_does_not_publish_staged_blobs(tmp_path):
                              artifact_store=store, payload_threshold_bytes=1)
     before = project.to_dict()
     response = planner.run_task(project.get_item('input'), task=WrongArray.TASK, raise_on_error=False)
-    assert not response.ok and 'OPERATION_RESULT_INVALID' in response.error
+    assert not response.ok and '0801_OPERATION_RESULT_INVALID' in response.error
     assert project.to_dict() == before
     root = store.project_path(project.name)
     assert not list((root / 'objects/sha256').rglob('*'))
@@ -130,5 +130,5 @@ def test_named_publication_never_writes_to_another_project_implicitly(tmp_path):
     other = MissionProject(name='other')
     before = planner.project.to_dict(), other.to_dict()
     response = planner.configure(other, entity=DataProduct(name='new', format_id='literal').to_dict(), raise_on_error=False)
-    assert not response.ok and 'PROJECT_CONTEXT_MISMATCH' in response.error
+    assert not response.ok and '0940_PROJECT_CONTEXT_MISMATCH' in response.error
     assert (planner.project.to_dict(), other.to_dict()) == before

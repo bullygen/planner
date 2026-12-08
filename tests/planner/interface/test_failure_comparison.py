@@ -57,15 +57,15 @@ def test_page_and_one_metric_do_not_copy_large_unselected_values():
 
 
 @pytest.mark.parametrize('change,code', [
-    (lambda s:s.update(schedule_hash='other'),'REPORT_SOURCE_MISMATCH'),
-    (lambda s:s.update(schema='unknown'),'COMPARISON_DATA_INVALID'),
-    (lambda s:s['groups'][0].update(probability=float('nan')),'COMPARISON_DATA_INVALID'),
-    (lambda s:s['groups'][0].update(samples=True),'COMPARISON_DATA_INVALID'),
-    (lambda s:s['groups'][0]['status_counts']['success'].update(successes=3),'COMPARISON_DATA_INVALID'),
-    (lambda s:s['groups'][0]['science']['delay'].update(paired_samples=1),'COMPARISON_DATA_INVALID'),
-    (lambda s:s['groups'][0]['science']['delay'].update(reference_mean=float('nan')),'METRIC_VALUE_INVALID'),
-    (lambda s:s['metrics'][0].update(unit='not-a-unit'),'UNIT_INVALID'),
-    (lambda s:s['groups'][0].update(conditional_success_interval=[.9,.1]),'COMPARISON_DATA_INVALID'),
+    (lambda s:s.update(schedule_hash='other'),'1021_REPORT_SOURCE_MISMATCH'),
+    (lambda s:s.update(schema='unknown'),'0207_COMPARISON_DATA_INVALID'),
+    (lambda s:s['groups'][0].update(probability=float('nan')),'0207_COMPARISON_DATA_INVALID'),
+    (lambda s:s['groups'][0].update(samples=True),'0207_COMPARISON_DATA_INVALID'),
+    (lambda s:s['groups'][0]['status_counts']['success'].update(successes=3),'0207_COMPARISON_DATA_INVALID'),
+    (lambda s:s['groups'][0]['science']['delay'].update(paired_samples=1),'0207_COMPARISON_DATA_INVALID'),
+    (lambda s:s['groups'][0]['science']['delay'].update(reference_mean=float('nan')),'0669_METRIC_VALUE_INVALID'),
+    (lambda s:s['metrics'][0].update(unit='not-a-unit'),'1608_UNIT_INVALID'),
+    (lambda s:s['groups'][0].update(conditional_success_interval=[.9,.1]),'0207_COMPARISON_DATA_INVALID'),
 ])
 def test_invalid_saved_evidence_is_not_rendered_as_success(change,code):
     saved = snapshot(); change(saved)

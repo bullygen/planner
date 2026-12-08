@@ -1,9 +1,9 @@
 {
   "name": "aps-workspace",
   "displayName": "APS Workspace",
-  "description": "Versioned APS code and graph commands using the shared job queue",
+  "description": "Редактируйте мир и программу опыта. Запускайте расчёты в очереди APS.",
   "publisher": "aps",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "UNLICENSED",
   "private": true,
   "engines": {

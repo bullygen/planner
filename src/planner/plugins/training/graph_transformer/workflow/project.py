@@ -207,9 +207,9 @@ class SaveTrainingProject(ScenarioTask):
     """Сохранить состав учебного проекта."""
 
     TASK = 'training_project'
-    PARAMETERS_SCHEMA = object_schema({'bindings': {'type': 'object'}}, error_code='TRAINING_PROJECT_BINDING_INVALID')
+    PARAMETERS_SCHEMA = object_schema({'bindings': {'type': 'object'}}, error_code='1546_TRAINING_PROJECT_BINDING_INVALID')
     PARAMETER_VARIANTS: ClassVar = {'DataProduct': object_schema({'bindings': {'type': 'object'}}, required=('bindings',),
-        error_code='TRAINING_PROJECT_BINDING_INVALID')}
+        error_code='1546_TRAINING_PROJECT_BINDING_INVALID')}
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (FORMAT,)
     EXECUTION_KIND = 'trainer'

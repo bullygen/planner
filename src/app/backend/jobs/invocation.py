@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def utc_now():

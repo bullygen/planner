@@ -75,7 +75,7 @@ def test_all_channel_ids_are_resolved_before_first_generation(monkeypatch):
     channels = deepcopy(CHANNELS)
     channels[1]['science'] = 'not-installed'
     response = mp.run_task(execution, task='analyze_execution_channels', channels=channels, raise_on_error=False)
-    assert not response.ok and 'ENGINE_UNAVAILABLE' in response.error
+    assert not response.ok and '0376_ENGINE_UNAVAILABLE' in response.error
 
 def test_wrong_source_schedule_is_rejected(monkeypatch):
     execution = execution_fixture()
@@ -89,7 +89,7 @@ def test_wrong_source_schedule_is_rejected(monkeypatch):
         return data
     monkeypatch.setattr(observer, 'generate', changed_source)
     response = mp.run_task(execution, task='analyze_execution_channels', channels=CHANNELS, raise_on_error=False)
-    assert not response.ok and 'OBSERVATION_RESULT_MISMATCH' in response.error
+    assert not response.ok and '0767_OBSERVATION_RESULT_MISMATCH' in response.error
 
 def test_duplicate_engines_and_extra_execution_fields_cannot_be_channels():
     for channels in ([CHANNELS[0], CHANNELS[0] | {'channel_id': 'duplicate'}], [CHANNELS[0] | {'twin': 'different-physics'}]):
@@ -184,5 +184,5 @@ def test_unknown_scope_is_rejected_before_any_result_is_published():
     before = mp.project.to_dict()
     channels = [CHANNELS[0], CHANNELS[1] | {'goal_ids': ['not-an-observation']}]
     response = mp.run_task(execution, task='analyze_execution_channels', channels=channels, raise_on_error=False)
-    assert not response.ok and 'SCIENCE_CHANNEL_INVALID' in response.error
+    assert not response.ok and '1139_SCIENCE_CHANNEL_INVALID' in response.error
     assert mp.project.to_dict() == before

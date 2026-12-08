@@ -26,9 +26,13 @@ def recorded_inputs(store, project_id):
     return None
 
 
+def record_inputs(store, project_id, refs):
+    if refs:
+        atomic_json(safe_path(store.project_path(project_id), 'models/soap/inputs.json'), refs)
+
+
 def pin_inputs(store, project_id):
     """Copy the selected installation tables into the project's immutable CAS once."""
-    directory = safe_path(store.project_path(project_id), 'models/soap')
     with store.lock(project_id):
         stored = recorded_inputs(store, project_id)
         if stored is not None:
@@ -44,8 +48,7 @@ def pin_inputs(store, project_id):
                 raise PlannerError('SOAP_INPUT_INVALID', 'Нужны обычные файлы таблиц SOAP', filename=file.name)
             refs[file.name] = store.put_artifact_file(project_id, file, role='soap-input',
                                                       media_type='application/octet-stream').to_dict()
-        if refs:
-            atomic_json(directory/'inputs.json', refs)
+        record_inputs(store, project_id, refs)
         return refs
 
 

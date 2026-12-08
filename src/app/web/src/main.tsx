@@ -55,6 +55,7 @@ function Application() {
   const [inputProject, setInputProject] = useState('');
   const [publication, setPublication] = useState<Published | null>(null);
   const [title, setTitle] = useState('');
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [branchName, setBranchName] = useState('work');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,6 +80,14 @@ function Application() {
   if (members) return <ProjectMembers key={user.user_id + members.id} project={members.id} title={members.title} onBack={() => setMembers(null)} />;
   if (inputProject) return <ProjectInputs key={user.user_id + inputProject} project={inputProject} csrf={session.data.csrf_token} onBack={() => setInputProject('')} />;
   if (publication) return <PublishedProject key={user.user_id + publication.id} info={publication} user={user.user_id} onBack={() => setPublication(null)} onCopy={openCopy} />;
+  async function removeProject(id: string) {
+    setBusy(true); setError('');
+    try {
+      await request(projectUrl(id), undefined, undefined, 'DELETE');
+      await Promise.all([queries.invalidateQueries({queryKey:['projects']}), queries.invalidateQueries({queryKey:['public-projects']})]);
+      setDeleting(null);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  }
   async function fork(id: string) {
     setBusy(true); setError('');
     try {
@@ -89,7 +98,7 @@ function Application() {
   }
   return <main className="projects"><header><h1>Проекты APS</h1><span>{user.username}</span>
     <button onClick={() => { void request('/api/session/logout', {}).then(() => {
-      setCsrf(undefined); setSearch(''); setFilter('all'); setBranchName('work'); setTitle(''); sessionStorage.clear(); queries.clear(); void session.refetch();
+      setCsrf(undefined); setSearch(''); setFilter('all'); setDeleting(null); setBranchName('work'); setTitle(''); sessionStorage.clear(); queries.clear(); void session.refetch();
       for (let index = localStorage.length - 1; index >= 0; index--) {
         const key = localStorage.key(index);
         if (key?.startsWith('aps-submission:')) localStorage.removeItem(key);
@@ -119,6 +128,11 @@ function Application() {
       {project.can_read_inputs && <button onClick={() => setInputProject(project.id)}>Входные файлы</button>}
       <button disabled={busy} onClick={() => void fork(project.id)}>Создать мой вариант</button>
       <button onClick={() => setOpened({ id: project.id, branch: branchName })}>Открыть рабочую ветвь</button>
+      {project.is_owner && (deleting === project.id ? <div role="group" aria-label="Удаление проекта">
+        <p>Удалить «{project.title}»? Участники потеряют доступ. Независимые копии сохранятся.</p>
+        <button disabled={busy} onClick={() => setDeleting(null)}>Отмена</button>
+        <button disabled={busy} onClick={() => void removeProject(project.id)}>Удалить</button>
+      </div> : <button disabled={busy} onClick={() => {setError(''); setDeleting(project.id);}}>Удалить проект</button>)}
     </li>)}</ul>
     {projects.hasNextPage && <button onClick={() => void projects.fetchNextPage()}>Ещё доступные проекты</button>}
     {!projects.isPending && !projects.error && !listed.length && <p>{search ? 'По этому запросу проектов нет.' : 'В этой группе пока нет проектов.'}</p>}

@@ -51,7 +51,7 @@ def test_frozen_translation_and_real_gds_repair(source):
         edit_schedule(repaired, [{"action_id": repaired.actions[0].name, "patch": {"start_s": 45.}}], name="bad")
     tampered = repaired.clone()
     tampered.actions[0].parameters["fake"] = True
-    assert "BLOCK_CONTENT_CHANGED" in {v.code for v in block_violations(tampered)}
+    assert "0138_BLOCK_CONTENT_CHANGED" in {v.code for v in block_violations(tampered)}
     with pytest.raises(PlannerError, match="BLOCK_PRECONDITION_UNSATISFIED"):
         move_block(repaired, block.name, 40., {"test_value": 5.}, name="bad")
 
@@ -131,7 +131,7 @@ def test_msb_hierarchy_operations_and_atomic_duplicate(source):
     assert node_hash(inserted.blocks[0].node) == node_hash(reference)
     rejected = planner.insert_block(inserted, block_name=reference.name, placement_id="run-1", start_s=20.,
                                     state={"test_value": 1.5}, raise_on_error=False)
-    assert not rejected.ok and "BLOCK_DUPLICATE" in rejected.error
+    assert not rejected.ok and "0139_BLOCK_DUPLICATE" in rejected.error
     assert len(inserted.actions) == 2
     assert {"freeze", "insert_block", "fork_block", "advance_horizon"} <= set(planner.get_catalogue()["operations"])
 
@@ -143,7 +143,7 @@ def test_nested_frozen_stays_protected_under_free_parent(source):
     assert all(a.locked for a in placed.actions)
     assert not block_violations(placed)
     placed.actions[0].duration_s += 1.
-    assert "BLOCK_CONTENT_CHANGED" in {v.code for v in block_violations(placed)}
+    assert "0138_BLOCK_CONTENT_CHANGED" in {v.code for v in block_violations(placed)}
     changed = block.to_dict() | {"mode": "FREE"}
     with pytest.raises(PlannerError, match="BLOCK_IMMUTABLE"):
         edit_node(parent, [{"path": "children", "value": [changed]}], name="bad")
@@ -195,9 +195,9 @@ def test_envelopes_require_actual_boundary_samples(source):
     end = 20. + max(a.get_end_s() for a in block.actions)
     trace = [{"time_s": 20., "test_value": 1.5}, {"time_s": end, "test_value": 1.6}]
     assert not block_trace_violations(placed, trace)
-    assert "BLOCK_STATE_UNAVAILABLE" in {v.code for v in block_trace_violations(placed, trace[1:])}
+    assert "0160_BLOCK_STATE_UNAVAILABLE" in {v.code for v in block_trace_violations(placed, trace[1:])}
     trace.insert(1, {"time_s": 30., "test_value": 3.})
-    assert "BLOCK_ENVELOPE_VIOLATION" in {v.code for v in block_trace_violations(placed, trace)}
+    assert "0143_BLOCK_ENVELOPE_VIOLATION" in {v.code for v in block_trace_violations(placed, trace)}
 
 
 def hierarchy_action(source, name, start, *, kind="science_scan"):
@@ -228,7 +228,7 @@ def test_external_transition_contract_at_every_hierarchy_level(source, depth):
     forbidden = hierarchy_action(source, "outside", begin - 25, kind="service")
     placed.actions = [forbidden, *placed.actions]
     errors = block_violations(placed)
-    assert len(errors) == 1 and errors[0].code == "BLOCK_EXTERNAL_TRANSITION"
+    assert len(errors) == 1 and errors[0].code == "0145_BLOCK_EXTERNAL_TRANSITION"
     assert errors[0].activity_ids == ["outside"]
     assert errors[0].time_range == [begin, begin + 25]
     assert errors[0].observed == [{"action_id": "outside", "kind": "service", "side": "before"}]
@@ -289,7 +289,7 @@ def test_free_action_edit_updates_bounds_neighbors_and_post_state_time(source):
     assert not block_violations(changed)
     assert not block_trace_violations(changed, [{"time_s": 125., "test_value": 1.5}])
     errors = block_trace_violations(changed, [{"time_s": 175., "test_value": 1.5}])
-    assert len(errors) == 1 and errors[0].code == "BLOCK_STATE_UNAVAILABLE"
+    assert len(errors) == 1 and errors[0].code == "0160_BLOCK_STATE_UNAVAILABLE"
     assert errors[0].time_range == [125., 125.]
     changed.actions += [hierarchy_action(source, "actual-next", 130, kind="service"),
                         hierarchy_action(source, "old-next", 180)]
@@ -305,7 +305,7 @@ def test_missing_nested_action_map_returns_violation(source):
     placed = insert_block(empty(source), parent, 100., {}, name="placed", recheck=True)
     placed.blocks[0].action_map = {}
     errors = block_violations(placed)
-    assert len(errors) == 1 and errors[0].code == "BLOCK_CONTENT_CHANGED"
+    assert len(errors) == 1 and errors[0].code == "0138_BLOCK_CONTENT_CHANGED"
 
 
 def test_local_precedence_maximum_gap_after_manual_edit(source):
@@ -320,7 +320,7 @@ def test_local_precedence_maximum_gap_after_manual_edit(source):
     legal = edit_schedule(placed, [{"action_id": second, "patch": {"start_s": 135.}}], name="at-limit")
     assert not block_violations(legal)
     late = edit_schedule(legal, [{"action_id": second, "patch": {"start_s": 140.}}], name="too-late")
-    assert "BLOCK_CONSTRAINT" in {v.code for v in check_schedule(late).violations}
+    assert "0136_BLOCK_CONSTRAINT" in {v.code for v in check_schedule(late).violations}
     for invalid in (float('nan'), float('inf'), True, None, 4.):
         child.constraints[0].expression['max_gap_s'] = invalid
         with pytest.raises(PlannerError, match="BLOCK_CONSTRAINT_INVALID"):

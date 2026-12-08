@@ -4,6 +4,7 @@ Algorithms remain in their providers. The shared MSB catalogue consumes the
 same signatures for dataset generation, training, inference and admission.
 """
 
+from planner import __version__
 from planner.domain import (
     BenchmarkRun,
     DataProduct,
@@ -21,7 +22,7 @@ from planner.domain import (
 from planner.ports.operation import OperationDescriptor, object_schema
 
 
-def operation_contracts(*, provider_id='asc-mission-planner', provider_version='0.1.0'):
+def operation_contracts(*, provider_id='asc-mission-planner', provider_version=__version__):
     """Describe each existing training verb, including the shared external L5 overload."""
     integer, boolean, mapping, array = {'type': 'integer'}, {'type': 'boolean'}, {'type': 'object'}, {'type': 'array'}
     reference = {'type': ['string', 'object']}

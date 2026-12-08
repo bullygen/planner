@@ -92,7 +92,7 @@ def test_native_limits_still_reject_a_composition_that_is_structurally_valid(tmp
     _, _, _, search = evaluator(tmp_path)
     result = search(DecisionCodec(search.intent, search.decisions).decode([10.0]))
     assert not result.feasible and not result.objectives and result.science is None
-    assert any(row.code == "DURATION" for row in result.schedule.violations)
+    assert any(row.code == "0354_DURATION" for row in result.schedule.violations)
 
 
 def test_selected_station_subset_is_used_by_the_native_program(tmp_path):

@@ -151,7 +151,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
                 revalidate_block_configuration=revalidate_block_configuration,
                 _calibration_choices_bound=calibration_choices_bound, _momentum_choices_bound=True)
         except PlannerError as error:
-            if error.code != "GOAL_WINDOW_EMPTY":
+            if error.code != "0478_GOAL_WINDOW_EMPTY":
                 raise
             entry.update(status="REJECTED", reason=error.code)
             return None
@@ -176,7 +176,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
                 trigger = "not_needed"
                 return finish(nominal)
             codes = {v.code for v in nominal.violations} | set(nominal.diagnostics.get("physical_probe_violation_codes", []))
-            if "WHEEL_SATURATION" not in codes:
+            if "1632_WHEEL_SATURATION" not in codes:
                 trigger = "no_wheel_saturation_evidence"
                 return finish(nominal)
         elif len(attempts) < config["max_candidates"]:
@@ -243,6 +243,6 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
     if last is None:
         last = ScheduleCandidate(name=f"plan-{intent.name}", scenario=base.scenario.clone(), goals=base.goals.clone())
     last.status, last.checked_hash = "TIMEOUT", None
-    last.violations.append(Violation(name="momentum-search", code="MOMENTUM_SEARCH_EXHAUSTED",
+    last.violations.append(Violation(name="momentum-search", code="0735_MOMENTUM_SEARCH_EXHAUSTED",
         message="Не найден подтверждённый вариант в заданной сетке и бюджете разгрузок"))
     return finish(last, exhausted=len(attempts) < config["max_candidates"])

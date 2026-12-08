@@ -4,35 +4,23 @@
 не выбирает Python import и не подменяет полную проверку выбранным L3.
 """
 
-import json
 from copy import deepcopy
-from functools import lru_cache
-from importlib.resources import files
-
-from jsonschema import Draft202012Validator
 
 from planner.domain import ExperimentIntent, Goals, ModelRegistryEntry
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_record
 from planner.storage.local_project_store import digest
 
 
-@lru_cache(maxsize=4)
 def validator(kind):
-    schema = json.loads(files(__package__).joinpath('schemas/' + kind + '.json').read_text())
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    return packaged_validator(__package__, kind)
 
 
 def validate_message(value, kind):
     """Закреплённая схема без remote refs; конечный JSON без ещё одной полной копии."""
-    try:
-        for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
-            pass
-    except (ValueError, TypeError, OverflowError) as error:
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'Сообщение должно быть конечным JSON') from error
-    error = next(validator(kind).iter_errors(value), None)
-    if error is not None:
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'Сообщение не соответствует публичной схеме', path=list(error.absolute_path))
+    validate_record(value, validator(kind),
+        code='0502_INFERENCE_REQUEST_INVALID', invalid_json='Сообщение должно быть конечным JSON',
+        invalid_schema='Сообщение не соответствует публичной схеме')
     return value
 
 

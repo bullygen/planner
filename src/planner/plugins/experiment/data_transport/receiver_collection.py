@@ -136,7 +136,7 @@ class CollectReceiverData(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({'receiver_id': {'type': 'string'},
         'sources': {'type': 'object', 'minProperties': 1}, 'stream_mapping': {'type': ['object', 'null']},
         'equivalence_source_ref': {'type': ['string', 'null']}}, required=('receiver_id', 'sources'),
-        error_code='RECEIVER_SELECTION_INVALID')
+        error_code='0979_RECEIVER_SELECTION_INVALID')
     RESULT_TYPES = (SyntheticDataset,)
     INPUT_FORMATS: ClassVar = {'dataproduct': (RESULT,)}
 

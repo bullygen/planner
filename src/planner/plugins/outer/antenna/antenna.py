@@ -14,12 +14,7 @@ from planner.errors import PlannerError
 
 
 def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_windows=10000):
-    """Назначить каждый ScanIntent окну явно либо по preferred_start_s.
-
-    Без preferred start автоматический режим требует, чтобы весь допустимый
-    диапазон цели лежал в одном окне. Неоднозначный выбор не заменяется
-    эвристикой. Свободная оптимизация внутри окон остаётся задачей GDS.
-    """
+    """Распределить сканы по заданным окнам доступности или явному списку целей."""
     scenario = intent.scenario
     if (scenario.scenario != "antennaarray" or intent.initial_schedule is not None
             or intent.blocks or scenario.config.get("past_until_s", 0)):
@@ -43,20 +38,14 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
         windows = [{"window_id": f"antenna-{i:04d}", "start_s": i * window_duration_s,
                     "end_s": min((i + 1) * window_duration_s, scenario.horizon_s),
                     "quantum_s": quantum, "goal_ids": []} for i in range(count)]
-        preferred = intent.decisions.get("preferred_starts_s", {})
         for goal in goals.values():
-            if goal.name in preferred:
-                start = preferred[goal.name]
-                if not aligned(start) or not 0 <= start <= scenario.horizon_s - goal.duration_s:
-                    raise PlannerError("ANTENNA_WINDOWS_INVALID", "Начальное время скана вне сетки/горизонта", goal_id=goal.name)
-                eligible = [w for w in windows if w["start_s"] <= start < w["end_s"]]
-            elif not goal.windows and len(windows) == 1:
+            if not goal.windows and len(windows) == 1:
                 eligible = windows
             else:
                 eligible = [w for w in windows if goal.windows and all(
                     w["start_s"] <= interval.start_s and interval.end_s <= w["end_s"] for interval in goal.windows)]
             if len(eligible) != 1:
-                raise PlannerError("ANTENNA_WINDOW_ASSIGNMENT_REQUIRED", "Задайте preferred_starts_s или явное назначение windows", goal_id=goal.name)
+                raise PlannerError("ANTENNA_WINDOW_ASSIGNMENT_REQUIRED", "Задайте доступность цели в одном окне или назначьте её окну в списке windows", goal_id=goal.name)
             eligible[0]["goal_ids"].append(goal.name)
     if not isinstance(windows, list) or not windows or len(windows) > max_windows:
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Список окон пуст или превышает max_windows")
@@ -80,9 +69,6 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
             if end - start < goal.duration_s or goal.windows and not any(
                     min(end, t.end_s) - max(start, t.start_s) >= goal.duration_s for t in goal.windows):
                 raise PlannerError("ANTENNA_WINDOWS_INVALID", "Цель не помещается в назначенное окно", goal_id=gid)
-            preferred = intent.decisions.get("preferred_starts_s", {}).get(gid)
-            if preferred is not None and not start <= preferred <= end - goal.duration_s:
-                raise PlannerError("ANTENNA_WINDOWS_INVALID", "Preferred start должен помещать весь скан в одно окно", goal_id=gid)
         cells = len(ids) * round((end - start) / step)
         if cells > scenario.config.get("max_gds_grid_cells", 2_000_000):
             raise PlannerError("COMPUTE_BUDGET", "Окно превышает max_gds_grid_cells", window_id=wid, grid_cells=cells)

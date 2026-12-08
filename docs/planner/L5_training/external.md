@@ -354,7 +354,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "example-external-ppo"
 version = "0.1.0"
-dependencies = ["asc-mission-planner>=0.1,<0.2", "stable-baselines3==2.7.1", "gymnasium==1.2.2"]
+dependencies = ["asc-mission-planner>=0.1.1,<0.2", "stable-baselines3==2.7.1", "gymnasium==1.2.2"]
 
 [project.entry-points."planner.plugins"]
 external_ppo_example = "external_ppo_example:application_plugin"
@@ -422,13 +422,13 @@ checkpoint для точной учебной задачи. Это JSON и сс�
 
 | Код отказа | Что проверить |
 | --- | --- |
-| `RUN_CONTEXT_REQUIRED` | Переданы ли `ProjectStore` и `run_directory` |
-| `MODULE_PARAMETERS_INVALID` | Соответствуют ли настройки схеме `Module.parameters` |
-| `EXTERNAL_CHECKPOINT_MISSING` | Есть ли сохранение именно для этих входов |
-| `EXTERNAL_MODEL_INCOMPATIBLE` | Совпадают ли установленный модуль и его реализация |
-| `EXTERNAL_MODEL_CORRUPTED` | Соответствуют ли файлы и исходная задача сохранённому контракту |
-| `EXTERNAL_TRAINING_BUSY` | Не запущен ли уже тот же расчёт |
-| `EXTERNAL_MODEL_SANDBOX_REQUIRED` | Указано ли экспериментальное применение `sandbox=True` |
+| `1106_RUN_CONTEXT_REQUIRED` | Переданы ли `ProjectStore` и `run_directory` |
+| `0728_MODULE_PARAMETERS_INVALID` | Соответствуют ли настройки схеме `Module.parameters` |
+| `0435_EXTERNAL_CHECKPOINT_MISSING` | Есть ли сохранение именно для этих входов |
+| `0439_EXTERNAL_MODEL_INCOMPATIBLE` | Совпадают ли установленный модуль и его реализация |
+| `0437_EXTERNAL_MODEL_CORRUPTED` | Соответствуют ли файлы и исходная задача сохранённому контракту |
+| `0449_EXTERNAL_TRAINING_BUSY` | Не запущен ли уже тот же расчёт |
+| `0444_EXTERNAL_MODEL_SANDBOX_REQUIRED` | Указано ли экспериментальное применение `sandbox=True` |
 
 Реализация общего API: [external.py](../../../src/planner/plugins/training/core/external.py).
 [Общие расширения](../architecture/EXTENSIONS.md), [Навигация по примерам](../TUTORIALS.md).

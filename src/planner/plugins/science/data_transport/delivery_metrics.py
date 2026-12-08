@@ -5,20 +5,16 @@ one fresh instrument never refreshes another. Receipts are data, not channel
 capacity estimates. This evaluator neither generates nor invents transmissions.
 """
 
-import json
 import math
 from collections import defaultdict
 from copy import deepcopy
-from functools import lru_cache
-from pathlib import Path
 from typing import get_args
 
-from jsonschema import Draft202012Validator
-from referencing import Registry
 
 from planner.runtime.registry import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.errors import PlannerError
+from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.data_transport.freshness import age_of_information
 from planner.plugins.parameters import SourceKind
 from planner.plugins.science.label_sources import declare
@@ -34,20 +30,11 @@ METRIC_UNITS = {
 }
 
 
-@lru_cache(maxsize=1)
-def _schema():
-    return json.loads(Path(__file__).with_name('schemas').joinpath(FORMAT + '.json').read_text())
-
-
 def validate_delivery_data(context, receipts):
     value = {'context': context, 'receipts': receipts}
-    try:
-        json.dumps(value, allow_nan=False)
-        error = next(Draft202012Validator(_schema(), registry=Registry()).iter_errors(value), None)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise PlannerError('DELIVERY_DATA_INVALID', 'Нужны конечные JSON данные доставки') from error
-    if error is not None:
-        raise PlannerError('DELIVERY_DATA_INVALID', 'Данные не соответствуют схеме', path=list(error.absolute_path), reason=error.message)
+    validate_science_data(value, packaged_validator(__package__, FORMAT),
+        code='0289_DELIVERY_DATA_INVALID', invalid_json='Нужны конечные JSON данные доставки',
+        invalid_schema='Данные не соответствуют схеме')
     start, end = context['start_s'], context['end_s']
     if end <= start or not math.isfinite(end - start):
         raise PlannerError('DELIVERY_DATA_INVALID', 'Нужен конечный интервал положительной длины')
@@ -181,7 +168,8 @@ class DataFreshnessScienceEngine:
     """Уникальные пригодные продукты, задержка и AoI отдельного получателя."""
 
     SCENARIOS = ('spacecraft', 'svlbi', 'antennaarray', 'data_delivery')
-    IMPLEMENTATION_FILES = {'age': '../../../physics/data_transport/freshness.py', 'schema': 'schemas/delivery-observations-1.0.json',
+    IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
+                            'age': '../../../physics/data_transport/freshness.py', 'schema': 'schemas/delivery-observations-1.0.json',
                             'label_sources': '../label_sources.py', 'parameters': '../../parameters.py'}
 
     def __init__(self, *, scenarios=None):

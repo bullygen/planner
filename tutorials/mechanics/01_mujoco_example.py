@@ -94,9 +94,9 @@ def simulate(schedule, context):
         time_s, position, rate = float(data.time), float(data.qpos[0]), float(data.qvel[0])
         warnings = [i for i, warning in enumerate(data.warning) if warning.number]
         if not all(math.isfinite(value) for value in (time_s, position, rate)) or warnings:
-            code, message = 'MUJOCO_UNCONFIRMED', 'Численный выход MuJoCo не подтверждён'
+            code, message = '1811_MUJOCO_UNCONFIRMED', 'Численный выход MuJoCo не подтверждён'
         elif abs(position) > values['max_abs_angle_rad'] or abs(rate) > values['max_abs_velocity_rad_s']:
-            code, message = 'MECHANISM_LIMIT', 'Превышен заданный допуск угла или угловой скорости'
+            code, message = '1807_MECHANISM_LIMIT', 'Превышен заданный допуск угла или угловой скорости'
         else:
             code = None
         if not warnings and all(math.isfinite(value) for value in (time_s, position, rate)):
@@ -135,7 +135,7 @@ def mechanism_oracle(query, context):
         # Момент меняется сразу; угол и скорость не обнуляются.
         return context.decision(0.)
     execution = context.simulate(query.schedule, forecast=True)
-    return context.decision(query.duration_s, execution, unknown_codes=('MUJOCO_UNCONFIRMED',))
+    return context.decision(query.duration_s, execution, unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
 
 
 MechanismPlanningAdapter = partial(GdsOracleAdapter, mechanism_oracle,

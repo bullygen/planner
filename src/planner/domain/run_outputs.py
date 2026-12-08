@@ -2,9 +2,8 @@
 
 from planner.errors import PlannerError
 
-
 def recorded_output(project, publications, result, *, operation, step):
-    from planner.runtime.pipelines import FORMAT as PIPELINE_RESULT
+    from planner.workflow import FORMAT as PIPELINE_RESULT
     if result is None or result.name not in publications:
         raise PlannerError('RUN_OUTPUT_UNAVAILABLE', 'У задания нет опубликованного объекта результата')
     owner = result
@@ -105,7 +104,7 @@ def candidate(plan, *, source, name, changes):
 
 def dependent_outputs(result, step):
     """Published downstream outputs for this recorded graph, in their original run."""
-    from planner.runtime.pipelines import FORMAT, arguments, references
+    from planner.workflow import FORMAT, arguments, references
     if not step or getattr(result, 'format_id', None) != FORMAT:
         return []
     definition = result.provenance.get('definition', {})
@@ -173,7 +172,7 @@ def configure_recorded_schedule(planner, data):
         from planner.domain import MissionProject
         from planner.domain.jobs import artifact_references
         from planner.domain.publications import record_publication
-        from planner.storage.local_project_store import json_bytes
+        from planner.domain.content import json_bytes
         # Ordinary MSB input state for an offline replay. Never use an uploaded
         # snapshot in place of the server's sealed job when authorizing a version.
         replay = MissionProject(name='calendar-source')

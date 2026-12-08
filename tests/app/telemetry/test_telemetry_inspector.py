@@ -4,8 +4,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from aps_app.adapters.web.plots import render_plot
-from aps_app.adapters.web.telemetry import telemetry_series, telemetry_summary
+from planner.runtime.plots import render_plot
+from planner.runtime.telemetry import telemetry_series, telemetry_summary
 from planner.domain import Violation
 from planner.errors import PlannerError
 
@@ -85,12 +85,12 @@ def test_antenna_default_and_state_times_use_antenna_contract():
 def test_failed_twin_does_not_use_old_checked_schedule_trace():
     """Пустой новый L3 не показывается как старый успешный ресурсный профиль."""
     old = schedule([{"time_s": 0, "battery_charge_ah": 50}])
-    violation = Violation(name="v", code="TELEMETRY_MISSING", message="Нет телеметрии", time_range=[0, 10])
+    violation = Violation(name="v", code="1495_TELEMETRY_MISSING", message="Нет телеметрии", time_range=[0, 10])
     twin = NS(schedule=old, telemetry=[], success=False, feedback=NS(violations=[violation]))
     result = NS(schedule=old, twin=twin)
     report = telemetry_summary(result)
     assert report["fields"] == [] and report["twin_success"] is False
-    assert report["violations"][0]["code"] == "TELEMETRY_MISSING"
+    assert report["violations"][0]["code"] == "1495_TELEMETRY_MISSING"
     assert report["violations_total"] == 1
     with pytest.raises(PlannerError, match="PLOT_EMPTY"):
         render_plot(result, "resources")

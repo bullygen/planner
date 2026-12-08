@@ -1,3 +1,4 @@
+import {readableName, shownJson} from './presentation.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
@@ -99,7 +100,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
   const contracts = Object.values(catalogue.public_operations) as Contract[];
   const contract = article?.subject?.id === subject ? article.generated_contract : contracts.find(item => item.id === subject);
   const matches = contracts.filter(item => (!group || (roleGroups[item.role] ?? groups[1]) === group)
-    && JSON.stringify(item).toLowerCase().includes(search.toLowerCase()));
+    && (readableName(item.id) + JSON.stringify(item)).toLowerCase().includes(search.toLowerCase()));
   useEffect(() => {
     if (!readable || editing || !article || !index.data?.head || article.commit === index.data.head) return;
     let stopped = false;
@@ -185,7 +186,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
       <div className="knowledge-groups">{groups.map(name => <button key={name} aria-pressed={group === name}
         onClick={() => setGroup(current => current === name ? null : name)}>{name}</button>)}</div>
       {(group || search) && <ul>{matches.map(item => <li key={item.id}><button disabled={editing || busy} onClick={() => { view.current++; onCloseTarget(); setContextOpen(false); setReference(null); setSubject(item.id); setArticle(null); }}>
-        {item.id}</button></li>)}</ul>}
+        {readableName(item.id,'Операция')}</button></li>)}</ul>}
       <h3>Статьи проекта</h3><small>Общие для ветвей этого проекта</small>
       {!fullRead && <p>Для общих статей нужно чтение всего проекта.</p>}
       {index.error && <p role="alert">{String(index.error)}</p>}
@@ -195,14 +196,14 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
       {readable && index.data?.remote && <small>Ветка: {index.data.remote.branch}</small>}
     </aside>
     <section className="knowledge-article" data-commit={article?.commit} hidden={!!target || reference !== null || contextOpen || (!readable && (!!article || editing))}>
-      <h1>{editing ? 'Редактирование статьи' : article?.path ?? contract?.id ?? 'От описания к действию'}</h1>
+      <h1>{editing ? 'Редактирование статьи' : article?.path ?? readableName(contract?.id, 'От описания к действию')}</h1>
       {!article && !contract && !editing && <p>Выберите предметную группу или найдите операцию. Контракт берётся из установленного окружения;
         статьи проекта объясняют его применение и сохраняют авторские уточнения.</p>}
       {message && <p role="status">{message}</p>}
       {editing && readable ? <>
         <label>Путь статьи<input value={path} onChange={event => setPath(event.target.value)} disabled={!!article} /></label>
         <label htmlFor="article-subject">Связать с операцией</label><select id="article-subject" value={subject} onChange={event => setSubject(event.target.value)}>
-          <option value="">Общая статья</option>{contracts.map(item => <option key={item.id}>{item.id}</option>)}</select>
+          <option value="">Общая статья</option>{contracts.map(item => <option key={item.id} value={item.id}>{readableName(item.id,'Операция')}</option>)}</select>
         <Suspense fallback={<p>Загрузка редактора…</p>}><MarkdownEditor key={editorVersion} initial={initial} onChange={updateMarkdown} /></Suspense>
         <details><summary>Исходный Markdown</summary><label htmlFor="article-markdown">Markdown</label><textarea id="article-markdown" rows={10} value={markdown} onChange={event => updateMarkdown(event.target.value)} />
           <button onClick={() => { setInitial(markdown); setEditorVersion(version => version + 1); }}>Применить к редактору</button></details>
@@ -232,7 +233,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
         <dl><dt>Поставщик</dt><dd>{contract.provider_id}</dd>
           <dt>Входы</dt><dd>{contract.input_types.join(', ')}</dd><dt>Результаты</dt><dd>{contract.result_types.join(', ')}</dd></dl>
         <p>Контракт установлен. Научная проверка и готовность входных данных здесь не подтверждаются.</p>
-        <details><summary>Параметры из контракта</summary><pre>{JSON.stringify(contract.parameters_schema, null, 2)}</pre></details>
+        <details><summary>Параметры из контракта</summary><pre>{shownJson(contract.parameters_schema)}</pre></details>
         <button onClick={() => onAdd(contract.id)}>Добавить операцию в граф</button>
       </section>}
     </section>

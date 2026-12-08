@@ -2,6 +2,7 @@
 
 import json
 import mimetypes
+import re
 from pathlib import Path
 
 from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator
@@ -9,11 +10,22 @@ from soap_adapter.contracts import SimulationResult as NativeResult, SimulationS
 from soap_adapter.contracts import SimulationIssue as NativeIssue
 from soap_adapter.errors import SoapAdapterError
 
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code, error_name
 from planner.domain.simulation import simulator_request
 from planner.ports.runtime_budget import consume_simulator_call
 from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
 from planner.storage.local_project_store import digest
+
+
+def soap_issue(item):
+    """Сохранить код SOAP рядом с постоянным кодом APS для той же причины."""
+    raw = item["code"]
+    name = raw
+    if raw[:1].isdigit() and error_name(raw) == raw:
+        template = re.sub(r"\[[^]]+\]", "_ITEM_", raw.upper())
+        name = "SOAP_NATIVE_" + re.sub(r"[^A-Z0-9]+", "_", template).strip("_")
+    code = error_code(name)
+    return SimulationIssue(**{**item, "code": code, "source_code": raw if raw != code else None})
 
 
 def _native_result(value):
@@ -23,6 +35,8 @@ def _native_result(value):
             fields['status'] = NativeStatus(fields['status'])
         except ValueError as error:
             raise PlannerError('SIMULATOR_STATUS_UNSUPPORTED', 'SOAP backend вернул статус вне контракта своей библиотеки') from error
+        for issue in fields['issues']:
+            issue['code'] = issue.pop('source_code', issue['code'])
         fields['issues'] = tuple(NativeIssue(**item) for item in fields['issues'])
         return NativeResult(**fields)
     return value
@@ -89,7 +103,7 @@ class SoapAdapter:
         if isinstance(result, NativeResult):
             fields = result.to_dict()
             fields['status'] = SimulationStatus(fields['status'])
-            fields['issues'] = tuple(SimulationIssue(**item) for item in fields['issues'])
+            fields['issues'] = tuple(soap_issue(item) for item in fields['issues'])
             return SimulationResult(**fields)
         return result
 

@@ -76,6 +76,7 @@ class SimulationIssue:
     code: str
     message: str
     description: str
+    source_code: str | None = None
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -83,6 +84,7 @@ class SimulationIssue:
             "code": self.code,
             "message": self.message,
             "description": self.description,
+            **({"source_code": self.source_code} if self.source_code is not None else {}),
         }
 
 

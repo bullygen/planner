@@ -186,7 +186,7 @@ def test_public_stage_rejects_missing_producer_without_negative_training_checkpo
         return result
     monkeypatch.setattr(evaluation, 'invoke', invoke)
     response = ready_evaluation.planner.simulate_training(ready_evaluation.selected, raise_on_error=False)
-    assert not response['status'] and 'LABEL_SOURCE_MISSING' in response['error']
+    assert not response['status'] and '0571_LABEL_SOURCE_MISSING' in response['error']
     assert not list((ready_evaluation.planner.run_directory/'simulation-checkpoints').glob('*.json'))
 
 

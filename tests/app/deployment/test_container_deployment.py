@@ -270,7 +270,7 @@ def test_update_app_wheel_excludes_files_left_by_previous_setuptools_build(fake_
     (obsolete / 'web_assets').mkdir(parents=True)
     (obsolete / 'removed.py').write_text('removed = True')
     (obsolete / 'web_assets/previous.js').write_text('previous UI')
-    for path in ('src/app/pyproject.toml', 'scripts/app/build_consumer.py', 'scripts/app/build_reference.py',
+    for path in ('src/app/pyproject.toml', 'src/app/setup.py', 'scripts/app/build_consumer.py', 'scripts/app/build_reference.py',
                  'scripts/checks/build.py', 'README.md', 'tutorials/README.md',
                  'external/learning/decision_transformer/aps_decision_transformer.py',
                  'external/learning/decision_transformer/pyproject.toml',

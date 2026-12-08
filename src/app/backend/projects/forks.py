@@ -15,7 +15,8 @@ from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
 from planner.domain.publications import validate_publications
 from planner.errors import PlannerError
-from planner.storage.local_project_store import atomic_json, digest, safe_path
+from planner.storage.local_project_store import digest
+from planner.storage.model_inputs import restore_model_files
 
 
 class ProjectForks:
@@ -120,9 +121,7 @@ class ProjectForks:
             model_inputs = self._revision_inputs(source, row)
             references = artifact_references([snapshot.to_dict(), prepared, bundle_files, source_documents])
             self.store.materialize_fork(source, snapshot, [*references, *artifact_references(model_inputs)])
-            if model_inputs and model_inputs.get('soap'):
-                index = safe_path(self.store.project_path(target), 'models/soap/inputs.json')
-                atomic_json(index, model_inputs['soap'])
+            restore_model_files(self.store, target, model_inputs)
             hashes = sorted({ref.sha256 for ref in references})
             for offset in range(0, len(hashes), 200):
                 copied = connection.execute(select(project_inputs).where(project_inputs.c.project_id == source,

@@ -4,7 +4,6 @@ JSON-счётчик здесь проверяет передачу состоя�
 Реальная архитектура проверяется отдельно в учебном внешнем пакете.
 """
 import json
-from planner.errors import PlannerError
 
 
 def train(source, context):
@@ -31,13 +30,5 @@ def predict(source, context):
 PARAMETERS = {'type': 'object', 'properties': {'steps': {'type': 'integer', 'minimum': 1, 'default': 3}},
               'additionalProperties': False}
 
-
-class Stop:
-    stop_after = 1
-    stopped = False
-
-    def check(self):
-        if self.stopped:
-            raise PlannerError('JOB_CANCELLED', 'Contract cancellation')
 
 __test__ = False

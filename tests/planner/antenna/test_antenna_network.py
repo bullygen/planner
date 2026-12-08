@@ -91,7 +91,7 @@ def assessment_fixture():
     assert plan.status=='FEASIBLE'
     spec=SimpleNamespace(to_dict=lambda:{'fixture':'station-count-error'})
     twin=SimpleNamespace(spec=spec,simulate_nominal=lambda schedule,seed: TwinRunResult(name='failed',schedule=schedule.clone(),success=False,
-        feedback=DynamicConstraintFeedback(name='feedback',violations=[Violation(name='count',code='STATION_COUNT',message='Выбран неверный состав')])) )
+        feedback=DynamicConstraintFeedback(name='feedback',violations=[Violation(name='count',code='1318_STATION_COUNT',message='Выбран неверный состав')])) )
     twin.exposure_actions = lambda schedule: [a.name for a in schedule.actions]
     plan.scenario.profile.observation = plan.scenario.profile.science = ''
     plan = check_schedule(plan)
@@ -110,7 +110,7 @@ def test_station_count_error_does_not_prove_network_bottleneck():
     from planner.plugins.twin.uncertainty import assess_ensemble
     plan,registry=assessment_fixture()
     report=assess_ensemble(plan,registry,{'seed':7,'samples_per_stratum':1})
-    assert report['failure_mode_counts']=={'STATION_COUNT':1}
+    assert report['failure_mode_counts']=={'1318_STATION_COUNT':1}
     assert report['structural_redundancy']==1 and report['metric_units']['structural_redundancy']=='1'
     assert not report['strata'][0]['structural_bottleneck']
     assert report['strata'][0]['sample_minimum_redundancy_range']==[1,1]

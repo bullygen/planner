@@ -86,7 +86,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
 
     intent = recovery_demo()
     schedule = ScheduleCandidate(name="checked-recovery", scenario=intent.scenario, goals=intent.goals,
-        violations=[Violation(name="short", code="STABILIZATION_TOO_SHORT", message="70 < 79")])
+        violations=[Violation(name="short", code="1315_STABILIZATION_TOO_SHORT", message="70 < 79")])
     feedback = DynamicConstraintFeedback(name="native", realized_durations={"recovery:stabilize": 79.},
                                          violations=schedule.violations)
     schedule.diagnostics = {"dynamic_feedback": feedback.to_dict(), "feedback_schedule_hash": schedule_hash(schedule)}
@@ -106,7 +106,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
     planner.repair(schedule)
     assert isinstance(engine.received, DynamicConstraintFeedback)
     assert engine.received.realized_durations == ({} if representation == "stale" else {"recovery:stabilize": 79.})
-    assert [v.code for v in engine.received.violations] == ["STABILIZATION_TOO_SHORT"]
+    assert [v.code for v in engine.received.violations] == ["1315_STABILIZATION_TOO_SHORT"]
 
 
 def test_outer_checkpoint_replays_without_domain_execution(tmp_path):

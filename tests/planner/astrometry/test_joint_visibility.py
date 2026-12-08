@@ -42,7 +42,7 @@ def test_joint_fit_recovers_point_flux_without_target_truth_and_propagates_therm
 def test_missing_calibrator_or_missing_source_has_no_flux_estimate():
     data=sky_data()
     data.records=[r for r in data.records if r['role']=='science']
-    assert ArrayFluxEngine().infer(data).inference['status']=='CALIBRATION_MISSING'
+    assert ArrayFluxEngine().infer(data).inference['status']=='0182_CALIBRATION_MISSING'
     data.records=[]
     assert ArrayFluxEngine().infer(data).inference['status']=='NO_SCIENCE_DATA'
 

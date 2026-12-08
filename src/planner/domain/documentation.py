@@ -24,9 +24,9 @@ def model_field_descriptions():
         local[node.name] = descriptions
     result = {}
     for cls in DOMAIN_TYPES:
-        fields = {"name": "Уникальное имя MSB объекта; новая сохраняемая версия получает новое имя.",
-                  "isactive": "Флаг активности MSB; не заменяет optional цели или availability физического прибора.",
-                  "items": "Именованная коллекция вложенных MSB объектов."}
+        fields = {"name": "Имя объекта в проекте. Для изменённой копии выберите новое имя.",
+                  "isactive": "Указывает, активен ли объект. Обязательность цели и доступность прибора задаются отдельно.",
+                  "items": "Вложенные объекты, доступные по имени."}
         for base in reversed(cls.__mro__):
             fields.update(local.get(base.__name__, {}))
         result[cls.__name__] = fields

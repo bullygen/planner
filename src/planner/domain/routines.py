@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from planner.domain.models import RoutineDefinition
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def routine_execution_context(scenario):

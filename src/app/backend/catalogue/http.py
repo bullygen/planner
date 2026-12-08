@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from aps_app.catalogue.connections import compatibility
 from aps_app.catalogue.forms import form_schemas
-from aps_app.catalogue.manifest import catalogue_manifest
+from planner.catalogue import catalogue_manifest
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.db.schema import resource_pools
 from aps_app.jobs.resource_policy import policy_status
@@ -17,7 +17,7 @@ from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest, json_bytes
+from planner.domain.content import digest, json_bytes
 
 
 def install_routes(app, projects, authorize, json_body):
@@ -87,25 +87,14 @@ def install_routes(app, projects, authorize, json_body):
 
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/passport-fields')
     def passport_fields(project_id: str, branch_id: str, request: Request, revision: str, object_name: str):
-        from planner.plugins.parameters import FORMAT, read_registry
-        from planner.plugins.twin.spacecraft.spacecraft_passport import BINDINGS
+        from planner.authoring import PARAMETER_REGISTRY_FORMAT, spacecraft_parameter_fields
 
         actor = authorize(request, capability='read')['user_id']
         entity = readable_item(project_id, branch_id, actor, revision, object_name)
-        if entity.get('format_id') != FORMAT:
+        if entity.get('format_id') != PARAMETER_REGISTRY_FORMAT:
             raise PlannerError('DATA_FORMAT_MISMATCH', 'Выберите паспорт параметров')
         _, materialized = describe_input(project_id, object_name, entity)
-        registry = read_registry(materialized)
-        fields = []
-        for record in registry.parameters:
-            binding = BINDINGS.get(record.parameter_id)
-            if binding:
-                path, unit = binding
-                value = None if record.value is None or record.source_kind == 'unknown' else record.require_value(unit)
-                fields.append({'label': record.label, 'unit': unit, 'value': value, 'path': path,
-                               'source': record.source_kind, 'reason': record.unknown_reason})
-        return {'configuration_id': registry.configuration_id, 'revision': registry.revision,
-                'registry_id': registry.registry_id, 'fields': fields}
+        return spacecraft_parameter_fields(materialized)
 
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/input-description')
     def input_description(project_id: str, branch_id: str, request: Request, revision: str, object_name: str,

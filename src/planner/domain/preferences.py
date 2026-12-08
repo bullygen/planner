@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import math
 
 from planner.domain.expressions import evaluate_expression, validate_expression
+from planner.domain.goal_references import bound_block_rules
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
 
@@ -83,27 +84,8 @@ def soft_preferences(scenario, goals, blocks=()):
                 identity = {goal.name: goal.name for goal in goals}
             result.append(bind_preference(rule, identity, reference=f'config.constraints[{index}]:{rule.get("name", "")}',
                                           sandbox=scenario.sandbox))
-    def local_goal_ids(node):
-        """Только ID: не клонировать действия/большие parameters ради привязки."""
-        for action in node.actions:
-            yield action.goal_id
-        for child in node.children:
-            yield from local_goal_ids(child)
-    for placement in blocks:
-        def visit(node, origin, path):
-            rules = [(index, rule) for index, rule in enumerate(node.constraints) if rule.kind == 'soft']
-            if rules:
-                local = {}
-                for key in local_goal_ids(node):
-                    if key in local or key not in placement.goal_map:
-                        raise PlannerError('BLOCK_CONTENT_CHANGED', 'Неоднозначный или неполный goal_map предпочтения', block=placement.name)
-                    local[key] = placement.goal_map[key]
-                for index, rule in rules:
-                    result.append(bind_preference(rule, local, reference=f'{path}.constraints[{index}]:{rule.name}',
-                                                  origin_s=origin, sandbox=scenario.sandbox))
-            for child in node.children:
-                visit(child, origin + child.offset_s, path + '/' + child.name)
-        visit(placement.node, placement.start_s, 'blocks/' + placement.name)
+    result.extend(bound_block_rules(blocks, lambda rule: rule.kind == 'soft', bind_preference,
+        sandbox=scenario.sandbox, invalid_mapping='Неоднозначный или неполный goal_map предпочтения'))
     return result
 
 

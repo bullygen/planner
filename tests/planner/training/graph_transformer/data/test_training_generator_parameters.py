@@ -153,7 +153,7 @@ def test_bad_range_in_last_family_fails_before_any_factory_or_artifact(input_fac
     monkeypatch.setattr(dataset, 'publish_records', forbidden)
     response = planner.generate_training_instances(ScenarioGeneratorConfig(name='invalid', config={'generation': config}),
                                                    raise_on_error=False)
-    assert not response['status'] and any(code in response['error'] for code in ('TRAINING_GENERATOR_INVALID', 'TRAINING_INPUT_REQUIRED'))
+    assert not response['status'] and any(code in response['error'] for code in ('1532_TRAINING_GENERATOR_INVALID', '1537_TRAINING_INPUT_REQUIRED'))
 
 
 def test_paths_through_lists_are_explicit_and_never_create_fields():

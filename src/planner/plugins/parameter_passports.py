@@ -13,7 +13,6 @@ from planner.errors import PlannerError
 from planner.plugins.parameters import FORMAT, ParameterRegistry, read_registry, registry_product
 from planner.plugins.twin.spacecraft.spacecraft_passport import (
     BINDINGS,
-    DEFINITIONS,
     binding_report,
     configuration_value,
 )
@@ -50,10 +49,10 @@ def capture_existing_registry(scenario, *, configuration_id):
         raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Этот адаптер импорта относится к КА/КРСДБ")
     source_hash = scenario.fingerprint()
     records = []
-    for identifier, (path, unit) in BINDINGS.items():
-        value = configuration_value(scenario.config, path)
-        records.append({"parameter_id": identifier, "label": DEFINITIONS[identifier][0],
-                        "quantity": DEFINITIONS[identifier][1], "unit": unit, "value": value,
+    for identifier, binding in BINDINGS.items():
+        value = configuration_value(scenario.config, binding.path)
+        records.append({"parameter_id": identifier, "label": binding.label,
+                        "quantity": binding.quantity, "unit": binding.unit, "value": value,
                         "parameter_bounds": None, "source_kind": "user_assumption" if value is not None else "unknown",
                         "calibration_status": "not_calibrated", "coverage": [configuration_id],
                         "model_assumptions": ["Сохранённый вход модели; инженерное происхождение не установлено"],
@@ -66,14 +65,14 @@ def capture_existing_registry(scenario, *, configuration_id):
 
 
 class ParameterPassport(ScenarioTask):
-    """Создать паспорт параметров или привязать его к новой версии эксперимента."""
+    """Задать значения, единицы и источники параметров опыта или связать опыт с существующим набором."""
 
     TASK = "parameter_passport"
     CONTRACT_VERSION = "2.0"
     PARAMETERS_SCHEMA = object_schema({'registry': {'type': 'object'}}, required=('registry',),
-        error_code='PARAMETER_REQUEST_INVALID')
+        error_code='0863_PARAMETER_REQUEST_INVALID')
     PARAMETER_VARIANTS: ClassVar = {'ExperimentIntent': object_schema({'passport_name': {'type': 'string'}},
-        required=('passport_name',), error_code='PARAMETER_REQUEST_INVALID')}
+        required=('passport_name',), error_code='0863_PARAMETER_REQUEST_INVALID')}
     RESULT_TYPES = (DataProduct, ExperimentIntent)
 
     @classmethod
@@ -101,11 +100,11 @@ class ParameterPassport(ScenarioTask):
 
 
 class CaptureParameterPassport(ScenarioTask):
-    """Сохранить паспорт существующих настроек, не меняя прежний эксперимент."""
+    """Сохранить действующие значения, единицы и источники параметров опыта."""
 
     TASK = "capture_parameter_passport"
     PARAMETERS_SCHEMA = object_schema({'configuration_id': {'type': 'string'}}, required=('configuration_id',),
-        error_code='PARAMETER_REQUEST_INVALID')
+        error_code='0863_PARAMETER_REQUEST_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = (FORMAT,)
 
@@ -120,10 +119,10 @@ class CaptureParameterPassport(ScenarioTask):
 
 
 class ParameterPassportView(ScenarioTask):
-    """Показать источники, единицы и неизвестные параметры сохранённого паспорта."""
+    """Показать единицы, источники и параметры с неизвестными значениями."""
 
     TASK = "parameter_passport_view"
-    PARAMETERS_SCHEMA = object_schema(error_code='PARAMETER_REQUEST_INVALID')
+    PARAMETERS_SCHEMA = object_schema(error_code='0863_PARAMETER_REQUEST_INVALID')
     RESULT_TYPES = (dict,)
     READ_ONLY = True
     INPUT_FORMATS: ClassVar = {"dataproduct": (FORMAT,)}

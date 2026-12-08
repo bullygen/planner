@@ -67,7 +67,7 @@ class AllowedHostMiddleware:
                 if scope['type'] == 'websocket':
                     await send({'type': 'websocket.close', 'code': 1008})
                 else:
-                    response = JSONResponse({'code': 'HOST_FORBIDDEN', 'message': 'Недопустимый HTTP Host'},
+                    response = JSONResponse({'code': '0487_HOST_FORBIDDEN', 'message': 'Недопустимый HTTP Host'},
                                             status_code=400, headers={'Cache-Control': 'no-store'})
                     await response(scope, receive, send)
                 return

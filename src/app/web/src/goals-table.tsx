@@ -1,5 +1,4 @@
-import {readableName} from './presentation.ts';
-import {shownJson} from './presentation.ts';
+import {readableName, shownJson} from './presentation.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Entity } from './api.ts';
 import type { WorldActions } from './world-tools.tsx';
@@ -36,7 +35,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <dialog ref={dialog} className="goals-dialog" aria-labelledby="goals-title" onCancel={event => { event.preventDefault(); close(); }}>
-    <header><div><h2 id="goals-title">Программа действий</h2><span>{entity.name}, заданий {rows.length}, источников {sources.length}</span></div>
+    <header><div><h2 id="goals-title">Программа действий</h2><span>{readableName(entity.name,'Мир')}, заданий {rows.length}, источников {sources.length}</span></div>
       <button autoFocus onClick={close} aria-label="Закрыть таблицу целей">Закрыть ×</button></header>
     <nav className="board-modes" role="tablist" aria-label="Программа и каталог">
       <button role="tab" aria-selected={tab === 'goals'} aria-pressed={tab === 'goals'} onClick={() => { setTab('goals'); setPage(0); }}>Задания</button>
@@ -45,7 +44,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
     <div className="goals-toolbar">{tab === 'goals' ? <><label>Поиск целей<input value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
       <label>Вид цели<select value={kind} onChange={event => { setKind(event.target.value); setPage(0); }}><option value="">Все виды</option>
         {[...new Set(rows.map(row => row.kind))].map(value => <option key={value}>{value}</option>)}</select></label>
-      {targetFilter && <button onClick={() => setTargetFilter(null)}>Снять фильтр источника: {targetFilter}</button>}</>
+      {targetFilter && <button onClick={() => setTargetFilter(null)}>Снять фильтр источника: {readableName(targetFilter,'Источник')}</button>}</>
       : <label>Поиск источников<input value={sourceQuery} onChange={event => { setSourceQuery(event.target.value); setPage(0); }} /></label>}
       <button onClick={download}>Скачать выбранную таблицу JSON</button></div>
     <p className="subtle">Задание ссылается на источник: один источник может иметь много наблюдений. Коллекции можно генерировать в Python; открытие таблицы не запускает программу.</p>
@@ -55,15 +54,15 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
       <tbody>{matches.slice(current * 50, current * 50 + 50).map(row => <tr key={row.key} aria-selected={selected === row.key}>
         <td><button onClick={() => setSelected(row.key)} aria-label={'Открыть цель ' + readableName(row.id,'Действие')}>{readableName(row.id,'Действие')}</button>
           {row.description !== '—' && <small>{row.description}</small>}</td>
-        <td>{row.kind}</td><td>{typeof row.value.target_id === 'string' ? <button aria-label={'Источник ' + row.value.target_id}
+        <td>{row.kind}</td><td>{typeof row.value.target_id === 'string' ? <button aria-label={'Источник ' + readableName(row.value.target_id,'Без имени')}
           onClick={() => { setSelected(row.key); setSourceId(row.value.target_id); }}>
-            {bySource.get(row.value.target_id)?.title ?? row.target}</button> : row.target}</td><td>{row.participants}</td><td>{row.window}</td><td>{row.duration}</td>
+            {readableName(bySource.get(row.value.target_id)?.title ?? row.target,'Источник')}</button> : row.target}</td><td>{row.participants}</td><td>{row.window}</td><td>{row.duration}</td>
       </tr>)}</tbody></table>{!matches.length && <p>Нет целей, соответствующих фильтру.</p>}</div>
       {chosen && <aside className="goal-details window-content"><header><h3>{readableName(chosen.id,'Действие')}</h3><button onClick={() => setSelected(null)}>Скрыть описание</button></header>
         {chosenSource && chosen.value.target_id === chosenSource.id && <section aria-label="Объект наблюдения">
-          <h4>{chosenSource.title}, {chosenSource.id}</h4>
+          <h4>{readableName(chosenSource.title,'Источник')}, {readableName(chosenSource.id,'Источник')}</h4>
           {chosenSource.component ? <pre>{shownJson(chosenSource.component)}</pre> : <p>Описание объекта недоступно.</p>}
-          {chosenSource.bindings.map((binding, index) => <p key={index}>Вход модели: {binding.input_ref}, {binding.object_id}</p>)}
+          {chosenSource.bindings.map((binding, index) => <p key={index}>Вход модели: {readableName(binding.input_ref,'Модель')}, {readableName(binding.object_id,'Объект')}</p>)}
           <button onClick={() => { setSourceQuery(chosenSource.id); setTab('sources'); setPage(0); }}>Открыть в каталоге источников</button>
         </section>}
         {descriptor && actions?.world && actions.context ? <SourceCollection context={actions.context} name={entity.name}
@@ -80,16 +79,16 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
       <thead><tr><th>ID</th><th>Название</th><th>Вид</th><th>Вход модели / object_id</th><th>Задания</th></tr></thead>
       <tbody>{sourceMatches.slice(current * 50, current * 50 + 50).map(source => <tr key={source.id} aria-selected={source.id === sourceId}>
         <td><button onClick={() => setSourceId(source.id)}>{readableName(source.id,'Источник')}</button></td><td>{readableName(source.title,'Источник')}</td><td>{source.kind}</td>
-        <td>{source.bindings.length ? source.bindings.map((binding, i) => <div key={i}>{binding.input_ref} / {binding.object_id}</div>) : 'Описание не входит в выбранную коллекцию'}</td>
-        <td><button aria-label={'Задания источника ' + source.id} onClick={() => { setTargetFilter(source.id); setQuery(''); setKind(''); setTab('goals'); setPage(0); }}>{source.requests}</button></td>
+        <td>{source.bindings.length ? source.bindings.map((binding, i) => <div key={i}>{readableName(binding.input_ref,'Модель')} / {readableName(binding.object_id,'Объект')}</div>) : 'Описание не входит в выбранную коллекцию'}</td>
+        <td><button aria-label={'Задания источника ' + readableName(source.id,'Без имени')} onClick={() => { setTargetFilter(source.id); setQuery(''); setKind(''); setTab('goals'); setPage(0); }}>{source.requests}</button></td>
       </tr>)}</tbody></table>{!sourceMatches.length && <p>Нет источников, соответствующих фильтру.</p>}</div>
-      {chosenSource && <aside className="goal-details window-content"><header><h3>{chosenSource.title}</h3><button onClick={() => setSourceId(null)}>Скрыть описание</button></header>
-        <p>ID: {chosenSource.id}, заданий: {chosenSource.requests}</p>
+      {chosenSource && <aside className="goal-details window-content"><header><h3>{readableName(chosenSource.title,'Источник')}</h3><button onClick={() => setSourceId(null)}>Скрыть описание</button></header>
+        <p>ID: {readableName(chosenSource.id,'Источник')}, заданий: {chosenSource.requests}</p>
         {chosenSource.component ? <pre>{shownJson(chosenSource.component)}</pre>
           : <p>Есть ссылка из задания; описание объекта не входит в выбранную коллекцию или недоступно.</p>}
         {actions && chosenSource.component && <button onClick={() => { close(); actions.select({ section: 'component', id: chosenSource.id }); }}>Описание объекта мира</button>}
         {actions && [...new Set(chosenSource.bindings.map(binding => binding.input_ref))].map(input => <button key={input}
-          onClick={() => { close(); actions.select({ section: 'model', id: input }); }}>Вход модели: {input}</button>)}
+          onClick={() => { close(); actions.select({ section: 'model', id: input }); }}>Вход модели: {readableName(input,'Модель')}</button>)}
       </aside>}
     </div>}
     <footer><button disabled={current === 0} onClick={() => setPage(current - 1)}>Предыдущие 50</button>

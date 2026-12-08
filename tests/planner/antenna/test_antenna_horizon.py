@@ -122,7 +122,7 @@ def test_streaming_result_agrees_without_retaining_samples(monkeypatch):
 
 def test_job_budget_cannot_be_overridden_and_cancellation_is_checked(monkeypatch):
     def cancelled():
-        raise PlannerError('COMPUTE_BUDGET_EXHAUSTED', 'test')
+        raise PlannerError('0212_COMPUTE_BUDGET_EXHAUSTED', 'test')
     install_budget(SimpleNamespace(limits={'rss_bytes': 1}, check=cancelled))
     try:
         with pytest.raises(PlannerError, match='VISIBILITY_MEMORY_BUDGET'):

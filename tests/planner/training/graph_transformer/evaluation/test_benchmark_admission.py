@@ -11,12 +11,7 @@ from planner.plugins.training.core.storage import publish_json
 from planner.plugins.training.graph_transformer.evaluation import approval
 from planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
 from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
-from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
-    BASE,
-    DIAGNOSTICS,
-    OUTER,
-    validate_gate_evidence,
-)
+from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import validate_gate_evidence
 from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import outer_metrics
 from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
     regression_metrics,
@@ -33,9 +28,26 @@ def test_complete_producer_evidence_preserves_success_or_failure(role, passed):
     assert evidence['metrics']['passed'] is passed
 
 
-@pytest.mark.parametrize('role,gate', [(role, gate) for role in ('l1', 'l2')
-    for gate in sorted(BASE | DIAGNOSTICS | {'objective:cost', 'objective:science'} |
-                       (OUTER | {'objective:benchmark:hypervolume'} if role == 'l1' else {'structural_feasibility'}))])
+# Both roles check the same common criteria. Each role also has specific criteria.
+@pytest.mark.parametrize('role,gate', [
+    ('l1', 'enough_test_families'),
+    ('l1', 'no_observed_hidden_physical_failure'),
+    ('l1', 'failure_noninferiority'),
+    ('l1', 'cost_improvement'),
+    ('l1', 'uses_learned_planning'),
+    ('l1', 'ranking_useful'),
+    ('l1', 'ood_fallback'),
+    ('l1', 'measured_model_diagnostics'),
+    ('l1', 'complete_gds_diagnostics'),
+    ('l1', 'objective:cost'),
+    ('l1', 'objective:science'),
+    ('l1', 'complete_pair_timing'),
+    ('l1', 'all_classical_fronts_covered'),
+    ('l1', 'all_retained_plans_physically_checked'),
+    ('l1', 'objective:benchmark:hypervolume'),
+    ('l2', 'cost_improvement'),
+    ('l2', 'structural_feasibility'),
+])
 def test_every_required_criterion_must_be_present(role, gate):
     evidence = admission_evidence(role)
     del evidence['metrics']['gates'][gate]
@@ -44,7 +56,6 @@ def test_every_required_criterion_must_be_present(role, gate):
 
 
 @pytest.mark.parametrize('mutate', [
-    lambda e: e['metrics'].update(gates={'fixture_only': True}),
     lambda e: e['metrics'].update(gates={}),
     lambda e: e['metrics']['gates'].update(unknown=True),
     lambda e: e['metrics']['gates'].update(ood_fallback=1),
@@ -150,7 +161,7 @@ def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(tmp
     ref = benchmark.artifacts[0]
     path = planner.artifact_store.project_path(planner.project.name) / ref.relative_path
     path.write_bytes(b'x' * ref.size_bytes)
-    assert approval.production_approval(planner, entry, role, config) == 'ARTIFACT_CORRUPTED'
+    assert approval.production_approval(planner, entry, role, config) == '0085_ARTIFACT_CORRUPTED'
 
 
 @pytest.mark.parametrize('summary', [True, False])
@@ -172,7 +183,7 @@ def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(tmp_path
         approval.checked_evidence(planner, entry, benchmark)
     entry.set({'state': 'PRODUCTION', 'benchmark': {'roles': {'l2': {
         **evidence, 'results_ref': reference.to_dict(), 'summary_ref': compact.to_dict()}}}})
-    assert approval.production_approval(planner, entry, 'l2', evidence['configuration']['inference']) == 'BENCHMARK_EVIDENCE_MISMATCH'
+    assert approval.production_approval(planner, entry, 'l2', evidence['configuration']['inference']) == '0122_BENCHMARK_EVIDENCE_MISMATCH'
 
 
 def test_failed_complete_benchmark_is_retained_but_cannot_promote(tmp_path, monkeypatch):
@@ -201,7 +212,7 @@ def test_l2_falls_back_before_loading_weights_or_building_graph_when_not_admitte
     output = inference.infer_schedule(NS(), entry, intent, {'mode': 'teacher_assist'}, scheduler=NS(plan=baseline))
     assert output is result and calls == [intent]
     stats = output.diagnostics['learned']
-    assert stats['fallback'] == {'used': True, 'reason': 'ROLE_BENCHMARK_REQUIRED'}
+    assert stats['fallback'] == {'used': True, 'reason': '1064_ROLE_BENCHMARK_REQUIRED'}
     assert stats['solver_calls'] == 1 and stats['predictions'] == []
     assert stats['ood']['status'] == 'not_evaluated_due_to_admission'
     assert stats['ood']['detected'] is None

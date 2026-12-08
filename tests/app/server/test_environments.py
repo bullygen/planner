@@ -197,7 +197,7 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     before = store.open(project).fingerprint()
     execute_job(store.root, second, claim['token'])
     failed = manager.get(second)
-    assert failed['status'] == 'FAILED' and 'ENVIRONMENT_MISMATCH' in failed['error']
+    assert failed['status'] == 'FAILED' and '0383_ENVIRONMENT_MISMATCH' in failed['error']
     assert store.open(project).fingerprint() == before
 
 

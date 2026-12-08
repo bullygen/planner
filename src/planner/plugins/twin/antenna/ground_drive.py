@@ -3,6 +3,33 @@ from planner.domain import EngineProfile, Goals, ObservationGoal, ScenarioSnapsh
 from planner.errors import PlannerError
 
 
+def first_ground_acquisition(scene, goals, sources, driver):
+    """Earliest possible first scan on each station of a space–ground array."""
+    from planner.physics.antenna.antenna import initial_drive_state
+    from planner.physics.astrometry.geometry import eop_values
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    if driver is None:
+        driver = AntennaTwin()
+    if type(driver) is not AntennaTwin or driver.trajectories:
+        return {}
+    earliest = {}
+    eop = eop_values(scene.config)
+    for station in scene.config['stations']:
+        sid = station['station_id']
+        scans = [g for g in goals if g.kind in ('science_scan', 'calibration_scan')
+                 and sid in g.parameters.get('ground_station_ids', [])]
+        if not scans:
+            continue
+        try:
+            first = min(driver.station_transition(station, initial_drive_state(station), sources[target],
+                        scene.epoch_utc, 0., eop)['duration_s'] for target in sorted({g.target_id for g in scans}))
+        except PlannerError:
+            continue  # The full ground trace checks this station in the actual order.
+        for goal in scans:
+            earliest[goal.name] = max(earliest.get(goal.name, 0.), first - 1e-6)
+    return earliest
+
+
 def ground_drive_trace(schedule, driver):
     """Use the same scan IDs, targets and epochs as SOAP. No second scheduling pass."""
     scene = schedule.scenario

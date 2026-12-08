@@ -118,8 +118,8 @@ def test_catalogue_contains_metadata_without_mutable_cross_request_state():
     from planner import MissionPlanner
     from planner.domain import MissionProject
     catalogue = MissionPlanner(MissionProject(name="metadata")).get_catalogue()
-    from planner.operations.workflow import Configure
-    assert catalogue["configuration_types"] == list(Configure.configurable_types())
+    from planner.catalogue import configurable_types
+    assert catalogue["configuration_types"] == list(configurable_types())
     rows = catalogue["configuration_help"]["entries"]
     assert all(row["owner"].removeprefix("operation:") in catalogue["operations"]
                for row in rows if row["owner"].startswith("operation:"))

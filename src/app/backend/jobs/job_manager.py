@@ -9,29 +9,22 @@ from typing import ClassVar
 
 from aps_app.jobs.invocation import job_subject, utc_now
 from planner.errors import PlannerError
+from planner.catalogue import installed_operations, standard_operations
+from planner.storage.model_inputs import model_files
 from planner.storage.local_project_store import atomic_json, json_bytes
-
-
-def _standard_queues():
-    """Compatibility names and legacy database migration derive from the shared contracts."""
-    from planner.operations.contracts import planning_contracts
-    from planner.plugins.training.core.contracts import operation_contracts
-    return {item.operation: item.execution_kind for item in (*planning_contracts(), *operation_contracts())}
 
 
 class JobManager:
     """Atomic claim и управление pause/cancel; server не выполняет heavy operations."""
 
-    TRAINING_OPERATIONS: ClassVar = {name for name, kind in _standard_queues().items() if kind == 'trainer'}
-    HEAVY_OPERATIONS: ClassVar = {name for name, kind in _standard_queues().items() if kind in {'worker', 'trainer'}}
+    _standard = standard_operations()
+    TRAINING_OPERATIONS: ClassVar = {item.operation for item in _standard if item.execution_kind == 'trainer'}
+    HEAVY_OPERATIONS: ClassVar = {item.operation for item in _standard if item.execution_kind in {'worker', 'trainer'}}
+    del _standard
 
     def __init__(self, store, *, plugins=None, queue_store=None, database_url=None, lease_seconds=30.):
         self.store = store
-        from planner.runtime.registry import EngineRegistry
-        self.registry = EngineRegistry(plugins=plugins)
-        from planner import MissionPlanner
-        from planner.runtime.operation_catalogue import assemble_operations
-        _, self.catalogue = assemble_operations(self.registry.application_plugins(), MissionPlanner.operation_implementations())
+        self.registry, self.catalogue = installed_operations(plugins=plugins)
         descriptors = self.catalogue.describe().values()
         self.HEAVY_OPERATIONS = {item['operation'] for item in descriptors if item['execution_kind'] in {'worker', 'trainer'}}
         self.TRAINING_OPERATIONS = {item['operation'] for item in descriptors
@@ -97,12 +90,11 @@ class JobManager:
             if project.fingerprint() != expected_fingerprint:
                 raise PlannerError("REVISION_CONFLICT", "Исходный проект уже изменён")
             subject = job_subject(project, object_name)
-            from planner.plugins.twin.spacecraft.soap_storage import requires_soap, pin_inputs
             raw_project = project.to_dict()
-            if operation=='run_script' or model_inputs is None and not requires_soap(raw_project):
+            if operation == 'run_script' or model_inputs is None and not model_files(raw_project):
                 # The job's private disk contains only declared inputs, including an explicitly empty set.
                 # A script may declare its own tables, including when it prepares the next version of a spacecraft.
-                model_inputs = {'soap': {}}
+                model_inputs = model_files({}, include_unused=True)
             from planner import MissionPlanner
             from planner.ports.operation import portable
             planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store,
@@ -111,7 +103,7 @@ class JobManager:
             attributes = portable(planner.validate_request(operation, subject, attributes))
             # The request must be portable before any run directory or database row is created.
             json_bytes(attributes)
-            from planner.storage.local_project_store import digest
+            from planner.domain.content import digest
             descriptor = planner.operation_catalogue.resolve(operation, attributes)
             contract = {'id': descriptor.id, 'schema_id': descriptor.schema_id,
                         'contract_version': descriptor.contract_version,
@@ -122,9 +114,8 @@ class JobManager:
             require_environment(requirements, selected_environment[1]['digest'] if selected_environment is not None else None)
             requested = attributes.get("compute_budget")
             if operation == 'run_task':
-                from planner.storage.payloads import hydrate
                 task = self.registry.task(attributes['task'])
-                subject = hydrate(subject, self.store, project_id)
+                subject = planner.materialize(subject)
                 declared = task.submission_budget(subject, attributes)
                 declared_requirements = task.execution_requirements(subject, attributes)
                 if any(key in requirements and requirements[key] != value for key, value in declared_requirements.items()):
@@ -152,7 +143,7 @@ class JobManager:
             from planner.domain.jobs import JobEnvelope, artifact_references
             from planner.runtime.provenance import software_manifest
             if model_inputs is None:
-                model_inputs = {'soap': pin_inputs(self.store, project_id)}
+                model_inputs = model_files(raw_project, store=self.store, include_unused=True)
             inputs = artifact_references([raw_project, model_inputs])
             for reference in inputs:
                 self.store.artifact_path(project_id, reference)
@@ -194,7 +185,7 @@ class JobManager:
     def read_request(self, job, *, control=None):
         """Restore canonical requests and legacy snapshots without executing providers."""
         from planner.domain.jobs import JobEnvelope
-        from planner.storage.local_project_store import digest
+        from planner.domain.content import digest
         directory = self.store.project_path(job['project_id']) / 'runs' / job['id']
         if control:
             control()

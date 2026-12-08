@@ -67,7 +67,7 @@ def run_science(engine, method, source, *args, caller=None, **options):
     expected_type = TwinRunResult if method == 'generate' else SyntheticDataset
     if not isinstance(source, expected_type):
         raise PlannerError('SCIENCE_INPUT_INVALID', 'Неверный тип входа научного модуля')
-    finite_science_payload(source, code='SCIENCE_INPUT_INVALID')
+    finite_science_payload(source, code='1150_SCIENCE_INPUT_INVALID')
     if method == 'generate':
         seed = options.get('seed', args[0] if args else None)
         if type(seed) is not int or seed < 0:

@@ -68,7 +68,7 @@ def monitor_antenna(schedule, violations, trace, states, executed, *, trajectori
     if violations:
         # Неподтверждённая исходная траектория не является свидетельством
         # выполнения условий. L4 не получает непроверенные процедуры.
-        return [*violations, Violation(name="routine-unavailable", code="ROUTINE_FORECAST_UNAVAILABLE",
+        return [*violations, Violation(name="routine-unavailable", code="1083_ROUTINE_FORECAST_UNAVAILABLE",
             message="Траектория не подтверждена; условия процедур не оценены")], trace, states, []
     read_state = forecast_state_reader(schedule, trace, trajectories=trajectories)
     quantum = schedule.scenario.time_quantum_s

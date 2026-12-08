@@ -36,9 +36,9 @@ def test_joint_science_reads_the_same_native_results_after_project_roundtrip(sav
 
 
 @pytest.mark.parametrize('damage,code',[
-    ('content','SYSTEM_SCIENCE_EXECUTION_CHANGED'),('schedule','TWIN_RESULT_MISMATCH'),
-    ('missing_hash','SYSTEM_SCIENCE_EXECUTION_MISSING'),('missing_result','SYSTEM_SCIENCE_EXECUTION_MISSING'),
-    ('wrong_receipt','SYSTEM_SCIENCE_EXECUTION_MISMATCH')])
+    ('content','1449_SYSTEM_SCIENCE_EXECUTION_CHANGED'),('schedule','1601_TWIN_RESULT_MISMATCH'),
+    ('missing_hash','1451_SYSTEM_SCIENCE_EXECUTION_MISSING'),('missing_result','1451_SYSTEM_SCIENCE_EXECUTION_MISSING'),
+    ('wrong_receipt','1450_SYSTEM_SCIENCE_EXECUTION_MISMATCH')])
 def test_missing_or_different_world_cannot_supply_scientific_samples(saved_world,damage,code):
     planner,common=restored(saved_world)
     receipt=common.provenance['model_results']['network-a']

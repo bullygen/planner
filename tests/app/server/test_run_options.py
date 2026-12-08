@@ -103,7 +103,7 @@ def test_http_budget_and_environment_survive_policy_change_and_lost_acknowledgem
     assert receipt.json()['job_id'] == job
     assert owner.post(url + '/branches/work/jobs', json=body, headers=headers).json()['job_id'] == job
     changed = owner.post(url + '/branches/work/jobs', json={**body, 'attributes': {'bindings': {}}}, headers=headers)
-    assert changed.status_code == 409 and changed.json()['code'] == 'IDEMPOTENCY_CONFLICT'
+    assert changed.status_code == 409 and changed.json()['code'] == '0491_IDEMPOTENCY_CONFLICT'
     assert len(app.state.jobs.list()) == 1
     assert owner.get(url + '/jobs/' + job).json()['compute_budget'] == budget
     run_worker(app.state.store.root, once=True, job_id=job)

@@ -30,7 +30,7 @@ def content_hash(path):
     before = _stamp(path)
     result = _cached_hash(path, before)
     if _stamp(path) != before:
-        raise SoapAdapterError('PROVENANCE_INPUT_CHANGED', 'File changed while hashing', path=str(path))
+        raise SoapAdapterError('0953_PROVENANCE_INPUT_CHANGED', 'File changed while hashing', path=str(path))
     return result
 
 

@@ -294,11 +294,19 @@ def check(root=ROOT, *, book=None):
             if path.is_file() and not re.fullmatch(r'\d{8}_[^/]+\.md', path.name):
                 errors.append('Имя исходного документа: ' + str(path.relative_to(root)))
     pattern = re.compile(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
-    for path in (docs if book is None else docs / book).rglob('*.md'):
+    chapters = set((docs if book is None else docs / book).rglob('*.md'))
+    entry_guides = {
+        'planner': ('README.md', 'tutorials/README.md', 'external/README.md', 'external/spacecraft/soap_adapter/README.md'),
+        'app': ('docs/README.md', 'src/app/ide_extension/README.md', 'tests/README.md'),
+    }
+    for owner, names in entry_guides.items():
+        if book is None or book == owner:
+            chapters.update(root / name for name in names if (root / name).is_file())
+    for path in sorted(chapters):
         if any(path.is_relative_to(source / 'project') for source in source_roots):
             continue  # Предоставленные исходники сохраняются без редакторских изменений.
         text = path.read_text()
-        relative = path.relative_to(docs)
+        relative = path.relative_to(docs) if path.is_relative_to(docs) else path.relative_to(root)
         errors.extend(f'{relative}: {error}' for error in math_format_errors(text))
         normative = (relative.parts[0] in BOOK_SECTIONS and 'sources' not in relative.parts
                      and relative.name != 'PROGRESS.md')
@@ -322,7 +330,7 @@ def check(root=ROOT, *, book=None):
                 errors.append(f'{relative}: отсутствует {match[1]}')
     if errors:
         raise ValueError('\n'.join(errors))
-    return {'book': book or 'all', 'documents': len(list((docs if book is None else docs / book).rglob('*.md'))),
+    return {'book': book or 'all', 'documents': len(chapters),
             'tutorials': len(list((root / 'tutorials').rglob('*.py'))) if book in (None, 'planner') else 0}
 
 

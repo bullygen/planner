@@ -7,7 +7,7 @@ from planner.domain.models import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.physics.units import physical_unit
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
 
 
 def science_identity(entity):
@@ -15,7 +15,7 @@ def science_identity(entity):
     return digest(content_identity(entity.to_dict()))
 
 
-def finite_science_payload(entity, *, code='SCIENCE_RESULT_INVALID'):
+def finite_science_payload(entity, *, code='1162_SCIENCE_RESULT_INVALID'):
     """JSON-совместимость и конечные числа; неизвестные значения передаются как None."""
     try:
         for _ in json.JSONEncoder(allow_nan=False).iterencode(entity.to_dict()):

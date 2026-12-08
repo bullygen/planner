@@ -127,4 +127,4 @@ def test_unreached_selected_time_objective_excludes_candidate_without_fake_penal
         payload_threshold_bytes=1 if externalized else 1_000_000)
     result = planner.evaluate(intent)
     assert not result.feasible and result.schedule.status == "FEASIBLE" and result.twin.success
-    assert not result.objectives and result.provenance["feasibility_reason"] == "EOP_INFORMATION_THRESHOLD_NOT_REACHED"
+    assert not result.objectives and result.provenance["feasibility_reason"] == "0390_EOP_INFORMATION_THRESHOLD_NOT_REACHED"

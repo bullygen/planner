@@ -95,10 +95,10 @@ def test_frozen_fault_revalidates_physics_without_reusing_certificate(workflow):
                 "changes": [{"path": ["stations", 0, "available"], "value": False}]}]}
     result = assess_ensemble(placed, planner.registry, config)
     assert result["success_probability"] == 0.
-    assert result["failure_mode_counts"] == {"STATION_UNAVAILABLE": 1}
+    assert result["failure_mode_counts"] == {"1322_STATION_UNAVAILABLE": 1}
     assert placed.to_dict() == before
     changed = assess_ensemble(placed, planner.registry, config | {"remove_failed_stations": True})
-    assert "BLOCK_CONTENT_CHANGED" in changed["failure_mode_counts"]
+    assert "0138_BLOCK_CONTENT_CHANGED" in changed["failure_mode_counts"]
 
 
 def test_explicit_science_requirement_is_part_of_success():
@@ -108,7 +108,7 @@ def test_explicit_science_requirement_is_part_of_success():
         "science_requirements": [{"metric": "duration", "relation": "min", "threshold": 10000, "unit": "s"}]})
     assert result["samples"][0]["execution_success"]
     assert result["success_probability"] == 0.
-    assert result["failure_mode_counts"] == {"SCIENCE_CRITERION:duration": 1}
+    assert result["failure_mode_counts"] == {"1824_SCIENCE_CRITERION:duration": 1}
 
 
 @pytest.mark.parametrize('adaptive', [False, True])

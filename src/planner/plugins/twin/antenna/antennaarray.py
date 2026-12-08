@@ -96,13 +96,13 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                 continue
         source = sources.get(action.target_id)
         if source is None or not observing_available(source, action.start_s, action.get_end_s()):
-            violations.append(Violation(name=f"missing-{action.name}", code="SOURCE_UNAVAILABLE", message="Источник отсутствует или отключён", activity_ids=[action.name]))
+            violations.append(Violation(name=f"missing-{action.name}", code="1300_SOURCE_UNAVAILABLE", message="Источник отсутствует или отключён", activity_ids=[action.name]))
             continue
         participants = action.resources
         required_count = 1 if action.kind=='receive' else minimum
         if (len(set(participants)) < required_count or any(key not in stations for key in participants)
                 or action.kind=='receive' and len(participants)!=1):
-            violations.append(Violation(name=f"count-{action.name}", code="STATION_COUNT", message="Недостаточно станций для science scan", activity_ids=[action.name]))
+            violations.append(Violation(name=f"count-{action.name}", code="1318_STATION_COUNT", message="Недостаточно станций для science scan", activity_ids=[action.name]))
             continue
         action_errors, pending, pending_trace = [], {}, []
         for key in participants:

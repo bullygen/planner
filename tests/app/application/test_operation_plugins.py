@@ -75,7 +75,7 @@ def test_worker_refuses_modified_request_before_publishing_any_result(tmp_path, 
     claimed = jobs.claim(job_id=job['id'])
     execute_job(store.root, claimed['id'], claimed['token'])
     finished = jobs.get(job['id'])
-    assert finished['status'] == 'FAILED' and 'JOB_INPUT_CHANGED' in finished['error']
+    assert finished['status'] == 'FAILED' and '0542_JOB_INPUT_CHANGED' in finished['error']
     assert store.open(project.name).to_dict() == project.to_dict()
 
 
@@ -103,7 +103,7 @@ def test_http_and_cli_use_the_same_dry_run_without_creating_jobs(tmp_path, monke
         assert response.json() == cli and jobs.list() == []
         rejected = client.post(url, json={**request, 'attributes': {'unknown': 5}})
         assert rejected.status_code == 400, rejected.text
-        assert rejected.json()['code'] == 'OPERATION_PARAMETERS_INVALID' and jobs.list() == []
+        assert rejected.json()['code'] == '0797_OPERATION_PARAMETERS_INVALID' and jobs.list() == []
         queued = client.post(url, json=request)
         assert queued.status_code == 200, queued.text
         assert queued.json()['job']['attributes']['factor'] == 2

@@ -6,6 +6,7 @@
 
 import math
 
+from planner.domain.goal_references import node_goal_ids, placed_nodes
 from planner.errors import PlannerError
 
 
@@ -56,26 +57,18 @@ def snapshot_precedences(scenario, goals):
 
 def block_precedences(scenario, placements):
     """Перевести local IDs каждого узла в ID плана; временные разрывы инвариантны к сдвигу."""
-    def ids(node):
-        for action in node.actions:
-            yield action.goal_id
-        for child in node.children:
-            yield from ids(child)
     result = []
-    for placement in placements:
-        def visit(node, path):
-            rules = [r for r in node.constraints if r.kind != 'soft' and r.expression.get('kind') == 'precedence']
-            if rules:
-                known = set(ids(node))
-                for rule in rules:
-                    expression = validate_precedence(rule, known, sandbox=scenario.sandbox)
-                    try:
-                        before, after = (placement.goal_map[expression[key]] for key in ('before', 'after'))
-                    except KeyError as error:
-                        raise PlannerError('BLOCK_CONTENT_CHANGED', 'В goal_map нет цели precedence', block=placement.name) from error
-                    result.append(rule.to_dict() | {'name': path + ':' + rule.name,
-                        'expression': expression | {'before': before, 'after': after}})
-            for child in node.children:
-                visit(child, path + '/' + child.name)
-        visit(placement.node, 'blocks/' + placement.name)
+    for placement, node, _, path in placed_nodes(placements):
+        rules = [r for r in node.constraints if r.kind != 'soft' and r.expression.get('kind') == 'precedence']
+        if not rules:
+            continue
+        known = set(node_goal_ids(node))
+        for rule in rules:
+            expression = validate_precedence(rule, known, sandbox=scenario.sandbox)
+            try:
+                before, after = (placement.goal_map[expression[key]] for key in ('before', 'after'))
+            except KeyError as error:
+                raise PlannerError('BLOCK_CONTENT_CHANGED', 'В goal_map нет цели precedence', block=placement.name) from error
+            result.append(rule.to_dict() | {'name': path + ':' + rule.name,
+                'expression': expression | {'before': before, 'after': after}})
     return result

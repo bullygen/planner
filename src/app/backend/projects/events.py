@@ -1,9 +1,8 @@
 """Durable presentation events, separate from the scientific MSB journal.
 
-Queue transactions write a small outbox without locking project rows. Delivery
-takes the project lock only; it never waits for a job lock. This preserves the
-project -> job lock order used by authorized commands and avoids publication
-deadlocks. A rolled-back queue update cannot leak a notification.
+Queue transactions write events to an outbox. Delivery later locks only the
+project row. Commands that need both locks take the project lock first and the
+job lock second. A rolled-back transaction produces no notification.
 """
 
 import json
@@ -12,7 +11,7 @@ import uuid
 from sqlalchemy import delete, insert, select, update
 
 from aps_app.db.schema import events, job_notifications, projects, submissions
-from planner.storage.local_project_store import json_bytes
+from planner.domain.content import json_bytes
 
 
 def append_event(connection, project_id, kind, branch_id=None, revision=None, *, run_id=None,

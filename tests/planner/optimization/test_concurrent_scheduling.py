@@ -73,7 +73,7 @@ def test_parallel_context_rechecks_neighbor_and_preserves_partial_action_contrac
     assert len(model.calls) == count
     assert source.to_dict() == original
     prefix = next(call for call in model.calls if any(a.get_end_s() > call.scenario.horizon_s for a in call.actions))
-    assert 'HORIZON' in {v.code for v in check_schedule(prefix).violations}  # Исключение только внутреннего prefix.
+    assert '0485_HORIZON' in {v.code for v in check_schedule(prefix).violations}  # Исключение только внутреннего prefix.
 
 
 def test_solver_and_local_repair_keep_actual_parallel_actions():
@@ -137,8 +137,8 @@ def test_matrix_capacity_availability_and_manual_changes_agree_with_native_gds()
     assert result.status == 'FEASIBLE'
     broken = result.clone()
     next(a for a in broken.actions if a.kind == 'downlink').parameters['resource_demands']['bus'] = 1.
-    assert 'RESOURCE_MISMATCH' in {v.code for v in check_schedule(broken).violations}
-    for field, value, code in [('capacity', 9., 'RESOURCE_CAPACITY'), ('matrix', [], 'ACTION_INCOMPATIBLE')]:
+    assert '1036_RESOURCE_MISMATCH' in {v.code for v in check_schedule(broken).violations}
+    for field, value, code in [('capacity', 9., '1025_RESOURCE_CAPACITY'), ('matrix', [], '0006_ACTION_INCOMPATIBLE')]:
         variant = source.clone()
         policy = variant.scenario.config['concurrent_actions']
         if field == 'capacity':
@@ -157,7 +157,7 @@ def test_generic_capacity_counts_three_consumers_and_half_open_boundaries():
     actions = [Action(name=str(i), goal_id=str(i), kind='laboratory-task', target_id='', start_s=0., duration_s=2.,
         resources=['flow'], parameters={'resource_demands': {'flow': 4.}}) for i in range(3)]
     errors = policy.violations(actions)
-    assert len(errors) == 1 and errors[0].code == 'RESOURCE_CAPACITY'
+    assert len(errors) == 1 and errors[0].code == '1025_RESOURCE_CAPACITY'
     assert errors[0].observed == {'load': 12., 'unit': 'm3/s'} and set(errors[0].activity_ids) == {'0', '1', '2'}
     actions[-1].start_s = 2.
     assert not policy.violations(actions)

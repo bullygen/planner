@@ -64,7 +64,7 @@ def dump_feedback(schedule, telemetry):
             if not np.isfinite(wheel).all():
                 raise ValueError("nonfinite wheel momentum")
         except (KeyError, TypeError, ValueError):
-            fail("DUMP_TELEMETRY_MISSING", "Нужны native Δv, расход и моменты на точных границах разгрузки", action)
+            fail("0353_DUMP_TELEMETRY_MISSING", "Нужны native Δv, расход и моменты на точных границах разгрузки", action)
             continue
         receipt.update(delta_v_icrf_m_s=change[:3].tolist(), delta_v_total_m_s=float(change[3]),
                        propellant_used_kg=float(change[4]), wheel_momenta_nms=wheel.tolist())
@@ -79,7 +79,7 @@ def dump_feedback(schedule, telemetry):
                        scheduled_minimum_s=scheduled)
         wheel_ok = bool(np.all(abs(wheel) <= np.asarray(p["max_residual_wheel_momentum_nms"])))
         if not wheel_ok:
-            fail("DUMP_NOT_COMPLETED", "Разгрузка не достигла заданного остаточного момента", action,
+            fail("0342_DUMP_NOT_COMPLETED", "Разгрузка не достигла заданного остаточного момента", action,
                  wheel.tolist(), p["max_residual_wheel_momentum_nms"])
         if stabilization is None:
             # Такое окончание разрешается structural checker только для prefix
@@ -88,7 +88,7 @@ def dump_feedback(schedule, telemetry):
             continue
         duration_ok = stabilization.duration_s + 1e-8 >= required
         if not duration_ok:
-            fail("STABILIZATION_TOO_SHORT", "Длительность меньше требования по фактической native Δv", stabilization,
+            fail("1315_STABILIZATION_TOO_SHORT", "Длительность меньше требования по фактической native Δv", stabilization,
                  stabilization.duration_s, required)
         terminal = at(stabilization.get_end_s())
         try:
@@ -96,12 +96,12 @@ def dump_feedback(schedule, telemetry):
             if not np.isfinite(rate).all():
                 raise ValueError("nonfinite angular rate")
         except (KeyError, TypeError, ValueError):
-            fail("STABILIZATION_TELEMETRY_MISSING", "Нет конечной native скорости после стабилизации", stabilization)
+            fail("1314_STABILIZATION_TELEMETRY_MISSING", "Нет конечной native скорости после стабилизации", stabilization)
             continue
         rate_value = float(np.linalg.norm(rate))
         rate_ok = rate_value <= stabilization.parameters["max_angular_rate_rad_s"]
         if not rate_ok:
-            fail("STABILIZATION_RATE", "Угловая скорость после стабилизации превышает допуск", stabilization,
+            fail("1313_STABILIZATION_RATE", "Угловая скорость после стабилизации превышает допуск", stabilization,
                  rate_value, stabilization.parameters["max_angular_rate_rad_s"])
         receipt.update(actual_stabilization_s=stabilization.duration_s, final_angular_rate_rad_s=rate_value,
                        complete=wheel_ok and duration_ok and rate_ok, pending_stabilization=False)
@@ -127,7 +127,7 @@ def confirm_recovery_execution(schedule, executed, measurements):
         if recovery.get("pending_stabilization"):
             continue
         cutoff = min(cutoff, recovery["start_s"])
-        errors.append(Violation(name=f"recovery-unconfirmed-{len(errors)}", code="DUMP_RECOVERY_NOT_CONFIRMED",
+        errors.append(Violation(name=f"recovery-unconfirmed-{len(errors)}", code="0344_DUMP_RECOVERY_NOT_CONFIRMED",
             message="После разгрузки не подтверждено восстановление; последующая наука исключена",
             activity_ids=[a.name for a in schedule.actions if a.goal_id in
                           (recovery["dump_goal_id"], recovery["stabilization_goal_id"])],

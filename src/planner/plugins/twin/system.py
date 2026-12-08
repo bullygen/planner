@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from planner.runtime.registry import engine_spec
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
+from planner.errors import error_code
 from planner.domain.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
 from planner.plugins.experiment.system_runtime import (
@@ -55,6 +56,40 @@ class SystemTwin:
             description="Совместное исполнение общей программы",
             planning_prefix=False,
         )
+
+    def earliest_observations(self, scenario, precedences):
+        """Measure the first possible turn when no other operation can precede science."""
+        import gds
+        from types import SimpleNamespace
+        from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+        from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+
+        dependencies = [(rule['expression']['before'], rule['expression']['after']) for rule in precedences]
+        lower = {}
+        for native, mapping in model_programs(scenario).values():
+            if native.scenario.scenario != 'spacecraft' or native.scenario.profile.twin != 'soap':
+                continue
+            goals = native.goals.get_items()
+            by_local = {local:common for common, names in mapping.items() for local in names}
+            primary = {by_local[g.name] for g in goals if not auxiliary(g)}
+            after_science = {after for before, after in dependencies if before in primary}
+            if any(by_local[g.name] not in after_science for g in goals if auxiliary(g)):
+                continue  # An earlier auxiliary operation may change the initial conditions.
+            candidates = [(i,g) for i,g in enumerate(goals) if by_local[g.name] in primary - after_science]
+            if not candidates or any(not g.parameters.get('target_quaternion_wxyz') for _,g in candidates):
+                continue
+            callbacks = SpacecraftCallbacks(native.scenario, goals, self.registry.resolve('twin', native.scenario))
+            times = []
+            for index, _ in candidates:
+                motion = callbacks.transition(SimpleNamespace(after=index, start_seconds=0., state=[0.], context=()))
+                if motion.status != gds.DurationStatus.FEASIBLE:
+                    break  # Only a measured duration can bound the physical domain.
+                times.append(motion.seconds)
+            else:
+                earliest = min(times)
+                for name in primary:
+                    lower[name] = max(lower.get(name, 0.), earliest)
+        return lower
 
     @measured_engine_adapter("l3_simulator_calls")
     def recheck_full_plan(self, schedule, seed=42):
@@ -156,7 +191,7 @@ class SystemTwin:
                     local_errors = [
                         Violation(
                             name="unconfirmed",
-                            code="SYSTEM_MODEL_UNCONFIRMED",
+                            code="1410_SYSTEM_MODEL_UNCONFIRMED",
                             message="Исполнитель не подтвердил свою программу",
                             severity="unknown",
                         )
@@ -185,7 +220,7 @@ class SystemTwin:
             if report['status'] == 'DELIVERED':
                 completed[sender].update(programs[sender][1][transfer])
             else:
-                errors.append(Violation(name='delivery-' + transfer, code='SYSTEM_DELIVERY_' + report['status'],
+                errors.append(Violation(name='delivery-' + transfer, code=error_code('SYSTEM_DELIVERY_' + report['status']),
                     message='Передача не подтвердила доставку всех указанных данных к сроку',
                     activity_ids=[transfer], observed=deepcopy(report),
                     severity='unknown' if report['status'] == 'UNKNOWN' else 'hard'))
@@ -199,7 +234,7 @@ class SystemTwin:
             errors.append(
                 Violation(
                     name="incomplete",
-                    code="SYSTEM_EXECUTION_INCOMPLETE",
+                    code="1392_SYSTEM_EXECUTION_INCOMPLETE",
                     message="Не все участники подтвердили общие действия",
                     severity="unknown",
                 )

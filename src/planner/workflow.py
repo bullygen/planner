@@ -5,11 +5,14 @@ from copy import deepcopy
 from graphlib import CycleError, TopologicalSorter
 
 from planner.domain import DataProduct, PipelineDefinition
+from planner.domain.content import digest
 from planner.errors import PlannerError
 from planner.ports.operation import portable
-from planner.storage.local_project_store import digest
+
+__all__ = ['FORMAT', 'PIPELINE_OPERATIONS', 'arguments', 'pipeline_operation', 'request_operations', 'run_pipeline', 'validate_pipeline']
 
 FORMAT = 'pipeline-run-1.0'
+PIPELINE_OPERATIONS = frozenset({'run_pipeline', 'run_training_pipeline'})
 STRUCTURE = {'operation', 'obj', 'after', 'attributes'}
 
 
@@ -67,7 +70,7 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
             raise PlannerError('PIPELINE_INVALID', 'Шаг задаёт operation, obj, after и параметры', step=name)
         parameters = arguments(step)
         descriptor = planner.operation_catalogue.resolve(step.get('operation'), parameters)
-        if (descriptor.operation in {'run_pipeline', 'run_training_pipeline'}
+        if (descriptor.operation in PIPELINE_OPERATIONS
                 or descriptor.capabilities.get('standalone_job')
                 or descriptor.side_effect_class in {'external', 'edit'}
                 or 'http' not in descriptor.interfaces and descriptor.operation != 'inspect'
@@ -109,6 +112,18 @@ def pipeline_operation(catalogue, steps):
     trainer = any(catalogue.resolve(step['operation'], arguments(step)).execution_kind == 'trainer'
                   for step in steps.values())
     return 'run_training_pipeline' if trainer else 'run_pipeline'
+
+
+def request_operations(planner, operation, subject, attributes):
+    """Resolve one request and its saved graph steps. Accept a project name or a live graph."""
+    descriptor = planner.operation_catalogue.resolve(operation, attributes)
+    if operation not in PIPELINE_OPERATIONS:
+        return (descriptor,)
+    if isinstance(subject, str):
+        subject = planner.project.get_item(subject)
+    steps = validate_pipeline(planner, planner.materialize(subject),
+                              bindings=attributes.get('bindings'), execution_kind=descriptor.execution_kind)
+    return (descriptor, *steps.values())
 
 
 def run_pipeline(planner, definition, *, bindings=None, execution_kind='worker'):

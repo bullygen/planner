@@ -151,7 +151,7 @@ def test_module_parameters_are_validated_before_call():
     planner, intent = planner_for([definition])
     intent.scenario.config['module_parameters'] = {definition.name: {'start_s': -1}}
     response = planner.schedule(intent, raise_on_error=False)
-    assert not response.ok and 'MODULE_PARAMETERS_INVALID' in response.error
+    assert not response.ok and '0728_MODULE_PARAMETERS_INVALID' in response.error
 
 
 def test_initial_locked_actions_are_exposed_and_preserved():
@@ -178,7 +178,7 @@ def test_l2_function_may_not_drop_the_input_goal():
         return result
     planner, intent = planner_for([Module('bad', 'L2', wrong, ('antennaarray',))])
     response = planner.schedule(intent, raise_on_error=False)
-    assert not response.ok and 'SCHEDULER_GOALS_CHANGED' in response.error
+    assert not response.ok and '1131_SCHEDULER_GOALS_CHANGED' in response.error
 
 
 def test_notebook_function_without_a_source_file_is_supported():

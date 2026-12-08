@@ -54,7 +54,7 @@ def test_frozen_revision_conflict_and_explicit_new_version(tmp_path):
     assert repeated.name == one.name
     changed = deepcopy(initial); changed["hypothesis"] = "Changed after seeing results"
     response = planner.run_task(planner.project, task="freeze_experiment_protocol", protocol=changed, raise_on_error=False)
-    assert not response.ok and "EXPERIMENT_REVISION_CONFLICT" in response.error
+    assert not response.ok and "0422_EXPERIMENT_REVISION_CONFLICT" in response.error
     two = planner.run_task(one, task="revise_experiment_protocol", changes={"hypothesis": changed["hypothesis"]})
     assert two.data["revision"] == 2 and two.data["parent_protocol_hash"] == one.data["protocol_hash"]
     assert one.data["hypothesis"] == initial["hypothesis"]
@@ -126,7 +126,7 @@ def test_mutated_source_cannot_change_saved_publication(tmp_path):
     source = planner.project.get_item("a1-candidate")
     source.data["metrics"]["duration"]["value"] = -1.
     response = planner.run_task(result, task="export_experiment", raise_on_error=False)
-    assert not response.ok and "EXPERIMENT_RESULT_CHANGED" in response.error
+    assert not response.ok and "0420_EXPERIMENT_RESULT_CHANGED" in response.error
     altered = result.clone(); altered.data["recorded_runs"] = 900
     with pytest.raises(PlannerError, match="EXPERIMENT_RESULT_CHANGED"):
         read_analysis(altered)
@@ -136,13 +136,13 @@ def test_cancellation_and_quota_do_not_publish_partial_report(tmp_path):
     planner, store, _, result = saved_analysis(tmp_path, formats=["csv"])
     before = {item.name for item in planner.project.get_items()}
     def cancelled():
-        raise PlannerError("CANCELLED", "Test cancellation")
+        raise PlannerError("0196_CANCELLED", "Test cancellation")
     planner.control = cancelled
     response = planner.run_task(result, task="export_experiment", raise_on_error=False)
     assert not response.ok and "CANCELLED" in response.error
     planner.control = None
     store.quota_bytes = 1
     response = planner.run_task(result, task="export_experiment", raise_on_error=False)
-    assert not response.ok and "QUOTA_EXCEEDED" in response.error
+    assert not response.ok and "0960_QUOTA_EXCEEDED" in response.error
     assert {item.name for item in planner.project.get_items()} == before
     assert not list((store.project_path("study") / "tmp").glob("experiment-export-*"))

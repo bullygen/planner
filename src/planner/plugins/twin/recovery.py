@@ -167,8 +167,8 @@ def assess_recovery(schedule, registry, configuration, *, control=None, progress
                 row.update(repair_success=True, science_degradation=degradation.compare(nominal, actual, specs))
         except PlannerError as error:
             # Ошибки контракта, единиц, отмена и бюджеты не становятся физическими отказами.
-            if error.code != 'RECOVERY_EXECUTION_UNCONFIRMED' and not (
-                    phase == 'repair' and error.code in {'LOCKED_PLAN', 'WINDOW_FEEDBACK_OUTSIDE'}):
+            if error.code != '0990_RECOVERY_EXECUTION_UNCONFIRMED' and not (
+                    phase == 'repair' and error.code in {'0646_LOCKED_PLAN', '1636_WINDOW_FEEDBACK_OUTSIDE'}):
                 raise
             row.update(error={'code': error.code, 'message': error.message, 'details': error.details}, error_phase=phase)
         finally:

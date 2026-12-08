@@ -39,7 +39,7 @@ def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypat
     from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     from planner.operations.workflow import objective_values
     from planner.plugins.science.astrometry.antenna_quality_view import quality_metadata
-    from aps_app.adapters.web.plots import render_plot
+    from planner.runtime.plots import render_plot
     execution, records, calls = fixture(monkeypatch)
     quality = antenna_quality(execution, records)
     # Независимая малая линейная задача подтверждает перенос результатов через infer.

@@ -15,6 +15,7 @@ import numpy as np
 from astropy.time import TimeDelta
 
 from planner.errors import PlannerError
+from planner.physics.astrometry.ariadna_sampling import orbit_sampling_offsets
 from planner.plugins.science.astrometry.ariadna import compute_polynomials, file_identity
 from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, eop_window
 from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths
@@ -63,11 +64,11 @@ class AriadnaSpaceProgram:
         if (len(values) < 3 or values.shape != (len(rows), 7) or not np.isfinite(values).all() or
                 np.any(np.diff(values[:, 0]) <= 0)):
             raise PlannerError('DELAY_MODEL_ORBIT_INVALID', 'Нужны минимум три конечных упорядоченных состояния L3')
-        # Exact sampling envelope of upstream delay_poly.cpp at the pinned API version.
-        pad = max(math.ceil(block / step - 1e-9), 10) * step
-        first = min(start - pad for start, duration in self.program.scan_intervals)
-        last = max(start + math.ceil(duration / step - 1e-9) * step + pad
-                   for start, duration in self.program.scan_intervals)
+        samples = [(start, *orbit_sampling_offsets(duration, block, step))
+                   for start, duration in self.program.scan_intervals]
+        first = min(start + left for start, left, _ in samples)
+        last = max(start + right for start, _, right in samples)
+        pad = -samples[0][1]
         if values[0, 0] > first + 1e-7 or values[-1, 0] < last - 1e-7:
             raise PlannerError('DELAY_MODEL_ORBIT_COVERAGE',
                 'L3 должен покрывать сканы и опорные узлы ARIADNA; экстраполяция запрещена',

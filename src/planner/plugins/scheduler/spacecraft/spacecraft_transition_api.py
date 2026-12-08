@@ -263,7 +263,7 @@ def check_transition(request, *, twin=None):
         report["measurement_source"]["start_state"] = "declared_initial_state" if start == 0 else "prefix_replay"
         expected = request["state"]["expected"]
         if expected is not None and not _matches(expected, before):
-            report["issues"].append({"code": "TRANSITION_STATE_MISMATCH", "stage": "start_state"})
+            report["issues"].append({"code": "1592_TRANSITION_STATE_MISMATCH", "stage": "start_state"})
             return report
         outcome = callbacks.replay([(-index - 1, start, duration)], start + duration,
                                    evidence=True, measurement_start_s=start)
@@ -298,26 +298,26 @@ def check_transition(request, *, twin=None):
               or not isinstance(outcome["final_state"].get("angular_velocity_body_rad_s"), (list, tuple))
               or len(outcome["final_state"]["angular_velocity_body_rad_s"]) != 3
               or not all(_finite(value) for value in outcome["final_state"]["angular_velocity_body_rad_s"])):
-            report["issues"].append({"code": "TRANSITION_STATE_INVALID", "stage": "end_state"})
+            report["issues"].append({"code": "1591_TRANSITION_STATE_INVALID", "stage": "end_state"})
         elif not callbacks.aligned(outcome["final_state"], goal):
             report["status"] = "INVALID"
-            report["issues"].append({"code": "TRANSITION_ENDPOINT_UNCONFIRMED", "stage": "candidate"})
+            report["issues"].append({"code": "1577_TRANSITION_ENDPOINT_UNCONFIRMED", "stage": "candidate"})
         elif (not native.get("binary_hash") or native.get("inputs_unchanged") is not True
               or native.get("status") != "SUCCESS" or len(durations) != 1
               or not _finite(report["realized_duration"])):
-            report["issues"].append({"code": "TRANSITION_NATIVE_EVIDENCE_MISSING", "stage": "provenance"})
+            report["issues"].append({"code": "1582_TRANSITION_NATIVE_EVIDENCE_MISSING", "stage": "provenance"})
         elif report["margin"] is not None and report["margin"]["value"] is None:
-            report["issues"].append({"code": "TRANSITION_MARGIN_UNKNOWN", "stage": "margin"})
+            report["issues"].append({"code": "1580_TRANSITION_MARGIN_UNKNOWN", "stage": "margin"})
         elif report["margin"] is not None and report["margin"]["value"] < constraint["value"]:
             report["status"] = "INVALID"
-            report["issues"].append({"code": "TRANSITION_MOMENTUM_MARGIN", "stage": "margin"})
+            report["issues"].append({"code": "1581_TRANSITION_MOMENTUM_MARGIN", "stage": "margin"})
         else:
             report.update(status="VALID", feasible=True, validity_scope="SOAP_dynamic", duration_s=duration,
                           required_auxiliary_actions=[])
         return report
     except PlannerError as error:
-        if error.code not in {"COMPUTE_BUDGET", "COMPUTE_BUDGET_EXHAUSTED", "PROVENANCE_INPUT_CHANGED",
-                              "TRANSITION_OUTPUT_INVALID"}:
+        if error.code not in {"0210_COMPUTE_BUDGET", "0212_COMPUTE_BUDGET_EXHAUSTED", "0953_PROVENANCE_INPUT_CHANGED",
+                              "1584_TRANSITION_OUTPUT_INVALID"}:
             raise
         report["issues"].append({"code": error.code, "stage": "replay", "message": str(error)})
         return report

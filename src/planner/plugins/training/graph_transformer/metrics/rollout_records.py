@@ -110,7 +110,7 @@ class RolloutRecord:
                     dataset_reference=self.value['inputs']['science'])
         except PlannerError as error:
             # Assessment не должен учитывать ошибку источника как sampled отказ.
-            if error.code.startswith('LABEL_SOURCE_') or error.code == 'TRAINING_SCIENCE_INVALID':
+            if error.symbol.startswith('LABEL_SOURCE_') or error.code == '1561_TRAINING_SCIENCE_INVALID':
                 raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Неверный контракт научных меток',
                                    cause=error.code, details=error.details) from error
             raise

@@ -39,15 +39,15 @@ def test_user_can_calibrate_two_scans_and_choose_nonadjacent_preparation():
     assert sequence_violations(plan) == []
     usable, errors = execution_dependencies(plan, plan.actions[:-1])
     assert [a.goal_id for a in usable] == ['prepare']
-    assert len(errors) == 2 and all(e.code == 'ACTION_DEPENDENCY_NOT_EXECUTED' for e in errors)
+    assert len(errors) == 2 and all(e.code == '0003_ACTION_DEPENDENCY_NOT_EXECUTED' for e in errors)
 
 
 def test_declared_preparation_order_and_changed_links_are_still_checked():
     plan = schedule([('scan', 'science_scan', 0., 1., {'service_goal_id': 'prep'}),
                      ('prep', 'service_scan', 2., .1, {'services_goal_id': 'scan'})])
-    assert 'ACTION_DEPENDENCY_ORDER' in {e.code for e in sequence_violations(plan)}
+    assert '0004_ACTION_DEPENDENCY_ORDER' in {e.code for e in sequence_violations(plan)}
     plan.actions[0].parameters = {'service_goal_id': 'missing'}
-    assert {'ACTION_LINK_CHANGED', 'ACTION_DEPENDENCY_MISSING'} <= {e.code for e in sequence_violations(plan)}
+    assert {'0007_ACTION_LINK_CHANGED', '0002_ACTION_DEPENDENCY_MISSING'} <= {e.code for e in sequence_violations(plan)}
 
 
 def test_future_calibration_is_pending_only_during_prefix_execution():
@@ -55,7 +55,7 @@ def test_future_calibration_is_pending_only_during_prefix_execution():
                      ('cal', 'calibration_scan', 2., .1, {'calibrates_goal_ids': ['scan']})])
     plan.actions = plan.actions[:1]
     assert sequence_violations(plan, allow_pending=True) == []
-    assert sequence_violations(plan)[0].code == 'ACTION_DEPENDENCY_MISSING'
+    assert sequence_violations(plan)[0].code == '0002_ACTION_DEPENDENCY_MISSING'
     assert len(execution_dependencies(plan, plan.actions, allow_pending=True)[0]) == 1
     assert execution_dependencies(plan, plan.actions)[0] == []
 

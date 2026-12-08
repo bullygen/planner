@@ -78,7 +78,7 @@ def test_hard_constraint_is_never_compensated_by_preferences():
         {'kind': 'hard', 'expression': {'kind': 'formula', 'source': 'start >= 4'}}]
     checked = check_schedule(plan(value, [0]))
     assert checked.status == 'INFEASIBLE'
-    assert any(v.code == 'CUSTOM_CONSTRAINT' for v in checked.violations)
+    assert any(v.code == '0240_CUSTOM_CONSTRAINT' for v in checked.violations)
 
 
 @pytest.mark.parametrize('starts,expected', [([0., 4.], 0.), ([4., 0.], -math.log(.25)), ([0., 2.], -math.log(.25))])
@@ -155,15 +155,15 @@ def test_invalid_score_cannot_silently_forbid_a_placement(source):
     with pytest.raises(PlannerError, match='SOFT_EXPRESSION_INVALID'):
         GdsScheduler(physical_checks=False).compile(value)[0].compile()
     checked = check_schedule(plan(value, [0.]))
-    assert checked.status == 'INFEASIBLE' and any(v.code == 'SOFT_EXPRESSION_INVALID' for v in checked.violations)
+    assert checked.status == 'INFEASIBLE' and any(v.code == '1236_SOFT_EXPRESSION_INVALID' for v in checked.violations)
 
 
-@pytest.mark.parametrize('change,code', [({'expression': {'kind': 'unknown'}}, 'CONSTRAINT_UNSUPPORTED'),
-    ({'units': {'suitability': 's'}}, 'SOFT_CONSTRAINT_UNITS'),
-    ({'expression': {'kind': 'formula', 'source': 'True', 'goal_ids': ['scan-0']}}, 'SOFT_CONSTRAINT_INVALID'),
-    ({'expression': {'kind': 'suitability', 'source': '1', 'goal_ids': ['missing']}}, 'SOFT_CONSTRAINT_INVALID'),
-    ({'expression': {'kind': 'suitability', 'source': '1'}}, 'SOFT_CONSTRAINT_INVALID'),
-    ({'expression': {'kind': 'suitability', 'source': '1', 'goal_ids': ['scan-0'], 'unused': 1}}, 'SOFT_CONSTRAINT_INVALID')])
+@pytest.mark.parametrize('change,code', [({'expression': {'kind': 'unknown'}}, '0230_CONSTRAINT_UNSUPPORTED'),
+    ({'units': {'suitability': 's'}}, '1235_SOFT_CONSTRAINT_UNITS'),
+    ({'expression': {'kind': 'formula', 'source': 'True', 'goal_ids': ['scan-0']}}, '1234_SOFT_CONSTRAINT_INVALID'),
+    ({'expression': {'kind': 'suitability', 'source': '1', 'goal_ids': ['missing']}}, '1234_SOFT_CONSTRAINT_INVALID'),
+    ({'expression': {'kind': 'suitability', 'source': '1'}}, '1234_SOFT_CONSTRAINT_INVALID'),
+    ({'expression': {'kind': 'suitability', 'source': '1', 'goal_ids': ['scan-0'], 'unused': 1}}, '1234_SOFT_CONSTRAINT_INVALID')])
 def test_bad_soft_contract_rejected_before_native_grid(change, code):
     value = intent()
     value.scenario.config['constraints'] = [rule(goal_ids=['scan-0'], source='1') | change]

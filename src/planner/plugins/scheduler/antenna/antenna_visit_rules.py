@@ -139,8 +139,8 @@ min gap не применяется к виртуальным точкам 0 и 
             def above(value, limit):
                 return value > limit + 4 * math.ulp(max(abs(begin), abs(end), abs(limit)))
             for code, failed, limit in (
-                ('ANTENNA_REVISIT_MIN', not edge and rule.minimum_s is not None and below(gap, rule.minimum_s), rule.minimum_s),
-                ('ANTENNA_REVISIT_MAX', rule.maximum_s is not None and above(gap, rule.maximum_s), rule.maximum_s)):
+                ('0066_ANTENNA_REVISIT_MIN', not edge and rule.minimum_s is not None and below(gap, rule.minimum_s), rule.minimum_s),
+                ('0065_ANTENNA_REVISIT_MAX', rule.maximum_s is not None and above(gap, rule.maximum_s), rule.maximum_s)):
                 if failed:
                     yield {'rule': rule.name, 'code': code, 'activity_ids': names, 'time_range': [begin, end],
                            'observed': {'value': gap, 'unit': 's'}, 'limit': {'value': limit, 'unit': 's'},
@@ -154,7 +154,7 @@ min gap не применяется к виртуальным точкам 0 и 
                     run.append(visit)
                     continue
                 if len(run) > rule.maximum_consecutive:
-                    yield {'rule': rule.name, 'code': 'ANTENNA_SECTOR_CONSECUTIVE', 'activity_ids': [v.name for v in run],
+                    yield {'rule': rule.name, 'code': '0068_ANTENNA_SECTOR_CONSECUTIVE', 'activity_ids': [v.name for v in run],
                            'time_range': [run[0].start_s, run[-1].start_s], 'observed': {'value': len(run), 'unit': '1'},
                            'limit': {'value': rule.maximum_consecutive, 'unit': '1'}, 'repair_scope': 'all',
                            'message': f'Правило «{rule.name}»: слишком много последовательных сканов одного сектора'}

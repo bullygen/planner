@@ -76,18 +76,19 @@ def test_large_artifact_is_rejected_before_materialization(clients, monkeypatch)
         return original(project_id, selected)
     monkeypatch.setattr(app.state.store, 'read_artifact', reject_payload)
     rejected = owner.get(url + '/branches/work/input-description', params={'revision': accepted.json()['revision'], 'object_name': 'large'})
-    assert rejected.status_code == 400 and rejected.json()['code'] == 'INPUT_DESCRIPTION_REQUIRES_JOB'
+    assert rejected.status_code == 400 and rejected.json()['code'] == '0504_INPUT_DESCRIPTION_REQUIRES_JOB'
     assert app.state.jobs.list() == []
 
 
 def test_passport_form_uses_only_declared_values_in_model_units(clients):
+    from planner.authoring import spacecraft_parameter_fields
     from planner.plugins.parameters import FORMAT, ParameterRegistry, registry_product
     _, users = clients
     owner = users['owner']
     created = owner.post('/api/v1/projects', json={}).json()
     base = '/api/v1/projects/' + created['project_id'] + '/branches'
     owner.post(base, json={'revision': created['revision'], 'branch_id':'work'}).raise_for_status()
-    record = dict(parameter_id='solar.array_area', label='Площадь', quantity='area', unit='m2', value=7.5, parameter_bounds=None,
+    record = dict(parameter_id='solar.array_area', label='Площадь', quantity='area', unit='cm2', value=75000, parameter_bounds=None,
         source_kind='user_assumption', source_url_or_ref='bench', retrieval_date='2026-12-08',
         calibration_status='not_calibrated', coverage=['unit'], model_assumptions=['учебный замер'])
     registry = ParameterRegistry.from_dict(dict(schema_version=FORMAT, registry_id='solar', configuration_id='unit',
@@ -102,6 +103,7 @@ def test_passport_form_uses_only_declared_values_in_model_units(clients):
     response = owner.get(path, params=query)
     assert response.status_code == 200, response.text
     result = response.json()
+    assert result == spacecraft_parameter_fields(entity)
     assert result['revision'] == 2 and result['configuration_id'] == 'unit'
     assert result['fields'][0]['path'] == ['resources','solar_array','area_m2']
     assert result['fields'][0]['value'] == 7.5 and result['fields'][0]['unit'] == 'm2'

@@ -103,7 +103,7 @@ def test_concurrent_saves_keep_losing_text_and_same_key_is_idempotent(workspace)
 def test_unsafe_paths_are_durable_rejections(workspace, path):
     service, project, ws = workspace
     result = service.save(project, 'owner', ws['id'], version=1, changes={path: 'never executed'}, request_key='bad-path')
-    assert result['status'] == 'invalid' and result['code'] == 'WORKSPACE_PATH_INVALID'
+    assert result['status'] == 'invalid' and result['code'] == '1656_WORKSPACE_PATH_INVALID'
     assert service.read(project, 'owner', ws['id'])['version'] == 1
 
 
@@ -177,7 +177,7 @@ def test_code_edit_race_rolls_back_project_publication(workspace, monkeypatch):
     monkeypatch.setattr(service.projects, 'configure', race)
     result = service.apply(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
         graph_name='graph_copy', bindings={'input': 'input'}, request_key='apply-race', source_guard=check_server_input_paths)
-    assert result['status'] == 'conflict' and result['code'] == 'WORKSPACE_CONFLICT'
+    assert result['status'] == 'conflict' and result['code'] == '1645_WORKSPACE_CONFLICT'
     assert service.projects.read(project, 'work', 'owner')['revision'] == ws['base_revision']
 
 

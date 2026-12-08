@@ -21,7 +21,7 @@ def test_article_receipt_interoperates_with_the_browser_and_pinned_draft_pages(e
     path = 'instrument/note.md'
     first = {'path': path, 'base_commit': None, 'subject': 'inspect', 'markdown': 'Исходник\n', 'request_key': 'article-first'}
     denied = rpc(client, no_docs, 'tools/call', {'name': 'save_project_article', 'arguments': first}).json()['result']
-    assert denied['isError'] and 'TOKEN_SCOPE' in str(denied)
+    assert denied['isError'] and '1509_TOKEN_SCOPE' in str(denied)
     assert not call(client, no_docs, 'search_docs', source='project')['can_edit']
     assert call(client, writer, 'search_docs', source='project')['can_edit']
     accepted = call(client, writer, 'save_project_article', **first)
@@ -53,7 +53,7 @@ def test_article_receipt_interoperates_with_the_browser_and_pinned_draft_pages(e
     assert client.get(root + '/docs/' + path).json()['commit'] == merged['commit']
     stale = rpc(client, writer, 'tools/call', {'name': 'read_article_draft', 'arguments': {
         'draft_id': conflict['draft_id'], 'part': 'current', 'expected_current_commit': updated['commit']}}).json()['result']
-    assert stale['isError'] and 'DOC_REVISION_CHANGED' in str(stale)
+    assert stale['isError'] and '0316_DOC_REVISION_CHANGED' in str(stale)
     assert part('proposed')['sha256'] == page['sha256']
 
     reader = grant(client, project_id, ['read'], 'aps-api-v1')
@@ -79,7 +79,7 @@ def test_document_only_member_and_private_draft_boundary(endpoint):
     token = grant(client, project_id, ['read', 'docs.edit'])
     hidden = rpc(client, token, 'tools/call', {'name': 'read_article_draft',
         'arguments': {'draft_id': private['draft_id'], 'part': 'proposed'}}).json()['result']
-    assert hidden['isError'] and 'DOC_NOT_FOUND' in str(hidden) and 'private text' not in str(hidden)
+    assert hidden['isError'] and '0307_DOC_NOT_FOUND' in str(hidden) and 'private text' not in str(hidden)
     base = call(client, token, 'search_docs', source='project')['head']
     assert call(client, token, 'save_project_article', **(args | {'base_commit': base, 'request_key':'document-only'}))['status'] == 'SAVED'
     assert call(client, token, 'inspect_project')['access']['capabilities'] == ['docs.edit', 'read']
@@ -90,7 +90,7 @@ def test_document_only_member_and_private_draft_boundary(endpoint):
     partial = grant(client, project_id, ['read','docs.edit'])
     for name, data in [('search_docs', {'source':'project'}), ('save_project_article', args)]:
         denied = rpc(client, partial, 'tools/call', {'name': name, 'arguments': data}).json()['result']
-        assert denied['isError'] and 'DOC_FULL_READ_REQUIRED' in str(denied)
+        assert denied['isError'] and '0302_DOC_FULL_READ_REQUIRED' in str(denied)
 
 
 def test_history_pages_include_subject_only_commits_and_keep_their_git_anchor(endpoint, tmp_path):

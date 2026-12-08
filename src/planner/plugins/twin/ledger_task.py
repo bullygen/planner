@@ -19,7 +19,7 @@ class EvaluateResourceLedger(ScenarioTask):
     """Оценить ресурсы по заявленной модели и сохранить полные потоки в CAS."""
 
     TASK = "evaluate_resource_ledger"
-    PARAMETERS_SCHEMA = object_schema({'configuration': {'type': 'object'}}, error_code='RESOURCE_LEDGER_INVALID')
+    PARAMETERS_SCHEMA = object_schema({'configuration': {'type': 'object'}}, error_code='1032_RESOURCE_LEDGER_INVALID')
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = ('resource-ledger-result-1.0',)
 
