@@ -42,7 +42,7 @@ def test_recovery_help_declares_antenna_scope_at_every_public_entry():
                   and row['guide'] == 'L2_scheduler/antenna/network.md'}
         assert {('mode',), ('cases', '*', 'probability'), ('cases', '*', 'window_s'),
                 ('cases', '*', 'event', 'type'), ('cases', '*', 'event', 'az_acceleration_deg_s2')} <= fields.keys()
-        assert all(row['scenarios'] == ['antennaarray'] and row['layer'] == 'L2–L4 → L1' for row in fields.values())
+        assert all(row['scenarios'] == ['antennaarray'] and row['layer'] == 'результаты L2–L4 для L1' for row in fields.values())
         assert fields[('cases', '*', 'window_s')]['unit'] == 's'
 
 

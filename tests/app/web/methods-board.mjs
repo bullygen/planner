@@ -33,7 +33,7 @@ try{
     const items=(await state.json()).project.items;
     let n=1;while(Object.hasOwn(items,'Выбор методов '+n)) n++;
     const name='Выбор методов '+n;
-    await page.getByLabel('Имя версии графа',{exact:true}).fill(name);
+    await page.getByLabel('Название графа',{exact:true}).fill(name);
     const saved=page.waitForResponse(r=>r.url().endsWith('/configure')&&r.request().method()==='POST');
     await button('Сохранить граф').click();const version=await saved;
     if(!version.ok())throw Error(await version.text());

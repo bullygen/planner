@@ -34,7 +34,7 @@ MODES = ("neural_proposal_gds_repair", "neural_guided_search", "teacher_assist")
 
 
 def inference_budget(configuration, name, default=None, *, maximum):
-    """Квоты проверяются до выделения тензоров, без округления и bool → int."""
+    """Квоты проверяются до выделения тензоров, без округления и преобразования bool в int."""
     value = configuration.get(name, default)
     if type(value) is not int or not 1 <= value <= maximum:
         raise PlannerError("INFERENCE_BUDGET", "Нужна положительная целочисленная квота", field=name, maximum=maximum)

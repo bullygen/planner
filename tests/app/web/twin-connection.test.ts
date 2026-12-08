@@ -12,13 +12,13 @@ const catalogue = { input_forms: {}, system_inputs: {}, engines: [
 test('physical twin menu distinguishes a selected spacecraft oracle from antenna shared kinematics', () => {
   const space = twinConnection({ scenario: 'spacecraft', profile: { twin: 'soap', scheduler: 'gds' } }, catalogue);
   assert.equal(space.available, true);
-  assert.match(space.oracle, /L2 ↔ внешний двойник/);
+  assert.match(space.oracle, /Обмен L2 с внешним двойником/);
   const antenna = twinConnection({ scenario: 'antennaarray', profile: { twin: 'antenna', scheduler: 'gds' } }, catalogue);
   assert.match(antenna.oracle, /общей кинематики/);
   assert.match(antenna.oracle, /не заменяет.*автоматически/);
   const custom = structuredClone(catalogue);
   custom.engines[2].plugin_id = 'external-scheduler';
-  assert.match(twinConnection({ scenario: 'antennaarray', profile: { twin: 'antenna', scheduler: 'external-scheduler' } }, custom).oracle, /L2 ↔ внешний двойник/);
+  assert.match(twinConnection({ scenario: 'antennaarray', profile: { twin: 'antenna', scheduler: 'external-scheduler' } }, custom).oracle, /Обмен L2 с внешним двойником/);
 });
 
 test('unknown and structure-only providers never claim a physical duration result', () => {

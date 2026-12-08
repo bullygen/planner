@@ -139,9 +139,9 @@ try {
     await other.close();
     await expect(page.getByRole('heading', { name: 'Сравнение правок' })).toBeVisible();
     await expect(page.getByLabel('Ваш текст', { exact: true })).toHaveValue(source);
-    await expect(page.getByLabel('Принятая версия', { exact: true })).toHaveValue('Принятая параллельная правка\n');
+    await expect(page.getByLabel('Принятый текст', { exact: true })).toHaveValue('Принятая параллельная правка\n');
     await page.screenshot({ path: path.join(output, 'conflict.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Использовать текущую версию как основу', exact: true }).click();
+    await page.getByRole('button', { name: 'Взять за основу текущий текст', exact: true }).click();
     await page.getByRole('button', { name: 'Сохранить статью', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Редактировать статью', exact: true })).toBeVisible();
     const finalArticle = await (await context.request.get(api + '/docs/antenna.md')).json();
@@ -153,8 +153,8 @@ try {
     if (codex) {
       await page.getByText('История статьи', { exact: true }).click();
       await page.locator('button[data-commit="'+article.commit+'"]').click();
-      await expect(page.getByLabel('Markdown выбранной версии')).toHaveValue(article.markdown);
-      await page.getByRole('button', { name: 'Создать черновик из этой версии' }).click();
+      await expect(page.getByLabel('Сохранённый текст Markdown')).toHaveValue(article.markdown);
+      await page.getByRole('button', { name: 'Открыть этот текст в черновике' }).click();
       await expect(page.getByLabel('Связать с операцией')).toHaveValue('inspect');
       const attempts = [];
       await page.route(api + '/docs/antenna.md', async route => {

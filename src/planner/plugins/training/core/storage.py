@@ -18,7 +18,7 @@ def require_storage(planner):
 
 
 def publish_records(planner, role, records):
-    """Один проход generator→JSONL→immutable blob с ограниченным потреблением RAM."""
+    """Потоковая запись генератора в неизменяемый файл JSONL с ограниченным потреблением RAM."""
     require_storage(planner)
     descriptor, name = tempfile.mkstemp(prefix=f"{role}-", suffix=".jsonl", dir=planner.run_directory)
     count = 0

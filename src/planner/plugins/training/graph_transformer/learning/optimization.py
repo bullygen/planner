@@ -41,7 +41,7 @@ def training_schedule(configuration, stage_names):
     if (not isinstance(stages, list) or not stages or len(stages) > len(stage_names)
             or any(not isinstance(stage, dict) or set(stage) != {'name', 'epochs'} for stage in stages)
             or [stage['name'] for stage in stages] != list(stage_names[:len(stages)])):
-        raise PlannerError('TRAINING_STAGE_ORDER', 'Нужен последовательный префикс imitation → value → ranking с name/epochs')
+        raise PlannerError('TRAINING_STAGE_ORDER', 'Нужен последовательный префикс imitation, value, ranking с name/epochs')
     if any(type(stage['epochs']) is not int or not 1 <= stage['epochs'] <= 10000 for stage in stages):
         raise PlannerError('TRAINING_BUDGET', 'epochs — целое число от 1 до 10000')
     limits = {}
@@ -66,6 +66,18 @@ def optimization_configuration(configuration, heads):
         _error('Конфигурация обучения должна быть JSON объектом')
     if not isinstance(heads, list) or any(not isinstance(head, str) or not head for head in heads) or len(heads) != len(set(heads)):
         _error('regression_heads — список уникальных непустых имён')
+    if 'profile' in configuration:
+        if configuration['profile'] != 'small-cpu':
+            _error('Выберите известную конфигурацию сети', field='profile')
+        # Materialize the complete configuration in the training record, including explicit overrides.
+        defaults = {
+            'device': 'cpu', 'cpu_threads': 1, 'batch_size': 1, 'deterministic': True,
+            'stages': [{'name': 'gds_imitation_pretrain', 'epochs': 1}, {'name': 'simulator_value_training', 'epochs': 1}],
+            'architecture': {'hidden_size': 64, 'layers': 2, 'attention_heads': 4, 'feedforward_size': 128, 'dropout': 0.},
+            'max_parameters': 500000, 'shuffle_buffer': 8, 'learning_rate': .001, 'weight_decay': .01,
+            'gradient_clip_norm': 1.,
+        }
+        configuration = defaults | {key: value for key, value in configuration.items() if key != 'profile'}
     allowed = {'seed', 'stages', 'architecture', 'device', 'cpu_threads', 'max_parameters',
         'max_training_steps', 'max_validation_steps', 'shuffle_buffer', 'learning_rate', 'weight_decay',
         'gradient_clip_norm', 'deterministic', 'regression_heads', 'episode_budget', 'continuous_loss_weight',

@@ -53,7 +53,7 @@ def test_formatter_rates_and_authoritative_power():
 
 
 def test_orbit_impulse_is_not_smoothed(tmp_path):
-    """Одинаковая position при t=10, скорость скачком 1→2 km/s; Hermite по обе стороны."""
+    """Одинаковая position при t=10, скорость скачком с 1 до 2 km/s; Hermite по обе стороны."""
     path = tmp_path / "orbit.txt"
     path.write_text("CENTER_NAME = EARTH\nREF_FRAME = EME2000\nTIME_SYSTEM = UTC\n"
                     "2020-01-01T00:00:00 0 0 0 1 0 0\n"

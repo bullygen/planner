@@ -7,7 +7,7 @@ from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLO
 
 
 def configure_delivery_routes(intent, routes, *, readout_policy=None):
-    """Новая версия входа: station_id → receiver_id и latency_parameter паспорта.
+    """Новая версия входа: station_id, receiver_id и latency_parameter паспорта.
 
     readout_policy='proportional' явно делит каждый элемент непрерывного FIFO
     между независимыми каналами по скоростям. Без правила неоднозначное

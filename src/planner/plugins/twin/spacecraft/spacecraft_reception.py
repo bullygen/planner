@@ -14,7 +14,7 @@ class ReceiverAdmissions:
 
     def __init__(self, schedule, inputs):
         if not isinstance(inputs, dict):
-            raise PlannerError("RECEIVER_ADMISSION_INVALID", "Нужен словарь station_id → допуск")
+            raise PlannerError("RECEIVER_ADMISSION_INVALID", "Укажите допуск для каждой станции в словаре по station_id")
         self.receivers = {key: read_receiver_admission(value) for key, value in inputs.items()}
         used = set()
         identity = schedule_hash(schedule)

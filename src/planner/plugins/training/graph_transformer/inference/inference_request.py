@@ -142,7 +142,7 @@ def inference_response(result):
 
 
 def infer_request(planner, request):
-    """Публичный Python вход JSON→JSON; для сохранения используйте MSB propose."""
+    """Публичный Python вход с входом и выходом JSON; для сохранения используйте MSB propose."""
     if isinstance(request, dict) and request.get('schema_version') == 'outer-planner-inference-1.0':
         from planner.plugins.training.graph_transformer.inference.outer_request import (
             infer_outer_request,

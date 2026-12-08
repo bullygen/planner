@@ -83,4 +83,4 @@ if ! ctl is-active --quiet "$name.socket"; then
 fi
 ctl enable "$name.socket" || rollback
 trap - HUP INT TERM
-printf '%s\n' "Проброс @ENDPOINT@ → $1:@TARGET_PORT@ включён. Теперь управляйте APS кнопкой PPWMS."
+printf '%s\n' "Проброс @ENDPOINT@ на $1:@TARGET_PORT@ включён. Теперь управляйте APS кнопкой PPWMS."

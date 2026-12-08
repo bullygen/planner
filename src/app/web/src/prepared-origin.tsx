@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from './api.ts';
 import type { DomainContext } from './domain-fields.tsx';
@@ -23,7 +24,7 @@ export default function PreparedOrigin({ context, name }: { context: DomainConte
     {origin.data.execution && <details><summary>Данные и окружение подготовки</summary>
       <p>{origin.data.execution_binding === 'declared' ? 'Входы и окружение связаны с объявлением генератора.'
         : 'Сохранены параметры этого запуска. Их соответствие текущему объявлению генератора не заявлено.'}</p>
-      <p>Окружение: {origin.data.runtime?.id ?? 'Не записано'}, версия {origin.data.runtime?.revision ?? '—'}, seed {origin.data.execution.seed}</p>
+      <p>Окружение: {origin.data.runtime?.id ? readableName(origin.data.runtime.id,'закреплено') : 'не задано'}. Зерно генератора {origin.data.execution.seed}</p>
       {Object.keys(origin.data.execution.inputs).map((key) => <p key={key}>Вход {key}</p>)}
     </details>}
     {!!Object.keys(origin.data.parameters ?? {}).length && <SourceParameters key={context.projectId + ':' + context.branchId + ':' + name + ':' + context.revision}

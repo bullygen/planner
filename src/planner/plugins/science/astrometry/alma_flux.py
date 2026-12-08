@@ -25,7 +25,7 @@ MAX_RESPONSE_BYTES = 2_000_000
 
 
 def query_parameters(source_name, date_utc, frequency_hz, *, allow_fallback=False):
-    """ISO date → документированный REST запрос, без locale-зависимого месяца."""
+    """Построить REST-запрос по дате ISO. Название месяца не зависит от локали."""
     try:
         instant = date.fromisoformat(date_utc)
         if (not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date_utc)

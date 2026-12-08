@@ -79,7 +79,7 @@ export default function SourceView({ project, branch, user, initialGraph, select
     <header><label>Исходник графа<select value={graph} onChange={event => { setGraph(event.target.value); setNode(null); }}>
       {graphs.map(value => <option key={value.name}>{value.name}</option>)}</select></label>
       <button disabled={!source.data} onClick={download}>Скачать {source.data?.source_path ?? 'workflow.py'}</button>
-      <span>Просмотр принятой версии</span></header>
+      <span>Принятый код</span></header>
     {!graphs.length && <p>Сохраните вычислительный граф, чтобы открыть его декларацию Python.</p>}
     {source.error && <p role="alert">{String(source.error)}</p>}
     {source.data && <><nav aria-label="Шаги в исходнике">{Object.keys(source.data.source_map).map(id =>

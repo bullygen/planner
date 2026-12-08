@@ -1,4 +1,4 @@
-import {shownJson} from './presentation.ts';
+import {shownJson, technicalField} from './presentation.ts';
 import { readableName } from './presentation.ts';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -15,15 +15,16 @@ function Field({ record, path, value, catalogue, onGuide }: { record: ObjectReco
   const meaning = fieldMeaning(record, path, catalogue);
   const composite = value !== null && typeof value === 'object';
   const entries = composite ? Object.entries(value as Record<string, unknown>) : [];
+  if (technicalField(path.at(-1) ?? '')) return null;
   return <div className="context-field" data-path={path.join('/')}>
-    <div><code>{path.at(-1)}</code>{meaning.units.length > 0 && <small>Единицы: {meaning.units.join(', ')}</small>}</div>
+    <div><code>{readableName(path.at(-1),'Поле')}</code>{meaning.units.length > 0 && <small>Единицы: {meaning.units.join(', ')}</small>}</div>
     <div>{meaning.description ? <p className="field-description">{meaning.description}</p> : <small>Описание этого поля не предоставлено.</small>}
       {composite ? <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>{Array.isArray(value) ? 'Список' : 'Объект'}, {entries.length} элементов</summary>
         {open && entries.slice(0, 100).map(([key, child]) => <Field key={key} record={record} path={[...path, key]}
           value={child} catalogue={catalogue} onGuide={onGuide} />)}
         {open && entries.length > 100 && <p>Показаны первые 100 элементов. Полное значение доступно в снимке проекта.</p>}
-      </details> : <pre>{value === null ? 'Не задано (null)' : typeof value === 'string' ? value : JSON.stringify(value)}</pre>}
+      </details> : <pre>{value === null ? 'Не задано (null)' : typeof value === 'string' ? readableName(value,'Сохранено') : JSON.stringify(value)}</pre>}
       {meaning.guides.map(guide => <button className="text-button" key={guide} onClick={() => onGuide({ id: 'docs/planner/' + guide })}>Объяснение в руководстве</button>)}
     </div>
   </div>;
@@ -69,7 +70,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
       {Object.entries(object.value).map(([key, value]) => <Field key={object.path + '/' + key} record={object} path={[key]}
         value={value} catalogue={catalogue} onGuide={onGuide} />)}</section>}
     <h2>Блоки вычислений L1–L5</h2>
-    {activeBlocks.length > 0 && <section><h3>Рабочий граф: {readableName(graph.definition.name,'Граф')}, {graph.dirty ? 'черновик' : 'сохранённая версия'}</h3>
+    {activeBlocks.length > 0 && <section><h3>Рабочий граф: {readableName(graph.definition.name,'Граф')}, {graph.dirty ? 'черновик' : 'сохранено'}</h3>
       <table data-testid="working-blocks"><thead><tr><th>Узел / уровень</th><th>Вход</th><th>Выбор из профиля входа</th></tr></thead>
         <tbody>{activeBlocks.map(block => {
           const alias = typeof block.step.obj === 'string' && block.step.obj.startsWith('@') ? block.step.obj.slice(1) : null;
@@ -105,7 +106,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
         {run.data.outputs?.length ? <><h3>Опубликованные объекты</h3><ul>{run.data.outputs.map(item => <li key={item.name}>{readableName(item.name)}</li>)}</ul></> : null}
         {run.data.result && <details><summary>Значения основного результата</summary><pre>{shownJson(run.data.result)}</pre></details>}
         {run.data.registry && <details><summary>Зафиксированный состав окружения запуска</summary><ul>{run.data.registry.map(item =>
-          <li key={item.kind + item.plugin_id}>{engineLevels[item.kind] ?? '—'}, {item.kind}/{item.plugin_id}, {item.plugin_version}</li>)}</ul></details>}
+          <li key={item.kind + item.plugin_id}>{engineLevels[item.kind] ?? '—'}, {item.kind}/{item.plugin_id}</li>)}</ul></details>}
         {run.data.input_project && <details><summary>Профили из закреплённых входов запуска</summary><ul>{selectedEngines(projectObjects({ ...branch,
           project: run.data.input_project }, catalogue).objects, catalogue).map(engine => <li key={engine.path + engine.kind}>
             {engine.level}, {readableName(engine.path)}, {engine.kind}: {engine.id}</li>)}</ul></details>}

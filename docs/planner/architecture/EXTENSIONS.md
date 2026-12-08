@@ -26,13 +26,12 @@ from planner import MissionPlanner
 
 module = Module(name='my_simulator', level='L3', run=calculate,
                 scenarios=('my_instrument',), packages=('my-library',))
+module.use(intent)
+project.add_item(intent)
 planner = MissionPlanner(project, plugins=notebook_plugins(module))
 ```
 
-Укажите имя модуля в профиле своего входа. `scenarios` описывает область
-применимости модели, а не готовый порядок эксперимента. `packages` фиксирует
-существенные установленные зависимости. `parameters` принимает JSON Schema;
-настройки лежат в `scenario.config['module_parameters'][module.name]`.
+В `scenarios` перечислите типы опыта, в `packages` укажите зависимости. Объявите настройки в JSON Schema `parameters`. Передайте значения при выборе модуля, например `scheduler_module.use(intent, slots_s=[60., 180.], slot_duration_s=60.)`. Метод проверит тип опыта и значения до изменения входа. Настройки остальных модулей сохранятся.
 
 | Уровень | Вход функции | Как вернуть ответ | Полный пример |
 | --- | --- | --- | --- |

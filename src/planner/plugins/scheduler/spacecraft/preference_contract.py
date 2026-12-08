@@ -49,7 +49,7 @@ def validate(scenario, goals):
     targets = raw.get('class_targets', {})
     if (not isinstance(targets, dict) or set(targets) - classes
             or any(not _finite(value) or value > 1 for value in targets.values())):
-        fail('class_targets: известный класс наблюдений → целевая доля от 0 до 1')
+        fail('class_targets: укажите целевую долю от 0 до 1 для каждого известного класса наблюдений')
     available = METRICS | {f'class_completion_deficit:{kind}': ('1', 'minimize') for kind in targets}
     rules = raw.get('rules')
     if not isinstance(rules, list) or not rules:

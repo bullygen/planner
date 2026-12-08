@@ -60,7 +60,7 @@ BENCHMARK = {
 OUTER_BENCHMARK = {
     "generations": ("Положительное число поколений L1; одинаковое для классического и learned поиска.", "поколения"),
     "population": ("Размер популяции L1 не меньше 4; задаётся до сравнения методов.", "кандидаты"),
-    "variables_by_family": ("Словарь family_id → непустой список decision variables. Learned L1 benchmark поддерживает preferred_start и duration.", None),
+    "variables_by_family": ("Непустой список переменных решения для каждого семейства. Learned L1 benchmark поддерживает preferred_start и duration.", None),
     "variables_by_family.*.*.kind": ("preferred_start меняет предпочтительное начало цели; duration — её длительность. Оба входа передаются в настоящий L2–L4.", None),
     "variables_by_family.*.*.goal_id": ("Идентификатор цели в задачах данного семейства.", None),
     "variables_by_family.*.*.bounds": ("Две конечные строго возрастающие границы времени/длительности; проверяются до построения фронта.", "s"),

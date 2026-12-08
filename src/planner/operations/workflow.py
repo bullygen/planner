@@ -32,6 +32,16 @@ class PlannerOperation(Super):
         return self.planner.registry.resolve(kind, scenario)
 
 
+class Prepare(PlannerOperation):
+    """Подготовить программу наблюдений из мира и подключённых физических моделей."""
+
+    OPERATION = "prepare"
+
+    def _prepare_dataproduct(self, world, attributes):
+        bound = self.planner.run_task(world, task="bind_experiment_system")
+        return self.planner.run_task(bound, task="compile_experiment_system")
+
+
 class Configure(PlannerOperation):
     """Создание новой именованной версии намерения/правила/процедуры из JSON редактора."""
     OPERATION = "configure"
@@ -327,7 +337,7 @@ def configured_science(registry, scenario):
 
 
 class Evaluate(PlannerOperation):
-    """Замкнутый L2→L3→repair→L4 контур; каждый шаг остаётся public MSB operation."""
+    """Планирование, исполнение, ремонт и обработка через публичные операции MSB."""
     OPERATION = "evaluate"
 
     def _evaluate_experimentintent(self, obj, attributes):
@@ -427,4 +437,4 @@ class Assess(PlannerOperation):
                                        summary=result, samples=samples))
 
 
-OPERATIONS = (Configure, Freeze, Schedule, Check, Edit, Repair, Simulate, Synthesize, Infer, Evaluate, Optimize, Assess)
+OPERATIONS = (Prepare, Configure, Freeze, Schedule, Check, Edit, Repair, Simulate, Synthesize, Infer, Evaluate, Optimize, Assess)

@@ -75,7 +75,7 @@ def entries():
         rows += section(**scope, prefix="config", fields={key: ("Каталог, контракты наблюдений и конечный бюджет выбора калибраторов для данного сценария.", None)})
         rows += section(**scope, prefix="config." + key, fields={
             "catalogue": ("Сохранённая версия DataProduct формата calibration-catalogue-1.0. Во время планирования каталог из сети не обновляется.", None),
-            "contracts": ("source_id → явный физический контракт наблюдения этого калибратора.", None),
+            "contracts": ("Физические условия наблюдения каждого калибратора по source_id.", None),
             "selection_order": (order + " Полный перебор назначений не доказывает глобальный оптимум GDS.", None),
             "max_combinations": ("Максимум проверяемых назначений, целое 1–10000. " + ("По умолчанию 32." if scenario == "spacecraft" else "Задаётся явно."), "назначения"),
         })
@@ -165,6 +165,6 @@ def entries():
         "band": ("Существующий диапазон measurements источника; частота ответа должна попадать в его аппаратные границы.", None),
     })
     rows += section(**operations, owner="operation:apply_calibration_catalogue", prefix="", fields={
-        "catalogue_name": ("Имя версии DataProduct формата calibration-catalogue-1.0 в проекте. Создаётся новый intent; прежнее initial_schedule сбрасывается, блоки требуют новой проверки.", None),
+        "catalogue_name": ("Имя каталога калибраторов в проекте. Создаётся новый intent; прежнее initial_schedule сбрасывается, блоки требуют новой проверки.", None),
     })
     return rows

@@ -17,7 +17,7 @@ class MissionAllocation(Entity):
     groups: list[dict[str, Any]] = []
     """Неделимые группы goal_ids с group_id, minimum_span_s и необязательным maximum_span_s; все цели группы получают одно окно."""
     assignments: dict[str, list[str]] = {}
-    """window_id → назначенные goal IDs; начало действий определит локальный GDS."""
+    """Цели, назначенные каждому окну window_id; начало действий определит локальный GDS."""
     omitted_goal_ids: list[str] = []
     """Необязательные цели, не выбранные в предварительное назначение."""
     status: Literal["ALLOCATED", "INFEASIBLE_RELAXATION", "SEARCH_LIMIT"] = "SEARCH_LIMIT"

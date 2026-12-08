@@ -194,7 +194,7 @@ def install(container, bind, listen_port, target_port):
     run(*control, 'daemon-reload')
     run(*control, 'enable', '--now', name)
     run(*control, 'is-active', '--quiet', name)
-    print(f'Постоянный TCP-проброс включён: {bind}:{listen_port} → контейнер {container_id[:12]}:{target_port}')
+    print(f'Постоянный TCP-проброс включён: {bind}:{listen_port} в контейнер {container_id[:12]}:{target_port}')
     print('Теперь запускайте/останавливайте планировщик из веб-терминала обычными командами.')
     print('Проброс переживает остановку планировщика, restart того же контейнера и перезагрузку хоста.')
     print('Проверка планировщика из браузера выполняется отдельно после его запуска.')

@@ -128,7 +128,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     if(i===0) {
       axes.yaxis={domain,anchor:'x',type:'linear',fixedrange:true,
         range:[Math.max(.5,rows.length-.5),-.5],tickmode:'array',tickvals:rows.map((_,n)=>n),
-        ticktext:rows.map((name,i)=>motionRows.has(i) ? '↳ Привод' :
+        ticktext:rows.map((name,i)=>motionRows.has(i) ? 'Привод' :
           [escape(resourceLabel(name)),contactLabels.get(i)].filter(Boolean).join('<br>')),automargin:true,zeroline:false,showgrid:false};
       annotations.push({xref:'paper',yref:'paper',x:0,y:1,xanchor:'left',yanchor:'bottom',yshift:21,
         text:(hasClock ? p.zone : ['Секунды от эпохи',p.ticks?.note].filter(Boolean).join(' ')),showarrow:false,font:{size:13,color:'#233f53'}});

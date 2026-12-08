@@ -80,7 +80,7 @@ export default function OrbitView({tracks,time,onTime}:{tracks:Track[];time:numb
     {error&&<p role="alert">{error}</p>}
     {track&&<>{tracks.length>1&&<label>Траектория<select value={track.output} onChange={e=>setTrackId(e.target.value)}>{tracks.map((t,i)=><option key={t.output} value={t.output}>{t.object} ({i+1})</option>)}</select></label>}
       <div className="calendar-data-controls"><button onClick={()=>frame(true)}>Земля и траектория</button><button onClick={()=>frame(false)}>Выделенный участок</button></div>
-      <p>{track.provider??track.object}, {track.source_frame} ({track.source_unit}) → {track.frame} (м). Эпоха {track.epoch_utc}.</p>
+      <p>{track.provider??track.object}, {track.source_frame} ({track.source_unit}), пересчёт в {track.frame} (м). Эпоха {track.epoch_utc}.</p>
       {track.direction_itrs&&<small>Стрелка показывает направление телескопа в выбранном отсчёте. Длина условная.</small>}
       {track.recorded_links.length>0&&<p>Геометрия связи: {track.recorded_links.map(l=>l.station??l.action).join(', ')}</p>}
       <small>{track.transform}. Сохранённых отсчётов в интервале: {track.record_count}. Интерполяция отключена.</small>

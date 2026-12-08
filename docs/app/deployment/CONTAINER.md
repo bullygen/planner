@@ -1,23 +1,14 @@
 # Запуск APS в Docker или Podman
 
-Инструкция для первого запуска на Ubuntu 24.04 LTS (x86-64). Понадобятся
-`sudo`, интернет, возможность добавить ключ чтения в репозиторий `bullygen/planner` и каталог
-`Files` из комплекта научных данных SOAP. На этой рабочей машине он лежит в
-`build/aps/projects/model-inputs/models/soap/Files` текущего checkout. В чистый
-Git-клон эти 11 файлов не входят. [Состав комплекта и SHA-256](../../../external/dependency_manifests/soap-assets.lock.json)
+Для первого запуска на Ubuntu 24.04 LTS (x86-64) подготовьте `sudo`, доступ к интернету и ключ чтения `bullygen/planner`. Добавьте каталог научных данных SOAP `Files`. На этой машине он находится в `build/aps/projects/model-inputs/models/soap/Files`. Все 11 файлов поставляются отдельно от Git. [Состав комплекта и SHA-256](../../../external/dependency_manifests/soap-assets.lock.json)
 
-Для первой установки вводите команды **на хосте в одном терминале Bash**.
-Выберите один блок подготовки движка, затем выполните команды ниже по порядку. В контейнере
-`aps` будут работать веб-сервер с Workbench, worker и trainer. Установка включает
-GDS, SOAP, ARIADNA и Decision Transformer с PyTorch для CPU. Порт 8080 и
-имена `aps`, `aps-install`, `aps-data`, `aps-ssh` должны быть свободны. Страница входа будет доступна
-только с этой машины. В локальном Docker личные редакторы code-server запускает служба на Docker-хосте.
+Выполняйте команды на хосте в одном терминале Bash. Выберите один блок подготовки движка. Затем выполните команды по порядку. Освободите порт 8080 и имена `aps`, `aps-install`, `aps-data`, `aps-ssh`. Контейнер `aps` содержит Workbench, worker, trainer, GDS, SOAP, ARIADNA и Decision Transformer с PyTorch для CPU. Страница входа доступна с этой машины. В локальном Docker личные редакторы code-server запускает служба хоста.
 
 ## Docker
 
 Команды ниже создают `aps` в **системном Docker Engine** (контекст `default`).
 Docker Desktop на Linux показывает контейнеры собственного движка
-(`desktop-linux`), поэтому в его окне этот `aps` не появится. Посмотреть
+(`desktop-linux`). Поэтому в его окне этот `aps` не появится. Посмотреть
 состояние установленного контейнера из любого терминала можно командой
 `sudo docker --context default ps -a --filter name=aps`. [Как Docker Desktop работает на Linux](https://docs.docker.com/desktop/setup/install/linux/)
 
@@ -69,7 +60,7 @@ cat "$key.pub"
 SSH
 ```
 
-Скопируйте строку `ssh-ed25519 …` в **Settings → Deploy keys → Add deploy key**
+Скопируйте строку `ssh-ed25519 …` в **Settings**, затем **Deploy keys** и **Add deploy key**
 репозитория `bullygen/planner`. Оставьте **Allow write access** выключенным.
 [Ключи развёртывания GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys#deploy-keys)
 
@@ -227,7 +218,7 @@ repository** добавьте `--update` сразу после имени скр
 **Отдельная сессия tmux**.
 
 После каждого `git push origin main` дождитесь завершения активных расчётов и
-нажмите **Стоп** → **Клонировать / git pull** → **Старт**. Git-кнопка получает
+нажмите **Стоп**, затем **Клонировать / git pull** и **Старт**. Git-кнопка получает
 новый коммит с ключом эксперимента. При старте APS сравнивает его с ревизией
 активной установки и собирает изменившуюся версию. Повторный старт той же
 ревизии сразу поднимает службу.

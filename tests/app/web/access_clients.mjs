@@ -24,7 +24,7 @@ try {
   await board.goto(url+'/workbench/');
   await board.getByLabel('Рабочая ветвь').fill('receiver-notes');
   await button(board.locator('[data-project-id="'+project+'"]'),'Открыть рабочую ветвь').click();
-  const graphName=board.getByLabel('Имя версии графа');
+  const graphName=board.getByLabel('Название графа');
   await expect(graphName).toBeEditable();
   await graphName.fill('draft-gain-estimate');
 

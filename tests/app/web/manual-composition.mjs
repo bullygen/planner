@@ -37,13 +37,15 @@ try {
   await page.getByLabel('Название проекта').fill(title);
   await button('Создать проект').click();
   const project=page.locator('.project-list li').filter({hasText:title});
+  const loaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/runtime-catalogue'),{timeout:18000});
   await project.getByRole('button',{name:'Создать мой вариант'}).click();
+  const runtime=await loaded;assert.ok(runtime.ok(),(await runtime.text()).slice(0,500));
+  assert.ok((await runtime.json()).form_schemas['input:experiment_system'],'Форма мира отсутствует в каталоге');
+
   await expect(page.getByRole('tab',{name:'Объекты',exact:true})).toBeVisible();
   await page.evaluate(()=>{window.assemblyClicks=0;document.addEventListener('click',()=>window.assemblyClicks++,true);});
+  const started=Date.now();
   await palette(); await button('Создать мир').click();
-  await set(settings.locator('#input_experiment_system_data_epoch_utc'),'2025-01-01T00:00:00Z');
-  await set(settings.locator('#input_experiment_system_data_horizon_s'),86400);
-  await palette();
   const carrier=networks.includes(scenario)?['antenna','antenna','antenna']:fleets.includes(scenario)?['spacecraft','spacecraft','antenna']:scenario==='S01'?['spacecraft','antenna']:['spacecraft'];
   const sharesStation=fleets.includes(scenario);
   const detectors=sharesStation?2:carrier.length;
@@ -65,17 +67,41 @@ try {
     await pick(page.locator('#world-source'),from);
     await pick(page.locator('#world-target'),to);
     await button('Создать связь').click();
-    if (relation==='mount') {
-      const field=key=>settings.locator('input[id$="_'+key+'"]');
-      for (let i=0;i<3;i++) await set(field('position_m_'+i),0);
-      for (let i=0;i<4;i++) await set(field('quaternion_wxyz_'+i),i===0?1:0);
-    }
+  }
+  // Sketch all components, connections and calculations before entering any physical field.
+  await button('Добавить планирование и исполнение').click();
+  assert.equal(counts.inputs,0);
+  const sketchSeconds=(Date.now()-started)/1000;
+  await button('Вычисления').click();
+  await button('Python графа').click();
+  const code=page.getByRole('region',{name:'Исходник черновика'});
+  await expect(code).toContainText('planner.prepare(world)');
+  await expect(code).toContainText('planner.simulate(');
+  await expect(button('Сохранить граф')).toBeDisabled();
+  const draftCode=await code.innerText(), graphName=await page.getByLabel('Название графа').inputValue();
+  await button('IDE').click();
+  await expect(page.locator('.source-view')).toBeVisible();
+  await button('Конструктор').click();
+  await expect(page.getByLabel('Название графа')).toHaveValue(graphName);
+  await expect(code).toHaveText(draftCode);
+  await button('Мир и модели').click();
+  await expect(page.locator('.world-node-component')).toHaveCount(components.length);
+
+  await palette();await button('Программа и общие настройки мира').click();
+  await set(settings.locator('#input_experiment_system_data_epoch_utc'),'2025-01-01T00:00:00Z');
+  await set(settings.locator('#input_experiment_system_data_horizon_s'),86400);
+  // The missing fields in each original mounting can now be completed independently.
+  for(let i=0;i<relations.filter(([kind])=>kind==='mount').length;i++){
+    await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+    await page.locator('.world-issues button').first().click();
+    const field=key=>settings.locator('input[id$="_'+key+'"]');
+    for(let j=0;j<3;j++)await set(field('position_m_'+j),0);
+    for(let j=0;j<4;j++)await set(field('quaternion_wxyz_'+j),j===0?1:0);
   }
   const response=()=>page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'));
   const worldSaved=response();
   await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
   assert.ok((await worldSaved).ok());
-  await palette(); await button('Добавить цепочку L2 → L3').click();
   const graphSaved=response(); await button('Сохранить граф').click();
   const r=await graphSaved;assert.ok(r.ok());
   const {revision}=await r.json();
@@ -84,6 +110,9 @@ try {
   assert.equal(world.data.components.length,components.length);
   assert.equal(world.data.mounts.length,relations.filter(row=>row[0]==='mount').length);
   assert.equal(world.data.connections.length,relations.filter(row=>row[0]==='link-out').length);
-  assert.equal(Object.keys(Object.values(branch.project.items).find(v=>v.type==='PipelineDefinition').steps).length,4);
-  console.log(JSON.stringify({scenario,revision,clicks:await page.evaluate(()=>window.assemblyClicks),...counts}));
+  assert.equal(Object.keys(Object.values(branch.project.items).find(v=>v.type==='PipelineDefinition').steps).length,3);
+  console.log(JSON.stringify({scenario,revision,sketchSeconds,clicks:await page.evaluate(()=>window.assemblyClicks),...counts}));
+ } catch(error) {
+  console.error('Экран при ошибке:',(await page.locator('body').innerText()).slice(0,1600));
+  throw error;
 } finally {await browser.close();}

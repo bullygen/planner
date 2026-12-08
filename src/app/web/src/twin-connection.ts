@@ -16,7 +16,7 @@ export function twinConnection(scene: Record<string, any> | undefined, catalogue
     if (scheduler?.plugin_id === 'gds' && scene?.scenario === 'antennaarray' && capabilities.external_dynamics_adapter === false)
       oracle = 'L2: времена наведения антенн получает из общей кинематики planner. Замена модуля L3 не заменяет этот оракул автоматически.';
     else if (capabilities.selected_twin === true)
-      oracle = 'L2 ↔ внешний двойник: планировщик использует его как оракул длительности и допустимости перехода из заданного состояния.';
+      oracle = 'Обмен L2 с внешним двойником: планировщик использует его как оракул длительности и допустимости перехода из заданного состояния.';
     else oracle = 'L2: внешний расчёт длительности поддержан; связь именно с выбранным L3 должна быть объявлена провайдером.';
   }
   if(jointStation && scheduler?.plugin_id==='gds')

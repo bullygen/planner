@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { projectUrl } from './api.ts';
 
-export function useProjectEvents(project: string) {
+export type GraphChange={branch_id:string;revision:string;entity_ref:string;payload:{previous_graph?:string}};
+
+export function useProjectEvents(project: string, onGraph?: (event:GraphChange)=>void) {
   const queries = useQueryClient();
+  const listener=useRef(onGraph); listener.current=onGraph;
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     const source = new EventSource(projectUrl(project) + '/events/stream');
@@ -31,6 +34,9 @@ export function useProjectEvents(project: string) {
     source.addEventListener('access.revoked', () => { source.close(); setConnected(false); refresh(true); });
     const refreshData = () => refresh();
     source.onmessage = refreshData;
+    source.addEventListener('graph.changed', event=>{
+      if (listener.current) listener.current(JSON.parse((event as MessageEvent).data) as GraphChange);
+    });
     for (const name of ['project.created', 'branch.created', 'revision.changed', 'graph.changed', 'job.changed', 'docs.saved', 'docs.sync', 'review.changed', 'visibility.changed']) {
       source.addEventListener(name, refreshData);
     }

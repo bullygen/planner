@@ -44,7 +44,7 @@ def test_noise_covariances():
 
 @pytest.fixture(scope="module")
 def evaluated():
-    """Единый настоящий короткий прогон GDS → twin → synthetic delays → inference."""
+    """Единый настоящий короткий прогон GDS, twin, synthetic delays, inference."""
     from tests.planner.astrometry.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=8)
     plan = GdsScheduler().plan(intent)

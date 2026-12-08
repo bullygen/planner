@@ -24,6 +24,10 @@ def test_run_context_has_actual_outputs_and_obeys_full_input_scope(clients):
         'revision': revision, 'operation': 'run_pipeline', 'object_name': 'flow', 'attributes': {'bindings': {'input': 'input'}}}).json()
     job = submitted['job_id']
     assert owner.get(url + '/branches/work/runs').json()['runs'][0]['id'] == job
+    assert owner.post(url + '/branches', json={'revision': revision, 'branch_id': 'comparison'}).status_code == 200
+    assert owner.get(url + '/branches/comparison/runs').json()['runs'] == []
+    listed = owner.get(url + '/branches/comparison/runs?all_branches=true').json()['runs']
+    assert [(row['id'], row['branch_id']) for row in listed] == [(job, 'work')]
     assert owner.get(url + '/jobs/' + job + '/context').json()['engine_usage'] == 'NOT_PUBLISHED'
     run_worker(app.state.store.root, once=True, job_id=job)
     context = owner.get(url + '/jobs/' + job + '/context').json()

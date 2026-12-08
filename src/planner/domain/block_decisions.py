@@ -86,7 +86,7 @@ def prepare_block_starts(intent):
     """
     requests = intent.decisions.get('block_starts_s', {})
     if not isinstance(requests, dict):
-        raise PlannerError('DECISION_INVALID', 'block_starts_s должен быть словарём ID размещения → секунды')
+        raise PlannerError('DECISION_INVALID', 'В block_starts_s укажите начало в секундах для каждого ID размещения')
     if not requests:
         return intent
     prepared = []

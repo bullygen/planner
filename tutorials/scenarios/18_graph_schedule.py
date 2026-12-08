@@ -3,126 +3,58 @@
 Веса обучаются на месте. До обучения фиксируются семейства задач, контрольные
 выборки и критерии сравнения. Малый CPU-опыт проверяет путь данных до L4.
 """
+
+from planner import World
+from planner.presets.geodesy import DIRECTIONS, STATIONS, geodetic_network
 import argparse
-from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
+from planner.program_source import project_program
+from planner.client.project_inputs import add_project_inputs, apply_input_versions, program_inputs, run_program
 import json
-import math
 from pathlib import Path
 
-from astropy.time import Time
-from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ObservationGoal, ScenarioSnapshot, TimeWindow
+from planner.domain import ExperimentIntent, Goals, MissionProject, ObservationGoal
 from planner.plugins.experiment.antenna.instruments import attach_observing_instrument
-from planner.plugins.experiment.composition import compose_experiment
-from planner.plugins.science.astrometry.ariadna_cfx import eop_window
 
 EPOCH = '2014-04-23T13:00:00Z'
-ICRF_SOURCE = 'https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt'
-ICRF_SHA256 = '83abfa7c8ece43066cff93cd256e8744ecd46cdb4c1f6cde6ed4c411b0bab3bb'
-# RA и Dec в радианах из строк снимка IERS. Это направления фазовых центров;
-# поток, структура квазаров и чувствительность антенн из координат не выводятся.
-DIRECTIONS = [
-    ('ICRF J073918.0+013704','0736+017',2.0040767788116987,0.028238543724819244,1408),
-    ('ICRF J083740.2+245423','0834+250',2.2587648073186926,0.4346990798070876,1620),
-    ('ICRF J092833.4-040908','0926-039',2.4808014991597886,-0.07247405585949512,1792),
-    ('ICRF J094635.0+101706','0943+105',2.559457713550112,0.1795077653986414,1849),
-]
-# Координаты XYZ (м), скорость (м/год), смещение оси (м), эпоха MJD и тип
-# монтировки BADARY и KALYAZIN взяты из примера GVLBI_RAKS01A0_C, HART15M — из ITRF2014/IVS. У KALYAZIN
-# скорость в этом входе нулевая, поэтому выбор опорной эпохи её не меняет.
-STATIONS = [
-    ('BADARY',[-838200.9324,3865751.5664,4987670.908],[-.02696,-.00142,-.0035],-.004,54466.,'AZEL'),
-    ('KALYAZIN',[2731190.445,2126198.279,5339535.645],[0.,0.,0.],0.,51544.5,'AZEL'),
-    ('HART15M',[5085490.8006,2668161.4281,-2768692.6691],[-.0011,.0193,.0163],1.495,55197.,'AZEL'),
-]
-
-
 def make_intent(ephemeris_path=None, eop_path=None, *, file_refs=None, seed=42, scan_count=4, source_order=(0,1,2,3), cadence_s=160., settle_s=2.):
     """Подготовить физический вход без вычисления расписания или задержек."""
     if type(scan_count) is not int or scan_count < 1:
         raise ValueError('Число сканов должно быть положительным целым')
-    if eop_path is None:
-        import ariadna_data
-        eop_path = ariadna_data.catalogue_directory()/'EOPC04_14_IAU2000_62-now.cat'
-    # EOP для геометрии L2/L3 интерполируется на начало сеанса; L4 читает весь C04.
-    epoch = Time(EPOCH, scale='utc')
-    day = math.floor(epoch.mjd)
-    identity, _, rows = eop_window(eop_path,[day])
-    daily = {int(row[3]):row for row in rows}
-    fraction = epoch.mjd-day
-    x,y,dut1 = [(1.-fraction)*float(daily[day][i])+fraction*float(daily[day+1][i]) for i in (4,5,6)]
-    if file_refs is None:
-        files = {'ephemeris_path':str(Path(ephemeris_path).resolve(strict=True)), 'eop_path':str(Path(eop_path).resolve(strict=True))}
-    else:
-        if ephemeris_path is not None or identity['sha256'] != file_refs['eop']['sha256']:
-            raise ValueError('Для геометрии и задержек нужен один закреплённый набор научных файлов')
-        files = {'file_refs':file_refs}
-
-    sources = [{'source_id':key,'name':alias,'ra_rad':ra,'dec_rad':dec,'frame':'ICRF','enabled':True,
-                'provenance':{'source_url':ICRF_SOURCE,'source_sha256':ICRF_SHA256,'line':line}}
-               for key,alias,ra,dec,line in DIRECTIONS]
-    stations, native = [], {}
-    for sid,xyz,velocity,offset,mjd,mount in STATIONS:
-        stations.append({'station_id':sid,'name':sid,'ecef_m':xyz,'available':True,
-            'initial_state':{'az_deg':180.,'el_deg':45.}, 'az_limits_deg':[-180.,540.], 'el_limits_deg':[5.,90.],
-            'min_elevation_deg':10., 'max_az_speed_deg_s':2. if sid=='HART15M' else 10.,
-            'max_el_speed_deg_s':1. if sid=='HART15M' else 10.,
-            'az_acceleration_deg_s2':5.,'el_acceleration_deg_s2':5.,'settle_s':settle_s,
-            'clock_noise':{'random_walk_s2_per_s':1e-26,'integrated_walk_s2_per_s3':1e-33},
-            'wet_turbulence':{'cn_m_minus_one_third':1e-7,'height_m':1000.,
-                              'wind_enu_m_s':[5.,0.,0.],'quadrature_order':16}})
-        native[sid] = {'name':sid,'velocity_m_per_year':velocity,'axis_offset_m':offset,
-                       'coordinate_epoch_mjd':mjd,'mount':mount}
-    prior_diagonal = [1e4]*3 + [100.]*4 + [1.]*3
-    config = {'sample_axis_rates':True,'stations':stations,'sources':sources,'constraints':[],
-        'eop':{'xp_rad':math.radians(x/3600.),'yp_rad':math.radians(y/3600.),'dut1_s':dut1},
-        'minimum_stations_per_science_scan':3,'scan_duration_range_s':[20.,30.],'geometry_step_s':5.,
-        'target_observations_per_day':1400,'observation_unit':'network_scan','data_latency':{'status':'not_modeled'},
-        'gds':{'iterations':300,'restarts':2,'repair_steps':80,'seed':seed},
-        'planning_metrics':{'action_kinds':['science_scan']},'objectives':[
-            {'name':'ut1_uncertainty','source':'science','metric':'sigma_ut1_s','direction':'min','unit':'s'}],
-        'science':{'parameter_scales':[1e-8,1e-8,1e-4,1e-10,1e-10,1e-13,1e-13,.01,.01,.01],
-            'true_parameter_offsets':[2e-9,-3e-9,5e-5,0.,0.,0.,0.,0.,0.,0.], 'delay_sigma_ps':20.,
-            'prior_covariance_scaled':[[v if i==j else 0. for j in range(10)] for i,v in enumerate(prior_diagonal)],
-            'delay_model':{'engine':'ariadna',**files,'stations':native,'block_s':30.,'degree':5,'sample_s':6.,
-                           'derivative_steps':{'xp_rad':1e-7,'yp_rad':1e-7,'ut1_s':.1}}}}
-    scene=ScenarioSnapshot(name='ground-network',scenario='antennaarray',frame='ICRF',epoch_utc=EPOCH,
-        horizon_s=float(cadence_s*scan_count),time_quantum_s=5.,seed=seed,sandbox=True,config=config,
-        profile=EngineProfile(name='network-eop',scheduler='gds',twin='antenna',observation='eop',science='fisher'))
+    # Координаты трёх станций и четырёх источников каталожные. Часы и механика приводов учебные.
+    objective = {'name':'ut1_uncertainty','source':'science','metric':'sigma_ut1_s','direction':'min','unit':'s'}
+    scene, provenance = geodetic_network(STATIONS, DIRECTIONS, epoch=EPOCH,
+        horizon_s=cadence_s * scan_count, settle_s=settle_s, objective=objective,
+        ephemeris_path=ephemeris_path, eop_path=eop_path, file_refs=file_refs, seed=seed)
+    sources = scene.config['sources']
+    station_names = [station['station_id'] for station in scene.config['stations']]
     goals=Goals(name='geodetic-scans')
     for i in range(scan_count):
         goals.add(ObservationGoal(name=f'scan-{i+1}',target_id=sources[source_order[i%len(source_order)]]['source_id'],
-                  kind='science_scan',duration_s=25.,resources=list(native),
-                  parameters={'instrument_ids':['feed-'+sid for sid in native]}))
+                  kind='science_scan',duration_s=25.,resources=station_names,
+                  parameters={'instrument_ids':['feed-'+sid for sid in station_names]}))
     intent=ExperimentIntent(name='earth-rotation-session',scenario=scene,goals=goals,seed=seed)
-    for sid in native:
+    for sid in station_names:
         intent=attach_observing_instrument(intent,instrument_id='feed-'+sid,title='Приёмник '+sid,
             carrier_id=sid,position_m=[0.,0.,0.],quaternion_wxyz=[1.,0.,0.,0.],
             observation_contract={'available':True,'unavailable':[],'exclusive_resources':['front-end']})
-    intent.provenance.update(catalogue_sha256=ICRF_SHA256, eop_sha256=identity['sha256'],
+    intent.provenance.update(**provenance,
         observables='simulated network delays', drive_and_noise='synthetic', correlation_latency='unknown')
     return intent
 
 
 def make_world(intent):
     """Связать три антенны, три отдельных приёмника и цели одной общей программы."""
-    scene=intent.scenario
-    components, mounts, bindings = [], [], []
-    for st in scene.config['stations']:
-        sid=st['station_id']
-        feed='feed-'+sid
-        components.extend([{'id':sid,'kind':'ground_antenna','roles':['carrier'],'title':sid},
-                           {'id':feed,'kind':'receiver','roles':['instrument'],'title':'Приёмник '+sid}])
-        mounts.append({'instrument_id':feed,'carrier_id':sid,'position_m':[0.,0.,0.],'quaternion_wxyz':[1.,0.,0.,0.]})
-        bindings.extend([{'component_id':sid,'input_ref':intent.name,'object_id':'station:'+sid},
-                         {'component_id':feed,'input_ref':intent.name,'object_id':'instrument:'+feed}])
-    for row in scene.config['sources']:
-        key=row['source_id']
-        components.append({'id':key,'kind':'sky_source','roles':['target'],'title':row['name']})
-        bindings.append({'component_id':key,'input_ref':intent.name,'object_id':'source:'+key})
-    observations=[{'id':g.name,'target_id':g.target_id,'instrument_ids':g.parameters['instrument_ids'],
-                   'duration_s':g.duration_s} for g in intent.goals.get_items()]
-    return compose_experiment('network-world',system_id='Наземный интерферометр',epoch_utc=scene.epoch_utc,
-        horizon_s=scene.horizon_s,components=components,mounts=mounts,model_bindings=bindings,observations=observations)
+    world = World('network-world', title='Наземный интерферометр', model=intent)
+    receivers = {}
+    for station in intent.scenario.config['stations']:
+        carrier = world.station(station['station_id'])
+        feed = 'feed-' + carrier.name
+        receivers[feed] = world.mount(feed, on=carrier)
+    targets = {s['source_id']: world.source(s['source_id']) for s in intent.scenario.config['sources']}
+    for goal in intent.goals.get_items():
+        feeds = [receivers[name] for name in goal.parameters['instrument_ids']]
+        world.observe(targets[goal.target_id], with_instrument=feeds, exposure=goal.duration_s, name=goal.name)
+    return world.build()
 
 
 INPUT_VERSIONS = {}
@@ -164,13 +96,12 @@ def make_project(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
     return apply_input_versions(project,INPUT_VERSIONS)
 
 
-PROJECT_CODE = {
-    'format_id':'aps-project-code-2.0','entrypoint':'main.py:main',
-    'sections':{'project':{'symbol':'main.py:make_project','projection':'snapshot','versions':'INPUT_VERSIONS'},
-        'world':{'symbol':'main.py:make_world','projection':'snapshot'},
-        'program':{'symbol':'main.py:run_experiment','projection':'regions','region':'learning',
-            'planner_parameter':'planner','project_parameter':'project','graph_name':'learned-vlbi-schedule',
-            'inputs':{'world':{'entity':'network-world'},'families':{'entity':'session-families'}}}}}
+PROJECT_CODE = project_program(
+    'learned-vlbi-schedule',
+    inputs={'world': 'network-world', 'families': 'session-families'},
+    region='learning',
+    world=True,
+)
 
 
 def run_experiment(planner,project):
@@ -178,10 +109,8 @@ def run_experiment(planner,project):
     world=project.get_item('network-world')
     families=project.get_item('session-families')
     # aps:region learning v2
-    # aps:node bind
-    bound=planner.run_task(world,task='bind_experiment_system')
     # aps:node program
-    intent=planner.run_task(bound,task='compile_experiment_system')
+    intent = planner.prepare(world)
     # aps:node instances
     instances=planner.generate_training_instances(families)
     # aps:node teacher
@@ -197,14 +126,12 @@ def run_experiment(planner,project):
     # aps:node dataset
     dataset=planner.build_dataset(labels,max_pairs_per_instance=12)
     # aps:node train
-    trained=planner.train(dataset,configuration={
-        'seed':42,'device':'cpu','cpu_threads':1,'deterministic':True,'batch_size':1,
-        'stages':[{'name':'gds_imitation_pretrain','epochs':1},{'name':'simulator_value_training','epochs':1}],
-        'architecture':{'hidden_size':64,'layers':2,'attention_heads':4,'feedforward_size':128,'dropout':0.},
-        'max_parameters':500000,'max_training_steps':48,'max_validation_steps':32,'shuffle_buffer':8,
-        'learning_rate':0.001,'weight_decay':0.01,'gradient_clip_norm':1.,
-        'optimizer':{'name':'adamw','betas':[0.9,0.999],'eps':1e-8,'amsgrad':False,'foreach':False},
-        'loss_weights':{'policy':1.,'outcome':{},'ranking':{}}})
+    trained = planner.train(dataset, configuration={
+        'profile': 'small-cpu',
+        'seed': 42,
+        'max_training_steps': 48,
+        'max_validation_steps': 32,
+    })
     # aps:node compare
     comparison=planner.benchmark(trained,dataset=dataset,configuration={
         'role':'l2','confidence':0.95,'minimum_test_families':2,'max_instances':4,
@@ -249,17 +176,7 @@ def main():
         if not store.project_path(name).is_dir() or args.scans is not None or args.eop is not None:
             parser.error('Укажите --ephemeris для новой постановки или --project с уже сохранёнными входами')
         project=store.open(name)
-        inputs=MissionProject(name='graph-schedule')
-        names={v['entity'] for v in PROJECT_CODE['sections']['program']['inputs'].values()}
-        world=project.get_item(PROJECT_CODE['sections']['program']['inputs']['world']['entity'])
-        if world is None:
-            parser.error('В выбранном проекте нет мира этой программы')
-        names.update(b['input_ref'] for b in world.data['model_bindings'])
-        for item_name in sorted(names):
-            item=project.get_item(item_name)
-            if item is None:
-                parser.error(f'В выбранном проекте отсутствует вход {item_name}')
-            inputs.add_item(item.clone())
+        inputs = program_inputs(project, PROJECT_CODE, name='graph-schedule')
     else:
         project=store.open(name) if store.project_path(name).exists() else store.create(name)
         eop=args.eop or ariadna_data.catalogue_directory()/'EOPC04_14_IAU2000_62-now.cat'
@@ -267,14 +184,7 @@ def main():
         refs={key:store.put_artifact_file(name,path,role='project-input',
               media_type='application/octet-stream' if key=='ephemeris' else 'text/plain').to_dict() for key,path in paths.items()}
         inputs=make_project(eop_path=eop,file_refs=refs,scans=4 if args.scans is None else args.scans)
-        for item in inputs.get_items():
-            if item.name=='metadata':
-                continue
-            existing=project.get_item(item.name)
-            if existing is None:
-                project.add_item(item)
-            elif existing.fingerprint()!=item.fingerprint():
-                raise ValueError(f'В проекте уже другая версия {item.name}. Выберите новое имя --project.')
+        add_project_inputs(project, inputs)
     from planner.storage.local_project_store import digest
     directory=store.project_path(name)/'runs'/digest(inputs.to_dict())[:24]
     directory.mkdir(parents=True,exist_ok=True)
@@ -283,7 +193,7 @@ def main():
         results={key:planner.materialize(obj) for key,obj in zip(
             ('plan','execution','measurements','estimate','dataset','training','benchmark','proposal'),values,strict=True)}
     store.save(name,project)
-    print('Веса',results['benchmark'].model_hash,'допуск',results['benchmark'].metrics['passed'])
+    print('Допуск обученной модели:', results['benchmark'].metrics['passed'])
     for case in results['benchmark'].records:
         learned=case['learned']
         print(case['split'],case['family_id'],learned.get('simulation_success'),learned.get('objectives'),
@@ -292,13 +202,6 @@ def main():
         args.output.write_text(json.dumps({k:v.to_dict() for k,v in results.items()},ensure_ascii=False))
 
 
-if __name__=='__main__':
-    if (context:=preparation_context()) is not None:
-        options=json.loads(context['argv'][1]) if len(context['argv'])==2 else {}
-        if context.get('input_refs'):
-            options['file_refs']=context['input_refs']
-            options['eop_path']=Path(context['inputs']['eop'])
-        project=make_project(**options)
-        write_prepared_inputs(project,context,{alias:r['entity'] for alias,r in PROJECT_CODE['sections']['program']['inputs'].items()})
-    else:
-        main()
+if __name__ == "__main__":
+    # В конструкторе этот же вызов готовит переносимые научные входы проекта.
+    run_program(main, make_project, PROJECT_CODE, file_arguments={"eop_path": "eop"})

@@ -41,7 +41,7 @@ try {
   step.attributes.seed = 43;
   await input.fill(JSON.stringify(step, null, 2));
   await button('Применить поля').click();
-  await page.getByLabel('Имя версии графа', { exact: true }).fill(revised);
+  await page.getByLabel('Название графа', { exact: true }).fill(revised);
   const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
   await button('Сохранить граф').click();
   const saved = await saving;

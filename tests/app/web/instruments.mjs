@@ -168,8 +168,8 @@ try {
         const parameters = page.locator('#edge-inspector .source-parameters');
         await parameters.getByRole('button', { name: 'Параметры генератора', exact: true }).click();
         await parameters.getByLabel('Горизонт генератора', { exact: true }).fill('240');
-        await parameters.getByLabel('Версия входа модели', { exact: true }).fill('carrier-and-instruments-v2');
-        await parameters.getByLabel('Версия мира', { exact: true }).fill('user-program-v2');
+        await expect(parameters.getByLabel('Версия входа модели', { exact: true })).toHaveCount(0);
+        await expect(parameters.getByLabel('Версия мира', { exact: true })).toHaveCount(0);
         let lost = false;
         const writes = [];
         await page.route('**/workspaces/*/parameters', async route => {
@@ -316,7 +316,7 @@ try {
     await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
     await page.locator('.react-flow__node[data-id="calculation:measure_a"]').click();
     await page.getByLabel('Seed реализации измерений', { exact: false }).fill('19');
-    await page.getByLabel('Имя версии графа', { exact: true }).fill('instruments-edited');
+    await page.getByLabel('Название графа', { exact: true }).fill('instruments-edited');
     const saved = page.waitForResponse(response => response.url().endsWith('/configure') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
     const savedResponse = await saved;
@@ -360,7 +360,7 @@ try {
       await page.locator('#edge-palette .module-panel > summary').click();
       const connection = page.locator('#edge-palette').getByRole('note', { name: 'Подключение цифрового двойника' });
       await connection.scrollIntoViewIfNeeded();
-      await expect(connection).toContainText('L2 ↔ внешний двойник');
+      await expect(connection).toContainText('Обмен L2 с внешним двойником');
       await page.screenshot({ path: path.join(output, 'spacecraft-twin.png'), fullPage: true });
       const after = await (await context.request.get(projectURL + '/branches/work')).json();
       if (before.revision !== after.revision) throw new Error('Opening the twin menu changed the accepted project');

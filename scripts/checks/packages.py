@@ -55,7 +55,7 @@ def main(owner):
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     pattern, prefix, source = (('asc_mission_planner-*.whl', 'planner', ROOT / 'src/planner') if owner == 'planner'
-                               else ('aps_app-*.whl', 'aps_app', ROOT / 'src/app/backend/aps_app'))
+                               else ('aps_app-*.whl', 'aps_app', ROOT / 'src/app/backend'))
     wheel, = args.wheels.glob(pattern)
     report = {'status': 'PASS', 'owner': owner, owner: check(wheel, prefix, source)}
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

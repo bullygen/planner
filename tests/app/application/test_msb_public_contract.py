@@ -37,7 +37,7 @@ def test_response_value_and_domain_error_code_keep_the_public_contract():
 
 
 def test_invalid_entity_via_http_does_not_mutate_project(tmp_path):
-    """Реальная граница MSB from_dict → Response → HTTP; модели прибора не создаются."""
+    """Реальная граница MSB from_dict, Response, HTTP; модели прибора не создаются."""
     from fastapi.testclient import TestClient
     app = create_app(tmp_path, plugins=(), allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)

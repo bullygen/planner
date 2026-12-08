@@ -55,7 +55,7 @@ try {
       if (!write) throw new Error('Model did not publish an article');
       await expect(panel.locator('.article-receipt')).toHaveAttribute('data-commit',write.receipt.commit);
       await panel.getByRole('button', { name: /^Открыть (antenna\.md|статью) в разделе «Документация»$/ }).click();
-      const pinned = page.getByRole('region', { name: 'Версия статьи из квитанции' });
+      const pinned = page.getByRole('region', { name: 'Статья на момент запуска' });
       await expect(pinned).toHaveAttribute('data-commit',write.receipt.commit);
       await expect(pinned).toContainText('Integration time is measured in seconds.');
       await pinned.getByRole('button', { name: 'Открыть текущую статью' }).click();
@@ -63,7 +63,7 @@ try {
       await expect(page.locator('.knowledge-article:visible')).toHaveAttribute('data-commit',write.receipt.commit);
       await page.getByText('История статьи', { exact: true }).click();
       await page.locator('button[data-commit="'+write.receipt.commit+'"]').click();
-      await expect(page.getByLabel('Markdown выбранной версии')).toContainText('Integration time is measured in seconds.');
+      await expect(page.getByLabel('Сохранённый текст Markdown')).toContainText('Integration time is measured in seconds.');
       await page.screenshot({ path: path.join(output, 'article-in-knowledge.png') });
     }
     await writeFile(path.join(output, 'restored.json'), JSON.stringify({ status: 'PASS', chat_id: receipt.chat_id,

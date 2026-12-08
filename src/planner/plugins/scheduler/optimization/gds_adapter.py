@@ -136,7 +136,7 @@ class GdsScheduler:
                               revalidate_block_configuration=revalidate_block_configuration)
 
     def network_weight_provider(self, *, intent, goals, window, origin_s, quantum_s, physical_callbacks):
-        """Точка расширения L2: вернуть (compiled, state) → gds.NetworkWeights.
+        """Подключить к L2 функцию, которая принимает compiled и state и возвращает gds.NetworkWeights.
 
         Плагин прибора переопределяет метод в plugins/scheduler. Здесь нет
         предпочтений по умолчанию: единицы, нормировки и физический replay

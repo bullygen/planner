@@ -1,4 +1,4 @@
-import { when, readableName, shownJson } from './presentation.ts';
+import { when, readableName, shownJson, technicalField } from './presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from './api.ts';
@@ -24,7 +24,7 @@ function RevisionRuns({ project, branch, revision }: { project: string; branch: 
     queryFn: () => request<{ revision: string; result: unknown }>(projectUrl(project) + '/jobs/' + job + '/result') });
   const runs = listing.data?.pages.flatMap(page => page.runs) ?? [];
   if (listing.error) return <p role="alert">{String(listing.error)}</p>;
-  return <section aria-label="Задания этой ревизии"><h3>Задания этой ревизии в ветви</h3>
+  return <section aria-label="Запуски состояния проекта"><h3>Запуски этого состояния проекта</h3>
     {listing.isPending ? <p>Загрузка…</p> : !runs.length && <p>Заданий нет.</p>}
     {runs.map(run => <p key={run.id} data-run={run.id}>{run.operation}, {run.status}, {readableName(run.object_name)}, {when(run.created_at)}
 
@@ -42,7 +42,7 @@ function Difference({ project, before, after }: { project: string; before: strin
   if (comparison.error) return <p role="alert">{String(comparison.error)}</p>;
   if (!comparison.data) return <p>Загрузка изменений…</p>;
   const changes = comparison.data.pages.flatMap(page => page.changes)
-    .filter(change=>!change.path.startsWith('/items/metadata/provenance/published_versions'));
+    .filter(change=>!change.path.split('/').some(technicalField) || /^\/model_inputs\/soap\/[^/]+\/sha256$/.test(change.path));
   const preview = (value: Preview | null) => {
     if (!value) return '—';
     try { return shownJson(JSON.parse(value.text)); }
@@ -82,8 +82,8 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
   if (!current || !snapshot.data) return <p>Загрузка истории…</p>;
   const compareTo = base || current.parent_id;
   const candidates = new Map(rows.map(row => [row.id, when(row.created_at)]));
-  for (const b of branches) candidates.set(b.head_revision, 'Текущая версия, ' + readableName(b.id));
-  if (current.parent_id && !candidates.has(current.parent_id)) candidates.set(current.parent_id, 'Предыдущая версия');
+  for (const b of branches) candidates.set(b.head_revision, 'Сейчас, ' + readableName(b.id));
+  if (current.parent_id && !candidates.has(current.parent_id)) candidates.set(current.parent_id, 'До изменения');
   async function fork() {
     setBusy(true); setError('');
     try {
@@ -92,19 +92,19 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
   return <section>
-    {anchor !== branch.head_revision && <button onClick={() => { setAnchor(branch.head_revision); setChosen(''); setBase(''); }}>Показать новую ревизию ветви</button>}
-    <label>Принятая ревизия<select value={revision} onChange={e => { setChosen(e.target.value); setBase(''); }}>
+    {anchor !== branch.head_revision && <button onClick={() => { setAnchor(branch.head_revision); setChosen(''); setBase(''); }}>Показать последние изменения</button>}
+    <label>Состояние проекта<select value={revision} onChange={e => { setChosen(e.target.value); setBase(''); }}>
       {rows.map(row => <option key={row.id} value={row.id}>{when(row.created_at)}, {row.author_name ?? 'Участник проекта'}</option>)}
     </select></label>
-    {history.hasNextPage && <button onClick={() => void history.fetchNextPage()}>Более ранние версии</button>}
+    {history.hasNextPage && <button onClick={() => void history.fetchNextPage()}>Ранее сохранённые изменения</button>}
     <p>Сохранено {when(current.created_at)}, {current.author_name ?? 'Участник проекта'}</p>
 
     <details><summary>Снимок конфигурации</summary><pre>{shownJson(snapshot.data.project)}</pre></details>
     <SoapTables tables={snapshot.data.soap_tables} />
     {snapshot.data.access.read_paths.includes('') && <SnapshotSource key={revision} items={snapshot.data.project.items ?? {}}
       endpoint={graph => branchUrl(project, branch.id) + '/workflow?' + new URLSearchParams({ revision, object_name: graph })} />}
-    <label>Сравнить с версией<select value={compareTo ?? ''} onChange={e => setBase(e.target.value)}>
-      {!current.parent_id && <option value="">Выберите версию</option>}
+    <label>Сравнить с состоянием<select value={compareTo ?? ''} onChange={e => setBase(e.target.value)}>
+      {!current.parent_id && <option value="">Выберите состояние</option>}
       {Array.from(candidates, ([id, label]) => id !== revision && <option key={id} value={id}>{label}</option>)}
     </select></label>
     {compareTo && <Difference project={project} before={compareTo} after={revision} />}
@@ -113,7 +113,7 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
     </details>}
     {snapshot.data.access.capabilities.includes('fork') && <form onSubmit={e => { e.preventDefault(); void fork(); }}>
       <label>Имя новой ветви<input value={name} required maxLength={80} pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" onChange={e => setName(e.target.value)} /></label>
-      <button disabled={busy}>Создать ветвь от выбранной версии</button></form>}
+      <button disabled={busy}>Создать ветвь из этого состояния</button></form>}
     {error && <p role="alert">{error}</p>}
     {snapshot.data.access.read_paths.includes('') && snapshot.data.access.capabilities.includes('fork.project') &&
       <ForkForm key={revision} project={project} revision={revision} user={user} onCopy={onCopy} />}
@@ -137,10 +137,10 @@ export default function ProjectHistory({ project, title, canPublish, user, onBac
   return <main className="projects project-history"><header><h1>{title}, История</h1><button onClick={onBack}>К проектам</button></header>
     {listing.error ? <p role="alert">{String(listing.error)}</p> : selected && <>
       <label>Ветвь проекта<select value={selected.id} onChange={e => setBranch(e.target.value)}>
-        {all.map(row => <option key={row.id} value={row.id}>{row.id}, {row.owner_name ?? row.owner}</option>)}
+        {all.map(row => <option key={row.id} value={row.id}>{readableName(row.id,'Ветвь')}, {readableName(row.owner_name ?? row.owner,'Участник')}</option>)}
       </select></label>
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё ветви</button>}
-      <button onClick={() => onOpen(selected.id)}>Открыть текущую версию ветви</button>
+      <button onClick={() => onOpen(selected.id)}>Открыть ветвь</button>
       <BranchHistory key={selected.id} project={project} branch={selected} branches={all} canPublish={canPublish} user={user} onOpen={onOpen} onCopy={onCopy} />
     </>}
   </main>;

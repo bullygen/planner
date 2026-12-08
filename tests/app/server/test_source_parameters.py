@@ -95,3 +95,53 @@ def test_overlapping_field_ownership_is_rejected():
     description, files = source()
     description['parameters']['width']['targets'][0]['path'] = ['data']
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_INVALID'): parse(description, files)
+
+
+def test_parameter_targets_follow_named_records_after_reordering():
+    contract, files = source()
+    contract['parameters'] = {'width': {**contract['parameters']['width'], 'targets': [
+        {'binding':'world', 'path':['data','parameters',{'parameter_id':'width'},'value']}]}}
+    _, entries = parse(contract, files)
+    data = {'name':'world', 'data':{'parameters':[{'parameter_id':'height', 'value':9},
+                                                  {'parameter_id':'width', 'value':1.5}]}}
+    verify_snapshot(entries, [data], {'world':'world'})
+    data['data']['parameters'].reverse()
+    verify_snapshot(entries, [data], {'world':'world'})
+    data['data']['parameters'].append({'parameter_id':'width', 'value':1.5})
+    with pytest.raises(PlannerError, match='SOURCE_PARAMETER_TARGET'):
+        verify_snapshot(entries, [data], {'world':'world'})
+
+
+def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
+    import gzip
+    import json
+    from pathlib import Path
+    from aps_app.code.embedded import declaration, replace
+
+    program = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/13_single_dish_program.py'
+    source = program.read_text()
+    description = declaration(source)[3]
+    _, fields = parse(description, {'main.py': source})
+    bundle = program.parents[2] / 'src/app/backend/scenario_inputs/S02.json.gz'
+    with gzip.open(bundle) as stream:
+        products = json.load(stream)['project']['items']
+    model, world = products['spacecraft-demo'], products['radiometer-world']
+    model['scenario']['config']['science']['radiometer']['parameter_registry']['parameters'].reverse()
+    world['data']['components'].reverse()
+    selected = {name: fields[name] for name in ('receiver-sefd', 'receiver-title')}
+    verify_snapshot(selected, products.values(), {'physical': model['name'], 'world': world['name']})
+    assert replace(source, description) == source
+
+
+def test_project_program_reads_public_parameter_descriptors_without_running_the_file():
+    from aps_app.code.embedded import declaration
+
+    program = """raise RuntimeError('do not run this file')
+PROJECT_CODE = project_program('spectrum', inputs='world', generator='receiver', parameters={
+    'sensitivity': radiometer_sefd('instrument_setup', model='telescope'),
+})
+"""
+    manifest = declaration(program)[3]
+    target, = manifest['parameters']['sensitivity']['targets']
+    assert target['binding'] == 'telescope'
+    assert target['path'][-2:] == [{'parameter_id': 'sefd'}, 'value']

@@ -1,4 +1,4 @@
-"""Training §§27–28: imitation → measured outcomes → Pareto ranking для L1/L2.
+"""Training §§27–28: imitation, measured outcomes, Pareto ranking для L1/L2.
 
 Один graph encode на целую episode. Checkpoints — tensor state_dict, загрузка
 weights_only; dataset/нормировка/версии закрепляются hashes в ModelContract.

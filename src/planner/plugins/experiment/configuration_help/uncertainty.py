@@ -58,7 +58,7 @@ def entries():
             ("operation:assess", "configuration", "fidelity_policy"),
             ("ScenarioSnapshot", "config.robustness.configuration", "config.robustness.fidelity_policy"),
             ("EnsembleResult", "configuration", "configuration.fidelity_policy")):
-        context = dict(owner=owner, layer="L3/L4 → L1", guide="physics/statistics/estimation.md")
+        context = dict(owner=owner, layer="результаты L3/L4 для L1", guide="physics/statistics/estimation.md")
         rows += section(**context, prefix="", fields={
             config_prefix: ("Входы стратифицированного Monte Carlo: отказы, ковариация, научные пороги и запасы. Для антенной сети mode=antenna_recovery выбирает отдельную оценку событий с repair; её поля описаны в ANTENNA_RECOVERY.md.", None),
             policy_prefix: ("Необязательная адаптивная оценка с заранее объявленными объёмами. При отказе номинального F1 ансамбль не запускается, вероятность успеха не публикуется.", None),

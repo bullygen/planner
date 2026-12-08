@@ -48,7 +48,7 @@ try{
     const objects=page.getByRole('tab',{name:'Объекты',exact:true});
     if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
     await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
-    await expect(page.getByLabel('Имя версии графа')).toHaveValue(graph);
+    await expect(page.getByLabel('Название графа')).toHaveValue(graph);
     await objects.click();
     await page.locator('.canvas .react-flow__node[data-id="'+seed_node+'"]').click();
     await page.getByText('Все поля шага (JSON)',{exact:true}).click();
@@ -75,12 +75,12 @@ try{
       await button(page,'Вычисления').click();
       if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
       await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
-      await expect(page.getByLabel('Имя версии графа')).toHaveValue(graph);
+      await expect(page.getByLabel('Название графа')).toHaveValue(graph);
       if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     }
     await button(page,'Мир и модели').click();
     await objects.click();
-    await page.getByLabel('Сохранённый состав').selectOption(view==='edited-world'?'screen-edited':world);
+    await page.getByLabel('Сохранённый состав').selectOption(view==='edited-world'?'screen-trial-v2':world);
     await expect(page.locator('.world-canvas .react-flow__node[data-id="world"]')).toBeVisible();
     await objects.click();
     const settings=page.getByRole('tab',{name:'Настройки',exact:true});
@@ -89,7 +89,7 @@ try{
     await canvas.locator('.react-flow__controls-fitview').click();
     await expect.poll(()=>canvas.locator('.world-node-component').count()).toBeGreaterThan(1);
     if(view==='edited-world'){
-      await canvas.locator('.react-flow__node[data-id="model:telescope-edited"]').click();
+      await canvas.locator('.react-flow__node[data-id="model:telescope-trial-v2"]').click();
       const surface=page.getByRole('region',{name:'Геометрия SOAP',exact:true});
       await surface.getByRole('combobox').selectOption('polygons/1');
       await expect(surface).toContainText('-1.025, 3.5, 0');
@@ -100,15 +100,14 @@ try{
       await button(controls,'Параметры генератора').click();
       await expect(controls.getByLabel('Координата Y правой секции')).toHaveValue('4');
       await controls.getByLabel('Координата Y правой секции').fill('3.5');
-      await controls.getByLabel('Имя версии аппарата').fill('telescope-edited');
-      await controls.getByLabel('Имя версии мира').fill('screen-edited');
+      await expect(controls.locator('input')).toHaveCount(1);
       const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/parameters'));
       await button(controls,'Сохранить параметры в код').click();
       const saved=await response;
       if(!saved.ok())throw Error(await saved.text());
       const change=await saved.json(),ws=new URL(saved.url()).pathname.slice(0,-'/parameters'.length);
       const source=await (await page.request.get(url+ws+'/file?path=main.py')).json();
-      if(!source.text.includes('center_y_m = 3.5') || !source.text.includes('screen-edited'))
+      if(!source.text.includes('center_y_m = 3.5') || !source.text.includes('screen-trial-v2'))
         throw Error('Physical parameter and binding missing from source');
       await writeFile(path.join(path.dirname(fixture),'edit.json'),JSON.stringify({workspace:ws.split('/').at(-1),version:change.version}));
     }else if(view==='edit'||timedGoal||editSeed){
@@ -118,7 +117,7 @@ try{
         if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
         const openGraph=button(page.locator('.object-list'),graph+' PipelineDefinition');
         await openGraph.click();
-        await expect(page.getByLabel('Имя версии графа')).toHaveValue(graph);
+        await expect(page.getByLabel('Название графа')).toHaveValue(graph);
         let releaseBindings, refreshed;
         if(view==='edit-seed'){
           // An in-flight reopen of the same saved graph can finish while its JSON is being typed.
@@ -204,7 +203,7 @@ try{
         if((submitted.attributes?.seed ?? submitted.seed)!==43)
           throw Error('Board submitted the wrong measurement parameters: '+JSON.stringify(submitted));
       }
-      const name=await page.getByLabel('Имя версии графа').inputValue();
+      const name=await page.getByLabel('Название графа').inputValue();
       const endpoint='/api/v1/projects/'+project_id+'/branches/'+branch+'/workflow?'+new URLSearchParams({
         revision:reply.revision,object_name:name});
       const published=await (await page.request.get(url+endpoint)).json();
@@ -221,7 +220,7 @@ try{
           if(head.revision!==reply.revision || action?.duration_s!==editedDuration)throw Error('Accepted physical duration differs');
         }else if(!published.source_text.includes(edited))throw Error('Edited value missing from published source');
       }
-      console.log('Board → published Python',name,published.bindings.world);
+      console.log('Board to published Python',name,published.bindings.world);
       const trainer=['S06','S07'].includes(scenario);
       if(trainer||editSeed||timedGoal||editCutoff){
         await page.getByRole('tab',{name:'Запуск',exact:true}).click();
@@ -263,9 +262,9 @@ try{
       if(Math.max(...upper.map(k=>components[k].bottom)) >= Math.min(...['ground-a','ground-b','ground-c'].map(k=>components[k].top)))
         throw Error('Spacecraft and antennas must be above the ground network');
       for(const id of ['receiver','second-receiver'])
-        await expect(canvas.locator('.react-flow__node[data-id="component:'+id+'"]')).toContainText('Экспозиция → Точечный источник GP2');
+        await expect(canvas.locator('.react-flow__node[data-id="component:'+id+'"]')).toContainText('Экспозиция для Точечный источник GP2');
       for(const craft of ['КА-1','КА-2'])
-        await expect(canvas.locator('.world-edge-link').filter({hasText:'Запись '+craft+' → ground-a'})).toHaveCount(1);
+        await expect(canvas.locator('.world-edge-link').filter({hasText:'Запись '+craft+' для ground-a'})).toHaveCount(1);
     }
     if(scenario==='S04'){
       for(const [id,step] of [['receiver','measure'],['second-receiver','auxiliary']]){
@@ -447,7 +446,7 @@ try{
         });
       });
       if(new Set(lanes.map(r=>r.actor)).size!==2 || (scenario==='S05' && lanes.length!==6) ||
-          lanes.some(r=>r.drive!==r.tx+1 || r.label!=='↳ Привод' || !r.txLabel.endsWith('Передача (TX)') || r.spacing<24))
+          lanes.some(r=>r.drive!==r.tx+1 || r.label!=='Привод' || !r.txLabel.endsWith('Передача (TX)') || r.spacing<24))
         throw Error('Transmission and pointing rows: '+JSON.stringify(lanes));
     }
     if(scenario==='S06'){
@@ -616,7 +615,7 @@ try{
       const shape=fig.locator('.shapelayer path[data-action-id="'+contact.id+'"]').first();
       await shape.click();
       await expect(dialog.getByRole('status',{name:'Выбранная операция'})).toContainText('Передача данных');
-      const pin=dialog.getByLabel('Закрепить в новой версии');
+      const pin=dialog.getByLabel('Закрепить в изменённом плане');
       await pin.check();
       await expect.poll(()=>fig.evaluate((el,id)=>{
         const bars=el.data.find(t=>t.name==='Действия');

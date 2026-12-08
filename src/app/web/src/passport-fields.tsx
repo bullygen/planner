@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {branchUrl, request} from './api.ts';
@@ -27,12 +28,12 @@ export function PassportFields({context,data,onChange,disabled}:{context:DomainC
     onChange({...next,provenance:{...next.provenance,parameter_source:{object_name:current,project_revision:context.revision,
       registry_id:passport.registry_id,configuration_id:passport.configuration_id,revision:passport.revision}}});
   }
-  return <section><label>Паспорт параметров аппарата<select value={current} disabled={disabled} onChange={event=>setName(event.target.value)}>
-    <option value="">Выберите паспорт проекта</option>{choices.map(item=><option key={item.name}>{item.name}</option>)}</select></label>
-    {query.isLoading && <p>Чтение паспорта…</p>}{query.error && <p role="alert">{String(query.error)}</p>}
-    {passport && <><p>{passport.configuration_id}, версия {passport.revision}</p>
-      <ul>{passport.fields.map(f=><li key={f.path.join('.')}>{f.label}: {f.value===null ? f.reason || 'Значение неизвестно' : f.value+' '+f.unit} ({f.source})</li>)}</ul>
-      {attached ? <p>У входа уже закреплён паспорт {attached.registry_id}, версия {attached.revision}.</p>
+  return <section><label>Параметры аппарата<select value={current} disabled={disabled} onChange={event=>setName(event.target.value)}>
+    <option value="">Выберите набор параметров</option>{choices.map(item=><option key={item.name} value={item.name}>{readableName(item.name,'Набор параметров')}</option>)}</select></label>
+    {query.isLoading && <p>Загрузка параметров…</p>}{query.error && <p role="alert">{String(query.error)}</p>}
+    {passport && <>
+      <ul>{passport.fields.map(f=><li key={f.path.join('.')}>{f.label}: {f.value===null ? f.reason || 'Значение неизвестно' : f.value+' '+f.unit} ({readableName(f.source,'Источник')})</li>)}</ul>
+      {attached ? <p>Для этого входа уже выбраны параметры.</p>
         : <button type="button" disabled={disabled || !passport.fields.some(f=>f.value!==null)} onClick={apply}>Перенести значения в черновик</button>}</>}
   </section>;
 }

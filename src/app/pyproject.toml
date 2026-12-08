@@ -28,7 +28,8 @@ aps-launcher = "aps_app.launcher.__main__:main"
 aps_scripts = "aps_app.scripts.operation:application_plugin"
 
 [tool.setuptools.packages.find]
-where = ["backend"]
+where = ["."]
+namespaces = false
 include = ["aps_app*"]
 
 [tool.setuptools.package-data]

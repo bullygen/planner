@@ -122,6 +122,8 @@ small, .subtle { display: block; color: #54677a; font-size: .8rem; }
 .board-modes { display: flex; align-items: center; gap: .25rem; min-height: 36px; border-bottom: 2px solid #b5c6d2; background: #edf3f7; padding: 0 .6rem; }
 .board-modes button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; padding: .45rem .8rem; }
 .board-modes button[aria-pressed=true] { border-bottom-color: #287faf; background: #fff; }
+.graph-source { max-height: 28vh; overflow: auto; padding: 0 .8rem; border-bottom: 1px solid #b5c6d2; }
+.graph-source pre { margin: .55rem 0; }
 .board-modes span { margin-left: auto; color: #456071; font-size: .85rem; }
 .world-node { width: 230px; min-height: 90px; padding: .7rem; border: 3px solid #7195ad; border-radius: 8px; background: white; white-space: normal; }
 .world-node strong { display: block; font-size: 14px; margin: .3rem 0; overflow-wrap: anywhere; }
@@ -326,3 +328,4 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .world-node .react-flow__handle.connectable::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
 .world-port-targets { position: absolute; bottom: 3rem; left: 50%; transform: translateX(-50%); background: white; z-index: 4; padding: .5rem; border: 1px solid #718398; border-radius: .4rem; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; max-width: 90%; }
 .world-issues { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; max-height: 8rem; overflow: auto; padding: .4rem .8rem; background: #fff6db; }
+.graph-source textarea { display: block; width: 100%; box-sizing: border-box; min-height: 7rem; font-family: monospace; }

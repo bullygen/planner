@@ -1,34 +1,23 @@
 # Подключение внешних научных модулей (L4)
 
-## Что нужно написать и зачем
+## Получить и обработать измерения
 
-Нужны две содержательные функции, которые могут находиться в одном файле:
-generate(execution, context) формирует измерения через context.dataset(...),
-а infer(dataset, context) возвращает context.science(metrics=..., units=...,
-inference=...). Это позволяет повторять обработку сохранённых измерений
-без нового исполнения и новой реализации шума.
-Генератор выбирает пригодные исполненные интервалы; обработчик определяет
-идентифицируемость параметров и их неопределённость. Неизвестное возвращается
-как None. Имена результатов, связь с расписанием и контроль целостности
-данных предоставляет ядро.
-Для генератора и обработчика объявляются Module с уровнями L4.generate и
-L4.infer. data_schema задаёт формат измерений, observation_kinds — виды научных
-действий для экспозиции. Эти сведения нельзя угадать автоматически.
+Функция `generate(execution, context)` выбирает фактические экспозиции из `TwinRunResult` и моделирует шум. Верните измерения с единицами через `context.dataset`. Укажите формат в `data_schema` и виды научных действий в `observation_kinds`.
 
-Объявите `Module(level='L4.generate', run=generate, ...)` для генератора
-и `Module(level='L4.infer', run=infer, ...)` для обработки. Их имена выбираются
-в `profile.observation` и `profile.science`. Генератор получает `TwinRunResult`,
-обработчик — `SyntheticDataset`. Операции `synthesize` и `infer` сохраняют
-единицы и происхождение измерений; научный результат не следует из одного
-лишь успеха L3.
+Функция `infer(dataset, context)` оценивает параметры по сохранённому набору измерений и их ковариации. Верните оценку, неопределённость и условия применимости через `context.science`. Для неопределимого параметра верните `None`.
 
-Настройки лежат в `scenario.config['module_parameters'][module.name]`.
-Для модели отдельного прибора объявите `instrument_selection=True` и используйте
-[явный выбор прибора](../L3_simulator/antenna/instruments.md) через
-`synthesize_instrument`. Проверенный selector передаётся генератору до вызова;
-общий генератор эксперимента без такого контракта не переименовывается в прибор.
-[Объявление Module, блокнот, установка и проверки пакета](../architecture/EXTENSIONS.md)
-одинаковы для всех уровней; ниже — физическая задача и полный пример.
+```python
+observer_module.use(intent)
+science_module.use(intent)
+schedule = planner.schedule(intent)
+execution = planner.simulate(schedule)
+measurements = planner.synthesize(execution)
+estimate = planner.infer(measurements)
+```
+
+Для отдельного прибора укажите `instrument_selection=True` и вызовите `synthesize_instrument`. Контекст передаст выбранную установку. [Выбор прибора](../L3_simulator/antenna/instruments.md)
+
+[Объявление модуля и установка в worker](../architecture/EXTENSIONS.md)
 
 ## Пример: SciPy: измерение и восстановление спектра
 

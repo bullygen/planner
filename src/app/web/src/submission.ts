@@ -33,7 +33,7 @@ export function budgetErrors(budget: Budget | null, limits: Budget) {
 export function environmentError(choice: EnvironmentChoice, options: RunOptions) {
   if (!choice) return null;
   const row = options.environments.find(item => item.id === choice.id);
-  if (!row || row.revision !== choice.revision || row.manifest_digest !== choice.manifest_digest) return 'Выбранная версия окружения изменилась. Выберите её заново.';
+  if (!row || row.revision !== choice.revision || row.manifest_digest !== choice.manifest_digest) return 'Окружение изменилось. Выберите его заново.';
   return row.available ? null : row.reason === 'disabled' ? 'Окружение отключено администратором.' : 'Для этого окружения ещё нет подходящего исполнителя.';
 }
 

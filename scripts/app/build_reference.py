@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-DESTINATION = ROOT / 'src/app/backend/aps_app/reference_data'
+DESTINATION = ROOT / 'src/app/backend/reference_data'
 LINKS = re.compile(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
 
 

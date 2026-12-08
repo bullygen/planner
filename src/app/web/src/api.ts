@@ -1,3 +1,5 @@
+import {readableName} from './presentation.ts';
+
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type ArticleTarget = { path: string; commit: string };
 export type Entity = { type: string; name: string; [key: string]: unknown };
@@ -11,7 +13,7 @@ export type Catalogue = { public_operations: Record<string, unknown>; fields: Re
 
 export class ApiError extends Error {
   constructor(public status: number, public body: Record<string, unknown>) {
-    super(String(body.message ?? body.error ?? body.code ?? `HTTP ${status}`));
+    super(readableName(body.message ?? body.error ?? body.code, `HTTP ${status}`));
   }
 }
 

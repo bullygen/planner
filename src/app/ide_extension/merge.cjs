@@ -116,7 +116,7 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
       const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(pending.staged[path].uri));
       if (document.getText() !== text) {
         await retain('aps.pendingMergeApply', undefined);
-        throw new Error('Сервер сохранил прежнее разрешение конфликта. Новый текст результата оставлен в редакторе; сравните его с серверной версией.');
+        throw new Error('Сервер сохранил прежнее разрешение конфликта. Новый текст результата оставлен в редакторе; сравните его с файлом на сервере.');
       }
     }
     const edits = new vscode.WorkspaceEdit(), documents = [], observed = [];
@@ -151,7 +151,7 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
         throw new Error('Локальный результат изменился при сохранении. Серверный снимок сохранён, проверьте различия.');
     }
     await retain('aps.pendingMergeApply', undefined); await retain('aps.sourceMerge', undefined);
-    output.appendLine(result.requires_apply ? 'Слияние сохранено в личном Git и файлах IDE. Проверьте код и примените новую версию графа перед запуском.'
+    output.appendLine(result.requires_apply ? 'Слияние сохранено в личном Git и файлах IDE. Проверьте код и примените граф перед запуском.'
       : 'Слияние сохранено. Файлы соответствуют принятому графу ' + result.graph_name + '.');
     if (result.validation_code) output.appendLine('Черновик требует исправления: ' + result.validation_code);
     output.show(true);

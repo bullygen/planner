@@ -55,8 +55,10 @@ def test_joint_ground_drive_rejects_unreachable_scan_and_records_signed_rates(tm
     sample=runpy.run_path(str(Path('tutorials/scenarios/11_svlbi_image_example.py')))
     intent=sample['make_intent'](ephemeris,eop,scan_count=1)
     goal=next(g for g in intent.goals.get_items() if g.kind=='science_scan')
+    # The source leaves scan placement to GDS. This fixed plan tests the drive from its park position.
+    assert not goal.windows
     action=Action(name=goal.name,goal_id=goal.name,target_id=goal.target_id,kind=goal.kind,
-                  start_s=goal.windows[0].start_s,duration_s=goal.duration_s,
+                  start_s=150.,duration_s=goal.duration_s,
                   resources=goal.resources,parameters=goal.parameters)
     plan=ScheduleCandidate(name='fixed',scenario=intent.scenario,goals=intent.goals,actions=[action])
     errors,rows,states,done=ground_drive_trace(plan,driver)

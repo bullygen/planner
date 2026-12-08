@@ -126,7 +126,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
       .map((o:any)=>components.find(c=>c.id===o.target_id)?.title ?? o.target_id));
     const tx = modelBindings.find(b=>b.component_id===component.id && String(b.object_id).startsWith('transmitter:'));
     const mount = tx && (items[tx.input_ref]?.scenario as any)?.config?.system_transmitters?.[tx.object_id.slice(12)]?.mount;
-    const purpose = targets.size ? 'Экспозиция → '+[...targets].join(', ')
+    const purpose = targets.size ? 'Экспозиция для '+[...targets].join(', ')
       : mount?.axis_drive ? 'Азимут и угол места относительно корпуса КА' : '';
 
     const y=instrumentRows.get(component.id) ?? carrierRows.get(component.id);
@@ -203,7 +203,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const receiver = components.find(c=>c.id===row.receiver_id);
     const downlink = carrier && receiver && ['antenna','ground_antenna','ground_station'].includes(receiver.kind);
     const sender = carrier && (titles.get(carrier.title)===1 ? carrier.title : carrier.title+', '+carrier.id);
-    const label = downlink ? 'Запись '+sender+' → '+receiver.title : 'Передача данных → '+(receiver?.title ?? row.receiver_id);
+    const label = downlink ? 'Запись '+sender+' для '+receiver.title : 'Передача данных на '+(receiver?.title ?? row.receiver_id);
     edges.push({id:'connection:'+row.id, source:componentNode(row.transmitter_id), target:componentNode(row.receiver_id),
       type:'default', markerEnd:{type:MarkerType.ArrowClosed,color:'#aa5922'}, sourceHandle:'link-out',
       targetHandle:received[0]?.id===row.id ? 'link-in' : 'link-in:'+row.id, label, ariaLabel:label,
@@ -246,6 +246,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
         const object=objectInputs.get(n.id) ?? '';
         const parent=stages.get(object);
         const op=step.operation==='run_task' ? step.attributes?.task ?? step.task : step.operation;
+        if(parent==='world' && op==='prepare')stages.set(n.id,'intent');
         if(parent==='world' && op==='bind_experiment_system')stages.set(n.id,'bound');
         if(parent==='bound' && op==='compile_experiment_system')stages.set(n.id,'intent');
         const trainedProposal=op==='propose' && (step.attributes?.training_run ?? step.training_run);
@@ -342,15 +343,14 @@ export function mountComponent(world: World, instrumentId: string, carrierId: st
 export function addL2L3(pipeline: Pipeline, alias: string) {
   const result = structuredClone(pipeline);
   const ids: string[] = [];
-  for (const base of ['bind_models', 'compile_program', 'plan_L2', 'execute_L3']) {
+  for (const base of ['program', 'plan_L2', 'execute_L3']) {
     let id = base, index = 2;
     while (result.steps[id] || ids.includes(id) || id === alias) id = base + '_' + index++;
     ids.push(id);
   }
-  result.steps[ids[0]] = { operation: 'run_task', obj: '@' + alias, attributes: { task: 'bind_experiment_system' } };
-  result.steps[ids[1]] = { operation: 'run_task', obj: '@' + ids[0], attributes: { task: 'compile_experiment_system' } };
-  result.steps[ids[2]] = { operation: 'schedule', obj: '@' + ids[1] };
-  result.steps[ids[3]] = { operation: 'simulate', obj: '@' + ids[2] };
+  result.steps[ids[0]] = { operation: 'prepare', obj: '@' + alias, attributes: {}, after: [] };
+  result.steps[ids[1]] = { operation: 'schedule', obj: '@' + ids[0], attributes: {}, after: [ids[0]] };
+  result.steps[ids[2]] = { operation: 'simulate', obj: '@' + ids[1], attributes: {}, after: [ids[1]] };
   return result;
 }
 

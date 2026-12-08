@@ -1,4 +1,4 @@
-"""Только antennaarray, L2–L4 → L1: оценка восстановления по событиям.
+"""Только antennaarray, результаты L2–L4 для L1: оценка восстановления по событиям.
 
 Это отдельный режим assess. Не добавляет ресурсную модель КА и не задаёт
 вероятности отказов за пользователя. Вложенные события используют тот же
@@ -33,7 +33,7 @@ def entries():
     for owner, prefix in (("operation:assess", "configuration"),
                           ("ScenarioSnapshot", "config.robustness.configuration"),
                           ("EnsembleResult", "configuration")):
-        rows += section(owner, prefix, scenarios=("antennaarray",), layer="L2–L4 → L1",
+        rows += section(owner, prefix, scenarios=("antennaarray",), layer="результаты L2–L4 для L1",
                         guide="L2_scheduler/antenna/network.md", fields=fields)
     common = {
         'mode': ('recovery: выбранный twin готовит событие, L2 исправляет будущее, L3/L4 проверяют результат. Конечные cases; без fidelity_policy. antenna_recovery использует отдельный контракт остановки сети.', None),
@@ -47,8 +47,8 @@ def entries():
     }
     for owner, prefix in (("operation:assess", "configuration"), ("ScenarioSnapshot", "config.robustness.configuration"),
                           ("EnsembleResult", "configuration")):
-        rows += section(owner, prefix, layer='L2–L4 → L1', guide='L2_scheduler/README.md', fields=common)
-        rows += section(owner, prefix, scenarios=('spacecraft', 'svlbi'), layer='L2–L4 → L1', guide='L2_scheduler/README.md', fields={
+        rows += section(owner, prefix, layer='результаты L2–L4 для L1', guide='L2_scheduler/README.md', fields=common)
+        rows += section(owner, prefix, scenarios=('spacecraft', 'svlbi'), layer='результаты L2–L4 для L1', guide='L2_scheduler/README.md', fields={
             'cases.*.event.at_s': ('Момент события от эпохи; нужен фактический отсчёт L3 точно в это время. Начатые действия фиксируются целиком.', 's'),
             'cases.*.event.failures': ('Непустой список именованных отказов из FAILURES.md; все новые воздействия не раньше at_s. Мощности после отключения задаются явно.', None),
         })

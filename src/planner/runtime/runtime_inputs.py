@@ -17,7 +17,7 @@ def schedule_inputs(schedule, requested):
 
 
 def resolve_inputs(planner, references):
-    """Имена входов модели → независимые копии объектов текущего проекта."""
+    """Независимая копия объекта проекта для каждого входа модели."""
     if references is None:
         return {}
     if not isinstance(references, dict) or any(

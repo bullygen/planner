@@ -45,3 +45,11 @@ test('whole-program commands use their own accepted receipt and pinned environme
   assert.deepEqual(observed[1].body.environment, { id: 'image', revision: 1 });
   assert.equal(observed[1].key, 'run-key');
 });
+
+test('one copied connection uses the same validated origin and hides invalid input', () => {
+  const { connectionFromText } = require('../../../src/app/ide_extension/client.cjs');
+  assert.deepEqual(connectionFromText(JSON.stringify(fixed)), fixed);
+  for (const text of ['{"token":"aps_secret"', 'null', JSON.stringify({ ...fixed, origin: 'aps_secret' })]) {
+    assert.throws(() => connectionFromText(text), error => !error.message.includes('aps_secret'));
+  }
+});

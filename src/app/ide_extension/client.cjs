@@ -13,6 +13,14 @@ function connection(value) {
   return { origin: url.origin, project: value.project, workspace: value.workspace, token: value.token };
 }
 
+function connectionFromText(text) {
+  try {
+    return connection(JSON.parse(text));
+  } catch {
+    throw new Error('Вставьте подключение, скопированное в рабочей области APS.');
+  }
+}
+
 class WorkspaceClient {
   constructor(value, transport = fetch) {
     this.value = connection(value); this.transport = transport;
@@ -76,4 +84,4 @@ class WorkspaceClient {
   }
 }
 
-module.exports = { WorkspaceClient, connection };
+module.exports = { WorkspaceClient, connection, connectionFromText };

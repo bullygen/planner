@@ -1,7 +1,7 @@
 """Астрометрия IAU 2006/2000A через ERFA/Astropy без сетевой загрузки данных.
 
-ITRS↔GCRS: IERS Conventions 2010, глава 5, формула 5.1; реализация ERFA c2t06a.
-UTC→TT/UT1 использует явно переданный UT1-UTC. Направление ICRS преобразуется
+Преобразование между ITRS и GCRS: IERS Conventions 2010, глава 5, формула 5.1; реализация ERFA c2t06a.
+Переход от UTC к TT/UT1 использует явно переданный UT1-UTC. Направление ICRS преобразуется
 в GCRS с аберрацией через Astropy. Утилита uvw проектирует заданный вектор;
 научные задержки и UVW измерительных каналов рассчитывает внешняя ARIADNA.
 """
@@ -47,7 +47,7 @@ def times_array(epoch_utc: str, offsets_s, dut1_s: float) -> Time:
 
 
 def earth_matrices(epoch_utc: str, offsets_s, xp_rad: float, yp_rad: float, dut1_s: float):
-    """Пакет IAU 2006/2000A GCRS→ITRS; каждый отсчёт вычисляется ERFA c2t06a."""
+    """Преобразовать ряд GCRS в ITRS по IAU 2006/2000A. Для каждого отсчёта использовать ERFA c2t06a."""
     if not all(math.isfinite(v) for v in (xp_rad, yp_rad, dut1_s)):
         raise PlannerError("PHYSICAL_INPUT_INVALID", "EOP должны быть конечными")
     value = times_array(epoch_utc, offsets_s, dut1_s)
@@ -56,7 +56,7 @@ def earth_matrices(epoch_utc: str, offsets_s, xp_rad: float, yp_rad: float, dut1
 
 @lru_cache(maxsize=8192)
 def earth_matrix(epoch_utc: str, offset_s: float, xp_rad: float, yp_rad: float, dut1_s: float):
-    """Матрица GCRS → ITRS; xp/yp в радианах, DUT1 в секундах."""
+    """Матрица из GCRS в ITRS; xp/yp в радианах, DUT1 в секундах."""
     value = times(epoch_utc, offset_s, dut1_s)
     matrix = erfa.c2t06a(value.tt.jd1, value.tt.jd2, value.ut1.jd1, value.ut1.jd2, xp_rad, yp_rad)
     matrix.setflags(write=False)

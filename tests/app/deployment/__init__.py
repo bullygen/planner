@@ -6,7 +6,7 @@ def runtime_receipt(repository, revision):
     from planner.runtime.provenance import content_hash
     from planner.storage.local_project_store import digest
 
-    module = repository / 'src/app/backend/aps_app/__init__.py'
+    module = repository / 'src/app/backend/__init__.py'
     module.parent.mkdir(parents=True)
     module.write_text('"""Application fixture."""\n')
     return {'schema': 'installed-app-runtime-check-1.0', 'status': 'passed', 'docs_checked': True,

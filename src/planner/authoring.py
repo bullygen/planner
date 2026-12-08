@@ -1,0 +1,187 @@
+"""Build the observing world from the physical inputs selected by the author."""
+from copy import deepcopy
+from dataclasses import dataclass
+
+from planner.plugins.experiment.composition import compose_experiment
+
+
+@dataclass(frozen=True)
+class WorldComponent:
+    """A component of one world and its corresponding object in a physical model."""
+    name: str
+    native: str
+    model: object
+    world: object
+    role: str
+
+
+@dataclass(frozen=True)
+class Exposure:
+    """A named observation with its participants and target."""
+    name: str
+    target: WorldComponent
+    receivers: tuple
+
+
+class MountedReceiver(WorldComponent):
+    """Edit a receiver in the physical model selected for this installation."""
+
+    def _radiometer(self):
+        config = self.model.scenario.config
+        profile = config.get('science', {}).get('radiometer', {})
+        entry = config.get('system_instruments', {}).get(self.native, {})
+        bands = entry.get('observation_contract', {}).get('instrument', {}).get('bands', [])
+        if len(bands) != 1 or bands[0] not in profile.get('receivers', {}):
+            raise ValueError(f'Для прибора «{self.name}» требуется радиометр с одной известной полосой')
+        return profile, bands[0]
+
+    @property
+    def sefd(self):
+        from astropy import units as u
+        from planner.plugins.parameters import ParameterRegistry
+        profile, band = self._radiometer()
+        registry = ParameterRegistry.from_dict(profile['parameter_registry'])
+        return registry.get(profile['receivers'][band]['sefd']).require_value('Jy') * u.Jy
+
+    @sefd.setter
+    def sefd(self, value):
+        from astropy import units as u
+        from dataclasses import replace
+        from planner.plugins.parameters import ParameterRegistry
+        profile, band = self._radiometer()
+        registry = ParameterRegistry.from_dict(profile['parameter_registry'])
+        record = registry.get(profile['receivers'][band]['sefd'])
+        measured = value if isinstance(value, u.Quantity) else u.Quantity(value, u.Jy)
+        if measured <= 0 * u.Jy:
+            raise ValueError(f'Для прибора «{self.name}» нужна положительная SEFD в Ян')
+        changed = replace(record, value=float(measured.to_value(record.unit, equivalencies=None)))
+        records = tuple(changed if row.parameter_id == record.parameter_id else row for row in registry.parameters)
+        profile['parameter_registry'] = replace(registry, parameters=records).to_dict()
+
+    def spectrum(self, *, on, reference):
+        """Use one measured reference for each selected science exposure."""
+        from planner.plugins.science.spacecraft.radiometer_model import assign_reference
+        profile, band = self._radiometer()
+        for scan in (*on, reference):
+            if not isinstance(scan, Exposure) or not any(receiver is self for receiver in scan.receivers):
+                raise ValueError(f'Выберите экспозиции прибора «{self.name}»')
+        assign_reference(profile, band=band, on=on, reference=reference)
+
+
+class World:
+    """Describe sources, carriers, mounted instruments and observations at the model epoch."""
+
+    def __init__(self, name, *, title, model):
+        self.name = name
+        self.title = title
+        self.model = model
+        self._components = {}
+        self._bindings = []
+        self._mounts = []
+        self._observations = []
+
+    def _component(self, model, name, native, title, kind, role, binding):
+        if name in self._components:
+            raise ValueError(f'В мире уже есть объект «{name}»')
+        self._components[name] = dict(id=name, kind=kind, roles=[role], title=title)
+        self._bindings.append(dict(component_id=name, input_ref=model.name, object_id=binding))
+        component_type = MountedReceiver if role == 'instrument' else WorldComponent
+        return component_type(name, native, model, self, role)
+
+    def station(self, station_id, *, model=None, name=None, title=None):
+        """Use a station from the selected input as an antenna carrier."""
+        model = self.model if model is None else model
+        station = next((r for r in model.scenario.config['stations'] if r['station_id'] == station_id), None)
+        if station is None:
+            raise ValueError(f'В модели «{model.name}» нет станции «{station_id}»')
+        return self._component(model, name or station_id, station_id, title or station.get('name', station_id),
+                               'ground_antenna', 'carrier', 'station:' + station_id)
+
+    def spacecraft(self, *, name='spacecraft', title='Космический телескоп', model=None):
+        """Use the spacecraft body of a physical input as a carrier."""
+        model = self.model if model is None else model
+        return self._component(model, name, 'spacecraft', title, 'spacecraft', 'carrier', 'spacecraft')
+
+    def source(self, source_id, *, name=None, title=None, model=None):
+        """Select a direction in the catalogue of a physical input."""
+        model = self.model if model is None else model
+        source = next((r for r in model.scenario.config['sources'] if r['source_id'] == source_id), None)
+        if source is None:
+            raise ValueError(f'В модели «{model.name}» нет источника «{source_id}»')
+        return self._component(model, name or source_id, source_id, title or source.get('name', source_id),
+                               'sky_source', 'target', 'source:' + source_id)
+
+    def mount(self, instrument, *, on, name=None, title=None):
+        """Use the installed receiver and its measured or declared mounting in this model."""
+        self._require(on, 'carrier')
+        model = on.model
+        config = model.scenario.config
+        entry = config.get('system_instruments', {}).get(instrument)
+        array_feed = config.get('svlbi_receivers', {}).get(instrument)
+        if entry and entry.get('carrier_id', 'spacecraft') == on.native:
+            mount, label = entry['mount'], entry['title']
+        elif array_feed and array_feed['carrier'] == ('spacecraft' if on.native == 'spacecraft' else 'station:' + on.native):
+            # The VLBI delay model uses the carrier's reference point and axes.
+            mount, label = dict(position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.]), instrument
+        else:
+            raise ValueError(f'На носителе «{on.name}» нет прибора «{instrument}»')
+        receiver = self._component(model, name or instrument, instrument, title or label, 'receiver',
+                                   'instrument', 'instrument:' + instrument)
+        self._mounts.append(dict(instrument_id=receiver.name, carrier_id=on.name, **deepcopy(mount)))
+        return receiver
+
+    def _require(self, component, role):
+        if not isinstance(component, WorldComponent) or component.world is not self or component.role != role:
+            raise ValueError(f'Выберите объект текущего мира с ролью {role}')
+
+    def observe(self, target, *, with_instrument, exposure, name):
+        """Declare one scan with one or several receivers. A numerical exposure is in seconds."""
+        from astropy import units as u
+
+        self._require(target, 'target')
+        receivers = with_instrument if isinstance(with_instrument, (list, tuple)) else [with_instrument]
+        for receiver in receivers:
+            self._require(receiver, 'instrument')
+        duration = float(exposure.to_value(u.s, equivalencies=None)) if isinstance(exposure, u.Quantity) else exposure
+        row = dict(id=name, target_id=target.name, instrument_ids=[r.name for r in receivers], duration_s=duration)
+        self._observations.append(row)
+        return Exposure(name, target, tuple(receivers))
+
+    @property
+    def observations(self):
+        """Read a copy of the proposed observing program."""
+        return deepcopy(self._observations)
+
+    def build(self, *, observations=None, observation_edits=(), **options):
+        """Return the native world accepted by MissionPlanner and the workbench."""
+        from planner.domain.collection_overrides import apply_record_overrides
+        scene = self.model.scenario
+        rows = self._observations if observations is None else observations
+        if observation_edits:
+            rows = apply_record_overrides(rows, observation_edits)
+        return compose_experiment(self.name, system_id=self.title, epoch_utc=scene.epoch_utc, horizon_s=scene.horizon_s,
+            components=self._components.values(), model_bindings=self._bindings, mounts=self._mounts, observations=rows, **options)
+
+
+
+def point_receiver(world, model, receiver, *, quaternion_wxyz, title, measurement):
+    """Align a mounted detector and update its label and response in the native model and world.
+
+    The world can be a new system definition under construction or a native world product.
+    The input model identifies the carrier when multiple spacecraft have the same instrument.
+    """
+    from planner.plugins.experiment.spacecraft.system_program import instrument_definitions
+
+    definition = world.data if hasattr(world, 'data') else world
+    binding, = [b for b in definition['model_bindings']
+                if b['input_ref'] == model.name and b['object_id'] == 'instrument:' + receiver]
+    component, = [row for row in definition['components'] if row['id'] == binding['component_id']]
+    mounting, = [row for row in definition['mounts'] if row['instrument_id'] == binding['component_id']]
+    proposed = model.clone()
+    detector = proposed.scenario.config['system_instruments'][receiver]
+    detector.update(title=title, pointing_frame='mounted', measurement_model=deepcopy(measurement))
+    detector['mount']['quaternion_wxyz'] = list(quaternion_wxyz)
+    instrument_definitions(proposed)
+    model.scenario.config['system_instruments'][receiver] = detector
+    mounting['quaternion_wxyz'] = list(quaternion_wxyz)
+    component['title'] = title

@@ -301,7 +301,7 @@ class Action(Entity):
 
 
 class Violation(Entity):
-    """Нарушение, пригодное для объяснения и обратной связи L3 → L2."""
+    """Нарушение, пригодное для объяснения и обратной связи от L3 к L2."""
 
     code: Annotated[str, NotNone()]
     """Стабильный машинный код причины нарушения/неподтверждённого состояния."""
@@ -352,7 +352,7 @@ class BlockContract(Entity):
     """Область состояний, в которой допускается повторное использование блока."""
 
     pre_state_envelope: dict[str, list[float]] = {}
-    """Допустимые значения состояния на входе: имя поля → [min, max]. Проверяются по фактической границе L3."""
+    """Допустимые значения состояния на входе: интервал [min, max] для каждого поля. Проверяются по фактической границе L3."""
     post_state_envelope: dict[str, list[float]] = {}
     """Допустимые значения состояния на выходе блока в тех же единицах, что телеметрия L3."""
     start_windows: list[TimeWindow] = []
@@ -360,7 +360,7 @@ class BlockContract(Entity):
     validated_config_hashes: list[str] = []
     """Hashes конфигураций, для которых разрешён повторный контракт; вычисляются configuration_hash(scenario)."""
     resource_envelopes: dict[str, Any] = {}
-    """Имя ресурсного поля → [min, max] на интервале блока. Проверяются по сетке ресурсной модели и границам."""
+    """Пределы [min, max] для поля ресурса во время блока. Модель проверяет их на сетке и на границах блока."""
     science_contract: dict[str, Any] = {}
     """Сохранённые научные требования/сводка блока. Произвольный словарь не является исполняемой формулой L4."""
     duration: dict[str, Any] = {}
@@ -389,7 +389,7 @@ class BlockContract(Entity):
 
 
 class PlanNode(Entity):
-    """Mission → Campaign → Session → Block → Routine → Action."""
+    """Уровни вложенности: Mission, Campaign, Session, Block, Routine, Action."""
 
     level: Annotated[Literal["mission", "campaign", "session", "block", "routine", "action"], NotNone()]
     """Уровень mission/campaign/session/block/routine/action; уровни потомков должны быть ниже родителя."""
@@ -436,9 +436,9 @@ class BlockPlacement(Entity):
     start_s: Annotated[float, NotNone(), NonNegative()]
     """Начало, SI-секунды от эпохи сценария; внутри шаблона блока — от начала узла."""
     action_map: Annotated[dict[str, str], NotNone()]
-    """Относительное имя действия в шаблоне → глобальное имя действия расписания."""
+    """Соответствие имён действий шаблона именам в расписании."""
     goal_map: Annotated[dict[str, str], NotNone()]
-    """ID цели шаблона → ID цели глобального расписания."""
+    """Соответствие целей шаблона целям глобального расписания."""
     created_goal_ids: list[str] = []
     """Глобальные ID целей, созданных insert_block. Только их окна перемещаются вместе с блоком; имена не определяют владение."""
     pre_state: dict[str, Any] = {}
@@ -458,9 +458,9 @@ class DynamicConstraintFeedback(Entity):
     violations: list[Violation] = []
     """Структурированные причины отказа проверки; сохраняются и для неуспешных планов."""
     realized_durations: dict[str, float] = {}
-    """ID цели → измеренная необходимая длительность в секундах для следующего repair."""
+    """Измеренная длительность в секундах для каждой цели при следующем repair."""
     resource_profiles: list[dict[str, Any]] = []
-    """Измеренные/рассчитанные причинные профили ресурсов для обратной связи L3 → L2."""
+    """Измеренные/рассчитанные причинные профили ресурсов для обратной связи от L3 к L2."""
     suggested_cuts: list[dict[str, Any]] = []
     """Предлагаемые запреты следующей итерации; поддержка конкретного вида зависит от scheduler."""
 

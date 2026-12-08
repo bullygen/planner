@@ -51,8 +51,7 @@ def main(worker=None):
             intent = provider.example_intent(science=True)
             operation, kind, engine_id = 'infer', 'science', provider.science_module.name
         else:
-            intent = provider.example_intent()
-            intent.scenario.config['module_parameters'] = {provider.training_module.name: {'steps': 4}}
+            intent = provider.example_intent(steps=4)
             operation, kind, engine_id = 'train', 'training', provider.training_module.name
         project.add_item(intent)
         api = MissionPlanner(project, artifact_store=store, run_directory=Path(temporary) / 'direct')
@@ -70,9 +69,10 @@ def main(worker=None):
                 receipt['reference'] = 'declared exposure bounds; no global optimum claim'
             elif args.level == 'L2':
                 assert result.status == 'FEASIBLE' and result.checked_hash
-                assert [action.start_s for action in result.actions] == [60., 180.]
+                slots = intent.scenario.config['module_parameters'][engine_id]['slots_s']
+                assert [action.start_s for action in result.actions] == slots[:2]
                 assert result.diagnostics['assignment']['cost_unit'] == 's'
-                assert result.diagnostics['assignment']['cost_s'] == 0.
+                assert result.diagnostics['assignment']['cost_s'] == slots[1] - slots[0]
                 receipt['reference'] = 'declared slot assignment and independent antenna dynamics'
             elif args.level == 'L3':
                 assert result.success and len(result.executed_actions) == 2

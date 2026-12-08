@@ -2,11 +2,15 @@
 
 __version__ = "0.1.0"
 
-__all__ = ["MissionPlanner", "__version__"]
+__all__ = ["World", "MissionPlanner", "__version__"]
 
 
 def __getattr__(name):
     """Keep the stable facade import independent of optional scientific providers."""
+    if name == "World":
+        from planner.authoring import World
+        globals()[name] = World
+        return World
     if name == "MissionPlanner":
         from planner.runtime.manipulator import MissionPlanner
         globals()[name] = MissionPlanner

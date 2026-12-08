@@ -99,7 +99,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
       {targets.filter(c=>!targetFilter || (c.title+' '+c.id).toLocaleLowerCase().includes(targetFilter.toLocaleLowerCase())).slice(0,24).map(c=>
         <button key={c.id} onClick={()=>{connect(port.source,'component:'+c.id,port.kind); setPort(null);}}>{c.title}</button>)}
       <button onClick={()=>setPort(null)}>Закрыть</button></div>}
-    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Передача данных → приёмник</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
+    <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Передача данных на приёмник</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
     {world && <button className="goals-open" onClick={() => setGoalsOpen(true)}>Программа действий</button>}
     {world && goalsOpen && <GoalsTable entity={world} close={() => setGoalsOpen(false)} actions={actions} />}
     {!world && <p className="canvas-hint">Откройте состав проекта или создайте мир в панели «Объекты».</p>}

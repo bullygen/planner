@@ -117,7 +117,7 @@ def execution_losses(execution):
 
 
 def data_assessment(execution, dataset):
-    """Общий выход observer → ансамбль, без научного усреднения разных полос."""
+    """Собрать выходы observer в ансамбль. Полосы сохраняют свои научные значения."""
     value = dataset.provenance['observation_assessment']
     return dict(value) if value is not None else None
 

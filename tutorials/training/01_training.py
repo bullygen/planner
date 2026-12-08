@@ -1,4 +1,4 @@
-"""CPU пример: MSB dataset → training; с заданным benchmark → регистрация.
+"""CPU пример: MSB dataset, training; с заданным benchmark, регистрация.
 
 Запуск: python tutorials/training/01_training.py --data-root /data/tutorial-training
 Зависимости устанавливаются заранее по docs/planner/deployment/DEPENDENCIES.md. Учебная сеть не
@@ -97,7 +97,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', required=True)
     parser.add_argument('--project', default='training-tutorial')
-    parser.add_argument('--benchmark-config', help='JSON критериев сравнения: с ним выполняется полный train → benchmark → register')
+    parser.add_argument('--benchmark-config', help='JSON критериев сравнения: с ним выполняется полный train, benchmark, register')
     arguments = parser.parse_args()
     store = ProjectStore(arguments.data_root)
     project = store.open(arguments.project) if store.project_path(arguments.project).exists() else store.create(arguments.project)

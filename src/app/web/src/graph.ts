@@ -29,6 +29,23 @@ export function dependencyDepths(nodes: { id: string }[], edges: { source: strin
   return depth;
 }
 
+export function missingBindings(bindings: Record<string,string>) {
+  return Object.keys(bindings).filter(alias=>!bindings[alias]);
+}
+
+export function appendOperation(pipeline: Pipeline, bindings: Record<string,string>, operation: {operation:string;task?:string|null}) {
+  let index=1;
+  while (pipeline.steps['step_'+index] || Object.hasOwn(bindings,'step_'+index)) index++;
+  const id='step_'+index, steps=Object.entries(pipeline.steps);
+  const parents=new Set(steps.flatMap(([,step])=>step.after ?? []));
+  const last=steps.filter(([key])=>!parents.has(key));
+  const previous=last.length===1 ? last[0][0] : undefined;
+  const input=previous ?? Object.keys(bindings)[0];
+  const step={operation:operation.operation, obj:input ? '@'+input : null, after:previous ? [previous] : [],
+    attributes:operation.task ? {task:operation.task} : {}};
+  return {id,pipeline:{...pipeline,steps:{...pipeline.steps,[id]:step}}};
+}
+
 export function editParameters(step: Step, values: Record<string, unknown>, keys = Object.keys(values)): Step {
   const edited = structuredClone(step);
   for (const key of keys) {
@@ -58,7 +75,7 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   for (const [id, entity] of Object.entries(bindings)) nodes.push({ id,
-    type: 'input', data: { label: `${id}\n${entity}` }, position: positions[id] ?? { x: 30, y: 50 + nodes.length * 100 } });
+    type: 'input', data: { label: `${id}\n${entity || 'Выберите объект'}` }, position: positions[id] ?? { x: 30, y: 50 + nodes.length * 100 } });
   let previous = Object.keys(bindings).at(-1);
   for (const [index, [id, step]] of Object.entries(pipeline.steps).entries()) {
     nodes.push({ id, data: { label: `${id}\n${step.operation}` },

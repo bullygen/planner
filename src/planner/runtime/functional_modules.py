@@ -125,6 +125,23 @@ class Module:
         except SchemaError as error:
             raise PlannerError('MODULE_PARAMETERS_INVALID', 'Неверная схема параметров') from error
 
+    def use(self, intent, **parameters):
+        """Выбрать модуль для опыта и проверить его настройки до изменения входа."""
+        scene = intent.scenario
+        if scene.scenario not in self.scenarios:
+            raise PlannerError('MODULE_SCENARIO_UNSUPPORTED', 'Модуль не поддерживает этот тип опыта',
+                               module=self.name, scenario=scene.scenario)
+        settings = scene.config.get('module_parameters', {}).get(self.name, {})
+        settings = {**settings, **deepcopy(parameters)}
+        _parameters(self.parameters, settings)
+        if self.level == 'L5':
+            scene.config['training_module'] = self.name
+        else:
+            field, _ = LEVELS[self.level]
+            setattr(scene.profile, field, self.name)
+        if parameters:
+            scene.config.setdefault('module_parameters', {})[self.name] = settings
+
     def implementation(self):
         """Происхождение функции; для библиотек используются версии установленных пакетов."""
         identity = {'run': _function_identity(self.run),

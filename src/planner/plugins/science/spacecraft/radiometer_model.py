@@ -76,3 +76,14 @@ def receiver_values(registry, definition):
         raise PlannerError("RADIOMETER_CONFIG_INVALID", "npol должен быть равен 1 или 2")
     return dict(sefd_jy=values["sefd"], bandwidth_hz=values["bandwidth"],
                 polarizations=int(values["polarizations"]), efficiency=values["efficiency"])
+
+
+def assign_reference(model, *, band, on, reference):
+    """Associate each science exposure with its actual reference, preserving the other pairs."""
+    names = [goal.name for goal in on]
+    if not names or len(set(names)) != len(names) or reference.name in names:
+        raise ValueError('Укажите разные научные экспозиции и отдельную опорную экспозицию')
+    pairs = {(row['band'], row['on_goal']): row for row in model.get('on_off_pairs', [])}
+    for name in names:
+        pairs[band, name] = {'on_goal': name, 'off_goal': reference.name, 'band': band}
+    model['on_off_pairs'] = list(pairs.values())

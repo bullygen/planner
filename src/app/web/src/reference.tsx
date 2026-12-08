@@ -48,7 +48,7 @@ function TutorialCopy({project, branch, graph, tutorial}: {
       if (Object.hasOwn(ws.files, path) && !(ws.empty_program && path === tutorial.project_entry_file)) {
         const saved = await request<{sha256:string}>(workspace+'/file?'+new URLSearchParams({path, revision:ws.head_commit}));
         if (saved.sha256 !== tutorial.sha256) throw Error('В рабочей области уже есть файл с этим именем. Выберите другое имя копии.');
-        setMessage('Эта версия уже сохранена в IDE под именем '+path+'.');
+        setMessage('Файл уже сохранён в IDE под именем '+path+'.');
       } else {
         await request(workspace+'/files', {version:ws.version, changes:{[path]:tutorial.content},
           message:'Копия туториала '+tutorial.id.split('/').at(-1)}, crypto.randomUUID());
@@ -56,7 +56,7 @@ function TutorialCopy({project, branch, graph, tutorial}: {
       }
     } catch (reason) {
       setError(reason instanceof ApiError && reason.status===409
-        ? 'Рабочая область изменилась. Повторите копирование в её текущую версию.' : String(reason));
+        ? 'Рабочая область изменилась. Повторите копирование.' : String(reason));
     } finally { setBusy(false); }
   }
   return <div className="reference-toolbar">
@@ -90,14 +90,14 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
   return <section className="knowledge-article reference-reader" ref={root} aria-label="Руководство библиотеки">
     <div className="reference-toolbar"><button onClick={onClose}>К статьям проекта</button>
       <a href={download}>Скачать исходник</a></div>
-    <p className="subtle">{value.id}, установленный planner {value.planner_version}</p>
+    <p className="subtle">{value.id}</p>
     {value.kind === 'markdown' ? <div className="markdown-preview"><Markdown skipHtml
       remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeSlug, { prefix: 'reference-' }], [rehypeKatex, { output: 'mathml' }]]}
       components={{ a: ({ href, children, ...props }) => {
         const link = href ? value.links[href] : undefined;
         if (link?.kind === 'reference' && link.id) return <a {...props} href={'#' + (link.fragment ?? '')}
           onClick={event => { event.preventDefault(); onSelect({ id: link.id!, fragment: link.fragment }); }}>{children}</a>;
-        if (link?.kind === 'unavailable') return <span className="unbundled-reference" title={'Источник вне этой поставки: ' + (link.id ?? link.href)}>{children} ↗</span>;
+        if (link?.kind === 'unavailable') return <span className="unbundled-reference" title={'Источник вне этой поставки: ' + (link.id ?? link.href)}>{children}</span>;
         if (href?.startsWith('#')) return <a {...props} href={'#reference-' + href.slice(1)}>{children}</a>;
         return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
       } }}>{value.content}</Markdown></div> : <>
@@ -108,10 +108,6 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
           <p>Наличие пакетов, внешних данных и научная готовность проверяются для выбранного окружения запуска.</p></details></>}
       <pre className="reference-code" data-testid="reference-code"><code>{value.content}</code></pre>
     </>}
-    <details className="reference-version"><summary>Версия и происхождение</summary>
 
-
-      <p>Эта страница не является протоколом исполнения примера или научной приёмкой.</p>
-    </details>
   </section>;
 }

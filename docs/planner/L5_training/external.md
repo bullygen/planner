@@ -2,18 +2,7 @@
 
 ## Что написать и зачем
 
-Подключение L5 состоит из двух функций и одного объявления `Module`.
-`train(intent, context)` создаёт и обучает модель средствами вашей библиотеки.
-`predict(intent, context)` загружает её сохранённое состояние и предлагает
-параметры опыта либо расписание. Обе функции получают тот же `context`, что
-и вычислители L1–L4; создавать новую операцию MSB или собственную очередь не нужно.
-
-Разделение необходимо по физическому смыслу: обучение многократно исследует
-варианты, применение использует уже полученные веса для конкретной задачи.
-Планировщик не обязан знать устройство сети, функцию потерь или способ
-представления состояния внутри библиотеки. Эти части остаются вашим кодом.
-Он отвечает также за перевод результата двойника в наблюдение и награду Gym.
-Ядро сохраняет файлы, проверяет их целостность и независимо проверяет предложения.
+Напишите две функции. В `train(intent, context)` обучите модель и сохраните веса. В `predict(intent, context)` загрузите сохранённые веса и верните предложение для выбранного опыта. Модуль определяет представление состояния, функцию награды и алгоритм обучения. APS сохраняет файлы модели и проверяет предложения средствами L2 и L3.
 
 ```python
 from planner.integration import Module, plugin
@@ -183,8 +172,7 @@ application_plugin = plugin(module)
 показывает их создание. Функции предыдущих ячеек работают в этом процессе.
 
 ```python
-intent.scenario.config['training_module'] = module.name
-intent.scenario.config.setdefault('module_parameters', {})[module.name] = settings
+module.use(intent, **settings)
 model = planner.train(intent)
 result = planner.propose(intent, model_entry=model, sandbox=True)
 ```
@@ -397,8 +385,7 @@ with TemporaryDirectory() as temporary:
     root = Path(temporary)
     store = ProjectStore(root / 'data')
     project = store.create('ppo-example')
-    intent = example_intent()
-    intent.scenario.config['module_parameters'] = {'example-external-ppo': {'steps': 4}}
+    intent = example_intent(steps=4)
     project.add_item(intent)
     planner = MissionPlanner(project, artifact_store=store, run_directory=root / 'run')
     model = planner.train(intent)

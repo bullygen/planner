@@ -86,7 +86,7 @@ class OrbitTable:
                                  v0, self.position_m[:-1]])
         self.interpolator = PPoly(coefficients, self.seconds, extrapolate=False)
         self.provenance = {"sha256": source_hash.hexdigest(), "rows": len(dates), "original_frame": "EME2000",
-                           "output_frame": "GCRS", "time_scale": "UTC→TAI SI offsets", "position_unit": "m",
+                           "output_frame": "GCRS", "time_scale": "UTC to TAI SI offsets", "position_unit": "m",
                            "median_cadence_s": float(np.median(intervals)), "min_cadence_s": float(np.min(intervals)),
                            "max_cadence_s": float(np.max(intervals)), "interpolation": "cubic_Hermite_position_velocity",
                            "first_utc": dates[0], "last_utc": dates[-1], "duplicate_timestamps": int(np.sum(counts - 1)),

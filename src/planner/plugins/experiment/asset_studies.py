@@ -187,7 +187,7 @@ class CreateAssetStudy(ScenarioTask):
 
 
 class EvaluateAssetStudy(ScenarioTask):
-    """Планы → совместный допуск → отдельные L3/L4; результаты не усредняются."""
+    """Планы, совместный допуск, отдельные L3/L4; результаты не усредняются."""
 
     TASK = 'evaluate_asset_study'
     PARAMETERS_SCHEMA = object_schema(error_code='ASSET_STUDY_INVALID')

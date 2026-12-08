@@ -18,7 +18,7 @@ def physical_input_form(*, title, scenario, frame, config_schema, twin, validate
     form.schema['description'] = 'Здесь задаются физические условия и оборудование. Программу наблюдений и передач задайте в составе эксперимента.'
     form.schema['properties']['scenario']['properties']['sandbox'] = {
         'type': 'boolean', 'title': 'Проектный или учебный режим проверки',
-        'description': 'Допускает короткие контрольные наблюдения и неподтверждённые паспортом данные. Не означает аппаратный допуск.',
+        'description': 'Допускает короткие контрольные наблюдения и предварительные измерения. Не означает аппаратный допуск.',
     }
     form.schema['properties']['goals'] = {'type': 'object', 'x-hidden': True, 'required': ['items'],
         'properties': {'name': {'type': 'string', 'default': 'goals', 'x-hidden': True},

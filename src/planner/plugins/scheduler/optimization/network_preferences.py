@@ -9,7 +9,7 @@ from planner.plugins.scheduler.optimization.statistics import count_gds
 
 
 def install_network_weights(problem, provider, *, version):
-    """Подключить функцию (compiled, binary_state) → gds.NetworkWeights.
+    """Подключить функцию (compiled, binary_state) с результатом gds.NetworkWeights.
 
     Callback получает все выбранные нейроны, в том числе промежуточные строки
     с нулём или несколькими размещениями. Провайдер явно определяет обработку

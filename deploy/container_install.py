@@ -20,7 +20,7 @@ PYTHON_VERSION = '3.12.12'
 
 
 def command(argv, *, env, cwd=REPOSITORY, capture=False):
-    print('→ ' + ' '.join(map(str, argv)), flush=True)
+    print('Запуск: ' + ' '.join(map(str, argv)), flush=True)
     result = subprocess.run(list(map(str, argv)), cwd=cwd, env=env, check=True,
                             stdout=subprocess.PIPE if capture else None, text=True)
     return result.stdout if capture else None

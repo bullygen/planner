@@ -21,7 +21,7 @@ from planner.storage.local_project_store import digest
 
 
 def apply_flux_snapshot(catalogue, snapshot, assignments, *, receiver_bands):
-    """Создать каталог по явным связям estimate_index → source_id/band.
+    """Создать каталог по явным связям между estimate_index и source_id/band.
 
     Числа заново извлекаются из исходного XML с проверкой hash и запроса.
     Производный estimates не является доверенным источником. Для каждой полосы

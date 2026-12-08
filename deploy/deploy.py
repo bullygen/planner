@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Одна host-команда: Git по SSH внутри Podman → сборка → native checks → Quadlet.
+"""Одна host-команда: Git по SSH внутри Podman, сборка, native checks, Quadlet.
 
 На host нужны только Python standard library, rootless Podman и systemd user.
 Ключ Git передаётся временным Podman secret только контейнеру получения исходников.
@@ -47,7 +47,7 @@ Path('/workspace/revision.txt').write_text(git('rev-parse','HEAD')+'\n')
 
 def command(arguments, *, capture=False, input_bytes=None, check=True):
     """Без shell; секретные bytes идут только stdin в podman secret create."""
-    print("→ " + " ".join(str(x) for x in arguments[:4]), flush=True)
+    print("Запуск: " + " ".join(str(x) for x in arguments[:4]), flush=True)
     result = subprocess.run([str(x) for x in arguments], input=input_bytes,
                             stdout=subprocess.PIPE if capture else None, check=check)
     return result.stdout.decode().strip() if capture else result.returncode
@@ -419,7 +419,7 @@ def health(*, timeout=60):
 
 def verify_runtime(report, repository, revision, *, planner_tree=None):
     """Match the installed planner revision and executor bytes to the fetched build inputs."""
-    package = repository / 'src/app/backend/aps_app'
+    package = repository / 'src/app/backend'
     hashes = {path.relative_to(package).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in package.rglob('*.py') if path.is_file()}
     expected = hashlib.sha256(json.dumps(hashes, ensure_ascii=False, sort_keys=True,

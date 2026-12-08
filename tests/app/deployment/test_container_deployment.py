@@ -262,7 +262,7 @@ def test_update_app_wheel_excludes_files_left_by_previous_setuptools_build(fake_
     root, state, _, _, _ = fake_build
     checkout = Path(__file__).resolve().parents[3]
     app = root / 'src/app'
-    package = app / 'backend/aps_app'
+    package = app / 'backend'
     (package / 'web_assets').mkdir(parents=True)
     (package / '__init__.py').write_text('')
     (package / 'web_assets/index.html').write_text('current UI')

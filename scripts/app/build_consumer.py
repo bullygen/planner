@@ -33,7 +33,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='app-build-', dir=work) as staging:
             staging = Path(staging)
             shutil.copy2(ROOT / 'src/app/pyproject.toml', staging / 'pyproject.toml')
-            shutil.copytree(ROOT / 'src/app/backend/aps_app', staging / 'backend/aps_app',
+            shutil.copytree(ROOT / 'src/app/backend', staging / 'aps_app',
                 ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
             run(sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation', '--wheel-dir', wheels, staging)
         wheel, = wheels.glob('aps_app-*.whl')

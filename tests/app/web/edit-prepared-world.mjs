@@ -9,7 +9,7 @@ async function openModel(page,world,graph,modelName) {
   await button(page,'Вычисления').click();
   if(await objects.getAttribute('aria-selected')!=='true') await objects.click();
   await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
-  await expect(page.getByLabel('Имя версии графа')).toHaveValue(graph);
+  await expect(page.getByLabel('Название графа')).toHaveValue(graph);
   await button(page,'Мир и модели').click();
   if(await objects.getAttribute('aria-selected')!=='true') await objects.click();
   await page.getByLabel('Сохранённый состав').selectOption(world);
@@ -67,7 +67,7 @@ export async function editPreparedWorld(page, edit, {world,graph,branch,project_
   const response=await submitting;
   assert.ok(response.ok(),await response.text());
   const receipt=await response.json();
-  console.log('Подготовка строки',edit.row,edit.before,'→',edit.after,receipt.job_id);
+  console.log('Подготовка строки',edit.row,edit.before,'стало',edit.after,receipt.job_id);
   return receipt;
 }
 

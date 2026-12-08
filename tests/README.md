@@ -25,7 +25,7 @@ App использует установленный wheel planner. Его тес
 collection вне проекта из-за специальных символов в пути checkout.
 
 Для полного прогона используйте `check_batches.py` своего компонента:
-collection → prepare → каждый run --index отдельно → report. Исторические
+collection, prepare, run для каждого индекса и report. Исторические
 timings служат только разбиению; успех подтверждают новые JUnit-протоколы.
 Общий механизм находится в `scripts/checks`, ресурсный guard —
 в `scripts/local_check.py`. Ограничения guard не меняются.

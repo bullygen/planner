@@ -35,7 +35,7 @@ def main(owner):
             raise SystemExit('Use an installed planner wheel, not checkout/editable planner')
     environment = dict(os.environ)
     environment.pop('PYTHONPATH', None)
-    source = 'src' if owner == 'planner' else 'src/app/backend'
+    source = 'src' if owner == 'planner' else 'src/app'
     paths = '.'
     if args.mode == 'source':
         paths += ' ' + source

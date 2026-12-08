@@ -79,7 +79,7 @@ def revise_program_times(product, *, name, timings):
     from planner.storage.local_project_store import digest
     value = read_system(product)
     if not name or name == product.name:
-        raise PlannerError('CONFIG_NAME_EXISTS', 'Изменению программы нужно новое имя версии')
+        raise PlannerError('CONFIG_NAME_EXISTS', 'Изменению программы нужно новое имя')
     rows = {row['id']: row for row in [*value['observations'], *value['transfers']]}
     for request_id, (start_s, duration_s) in timings.items():
         if request_id not in rows:
@@ -133,7 +133,7 @@ def system_input_form():
         'required': ['type', 'name', 'format_id', 'data'], 'properties': {
             'type': {'const': 'DataProduct', 'x-hidden': True},
             'format_id': {'const': SYSTEM_FORMAT, 'x-hidden': True},
-            'name': {'type': 'string', 'title': 'Имя версии эксперимента', 'minLength': 1},
+            'name': {'type': 'string', 'title': 'Название эксперимента', 'minLength': 1},
             'data': system_schema(),
         }}
     draft = {'type': 'DataProduct', 'format_id': SYSTEM_FORMAT, 'name': '', 'data_schema': system_schema(),

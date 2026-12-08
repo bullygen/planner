@@ -18,7 +18,7 @@ POSITION_ANGLE_FRAME = "ICRF_north_through_east"
 
 
 def field_axis_body(center_icrf_rad, position_angle_rad, quaternion_wxyz):
-    """Единичная ось поля в корпусе при Q: body→ICRF.
+    """Единичная ось поля в корпусе при Q: из системы корпуса в ICRF.
 
     На точном полюсе меридиан задаётся входным RA. Направление поля
     d = N cos(PA) + E sin(PA); возврат Q⁻¹ d не изменяет небесное поле.
@@ -37,4 +37,4 @@ def field_axis_body(center_icrf_rad, position_angle_rad, quaternion_wxyz):
         direction = north * math.cos(position_angle_rad) + east * math.sin(position_angle_rad)
         return Rotation.from_quat(q, scalar_first=True).inv().apply(direction).tolist()
     except (TypeError, ValueError) as error:
-        raise PlannerError("FIELD_GEOMETRY_INVALID", "Нужны конечные RA/Dec/PA и единичная ориентация body→ICRF") from error
+        raise PlannerError("FIELD_GEOMETRY_INVALID", "Нужны конечные RA/Dec/PA и единичная ориентация из системы корпуса в ICRF") from error

@@ -1,4 +1,4 @@
-"""Training §8: MSB dataset→aggregation на готовых данных, без обучения/физики."""
+"""Training §8: MSB dataset, aggregation на готовых данных, без обучения/физики."""
 
 from types import SimpleNamespace as NS
 

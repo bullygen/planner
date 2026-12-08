@@ -40,13 +40,13 @@ def submit(fixture, case, *, prepared=False):
         items=remote.revision(branch,revision=revision)['project']['items']
         def position(name):
             return items[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]
-        assert [position(k) for k in ('telescope-reference','telescope-trial','telescope-edited')]==[2.,4.,3.5]
-        assert {r['input_ref'] for r in items['screen-edited']['data']['model_bindings']}=={'telescope-edited'}
+        assert [position(k) for k in ('telescope-reference','telescope-trial','telescope-trial-v2')]==[2.,4.,3.5]
+        assert {r['input_ref'] for r in items['screen-trial-v2']['data']['model_bindings']}=={'telescope-trial-v2'}
         assert ws.validate(version,revision)['scope']=='selected_function_region'
         graph_name='sunshade-edited'
         applied=ws.apply_workflow(version,revision,graph_name)
         graph=remote.workflow(branch,graph_name,revision=applied['revision'])
-        assert graph['bindings']['world']=='screen-edited'
+        assert graph['bindings']['world']=='screen-trial-v2'
         job=ws.submit_pipeline(applied['workspace_version'],bindings=graph['bindings'],compute_budget={
             'cpu_count':1,'rss_bytes':620000000,'wall_time_s':160,'cpu_time_s':158})
         (fixture/'edited-job.json').write_text(json.dumps(job.to_dict()))
@@ -91,11 +91,11 @@ def accept_ide_shape(fixture, submitted):
         assert accepted['status']=='accepted', accepted
         items = remote.revision(branch,revision=accepted['revision'])['project']['items']
         old = remote.revision(branch,revision=original['revision'])['project']['items']
-        for name in ('telescope-reference','screen-reference','telescope-edited','screen-edited'):
+        for name in ('telescope-reference','screen-reference','telescope-trial-v2','screen-trial-v2'):
             assert items[name]==old[name], name
         def surfaces(name):
             return items[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
-        earlier = surfaces('telescope-edited')
+        earlier = surfaces('telescope-trial-v2')
         tilted = surfaces('telescope-tilted')
         assert tilted[0] == earlier[0] and tilted[2:] == earlier[2:]
         assert tilted[1] == {**earlier[1], 'normal': [-cos(radians(15)), 0., sin(radians(15))]}
@@ -132,19 +132,19 @@ def prepare_ide(fixture, case):
             ws.save_files(state['version'], {'run.json': json.dumps(options)})
     edit = {
         'receipt': str(fixture / 'queued.json'),
-        'object': 'screen-edited', 'script': 'prepare-tilted', 'expected': ['center_y_m = 3.5'],
+        'object': 'screen-trial-v2', 'script': 'prepare-tilted', 'expected': ['center_y_m = 3.5'],
         'replacements': [
             ['return screen_geometry(polygons, right_y_m)',
              "shape = screen_geometry(polygons, right_y_m)\n"
              "    angle = math.radians(15.)\n"
              "    shape['parameters'][1]['normal'][:] = [-math.cos(angle), 0., math.sin(angle)]\n"
              "    return shape"],
-            ['telescope = "telescope-edited"', 'telescope = "telescope-tilted"'],
-            ['world = "screen-edited"', 'world = "screen-tilted"'],
+            ['telescope = "telescope-trial-v2"', 'telescope = "telescope-tilted"'],
+            ['world = "screen-trial-v2"', 'world = "screen-tilted"'],
         ],
         'synchronized': [
-            ['"entity":"screen-edited"', '"entity":"screen-tilted"'],
-            ['world = project.get_item("screen-edited")', 'world = project.get_item("screen-tilted")'],
+            ['"entity":"screen-trial-v2"', '"entity":"screen-tilted"'],
+            ['world = project.get_item("screen-trial-v2")', 'world = project.get_item("screen-tilted")'],
         ],
     }
     (fixture / 'ide-edit.json').write_text(json.dumps(edit, ensure_ascii=False))

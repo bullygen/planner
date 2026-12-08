@@ -44,9 +44,9 @@ export default function OllamaAccess({ project, user, branch, context, onArticle
         {models.data && <><label>Модель Ollama<select value={matched?.name ?? ''} disabled={busy} onChange={e => {
           select(models.data.models.find(row => row.name === e.target.value) ?? null); setReport(null); setError(''); }}>
           <option value="">Выберите локальную модель</option>{models.data.models.map(row => <option key={row.name}>{row.name}</option>)}</select></label>
-          <details open={compact ? undefined : true}><summary>Проверка подключения</summary><p>Ollama {models.data.version}{matched && <>, {matched.quantization ?? 'квантование неизвестно'}</>}</p>
-          {selected && !matched && <p role="alert">Модель изменилась. Выберите её версию заново.</p>}
-          <p>Проверка проверяет, может ли модель прочитать руководство через MCP.</p>
+          <details open={compact ? undefined : true}><summary>Проверка подключения</summary><p>Ollama{matched && <>, {matched.quantization ?? 'квантование неизвестно'}</>}</p>
+          {selected && !matched && <p role="alert">Модель изменилась. Выберите её заново.</p>}
+          <p>Прочитать руководство через MCP.</p>
           <button disabled={!matched || busy || !!models.error || models.isFetching} onClick={() => void probe()}>{busy ? 'Проверка модели…' : 'Проверить вызов инструмента'}</button></details>
         </>}
       </>}

@@ -3,10 +3,14 @@ import { ApiError, projectUrl, request } from './api.ts';
 import type { DomainContext } from './domain-fields.tsx';
 import ContractForm from './contract-forms.tsx';
 
-type Parameter = { value: unknown; title?: string; unit?: string; source_map: { path: string; start: number[] } };
+type Parameter = { value: unknown; title?: string; unit?: string; targets?: {path:unknown[]}[]; overrides?:unknown; source_map: { path: string; start: number[] } };
 type Collection = { parameter_id: string; row_id: string; base_hash: string | null; value: Record<string, unknown> | null; id_field: string };
 type State = { version: number; parameters: Record<string, Parameter>; collection?: Collection };
 type CollectionSelection = { parameterId: string; rowId: string; formId?: string };
+
+function editableParameter(row:Parameter) {
+  return !row.overrides && !row.targets?.some(target=>target.path.length === 1 && target.path[0] === 'name');
+}
 
 export default function SourceParameters({ context, name, collection, editable = true }: {
   context: DomainContext; name: string; collection?: CollectionSelection; editable?: boolean;
@@ -58,11 +62,12 @@ export default function SourceParameters({ context, name, collection, editable =
               ...(!row.base_hash && value === null ? [] : [{ id: row.row_id, base: row.base_hash, value }])];
           }
         } else for (const [id, row] of Object.entries(state.parameters)) {
+          if (!editableParameter(row)) continue;
           const value = typeof row.value === 'string' ? latestTexts.current[id] : JSON.parse(latestTexts.current[id]);
           if (JSON.stringify(value) !== JSON.stringify(row.value)) values[id] = value;
         }
         if (!Object.keys(values).length) { setMessage('Параметры не изменились.'); return; }
-        pending.current = { body: { version: state.version, base_revision: context.revision, object_name: name, values },
+        pending.current = { body: { version: state.version, base_revision: context.revision, object_name: name, values, auto_names: true },
           key: crypto.randomUUID(), texts: { ...latestTexts.current } };
         sessionStorage.setItem(key(workspace), JSON.stringify({ version: state.version, texts: latestTexts.current, pending: pending.current }));
       }
@@ -95,7 +100,7 @@ export default function SourceParameters({ context, name, collection, editable =
     <button disabled={busy} onClick={() => void open()}>{state ? 'Перечитать параметры кода' : collection ? 'Переопределить строку в коде' : 'Параметры генератора'}</button>
     {state && <>
       <p>Литералы из личного кода. Правка требует новой подготовки; опубликованные объекты сохраняются.</p>
-      {older && <button onClick={() => { const next = { ...texts, ...older }; latestTexts.current = next; setTexts(next); setOlder(null); }}>Вернуть черновик другой версии для сравнения</button>}
+      {older && <button onClick={() => { const next = { ...texts, ...older }; latestTexts.current = next; setTexts(next); setOlder(null); }}>Вернуть предыдущий черновик для сравнения</button>}
       {collection && state.collection ? <>
         <p>Строка {collection.rowId}. Правка закреплена за исходной строкой генератора; её изменение потребует согласования.</p>
         {collection.formId && context.forms[collection.formId] && record
@@ -104,7 +109,7 @@ export default function SourceParameters({ context, name, collection, editable =
             onChange={value => edit(collection.parameterId, JSON.stringify(value, null, 2))} />
           : <label>Переопределение строки<textarea disabled={!editable} value={texts[collection.parameterId] ?? ''}
             onChange={event => edit(collection.parameterId, event.target.value)} /></label>}
-      </> : Object.entries(state.parameters).map(([id, row]) => <label key={id}>{row.title ?? id}{row.unit ? ', ' + row.unit : ''}
+      </> : Object.entries(state.parameters).filter(([,row])=>editableParameter(row)).map(([id, row]) => <label key={id}>{row.title ?? id}{row.unit ? ', ' + row.unit : ''}
         {row.value !== null && typeof row.value === 'object'
           ? <textarea disabled={!editable} aria-label={row.title ?? id} value={texts[id] ?? ''} onChange={event => edit(id, event.target.value)} />
           : <input disabled={!editable} aria-label={row.title ?? id} value={texts[id] ?? ''} onChange={event => edit(id, event.target.value)} />}

@@ -59,7 +59,7 @@ class CalibrationSourceSelector:
         return {"candidates": sorted(candidates, key=lambda value: value["separation_deg"]), "rejected": rejected}
 
     def select_for_observation(self, science_source, catalogue, *, role, transition_probe, **requirements):
-        """Quality filter → фактический transition oracle → выбор по длительности.
+        """Quality filter, фактический transition oracle, выбор по длительности.
 
 transition_probe(source) должен вернуть success, duration_s и certificate
 своего L3 rollout в текущем состоянии. Угловое расстояние не заменяет slew.
@@ -140,7 +140,7 @@ def measurement_interval(measurement, max_age_days):
 
 
 def measurement_offsets(measurement, max_age_days, epoch):
-    """Границы относительно эпохи миссии без лишнего перевода offset → JD → offset.
+    """Границы относительно эпохи миссии без лишнего перевода в JD и обратно.
 
     Это сохраняет точные заданные 100 s при общей эпохе, чтобы погрешность
     округления Time не выталкивала конец окна с целочисленной сетки GDS.

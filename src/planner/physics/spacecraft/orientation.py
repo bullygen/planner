@@ -53,7 +53,7 @@ def validate_orientation_configuration(configuration):
 
 
 def attitude_for_target(direction, telescope_axis_body, reference_axis_body, roll_rad):
-    """Задать quaternion body→небесные оси входного луча, включая roll."""
+    """Задать quaternion из системы корпуса в небесные оси входного луча, включая roll."""
     if not isinstance(roll_rad, Real) or isinstance(roll_rad, (bool, np.bool_)) or not math.isfinite(roll_rad):
         raise PlannerError("AXES_INVALID", "Roll должен быть конечным углом в радианах")
     target, axis = normalized(direction), normalized(telescope_axis_body)

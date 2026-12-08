@@ -109,7 +109,7 @@ try {
       await expect(vector).toHaveValue(String(body.scenario.config.soap_payload.spacecraft.state_vector[0]));
       await saveForm(body.name);
       const original = (await branch()).project.items[body.name];
-      await page.getByRole('button', { name: 'Новая версия ' + body.name, exact: true }).click();
+      await page.getByRole('button', { name: 'Изменить ' + body.name, exact: true }).click();
       await expect(page.locator('#input_spacecraft_model_name')).toHaveValue(body.name + '_copy');
       await page.locator('#input_spacecraft_model_seed').fill('73');
       await saveForm(body.name + '_copy');
@@ -187,8 +187,8 @@ try {
       const savedWorld = (await branch()).project.items[inputs.linked_system.name + '_copy'];
       if (savedWorld.data.components[0].id !== inputs.linked_system.data.components[0].id || savedWorld.data.components[0].title !== 'Антенна А') throw new Error('World component identity or edit lost');
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-      await page.getByRole('button', { name: 'Добавить цепочку L2 → L3', exact: true }).click();
-      await expect(page.locator('.world-node-operation')).toHaveCount(4);
+      await page.getByRole('button', { name: 'Добавить планирование и исполнение', exact: true }).click();
+      await expect(page.locator('.world-node-operation')).toHaveCount(3);
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       await expect(page.locator('.required:visible')).toHaveCount(0);
       await page.screenshot({ path: path.join(output, 'world-board.png'), fullPage: true });

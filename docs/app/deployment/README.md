@@ -1,9 +1,6 @@
 # Установка и эксплуатация
 
-Установщик поддерживает отдельную библиотеку в venv, профили rootless
-Podman local/server и доверенную поставку Quadlet. Для существующего
-контейнера предусмотрена своя команда. [Профили, HTTPS и резервная
-копия](#изолированные-профили-local-и-server).
+Установщик поддерживает библиотеку в venv, профили rootless Podman local/server и поставку Quadlet. Для существующего контейнера используйте отдельную команду. [Профили, HTTPS и резервная копия](#изолированные-профили-local-и-server).
 
 - [Хранилище и перенос ZIP](STORAGE.md).
 - [Установка и запуск в контейнере](CONTAINER.md).
@@ -209,6 +206,6 @@ checkout из контекста Podman. Зафиксированные зави
 
 Исходные программы: [установка](../../../deploy/container_install.py),
 [служба](../../../deploy/container_service.py), [образ](../../../Containerfile)
-и [CLI](../../../src/app/backend/aps_app/adapters/cli/__init__.py).
+и [CLI](../../../src/app/backend/adapters/cli/__init__.py).
 
 [Навигация приложения](../README.md), [Примеры planner](../../planner/TUTORIALS.md).

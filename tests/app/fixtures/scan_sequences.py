@@ -7,7 +7,7 @@ from planner.errors import PlannerError
 def scan_batch(science_source_id, calibrator_id, *, scan_count, scan_duration_s, service_s,
                calibration_duration_s, window_start_s, window_end_s, bands, routine_parameters,
                calibration_parameters, service_parameters, batch_id="svlbi-batch"):
-    """L1→L2: явные service/scan/triplet calibration, без оценки времени slew.
+    """от L1 к L2: явные service/scan/triplet calibration, без оценки времени slew.
 
     routine_parameters и calibration_parameters задают разные наведения и
     запись. service_parameters задаёт собственную мощность обслуживания;

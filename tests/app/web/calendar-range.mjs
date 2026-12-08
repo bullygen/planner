@@ -57,8 +57,8 @@ try{
   await card.getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await expect(button('Календарь')).toBeVisible({timeout:20000});await button('Календарь').click();
   const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
-  await dialog.getByText('Задание из другой ветви',{exact:true}).click();
-  await dialog.getByLabel('ID задания',{exact:true}).fill(job);await button('Открыть задание').click();
+  await dialog.getByLabel('Задания всех ветвей').check();
+  await dialog.getByLabel('Задание проекта').selectOption(job);
   await dialog.getByLabel('Выход расписания',{exact:true}).selectOption('check');
   await expect(figure.locator('.barlayer')).toBeVisible({timeout:15000});
   const picker=await openSelection(dialog);

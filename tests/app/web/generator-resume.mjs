@@ -73,7 +73,7 @@ try {
   await page.getByLabel('Объект', { exact: true }).selectOption(nextWorld);
   await page.getByLabel('Имя входа', { exact: true }).fill('world');
   await page.getByRole('button', { name: /^(Добавить|Изменить) вход$/ }).click();
-  await page.getByLabel('Имя версии графа', { exact: true }).fill(fromIDE ? 'ide-prepared-run' : 'inspector-prepared-run');
+  await page.getByLabel('Название графа', { exact: true }).fill(fromIDE ? 'ide-prepared-run' : 'inspector-prepared-run');
   const savedResponse = page.waitForResponse(response => response.url().endsWith('/configure') && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
   const saved = await savedResponse;

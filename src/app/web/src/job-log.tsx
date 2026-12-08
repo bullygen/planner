@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {projectUrl, request} from './api.ts';
+import {readableName} from './presentation.ts';
 
 const limit = 8192;
 type LogPage = {size_bytes:number; data_base64:string};
@@ -24,7 +25,7 @@ function LogText({project,job}:{project:string;job:string}) {
   }, [project,job]);
   if (error) return <p role="alert">{error}</p>;
   if (text === undefined) return <p role="status">Загрузка журнала…</p>;
-  return text ? <pre>{text}</pre> : <p>Журнал пуст.</p>;
+  return text ? <pre>{readableName(text,'Сбой задания')}</pre> : <p>Журнал пуст.</p>;
 }
 
 export default function JobLog({project,job}:{project:string;job:string}) {

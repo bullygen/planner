@@ -1,4 +1,4 @@
-"""Spacecraft: 20-min point → native slew → calibration → L4 execution mask.
+"""Spacecraft: 20-min point, native slew, calibration, L4 execution mask.
 
 Калибратор и измерения синтетические. Проверяется исполнение цепочки SOAP;
 достигнутая ошибка потока/фазы не оценивается без модели приёмника и шума.

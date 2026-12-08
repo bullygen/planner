@@ -192,6 +192,16 @@ class ParameterRegistry:
         raise PlannerError("PARAMETER_NOT_FOUND", "Параметр отсутствует в паспорте", parameter_id=parameter_id)
 
     @classmethod
+    def synthetic(cls, name, definitions, *, assumptions, source, date):
+        """Create a registry of teaching coefficients with one shared origin and explicit units."""
+        records = [ParameterRecord(parameter_id=key, label=key, quantity=quantity, unit=unit,
+                                   value=value, parameter_bounds=None, source_kind='synthetic',
+                                   calibration_status='not_calibrated', coverage=[name],
+                                   model_assumptions=[assumptions], source_url_or_ref=source, retrieval_date=date)
+                   for key, quantity, unit, value in definitions]
+        return cls(name, name, 1, records)
+
+    @classmethod
     def from_dict(cls, data):
         """Проверить схему, физические единицы и совместимость источников без сети."""
         if not isinstance(data, dict):

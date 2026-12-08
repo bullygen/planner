@@ -25,6 +25,12 @@ def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
         revision = configured.json()['revision']
         graph = PipelineDefinition(name='source_graph', profile=EngineProfile(name='explicit'), steps={
             'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
+        fresh = client.post(url + '/workflow-preview', json={
+            'revision': revision, 'entity': {**graph, 'steps': {'read': {
+                'operation': 'inspect', 'obj': '@input', 'attributes': {'get': 'data'}, 'after': []}}},
+            'bindings': {'input': 'input'}, 'source_origin': None})
+        assert fresh.status_code == 200, fresh.text
+        assert 'planner.inspect(input' in fresh.json()['source_text']
         text = '# Keep my comment\n' + generate(graph).text + '\nraise RuntimeError("not executed by API")\n'
         body = {'base_revision': revision, 'object_name': graph['name'], 'source_text': text, 'bindings': {'input': 'input'}}
         # Invalid text is a durable private draft, not a replacement for the graph.
@@ -41,6 +47,16 @@ def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
         revision = accepted.json()['revision']
         saved = client.get(url + '/workflow', params={'object_name': graph['name']}).json()
         assert saved['source_text'] == text and not saved['generated']
+        # A board preview uses the same rewrite as publication and leaves the branch untouched.
+        edited = dict(graph, name='my_copy')
+        edited['steps'] = {'read': {'operation': 'inspect', 'obj': '@input', 'get': 'name'}}
+        preview = client.post(url + '/workflow-preview', json={'revision': revision, 'entity': edited,
+            'source_origin': graph['name'], 'bindings': {'input': 'input'}})
+        assert preview.status_code == 200, preview.text
+        assert '# Keep my comment' in preview.json()['source_text']
+        from aps_app.code.managed import parse
+        assert parse(preview.json()['source_text']).entity['steps']['read']['get'] == 'name'
+        assert client.get(url).json()['revision'] == revision
         conflict = client.post(url + '/workflow', json=body)
         assert conflict.status_code == 409 and conflict.json()['current_revision'] == revision
         submitted = client.post(url + '/jobs', json={'revision': revision, 'operation': 'run_pipeline',

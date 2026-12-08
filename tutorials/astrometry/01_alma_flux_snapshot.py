@@ -1,4 +1,4 @@
-"""Явный запрос ALMA → версия MSB с исходным XML и SHA256; без SOAP и изменения плана."""
+"""Явный запрос ALMA, версия MSB с исходным XML и SHA256; без SOAP и изменения плана."""
 
 import argparse
 import json

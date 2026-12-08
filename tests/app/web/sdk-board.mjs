@@ -36,7 +36,7 @@ try {
   const seed = page.getByLabel('Seed реализации измерений', { exact: false });
   await expect(seed).toHaveValue('17');
   await seed.fill('29');
-  await page.getByLabel('Имя версии графа', { exact: true }).fill('board-program-29');
+  await page.getByLabel('Название графа', { exact: true }).fill('board-program-29');
   const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
   const response = await saving;

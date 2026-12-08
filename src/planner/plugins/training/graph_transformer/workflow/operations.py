@@ -85,7 +85,7 @@ class Dataset(PlannerOperation):
 
 
 class Train(ExternalTrain):
-    """Обучить experimental checkpoint, сохранив исходные версии dataset и конфигурации."""
+    """Обучить модель и сохранить её вместе с настройками и ссылкой на учебные данные."""
     OPERATION = "train"
 
     def _train_datasetmanifest(self, obj, attributes):
@@ -232,7 +232,7 @@ class MergeDatasets(PlannerOperation):
 
 
 class DatasetAggregation(PlannerOperation):
-    """MSB pipeline collect→measured L3/L4→delta dataset→новая revision."""
+    """MSB pipeline collect, measured L3/L4, delta dataset, новая revision."""
     OPERATION = "dataset_aggregation"
 
     def _dataset_aggregation_datasetmanifest(self, obj, attributes):

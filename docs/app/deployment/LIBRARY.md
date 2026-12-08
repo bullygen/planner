@@ -1,8 +1,6 @@
 # Установить пакет серверного приложения
 
-Дистрибутив `aps-app` предоставляет HTTP, авторизацию, очередь, worker и
-команды `aps`/`mission-planner`. Он зависит от совместимого установленного
-`asc-mission-planner`; импорт библиотеки — `planner`.
+Пакет `aps-app` предоставляет HTTP, авторизацию, очередь, worker и команды `aps` и `mission-planner`. Установите совместимый `asc-mission-planner`. Имя для импорта в Python — `planner`.
 
 Для отдельного окружения из корня checkout:
 
@@ -32,10 +30,7 @@ python3 -m venv ~/venvs/aps-app
 python3 scripts/local_check.py -- /path/to/venv/bin/python -I scripts/app/check_supply_chain.py --output /tmp/aps-sbom.json
 ```
 
-Параметр `--models-python /path/to/models/bin/python` добавляет отдельное окружение моделей CPU. Утилита читает
-метаданные транзитивных Python-зависимостей, lock веб-клиента и состав VSIX.
-В отчёт входят версии, объявленные лицензии, файлы уведомлений и SHA-256
-поставляемых архивов. Неуказанная в пакете лицензия остаётся неизвестной.
+Параметр `--models-python /path/to/models/bin/python` добавляет CPU-окружение моделей. Утилита читает метаданные транзитивных зависимостей Python, lock веб-клиента и состав VSIX. Отчёт содержит версии, объявленные лицензии, уведомления и SHA-256 архивов. При отсутствии лицензии в метаданных она остаётся неизвестной.
 
 Локальная работа в Python без приложения — в
 [установке planner](../../planner/deployment/LIBRARY.md).

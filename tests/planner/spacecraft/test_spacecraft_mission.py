@@ -1,4 +1,4 @@
-"""Каталог → исполняемые цели → survey hierarchy → раздельная L4 completion.
+"""Каталог, исполняемые цели, survey hierarchy, раздельная L4 completion.
 
 ReplayFixture здесь проверяет контракты приложения, не физику КА.
 """

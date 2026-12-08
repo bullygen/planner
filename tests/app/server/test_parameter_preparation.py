@@ -37,7 +37,7 @@ def test_constructor_patch_preserves_accepted_world_until_new_preparation(prepar
     state = service.parameter_state(project, 'owner', ws['id'], base_revision=ws['base_revision'], object_name='world')
     assert state['parameters']['width']['value'] == 1.5
     kwargs = {'version': ws['version'], 'base_revision': ws['base_revision'], 'object_name': 'world',
-              'values': {'width': 2.5, 'world-name': 'world-v2'}, 'request_key': 'parameters'}
+              'values': {'width': 2.5}, 'auto_names': True, 'request_key': 'parameters'}
     patched = service.patch_parameters(project, 'owner', ws['id'], **kwargs)
     assert patched['status'] == 'saved' and patched['requires_preparation'], patched
     assert service.patch_parameters(project, 'owner', ws['id'], **kwargs) == patched

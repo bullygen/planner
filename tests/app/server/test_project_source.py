@@ -224,9 +224,9 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     graph['name'] = 'image-board'
     graph['steps']['measure']['attributes']['seed'] = 43
     result = patch(manifest, parsed.files, graph)
-    expected = source.replace('"svlbi-image"', '"image-board"', 1).replace(
+    expected = source.replace("'svlbi-image'", "'image-board'", 1).replace(
         'planner.synthesize(execution, seed=42)', 'planner.synthesize(execution, seed=43)')
     assert result.text == expected
     sidecar = json.loads(json.dumps(result.manifest, sort_keys=True))
     sidecar['sections']['program']['graph_name'] = 'image-editor'
-    assert replace(expected, sidecar) == expected.replace('"image-board"', '"image-editor"', 1)
+    assert replace(expected, sidecar) == expected.replace("'image-board'", "'image-editor'", 1)

@@ -33,7 +33,7 @@ const roleGroups: Record<string, string> = { inspection: groups[0], configuratio
   scheduling: groups[1], constraints: groups[2], project: groups[3], export: groups[3], science: groups[4],
   observation: groups[4], optimization: groups[5], training: groups[5] };
 const syncNames: Record<string, string> = { NOT_CONFIGURED: 'Remote не подключён', PENDING: 'Ожидает синхронизации',
-  SYNCED: 'Синхронизировано с Git', ERROR: 'Ошибка синхронизации — локальная версия сохранена', CONFLICT: 'Внешняя ветвь изменилась' };
+  SYNCED: 'Синхронизировано с Git', ERROR: 'Ошибка синхронизации — текст сохранён локально', CONFLICT: 'Внешняя ветвь изменилась' };
 
 export default function Knowledge({ project, branch, graph, catalogue, user, initialSubject, onAdd, onContext, target, onCloseTarget }: {
   project: string; branch: Branch; graph: WorkingGraph; catalogue: Catalogue; user: string; initialSubject?: string; onAdd: (operation: string) => void; onContext: (selection: Record<string, unknown>) => void; target: ArticleTarget | null; onCloseTarget: () => void;
@@ -170,7 +170,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
       if (error instanceof ApiError && error.body.draft_id && error.body.status === 'CONFLICT') {
         try {
           const draft = await request<Conflict>(base + '/doc-drafts/' + error.body.draft_id);
-          if (mounted.current) { setConflict(draft); setMessage('Версия изменилась. Ваш текст сохранён в личном черновике.'); }
+          if (mounted.current) { setConflict(draft); setMessage('Статья изменилась. Ваш текст сохранён в личном черновике.'); }
         } catch (lookupError) { if (mounted.current) setMessage('Не удалось прочитать сравнение. ' + String(lookupError)); }
       } else if (error instanceof ApiError && error.body.draft_id) {
         setMessage('Текст сохранён в личном черновике, но Git не подтвердил сохранение. Повторите отправку после восстановления службы.');
@@ -209,15 +209,15 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
         <h3>Предпросмотр</h3><div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
           rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{markdown}</Markdown></div>
         {conflict && <section className="doc-conflict"><h3>Сравнение правок</h3>
-          <div className="three-way">{[['Исходный текст', conflict.base], ['Принятая версия', conflict.current], ['Ваш текст', conflict.proposed]].map(([title, text], index) =>
+          <div className="three-way">{[['Исходный текст', conflict.base], ['Принятый текст', conflict.current], ['Ваш текст', conflict.proposed]].map(([title, text], index) =>
             <div key={title}><label htmlFor={'doc-conflict-' + index}>{title}</label><textarea id={'doc-conflict-' + index} rows={8} value={text} readOnly /></div>)}</div>
-          <p>Подготовьте итоговый текст в редакторе. Принятая версия будет заменена только после следующего сохранения.</p>
+          <p>Подготовьте итоговый текст в редакторе. Следующее сохранение заменит принятый текст.</p>
           <button onClick={() => { setBaseCommit(conflict.current_commit); setConflict(null); pending.current = null;
-            setMessage('Исходная версия обновлена. Проверьте итоговый текст и сохраните его.'); }}>Использовать текущую версию как основу</button>
+            setMessage('Исходный текст обновлён. Проверьте итоговый текст и сохраните его.'); }}>Взять за основу текущий текст</button>
         </section>}
         <button disabled={busy || !!conflict || !writable} onClick={() => void save()}>{pending.current && !busy ? 'Повторить отправку статьи' : 'Сохранить статью'}</button>
       </> : readable && article && <>
-        {article.review_required && <p role="alert">Контракт изменился. Объяснение требует проверки для текущей версии.</p>}
+        {article.review_required && <p role="alert">Контракт изменился. Проверьте описание.</p>}
         <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
           rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{article.markdown}</Markdown></div>
         <button disabled={!writable || busy} onClick={() => edit(false)}>Редактировать статью</button>
@@ -225,19 +225,19 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           onRestore={(previous, anchor) => {
             view.current++; setPath(previous.path); setSubject(previous.subject?.id ?? ''); setMarkdown(previous.markdown);
             setInitial(previous.markdown); setEditorVersion(v => v + 1); setBaseCommit(anchor); setConflict(null); setEditing(true);
-            setMessage('Выбранная версия открыта в черновике. Проверьте текст и сохраните новую версию.');
+            setMessage('Текст открыт в черновике. Проверьте и сохраните его.');
           }} />
       </>}
       {contract && <section className="generated-contract"><h2>Контракт операции</h2><p>{contract.description || 'Описание области применимости в контракте не задано.'}</p>
-        <dl><dt>Поставщик</dt><dd>{contract.provider_id} {contract.provider_version}</dd><dt>Версия контракта</dt><dd>{contract.contract_version}</dd>
+        <dl><dt>Поставщик</dt><dd>{contract.provider_id}</dd>
           <dt>Входы</dt><dd>{contract.input_types.join(', ')}</dd><dt>Результаты</dt><dd>{contract.result_types.join(', ')}</dd></dl>
         <p>Контракт установлен. Научная проверка и готовность входных данных здесь не подтверждаются.</p>
         <details><summary>Параметры из контракта</summary><pre>{JSON.stringify(contract.parameters_schema, null, 2)}</pre></details>
         <button onClick={() => onAdd(contract.id)}>Добавить операцию в граф</button>
       </section>}
     </section>
-    {target && <section className="knowledge-article" data-commit={pinned.data?.commit} aria-label="Версия статьи из квитанции">
-      <button onClick={onCloseTarget}>Закрыть версию</button>
+    {target && <section className="knowledge-article" data-commit={pinned.data?.commit} aria-label="Статья на момент запуска">
+      <button onClick={onCloseTarget}>Закрыть статью</button>
       {!readable ? <p role="alert">Для статьи нужно полное чтение проекта.</p> : pinned.error ? <p role="alert">{String(pinned.error)}</p>
         : pinned.data ? <>
           <h1>{pinned.data.path}</h1>
@@ -245,7 +245,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
             rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{pinned.data.markdown}</Markdown></div>
 
           {!editing && <button onClick={() => void open(target.path)}>Открыть текущую статью</button>}
-        </> : <p role="status">Чтение сохранённой версии…</p>}
+        </> : <p role="status">Чтение сохранённой статьи…</p>}
     </section>}
     {!target && reference && <ReferenceReader project={project} branch={branch}
       graph={branch.project.items?.[graph.definition.name]?.type==='PipelineDefinition' ? graph.definition.name : ''}

@@ -120,7 +120,7 @@ def main():
         return
     if not args.config or args.prefix or args.wheel or args.wheelhouse:
         parser.error('Для demo-trusted укажите --config с настройками rootless-установки')
-    doctor = ROOT / 'src/app/backend/aps_app/deploy/doctor.py'
+    doctor = ROOT / 'src/app/backend/deploy/doctor.py'
     probe = subprocess.run([sys.executable, '-I', doctor, '--profile', 'local', '--runtime'],
                            capture_output=True, text=True)
     if probe.returncode not in (0, 2) or not probe.stdout:

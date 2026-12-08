@@ -27,10 +27,10 @@ try {
   const graph=Object.values(data.project.items).find(v=>v.type==='PipelineDefinition' && Object.values(v.steps).some(s=>s.operation==='propose'));
   assert.ok(graph);
   await page.getByRole('button',{name:'Вычисления',exact:true}).click();
-  if (await page.getByLabel('Имя версии графа').inputValue()!==graph.name) {
+  if (await page.getByLabel('Название графа').inputValue()!==graph.name) {
     await page.getByRole('tab',{name:'Объекты',exact:true}).click();
     await page.locator('.object-list').getByRole('button',{name:graph.name+' PipelineDefinition',exact:true}).click();
-    await expect(page.getByLabel('Имя версии графа')).toHaveValue(graph.name);
+    await expect(page.getByLabel('Название графа')).toHaveValue(graph.name);
     await page.getByRole('tab',{name:'Объекты',exact:true}).click();
   }
   const [id]=Object.entries(graph.steps).find(([,s])=>s.operation==='propose');
@@ -40,8 +40,8 @@ try {
   const summary=section.locator('summary').filter({hasText:training.name});
   await summary.click();
   const selected=summary.locator('..');
-  await expect(selected).toContainText(data.revision);
-  await expect(selected).toContainText(weights.sha256);
+  await expect(selected).not.toContainText(data.revision);
+  await expect(selected).not.toContainText(weights.sha256);
   await expect(selected).toContainText(weights.size_bytes+' байт');
   console.log(JSON.stringify({project,branch,revision:data.revision,training:training.name,weights:weights.sha256,size:weights.size_bytes}));
 } finally {await browser.close();}

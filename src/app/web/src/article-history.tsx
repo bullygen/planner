@@ -26,20 +26,20 @@ export default function ArticleHistory({ project, path, head, canEdit, onRestore
     else { setAnchor(null); selectPage(0); }
   }}><summary>История статьи</summary>
     {anchor && <>
-      {anchor !== head && <button onClick={() => { setAnchor(head); selectPage(0); }}>Показать новые версии</button>}
-      {history.isPending && <p role="status">Загрузка версий…</p>}
+      {anchor !== head && <button onClick={() => { setAnchor(head); selectPage(0); }}>Показать последние изменения</button>}
+      {history.isPending && <p role="status">Загрузка истории…</p>}
       {history.error && <p role="alert">{String(history.error)}</p>}
       <ul>{history.data?.versions.map(row => <li key={row.commit}>
-        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Версия от ' + when(row.created_at) + ', ' + row.author} onClick={() => setCommit(row.commit)}>
+        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Сохранено ' + when(row.created_at) + ', ' + row.author} onClick={() => setCommit(row.commit)}>
           {when(row.created_at)}</button>
         <small>{row.author}, {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
       </li>)}</ul>
-      {offset > 0 && <button onClick={() => selectPage(Math.max(0, offset - limit))}>Предыдущие версии в списке</button>}
-      {history.data?.next_offset != null && <button onClick={() => selectPage(history.data!.next_offset!)}>Более ранние версии</button>}
+      {offset > 0 && <button onClick={() => selectPage(Math.max(0, offset - limit))}>К предыдущей странице</button>}
+      {history.data?.next_offset != null && <button onClick={() => selectPage(history.data!.next_offset!)}>Ранее сохранённые изменения</button>}
       {commit && selected.data && !selected.error && <section>
-        <label>Markdown выбранной версии<textarea readOnly value={selected.data.markdown} rows={7} /></label>
+        <label>Сохранённый текст Markdown<textarea readOnly value={selected.data.markdown} rows={7} /></label>
         <small>Операция {selected.data.subject?.id ?? 'не указана'}</small>
-        {canEdit && <button onClick={() => onRestore(selected.data!, anchor)}>Создать черновик из этой версии</button>}
+        {canEdit && <button onClick={() => onRestore(selected.data!, anchor)}>Открыть этот текст в черновике</button>}
       </section>}
       {selected.error && <p role="alert">{String(selected.error)}</p>}
     </>}

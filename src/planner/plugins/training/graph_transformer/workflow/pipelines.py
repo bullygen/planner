@@ -69,7 +69,7 @@ def dataset_pipeline(configuration, *, source):
 
 
 def training_pipeline(configuration, *, source, training, benchmark):
-    """Полный JSON DAG §48: dataset → train → benchmark → register.
+    """Полный JSON DAG §48: dataset, train, benchmark, register.
 
     Пороги benchmark задаёт вызывающий до запуска. Неуспешные критерии
     сохраняются в BenchmarkRun, но register_model отвергает такой результат.

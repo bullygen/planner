@@ -98,7 +98,7 @@ try {
     await page.getByLabel('Объект', { exact: true }).selectOption('input');
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByLabel('Поиск операции').fill('inspect');
-    await page.getByRole('button', { name: 'inspect object → object', exact: true }).click();
+    await page.getByRole('button', { name: 'inspect Вход: object. Результат: object', exact: true }).click();
     const settings = page.getByRole('tab', { name:'Настройки', exact:true });
     if (await settings.getAttribute('aria-selected') !== 'true') await settings.click();
     await page.getByLabel('get (JSON)', { exact: true }).fill('"data"');
@@ -108,7 +108,7 @@ try {
     }
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
     await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
-    await expect(page.locator('.status-strip')).toContainText('Граф сохранён в новой ревизии.');
+    await expect(page.locator('.status-strip')).toContainText('Граф сохранён.');
     if (['--source', '--workspace'].includes(mode)) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveValue(/PipelineDefinition.from_dict/);
@@ -124,7 +124,7 @@ try {
         const archive = await context.request.get(url + await page.getByRole('link', { name: 'Скачать рабочие файлы', exact: true }).getAttribute('href'));
         if (!archive.ok() || archive.headers()['content-type'] !== 'application/zip') throw new Error('Workspace export failed');
         await page.getByRole('button', { name: 'Подключить редактор', exact: true }).click();
-        await expect(page.getByLabel('Scoped token', { exact: true })).toHaveAttribute('type', 'password');
+        await expect(page.getByLabel('Подключение редактора', { exact: true })).toHaveAttribute('type', 'password');
         await expect(page.getByLabel('project_id', { exact: true })).toHaveValue(/^aps_/);
         await expect(page.getByLabel('workspace_id', { exact: true })).toHaveValue(/^[a-f0-9]{32}$/);
         await page.screenshot({ path: path.join(output, 'workspace.png'), fullPage: true });
@@ -133,14 +133,14 @@ try {
       }
       await page.screenshot({ path: path.join(output, 'source.png'), fullPage: true });
       await page.getByRole('button', { name: 'Показать блок на доске', exact: true }).click();
-      await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow');
+      await expect(page.getByLabel('Название графа')).toHaveValue('workflow');
       await expect(page.locator('.react-flow__node')).toHaveCount(2);
       await page.getByRole('button', { name: 'Создать копию графа', exact: true }).click();
-      await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow_copy');
+      await expect(page.getByLabel('Название графа')).toHaveValue('workflow_copy');
       const saving = page.waitForRequest(request => request.url().endsWith('/configure') && request.method() === 'POST');
       await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
       if ((await saving).postDataJSON().source_origin !== 'workflow') throw new Error('Graph edit lost its source origin');
-      await expect(page.locator('.status-strip')).toContainText('Граф сохранён в новой ревизии.');
+      await expect(page.locator('.status-strip')).toContainText('Граф сохранён.');
     }
     if (mode === '--submission') {
       await page.locator('.activity-tab[aria-label="Запуск"]').click();
@@ -266,19 +266,19 @@ try {
     await expect(page.locator('.window-panel:visible')).toHaveCount(0);
     await page.screenshot({ path: path.join(output, 'graph-unobstructed.png'), fullPage: true });
     // Reopen from a cached branch: a draft keeps the exact base revision and IDs.
-    await page.getByLabel('Имя версии графа').fill('unsaved_graph_version');
+    await page.getByLabel('Название графа').fill('unsaved_graph_version');
     await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
     await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
-    await expect(page.getByLabel('Имя версии графа')).toHaveValue('unsaved_graph_version');
+    await expect(page.getByLabel('Название графа')).toHaveValue('unsaved_graph_version');
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
     if (mode === '--submission') {
       const draftNodeIds = await page.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')).sort());
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       await page.locator('.object-list').getByRole('button', { name: 'workflow PipelineDefinition', exact: true }).click();
-      await expect(page.getByLabel('Имя версии графа')).toHaveValue('workflow');
+      await expect(page.getByLabel('Название графа')).toHaveValue('workflow');
       await page.locator('.graph-drafts > summary').click();
       await page.getByRole('button', { name: 'Вернуть черновик unsaved_graph_version', exact: true }).click();
-      await expect(page.getByLabel('Имя версии графа')).toHaveValue('unsaved_graph_version');
+      await expect(page.getByLabel('Название графа')).toHaveValue('unsaved_graph_version');
       await expect(page.locator('.react-flow__node')).toHaveCount(2);
       const restoredNodeIds = await page.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')).sort());
       if (JSON.stringify(restoredNodeIds) !== JSON.stringify(draftNodeIds)) throw new Error('Switching graphs changed draft node identities');
@@ -305,7 +305,7 @@ try {
       await screen.getByLabel('Объект', { exact: true }).selectOption('input');
       await screen.getByRole('button', { name: 'Добавить вход', exact: true }).click();
       await expect(screen.getByRole('button', { name: 'Сохранить граф', exact: true })).toBeDisabled();
-      await expect(screen.getByLabel('Имя версии графа')).toBeDisabled();
+      await expect(screen.getByLabel('Название графа')).toBeDisabled();
       await screen.getByRole('button', { name: 'Запустить', exact: true }).click();
       await expect(screen.getByTestId('job-result')).toContainText('"value": 4', { timeout: 15000 });
       const branchAfter = await (await operator.request.get(branchAddress)).json();

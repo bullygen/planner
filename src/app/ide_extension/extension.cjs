@@ -2,7 +2,7 @@
 
 const vscode = require('vscode');
 const { randomUUID } = require('node:crypto');
-const { WorkspaceClient } = require('./client.cjs');
+const { WorkspaceClient, connectionFromText } = require('./client.cjs');
 
 function activate(context) {
   let client, state, validation, busy = false;
@@ -39,7 +39,7 @@ function activate(context) {
       }, retained, retain, register);
     }
     if (shownHead !== state?.head_commit) { shownHead = state?.head_commit; refreshScm?.(); }
-    status.text = (state ? 'APS: ' + state.branch_id + ', v' + state.version : 'APS: подключить') + (busy ? ', команда…' : ''); };
+    status.text = (state ? 'APS: ' + state.branch_id : 'APS: подключить') + (busy ? ', команда…' : ''); };
   async function connected() {
     if (!folder()) throw new Error('Сначала откройте папку проекта.');
     if (bootstrap) {
@@ -131,7 +131,7 @@ function activate(context) {
     state = { ...state, version: result.version, head_commit: result.code_commit,
       project_manifest: Object.hasOwn(pending.changes, 'aps-project.json') ? 'aps-project.json' : null };
     validation = undefined; setStatus(); await retain('aps.pendingProjection', undefined);
-    output.appendLine('Сервер сохранил черновик проекта, v' + state.version);
+    output.appendLine('Черновик проекта сохранён');
     // A lost response must not overwrite subsequent edits in any file.
     const documents = [];
     for (const [name, text] of Object.entries(pending.changes)) {
@@ -142,7 +142,7 @@ function activate(context) {
     for (const document of documents)
       if (document.isDirty && !(await document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
     await syncSavedFiles(result, pending.changes);
-    output.appendLine('Сохранены объявленные файлы проекта, v' + state.version);
+    output.appendLine('Файлы проекта сохранены');
   }
   async function saveDocument() {
     await connected();
@@ -156,7 +156,7 @@ function activate(context) {
     const result = await client.save(pending.version, pending.path, pending.text, pending.key);
     state = { ...state, version: result.version, head_commit: result.code_commit };
     validation = undefined; setStatus(); await retain('aps.pendingEdit', undefined);
-    output.appendLine('Сохранён файл ' + pending.path + ', v' + state.version);
+    output.appendLine('Сохранён файл ' + pending.path);
     if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
     if (editor.document.isDirty && !(await editor.document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
     await syncSavedFiles(result, { [pending.path]: pending.text });
@@ -165,7 +165,7 @@ function activate(context) {
     if (!receipt.synchronized_files?.length) return;
     const revision = await client.revision(receipt.code_commit);
     const drafts = await syncGitFiles(revision, receipt.synchronized_files, changes);
-    if (drafts.length) throw new Error('Файлы сохранены в Git. Сравните локальные правки с принятой версией: ' + drafts.join(', '));
+    if (drafts.length) throw new Error('Файлы сохранены в Git. Сравните локальные правки с принятым содержимым: ' + drafts.join(', '));
   }
   async function syncGitFiles(revision, paths, submitted = {}) {
     const edits = new vscode.WorkspaceEdit(), updates = [], drafts = [];
@@ -229,13 +229,11 @@ function activate(context) {
   }
   register('aps.connect', async () => {
     if (!folder()) throw new Error('Сначала откройте папку проекта.');
-    const values = {};
-    for (const [name, prompt] of [['origin', 'HTTPS origin APS'], ['project', 'project_id'], ['workspace', 'workspace_id'], ['token', 'Scoped token APS (срок ограничен)']]) {
-      const value = await vscode.window.showInputBox({ prompt, password: name === 'token', ignoreFocusOut: true });
-      if (value === undefined) return;
-      values[name] = value;
-    }
-    const candidate = createClient(values), opened = await candidate.read();
+    const text = await vscode.window.showInputBox({
+      prompt: 'Вставьте подключение редактора из APS', password: true, ignoreFocusOut: true,
+    });
+    if (!text) return;
+    const candidate = createClient(connectionFromText(text)), opened = await candidate.read();
     await context.secrets.store(key(), JSON.stringify(candidate.value));
     client = candidate; state = opened; setStatus();
     void vscode.window.showInformationMessage('APS подключён: ' + state.branch_id);
@@ -254,13 +252,13 @@ function activate(context) {
     await connected();
     const { selection, current } = await client.request('/selection');
     if (!selection) throw new Error('Выберите блок в проекции исходника и передайте его участок в IDE.');
-    if (!current) throw new Error('Файл или ревизия изменились после передачи выделения. Передайте выделение повторно.');
+    if (!current) throw new Error('После передачи выделения изменился файл или проект. Передайте выделение повторно.');
     const checked = await filesMatch([selection.file]);
     if (checked.head_commit !== selection.code_commit || checked.current_project_revision !== selection.revision)
-      throw new Error('Версия рабочей области изменилась.');
+      throw new Error('Рабочая область изменилась.');
     const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder().uri, selection.file));
     if (document.isDirty || require('node:crypto').createHash('sha256').update(document.getText()).digest('hex') !== selection.sha256)
-      throw new Error('Текст в редакторе отличается от переданной версии.');
+      throw new Error('Текст в редакторе отличается от переданного текста.');
     const point = value => new vscode.Position(value.line, value.character);
     await vscode.window.showTextDocument(document, { selection: new vscode.Selection(point(selection.range.start), point(selection.range.end)) });
   });
@@ -300,7 +298,7 @@ function activate(context) {
     for (const path of selected) {
       const remote = await client.file(path), uri = vscode.Uri.parse('aps-compare:/' + randomUUID() + '/' + path);
       comparisons.set(uri.toString(), remote.text);
-      await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.joinPath(folder().uri, path), 'APS: сервер ↔ ' + path);
+      await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.joinPath(folder().uri, path), 'APS: сравнить с файлом ' + path);
     }
     state = { ...current, base_revision: current.current_project_revision }; validation = undefined; setStatus();
     output.appendLine('База обновлена; локальный текст сохранён. Следующая команда применит явную новую правку.');
@@ -335,8 +333,8 @@ function activate(context) {
     state = current;
     validation = undefined;
     await retain('aps.pendingApply', undefined);
-    setStatus(); output.appendLine('Версия сохранена'); output.show(true);
-    if (drafts.length) throw new Error('Граф применён. Сравните локальные правки с принятой версией файлов: ' + drafts.join(', '));
+    setStatus(); output.appendLine('Изменения сохранены'); output.show(true);
+    if (drafts.length) throw new Error('Граф применён. Сравните локальные правки с принятыми файлами: ' + drafts.join(', '));
     if (pending.scope === 'selected_function_region') output.appendLine('Запуск графа выполнит только выбранный участок. Функции подготовки мира, целей и анализа сохранены; они не выполняются этой командой.');
   });
   register('aps.runGraph', async () => {
@@ -382,7 +380,7 @@ function activate(context) {
         const current = await filesMatch(configurationValue.files);
         pending = { state: { version: current.version, base_revision: state.base_revision } };
       }
-      const name = await vscode.window.showInputBox({ prompt: 'Имя новой версии программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
+      const name = await vscode.window.showInputBox({ prompt: 'Название программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
       if (!name) return;
       pending = { ...pending, name, configuration: configurationValue, key: randomUUID() };
       await retain('aps.pendingScriptApply', pending);
@@ -436,7 +434,14 @@ function activate(context) {
     await connected();
     let pending = retained('aps.pendingPreparationPreview');
     if (!pending) {
-      const job = await vscode.window.showInputBox({ prompt: 'ID завершённого задания подготовки', value: retained('aps.lastJob') ?? '', ignoreFocusOut: true });
+      const jobs = (await client.jobs()).jobs.filter(row => row.status === 'COMPLETE');
+      if (!jobs.length) throw new Error('В этой рабочей области пока нет завершённых заданий.');
+      const choices = jobs.map((row, i) => ({
+        label: row.id === retained('aps.lastJob') ? 'Последний запуск' : 'Запуск ' + (i + 1),
+        description: row.created_at ? new Date(row.created_at).toLocaleString() : row.operation,
+        id: row.id,
+      }));
+      const job = (await vscode.window.showQuickPick(choices, { placeHolder: 'Завершённое задание подготовки' }))?.id;
       if (!job) return;
       const result = await client.job(job, true);
       const declared = result.result?.data?.outputs;
@@ -461,7 +466,7 @@ function activate(context) {
     }, null, 2) });
     await vscode.window.showTextDocument(document);
     output.appendLine(preview.status === 'conflicted' ? 'Есть конфликт имён. Задайте новые имена в генераторе и подготовьте новый снимок.'
-      : 'Снимок открыт для просмотра. Команда «Принять подготовленные мир и цели» проверит все конфигурации и создаст одну ревизию.');
+      : 'Снимок открыт для просмотра. Команда «Принять подготовленные мир и цели» проверит все конфигурации и сохранит их вместе.');
     output.show(true);
   });
   register('aps.adoptPreparation', async () => {

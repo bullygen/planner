@@ -59,7 +59,7 @@ def processing_input_form():
         'description':'Выберите генератор и обработчик. Номинальные модули проверяют только прохождение workflow.',
         'properties':{
             'type':{'const':'PipelineDefinition','x-hidden':True},
-            'name':{**text,'title':'Имя версии обработки'},
+            'name':{**text,'title':'Название обработки'},
             'profile':{'const':deepcopy(draft['profile']),'x-hidden':True},
             'repair_limit':{'const':0,'x-hidden':True},'fidelity':{'const':'workflow','x-hidden':True},
             'steps':{'type':'object','title':'Последовательность', 'x-inline':True, 'required':['analysis'],

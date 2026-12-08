@@ -30,7 +30,8 @@ test('L2/L3 board expansion is ordinary editable PipelineDefinition and preserve
   assert.equal(pipeline.steps.plan_L2.operation, 'schedule');
   assert.equal(pipeline.steps.execute_L3.operation, 'simulate');
   assert.equal(pipeline.steps.execute_L3.obj, '@plan_L2');
-  assert.equal(pipeline.steps.bind_models.attributes?.task, 'bind_experiment_system');
+  assert.deepEqual(pipeline.steps.program, {operation:'prepare', obj:'@world', attributes:{}, after:[]});
+  assert.equal(pipeline.steps.plan_L2.obj, '@program');
   const repeated = addL2L3(pipeline, 'world');
   assert.ok(repeated.steps.plan_L2_2 && repeated.steps.execute_L3_2);
   const diagram = worldProjection(world, pipeline, { world: 'world' }, {}, {});

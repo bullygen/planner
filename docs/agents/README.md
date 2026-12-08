@@ -20,7 +20,7 @@
 
 Markdown задачи передаётся вместе с кодом через Git. Исследования и планы можно сокращать после переноса решений в действующие правила или главы руководства. Сохраните постановку, итог и необходимые доказательства для продолжения. Сырые логи и пробные сборки держите во временном каталоге. В `build/screenshots` сохраняются сценарные PNG по [правилам владельца](WORKING_RULES.md#сценарии-и-проверка-интерфейса).
 
-В Codex используйте имя роли из таблицы. В клиенте с обычным субагентом передайте ему путь к тому же TOML и поручите выполнить его `developer_instructions`. Настройки модели и доступа задаёт текущая сессия. Пример передачи приведён в [задаче о настройке этого процесса](tasks/2026-12-06-agent-workflow/task.md). Основа процесса — [Research → Plan → Implement у HumanLayer](https://www.hlyr.dev/blog/advanced-context-engineering) и [передача Markdown в RPIKit](https://github.com/bostonaholic/rpikit/blob/main/skills/research-plan-implement/SKILL.md).
+В Codex используйте имя роли из таблицы. В клиенте с обычным субагентом передайте ему путь к тому же TOML и поручите выполнить его `developer_instructions`. Настройки модели и доступа задаёт текущая сессия. Пример передачи приведён в [задаче о настройке этого процесса](tasks/2026-12-06-agent-workflow/task.md). Основа процесса — [Research, Plan, Implement у HumanLayer](https://www.hlyr.dev/blog/advanced-context-engineering) и [передача Markdown в RPIKit](https://github.com/bostonaholic/rpikit/blob/main/skills/research-plan-implement/SKILL.md).
 
 ## От ручного наблюдения к исправлению
 
@@ -36,7 +36,7 @@ Markdown задачи передаётся вместе с кодом через
 | Область | Исходники и вход | Проверка и документация |
 | --- | --- | --- |
 | Библиотека planner | `src/planner` — локальный MissionPlanner, доменные модели, операции, хранение и плагины L1–L5. Wheel собирается из корня. | `scripts/planner`, `tests/planner`, [книга библиотеки](../planner/README.md) |
-| Приложение APS | `src/app/backend/aps_app` — API, права и очередь; `src/app/web` — браузер; `src/app/ide_extension` — расширение IDE. Пакет приложения описан в `src/app/pyproject.toml`. | `scripts/app`, `tests/app`, [руководство](../app/README.md). Приложение использует установленный wheel planner. |
+| Приложение APS | `src/app/backend` — API, права и очередь; `src/app/web` — браузер; `src/app/ide_extension` — расширение IDE. Пакет приложения описан в `src/app/pyproject.toml`. | `scripts/app`, `tests/app`, [руководство](../app/README.md). Приложение использует установленный wheel planner. |
 | Опыты и провайдеры | `tutorials` — пользовательские программы, `external` — адаптеры, внешние поставщики и манифесты. | [Указатель примеров](../planner/TUTORIALS.md), [маршруты девяти сценариев](goal/SCENARIOS.md) |
 | Сборка и поставка | `deploy`, `Containerfile` — установка и запуск. `scripts/checks` — общие процедуры проверок. | [Точки входа тестов](../../tests/README.md), [эксплуатация](../app/deployment/CONTAINER.md) |
 

@@ -121,10 +121,12 @@ def test_required_delivery_keeps_its_observation_required(factory):
     from pathlib import Path
     from runpy import run_path
 
-    planner, original = run_path(str(Path("tutorials/scenarios/09_system_downlink.py")))[factory]()
+    example = run_path(str(Path("tutorials/scenarios/09_system_downlink.py")))
+    planner, original = example[factory]()
     value = deepcopy(original.data)
     value["observations"][0]["optional"] = True
     value["transfers"] = value["transfers"][:1]
+    value["constraints"] = example["delivery_order"](value)
     program = compile_system_program(planner, bind_system(planner, system_product("delivery-needed", value)))
     assert not program.goals.get("record-signal").optional
     for intent, mapping in model_programs(program.scenario).values():

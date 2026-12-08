@@ -1,24 +1,19 @@
 # Подключение внешнего оптимизатора (L1)
 
-## Что нужно написать и зачем
+## Выбрать алгоритм поиска
 
-Нужна одна функция optimize(intent, context). Она переводит переменные
-эксперимента в API алгоритма и выбирает лучшие реально оценённые варианты.
-context.inputs['variables'] содержит переменные поиска; context.evaluate(candidate)
-вызывает L2–L4 с общим дисковым кэшем, а context.front(selected) оформляет
-фронт, счётчики и единицы. context.call_algorithm(function, ...) сохраняет
-ошибки планировщика при вызове callbacks внешней библиотекой.
-Собственный реестр, класс OuterEngine и учёт кэша писать не требуется.
+Опишите функцию `optimize(intent, context)`. Она передаёт переменные из `context.inputs['variables']` внешнему алгоритму. Для каждой пробы вызовите `context.evaluate(candidate)`. Каждая оценка использует выбранные L2–L4 и общий дисковый кэш. Верните отобранные оценки через `context.front(selected)`. Контекст добавит единицы и счётчики.
 
-Объявите `Module(level='L1', run=optimize, ...)` и выберите его имя
-в `intent.scenario.profile.outer`. Функция получает `ExperimentIntent`;
-`context.evaluate` считает варианты через выбранные L2–L4. Научные
-показатели доступны только при явно подключённой науке.
-Параметры вызова `optimize` перекрывают настройки задачи.
+Объявите `Module` уровня L1. Выберите его для опыта:
 
-Настройки лежат в `scenario.config['module_parameters'][module.name]`.
-[Объявление Module, блокнот, установка и проверки пакета](../architecture/EXTENSIONS.md)
-одинаковы для всех уровней; ниже — физическая задача и полный пример.
+```python
+optimizer_module.use(intent, maxiter=1, popsize=5)
+result = planner.optimize(intent, variables=variables)
+```
+
+Параметры вызова `optimize` имеют приоритет над настройками опыта. Для научной оценки подключите соответствующий L4. При вызове алгоритма с обратными вызовами используйте `context.call_algorithm`. Эта функция передаёт ошибки оценки и запрос остановки.
+
+[Объявление модуля и установка в worker](../architecture/EXTENSIONS.md)
 
 ## Пример: SciPy: дифференциальная эволюция
 
@@ -123,7 +118,7 @@ ScipyPlanOptimizer.optimize(intent, variables, evaluator, directory,
 
 ## Вызов общей операции
 
-Алгоритм выбирается именем `example-scipy-de` в `scenario.profile.outer`.
+Выберите алгоритм вызовом `optimizer_module.use(intent)`.
 Его собственные параметры передаются одним словарём:
 
 ```python

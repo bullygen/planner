@@ -12,12 +12,12 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / 'src/app/web'
-ASSETS = ROOT / 'src/app/backend/aps_app/web_assets'
+ASSETS = ROOT / 'src/app/backend/web_assets'
 
 
 def schema_sources():
-    names = ('scripts/app/export_form_schemas.py', 'src/app/backend/aps_app/catalogue/forms.py',
-             'src/app/backend/aps_app/catalogue/manifest.py', 'src/app/web/compile-forms.mjs',
+    names = ('scripts/app/export_form_schemas.py', 'src/app/backend/catalogue/forms.py',
+             'src/app/backend/catalogue/manifest.py', 'src/app/web/compile-forms.mjs',
              'src/app/web/package-lock.json')
     return {name: checksum(ROOT / name) for name in names}
 

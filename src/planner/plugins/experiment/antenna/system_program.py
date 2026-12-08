@@ -1,4 +1,4 @@
-"""Общие наблюдения → совместные сканы одной подготовленной антенной сети."""
+"""Составить совместные сканы подготовленной антенной сети по программе наблюдений."""
 from planner.domain import Goals, ObservationGoal
 from planner.errors import PlannerError
 from planner.runtime.system_timing import request_windows

@@ -1,4 +1,4 @@
-"""Общие обязательные предикаты L2 → native GDS, отдельно от soft пригодности."""
+"""Общие обязательные предикаты L2 для GDS, отдельно от soft пригодности."""
 
 from planner.domain.formula_constraints import formula_satisfied
 from planner.domain.precedence import precedence_satisfied

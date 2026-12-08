@@ -11,7 +11,7 @@ from planner.plugins.science_channels import TASKS as SCIENCE_TASKS
 
 
 def test_composed_workflow_uses_one_boundary_for_all_three_runs(tmp_path):
-    """GDS → antenna model → nominal L4 → saved project; no experiment-specific validator."""
+    """GDS, antenna model, nominal L4, saved project; no experiment-specific validator."""
     class ValidatedPlanner(MissionPlanner):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)

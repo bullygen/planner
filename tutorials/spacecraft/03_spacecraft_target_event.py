@@ -1,4 +1,4 @@
-"""Spacecraft: событие во время первой экспозиции → новая цель → native L3.
+"""Spacecraft: событие во время первой экспозиции, новая цель, native L3.
 
 python tutorials/spacecraft/03_spacecraft_target_event.py --output build/certification/target-event.json
 Нужны закреплённые GDS/SOAP. Прибор и состояние учебные; две реальные команды

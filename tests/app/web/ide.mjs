@@ -146,10 +146,10 @@ try {
     await page.keyboard.press('Escape');
   }
   await command('APS: Подключить рабочую область');
-  for (const [prompt, value] of [['HTTPS origin APS', apiUrl], ['project_id', project.project_id], ['workspace_id', ws.id], ['Scoped token APS', token.token]]) {
-    await expect(page.locator('.quick-input-widget')).toContainText(prompt);
-    const input = page.locator('.quick-input-widget .input'); await input.fill(value); await page.keyboard.press('Enter');
-  }
+  await expect(page.locator('.quick-input-widget')).toContainText('Вставьте подключение редактора');
+  const input = page.locator('.quick-input-widget .input');
+  await input.fill(JSON.stringify({ origin: apiUrl, project: project.project_id, workspace: ws.id, token: token.token }));
+  await page.keyboard.press('Enter');
   await expect(page.locator('.statusbar')).toContainText('APS: work', { timeout: 15000 });
   await mark('connected_ms');
   // Open the real local document through VS Code's file picker.
@@ -164,7 +164,7 @@ try {
   await expect.poll(() => readFile(path.join(folder, fileName), 'utf8')).toBe(edited);
   await command(mode === 'script' ? 'APS: Применить программу' : 'APS: Применить граф');
   if (mode === 'script') {
-    await expect(page.locator('.quick-input-widget')).toContainText('Имя новой версии программы', { timeout: 15000 });
+    await expect(page.locator('.quick-input-widget')).toContainText('Название программы', { timeout: 15000 });
     await page.locator('.quick-input-widget .input').fill('from_ide');
     await page.keyboard.press('Enter');
   }

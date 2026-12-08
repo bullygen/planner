@@ -1,4 +1,4 @@
-"""Spacecraft, §30 vision_spacecraft: ToO → immutable past → локальный L2/L3.
+"""Spacecraft, §30 vision_spacecraft: ToO, immutable past, локальный L2/L3.
 
 Модуль не входит в antennaarray. Текущее состояние — реальные отсчёты L3;
 SOAP продолжает расчёт replay из исходной эпохи, не из неполного checkpoint.

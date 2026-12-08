@@ -126,7 +126,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         onJob(accepted.job_id);
       }
       retain({ base: version.revision, name: 'План ' + new Date().toLocaleString('ru-RU').replaceAll(':','-'), edits: {} });
-      setMessage('Версия ' + pending.body.name + ' сохранена.'); props.onRevision();
+      setMessage('План сохранён.'); props.onRevision();
     } catch (reason) {
       setError(String(reason));
       if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500) {
@@ -203,7 +203,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         else { const {locked: _, ...timing}=draft.edits[id]; const edits={...draft.edits};
           if(timing.start_s===action.start_s && timing.duration_s===action.duration_s) delete edits[id]; else edits[id]=timing;
           retain({...draft,edits}); }
-      }} />Закрепить в новой версии</label>}</div>}
+      }} />Закрепить в изменённом плане</label>}</div>}
     {Object.keys(draft.edits).length>0 && <p>Изменено действий: {Object.keys(draft.edits).length}. Требуется новый расчёт L2 и зависимых результатов L3–L5.
       <button disabled={!canEdit} onClick={() => retain({...draft, edits:{}})}>Сбросить правки</button></p>}
     {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
@@ -212,16 +212,16 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {plan.diagnostics.engine && <p>Планировщик — {plan.diagnostics.engine.name} {plan.diagnostics.engine.plugin_version}</p>}
       {plan.diagnostics.search_window_s && <p>Область поиска, с — {plan.diagnostics.search_window_s.join(' … ')}</p>}
       {plan.diagnostics.gds_grid_cells !== undefined && <p>Ячеек GDS — {plan.diagnostics.gds_grid_cells}</p>}
-      {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы — {plan.diagnostics.solver_calls.map(key=>methodNames[key] ?? key).join(' → ')}</p>}
+      {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы — {plan.diagnostics.solver_calls.map(key=>methodNames[key] ?? key).join(', ')}</p>}
       {plan.diagnostics.stop_reason && <p>{plan.diagnostics.stop_reason}</p>}
       {plan.diagnostics.gds_counters && <details><summary>Счётчики GDS</summary><pre>{shownJson(plan.diagnostics.gds_counters)}</pre></details>}
       {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние — {row.station_id ?? row.action_id}</summary>
         <pre>{shownJson(row.entry_state)}</pre></details>)}</details>}
-    {plan.repair_receipt != null && <details><summary>Квитанция ремонта</summary><pre>{'Результат связан с проверенной исходной версией.'}</pre></details>}
+    {plan.repair_receipt != null && <details><summary>Квитанция ремонта</summary><pre>{'Результат относится к проверенному исходному плану.'}</pre></details>}
     {plan.program_source && <p>Исходная программа — {plan.program_source}. При правке времени будут пересобраны цели наблюдений и передач.</p>}
-    {editable && <><div className="calendar-controls"><label>Имя версии плана<input value={draft.name} disabled={!canEdit}
+    {editable && <><div className="calendar-controls"><label>Название плана<input value={draft.name} disabled={!canEdit}
       onChange={e => retain({...draft,name:e.target.value})} /></label>
-      <button disabled={!canEdit || !draft.name.trim()} onClick={() => void submit('save')}>Сохранить версию</button>
+      <button disabled={!canEdit || !draft.name.trim()} onClick={() => void submit('save')}>Сохранить план</button>
       <button disabled={!canEdit || !canRun || !draft.name.trim()} onClick={() => void submit('check')}>{plan.program_source && Object.keys(draft.edits).length ? 'Пересобрать и проверить программу' : 'Проверить в очереди'}</button></div>
       <details><summary>Ремонт расписания</summary><div className="calendar-controls">
         {methods.length>0 && <label>Алгоритм ремонта<select value={method} onChange={e=>setMethod(e.target.value)}>
@@ -231,7 +231,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         {scope !== 'global' && <label>Начало ремонта, с<input type="number" value={repairStart} onChange={e => setRepairStart(e.target.value)} /></label>}
         {scope === 'local' && <label>Конец ремонта, с<input type="number" value={repairEnd} onChange={e => setRepairEnd(e.target.value)} /></label>}
         <button disabled={!canEdit || !canRun || !draft.name.trim() || !!plan.program_source && Object.keys(draft.edits).length > 0} onClick={() => void submit('repair')}>Ремонт в очереди</button></div></details>
-      {draft.base !== branch.revision && !draft.pending && <button onClick={() => retain({...draft,base:branch.revision})}>Использовать текущую ревизию ветви</button>}
+      {draft.base !== branch.revision && !draft.pending && <button onClick={() => retain({...draft,base:branch.revision})}>Использовать текущие данные ветви</button>}
       {draft.pending && <button disabled={busy} onClick={() => void submit(draft.pending!.mode)}>Повторить неподтверждённое действие</button>}</>}
     </details>{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}</>;
 }
@@ -240,14 +240,15 @@ export default function Calendar(props: Props) {
   const { project, branch, user } = props, root = projectUrl(project);
   const dialog = useRef<HTMLDialogElement>(null);
   const storage = JSON.stringify(['aps-calendar-source', user, project, branch.branch_id]);
-  const [job, setJob] = useState(() => sessionStorage.getItem(storage) ?? ''), [other, setOther] = useState('');
+  const [job, setJob] = useState(() => sessionStorage.getItem(storage) ?? '');
+  const [allBranches, setAllBranches] = useState(false);
   type Choice = { step: string | null; name: string; variant?: string; available?: boolean; objectives?: Record<string, number>; units?: Record<string,string> };
   const choiceKey = (row: Choice) => row.variant === undefined ? row.step ?? '' : JSON.stringify([row.step,row.variant]);
   const [selection, setSelection] = useState<string | null>(() => sessionStorage.getItem(storage + ':output'));
-  function openJob(id: string) { setOther(''); setJob(id); setSelection(null); sessionStorage.removeItem(storage + ':output'); sessionStorage.setItem(storage,id); }
+  function openJob(id: string) { setJob(id); setSelection(null); sessionStorage.removeItem(storage + ':output'); sessionStorage.setItem(storage,id); }
   useEffect(() => { const element=dialog.current; element?.showModal(); return () => element?.close(); }, []);
-  const jobs = useInfiniteQuery({ queryKey: ['calendar-runs', project, branch.branch_id], initialPageParam:0,
-    queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?limit=20&offset=' + pageParam),
+  const jobs = useInfiniteQuery({ queryKey: ['calendar-runs', project, branch.branch_id, allBranches], initialPageParam:0,
+    queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string;branch_id:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?limit=20&offset=' + pageParam + '&all_branches=' + allBranches),
     getNextPageParam:(page,_,offset) => page.runs.length===20 ? offset+20 : undefined, refetchInterval:4000 });
   const state = useQuery({ queryKey:['calendar-job',project,job], enabled:!!job, queryFn:()=>request<Job>(root+'/jobs/'+job),
     refetchInterval:q=>['COMPLETE','FAILED','CANCELLED','INTERRUPTED'].includes(q.state.data?.status ?? '') ? false : 1200 });
@@ -259,9 +260,9 @@ export default function Calendar(props: Props) {
   const runs=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
   return <dialog className="calendar-dialog" ref={dialog} aria-labelledby="calendar-title" onCancel={props.onClose}>
     <header><h2 id="calendar-title">Календарь расписания</h2><button onClick={props.onClose}>Закрыть календарь</button></header>
-    <div className="calendar-controls"><label>Задание ветви<select value={job} onChange={e=>openJob(e.target.value)}>
+    <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
-      {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)})</option>)}</select></label>
+      {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)}){allBranches && ', ' + readableName(r.branch_id, 'ветвь')}</option>)}</select></label>
       {jobs.hasNextPage && <button onClick={()=>void jobs.fetchNextPage()}>Ещё задания</button>}
       {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Выход расписания<select aria-label="Выход расписания"
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
@@ -270,10 +271,10 @@ export default function Calendar(props: Props) {
           {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : row.step==='check'?'После проверки':row.step==='schedule'?'После планирования':row.step==='repair'?'После ремонта':readableName(row.step ?? row.name,'Расписание')}</option>)}</select></label>}
       {outputs.hasNextPage && <button onClick={()=>void outputs.fetchNextPage()}>Ещё варианты</button>}</div>
     {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>k+' '+v+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
-    <details><summary>Задание из другой ветви</summary><label>ID задания<input value={other} onChange={e=>setOther(e.target.value)} /></label>
-      <button disabled={!/^[a-f0-9]{32}$/.test(other)} onClick={e=>{ openJob(other); e.currentTarget.closest('details')?.removeAttribute('open'); }}>Открыть задание</button></details>
+    <label><input type="checkbox" checked={allBranches} onChange={event => setAllBranches(event.target.checked)} />
+      Задания всех ветвей</label>
     {job && state.data && state.data.status!=='COMPLETE' && <p role="status">{state.data.status}</p>}
-    {state.data?.error != null && <pre role="alert">{JSON.stringify(state.data.error,null,2)}</pre>}
+    {state.data?.error != null && <pre role="alert">{shownJson(state.data.error)}</pre>}
     {(jobs.error || state.error || outputs.error) && <p role="alert">{String(jobs.error ?? state.error ?? outputs.error)}</p>}
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
     {chosen && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} />}

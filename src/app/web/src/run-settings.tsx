@@ -1,6 +1,8 @@
 import { budgetErrors, budgetFields, environmentError } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from './submission.ts';
 
+import {readableName} from './presentation.ts';
+
 export default function RunSettings({ options, budget, environment, disabled, onBudget, onEnvironment, requireEnvironment = false, queue='worker' }:
   { options: RunOptions | undefined; budget: Budget | null; environment: EnvironmentChoice; disabled: boolean;
     onBudget: (value: Budget) => void; onEnvironment: (value: EnvironmentChoice) => void; requireEnvironment?: boolean; queue?:'worker'|'trainer' }) {
@@ -8,16 +10,16 @@ export default function RunSettings({ options, budget, environment, disabled, on
   const selected = environment ? environment.id + ':' + environment.revision : '';
   const choiceError = environmentError(environment, options);
   const errors = budgetErrors(budget, options.budget.limits[queue]);
-  return <section className="run-settings"><p className="run-summary">{environment?.id ?? 'Текущее окружение '+queue}, {Number.isFinite(budget.cpu_count) ? budget.cpu_count : '—'} CPU, {Number.isFinite(budget.rss_bytes) ? budget.rss_bytes / 1024 ** 2 : '—'} MiB</p>
+  return <section className="run-settings"><p className="run-summary">{environment ? readableName(options.environments.find(row=>row.id===environment.id)?.label,'Выбранное окружение') : 'Текущее окружение '+queue}, {Number.isFinite(budget.cpu_count) ? budget.cpu_count : '—'} CPU, {Number.isFinite(budget.rss_bytes) ? budget.rss_bytes / 1024 ** 2 : '—'} MiB</p>
     <fieldset disabled={disabled}>
       <label>Вычислительное окружение<select aria-label="Вычислительное окружение" value={selected} onChange={event => {
         const row = options.environments.find(item => item.id + ':' + item.revision === event.target.value);
         onEnvironment(row ? { id: row.id, revision: row.revision, manifest_digest: row.manifest_digest } : null);
       }}><option value="">{requireEnvironment ? 'Выберите окружение с образом' : 'Текущее окружение '+queue}</option>
         {environment && !options.environments.some(row => row.id + ':' + row.revision === selected)
-          && <option value={selected} disabled>{environment.id}, прежняя версия {environment.revision}</option>}
+          && <option value={selected} disabled>Прежнее окружение недоступно</option>}
         {options.environments.map(row => <option key={row.id} value={row.id + ':' + row.revision} disabled={!row.available}>
-          {row.label}, версия {row.revision}{row.available ? '' : row.reason === 'disabled' ? ' — отключено' : ' — исполнитель недоступен'}
+          {readableName(row.label,'Окружение')}{row.available ? '' : row.reason === 'disabled' ? ' — отключено' : ' — исполнитель недоступен'}
         </option>)}</select></label>
       <small>Окружение и входы закрепляются при приёме заявки. Наличие пакета не подтверждает готовность научных данных.</small>
       {choiceError && <p role="alert">{choiceError}</p>}

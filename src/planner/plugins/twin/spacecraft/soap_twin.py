@@ -165,7 +165,7 @@ class SoapTwin:
                                 routine_state_sources=["clock", "soap_telemetry", "soap_ephemeris", "spacecraft_resources"])
 
     def with_inputs(self, inputs):
-        """Привязать station_id → допуск приёмника к отдельной копии модели."""
+        """Привязать station_id с допуском приёмника к отдельной копии модели."""
         from planner.plugins.experiment.data_transport.reception import read_receiver_admission
         if not isinstance(inputs, dict):
             raise PlannerError("RECEIVER_ADMISSION_INVALID", "Нужен словарь станций и допусков")

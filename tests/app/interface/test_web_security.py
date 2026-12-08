@@ -124,7 +124,7 @@ def test_https_default_and_login_backoff(tmp_path):
 
 
 def test_browser_job_edit_recheck_plots_and_portable_bundle(server, tmp_path):
-    """Полный HTTP путь: snapshot → worker → inspector → ручная правка → запрет L3."""
+    """Полный HTTP путь: snapshot, worker, inspector, ручная правка, запрет L3."""
     app, client = server
     login(client)
     assert client.post("/api/projects", json={"id": "science"}).status_code == 200

@@ -20,19 +20,19 @@ type Evidence={input_goals:GoalInput[];origin:SolverOrigin;search:Search|null;ru
 const fmt=(v:number|null|undefined)=>v==null?'не записано':v.toLocaleString('ru-RU',{maximumSignificantDigits:6});
 
 export function SlotOrigin({origin,draft}:{origin:SolverOrigin;draft:boolean}){
-  const calls=origin.methods.map(m=>methodNames[m] ?? readableName(m)).join(' → ');
+  const calls=origin.methods.map(m=>methodNames[m] ?? readableName(m)).join(', ');
   const name=origin.engine==='gds' ? 'GDS' : readableName(origin.engine ?? '','поставщик не записан');
   const display=origin.methods.length===1 && (origin.methods[0]==='solve_gds' && origin.engine==='gds' ||
     origin.methods[0]==='scipy.optimize.linear_sum_assignment') ? calls : [name,calls].filter(Boolean).join(', ');
   return <div className="slot-origin" aria-label="Происхождение расписания">
     <span title={origin.engine ?? undefined}><b>Решатель</b> {origin.edited?'Ручная правка':display}{draft?' (черновик)':''}</span>
-    {origin.learned && <span title={origin.learned.mode ?? undefined}>Модель {origin.learned.model_id}, {modelModes[origin.learned.mode ?? ''] ?? origin.learned.mode}
+    {origin.learned && <span title={origin.learned.mode ?? undefined}>Модель {readableName(origin.learned.model_id,'обучения')}, {modelModes[origin.learned.mode ?? ''] ?? origin.learned.mode}
       {origin.learned.fallback===true && ', возврат к базовому решателю: '+(origin.learned.reason ?? 'причина не записана')}
       {origin.learned.repair_calls!=null && ', вызовы ремонта: '+origin.learned.repair_calls}</span>}
-    {origin.external && <span>Внешняя модель, {origin.external.module}, {origin.external.model}
+    {origin.external && <span>Внешняя модель, {origin.external.module}, {readableName(origin.external.model,'обучения')}
       {origin.external.fallback && ', возврат к базовому решателю: '+origin.external.fallback}
       {origin.external.repaired && ', исходное предложение '+origin.external.initial_status+', выполнен ремонт'}</span>}
-    {origin.compiled && <span>{origin.learned || origin.external || origin.candidates_only?'Варианты стартов':'Старты рассчитаны'} asc-gds {origin.version}{origin.partial?' (часть вариантов)':''}</span>}
+    {origin.compiled && <span>{origin.learned || origin.external || origin.candidates_only?'Варианты стартов':'Старты рассчитаны'} asc-gds{origin.partial?' (часть вариантов)':''}</span>}
     {Boolean(origin.empty) && <span>Допустимых стартов нет</span>}
   </div>;
 }

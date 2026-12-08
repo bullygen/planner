@@ -49,7 +49,7 @@ try {
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await page.getByRole('button',{name:'Вычисления',exact:true}).click();
-  await expect(page.getByLabel('Имя версии графа')).toHaveValue(expected.graph);
+  await expect(page.getByLabel('Название графа')).toHaveValue(expected.graph);
   for(const trained of expected.trained){
     const node=page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+trained.id+'"]');
     await node.scrollIntoViewIfNeeded();
@@ -63,10 +63,11 @@ try {
     await section.getByText('Веса завершённых запусков',{exact:true}).click();
     const result=section.locator('[data-training-job="'+job+'"]');
     await expect(result).toContainText(trained.name);
-    await expect(result).toContainText(expected.revision);
-    await expect(result).toContainText(trained.sha256);
+    await expect(result).not.toContainText(expected.revision);
+    await expect(result).not.toContainText(trained.sha256);
     await expect(result).toContainText(trained.bytes+' байт');
-    for(const value of Object.values(trained.source))await expect(result).toContainText(value);
+    if(trained.source.module)await expect(result).toContainText(trained.source.module);
+    for(const value of Object.values(trained.source).filter(value=>/^[0-9a-f]{64}$/.test(value)))await expect(result).not.toContainText(value);
     const inspector=page.getByRole('tab',{name:'Настройки',exact:true});
     if(await inspector.getAttribute('aria-selected')==='true')await inspector.click();
   }

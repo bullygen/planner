@@ -15,8 +15,8 @@ try{
   await page.getByLabel('Рабочая ветвь').fill(branch);await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await page.getByRole('button',{name:'Календарь',exact:true}).click();
   const pane=page.getByRole('dialog',{name:'Календарь расписания'});
-  await pane.getByText('Задание из другой ветви',{exact:true}).click();await pane.getByLabel('ID задания',{exact:true}).fill(job);
-  await pane.getByRole('button',{name:'Открыть задание',exact:true}).click();
+  await pane.getByLabel('Задания всех ветвей').check();
+  await pane.getByLabel('Задание проекта').selectOption(job);
   await pane.getByLabel('Выход расписания').selectOption('check');
   const picker=await openSelection(pane);
   await picker.getByLabel('Найти величину').fill('Измеренная задержка');

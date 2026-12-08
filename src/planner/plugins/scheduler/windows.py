@@ -11,7 +11,7 @@ from planner.plugins.scheduler.mission import refine_next_window
 
 
 def session_hierarchy(schedule, windows):
-    """Зафиксировать фактические действия: сеанс → окно → действие и его физическая подготовка."""
+    """Зафиксировать фактические действия: сеанс, окно, действие и его физическая подготовка."""
     require_checked(schedule)
     root = PlanNode(name="windowed-plan", level="session", mode="FROZEN", goals=schedule.goals.clone(),
         contract=BlockContract(name="session-contract", duration={"nominal": schedule.scenario.horizon_s},

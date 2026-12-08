@@ -1,3 +1,4 @@
+import {technicalField} from './presentation.ts';
 import { Component, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Form from '@rjsf/core';
@@ -92,7 +93,7 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
   }
   return <Tag className="contract-form" onSubmit={event => { event.preventDefault(); onSubmit?.(data); }}>
     {Object.entries(descriptor.schema.properties ?? {}).map(([key, definition]) => {
-      if (!definition || typeof definition !== 'object') return null;
+      if (technicalField(key) || !definition || typeof definition !== 'object') return null;
       const field = definition as RJSFSchema;
       const locked = disabled || !!field.readOnly || !!field['x-fixed'] || field.const !== undefined || !!readOnlyFields?.includes(key);
       const required = descriptor.schema.required?.includes(key) ?? false;
@@ -149,7 +150,7 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
     </section>;
     return <ProviderFields key={id} {...{ descriptor, data, disabled, onChange, onSubmit, submitLabel, tagName, readOnlyFields }} />;
   }
-  if (!validator) return <p role="status">Для этой версии схемы форма ещё не собрана. Используйте JSON; сохранение проверяет сервер.</p>;
+  if (!validator) return <p role="status">Для этой схемы пока нет формы. Используйте JSON; сохранение проверяет сервер.</p>;
   return <FormBoundary key={id}><div className="contract-form">
     {context && id==='input:spacecraft_model' && <PassportFields {...{context,data,onChange,disabled}}/>}
     <Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}

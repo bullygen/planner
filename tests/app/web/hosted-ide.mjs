@@ -240,7 +240,7 @@ try {
     if (generatorCase.synchronized?.length) await expect.poll(async()=>await readFile(path.join(meta.folder,file),'utf8')===expected).toBe(true);
     await command('APS: Закрепить генератор объекта');
     for (const [prompt,value] of [['Имя подготовленного объекта проекта',generatorCase.object],
-                                   ['Имя новой версии программы',generatorCase.script]]) {
+                                   ['Название программы',generatorCase.script]]) {
       await expect(frame.getByText(prompt,{exact:false}).first()).toBeVisible();
       await frame.locator('.quick-input-widget .input').fill(value);
       await page.keyboard.press('Enter');
@@ -418,7 +418,7 @@ try {
     await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 150, y: 20 } });
     await command('APS: Закрепить генератор объекта');
     for (const [prompt, value] of [['Имя подготовленного объекта проекта', 'carrier-and-instruments-v2'],
-      ['Имя новой версии программы', 'ide-preparation-v3']]) {
+      ['Название программы', 'ide-preparation-v3']]) {
       await expect(frame.getByText(prompt, { exact: false }).first()).toBeVisible();
       await frame.locator('.quick-input-widget .input').fill(value); await page.keyboard.press('Enter');
     }

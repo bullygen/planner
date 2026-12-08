@@ -4,7 +4,7 @@ export type Fields = { argv: string; environment: string; inputs: string; seed: 
 type Field = keyof Execution;
 const keys = ['argv', 'environment', 'inputs', 'seed', 'runtime_digest'] as const;
 export const fieldNames: Record<Field, string> = { argv: 'Аргументы программы', environment: 'Переменные APS_USER',
-  inputs: 'Входные ArtifactRef', seed: 'Seed подготовки', runtime_digest: 'Окружение' };
+  inputs: 'Входные файлы', seed: 'Seed подготовки', runtime_digest: 'Окружение' };
 
 export function fields(value: Execution): Fields {
   return { argv: JSON.stringify(value.argv), environment: JSON.stringify(value.environment),

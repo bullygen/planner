@@ -50,7 +50,7 @@ export default function ProjectReviews({ project, branch, revision, user, canPro
         <option value="">Выберите предложение</option>{rows.map(r => <option value={r.id} key={r.id}>{r.title}, {r.source_branch}, {status[r.status]}</option>)}
       </select></label>}
       {list.hasNextPage && <button onClick={() => void list.fetchNextPage()}>Ещё предложения</button>}
-      {row && <><p>{status[row.status]}, {row.source_branch} → main</p>
+      {row && <><p>{status[row.status]}, из {row.source_branch} в main</p>
         <small>Автор, {row.author_name ?? 'Участник проекта'}</small>
         {row.reviewer && <small>Решение, {row.reviewer_name ?? 'Владелец проекта'}</small>}
         {row.decision_note && <p>{row.decision_note}</p>}
@@ -58,7 +58,7 @@ export default function ProjectReviews({ project, branch, revision, user, canPro
           {preview.error ? <p role="alert">{String(preview.error)}</p> : preview.data && <>
             <p>Изменённые объекты, {preview.data.changed.join(', ')}</p>
             {!!preview.data.conflicts.length && <p role="alert">Требуется согласование, {preview.data.conflicts.join(', ')}</p>}
-            <details><summary>Сравнить предложение с исходной версией</summary>{difference(row.base_revision, row.source_revision)}</details>
+            <details><summary>Сравнить с исходным состоянием</summary>{difference(row.base_revision, row.source_revision)}</details>
             {preview.data.target !== row.base_revision && <details><summary>Сравнить с текущей main</summary>{difference(preview.data.target, row.source_revision)}</details>}
           </>}
           {owner && <><label>Пояснение автору<textarea value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>

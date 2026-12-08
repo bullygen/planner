@@ -73,7 +73,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
           context={actions.context} disabled={!actions.editable} readOnlyFields={['id']}
           rootData={actions.world} rootPath={['data', chosen.section, chosen.index]} onRootChange={actions.update}
           onChange={value => { const next = structuredClone(actions.world!); next.data[chosen.section][chosen.index] = value; actions.update(next); }} />
-          <p>Правки остаются в черновике. Закройте таблицу и сохраните новую версию мира.</p></SourceCollection>
+          <p>Правки остаются в черновике. Закройте таблицу и сохраните мир.</p></SourceCollection>
           : <pre>{shownJson(chosen.value)}</pre>}
       </aside>}
     </div></> : <div className="goals-body"><div className="goals-table-scroll"><table><caption>Каталог объектов, найдено {sourceMatches.length}</caption>

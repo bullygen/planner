@@ -1,4 +1,4 @@
-import {readableName} from './presentation.ts';
+import {readableName, technicalField} from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { getDefaultRegistry } from '@rjsf/core';
@@ -22,8 +22,8 @@ const choiceKeys = ['x-options-from', 'x-project-types', 'x-project-input', 'x-e
 const keyOf = (name: string, adapter?: string) => JSON.stringify([name, adapter ?? null]);
 
 function DeclaredObjectField(props: FieldProps) {
-  const properties = Object.fromEntries(Object.entries(props.schema.properties ?? {}).filter(([, child]) =>
-    typeof child !== 'object' || !(child as any)[ADDITIONAL_PROPERTY_FLAG]));
+  const properties = Object.fromEntries(Object.entries(props.schema.properties ?? {}).filter(([key, child]) =>
+    !technicalField(key) && (typeof child !== 'object' || !(child as any)[ADDITIONAL_PROPERTY_FLAG])));
   // Extra MSB metadata remains in formData/JSON. Only declared fields belong in
   // the subject form; schema/ledger objects are not inferred editable controls.
   return <native.ObjectField {...props} schema={{ ...props.schema, properties, additionalProperties: false }} />;

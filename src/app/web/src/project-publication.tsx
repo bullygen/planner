@@ -10,8 +10,8 @@ type Source = { source_text: string; source_hash: string; source_path?: string; 
   manifest?: unknown; workspace?: { code_commit?: string } };
 export function SoapTables({tables}: {tables: Branch['soap_tables']}) {
   if (!tables) return null;
-  if (!tables.length) return <p>В этой ревизии нет закреплённых таблиц SOAP. Для запуска потребуются входы модели.</p>;
-  return <details><summary>Таблицы SOAP в ревизии ({tables.length})</summary>
+  if (!tables.length) return <p>Для этого снимка таблицы SOAP не выбраны. Для запуска потребуются входы модели.</p>;
+  return <details><summary>Таблицы SOAP ({tables.length})</summary>
     <ul>{tables.map(table => <li key={table.name}>{table.name}, {table.size_bytes.toLocaleString('ru-RU')} байт</li>)}</ul>
   </details>;
 }
@@ -52,9 +52,9 @@ export function PublicationSettings({ project, revision }: { project: string; re
   }
   if (state.error) return <p role="alert">{String(state.error)}</p>;
   return <section aria-label="Публикация проекта" data-revision={state.data?.revision}><h3>Публикация проекта</h3>
-    <p>{state.data?.revision ? (state.data.revision === revision ? 'Выбранная версия опубликована' : 'Опубликована другая версия') : 'Приватный проект'}</p>
+    <p>{state.data?.revision ? (state.data.revision === revision ? 'Выбранный снимок опубликован' : 'Опубликован другой снимок') : 'Приватный проект'}</p>
     <p>Пользователи этой установки APS смогут открыть выбранный снимок и исходники его графов.</p>
-    <button disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}>Опубликовать выбранную ревизию</button>
+    <button disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}>Опубликовать выбранный снимок</button>
     {state.data?.revision && <button disabled={busy} onClick={() => void change(null)}>Снять публикацию</button>}
     {error && <p role="alert">{error}</p>}
   </section>;
@@ -75,7 +75,7 @@ export function ForkForm({ project, revision, user, onCopy }: { project: string;
       onCopy(result.project_id);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
-  return <details><summary>Форк в мой проект</summary><p>Копия выбранной ревизии будет приватной. Вы станете владельцем.</p>
+  return <details><summary>Форк в мой проект</summary><p>Копию сможете открыть вы и приглашённые участники. Вы станете владельцем.</p>
     <form onSubmit={e => { e.preventDefault(); void submit(); }}><label>Название копии<input required maxLength={256} value={title}
       disabled={busy} onChange={e => setTitle(e.target.value)} /></label><button disabled={busy}>Создать независимый проект</button></form>
     {error && <p role="alert">{error}</p>}</details>;
@@ -101,7 +101,7 @@ export function PublishedProject({ info, user, onBack, onCopy }: { info: Publish
     queryFn: () => request<{ scope_key: string }>(root + '/status'), refetchInterval: 4000, refetchIntervalInBackground: true, gcTime: 0 });
   const view = useQuery({ queryKey: ['published', info.id, info.revision, access.data?.scope_key], enabled: !!access.data && !access.error,
     queryFn: () => request<{ project: Branch['project']; soap_tables?: Branch['soap_tables']; title: string; revision: string; full_read: boolean }>(root), gcTime: 0 });
-  return <main className="projects project-history"><header><h1>Публичная версия</h1><button onClick={onBack}>К проектам</button></header>
+  return <main className="projects project-history"><header><h1>Опубликованный проект</h1><button onClick={onBack}>К проектам</button></header>
     {access.error || view.error ? <p role="alert">{String(access.error ?? view.error)}</p> : view.data && <><h2>{view.data.title}</h2>
 
       <details><summary>Снимок конфигурации</summary><pre>{shownJson(view.data.project)}</pre></details>

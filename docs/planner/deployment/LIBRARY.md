@@ -1,7 +1,6 @@
 # Установить библиотеку planner
 
-Дистрибутив `asc-mission-planner` импортируется как `planner`. В нём находятся
-MSB-объекты, операции, локальный `MissionPlanner`, `ProjectStore`, CAS и replay.
+Импортируйте `asc-mission-planner` как `planner`. Пакет содержит объекты MSB, операции, локальный `MissionPlanner`, `ProjectStore`, CAS и replay.
 
 Для локального Python не нужны приложение, Node.js, PostgreSQL или GPU.
 Используйте Python 3.12 или новее и отдельное окружение. Из корня checkout:
@@ -16,13 +15,7 @@ python3 -m venv ~/venvs/aps-planner
 к `asc_mission_planner-…whl` вместо точки. Wheel содержит необходимые схемы
 и сведения о происхождении; веб-ресурсы в него не входят.
 
-Для установки готового wheel из этого комплекта одной командой выполните
-`bash deploy/aps-install.sh --profile library --prefix ~/venvs/aps-planner`.
-Интерпретатор будет доступен по пути `~/venvs/aps-planner/active/bin/python`.
-Установщик проверяет хеш wheel, импорт и локальную операцию MSB перед
-переключением `active`. Повтор с тем же wheel проверяет действующий venv.
-Для автономной установки передайте `--wheelhouse` с wheel зависимостей
-вашей платформы. Конкретную сборку planner можно выбрать через `--wheel`.
+Установите wheel командой `bash deploy/aps-install.sh --profile library --prefix ~/venvs/aps-planner`. Интерпретатор находится в `~/venvs/aps-planner/active/bin/python`. Перед переключением `active` установщик проверяет хеш wheel, импорт и операцию MSB. Повтор с тем же wheel проверяет действующий venv. Для автономной установки укажите `--wheelhouse` с зависимостями платформы. Для выбора сборки planner укажите `--wheel`.
 
 <!-- example: runnable minimal_installed_planner -->
 ```python

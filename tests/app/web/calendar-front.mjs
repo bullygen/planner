@@ -32,7 +32,7 @@ try {
   await duration.fill('20');
   await button('Применить к черновику').click();
   const name='l1-calendar-'+Date.now();
-  await dialog.getByLabel('Имя версии плана').fill(name);
+  await dialog.getByLabel('Название плана').fill(name);
   const requests=[];
   await page.route('**/branches/*/jobs',async route=>{
     if(route.request().method()!=='POST') return route.continue();

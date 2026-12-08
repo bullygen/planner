@@ -17,7 +17,7 @@ try{
   await dialog.getByRole('combobox',{name:/^Действие/}).selectOption({label:'common-first'});
   await dialog.getByLabel('Начало, с',{exact:true}).fill('65');await dialog.getByLabel('Длительность, с',{exact:true}).fill('25');
   await button('Применить к черновику').click();
-  const name='user-program-'+Date.now();await dialog.getByLabel('Имя версии плана').fill(name);
+  const name='user-program-'+Date.now();await dialog.getByLabel('Название плана').fill(name);
   const save=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/calendar'));
   const queued=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/jobs'));queued.catch(()=>{});
   await page.screenshot({path:path.join(folder,'compiled-edit.png')});await button('Пересобрать и проверить программу').click();

@@ -1,70 +1,49 @@
-# Собрать и выполнить свой опыт из Python
+# Собрать опыт в Python
 
-Пользователь задаёт физические входы, цели и связи между ними. В библиотеке
-нет каталога готовых экспериментов. `MissionPlanner` выполняет общие операции
-MSB над этими входами; предметные модели выбираются в `EngineProfile`.
+Создайте вход модели. Задайте источники, приборы, экспозиции и ограничения. Сохраните вход в проекте. Операции `MissionPlanner` возвращают расписание, исполнение, измерения и научную оценку.
 
-## Полный короткий пример: три антенны, один скан
+## Рассчитать один скан трёх антенн
 
-Координаты ниже — учебная сеть. Геодезические углы заданы в градусах,
-координаты ECEF — в метрах, скорости осей — в градусах в секунду.
-Источник выбран над сетью на заданную эпоху. Нулевые ПВЗ — явное упрощение
-этого опыта; для научного определения ПВЗ нужны каталог и модель ошибок.
+Учебная сеть содержит три станции с приводами и каталог из четырёх источников ICRF. Начальная эпоха — 9 октября 2026 года, 00:00 UTC. Углы заданы в градусах, координаты ECEF — в метрах. Нулевые ПВЗ служат учебным допущением. Для измерения ПВЗ используйте каталог, таблицу ориентации Земли и модель ошибок из [опыта S03](../experiment/scenarios/ground_vlbi_eop.md).
 
 <!-- example: runnable explicit_network_api -->
 ```python
-import math
-import erfa
 from planner import MissionPlanner
-from planner.domain import (
-    EngineProfile, ExperimentIntent, Goals, MissionProject,
-    ObservationGoal, ScenarioSnapshot,
-)
-from planner.physics.astrometry.geometry import times
+from planner.domain import MissionProject
+from planner.presets.antenna import build_antenna_input
 
-epoch = '2026-10-09T00:00:00Z'
-instant = times(epoch, 0., 0.)
-ra = float(erfa.era00(instant.ut1.jd1, instant.ut1.jd2))
-stations = [{
-    'station_id': f'station-{i}', 'available': True,
-    'ecef_m': erfa.gd2gc(1, math.radians(lon), math.radians(45.), 100.).tolist(),
-    'initial_state': {'az_deg': 180., 'el_deg': 45.},
-    'az_limits_deg': [-180., 540.], 'el_limits_deg': [5., 90.],
-    'min_elevation_deg': 10., 'max_az_speed_deg_s': 10., 'max_el_speed_deg_s': 10.,
-    'az_acceleration_deg_s2': 5., 'el_acceleration_deg_s2': 5., 'settle_s': 2.,
-} for i, lon in enumerate((-2., 0., 2.))]
-scene = ScenarioSnapshot(
-    name='network', scenario='antennaarray', frame='ICRF', epoch_utc=epoch,
-    horizon_s=120., time_quantum_s=5., seed=42, sandbox=True,
-    profile=EngineProfile(name='physical', scheduler='gds', twin='antenna'),
-    config={
-        'stations': stations,
-        'sources': [{'source_id': 'target', 'ra_rad': ra, 'dec_rad': math.radians(10.),
-                     'frame': 'ICRF', 'enabled': True}],
-        'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.},
-        'minimum_stations_per_science_scan': 3, 'scan_duration_range_s': [20., 30.],
-        'geometry_step_s': 5., 'constraints': [],
-        'gds': {'iterations': 20, 'restarts': 1, 'repair_steps': 10},
-    },
-)
-goals = Goals(name='my-observations')
-goals.add(ObservationGoal(
-    name='observe-target', target_id='target', kind='science_scan', duration_s=20.,
-    resources=[station['station_id'] for station in stations],
-))
-intent = ExperimentIntent(name='my-experiment', scenario=scene, goals=goals, seed=42)
-project = MissionProject(name='my-project')
+intent = build_antenna_input(scan_count=1)
+project = MissionProject(name="my-project")
 project.add_item(intent)
-planner = MissionPlanner(project)
-plan = planner.schedule(intent)
-assert plan.status == 'FEASIBLE'
-execution = planner.simulate(plan)
-assert execution.success
-print([(a.target_id, a.start_s, a.duration_s) for a in execution.executed_actions])
+with MissionPlanner(project) as planner:
+    plan = planner.schedule(intent)
+    assert plan.status == "FEASIBLE", plan.violations
+    execution = planner.simulate(plan)
+    assert execution.success
+    print([(a.target_id, a.start_s, a.duration_s) for a in execution.executed_actions])
 ```
 
-Скан может начаться в любой точке сетки, где экспозиция длительностью 20 с помещается в сеанс и антенны успевают навести приборы. Шаг сетки задаёт `time_quantum_s`. При `INFEASIBLE` читайте `plan.violations`, при
-`TIMEOUT` увеличивайте собственный бюджет поиска либо меняйте постановку.
+Учебная экспозиция длится 25 с. Планировщик выбирает начало на сетке `time_quantum_s`. Экспозиция должна поместиться в сеанс с учётом времени наведения. При `INFEASIBLE` прочитайте `plan.violations`. При `TIMEOUT` проверьте бюджет поиска.
+
+## Связать приборы с общей программой
+
+В `World` выберите объекты из входов моделей. Метод `mount` использует крепление установленного прибора. В `observe` передайте источник, один приёмник или список приёмников и экспозицию. Число без единицы означает секунды. Величина Astropy может использовать другую единицу времени.
+
+Следующий фрагмент использует физический вход S02 с установленным радиометром. Сохраните этот вход и результат `world.build()` в одном проекте.
+
+```python
+from astropy import units as u
+from planner import World
+
+world = World("observing-program", title="Опорное наблюдение", model=intent)
+telescope = world.spacecraft()
+receiver = world.mount("radiometer", on=telescope)
+target = world.source(intent.goals.get_items()[0].target_id)
+world.observe(target, with_instrument=receiver, exposure=4 * u.s, name="exposure")
+program = world.build()
+```
+
+В графе вызовите `planner.prepare(program)`, затем передайте результат в `schedule`. Подготовка связывает мир с физическими моделями. По готовому исполнению `synthesize` строит измерения, а `infer` оценивает параметры. [Программа радиометра](../../../tutorials/scenarios/13_single_dish_program.py)
 
 ## Продолжить расчёт в блокноте
 

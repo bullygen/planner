@@ -1,3 +1,4 @@
+import GeneratorFiles from './generator-files.tsx';
 import JobLog from './job-log.tsx';
 import {shownJson} from './presentation.ts';
 import { readableName } from './presentation.ts';
@@ -122,7 +123,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
         if (next.files[path]) next.files[path] = { ...next.files[path], savedText: String(text), version: result.version };
       }
       setMessage(Object.values(next.files).some(value => value.text !== value.savedText)
-        ? 'Предыдущая версия файла сохранена; новый текст остался черновиком.'
+        ? 'Прежний файл сохранён. Новый текст остался в черновике.'
         : 'Файл сохранён. Принятый мир остаётся прежним до новой подготовки.');
     } else if (pending.action === 'apply') {
       next.applied = result; next.job = undefined; next.preview = undefined; next.accepted = undefined;
@@ -134,7 +135,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       next.preview = result; setMessage('Проверен состав снимка. Принятие дополнительно проверит конфигурации; физическая и научная приёмка выполняются отдельно.');
     } else {
       next.accepted = result.objects; next.preview = undefined; next.applied = undefined;
-      setMessage('Снимок принят. Новые версии доступны в объектах проекта.');
+      setMessage('Снимок принят. Подготовленные объекты доступны в проекте.');
     }
     retain(next);
     if (pending.action === 'adopt' || pending.action === 'apply')
@@ -162,14 +163,14 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
     setFile(path);
     const previous = live.current.files?.[path];
     if (previous && previous.text !== previous.savedText && value.text !== previous.savedText)
-      throw new Error('Файл изменён и на сервере, и в черновике. Сравните версии в IDE; черновик сохранён.');
+      throw new Error('Файл изменён и на сервере, и в черновике. Сравните оба текста в IDE. Черновик сохранён.');
     edit({ files: { ...live.current.files, [path]: { text: previous && previous.text !== previous.savedText ? previous.text : value.text,
       savedText: value.text, version: value.version } } });
   }
   return <section className="generator-controls" aria-label="Подготовка мира и целей">
-    <button disabled={busy} onClick={() => void open()}>{recipe ? 'Перечитать подготовку' : 'Подготовить новую версию из кода'}</button>
+    <button disabled={busy} onClick={() => void open()}>{recipe ? 'Перечитать подготовку' : 'Подготовить из кода'}</button>
     {recipe && values && <>
-      <p>{recipe.generator_id ?? 'Пользовательская программа'}, {recipe.configuration.entrypoint}, версия файлов {recipe.version}</p>
+      <p>{recipe.generator_id ?? 'Пользовательская программа'}, {recipe.configuration.entrypoint}</p>
       <details><summary>Параметры и файлы подготовки</summary>
         <p>Настройки меняют личный код. Конфигурации мира публикуются только после выполнения и принятия снимка.</p>
         {!!conflicts.length && <div role="alert"><p>Настройки изменились в рабочей области. Выберите значения для совпавших правок.</p>
@@ -178,11 +179,14 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
             <dd>Ваш черновик: <code>{values[key]}</code></dd></div>)}</dl>
           <button disabled={busy || !!local.pending} onClick={() => resolveSettings(true)}>Взять значения из файла</button>
           <button disabled={busy || !!local.pending} onClick={() => resolveSettings(false)}>Оставить значения черновика</button></div>}
-        {(['seed', 'argv', 'environment', 'inputs'] as const).map(key => <label key={key}>
-          {{ seed: 'Seed подготовки', argv: 'Аргументы программы (JSON)', environment: 'Переменные APS_USER (JSON)', inputs: 'Входные ArtifactRef (JSON)' }[key]}
+        {(['seed', 'argv', 'environment'] as const).map(key => <label key={key}>
+          {{ seed: 'Seed подготовки', argv: 'Аргументы программы (JSON)', environment: 'Переменные APS_USER (JSON)' }[key]}
           {key === 'seed' ? <input disabled={opening || !editable || !recipe.execution_editable || !!conflicts.length} value={values[key]} onChange={event => editSettings({ ...values, [key]: event.target.value }, environment)} />
             : <textarea disabled={opening || !editable || !recipe.execution_editable || !!conflicts.length} value={values[key]} onChange={event => editSettings({ ...values, [key]: event.target.value }, environment)} />}
         </label>)}
+        <GeneratorFiles base={base} encoded={values.inputs} saved={recipe.execution.inputs}
+          disabled={opening || !editable || !recipe.execution_editable || !!conflicts.length}
+          change={inputs=>editSettings({...values,inputs},environment)} />
         <button disabled={busy || !editable || !recipe.execution_editable || !environment || !!local.pending || !settingsDirty || !!conflicts.length}
           onClick={() => void perform(() => send('settings', '/generator', { version: recipe.version, base_revision: recipe.base_revision, object_name: name,
             execution: execution(values, environment!.manifest_digest) }))}>Сохранить настройки подготовки</button>

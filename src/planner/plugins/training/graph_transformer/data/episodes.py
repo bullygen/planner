@@ -34,7 +34,7 @@ from planner.plugins.training.graph_transformer.model.graph import (
 
 
 def pack_masks(rows):
-    """Поток строк → T×(goals+EOS) bits; полная bool-матрица не создаётся."""
+    """Закодировать строки в T×(goals+EOS) бит без выделения полной булевой матрицы."""
     packed, pending, width, count = bytearray(), np.empty(0, dtype=bool), None, 0
     for row in rows:
         array = np.asarray(row, dtype=bool)

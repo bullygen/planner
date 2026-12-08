@@ -21,9 +21,9 @@ async function checkPassport(page, input, response, button) {
   const passportRevision=(await added.json()).revision;
   await page.getByRole('tab',{name:'Объекты',exact:true}).click();
   await page.locator('.world-canvas:visible .react-flow__node[data-id="model:'+input.name+'"]').click();
-  await button('Новая версия модели').click();
-  await page.getByRole('combobox',{name:'Паспорт параметров аппарата',exact:true}).selectOption('solar-passport');
-  await expect(page.getByText('bench-solar, версия 3',{exact:true})).toBeVisible();
+  await button('Изменить модель').click();
+  await page.getByRole('combobox',{name:'Параметры аппарата',exact:true}).selectOption('solar-passport');
+  await expect(page.getByText('bench-solar, версия 3',{exact:true})).toHaveCount(0);
   await expect(page.getByText(/Площадь панелей: 7.5 m2/)).toBeVisible();
   await button('Перенести значения в черновик').click();
   const configured=page.waitForResponse(r=>r.request().method()==='POST' && r.url()===path);
@@ -56,7 +56,7 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: new RegExp('^'+scenario) }).click();
   const project=await (await created).json();
   const data=await page.evaluate(async p=>(await fetch('/api/v1/projects/'+p.project_id+'/branches/'+p.branch_id)).json(),project);
-  await expect(page.getByLabel('Имя версии графа')).toHaveValue(project.graph);
+  await expect(page.getByLabel('Название графа')).toHaveValue(project.graph);
   await expect(page.locator('.world-canvas:visible')).toBeVisible();
   if (scenario==='S05') {
     const world=data.project.items[project.world].data;
@@ -82,7 +82,7 @@ try {
   } else if (['S02','S03','S08'].includes(scenario)) {
     const input=data.project.items[data.project.items[project.world].data.model_bindings.find(row=>data.project.items[row.input_ref]?.type==='ExperimentIntent').input_ref];
     await page.locator('.world-canvas .react-flow__node[data-id="model:'+input.name+'"]').click();
-    await button('Новая версия модели').click();
+    await button('Изменить модель').click();
     await expect(page.getByRole('combobox',{name:'Параметры модели',exact:true})).toBeVisible();
     if (scenario==='S02') {
       await expect(page.getByLabel('SEFD (Jy)',{exact:true})).toHaveValue('1000');

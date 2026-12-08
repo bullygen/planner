@@ -55,7 +55,7 @@ def delivery_clock(scenario):
                     set(row) != {'receiver_id', 'latency_parameter'} or
                     any(not isinstance(row[field], str) or not row[field].strip()
                         for field in ('receiver_id', 'latency_parameter')) for key, row in routes.items())):
-            raise PlannerError('DELIVERY_CLOCK_INVALID', 'Нужны маршруты station_id → receiver_id/latency_parameter')
+            raise PlannerError('DELIVERY_CLOCK_INVALID', 'Нужны маршруты station_id, receiver_id/latency_parameter')
         return result | {'model': ROUTED_CLOCK, 'status': 'ROUTED', 'reason': None,
                          'routes': {station: _resolved_clock(scenario, row['receiver_id'], row['latency_parameter'])
                                     for station, row in routes.items()}}

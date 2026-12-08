@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { editParameters, graphWindow, projection, references } from '../../../src/app/web/src/graph.ts';
+import { appendOperation, editParameters, graphWindow, projection, references } from '../../../src/app/web/src/graph.ts';
 import type { Pipeline } from '../../../src/app/web/src/graph.ts';
 
 test('MSB reference spelling, implicit predecessors and explicit ordering survive projection', () => {
@@ -43,4 +43,23 @@ test('large graph pages cover every node without changing references between pag
   assert.equal(seen.size,5001);
   assert.ok(graph.edges.some(e=>e.source==='s158' && e.target==='s159'));
   assert.equal(graph.edges.length,9998);
+});
+
+test('adding a block to a Python program retains the order after sorted storage', ()=>{
+  const graph:Pipeline={type:'PipelineDefinition',name:'test',steps:{
+    a_last:{operation:'simulate',obj:'@z_first',attributes:{},after:['z_first']},
+    z_first:{operation:'schedule',obj:'@world',attributes:{},after:[]}}};
+  const {pipeline,id}=appendOperation(graph, {world:'network'}, {operation:'inspect'});
+  assert.deepEqual(pipeline.steps[id],{operation:'inspect',obj:'@a_last',after:['a_last'],attributes:{}});
+  assert.equal(Object.keys(graph.steps).length,2);
+});
+
+test('unassigned inputs stay visible in a sketch and prevent publication', async()=>{
+  const {missingBindings}=await import('../../../src/app/web/src/graph.ts');
+  assert.deepEqual(missingBindings({world:'array',families:''}),['families']);
+  const graph:Pipeline={type:'PipelineDefinition',name:'test',steps:{
+    training:{operation:'train', obj:'@families', attributes:{initial_model:'@world'}}}};
+  const view=projection(graph,{families:'',world:'array'},{});
+  assert.equal(view.nodes.find(n=>n.id==='families')?.data.label,'families\nВыберите объект');
+  assert.equal(view.edges.filter(e=>e.id.startsWith('data:')).length,2);
 });

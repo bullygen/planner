@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {branchUrl,request} from './api.ts';
-import {when} from './presentation.ts';
+import {when, readableName} from './presentation.ts';
 import {references} from './graph.ts';
 import type {Pipeline} from './graph.ts';
 import type {Branch, Entity} from './api.ts';
@@ -35,14 +35,13 @@ function PublishedWeights({branch,graph,step}:{branch:Branch;graph:string;step:s
   const rows=query.data?.pages.flatMap(page=>page.results) ?? [];
   return <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>Веса завершённых запусков</summary>
     {open && (query.isPending ? <p>Загрузка результатов…</p> : query.error ? <p role="alert">{String(query.error)}</p> : <>
-      {!rows.length && <p>У этого шага в выбранной версии графа пока нет опубликованных весов.</p>}
-      {rows.map(row=><div key={row.job} data-training-job={row.job}><p><strong>{row.name}</strong>, {when(row.created_at)}</p>
-        <p>Версия проекта <code>{row.revision}</code></p>
+      {!rows.length && <p>У этого шага в этом графе пока нет опубликованных весов.</p>}
+      {rows.map(row=><div key={row.job} data-training-job={row.job}><p><strong>{readableName(row.name,'Обучение')}</strong>, {when(row.created_at)}</p>
         {row.module && <p>Модуль {row.module}</p>}
-        {row.dataset_id && <p>Обучающий набор <code>{row.dataset_id}</code></p>}
-        {row.datasets.map(hash=><p key={hash}>Обучающие данные <code>{hash}</code></p>)}
-        {row.initial_contract && <p>Контракт исходной модели <code>{row.initial_contract}</code></p>}
-        {row.weights.map(weight=><p key={weight.sha256}>Веса <code>{weight.sha256}</code>, {weight.size_bytes} байт</p>)}</div>)}
+        {row.dataset_id && <p>Обучающий набор <code>{readableName(row.dataset_id,'Сохранённый набор')}</code></p>}
+        {!!row.datasets.length && <p>Файлы обучающих данных: {row.datasets.length}</p>}
+        {row.initial_contract && <p>Использованы исходные веса</p>}
+        {row.weights.map(weight=><p key={weight.sha256}>Файл весов, {weight.size_bytes} байт</p>)}</div>)}
       {query.hasNextPage && <button type="button" onClick={()=>void query.fetchNextPage()}>Ещё запуски</button>}
     </>)}
   </details>;
@@ -74,23 +73,22 @@ export default function TrainingInputs({id,branch,pipeline,bindings,options,envi
   return <section className="training-inputs" aria-label="Входы обучения"><h3>Данные и веса</h3>
     <p>Очередь обучения: trainer. {runtime}{reason && ', '+reason}. {poolText}</p>
     {module && <p>Модуль {module}: {engines.some(e=>e.kind==='training' && e.plugin_id===module) ? 'зарегистрирован' : 'отсутствует в каталоге текущего окружения'}.</p>}
-    {data.length ? <ul>{data.map(item=><li key={item.name}>{item.name} ({item.type})
+    {data.length ? <ul>{data.map(item=><li key={item.name}>{readableName(item.name,'Данные')} ({item.type})
       {item.type==='ScenarioGeneratorConfig' && <details><summary>Семейства генератора</summary><ul>{((item.config as any)?.generation?.families ?? []).map((family:any)=><li key={family.family_id}>{family.family_id}, сеансов: {family.instances}</li>)}</ul></details>}
-      {item.format_id==='vlbi-slot-trajectories-1.0' && <p>Обучающие траектории, набор {String((item.data as any)?.dataset_id ?? item.name)}.</p>}
+      {item.format_id==='vlbi-slot-trajectories-1.0' && <p>Обучающие траектории, набор {readableName((item.data as any)?.dataset_id ?? item.name,'Сохранённый набор')}.</p>}
     </li>)}</ul> : <p>Не выбран набор семейств или обучающих данных. Выберите источник шага ниже.</p>}
     {!!sources.length && <p>Веса готовят шаги {sources.map(key=><button type="button" key={key} onClick={()=>select(key)}>{key}</button>)}</p>}
     {displayWeights && !sources.length && !weights.length && <p>{step.operation==='propose' ? 'Для предложения расписания нужен результат обучения. Добавьте шаг обучения или откройте ветвь с весами.' : 'Обучение начинается без сохранённых весов.'}</p>}
     {saved && publishedStep && <PublishedWeights key={publishedStep} branch={branch} graph={pipeline.name} step={publishedStep}/>}
     {!!weights.length && <details><summary>Сохранённые результаты обучения ({weights.length})</summary>
-      {weights.map(item=><details key={item.name}><summary>{item.name}{[...parents].some(key=>bindings[key]===item.name)?' (вход шага)':''}</summary>
-        <p>Версия проекта <code>{branch.revision}</code></p>
+      {weights.map(item=><details key={item.name}><summary>{readableName(item.name,'Модель')}{[...parents].some(key=>bindings[key]===item.name)?' (вход шага)':''}</summary>
         {typeof (item.config as any)?.external_module==='string' && <p>Модуль {(item.config as any).external_module}</p>}
-        {typeof (item.dataset_manifest as any)?.dataset_id==='string' && <p>Обучающий набор <code>{(item.dataset_manifest as any).dataset_id}</code></p>}
+        {typeof (item.dataset_manifest as any)?.dataset_id==='string' && <p>Обучающий набор <code>{readableName((item.dataset_manifest as any).dataset_id,'Сохранённый набор')}</code></p>}
         {(Array.isArray(item.artifacts)?item.artifacts:[]).filter(ref=>ref.role==='external-training-data').map(ref=>
-          <p key={ref.sha256}>Обучающие данные <code>{ref.sha256}</code></p>)}
+          <p key={ref.sha256}>Файл обучающих данных, {ref.size_bytes} байт</p>)}
         {(Array.isArray(item.artifacts)?item.artifacts:[]).filter(ref=>ref.role==='model-weights'||ref.role==='external-state:weights').map(ref=>
-          <p key={ref.sha256}>Веса <code>{ref.sha256}</code>, {ref.size_bytes} байт</p>)}
-        {displayWeights && <button type="button" disabled={!editable} onClick={()=>choose(item.name,field)}>Использовать эту версию весов</button>}
+          <p key={ref.sha256}>Файл весов, {ref.size_bytes} байт</p>)}
+        {displayWeights && <button type="button" disabled={!editable} onClick={()=>choose(item.name,field)}>Использовать эти веса</button>}
       </details>)}</details>}
   </section>;
 }

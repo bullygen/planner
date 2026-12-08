@@ -56,6 +56,13 @@ def apply_input_versions(project, versions):
     return project
 
 
+def load_project_inputs(path, versions=None):
+    """Open the physical inputs saved with a Python program from the board."""
+    from planner.domain import MissionProject
+    project = MissionProject.from_dict(json.loads(Path(path).read_text(encoding='utf-8')))
+    return apply_input_versions(project, versions or {})
+
+
 def preparation_context():
     """Opt in to input preparation; ordinary program arguments also work inside a RunScript."""
     if sys.argv[1:2] != ['--prepare-inputs']:
@@ -114,3 +121,78 @@ def write_prepared_inputs(project, context, bindings, *, collections=None, page_
         owner[key] = []
         output.setdefault('collection_pages', []).append({'target':list(target), 'outputs':list(names)})
     Path(context['outputs']['project']).write_text(json.dumps(output, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+
+
+def run_program(main, make_project, manifest, *, file_arguments=None, exclude_refs=(), prepared=None):
+    """Run the program in the shell or prepare exactly the same project for the board.
+
+    file_arguments maps function arguments to the names of files declared for preparation.
+    exclude_refs names inputs, such as a study packet, which are passed as files only.
+    prepared can return binding and collection overrides for programs with editable generators.
+    """
+    context = preparation_context()
+    if context is None:
+        return main()
+    options = json.loads(context['argv'][1]) if len(context['argv']) == 2 else {}
+    if not isinstance(options, dict):
+        raise PlannerError('SOURCE_INPUT_CONTEXT', 'Параметры подготовки должны быть JSON-объектом')
+    references = {key: value for key, value in context.get('input_refs', {}).items() if key not in exclude_refs}
+    if references:
+        options['file_refs'] = references
+    for argument, key in (file_arguments or {}).items():
+        if key in context.get('inputs', {}):
+            options[argument] = context['inputs'][key]
+    project = make_project(**options)
+    bindings = {alias: row['entity'] for alias, row in manifest['sections']['program']['inputs'].items()}
+    collections = None
+    if prepared is not None:
+        extra, collections = prepared(project)
+        bindings.update(extra)
+    write_prepared_inputs(project, context, bindings, collections=collections)
+
+
+def add_project_inputs(project, inputs):
+    """Add missing objects or check that existing inputs have the same content."""
+    pending = []
+    for item in inputs.get_items():
+        if item.name == 'metadata':
+            continue
+        existing = project.get_item(item.name)
+        if existing is None:
+            pending.append(item)
+        elif existing.fingerprint() != item.fingerprint():
+            raise ValueError(f'В проекте уже есть другая постановка «{item.name}». Выберите новое имя проекта.')
+    for item in pending:
+        project.add_item(item)
+
+
+def program_inputs(project, manifest, *, name):
+    """Copy the program's input objects and the physical models bound to its world."""
+    from planner.domain import MissionProject
+    bindings = manifest['sections']['program']['inputs']
+    names = {row['entity'] for row in bindings.values()}
+    world = project.get_item(bindings['world']['entity'])
+    if world is None:
+        raise PlannerError('SOURCE_INPUT_MISSING', 'В проекте отсутствует мир этой программы')
+    names.update(row['input_ref'] for row in world.data['model_bindings'])
+    inputs = MissionProject(name=name)
+    for key in sorted(names):
+        item = project.get_item(key)
+        if item is None:
+            raise PlannerError('SOURCE_INPUT_MISSING', f'В проекте отсутствует вход «{key}»')
+        inputs.add_item(item.clone())
+    return inputs
+
+
+def generator_origin(generator, *, base=None):
+    """Record the exact functions used to build a scientific input for replay."""
+    import hashlib
+    import inspect
+
+    def identity(function):
+        return hashlib.sha256(inspect.getsource(function).encode()).hexdigest()
+
+    origin = {'generator': generator.__name__, 'source_sha256': identity(generator)}
+    if base is not None and generator is not base:
+        origin['base_source_sha256'] = identity(base)
+    return origin

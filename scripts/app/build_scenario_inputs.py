@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'src/app/backend'))
+sys.path.insert(0, str(ROOT / 'src/app'))
 from aps_app.projects.scenarios import SCENARIOS
 from planner.domain.jobs import artifact_references
 from planner.storage.local_project_store import ProjectStore, json_bytes
@@ -22,7 +22,9 @@ from planner.storage.local_project_store import ProjectStore, json_bytes
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', required=True, type=Path)
-    parser.add_argument('--output', type=Path, default=ROOT / 'src/app/backend/aps_app/scenario_inputs')
+    parser.add_argument('--transfer-packet', type=Path,
+                        help='Use the selected S07 training and validation corpus from a saved project JSON')
+    parser.add_argument('--output', type=Path, default=ROOT / 'src/app/backend/scenario_inputs')
     args = parser.parse_args()
     saved = ProjectStore(args.data_root).open('s06-graph-transformer')
     refs = saved.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']['file_refs']
@@ -31,7 +33,10 @@ def main():
         path = ROOT / 'tutorials/scenarios' / filename
         prepare = runpy.run_path(str(path))['make_project']
         if key == 'S07':
-            project = prepare(source_root=args.data_root, file_refs=refs)
+            if args.transfer_packet:
+                project = prepare(packet=args.transfer_packet, file_refs=refs)
+            else:
+                project = prepare(source_root=args.data_root, file_refs=refs)
         elif key in {'S01', 'S03', 'S06', 'S09'}:
             project = prepare(file_refs=refs)
         else:

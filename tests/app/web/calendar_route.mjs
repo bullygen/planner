@@ -23,9 +23,8 @@ try {
   await button('Календарь').click();
   const dialog=page.getByRole('dialog',{name:'Календарь расписания'});
   const job=phase==='edit'?original:JSON.parse(await readFile(path.join(output,(phase==='repair'?'check':'repair')+'-job.json'),'utf8')).job_id;
-  await dialog.getByText('Задание из другой ветви',{exact:true}).click();
-  await dialog.getByLabel('ID задания',{exact:true}).fill(job);
-  await button('Открыть задание').click();
+  await dialog.getByLabel('Задания всех ветвей').check();
+  await dialog.getByLabel('Задание проекта').selectOption(job);
   if(phase==='edit') await dialog.getByLabel('Выход расписания').selectOption('check');
   await dialog.getByText('Правка и проверка',{exact:true}).click();
   await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveValue(first.id);
@@ -63,7 +62,7 @@ try {
     if(await dialog.getByLabel('От, с',{exact:true}).isVisible()) await dialog.getByText('Период отображения',{exact:true}).click();
     }
     await dialog.getByRole('combobox',{name:/^Действие/}).selectOption(last.id);
-    await dialog.getByLabel('Закрепить в новой версии').check();
+    await dialog.getByLabel('Закрепить в изменённом плане').check();
     await dialog.getByRole('combobox',{name:/^Действие/}).selectOption(suffix?second.id:first.id);
     await dialog.getByLabel('Начало, с',{exact:true}).fill(suffix?'255':'95');
     await dialog.getByLabel('Длительность, с',{exact:true}).fill('30');
@@ -85,8 +84,8 @@ try {
     await page.screenshot({path:path.join(output,'repair.png')});
   }
   const name=phase==='edit'?'calendar-draft':phase==='repair'?'calendar-checked':'calendar-accepted';
-  await dialog.getByLabel('Имя версии плана').fill(name);
-  const command=button(phase==='edit'?'Проверить в очереди':phase==='repair'?'Ремонт в очереди':'Сохранить версию');
+  await dialog.getByLabel('Название плана').fill(name);
+  const command=button(phase==='edit'?'Проверить в очереди':phase==='repair'?'Ремонт в очереди':'Сохранить план');
   await expect(command).toBeEnabled({timeout:18000});
   const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/calendar'),{timeout:18000});
   response.catch(()=>{});

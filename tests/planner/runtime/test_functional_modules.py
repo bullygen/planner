@@ -213,3 +213,25 @@ def test_supported_modes_and_declared_defaults_are_not_mutated():
     assert schema == PARAMETERS
     outer = Module('one-optimizer', 'L1', optimize, ('antennaarray',))
     assert set(outer.engine().spec.capabilities['optimizer_modes']) == {'pareto'}
+
+
+@pytest.mark.parametrize(('level', 'field'), [
+    ('L1', 'outer'), ('L2', 'scheduler'), ('L3', 'twin'),
+    ('L4.generate', 'observation'), ('L4.infer', 'science'), ('L5', 'training_module'),
+])
+def test_select_module_in_experiment(level, field):
+    intent = demo_intent(scan_count=1)
+    module = Module('test-module', level, solve, ('antennaarray',), parameters=PARAMETERS,
+                    predict=solve if level == 'L5' else None)
+    config = intent.scenario.config
+    config['module_parameters'] = {'another': {'start_s': 10}}
+    original = intent.to_dict()
+    with pytest.raises(PlannerError, match='MODULE_PARAMETERS_INVALID'):
+        module.use(intent, start_s=-3)
+    assert intent.to_dict() == original
+    module.use(intent, start_s=20)
+    selected = config[field] if level == 'L5' else getattr(intent.scenario.profile, field)
+    assert selected == module.name
+    assert config['module_parameters'] == {'another': {'start_s': 10}, module.name: {'start_s': 20}}
+    module.use(intent)
+    assert config['module_parameters'][module.name] == {'start_s': 20}

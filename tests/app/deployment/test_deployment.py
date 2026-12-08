@@ -83,7 +83,7 @@ def test_runtime_wheel_check_precedes_service_stop(tmp_path, monkeypatch, fault)
     elif fault == 'revision':
         result['planner_source']['git_commit'] = 'b' * 40
     elif fault == 'app':
-        (tmp_path / 'src/app/backend/aps_app/__init__.py').write_text('# other revision\n')
+        (tmp_path / 'src/app/backend/__init__.py').write_text('# other revision\n')
     elif fault == 'manual':
         result['docs_checked'] = False
     calls, service_actions = [], []

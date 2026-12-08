@@ -15,7 +15,7 @@ try {
   const project = page.locator('.project-list li').filter({ has: page.getByText(control.job.project_id, { exact: true }) });
   await project.getByRole('button', { name: 'История проекта', exact: true }).click();
   await page.getByLabel('Ветвь проекта').selectOption('coverage-control');
-  await expect(page.getByLabel('Принятая ревизия')).toHaveValue(control.job.revision);
+  await expect(page.getByLabel('Состояние проекта')).toHaveValue(control.job.revision);
   await page.getByText('Вычисления', { exact: true }).click();
   await page.locator('[data-run="'+control.job.job_id+'"]').getByRole('button',{name:'Открыть результат',exact:true}).click();
   const result = page.getByRole('region', { name: 'Результат графа' });

@@ -33,7 +33,7 @@ try {
     assert.ok(response.ok(), scenario + ' HTTP ' + response.status());
     const project = await response.json();
     await expect(button('Конструктор')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByLabel('Имя версии графа')).toHaveValue(project.graph);
+    await expect(page.getByLabel('Название графа')).toHaveValue(project.graph);
     await expect(page.locator('.world-canvas .react-flow__node[data-id^="component:"]').first()).toBeVisible();
     const branch = await page.evaluate(async ({ project_id, branch_id }) => {
       const result = await fetch('/api/v1/projects/' + project_id + '/branches/' + branch_id);

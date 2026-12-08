@@ -207,7 +207,7 @@ def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkey
     assert set(result.output.benchmark['roles']) == {role}
     journal = json.loads(planner.journal.path.read_text())
     assert [row['operation'] for row in journal][-3:] == ['train', 'benchmark', 'register_model']
-    # Весь публичный журнал, включая benchmark → register, на исходном snapshot.
+    # Весь публичный журнал, включая benchmark, register, на исходном snapshot.
     expected = planner.project.to_dict()
     restarted = MissionPlanner(before, artifact_store=store, run_directory=tmp_path/'complete-replay')
     calls.clear()

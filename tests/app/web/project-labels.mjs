@@ -28,7 +28,7 @@ try{
   const card=page.locator('[data-project-id="'+project+'"]');await expect(card).toBeVisible();
   await card.getByRole('button',{name:'История проекта'}).click();
   await page.getByLabel('Ветвь проекта').selectOption(branch);
-  await expect(page.getByLabel('Принятая ревизия')).toBeVisible();
+  await expect(page.getByLabel('Состояние проекта')).toBeVisible();
   await check('history');
   await page.getByText('Снимок конфигурации',{exact:true}).click();await check('history-snapshot');
   await button('К проектам').click();await page.getByLabel('Рабочая ветвь').fill(branch);

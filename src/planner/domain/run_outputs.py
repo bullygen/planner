@@ -78,7 +78,7 @@ def selected_plan(project, publications, result, operation, step, variant=None):
 def validate_calendar_changes(name, changes):
     from math import isfinite
     if not isinstance(name, str) or not name.strip() or len(name) > 200 or not isinstance(changes, list) or len(changes) > 100:
-        raise PlannerError('INPUT_INVALID', 'Нужны имя версии и до 100 календарных правок')
+        raise PlannerError('INPUT_INVALID', 'Укажите название расписания и до 100 календарных правок')
     for change in changes:
         if (not isinstance(change, dict) or set(change) != {'action_id', 'patch'}
                 or not isinstance(change['action_id'], str) or not isinstance(change['patch'], dict)

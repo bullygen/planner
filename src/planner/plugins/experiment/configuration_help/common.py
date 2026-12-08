@@ -26,7 +26,7 @@ def entries():
         }),
         *section(owner="ConstraintSpec", prefix="expression", layer="L2/L3", guide="L2_scheduler/README.md", fields={
             "state_source": ("Для условий процедур: clock; antenna_station только для antennaarray; soap_telemetry, soap_ephemeris или spacecraft_resources только для КА/SVLBI. Состояния разных времён не смешиваются в одной формуле.", None),
-            "state_fields": ("Имя переменной формулы → числовое поле выбранного источника состояния. В units задайте единицу каждой использованной переменной; L3 объявляет исходные единицы.", None),
+            "state_fields": ("Числовое поле источника состояния для каждой переменной формулы. В units задайте единицу каждой использованной переменной; L3 объявляет исходные единицы.", None),
             "state_selector.station_id": ("Для antenna_station укажите ID участвующей станции или * для проверки каждой станции действия. Не применяется к ресурсам КА.", None),
         }),
         *section(owner="RoutineDefinition", prefix="", layer="L2/L3/L4", guide="L2_scheduler/README.md", fields={

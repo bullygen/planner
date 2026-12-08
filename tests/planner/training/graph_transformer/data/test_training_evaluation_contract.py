@@ -1,4 +1,4 @@
-"""Training L3→CAS→L4: готовые отсчёты, без SOAP, реальной науки или обучения."""
+"""Training L3, CAS, L4: готовые отсчёты, без SOAP, реальной науки или обучения."""
 
 from copy import deepcopy
 from types import SimpleNamespace as NS

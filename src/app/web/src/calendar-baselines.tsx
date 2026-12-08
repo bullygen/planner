@@ -53,11 +53,11 @@ export default function BaselineInspector({url,datasets}:{url:string;datasets:st
     {index.isPending && <p role="status">Загрузка баз…</p>}
     {index.data && !pair && <p>Доступных баз нет.</p>}
     {pair && <label>База B−A<select value={key(pair)} onChange={e=>{setChoice(e.target.value);setOffset(0);setShowRejections(false);}}>
-      {pairs.map(p=><option key={key(p)} value={key(p)}>{p.a} → {p.b}</option>)}</select></label>}
+      {pairs.map(p=><option key={key(p)} value={key(p)}>{p.a} и {p.b}</option>)}</select></label>}
     {data && pair && <>
       <p>{data.model ?? 'Геометрия недоступна'}, {pair.count} измерений, получатель {data.receiver}, отсечка {fmt(data.as_of_s)} с</p>
       {data.participants.map(p=><div key={p.id}><strong>{p.id}</strong>, {p.instrument}, {p.band}, σ часов {fmt(p.clock_std_s*1e12)} пс
-        <small>, L3 {p.execution}{p.orbit_sha256 ? ', SCF '+p.orbit_sha256.slice(0,12) : ''}</small></div>)}
+        <small>, L3 {p.execution}{p.orbit_sha256 ? ', орбита из файла SCF' : ''}</small></div>)}
       {data.clock==='native_zero_accumulated_space_clock_at_common_scan_start' && <p>Ход бортовых часов отсчитывается от начала общего скана.</p>}
     </>}
     {data && !!pair?.count && data.rejection_count>0 && <button aria-pressed={rejected}

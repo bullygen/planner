@@ -569,7 +569,7 @@ def health(config, *, timeout=40):
 def preflight(profile, data, offline):
     import runpy
 
-    doctor = runpy.run_path(str(ROOT / "src/app/backend/aps_app/deploy/doctor.py"))["inspect_host"]
+    doctor = runpy.run_path(str(ROOT / "src/app/backend/deploy/doctor.py"))["inspect_host"]
     ancestor = next(path for path in (data, *data.parents) if path.is_dir())
 
     def check(image=None):

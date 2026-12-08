@@ -4,112 +4,51 @@
 квитанциями L3 и научными исходами L4. В новом проекте хранятся собственные
 входы, веса и результаты. Применение использует установленный внешний провайдер.
 """
+
+from planner.client.training_archive import TrainingArchive
 import argparse
-from copy import deepcopy
 import json
-import math
 from pathlib import Path
 
 from aps_decision_transformer import CASES, FEATURES, FORMAT, RETURN_SCALE_S, trajectory
+from planner.program_source import project_program
 from planner import MissionPlanner
-from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
-from planner.client.project_inputs import version_changes
+from planner.client.project_inputs import add_project_inputs, apply_input_versions, program_inputs, run_program
 from planner.domain import ArtifactRef, BenchmarkRun, DataProduct, DatasetManifest, ExperimentIntent, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_schema
 from planner.plugins.science.astrometry.ariadna_inputs import references
-from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
-from planner.storage.local_project_store import ProjectStore, digest
+from planner.storage.local_project_store import ProjectStore
 
 
 def training_examples(source, project, dataset):
     """Вычитать только train. Неудача физического исполнения имеет явную цену −1."""
-    def read(ref):
-        return json.loads(source.read_artifact(project.name,ArtifactRef.from_dict(ref)))
-    index,=[r for r in dataset.artifacts if r.role=='episodes-index']
-    episodes=[]
-    rejected=[]
-    seen=set()
-    with source.artifact_path(project.name,index).open() as stream:
-        for line in stream:
-            row=json.loads(line)
-            if row['split']!='train':
+    archive = TrainingArchive(source, project)
+    episodes, rejected = [], []
+    for episode in archive.episodes(dataset, split='train'):
+        sigma = None
+        if episode.executed is True and episode.status == 'complete':
+            sigma = episode.metric('ut1_uncertainty', unit='s')
+            if sigma is None or sigma <= 0:
+                rejected.append([episode.name, 'NO_UT1_PRECISION'])
                 continue
-            sample=read(row['reference'])
-            family=sample['family_id']
-            if (sample['split']!='train' or dataset.manifest['family_splits'].get(family)!='train'
-                    or sample['instance_id']!=row['instance_id'] or sample['episode_id']!=row['episode_id']
-                    or sample['episode_id'] in seen):
-                raise ValueError('Нарушена привязка эпизода к обучающему семейству')
-            seen.add(sample['episode_id'])
-            if not sample['evaluation_ref']:
-                rejected.append([sample['episode_id'],'NO_EVALUATION'])
-                continue
-            evidence=read(sample['evaluation_ref'])
-            plan=read(sample['plan_ref'])
-            instance=read(sample['instance_ref'])
-            if (evidence['provenance']['plan_ref']!=sample['plan_ref'] or plan['instance_ref']!=sample['instance_ref']
-                    or instance['instance_id']!=sample['instance_id'] or instance['split']!='train'
-                    or instance['instance_family_id']!=family or plan['plan_id']!=sample['episode_id']):
-                raise ValueError('Действия, исходные условия и оценка относятся к разным траекториям')
-            if evidence.get('execution_ref'):
-                execution=read(evidence['execution_ref'])
-                if execution['success'] is not evidence['simulation_success']:
-                    raise ValueError('Метка расходится с квитанцией физического исполнения')
-            sigma=None
-            if sample['simulation_success'] is True and evidence['simulation_success'] is True and evidence.get('status')=='complete':
-                sigma=(evidence.get('objectives') or {}).get('ut1_uncertainty')
-                if type(sigma) not in (int,float) or not math.isfinite(sigma) or sigma<=0 or evidence['objective_units'].get('ut1_uncertainty')!='s':
-                    rejected.append([sample['episode_id'],'NO_UT1_PRECISION']);continue
-                reward=1./(1.+sigma/RETURN_SCALE_S)
-            elif (sample['simulation_success'] is False and evidence['simulation_success'] is False
-                  and evidence.get('status')=='simulation_failure' and evidence.get('execution_ref')):
-                reward=-1.
-            else:
-                rejected.append([sample['episode_id'],evidence.get('status')]);continue
-            episodes.append({**trajectory(restore_intent(instance),plan['actions']),'split':'train','family_id':family,
-                'episode_id':sample['episode_id'],'instance_id':sample['instance_id'],'return_to_go':reward,'sigma_ut1_s':sigma,
-                'simulation_success':evidence['simulation_success'],'plan_sha256':sample['plan_ref']['sha256'],
-                'evaluation_sha256':sample['evaluation_ref']['sha256'],'execution_sha256':evidence['execution_ref']['sha256']})
-    return DataProduct(name='training-trajectories',format_id=FORMAT,data={'dataset_id':dataset.manifest['dataset_id'],
-        'features':list(FEATURES),'return_scale_s':RETURN_SCALE_S,'episodes':episodes,'excluded':rejected,
-        'episode_index_sha256':index.sha256})
+            reward = 1. / (1. + sigma / RETURN_SCALE_S)
+        elif episode.executed is False and episode.status == 'simulation_failure':
+            reward = -1.
+        else:
+            rejected.append([episode.name, episode.status])
+            continue
+        episodes.append(dict(episode.trajectory(trajectory), return_to_go=reward, sigma_ut1_s=sigma))
+    return DataProduct(name='training-trajectories', format_id=FORMAT, data={
+        'dataset_id': dataset.manifest['dataset_id'], 'features': list(FEATURES), 'return_scale_s': RETURN_SCALE_S,
+        'episodes': episodes, 'excluded': rejected, 'episode_index_sha256': archive.episode_index(dataset).sha256})
 
 
 def heldout_cases(source, project, reference):
     """Закрепить те же задачи и сохранённые предложения встроенного Transformer."""
-    cases=[]
-    base=None
-    for row in reference.to_dict()['records']:
-        instance=json.loads(source.read_artifact(project.name,ArtifactRef.from_dict(row['instance_ref'])))
-        if (row['split'] not in ('test','ood_test') or row['instance_id']!=instance['instance_id']
-                or row['family_id']!=instance['instance_family_id'] or row['split']!=instance['split']):
-            raise ValueError('Проверка требует отдельного контрольного семейства')
-        plan_ref=row['learned']['plan_ref']
-        original=json.loads(source.read_artifact(project.name,ArtifactRef.from_dict(plan_ref)))
-        intent=restore_intent(instance)
-        # GDS repair serializes an empty list of locks even for an unlocked source.
-        def scenario_identity(scene):
-            value=deepcopy(scene)
-            value['config'].setdefault('locked_actions',[])
-            return digest(value)
-        if scenario_identity(original['scenario'])!=scenario_identity(intent.scenario.to_dict()):
-            raise ValueError('План сравнения относится к другой физической задаче')
-        native=intent.to_dict()
-        if original['goals']!=native['goals'] or original['blocks']!=native['blocks']:
-            raise ValueError('Набор целей архивного предложения отличается от контрольного сеанса')
-        if base is None:
-            base=native
-        choice={key:original[key] for key in ('actions','status','violations','name')}
-        search=row['learned'].get('search') or {}
-        cases.append({'instance_id':row['instance_id'],'family_id':row['family_id'],'split':row['split'],'seed':row['seed'],
-                      'intent_changes':version_changes(base,native),'intent_sha256':digest(native),
-                      'graph_choice':choice,'choice_sha256':digest(choice),'graph_plan_sha256':plan_ref['sha256'],
-                      'graph_outcome':{**{key:row['learned'].get(key) for key in ('structural_feasible','simulation_success','objectives')},
-                                       'search':{k:search[k] for k in ('model_id','mode','fallback','repair_calls') if k in search}},
-                      'gds_outcome':{key:row['gds'].get(key) for key in ('structural_feasible','simulation_success','objectives')}})
-    return DataProduct(name='transfer-holdouts',format_id=CASES,data={'base_intent':base,'cases':cases,'graph_weights_sha256':reference.model_hash,
-                            'dataset_id':reference.dataset_hash})
+    archive = TrainingArchive(source, project)
+    cases = archive.comparison_cases(reference, splits=('test', 'ood_test'))
+    return DataProduct(name='transfer-holdouts', format_id=CASES, data=cases)
 
 
 def prepare_new_session(project):
@@ -170,12 +109,11 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
 
 INPUT_VERSIONS = {}
 
-PROJECT_CODE = {'format_id':'aps-project-code-2.0','entrypoint':'main.py:main','sections':{
-    'project':{'symbol':'main.py:make_project','projection':'snapshot','versions':'INPUT_VERSIONS'},
-    'program':{'symbol':'main.py:run_experiment','projection':'regions','region':'transfer',
-        'planner_parameter':'planner','project_parameter':'project','graph_name':'decision-transfer',
-        'inputs':{'world':{'entity':'network-world'},'trajectories':{'entity':'training-trajectories'},
-                  'holdouts':{'entity':'transfer-holdouts'}}}}}
+PROJECT_CODE = project_program(
+    'decision-transfer',
+    inputs={'world': 'network-world', 'trajectories': 'training-trajectories', 'holdouts': 'transfer-holdouts'},
+    region='transfer',
+)
 
 
 def run_experiment(planner,project):
@@ -184,10 +122,8 @@ def run_experiment(planner,project):
     trajectories=project.get_item('training-trajectories')
     holdouts=project.get_item('transfer-holdouts')
     # aps:region transfer v2
-    # aps:node bind
-    bound=planner.run_task(world,task='bind_experiment_system')
     # aps:node program
-    intent=planner.run_task(bound,task='compile_experiment_system')
+    intent = planner.prepare(world)
     # aps:node pretrain
     base=planner.train(intent,module='vlbi-decision-transformer',training_data=trajectories,
         parameters={'family':'sweep-east','updates':16,'learning_rate':0.001,'desired_return':0.35,'contrast_return':-1.})
@@ -239,12 +175,7 @@ def main():
             inputs=make_project(source_root=args.source_root,source_project=args.source_project)
         else:
             saved=ProjectStore(args.data_root).open(args.project)
-            bindings=PROJECT_CODE['sections']['program']['inputs']
-            names={item['entity'] for item in bindings.values()}
-            names.update(item['input_ref'] for item in saved.get_item(bindings['world']['entity']).data['model_bindings'])
-            inputs=MissionProject(name='return-conditioned-sessions')
-            for name in sorted(names):
-                inputs.add_item(saved.get_item(name).clone())
+            inputs = program_inputs(saved, PROJECT_CODE, name='return-conditioned-sessions')
         args.export_inputs.write_text(json.dumps(inputs.to_dict(),ensure_ascii=False))
         return
     store=ProjectStore(args.data_root); name=args.project
@@ -253,11 +184,7 @@ def main():
     project=store.open(name) if store.project_path(name).exists() else store.create(name)
     if args.source_root:
         inputs=stage_inputs(store,name,args.source_root,args.source_project)
-        for item in inputs.get_items():
-            if item.name=='metadata':continue
-            old=project.get_item(item.name)
-            if old is None:project.add_item(item)
-            elif old.fingerprint()!=item.fingerprint():raise ValueError('В проекте уже другая постановка. Выберите новое имя.')
+        add_project_inputs(project, inputs)
     directory=store.project_path(name)/'runs'/'decision-transfer'
     directory.mkdir(parents=True,exist_ok=True)
     with MissionPlanner(project,artifact_store=store,run_directory=directory) as planner:
@@ -271,13 +198,6 @@ def main():
         args.output.write_text(json.dumps(values,ensure_ascii=False))
 
 
-if __name__=='__main__':
-    if (context:=preparation_context()) is not None:
-        options=json.loads(context['argv'][1]) if len(context['argv'])==2 else {}
-        if 'study' in context.get('inputs',{}):
-            options['packet']=context['inputs']['study']
-            options['file_refs']={k:v for k,v in context['input_refs'].items() if k!='study'}
-        project=make_project(**options)
-        write_prepared_inputs(project,context,{k:v['entity'] for k,v in PROJECT_CODE['sections']['program']['inputs'].items()})
-    else:
-        main()
+if __name__ == "__main__":
+    # В конструкторе этот же вызов готовит переносимые научные входы проекта.
+    run_program(main, make_project, PROJECT_CODE, file_arguments={"packet": "study"}, exclude_refs=("study",))

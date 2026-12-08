@@ -30,7 +30,7 @@ def main():
     group = Path('/proc/self/cgroup').read_text()
     assert 'aps-local-check-' in group, 'Run through scripts/local_check.py'
     env = dict(os.environ, LD_LIBRARY_PATH=str(prefix / 'usr/lib/x86_64-linux-gnu'),
-               PYTHONPATH=str(ROOT / 'src/app/backend') if args.test_mode == 'source' else '')
+               PYTHONPATH=str(ROOT / 'src/app') if args.test_mode == 'source' else '')
     with tempfile.TemporaryDirectory(prefix='aps-postgres-') as temporary:
         temporary = Path(temporary)
         output = args.output.resolve() if args.output else temporary
@@ -59,7 +59,7 @@ def main():
             print(version, flush=True)
             recording = ['--junitxml=' + str(output/'tests.xml')] if args.output else []
             result = subprocess.run([sys.executable, '-I', '-m', 'pytest', '-c', 'pytest-app.ini', '-o',
-                                    'pythonpath=. src/app/backend' if args.test_mode == 'source' else 'pythonpath=.', '-q', '-p', 'no:cacheprovider',
+                                    'pythonpath=. src/app' if args.test_mode == 'source' else 'pythonpath=.', '-q', '-p', 'no:cacheprovider',
                                     '--basetemp', str(temporary/'pytest'), *args.tests, *recording], cwd=ROOT, env=env, check=False)
             if args.output:
                 with (binary / 'postgres').open('rb') as stream:

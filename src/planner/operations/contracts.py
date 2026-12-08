@@ -145,6 +145,8 @@ def planning_contracts():
         declare('freeze', ScheduleCandidate, PlanNode,
                 {'contract': OBJECT, 'action_ids': STRINGS, 'name': TEXT},
                 required=('contract', 'action_ids', 'name')),
+        declare('prepare', DataProduct, ExperimentIntent, role='workflow', execution_kind='worker',
+                input_formats=('experiment-system-1.0',)),
         declare('schedule', ExperimentIntent, ScheduleCandidate, {'solver_method': SOLVER_METHOD}, role='L2', execution_kind='worker',
                 request_validator=_engines('scheduler')),
         declare('check', ScheduleCandidate, ScheduleCandidate,

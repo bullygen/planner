@@ -146,7 +146,7 @@ def example_intent(*, seed=42):
     """Два импульса момента для учебного тела; единицы SI, никаких научных данных."""
     scene = ScenarioSnapshot(name='mechanism', scenario=SCENARIO,
         epoch_utc='2026-01-01T00:00:00Z', horizon_s=1.0, time_quantum_s=0.05, seed=seed,
-        profile=EngineProfile(name='mujoco', scheduler='example-mujoco-gds', twin='example-mujoco'),
+        profile=EngineProfile(name='mujoco', scheduler='example-mujoco-gds'),
         config={'mechanism': {'length_m': 1.0, 'mass_kg': 1.0, 'inertia_com_kg_m2': 0.001,
             'gravity_m_s2': 9.81, 'step_s': 0.01, 'damping_nm_s': 0.0,
             'initial_angle_rad': 0.1, 'initial_velocity_rad_s': 0.0,
@@ -160,8 +160,10 @@ def example_intent(*, seed=42):
         goals.add(ObservationGoal(name=f'pulse-{index}', target_id='hinge', kind='apply_torque',
             duration_s=0.2,
             resources=['drive'], parameters={'torque_nm': torque}))
-    return ExperimentIntent(name='mujoco-example', scenario=scene, goals=goals, seed=seed,
+    intent = ExperimentIntent(name='mujoco-example', scenario=scene, goals=goals, seed=seed,
         provenance={'synthetic_hardware': True, 'purpose': 'external simulator API example'})
+    mujoco_module.use(intent)
+    return intent
 
 
 
