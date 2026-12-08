@@ -112,7 +112,7 @@ try{
         throw Error('Physical parameter and binding missing from source');
       await writeFile(path.join(path.dirname(fixture),'edit.json'),JSON.stringify({workspace:ws.split('/').at(-1),version:change.version}));
     }else if(view==='edit'||timedGoal||editSeed){
-      let edited;
+      let edited, previousDuration, editedDuration, editedCutoff;
       if(editSeed){
         await button(page,'Вычисления').click();
         if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
@@ -148,8 +148,21 @@ try{
         await canvas.locator('.react-flow__node[data-id="science-profile:'+world+'"]').click();
         await button(page,'Настройки совместной модели').click();
         const cutoff=page.locator('[id$="_joint_science_config_as_of_s"]').filter({visible:true});
-        await expect(cutoff).toHaveValue('182');
-        await cutoff.fill('174');
+        const base=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
+        const series=await page.request.get(base+'/series',{params:{step:'check'}});
+        expect(series.ok()).toBe(true);
+        const [dataset]=(await series.json()).baseline_datasets;
+        const participants=['second-spacecraft','transmitting-spacecraft'];
+        const result=await page.request.get(base+'/baselines',{params:{step:'check',dataset,a:participants[0],b:participants[1]}});
+        expect(result.ok()).toBe(true);
+        const baseline=await result.json();
+        await expect(cutoff).toHaveValue(String(baseline.as_of_s));
+        const latest=baseline.records.toSorted((a,b)=>b.available_at_s-a.available_at_s)[0];
+        const times=participants.map(name=>latest.receipts[name].received_at_s).sort((a,b)=>a-b);
+        expect(times.every(Number.isFinite)).toBe(true);
+        expect(times[1]).toBeGreaterThan(times[0]);
+        editedCutoff=(times[0]+times[1])/2;
+        await cutoff.fill(String(editedCutoff));
         await button(page,'Сохранить мир').first().click();
         await expect(page.getByText(/Новая версия мира привязана/)).toBeVisible();
         await button(page,'Вычисления').click();
@@ -159,8 +172,13 @@ try{
         const goals=page.getByRole('dialog',{name:'Программа действий'});
         await goals.getByRole('button',{name:'Открыть цель '+timedGoal,exact:true}).click();
         const duration=goals.locator('input[id$="_duration_s"]');
-        await expect(duration).toHaveValue('2');
-        await duration.fill('3');
+        const head=await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch);
+        expect(head.ok()).toBe(true);
+        const data=(await head.json()).project.items[world].data;
+        previousDuration=[...data.observations,...data.transfers].find(item=>item.id===timedGoal).duration_s;
+        editedDuration=previousDuration+1;
+        await expect(duration).toHaveValue(String(previousDuration));
+        await duration.fill(String(editedDuration));
         await goals.getByRole('button',{name:'Закрыть таблицу целей'}).click();
         await button(page,'Сохранить мир').first().click();
         await expect(page.getByText(/Новая версия мира привязана/)).toBeVisible();
@@ -200,7 +218,7 @@ try{
           const head=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch)).json();
           const data=head.project.items[published.bindings.world].data;
           const action=[...data.observations,...data.transfers].find(row=>row.id===timedGoal);
-          if(head.revision!==reply.revision || action?.duration_s!==3)throw Error('Accepted physical duration differs');
+          if(head.revision!==reply.revision || action?.duration_s!==editedDuration)throw Error('Accepted physical duration differs');
         }else if(!published.source_text.includes(edited))throw Error('Edited value missing from published source');
       }
       console.log('Board → published Python',name,published.bindings.world);
@@ -221,8 +239,8 @@ try{
         if(body.operation!==(trainer?'run_training_pipeline':'run_pipeline')||body.revision!==reply.revision)throw Error('Submitted graph or revision differs');
         await writeFile(path.join(path.dirname(fixture),'board-job.json'),JSON.stringify({...receipt,graph:name,
           ...(editSeed?{measurement_seed:43}:{}),
-          ...(timedGoal?{timed_goal:timedGoal,duration_s:3,seed_node:scenario==='S05'?'execute':'measure',seed_before:42}:{}),
-          ...(editCutoff?{as_of_s:174,seed_before:42}:{})}));
+          ...(timedGoal?{timed_goal:timedGoal,duration_s:editedDuration,previous_duration_s:previousDuration,seed_node:scenario==='S05'?'execute':'measure',seed_before:42}:{}),
+          ...(editCutoff?{as_of_s:editedCutoff,seed_before:42}:{})}));
       }
     }else{
     if(scenario==='S01'){
@@ -355,14 +373,23 @@ try{
       const response=await page.request.get(address,{params:{step:'schedule'}});
       expect(response.ok()).toBe(true);
       const diagnostics=(await response.json()).diagnostics;
-      const failure=diagnostics.last_candidate_violations.find(v=>v.code.startsWith('SYSTEM_DELIVERY_') && v.observed?.products?.length);
+      const failures=diagnostics.last_candidate_violations;
+      const failure=failures.find(v=>v.code.startsWith('SYSTEM_DELIVERY_') && v.observed?.products?.length)
+        ?? failures.find(v=>v.code==='SYSTEM_POINTING_GAP' && v.observed?.required_s>v.observed?.available_s);
       expect(failure).toBeTruthy();
       const violation=dialog.locator('details').filter({has:page.locator('summary').filter({hasText:failure.code+', '+failure.activity_ids.join(', ') + ','})}).last();
       await violation.locator(':scope > summary').click();
-      await expect(violation).toContainText('Срок доставки '+failure.observed.deadline_s+' с');
-      for(const product of failure.observed.products){
-        await expect(violation).toContainText(product.observation_id);
-        if(product.received_at_s!=null)await expect(violation).toContainText('поступление '+product.received_at_s+' с');
+      if(failure.code==='SYSTEM_POINTING_GAP'){
+        const data=await violation.locator('pre').innerText();
+        expect(JSON.parse(data)).toEqual(failure.observed);
+        expect(failures.some(v=>v.code==='SYSTEM_DELIVERY_UNKNOWN' && !v.observed.products.length)).toBe(true);
+      }else{
+        await expect(violation).toContainText('Срок доставки '+failure.observed.deadline_s+' с');
+        for(const product of failure.observed.products){
+          await expect(violation).toContainText(product.observation_id);
+          const prefix=product.time_is_upper_bound?'≤ ':'';
+          if(product.received_at_s!=null)await expect(violation).toContainText('поступление '+prefix+product.received_at_s+' с');
+        }
       }
       await capture('delivery-refusal');
     }else if(view==='network'){

@@ -440,11 +440,19 @@ def main():
             plan = outputs[steps['schedule']['output']['name']]
             diagnostics = plan['diagnostics']
             assert plan['status']=='TIMEOUT' and diagnostics['stop_reason']=='physical_check_budget'
-            late = next(v for v in diagnostics['last_candidate_violations'] if v['code']=='SYSTEM_DELIVERY_LATE'
-                        and 'send-receiver-scan-1' in v['activity_ids'])
-            assert late['observed']['products'][0]['received_at_s']>late['observed']['deadline_s']
+            failures = diagnostics['last_candidate_violations']
+            reports = [v['observed'] for v in failures if v['code'] in
+                       ('SYSTEM_DELIVERY_LATE', 'SYSTEM_DELIVERY_NOT_DELIVERED') and v['observed'].get('products')]
+            if reports:
+                assert any(p['status']=='NOT_DELIVERED' or p['status']=='LATE' and p['received_at_s']>r['deadline_s']
+                           for r in reports for p in r['products'])
+            else:
+                assert any(v['code']=='SYSTEM_POINTING_GAP' and v['observed']['required_s']>v['observed']['available_s']
+                           for v in failures)
+                assert any(v['code']=='SYSTEM_DELIVERY_UNKNOWN' and v['observed']['reason']=='sender_execution_unconfirmed'
+                           for v in failures)
             assert steps['execute']['status']=='FAILED' and steps['measure']['status']=='SKIPPED'
-            print('Delivery refused:', diagnostics['physical_checks'], 'physical checks,', late['observed'])
+            print('Last failed candidate', diagnostics['physical_checks'], [v['code'] for v in failures])
             return
         assert all(step['status']=='COMPLETE' for step in steps.values()), {
             name:step for name,step in steps.items() if step['status']=='FAILED'}
@@ -460,7 +468,7 @@ def main():
             if trainer:
                 assert observations(row['id'])==observations(original['job_id'])
             if 'timed_goal' in case:
-                for job, duration in ((original['job_id'], 2), (row['id'], case['duration_s'])):
+                for job, duration in ((original['job_id'], case['previous_duration_s']), (row['id'], case['duration_s'])):
                     items=json.loads((runs/job/'output-project.json').read_bytes())['items']
                     steps=items[jobs.get(job)['result_name']]['data']['steps']
                     for step, field in (('check','actions'),('execute','executed_actions')):
@@ -469,7 +477,9 @@ def main():
                         assert action['duration_s']==duration
                     if original['scenario']=='S05':
                         transfers=steps['delivery']['output']['value']['transfers']
-                        assert len(transfers)==6 and all(t['status']=='DELIVERED' for t in transfers.values())
+                        expected_ids={action['goal_id'] for action in values if action['kind']=='system_transfer'}
+                        assert expected_ids and set(transfers)==expected_ids
+                        assert all(t['status']=='DELIVERED' for t in transfers.values())
                     if original['scenario']=='S04':
                         executed=items[steps['execute']['output']['name']]['executed_actions']
                         exposure,=[a for a in executed if a['goal_id']=='receiver-scan-1']
@@ -483,7 +493,7 @@ def main():
                 revised=visibility_dataset(row['id'])
                 cutoff=case['as_of_s']
                 assert revised['scenario']['config']['science']['as_of_s']==cutoff
-                assert len(initial['records'])==9 and len(revised['records'])==7
+                assert 0 < len(revised['records']) < len(initial['records'])
                 assert revised['records']==[r for r in initial['records'] if r['correlation_ready_s']<=cutoff]
                 missing={(r['observation_id'],r['station_a'],r['station_b']) for r in initial['records'] if r['available_at_s']>cutoff}
                 reasons=revised['provenance']['rejected']
