@@ -25,10 +25,13 @@ def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
         revision = configured.json()['revision']
         graph = PipelineDefinition(name='source_graph', profile=EngineProfile(name='explicit'), steps={
             'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
-        fresh = client.post(url + '/workflow-preview', json={
-            'revision': revision, 'entity': {**graph, 'steps': {'read': {
-                'operation': 'inspect', 'obj': '@input', 'attributes': {'get': 'data'}, 'after': []}}},
-            'bindings': {'input': 'input'}, 'source_origin': None})
+        # An empty board must show its calls without loading even a large science project.
+        from unittest.mock import patch
+        with patch.object(app.state.project_service, '_snapshot', side_effect=AssertionError('unexpected project load')):
+            fresh = client.post(url + '/workflow-preview', json={
+                'revision': revision, 'entity': {**graph, 'steps': {'read': {
+                    'operation': 'inspect', 'obj': '@input', 'attributes': {'get': 'data'}, 'after': []}}},
+                'bindings': {'input': 'input'}, 'source_origin': None})
         assert fresh.status_code == 200, fresh.text
         assert 'planner.inspect(input' in fresh.json()['source_text']
         text = '# Keep my comment\n' + generate(graph).text + '\nraise RuntimeError("not executed by API")\n'

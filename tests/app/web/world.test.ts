@@ -166,3 +166,10 @@ test('a long default workflow wraps without moving saved nodes or changing its e
   assert.equal(node('step6').data.reversePorts,true);
   assert.equal(edges.length,12);
 });
+
+test('a source placed on an unfinished world remains on the board before its first observation', () => {
+  const draft = structuredClone(world);
+  draft.data.components.push({id:'target',title:'Тестовый источник',kind:'sky_source',roles:['target']});
+  const view = worldProjection(draft,newPipeline('workflow'),{}, {}, {});
+  assert.ok(view.nodes.some(node=>node.id==='component:target'));
+});

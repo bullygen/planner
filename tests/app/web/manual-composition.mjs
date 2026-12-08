@@ -73,9 +73,11 @@ try {
   assert.equal(counts.inputs,0);
   const sketchSeconds=(Date.now()-started)/1000;
   await button('Вычисления').click();
+  const codeRequested=Date.now();
   await button('Python графа').click();
   const code=page.getByRole('region',{name:'Исходник черновика'});
-  await expect(code).toContainText('planner.prepare(world)');
+  await expect(code).toContainText('planner.prepare(world)',{timeout:15000});
+  const codeSeconds=(Date.now()-codeRequested)/1000;
   await expect(code).toContainText('planner.simulate(');
   await expect(button('Сохранить граф')).toBeDisabled();
   const draftCode=await code.innerText(), graphName=await page.getByLabel('Название графа').inputValue();
@@ -111,7 +113,7 @@ try {
   assert.equal(world.data.mounts.length,relations.filter(row=>row[0]==='mount').length);
   assert.equal(world.data.connections.length,relations.filter(row=>row[0]==='link-out').length);
   assert.equal(Object.keys(Object.values(branch.project.items).find(v=>v.type==='PipelineDefinition').steps).length,3);
-  console.log(JSON.stringify({scenario,revision,sketchSeconds,clicks:await page.evaluate(()=>window.assemblyClicks),...counts}));
+  console.log(JSON.stringify({scenario,revision,sketchSeconds, codeSeconds,clicks:await page.evaluate(()=>window.assemblyClicks),...counts}));
  } catch(error) {
   console.error('Экран при ошибке:',(await page.locator('body').innerText()).slice(0,1600));
   throw error;

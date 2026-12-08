@@ -577,7 +577,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if source.get('format_id') == 'aps-project-source-2.0':
                 from aps_app.code.project_source import patch as patch_project
                 files = source['files']
-                if isinstance(bindings, dict) and set(bindings) == set(source['bindings']):
+                if isinstance(bindings, dict) and set(bindings) == set(source['bindings']) and (not preview or bindings != source['bindings']):
                     from aps_app.code.input_versions import export
                     files = export(source['manifest'], files, source['bindings'], bindings, read_input)
                 return patch_project(source['manifest'], files, entity, bindings=bindings).document()
@@ -633,7 +633,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             self._branch(connection, project_id, branch_id)
             require(access, 'read', path='')
             row = self._revision(connection, project_id, revision)
-            project = self._snapshot(project_id, row)
+            project = self._snapshot(project_id, row) if source_origin else None
             source = self._graph_source(connection, project_id, row, project, access, source_origin, entity, bindings, preview=True)
             return {key: source[key] for key in ('source_text', 'source_map', 'source_path') if key in source}
 

@@ -19,7 +19,7 @@ async function details(label){
   if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();
 }
 async function get(path){
-  const r=await page.request.get(root+path);assert.ok(r.ok(),await r.text());return r.json();
+  const r=await page.request.get(new URL(path,page.url()).href);assert.ok(r.ok(),await r.text());return r.json();
 }
 function params(step){
   return {...step.attributes,...Object.fromEntries(Object.entries(step).filter(([key])=>!['operation','obj','attributes','after'].includes(key)))};

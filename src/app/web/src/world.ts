@@ -67,7 +67,11 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   const connections = (Array.isArray(data.connections) ? data.connections : []).filter(row => row && typeof row === 'object');
   const physicalRelations = new Set([...mounts.flatMap(row => [row.instrument_id, row.carrier_id]),
     ...connections.flatMap(row => [row.transmitter_id, row.receiver_id])]);
-  const catalogueIds = new Set(components.filter(row => catalogueTarget(row) && !physicalRelations.has(row.id)).map(row => row.id));
+  const targets = components.filter(catalogueTarget);
+  const scheduled = new Set((Array.isArray(data.observations) ? data.observations : []).map(row=>row?.target_id));
+  // A new target can be placed and edited before it has an observation. Large catalogues stay in the table.
+  const catalogueIds = new Set(targets.filter(row => !physicalRelations.has(row.id) && !positions[componentNode(row.id)]
+    && (scheduled.has(row.id) || targets.length > 24)).map(row => row.id));
   const physicalComponents = components.filter(row => !catalogueIds.has(row.id));
   const titles = new Map<string, number>();
   for (const component of components) titles.set(component.title, (titles.get(component.title) ?? 0) + 1);

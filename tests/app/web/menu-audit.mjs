@@ -75,7 +75,7 @@ try {
   }
   await btn('Python графа').click();
   if(id==='S06' || id==='S07'){
-    const branch=await (await page.request.get(root+'/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id)).json();
+    const branch=await (await page.request.get(new URL('/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id,page.url()).href)).json();
     const [key]=Object.entries(branch.project.items[scenario.graph].steps).find(([,row])=>row.operation==='train');
     await page.locator('.canvas .react-flow__node[data-id="'+key+'"]').click();
     await expect(page.getByRole('region',{name:'Входы обучения'})).toBeVisible();await inspect('Обучение');
