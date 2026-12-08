@@ -51,7 +51,14 @@ try {
   await page.getByRole('button',{name:'Вычисления',exact:true}).click();
   await expect(page.getByLabel('Имя версии графа')).toHaveValue(expected.graph);
   for(const trained of expected.trained){
-    await page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+trained.id+'"]').click();
+    const node=page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+trained.id+'"]');
+    await node.scrollIntoViewIfNeeded();
+    const title=node.locator('strong');
+    await expect.poll(()=>title.evaluate(el=>{
+      const range=document.createRange();range.selectNodeContents(el);
+      const rect=range.getBoundingClientRect();return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    })).toBe(true);
+    await node.click();
     const section=page.getByRole('region',{name:'Входы обучения'});
     await section.getByText('Веса завершённых запусков',{exact:true}).click();
     const result=section.locator('[data-training-job="'+job+'"]');
@@ -63,5 +70,21 @@ try {
     const inspector=page.getByRole('tab',{name:'Настройки',exact:true});
     if(await inspector.getAttribute('aria-selected')==='true')await inspector.click();
   }
-  console.log(JSON.stringify({project,branch,job,...expected}));
+  const canvas=page.locator('.canvas[aria-label="Схема вычислений"]');
+  const point=await canvas.evaluate(el=>{
+    for(const line of el.querySelectorAll('path.react-flow__edge-interaction')){
+      for(const fraction of [.5,.3,.7,.15,.85]){
+        const local=line.getPointAtLength(line.getTotalLength()*fraction),pos=local.matrixTransform(line.getScreenCTM());
+        const edge=document.elementFromPoint(pos.x,pos.y)?.closest('.react-flow__edge');
+        if(edge && edge===line.closest('.react-flow__edge'))return {x:pos.x,y:pos.y,id:edge.getAttribute('data-id')};
+      }
+    }
+  });
+  assert.ok(point?.id,'На схеме нет доступной связи');
+  await canvas.evaluate(el=>el.addEventListener('click',event=>{
+    el.dataset.clickedEdge=event.target.closest('.react-flow__edge')?.getAttribute('data-id') ?? '';
+  },{once:true,capture:true}));
+  await page.mouse.click(point.x,point.y);
+  await expect(canvas).toHaveAttribute('data-clicked-edge',point.id);
+  console.log(JSON.stringify({project,branch,job,clickedEdge:point.id,...expected}));
 } finally {await browser.close();}

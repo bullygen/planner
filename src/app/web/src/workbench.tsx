@@ -136,7 +136,7 @@ function Canvas() {
     return () => clearTimeout(timer);
   }, [view, graph.nodes.length, page]);
   return <div className="canvas" aria-label="Схема вычислений">
-    <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} minZoom={0.1} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
+    <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} elevateEdgesOnSelect={false} minZoom={0.1} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
       nodesConnectable={work.editable} deleteKeyCode={null}
       onNodesChange={onNodesChange}
       onNodeClick={(_, node) => work.select(node.id)}
