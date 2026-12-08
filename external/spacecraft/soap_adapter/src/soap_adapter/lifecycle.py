@@ -258,8 +258,9 @@ class SoapBuilder:
         del missing_interval["simulation"]["interval"]
         hdf_geometry = deepcopy(zero)
         hdf_geometry["geometry"]["hdf5_file"] = "mesh.h5"
+        # Certification reads the binary's own diagnostics, including its original spelling.
         for name, invalid, expected in (("missing_interval", missing_interval, "1110_interval"),
-                                        ("hdf_geometry", hdf_geometry, "1312_SRP_UNAVAILABLE")):
+                                        ("hdf_geometry", hdf_geometry, "SRP_UNAVAILABLE")):
             invalid_dir = certification / name
             invalid_dir.mkdir()
             invalid["filenames"]["output"] = {
@@ -270,7 +271,8 @@ class SoapBuilder:
             outcome = runner.run(invalid_input, invalid, timeout_seconds=15, validation_only=True)
             issues = parse_soap_issues(outcome.stdout, outcome.stderr, exit_code=outcome.exit_code)
             if not any(issue.code == expected for issue in issues):
-                raise RuntimeError(f"native input certificate did not report #{expected}")
+                diagnostics = ", ".join(issue.message for issue in issues) or "no diagnostic"
+                raise RuntimeError(f"{name}: expected #{expected}, received {diagnostics}")
 
         physical_dir = certification / "short_physical"
         physical_dir.mkdir()

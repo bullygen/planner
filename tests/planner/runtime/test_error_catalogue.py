@@ -44,6 +44,14 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
     assert issue['source_code'] == '01'
     assert issue['message'] == native['message']
 
+    from soap_adapter.issues import parse_soap_issues
+    for raw, public in [('SRP_UNAVAILABLE', '1312_SRP_UNAVAILABLE'), ('ORBIT_GRID', '0829_ORBIT_GRID'),
+                        ('ORBIT_FORMAT', '0826_ORBIT_FORMAT'), ('THRUSTER_ALLOCATION', '1502_THRUSTER_ALLOCATION')]:
+        native_issue, = parse_soap_issues('', f'#{raw} diagnostic', exit_code=1)
+        assert native_issue.code == raw
+        issue = soap_issue(native_issue.to_dict()).to_dict()
+        assert (issue['code'], issue['source_code']) == (public, raw)
+
     catalogue = json.loads(files('planner').joinpath('data/error_codes.json').read_text())
     assert len({key[:4] for key in catalogue}) == len({key[5:] for key in catalogue}) == len(catalogue)
     reference = (Path(__file__).resolve().parents[3] / 'docs/planner/architecture/ERRORS.md').read_text()
