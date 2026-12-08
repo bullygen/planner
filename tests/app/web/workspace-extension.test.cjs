@@ -31,7 +31,7 @@ test('lost save response retries the old file and key after the local editor cha
   } };
   const module = { exports: {} };
   vm.runInNewContext(readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), {
-    module, require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
+    module, require: name => name === './presentation.cjs' ? require('../../../src/app/ide_extension/presentation.cjs') : name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
       : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
   });
   module.exports.activate(context);

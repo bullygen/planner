@@ -2,6 +2,7 @@
 
 const vscode = require('vscode');
 const { randomUUID } = require('node:crypto');
+const { readableName, shownJson } = require('./presentation.cjs');
 const { WorkspaceClient, connectionFromText } = require('./client.cjs');
 
 function activate(context) {
@@ -39,7 +40,7 @@ function activate(context) {
       }, retained, retain, register);
     }
     if (shownHead !== state?.head_commit) { shownHead = state?.head_commit; refreshScm?.(); }
-    status.text = (state ? 'APS: ' + state.branch_id : 'APS: подключить') + (busy ? ', команда…' : ''); };
+    status.text = (state ? 'APS: ' + readableName(state.branch_id,'Рабочая ветвь') : 'APS: подключить') + (busy ? ', команда…' : ''); };
   async function connected() {
     if (!folder()) throw new Error('Сначала откройте папку проекта.');
     if (bootstrap) {
@@ -222,8 +223,8 @@ function activate(context) {
           if (id === 'aps.runScript') await retain('aps.pendingScriptRun', undefined);
         }
         // Tokens, request headers and source text never go into the output log.
-        output.appendLine(error.receipt?.code || error.message || 'APS error'); output.show(true);
-        void vscode.window.showErrorMessage(error.status === 409 ? 'Конфликт APS: текст сохранён. Используйте «Обновить базу и показать различия».' : error.message);
+        output.appendLine(readableName(error.receipt?.code || error.message, 'Ошибка APS')); output.show(true);
+        void vscode.window.showErrorMessage(error.status === 409 ? 'Конфликт APS: текст сохранён. Используйте «Обновить базу и показать различия».' : readableName(error.message,'Ошибка APS'));
       } finally { busy = false; setStatus(); }
     }));
   }
@@ -236,7 +237,7 @@ function activate(context) {
     const candidate = createClient(connectionFromText(text)), opened = await candidate.read();
     await context.secrets.store(key(), JSON.stringify(candidate.value));
     client = candidate; state = opened; setStatus();
-    void vscode.window.showInformationMessage('APS подключён: ' + state.branch_id);
+    void vscode.window.showInformationMessage('APS подключён. ' + readableName(state.branch_id,'Рабочая ветвь'));
   });
   register('aps.pull', async () => {
     await connected();
@@ -427,7 +428,7 @@ function activate(context) {
     if (!id) return;
     const job = await client.job(id);
     const value = job.status === 'COMPLETE' ? await client.job(id, true) : job;
-    const document = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify(value, null, 2) });
+    const document = await vscode.workspace.openTextDocument({ language: 'json', content: shownJson(value) });
     await vscode.window.showTextDocument(document);
   });
   register('aps.previewPreparation', async () => {
@@ -447,7 +448,7 @@ function activate(context) {
       const declared = result.result?.data?.outputs;
       const outputs = (Array.isArray(declared) ? declared : []).filter(name => result.result.artifacts?.[name]?.media_type === 'application/json');
       if (!outputs.length) throw new Error('У задания нет объявленного JSON-выхода.');
-      const outputName = outputs.length === 1 ? outputs[0] : await vscode.window.showQuickPick(outputs, { placeHolder: 'Выход со снимком конфигураций' });
+      const outputName = outputs.length === 1 ? outputs[0] : (await vscode.window.showQuickPick(outputs.map((name,i)=>({label:readableName(name,'Выход '+(i+1)),name})), { placeHolder: 'Выход со снимком конфигураций' }))?.name;
       if (!outputName) return;
       pending = { state: await client.read(), job, outputName, key: randomUUID() };
       await retain('aps.pendingPreparationPreview', pending);
@@ -461,9 +462,9 @@ function activate(context) {
     }
     await retain('aps.preparedSnapshot', { preview, files: Object.keys(snapshot.files) });
     await retain('aps.pendingPreparationPreview', undefined);
-    const document = await vscode.workspace.openTextDocument({ language: 'json', content: JSON.stringify({
+    const document = await vscode.workspace.openTextDocument({ language: 'json', content: shownJson({
       producer: preview.producer, changes: preview.entities, configurations: snapshot.entities,
-    }, null, 2) });
+    }) });
     await vscode.window.showTextDocument(document);
     output.appendLine(preview.status === 'conflicted' ? 'Есть конфликт имён. Задайте новые имена в генераторе и подготовьте новый снимок.'
       : 'Снимок открыт для просмотра. Команда «Принять подготовленные мир и цели» проверит все конфигурации и сохранит их вместе.');
@@ -490,7 +491,8 @@ function activate(context) {
   register('aps.selectNode', async () => {
     await connected();
     if (!validation) validation = await client.validate(state, await bindings());
-    const id = await vscode.window.showQuickPick(Object.keys(validation.source_map), { placeHolder: 'Блок графа' });
+    const blocks = Object.keys(validation.source_map).map((id,i)=>({label:readableName(id,'Блок '+(i+1)),id}));
+    const id = (await vscode.window.showQuickPick(blocks, { placeHolder: 'Блок графа' }))?.id;
     if (!id) return;
     const uri = vscode.Uri.joinPath(folder().uri, validation.source_map[id].path ?? validation.source_path ?? 'workflow.py');
     const document = await vscode.workspace.openTextDocument(uri);
@@ -520,7 +522,7 @@ function activate(context) {
           'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ECONNREFUSED', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT']);
         const message = error.message + (known.has(reason) ? ', ' + reason : '');
         output.appendLine(message);
-        void vscode.window.showErrorMessage(message);
+        void vscode.window.showErrorMessage(readableName(message,'Ошибка APS'));
       } finally { busy = false; setStatus(); }
     })();
   }

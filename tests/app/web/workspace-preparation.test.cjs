@@ -19,8 +19,9 @@ test('preparation review preserves local drafts and adoption retries the origina
     class Client {
       constructor() { this.base = 'https://aps.example/workspace/one'; }
       async read() { return { ...state }; }
+      async jobs() { return {jobs:[{id:'a'.repeat(32),status:'COMPLETE'}]}; }
       async job() { return { result: { data: { outputs: ['project'] }, artifacts: { project: { media_type: 'application/json' } } } }; }
-      async preparationPreview(...args) { calls.push(['preview', ...args]); return { status: 'ready', request_id: 'a'.repeat(32), version: 5, entities: [], producer: {} }; }
+      async preparationPreview(...args) { calls.push(['preview', ...args]); return { status: 'ready', request_id: 'a'.repeat(32), version: 5, entities: [], producer: {revision:'a'.repeat(32),frequency_hz:1.42e9} }; }
       async preparation() { return { files: { 'prepare.py': {} }, entities: [] }; }
       async adoptPreparation(...args) {
         calls.push(['adopt', ...args]);
@@ -34,19 +35,21 @@ test('preparation review preserves local drafts and adoption retries the origina
       commands: { registerCommand: (name, fn) => { commands.set(name, fn); return {}; } },
       window: { createOutputChannel: () => ({ appendLine() {}, show() {} }), createStatusBarItem: () => ({ show() {} }),
         showInputBox: async () => 'job', showErrorMessage: async value => { errors.push(value); },
-        showTextDocument: async value => { reviews.push(value); } },
+        showQuickPick: async choices => choices[0], showTextDocument: async value => { reviews.push(value); } },
     };
     const context = { subscriptions: [], secrets: { get: async () => '{}' }, workspaceState: {
       get: key => retained.get(key), update: async (key, value) => { retained.set(key, value); },
     } };
     const module = { exports: {} };
     vm.runInNewContext(fs.readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), { module, Buffer,
-      require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
+      require: name => name === './presentation.cjs' ? require('../../../src/app/ide_extension/presentation.cjs') : name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
         : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
     });
     module.exports.activate(context);
     await commands.get('aps.previewPreparation')();
-    assert.equal(reviews.length, 1); assert.equal(errors.length, 0);
+    assert.equal(reviews.length, 1,errors.join(" ")); assert.equal(errors.length, 0);
+    assert.doesNotMatch(reviews[0].content,/revision|a{32}/);
+    assert.match(reviews[0].content,/1420000000/);
     document.isDirty = true;
     await commands.get('aps.adoptPreparation')();
     assert.match(errors.pop(), /prepare.py/); assert.equal(calls.filter(c => c[0] === 'adopt').length, 0);

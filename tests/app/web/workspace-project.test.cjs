@@ -151,7 +151,7 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
           readFile: async () => Buffer.from('stale bindings.json must not override manifest') } },
       window: { activeTextEditor: { document: documents.get('private.py') },
         createOutputChannel: () => ({ appendLine() {}, show() {} }), createStatusBarItem: () => ({ show() {} }),
-        showErrorMessage: async text => { errors.push(text); }, showQuickPick: async () => 'inspect',
+        showErrorMessage: async text => { errors.push(text); }, showQuickPick: async choices => choices.find(choice=>choice.id==='inspect'),
         showTextDocument: async (document, options) => { shown.push([document.uri.fsPath, options]); } },
       commands: { registerCommand: (id, callback) => { commands.set(id, callback); return {}; } },
     };
@@ -160,7 +160,7 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
     } };
     const module = { exports: {} };
     vm.runInNewContext(readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), {
-      module, Buffer, require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
+      module, Buffer, require: name => name === './presentation.cjs' ? require('../../../src/app/ide_extension/presentation.cjs') : name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
         : name === './project.cjs' ? { projectFiles } : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
     });
     module.exports.activate(context);

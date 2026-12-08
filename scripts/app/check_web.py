@@ -36,6 +36,7 @@ def checksum(path):
 def source_hashes():
     paths = list((WEB / 'src').rglob('*')) + list((WEB / 'generated').glob('*')) + [WEB / name for name in
         ('package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'toolchain.json', 'compile-forms.mjs','build-orbit.mjs','orbit-runtime.mjs')]
+    paths.append(WEB.parent / 'ide_extension/presentation.cjs')
     return {os.path.relpath(path, WEB): checksum(path) for path in sorted(paths) if path.is_file()}
 
 

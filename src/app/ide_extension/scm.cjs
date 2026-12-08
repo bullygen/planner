@@ -1,3 +1,4 @@
+const {readableName} = require('./presentation.cjs');
 'use strict';
 
 const { createHash, randomUUID } = require('node:crypto');
@@ -133,15 +134,14 @@ function install(vscode, context, folder, connect, current, publish, retained, r
     let cursor;
     do {
       const page = await client.history(cursor);
-      const label = (text, fallback) => text.replace(/(?:sha256:|aps_|u:)?[0-9a-f]{20,64}/gi, '').trim() || fallback;
-      const options = page.commits.map(c => ({ label: label(c.message,'Изменение файлов'), description: new Date(c.timestamp * 1000).toLocaleString(),
-        detail: label(c.author,'Автор проекта'), commit: c.commit }));
+      const options = page.commits.map(c => ({ label: readableName(c.message,'Изменение файлов'), description: new Date(c.timestamp * 1000).toLocaleString(),
+        detail: readableName(c.author,'Автор проекта'), commit: c.commit }));
       if (page.next) options.push({ label: 'Более ранние коммиты', next: page.next });
       const item = await vscode.window.showQuickPick(options, { title: 'История Git' });
       if (!item) return;
       if (item.next) { cursor = item.next; continue; }
       const revision = await client.revision(item.commit);
-      const file = await vscode.window.showQuickPick(revision.changes.map(r => ({ label: r.path, row: r })), { title: item.label });
+      const file = await vscode.window.showQuickPick(revision.changes.map((r,i) => ({ label: readableName(r.path,'Файл '+(i+1)), row: r })), { title: item.label });
       if (file) await vscode.commands.executeCommand('vscode.diff',
         snapshot(current().id, file.row.before ? revision.parent : null, file.label),
         snapshot(current().id, file.row.after ? item.commit : null, file.label), file.label + ', ' + item.description);
