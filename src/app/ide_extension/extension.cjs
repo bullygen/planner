@@ -39,7 +39,7 @@ function activate(context) {
       }, retained, retain, register);
     }
     if (shownHead !== state?.head_commit) { shownHead = state?.head_commit; refreshScm?.(); }
-    status.text = (state ? 'APS: ' + state.branch_id + ' · v' + state.version : 'APS: подключить') + (busy ? ' · команда…' : ''); };
+    status.text = (state ? 'APS: ' + state.branch_id + ', v' + state.version : 'APS: подключить') + (busy ? ', команда…' : ''); };
   async function connected() {
     if (!folder()) throw new Error('Сначала откройте папку проекта.');
     if (bootstrap) {
@@ -131,7 +131,7 @@ function activate(context) {
     state = { ...state, version: result.version, head_commit: result.code_commit,
       project_manifest: Object.hasOwn(pending.changes, 'aps-project.json') ? 'aps-project.json' : null };
     validation = undefined; setStatus(); await retain('aps.pendingProjection', undefined);
-    output.appendLine('Сервер сохранил черновик проекта · v' + state.version);
+    output.appendLine('Сервер сохранил черновик проекта, v' + state.version);
     // A lost response must not overwrite subsequent edits in any file.
     const documents = [];
     for (const [name, text] of Object.entries(pending.changes)) {
@@ -142,7 +142,7 @@ function activate(context) {
     for (const document of documents)
       if (document.isDirty && !(await document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
     await syncSavedFiles(result, pending.changes);
-    output.appendLine('Сохранены объявленные файлы проекта · v' + state.version);
+    output.appendLine('Сохранены объявленные файлы проекта, v' + state.version);
   }
   async function saveDocument() {
     await connected();
@@ -156,7 +156,7 @@ function activate(context) {
     const result = await client.save(pending.version, pending.path, pending.text, pending.key);
     state = { ...state, version: result.version, head_commit: result.code_commit };
     validation = undefined; setStatus(); await retain('aps.pendingEdit', undefined);
-    output.appendLine('Сохранён файл ' + pending.path + ' · v' + state.version);
+    output.appendLine('Сохранён файл ' + pending.path + ', v' + state.version);
     if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
     if (editor.document.isDirty && !(await editor.document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
     await syncSavedFiles(result, { [pending.path]: pending.text });
@@ -307,7 +307,7 @@ function activate(context) {
   });
   register('aps.validate', async () => {
     await saveProjection(); validation = await client.validate(state, await bindings());
-    output.appendLine('Граф проверен · ' + validation.entity.name);
+    output.appendLine('Граф проверен, ' + validation.entity.name);
     if (validation.opaque_ranges.length) output.appendLine('Соседний Python остаётся кодом; команда запускает только управляемый граф.');
     output.show(true);
   });
@@ -513,7 +513,7 @@ function activate(context) {
         const reason = error.cause?.code;
         const known = new Set(['DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN',
           'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ECONNREFUSED', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT']);
-        const message = error.message + (known.has(reason) ? ' · ' + reason : '');
+        const message = error.message + (known.has(reason) ? ', ' + reason : '');
         output.appendLine(message);
         void vscode.window.showErrorMessage(message);
       } finally { busy = false; setStatus(); }

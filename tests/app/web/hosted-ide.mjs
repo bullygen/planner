@@ -226,7 +226,7 @@ try {
     const savedVersion = meta.version + (generatorCase.replacements.length ? 1 : 0);
     if (generatorCase.replacements.length) {
       await command('APS: Сохранить файл на сервере');
-      await expect(frame.locator('.statusbar')).toContainText('APS: '+meta.branch+' · v'+savedVersion, {timeout:15000});
+      await expect(frame.locator('.statusbar')).toContainText('APS: '+meta.branch+', v'+savedVersion, {timeout:15000});
       // The Git commit is visible before the extension has reconciled the open documents.
       await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:20000});
     }
@@ -245,7 +245,7 @@ try {
       await frame.locator('.quick-input-widget .input').fill(value);
       await page.keyboard.press('Enter');
     }
-    await expect(frame.locator('.statusbar')).toContainText('APS: '+meta.branch+' · v'+(savedVersion+1), {timeout:15000});
+    await expect(frame.locator('.statusbar')).toContainText('APS: '+meta.branch+', v'+(savedVersion+1), {timeout:15000});
     await command('APS: Запустить принятую программу');
     let job;
     await expect.poll(async () => {
@@ -279,10 +279,10 @@ try {
       assert.equal(await readFile(path.join(meta.folder, 'main.py'), 'utf8'), original);
       await replaceInEditor('main.py', before, after);
       await command('APS: Сохранить файл на сервере');
-      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (meta.version + 1));
+      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ', v' + (meta.version + 1));
       await replaceInEditor('aps-project.json', boardGraph, ideGraph);
       await command('APS: Применить граф');
-      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (meta.version + 2), {timeout:18000});
+      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ', v' + (meta.version + 2), {timeout:18000});
       await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:26000});
     }
     const accepted = await page.evaluate(async address => {
@@ -323,7 +323,7 @@ try {
       assert.equal((await get(base + '/jobs/' + run.id + '/result')).revision, accepted.revision);
       await replaceInEditor('main.py', broken, after);
       await command('APS: Сохранить файл на сервере');
-      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ' · v' + (draft.version + 1), {timeout:18000});
+      await expect(frame.locator('.statusbar')).toContainText('APS: ' + meta.branch + ', v' + (draft.version + 1), {timeout:18000});
       assert.equal((await get(workspace + '/file?path=main.py')).text, accepted.source_text);
       assert.equal((await get(workspace + '/file?' + new URLSearchParams({path:'main.py',revision:draft.head_commit}))).text,
         accepted.source_text.replace(after,broken));
@@ -380,7 +380,7 @@ try {
     await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
     await page.keyboard.press('Escape'); await page.keyboard.insertText('4');
     await command('APS: Сохранить файл на сервере');
-    await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (meta.version + 1));
+    await expect(frame.locator('.statusbar')).toContainText('APS: work, v' + (meta.version + 1));
     await expect.poll(async () => JSON.parse(await readFile(path.join(meta.folder, 'tuning.json'), 'utf8')).settle_s).toBe(4);
     await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 150, y: 20 } });
     await page.keyboard.press('Control+f');
@@ -422,7 +422,7 @@ try {
       await expect(frame.getByText(prompt, { exact: false }).first()).toBeVisible();
       await frame.locator('.quick-input-widget .input').fill(value); await page.keyboard.press('Enter');
     }
-    await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (meta.version + 2));
+    await expect(frame.locator('.statusbar')).toContainText('APS: work, v' + (meta.version + 2));
     await command('APS: Запустить принятую программу');
     const prior = JSON.parse(await readFile(path.join(output, 'previous-queue.json'), 'utf8'));
     const workspacePath = '/api/v1/projects/' + meta.project_id + '/workspaces/' + meta.workspace_id;
@@ -444,7 +444,7 @@ try {
       await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
       await page.keyboard.press('Control+Home'); await page.keyboard.insertText('# Личная правка в IDE APS\n'); await page.keyboard.press('Control+s');
       await command('APS: Сохранить файл на сервере');
-      await expect(frame.locator('.statusbar')).toContainText('APS: work · v3', { timeout: 12000 });
+      await expect(frame.locator('.statusbar')).toContainText('APS: work, v3', { timeout: 12000 });
     }
     const worldLine = source.split('\n').findIndex(line => line.startsWith('def build_world')) + (projectV2 ? 1 : 2);
     if (!sourceMerge) {
@@ -504,7 +504,7 @@ try {
       await command('Merge Editor: Toggle Current Conflict from Right');
       await command('Merge Editor: Complete Merge');
       await command('APS: Применить слияние графа и кода');
-      await expect(frame.locator('.statusbar')).toContainText('APS: work · v5', { timeout: 15000 });
+      await expect(frame.locator('.statusbar')).toContainText('APS: work, v5', { timeout: 15000 });
       const merged = await (await api.get(workspace + '/file?path=main.py')).json();
       if (!merged.text.includes('# Личный комментарий вне графа') || !merged.text.includes("get='provenance'") || merged.text.includes("get='isactive'"))
         throw new Error('Resolved graph edit lost the local comment or selected the wrong operation');
@@ -515,11 +515,11 @@ try {
       await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
       await page.keyboard.press('Escape'); await page.keyboard.insertText('merged_from_ide');
       await command('APS: Применить граф');
-      await expect(frame.locator('.statusbar')).toContainText('APS: work · v7', { timeout: 15000 });
+      await expect(frame.locator('.statusbar')).toContainText('APS: work, v7', { timeout: 15000 });
       await page.screenshot({ path: path.join(output, 'graph-code-merged.png'), fullPage: true });
     } else {
       await command('APS: Применить граф');
-      await expect(frame.locator('.statusbar')).toContainText('APS: work · v' + (projectV2 ? 4 : 5), { timeout: 20000 });
+      await expect(frame.locator('.statusbar')).toContainText('APS: work, v' + (projectV2 ? 4 : 5), { timeout: 20000 });
     }
     if (projectV2) {
       const response = await api.get(base + '/branches/work/workflow?object_name=' + (sourceMerge ? 'merged_from_ide' : 'from_project_ide'));

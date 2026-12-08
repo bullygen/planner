@@ -167,3 +167,97 @@ def test_optional_predecessor_cannot_be_omitted_before_preserved_suffix():
     value.decisions['omit_goal_ids'] = ['scan-0']
     with pytest.raises(PlannerError, match='GOAL_OMISSION_FORBIDDEN'):
         GdsScheduler(physical_checks=False).compile(value, window=context)
+
+
+@pytest.mark.parametrize("visibility_starts_at", [0., 1.])
+def test_new_catalogue_places_a_reversed_chain_without_user_start_times(monkeypatch, visibility_starts_at):
+    import gds
+
+    value = intent(3)
+    for goal in value.goals.get_items():
+        goal.windows = []
+    if visibility_starts_at:
+        value.goals.get('scan-2').windows = [TimeWindow(name='visible',
+            start_s=visibility_starts_at, end_s=value.scenario.horizon_s)]
+    value.scenario.config['constraints'] = [
+        rule('scan-2', 'scan-1', max_gap_s=0.),
+        dict(rule('scan-1', 'scan-0', max_gap_s=0.), name='next'),
+    ]
+    original = gds.solve_gds
+    captured = []
+    def solve(problem, options, initial=()):
+        captured.extend(problem.placement(i, choice).start for i, choice in enumerate(initial))
+        return original(problem, options, initial)
+    monkeypatch.setattr(gds, 'solve_gds', solve)
+    result = GdsScheduler(physical_checks=False).plan(value)
+    assert captured == [4+visibility_starts_at, 2+visibility_starts_at, visibility_starts_at]
+    assert result.status == 'FEASIBLE'
+    assert all(row['size'] >= 5 for row in result.diagnostics['gds_search_view']['goals'])
+    assert 'network' not in result.diagnostics['gds_search_view']
+
+
+def test_greedy_keeps_service_adjacent_to_its_scan_with_an_independent_calibrator():
+    from planner.plugins.scheduler.optimization.initial_assignment import greedy_assignment
+
+    value = intent(3)
+    for goal in value.goals.get_items():
+        goal.windows = []
+    rules = [rule('scan-0', 'scan-2', max_gap_s=0.)]
+    value.scenario.config['constraints'] = rules
+    compiled = GdsScheduler(physical_checks=False).compile(value)[0].compile()
+    initial = greedy_assignment(compiled, value.goals.get_items(), rules, value.scenario.time_quantum_s)
+    assert [compiled.placement(i, choice).start for i, choice in enumerate(initial)] == [0, 4, 2]
+
+
+def test_new_catalogue_uses_checked_antenna_motion_before_the_first_exposure(monkeypatch):
+    import gds
+    from tests.planner.fixtures.antenna import demo_intent
+
+    value = demo_intent(scan_count=2)
+    for goal in value.goals.get_items():
+        goal.windows = []
+    value.decisions = {}
+    original = gds.solve_gds
+    initial_starts = []
+    def solve(problem, options, initial=()):
+        initial_starts.extend(problem.placement(i, choice).start for i, choice in enumerate(initial))
+        return original(problem, options, initial)
+    monkeypatch.setattr(gds, 'solve_gds', solve)
+    result = GdsScheduler().plan(value)
+    assert len(initial_starts) == 2 and initial_starts[0] > 0
+    assert result.status == 'FEASIBLE'
+    assert any(part['kind'] == 'transition' and part['physical_duration_s'] > 0
+               for part in result.diagnostics['segments'])
+
+
+def test_selected_antenna_twin_supplies_station_slew_durations(monkeypatch):
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from tests.planner.fixtures.antenna import demo_intent
+
+    twin = AntennaTwin()
+    recorded = []
+    original = twin.station_transition
+    def track(*args, **kwargs):
+        motion = original(*args, **kwargs)
+        recorded.append(motion['duration_s'])
+        return motion
+    monkeypatch.setattr(twin, 'station_transition', track)
+    result = GdsScheduler().with_twin(twin).plan(demo_intent(scan_count=1))
+    assert result.status == 'FEASIBLE'
+    assert any(part['kind'] == 'transition' and part['physical_duration_s'] in recorded
+               for part in result.diagnostics['segments'])
+
+
+def test_order_only_policy_uses_physical_placement_for_a_free_horizon():
+    from planner.domain import DynamicConstraintFeedback
+    value = intent(2)
+    for goal in value.goals.get_items():
+        goal.windows = []
+    proposal = plan(value, [2., 0.])
+    proposal.actions.reverse()
+    proposal.provenance['action_schema'] = 'goal-order-1.0'
+    scheduler = GdsScheduler(physical_checks=False)
+    result = scheduler.repair(proposal, DynamicConstraintFeedback(name='model'))
+    assert result.status == 'FEASIBLE'
+    assert result.diagnostics['solver_calls'] == ['solve_gds']
+    assert [a.goal_id for a in sorted(result.actions, key=lambda a: a.start_s)] == ['scan-1', 'scan-0']

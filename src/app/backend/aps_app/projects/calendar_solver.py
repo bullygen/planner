@@ -49,29 +49,10 @@ def origins(plan):
                  'repair_calls':proposal.get('repair_calls')}}
     return {'engine':engine.get('plugin_id') or engine.get('name') or (module.get('id') if isinstance(module,dict) else None), 'methods':methods,
             **learned,
-            'network_available':bool((view.get('network') or {}).get('nodes') or (view.get('weight_callback') or {}).get('frames')),
+            'network_available':'solve_gds' in methods and bool(view.get('goals')),
             'version':view.get('version'),'compiled':bool(view),'partial':view.get('partial',False),
             **({'candidates_only':True} if view and getattr(plan,'status',None) in ('TIMEOUT','INFEASIBLE') and not plan.actions else {}),
             'empty':diag.get('empty_domain'),'edited':bool(overlay.get('changes')) and not diag.get('repair_receipt')}
-
-
-def domain_bands(view, start, end):
-    if not isinstance(view,dict) or view.get('schema')!='gds-search-view-1':
-        return []
-    quantum=view['quantum_s']
-    bands=[]
-    for row in view['goals']:
-        starts=sorted({p['start_s'] for p in row['values'] if not p['omitted'] and
-                       p['start_s'] < end and start < p['start_s'] + quantum})
-        intervals=[]
-        for t in starts:
-            if intervals and abs(t-intervals[-1][1]) < quantum*1e-7:
-                intervals[-1][1]=t+quantum
-            else:
-                intervals.append([t,t+quantum])
-        if intervals:
-            bands.append({'goal':row['goal'],'resources':row['resources'],'starts':intervals})
-    return bands
 
 
 def inspector(plan, *, section='both', goal=None):
@@ -80,6 +61,8 @@ def inspector(plan, *, section='both', goal=None):
     search=plan.diagnostics.get('gds_search_view')
     if not isinstance(search,dict) or search.get('schema')!='gds-search-view-1':
         search=None
+    if search:
+        search={k:v for k,v in search.items() if k not in ('network','weight_callback')}
     goals=getattr(getattr(plan,'goals',None),'items',{})
     input_goals=[{'goal':g.name,'resources':list(g.resources),'windows':[[w.start_s,w.end_s] for w in g.windows],
                   'duration_s':g.duration_s} for g in list(goals.values())[:256]] if section!='network' else []
@@ -89,20 +72,20 @@ def inspector(plan, *, section='both', goal=None):
                       'duration_s':g.duration_s}] if g is not None and section!='network' else []
     if section=='network':
         return {'origin':origins(plan),'search':search,'rules':[],'violations':[],'input_goals':[]}
-    if section=='rules' and search:
-        search={k:v for k,v in search.items() if k not in ('network','weight_callback')}
-        if goal is not None:
-            search['goals']=[r for r in search['goals'] if r['goal']==goal]
+    if section=='rules' and search and goal is not None:
+        search['goals']=[r for r in search['goals'] if r['goal']==goal]
     times={row['goal']:p['start_s'] for row in (search or {}).get('goals',[])
            for p in row['values'] if p['index']==row['selected'] and not p['omitted']}
     sources=rule_sources(plan)
     rules=[]
     for row in [*trace.get('series',[]),*physical.get('series',[])]:
+        if row.get('source') == 'slot_weight':
+            continue
         visibility=row['source']=='elevation_margin_deg'
         t=times.get(row['goal'])
         matched=next((v for at,v in row['points'] if at==t),None)
         entry=sources.get(row['constraint'],{})
-        rules.append({'name':'Запас над горизонтом · '+row['constraint'] if visibility else entry.get('name',row['constraint']),
+        rules.append({'name':'Запас над горизонтом, '+row['constraint'] if visibility else entry.get('name',row['constraint']),
                       'goal':row['goal'],'source':row['source'],'unit':'°' if visibility else '1',
                       'value':matched,'limit':0 if visibility else None,'expression':entry.get('expression',{}).get('source')})
     recorded={(r['name'],r['goal']) for r in rules}

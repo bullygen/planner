@@ -6,8 +6,9 @@ from copy import deepcopy
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from planner.domain import Goals, TimeWindow
+from planner.domain import Goals
 from planner.errors import PlannerError
+from planner.runtime.system_timing import request_windows
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 
 CONFIGURATION_FIELDS = {
@@ -163,11 +164,12 @@ def prepare_spacecraft_program(source, context):
     available = {goal.name: goal for goal in source.goals.get_items()}
     if any(key not in available or available[key].parameters.get("produces_observations") is not False for key in support_ids):
         raise PlannerError("SYSTEM_PROGRAM_COVERAGE", "Служебная цель должна существовать и не формировать измерения")
-    # Only precedence between retained support actions is unchanged by a new observing programme.
+    # Each endpoint must survive projection onto this model.
+    retained = set(support_ids) | {row['id'] for row in [*system['observations'], *system['transfers']]}
     def support_rule(rule):
         expr = rule.get('expression', {}) if isinstance(rule, dict) else {}
-        return (expr.get('kind') == 'precedence' and expr.get('before') in support_ids
-                and expr.get('after') in support_ids)
+        return (rule.get('kind') == 'hard' and expr.get('kind') == 'precedence'
+                and expr.get('before') in retained and expr.get('after') in retained)
     if (
         source.initial_schedule is not None
         or source.blocks
@@ -243,11 +245,10 @@ def prepare_spacecraft_program(source, context):
                 "SYSTEM_PROGRAM_OBSERVATION_UNSUPPORTED",
                 "Нужен point без отдельных служебных целей и прежних правил",
             )
-        begin, end = request["window_s"]
         goal = observation_goal(
             selected,
             duration_s=request["duration_s"],
-            windows=[TimeWindow(name="allowed", start_s=begin, end_s=end)],
+            windows=request_windows(request),
             contract=contract,
             orientation=orientations[component],
             time_quantum_s=scene.time_quantum_s,

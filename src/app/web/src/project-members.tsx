@@ -74,10 +74,10 @@ export default function ProjectMembers({ project, title, onBack }: { project: st
     void queries.invalidateQueries({ queryKey: ['project-members', project] });
     void queries.invalidateQueries({ queryKey: ['member-candidates', project] });
   }
-  return <main className="projects project-members"><header><h1>{title} · Доступ</h1><button onClick={onBack}>К проектам</button></header>
+  return <main className="projects project-members"><header><h1>{title}, Доступ</h1><button onClick={onBack}>К проектам</button></header>
     {roster.error || candidates.error ? <p role="alert">{String(roster.error ?? candidates.error)}</p> : <>
       <h2>Участники проекта</h2>
-      <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{row.username ?? readableName(row.id,'Участник')} · {roleNames[row.policy.role]}
+      <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{row.username ?? readableName(row.id,'Участник')}, {roleNames[row.policy.role]}
         {row.policy.role !== 'owner' && <button onClick={() => { setEditing(row); setPerson(row); setMessage(''); }}>Изменить права {row.username ?? readableName(row.id,'Участник')}</button>}
       </li>)}</ul>
       {roster.hasNextPage && <button onClick={() => void roster.fetchNextPage()}>Ещё участники</button>}

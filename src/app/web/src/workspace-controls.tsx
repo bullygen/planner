@@ -27,7 +27,7 @@ export default function WorkspaceControls({ project, branch, graph }: { project:
       {workspace && <><a href={projectUrl(project) + '/workspaces/' + workspace.id + '/archive'}>Скачать рабочие файлы</a>
         <button disabled={busy} onClick={() => void credential()}>Подключить редактор</button></>}
     </div>
-    {workspace && <><p>{workspace.graph_name ? 'Граф: ' + workspace.graph_name : 'Пользовательские программы'} · версия файлов {workspace.version}</p>
+    {workspace && <><p>{workspace.graph_name ? 'Граф: ' + workspace.graph_name : 'Пользовательские программы'}, версия файлов {workspace.version}</p>
       <p>Автоматическое открытие IDE пока недоступно. Скачайте файлы и откройте их в своём редакторе с расширением APS.</p></>}
     {token && workspace && <div className="workspace-connection"><p>В расширении APS выполните «Подключить рабочую область»:</p>
       <label>Origin APS<input readOnly value={location.origin} /></label>

@@ -36,7 +36,7 @@ async function localFile(root, name) {
 }
 
 function install(vscode, context, folder, connect, current, publish, retained, retain, register) {
-  const source = vscode.scm.createSourceControl('apsGit', 'Git · APS', folder.uri);
+  const source = vscode.scm.createSourceControl('apsGit', 'Git, APS', folder.uri);
   const staged = source.createResourceGroup('staged', 'Подготовленные изменения');
   const changes = source.createResourceGroup('working', 'Изменения');
   staged.hideWhenEmpty = true;
@@ -52,7 +52,7 @@ function install(vscode, context, folder, connect, current, publish, retained, r
     decorations: { tooltip: kind, strikeThrough: kind === 'Удалён' },
     command: { command: 'vscode.diff', title: 'Изменения', arguments: [
       snapshot(state.id, tree[name] ? state.head_commit : null, name),
-      kind === 'Удалён' ? snapshot(state.id, null, name) : local(name), name + ' · ' + kind] },
+      kind === 'Удалён' ? snapshot(state.id, null, name) : local(name), name + ', ' + kind] },
   });
   async function refresh() {
     const serial = ++generation;
@@ -64,7 +64,7 @@ function install(vscode, context, folder, connect, current, publish, retained, r
     const discovered = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*'), ignored, 257);
     if (serial !== generation || stopped) return;
     source.inputBox.placeholder = discovered.length === 257
-      ? 'Сообщение коммита · показаны первые 257 файлов и все отслеживаемые' : 'Сообщение коммита';
+      ? 'Сообщение коммита, показаны первые 257 файлов и все отслеживаемые' : 'Сообщение коммита';
     const names = new Set([...Object.keys(files), ...discovered.map(uri => path.relative(folder.uri.fsPath, uri.fsPath))]);
     const entries = [];
     for (const name of [...names].sort()) {
@@ -144,7 +144,7 @@ function install(vscode, context, folder, connect, current, publish, retained, r
       const file = await vscode.window.showQuickPick(revision.changes.map(r => ({ label: r.path, row: r })), { title: item.label });
       if (file) await vscode.commands.executeCommand('vscode.diff',
         snapshot(current().id, file.row.before ? revision.parent : null, file.label),
-        snapshot(current().id, file.row.after ? item.commit : null, file.label), file.label + ' · ' + item.description);
+        snapshot(current().id, file.row.after ? item.commit : null, file.label), file.label + ', ' + item.description);
       return;
     } while (cursor);
   });

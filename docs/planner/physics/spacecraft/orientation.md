@@ -331,6 +331,6 @@ bound = direction_rate_lower_bound([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 10.0)
 assert math.isclose(bound, 9.0)
 ```
 
-[Определения геометрических функций](../../../../src/planner/physics/spacecraft/orientation.py)
-· [Время и координаты](../astrometry/coordinates.md)
-· [Ресурсы аппарата](resources.md).
+[Определения геометрических функций](../../../../src/planner/physics/spacecraft/orientation.py),
+[Время и координаты](../astrometry/coordinates.md),
+[Ресурсы аппарата](resources.md).

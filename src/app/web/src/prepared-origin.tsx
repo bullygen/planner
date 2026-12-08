@@ -17,14 +17,13 @@ export default function PreparedOrigin({ context, name }: { context: DomainConte
   if (origin.error) return <p role="alert">Не удалось прочитать происхождение подготовленного снимка.</p>;
   if (origin.data?.status !== 'prepared_snapshot') return null;
   return <aside className="prepared-origin" aria-label="Происхождение подготовленного снимка">
-    <p><strong>Подготовлено пользовательским Python</strong>: {origin.data.generator_id && <>генератор {origin.data.generator_id} · </>}{origin.data.entrypoint}</p>
+    <p><strong>Подготовлено пользовательским Python</strong>: {origin.data.generator_id && <>генератор {origin.data.generator_id}, </>}{origin.data.entrypoint}</p>
     <a href={projectUrl(context.projectId) + '/jobs/' + encodeURIComponent(origin.data.job_id!) + '/result'} target="_blank" rel="noreferrer">Протокол подготовки</a>
     <p>Это сохранённый снимок. Изменение генератора требует нового задания; правка объекта не переписывает произвольный Python.</p>
     {origin.data.execution && <details><summary>Данные и окружение подготовки</summary>
       <p>{origin.data.execution_binding === 'declared' ? 'Входы и окружение связаны с объявлением генератора.'
         : 'Сохранены параметры этого запуска. Их соответствие текущему объявлению генератора не заявлено.'}</p>
-      <p>Окружение: {origin.data.runtime?.id ?? 'Не записано'} · версия {origin.data.runtime?.revision ?? '—'}
-        · seed {origin.data.execution.seed}</p>
+      <p>Окружение: {origin.data.runtime?.id ?? 'Не записано'}, версия {origin.data.runtime?.revision ?? '—'}, seed {origin.data.execution.seed}</p>
       {Object.keys(origin.data.execution.inputs).map((key) => <p key={key}>Вход {key}</p>)}
     </details>}
     {!!Object.keys(origin.data.parameters ?? {}).length && <SourceParameters key={context.projectId + ':' + context.branchId + ':' + name + ':' + context.revision}

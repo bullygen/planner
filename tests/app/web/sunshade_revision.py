@@ -72,7 +72,7 @@ def verify(fixture,case):
         assert commands(original)==commands(updated)
         peaks=[v['metrics']['maximum_wheel_momentum_fraction'] for v in (original,updated)]
         assert peaks[0]!=peaks[1]
-        print('Изменение Y с 4 до 3,5 м · пиковая доля кинетического момента',peaks)
+        print('Изменение Y с 4 до 3,5 м, пиковая доля кинетического момента',peaks)
 
 
 def accept_ide_shape(fixture, submitted):

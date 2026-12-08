@@ -142,9 +142,14 @@ def validate_episode(value, *, graph=None):
                      key=lambda item: (item['start_s'], item['name']))
     if targets != [positions[item['goal_id']] for item in actions] + [len(ids)]:
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Teacher sequence не соответствует сохранённому плану')
+    # Older saved episodes only recorded the structural check in this contract.
+    teacher_status = value['provenance'].get('physical_teacher_status')
+    if teacher_status is not None and value['provenance']['label_scope'] != 'physical':
+        raise PlannerError('TRAINING_EPISODE_INVALID', 'Статус физической проверки требует соответствующего источника')
+    policy_feasible = value['structural_feasible'] and (teacher_status is None or teacher_status == 'FEASIBLE')
     for step, (target, allowed, state) in enumerate(zip(targets, eligible, states)):
         bit = step * width + target
-        if allowed != bool(value['structural_feasible'] and raw[bit // 8] & (1 << (bit % 8))):
+        if allowed != bool(policy_feasible and raw[bit // 8] & (1 << (bit % 8))):
             raise PlannerError('TRAINING_EPISODE_INVALID', 'Policy label противоречит внешней маске/feasibility')
         if len(state) != 2 * len(STATE_FEATURES) or any(flag not in (0., 1.) for flag in state[1::2]):
             raise PlannerError('TRAINING_EPISODE_INVALID', 'Неверные размеры или missing flags state trace')

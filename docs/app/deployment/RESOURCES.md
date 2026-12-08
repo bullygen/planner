@@ -109,7 +109,7 @@ checkpoint, отдельный экспериментальный случай �
 [серверные политики](../../../src/app/backend/aps_app/jobs/resource_policy.py)
 и [worker](../../../src/app/backend/aps_app/jobs/worker.py).
 
-[Навигация приложения](../README.md) · [Примеры planner](../../planner/TUTORIALS.md).
+[Навигация приложения](../README.md), [Примеры planner](../../planner/TUTORIALS.md).
 
 ## Пулы и ожидание
 

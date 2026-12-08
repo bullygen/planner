@@ -20,7 +20,7 @@
 Результат хранит выбранные модели и входы, а неизвестные величины остаются
 неизвестными.
 
-[Python API](API.md) · [Данные](DATA.md) · [Сохранение](STORAGE.md)
-· [Удалённый клиент](REMOTE.md)
-· [Домены](DOMAINS.md) · [Подключение модели](EXTENSIONS.md)
-· [Серверные проекты и права](../../app/architecture/PROJECTS.md).
+[Python API](API.md), [Данные](DATA.md), [Сохранение](STORAGE.md),
+[Удалённый клиент](REMOTE.md),
+[Домены](DOMAINS.md), [Подключение модели](EXTENSIONS.md),
+[Серверные проекты и права](../../app/architecture/PROJECTS.md).

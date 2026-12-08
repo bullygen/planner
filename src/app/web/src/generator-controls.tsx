@@ -169,7 +169,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
   return <section className="generator-controls" aria-label="Подготовка мира и целей">
     <button disabled={busy} onClick={() => void open()}>{recipe ? 'Перечитать подготовку' : 'Подготовить новую версию из кода'}</button>
     {recipe && values && <>
-      <p>{recipe.generator_id ?? 'Пользовательская программа'} · {recipe.configuration.entrypoint} · версия файлов {recipe.version}</p>
+      <p>{recipe.generator_id ?? 'Пользовательская программа'}, {recipe.configuration.entrypoint}, версия файлов {recipe.version}</p>
       <details><summary>Параметры и файлы подготовки</summary>
         <p>Настройки меняют личный код. Конфигурации мира публикуются только после выполнения и принятия снимка.</p>
         {!!conflicts.length && <div role="alert"><p>Настройки изменились в рабочей области. Выберите значения для совпавших правок.</p>
@@ -207,11 +207,11 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       {local.applied && local.applied.workspace_version === recipe.version && local.applied.revision === recipe.base_revision && <button disabled={busy || !runnable || !!local.pending || invalidRun || settingsDirty || filesDirty}
         onClick={() => void perform(() => send('submit', '/scripts/jobs', { version: recipe.version, script_request: local.applied!.script_request,
           budget, environment: { id: environment!.id, revision: environment!.revision } }))}>Запустить подготовку</button>}
-      {local.job && <p role="status">Задание · {job.data?.status ?? 'Загрузка состояния'} {job.data?.phase ?? ''}</p>}
+      {local.job && <p role="status">Задание, {job.data?.status ?? 'Загрузка состояния'} {job.data?.phase ?? ''}</p>}
       {!!jobs.data?.jobs.some(row => row.operation === 'run_script') && <label>Сохранённое задание подготовки<select aria-label="Сохранённое задание подготовки" value={local.job ?? ''} disabled={busy || !!local.pending}
         onChange={event => edit({ job: event.target.value || undefined, preview: undefined, accepted: undefined })}>
         <option value="">Выберите задание этой рабочей области</option>{jobs.data.jobs.filter(row => row.operation === 'run_script').map(row =>
-          <option key={row.id} value={row.id}>{readableName(row.object_name)} · {row.status}</option>)}
+          <option key={row.id} value={row.id}>{readableName(row.object_name)}, {row.status}</option>)}
       </select></label>}
       {job.error && <p role="alert">{String(job.error)}</p>}
       {job.data?.error != null && <pre>{shownJson(job.data.error)}</pre>}
@@ -219,7 +219,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       {job.data?.status === 'COMPLETE' && <button disabled={busy || !editable || !!local.pending}
         onClick={() => void perform(async () => { const current = await refresh(); await send('preview', '/preparations', {
           version: current.version, base_revision: current.base_revision, job_id: local.job, output_name: current.output_name }); })}>Проверить подготовленный снимок</button>}
-      {local.preview && <div><ul>{local.preview.entities.map(row => <li key={row.name}>{row.name} · {row.type} · {
+      {local.preview && <div><ul>{local.preview.entities.map(row => <li key={row.name}>{row.name}, {row.type}, {
         ({ new: 'новая конфигурация', unchanged: 'содержимое совпадает', conflict: 'нужно новое имя' } as Record<string, string>)[row.state] ?? row.state}</li>)}</ul>
         {local.preview.status !== 'ready' && <p>Для изменённых конфигураций задайте новые имена в коде и выполните подготовку заново.</p>}
         <button disabled={busy || !editable || !!local.pending || local.preview.status !== 'ready'} onClick={() => void perform(() => send('adopt',

@@ -63,9 +63,9 @@ def group_metadata(row, component):
     if 'link_action_id' not in row:
         return None
     action, index, solution = row['link_action_id'], row['link_index'], row.get('mount_solution_index')
-    label = f'{action} · линия {index + 1}' if type(index) is int else f'{action} · линия не указана'
+    label = f'{action}, линия {index + 1}' if type(index) is int else f'{action}, линия не указана'
     if solution is not None:
-        label += f' · решение {solution + 1} в отсчёте'
+        label += f', решение {solution + 1} в отсчёте'
     return (row.get('table', ''), action, index, solution, component), {
         'label': label, 'action_id': action, 'link_index': index, 'solution_index': solution,
         'component': component, 'table': row.get('table', '')}
@@ -89,18 +89,18 @@ def window_records(entity):
                 for channel in state.get('channels') or [state]:
                     name = str(state.get('action_id', 'действие не указано'))
                     if channel.get('channel_id') is not None:
-                        name += ' · БРТК ' + str(channel['channel_id']).upper()
-                    yield {'label': name + ' · ресурсная модель', 'start_s': start, 'end_s': finish,
+                        name += ', БРТК ' + str(channel['channel_id']).upper()
+                    yield {'label': name + ', ресурсная модель', 'start_s': start, 'end_s': finish,
                            'status': channel.get('status', 'unknown'), 'kind': 'interval'}
         for view in row.get('downlink_geometry', []):
             index = view.get('link_index')
-            name = str(view.get('action_id', 'действие не указано')) + (f' · линия {index + 1}' if type(index) is int else '')
+            name = str(view.get('action_id', 'действие не указано')) + (f', линия {index + 1}' if type(index) is int else '')
             for key, label in [('radio_visible', 'радиовидимость'), ('mechanically_visible', 'механический диапазон')]:
                 value = view.get(key)
-                yield {'label': name + ' · ' + label, 'start_s': finish, 'end_s': finish,
+                yield {'label': name + ', ' + label, 'start_s': finish, 'end_s': finish,
                        'status': 'active' if value is True else 'unavailable' if value is False else 'unknown', 'kind': 'sample'}
             status = {'necessary_bound_satisfied': 'active', 'exceeded': 'unavailable'}.get(view.get('direction_rate_status'), 'unknown')
-            yield {'label': name + ' · необходимая скорость', 'start_s': finish, 'end_s': finish,
+            yield {'label': name + ', необходимая скорость', 'start_s': finish, 'end_s': finish,
                    'status': status, 'kind': 'sample'}
 
 

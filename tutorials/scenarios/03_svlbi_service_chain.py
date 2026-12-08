@@ -19,17 +19,15 @@ from planner.storage.local_project_store import digest
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
-    """Физический вход этого примера: все параметры аппарата заданы здесь.
+    """Учебная модель аппарата для SOAP.
 
-    Это контрольные инженерные числа, а не подтверждённый паспорт аппарата.
-    Заменяйте начальное состояние, массу, геометрию и приводы согласованно.
-    Внешние файлы ниже содержат научные таблицы; конфигурация аппарата из них
-    не загружается. SoapAdapter проверяет наличие файлов в своей папке Files.
+    Для своего аппарата задайте начальное состояние, массу, геометрию и
+    характеристики приводов по его паспорту. Орбитальные таблицы и эфемериды
+    SoapAdapter читает из файлов, перечисленных в filenames.
     """
     return {
-        # UTC; interval — горизонт физического расчёта, step — шаг интегратора,
-        # output_step — период сохранения телеметрии. Все три величины в секундах.
-        # Шаг L2 задаётся отдельно: он не заменяет шаг интегрирования SOAP.
+        # Начало задано по UTC. Интервал расчёта, шаг интегрирования и период
+        # записи телеметрии указаны в секундах. Сетку планирования задаёт L2.
         "simulation": {
             "start_time": "2014-08-23T08:29:43.000",
             "interval": interval_s,
@@ -45,7 +43,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
             "quaternion": [0.1260455, -0.933031, 0.2089708, 0.2643803],
             "angular_velocity": [0.0, 0.0, 0.0],  # rad/s в осях корпуса.
             "inertia_tensor": [15560.0, 17560.0, 20560.0],  # Главные моменты, kg*m^2.
-            "mass": 3236.0,  # Масса расчётного тела, kg; не масса отдельного прибора.
+            "mass": 3236.0,  # Масса аппарата в сборе, кг.
         },
         "geometry": {
             # Плоские поверхности в осях корпуса: центры в m относительно центра
@@ -149,7 +147,6 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
     """
     import math
     from copy import deepcopy
-    from planner.domain import TimeWindow
     import erfa
     from planner.domain import EngineProfile, ExperimentIntent
     from planner.physics.astrometry.geometry import apparent_direction
@@ -186,17 +183,11 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
         scan_duration_s=10.0,
         service_s=service_s,
         calibration_duration_s=10.0,
-        window_start_s=0.0,
-        window_end_s=horizon - 2.0,
         bands=["GP3"],
         routine_parameters=parameters,
         calibration_parameters=parameters,
         service_parameters={"additional_power_w": 20.0},
     )
-    start = 0.0
-    for goal in goals.get_items():
-        goal.windows = [TimeWindow(name="reference", start_s=start, end_s=start + goal.duration_s)]
-        start += goal.duration_s
     scenario.horizon_s = horizon
     scenario.config["soap_payload"]["simulation"]["interval"] = horizon
     scenario.config["constraints"] = constraints
@@ -250,8 +241,6 @@ def observation_sequence(
     scan_duration_s,
     service_s,
     calibration_duration_s,
-    window_start_s,
-    window_end_s,
     bands,
     routine_parameters,
     calibration_parameters,
@@ -268,7 +257,7 @@ def observation_sequence(
     """
     import math
     from copy import deepcopy
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
 
     if (
@@ -279,13 +268,12 @@ def observation_sequence(
         or any(
             (
                 type(v) not in (float, int) or not math.isfinite(v)
-                for v in (scan_duration_s, service_s, calibration_duration_s, window_start_s, window_end_s)
+                for v in (scan_duration_s, service_s, calibration_duration_s)
             )
         )
         or (not 10 <= scan_duration_s <= 300)
         or (service_s < 1)
         or (calibration_duration_s <= 0)
-        or (not 0 <= window_start_s < window_end_s)
     ):
         raise PlannerError("SCAN_BATCH_INVALID", "Нарушены scan/service/calibration интервалы")
     if (
@@ -311,7 +299,6 @@ def observation_sequence(
                 kind=kind,
                 duration_s=duration,
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="science-window", start_s=window_start_s, end_s=window_end_s)],
                 parameters=deepcopy(parameters),
             )
         )
@@ -385,7 +372,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     import math
     import numpy as np
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
@@ -457,7 +444,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
             "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
         },
         "transition": {
-            "duration_grid_s": [10.0, 30.0, 60.0, 120.0],
             "angular_rate_tolerance_rad_s": 1e-05,
             "max_native_evaluations": 100,
             "routine_parameters": {"additional_power_w": 0.0},
@@ -498,7 +484,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     )
     goals = Goals(name="spacecraft-demo-goals")
     for index in range(scan_count):
-        start = float(2 + index * (exposure_s + 2))
         goals.add(
             ObservationGoal(
                 name=f"point-{index}",
@@ -506,7 +491,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 kind="point",
                 duration_s=float(exposure_s),
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="window", start_s=start, end_s=start + exposure_s)],
                 parameters={
                     "soap": {"kind": "stop"},
                     "target_quaternion_wxyz": quaternion,
@@ -521,7 +505,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-# Ресурсная модель ниже дополняет SOAP, а не заменяет его динамику:
+# Параметры питания, накопителей, тепловой модели и топлива:
 # battery: заряд/ёмкость/резерв в Ah, напряжение в V, КПД безразмерны;
 # storage: ёмкости в byte, mapping связывает полосы приёмников с накопителями;
 # formatter/base_power_w: мощности в W; числа здесь — явные допущения примера;

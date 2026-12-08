@@ -24,7 +24,9 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
     if (scenario.scenario != "antennaarray" or intent.initial_schedule is not None
             or intent.blocks or scenario.config.get("past_until_s", 0)):
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Нужна новая антенная задача; прошлое продолжайте через MissionProgress")
-    if (windows is None) == (window_duration_s is None) or type(max_windows) is not int or not 1 <= max_windows <= 10000:
+    if windows is None and window_duration_s is None:
+        window_duration_s = scenario.horizon_s
+    if (windows is not None and window_duration_s is not None) or type(max_windows) is not int or not 1 <= max_windows <= 10000:
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Укажите windows либо window_duration_s; max_windows от 1 до 10000")
     quantum = scenario.time_quantum_s
     def aligned(value):
@@ -48,6 +50,8 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
                 if not aligned(start) or not 0 <= start <= scenario.horizon_s - goal.duration_s:
                     raise PlannerError("ANTENNA_WINDOWS_INVALID", "Начальное время скана вне сетки/горизонта", goal_id=goal.name)
                 eligible = [w for w in windows if w["start_s"] <= start < w["end_s"]]
+            elif not goal.windows and len(windows) == 1:
+                eligible = windows
             else:
                 eligible = [w for w in windows if goal.windows and all(
                     w["start_s"] <= interval.start_s and interval.end_s <= w["end_s"] for interval in goal.windows)]
@@ -73,7 +77,8 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
             raise PlannerError("ANTENNA_WINDOWS_INVALID", "Окна должны покрывать горизонт по порядку, без повторов целей и с совместимой сеткой") from error
         for gid in ids:
             goal = goals[gid]
-            if goal.windows and not any(min(end, t.end_s) - max(start, t.start_s) >= goal.duration_s for t in goal.windows):
+            if end - start < goal.duration_s or goal.windows and not any(
+                    min(end, t.end_s) - max(start, t.start_s) >= goal.duration_s for t in goal.windows):
                 raise PlannerError("ANTENNA_WINDOWS_INVALID", "Цель не помещается в назначенное окно", goal_id=gid)
             preferred = intent.decisions.get("preferred_starts_s", {}).get(gid)
             if preferred is not None and not start <= preferred <= end - goal.duration_s:

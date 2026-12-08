@@ -13,7 +13,7 @@ export function operationFor(step: Step, operations: Record<string, PortOperatio
 
 export function portLabel(port: Port | undefined) {
   if (!port) return 'Тип не описан';
-  return [port.types.join(' | ') || 'Тип не описан', port.formats?.join(' | '), port.unit, port.frame, port.time_scale].filter(Boolean).join(' · ');
+  return [port.types.join(' | ') || 'Тип не описан', port.formats?.join(' | '), port.unit, port.frame, port.time_scale].filter(Boolean).join(', ');
 }
 
 export function connectObject(pipeline: Pipeline, source: string, target: string): Pipeline {

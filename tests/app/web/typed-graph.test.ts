@@ -13,6 +13,6 @@ test('typed links change only the canonical MSB object reference and retain IDs 
   assert.throws(() => connectObject(pipeline, 'read', 'read'));
   assert.equal(operationFor(pipeline.steps.read, { inspect: { contract: { id: 'inspect', operation: 'inspect', task: null },
     input_port: { types: ['object'] }, output_port: { types: ['object'] } } })?.contract.id, 'inspect');
-  assert.equal(portLabel({ types: ['Measured'], unit: 's', frame: null }), 'Measured · s');
+  assert.equal(portLabel({ types: ['Measured'], unit: 's', frame: null }), 'Measured, s');
   assert.equal(portLabel(undefined), 'Тип не описан');
 });

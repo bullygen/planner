@@ -59,9 +59,11 @@ class SpacecraftCallbacks:
         self.twin = twin or SoapTwin()
         self.cache = {}
         self.transition_ready = {}
+        self.transition_measurements = {}
         self._model_identity = None
         self._identity_observed = False
         self.duration_hints = {}
+        self.last_operation_readiness = {}
         self.violation_codes = set()
         self.unconfirmed_statuses = set()
         self.native_evaluations = 0
@@ -85,10 +87,10 @@ class SpacecraftCallbacks:
                 return type(value) in (int, float) and math.isfinite(value) and value > 0
             except OverflowError:
                 return False
-        if not isinstance(grid, (list, tuple)) or not grid or not all(positive(value) for value in grid):
+        if grid is not None and (not isinstance(grid, (list, tuple)) or not grid or not all(positive(value) for value in grid)):
             raise PlannerError("TRANSITION_GRID_INVALID", "Нужна конечная положительная сетка сроков")
-        self.grid = sorted(set(float(v) for v in grid))
-        if not self.grid or any(not math.isfinite(v) or v <= 0 or abs(v / scenario.time_quantum_s - round(v / scenario.time_quantum_s)) > 1e-8 for v in self.grid):
+        self.grid = sorted(set(float(v) for v in (grid or ())))
+        if any(not math.isfinite(v) or v <= 0 or abs(v / scenario.time_quantum_s - round(v / scenario.time_quantum_s)) > 1e-8 for v in self.grid):
             raise PlannerError("TRANSITION_GRID_INVALID", "Сетка slew должна состоять из положительных кратных time_quantum_s")
         # Физический срок лежит на базовой сетке исполнения, а локальный GDS
         # резервирует ceil(seconds / slot_seconds) слотов. Отбрасывать короткий
@@ -148,7 +150,7 @@ class SpacecraftCallbacks:
         """GDS принимает finite vector<double>; здесь сохранены только действия."""
         return [1., *(float(value) for record in records for value in record)]
 
-    def replay(self, records, horizon_s, context=(), *, suffix=(), blocks=(), evidence=False, measurement_start_s=0.):
+    def replay(self, records, horizon_s, context=(), *, suffix=(), blocks=(), evidence=False, measurement_start_s=0., duration_only=False):
         """Пересчитать весь prefix, включая idle, ресурсы, наведение и ограничения."""
         from planner.plugins.scheduler.checker import check_schedule
         # GDS возвращает state как double: 0 и 0.0 обозначают один индекс.
@@ -159,7 +161,8 @@ class SpacecraftCallbacks:
         identity = self.assert_model_unchanged()
         key = digest({"records": records, "horizon_s": float(horizon_s), 'context': list(context),
                       'suffix': [a.to_dict() for a in suffix], 'blocks': [b.to_dict() for b in blocks],
-                      'model_identity': identity, 'evidence': evidence, 'measurement_start_s': measurement_start_s})
+                      'model_identity': identity, 'evidence': evidence, 'measurement_start_s': measurement_start_s,
+                      **({'duration_only': True} if duration_only else {})})
         if identity is not None and key in self.cache:
             return self.cache[key]
         if self.native_evaluations >= self.budget:
@@ -251,10 +254,22 @@ class SpacecraftCallbacks:
             if computation not in ("SUCCESS", "INFEASIBLE"):
                 answer["success"] = False
                 self.unconfirmed_statuses.add(computation)
-            if evidence:
+            if not answer["success"]:
+                from planner.plugins.scheduler.optimization.initial_assignment import measured_starts
+                answer["required_starts_s"] = measured_starts([v.to_dict() for v in result.feedback.violations])
+            if evidence or duration_only:
                 from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
-                from planner.plugins.twin.spacecraft.spacecraft_transition import sampled_margins
                 answer["evidence"] = native_evidence(result)
+            if duration_only:
+                encoded, begin, _ = next(record for record in reversed(records) if record[0] < 0)
+                goal = self.goals[-int(encoded)-1]
+                row = self._duration_measurement(answer, goal)
+                if row is not None and row["is_observed"]:
+                    ready = self._first_settled_sample(result.telemetry, goal, begin + row["native_reported_duration_s"])
+                    if ready is not None:
+                        answer["sampled_ready_duration_s"] = ready - begin
+            if evidence:
+                from planner.plugins.twin.spacecraft.spacecraft_transition import sampled_margins
                 answer["margins"] = sampled_margins(result, start_s=measurement_start_s)
                 answer["violation_details"] = [v.to_dict() for v in [*result.feedback.violations, *data_errors]]
                 answer["schedule"] = checked.to_dict()
@@ -273,6 +288,7 @@ class SpacecraftCallbacks:
 
     def operation(self, request):
         """Компиляция резервирует duration; последовательная оценка исполняет prefix."""
+        self.last_operation_readiness = {}
         self.counters["operation_provider_calls"] += 1
         count_gds(operation_provider_calls=1)
         goal = self.goals[request.after]
@@ -317,6 +333,7 @@ class SpacecraftCallbacks:
         if body and request.after == max(body, key=lambda record: (record[1], record[0]))[0]:
             horizon = self.forecast_end_s
         result = self.replay(records, horizon, context)
+        self.last_operation_readiness = result.get("required_starts_s", {})
         answer.status = self.duration_status(result)
         answer.certificate, answer.diagnostic = result["certificate"], ", ".join(result["violations"])
         if result["success"]:
@@ -336,8 +353,34 @@ class SpacecraftCallbacks:
         return bool(error <= goal.parameters["pointing_tolerance_rad"] and
                     np.linalg.norm(rate) <= self.scenario.config["transition"]["angular_rate_tolerance_rad_s"])
 
+    def _first_settled_sample(self, telemetry, goal, earliest_s):
+        """Find a common native output timestamp satisfying both pointing tolerances."""
+        attitudes = {row["time_s"]: row for row in telemetry if row.get("table") == "ephemeris"
+                     and row["time_s"] >= earliest_s - 1e-8}
+        for row in telemetry:
+            if row.get("table") != "telemetry":
+                continue
+            attitude = attitudes.get(row["time_s"])
+            if attitude is None:
+                continue
+            state = {"quaternion_wxyz": [attitude.get("quat_" + axis) for axis in "wxyz"],
+                     "angular_velocity_body_rad_s": [row.get("omega_" + axis) for axis in "xyz"]}
+            if self.aligned(state, goal):
+                return row["time_s"]
+        return None
+
+    @staticmethod
+    def _duration_measurement(result, goal):
+        native = result.get("evidence", {})
+        matches = [row for row in native.get("action_durations", [])
+                   if row["goal_id"] == "slew-to-" + goal.name]
+        if (len(matches) == 1 and native.get("inputs_unchanged") is True
+                and native.get("binary_hash") and native.get("run_id")):
+            return {**matches[0], "native_run_id": native["run_id"], "binary_hash": native["binary_hash"]}
+        return None
+
     def transition(self, request):
-        """Проверять сроки заданной сетки; не выдавать их за continuous minimum."""
+        """Измерить время наведения в SOAP и проверить состояние в конце резерва."""
         self.counters["transition_provider_calls"] += 1
         count_gds(transition_provider_calls=1)
         answer, goal = gds.DurationResult(), self.goals[request.after]
@@ -366,21 +409,58 @@ class SpacecraftCallbacks:
         if prior_success and self.aligned(state, goal):
             answer.status, answer.certificate = gds.DurationStatus.FEASIBLE, "actual-state-already-aligned"
             return answer
-        for duration in self.grid:
+        measured = not self.grid
+        durations = self.grid
+        if measured:
+            # Give SOAP the remaining horizon to finish the maneuver, then reserve
+            # only its measured execution time on the planning clock.
+            quantum = self.scenario.time_quantum_s
+            envelope = quantum * math.floor((self.scenario.horizon_s - start) / quantum + 1e-8)
+            if envelope <= 0.:
+                answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, "Нет времени до конца сеанса"
+                return answer
+            probe = self.replay([*records, (-request.after-1, start, envelope)], start+envelope, context, duration_only=True)
+            row = self._duration_measurement(probe, goal)
+            if row is None:
+                if probe["computation_status"] == "STRUCTURAL_INVALID":
+                    answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, ", ".join(probe["violations"])
+                else:
+                    answer.status, answer.diagnostic = gds.DurationStatus.UNKNOWN, "SOAP_DURATION_EVIDENCE_MISSING"
+                return answer
+            if not row["is_observed"]:
+                answer.status = self.duration_status(probe) if not probe["success"] else gds.DurationStatus.UNKNOWN
+                answer.diagnostic = ", ".join(probe["violations"]) or "SOAP_DURATION_UNCONFIRMED"
+                return answer
+            seconds = row["native_reported_duration_s"]
+            durations = [max(1, math.ceil(seconds/quantum-1e-8)) * quantum]
+            # Completing the slew may precede settling to the angular-rate limit.
+            # Only a timestamp sampled by this actual rollout can extend the reservation.
+            if "sampled_ready_duration_s" in probe:
+                settled = quantum * math.ceil(probe["sampled_ready_duration_s"]/quantum-1e-8)
+                if settled > durations[0]:
+                    durations.append(settled)
+        for duration in durations:
             if start + duration > self.scenario.horizon_s:
                 continue
             candidate = [*records, (-request.after - 1, start, duration)]
-            result = self.replay(candidate, start + duration, context)
+            result = self.replay(candidate, start + duration, context, duration_only=measured)
             if self.duration_status(result) not in (gds.DurationStatus.FEASIBLE, gds.DurationStatus.INFEASIBLE):
                 answer.status = self.duration_status(result)
                 answer.certificate, answer.diagnostic = result["certificate"], ", ".join(result["violations"])
                 return answer
             if result["success"] and self.aligned(result["final_state"], goal):
+                if measured:
+                    row = self._duration_measurement(result, goal)
+                    if row is None or not row["is_observed"]:
+                        answer.status, answer.diagnostic = gds.DurationStatus.UNKNOWN, "SOAP_DURATION_UNCONFIRMED"
+                        return answer
+                    self.transition_measurements[result["certificate"]] = row
                 answer.seconds, answer.status = duration, gds.DurationStatus.FEASIBLE
                 answer.end_state, answer.certificate = self.state(candidate), result["certificate"]
                 self.transition_ready[(request.after, tuple(records), context)] = (start + duration, result["certificate"])
                 return answer
-        answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, "SOAP не подтвердил ни один срок заданной сетки"
+        answer.status = gds.DurationStatus.INFEASIBLE
+        answer.diagnostic = "SOAP не подтвердил наведение в выделенное время"
         return answer
 
 

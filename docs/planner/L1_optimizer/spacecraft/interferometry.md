@@ -60,6 +60,6 @@ result = planner.optimize(intent, variables=variables, population=4, generations
 но не подтверждает качество изображения.
 
 Опубликованные результаты и закреплённое прошлое не изменяются. Для нового
-решения создайте новую версию входа. [Общий поиск L1](../optimization/search.md)
-· [Действия аппарата](../../L2_scheduler/spacecraft/observations.md)
-· [Видности и изображение](../../L4_science/spacecraft/interferometry.md).
+решения создайте новую версию входа. [Общий поиск L1](../optimization/search.md),
+[Действия аппарата](../../L2_scheduler/spacecraft/observations.md),
+[Видности и изображение](../../L4_science/spacecraft/interferometry.md).

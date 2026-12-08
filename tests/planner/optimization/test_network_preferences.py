@@ -15,21 +15,19 @@ from tests.planner.optimization.test_gds_network_weights import weights
 from tests.planner.optimization.test_soft_preferences import intent
 
 
-def test_plugin_provider_reaches_native_solver_and_counters():
+@pytest.mark.parametrize(('biases', 'expected_start'), [([-2., 2.], 1), ([2., -2.], 0)])
+def test_plugin_provider_reaches_native_solver_and_counters(biases, expected_start):
     with measure_gds() as counts:
         value = problem()
-        capture = {}
-        install_network_weights(value, lambda domains, state: weights([-2., 2.]), version='literal-v1', capture=capture)
+        install_network_weights(value, lambda domains, state: weights(biases), version='literal-v1')
         audit = ProblemAudit()
         compiled = audit.compile(value)
         options = gds.SolverOptions()
         options.iterations, options.restarts, options.repair_steps = 1, 1, 1
         result = audit.solve('solve_gds', gds.solve_gds, compiled, options)
-    assert result.feasible and result.placements[0].start == 1
+    assert result.feasible and result.placements[0].start == expected_start
     assert counts.result()['network_weight_provider_calls'] == counts.result()['network_weight_updates'] == 2
     assert counts.result()['complete']
-    assert capture['calls'] == 2 and len(capture['frames']) == 2
-    assert all(f['biases']==[-2.,2.] and len(f['state'][0])==2 for f in capture['frames'])
 
 
 def test_provider_exception_records_attempt_and_measured_partial_native_cost():

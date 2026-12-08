@@ -25,10 +25,10 @@ try {
     await page.evaluate(() => { window.inputCounts = { clicks: 0, fields: 0 }; });
     await button('Загрузить готовый сценарий').click();
     const dialog = page.getByRole('dialog', { name: 'Новый проект из сценария' });
-    await expect(dialog.getByRole('button', { name: /^S0[1-9] ·/ })).toHaveCount(9);
+    await expect(dialog.getByRole('button', { name: /^S0[1-9]\./ })).toHaveCount(9);
     const created = page.waitForResponse(response => response.request().method() === 'POST'
       && new URL(response.url()).pathname === '/api/v1/projects');
-    await dialog.getByRole('button', { name: new RegExp('^' + scenario + ' ·') }).click();
+    await dialog.getByRole('button', { name: new RegExp('^' + scenario + '\\.') }).click();
     const response = await created;
     assert.ok(response.ok(), scenario + ' HTTP ' + response.status());
     const project = await response.json();
@@ -48,7 +48,7 @@ try {
     assert.ok(world.components.length && world.model_bindings.length && steps);
     assert.deepEqual(await page.evaluate(() => window.inputCounts), { clicks: 2, fields: 0 });
     console.log(scenario, project.project_id, project.revision, '2 клика, 1 диалог, 0 полей',
-      '· компонентов', world.components.length, '· шагов', steps);
+      'компонентов', world.components.length, 'шагов', steps);
   }
 } finally {
   await browser.close();

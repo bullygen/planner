@@ -16,7 +16,6 @@ from planner.physics.antenna.antenna import (
     initial_drive_state,
     observing_available,
     track_until,
-    transition,
     visibility,
 )
 from planner.physics.antenna.antenna_counters import completed_long_slew_count, count_to_gds, long_slew_count
@@ -44,8 +43,11 @@ def scheduler_state_vector(stations, sources, states=None, *, physical=False):
     return [*result, float(physical)]
 
 
-def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None):
+def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None, callback_report=None, twin=None):
     """Зарегистрировать физические providers наземной сети в общей задаче GDS."""
+    if twin is None:
+        from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+        twin = AntennaTwin()
     config, quantum = scenario.config, scenario.time_quantum_s
     from planner.plugins.experiment.antenna.instruments import (
         check_instrument_interval,
@@ -173,7 +175,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                 if key not in goal.resources:
                     continue
                 entry = advance_drive_state(station, states[key], sources, scenario.epoch_utc, start, eop)
-                movement = transition(station, entry, sources[goal.target_id], scenario.epoch_utc, start, eop)
+                movement = twin.station_transition(station, entry, sources[goal.target_id], scenario.epoch_utc, start, eop)
                 if not available(station, start, start + movement["duration_s"]):
                     raise PlannerError("STATION_UNAVAILABLE", "Станция недоступна при переходе")
                 answer.seconds = max(answer.seconds, movement["duration_s"])
@@ -189,4 +191,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
     operation = operation_wrapper(operation_duration) if operation_wrapper else operation_duration
     problem.set_duration_provider(operation, "antenna-scan-v5")
     problem.set_transition_provider(transition_duration, "antenna-transition-v5", True)
+    if callback_report is not None and operation_wrapper is None:
+        callback_report['greedy_providers'] = (
+            scheduler_state_vector(stations, sources), transition_duration, operation_duration)
     return counters

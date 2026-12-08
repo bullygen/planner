@@ -41,7 +41,7 @@ try {
   const labels = await nodes.evaluateAll(els => els.map(n => ({ id: n.dataset.id, label: n.innerText })));
   const edges = await canvas.locator('.react-flow__edge').evaluateAll(els => els.map(n => n.dataset.id || n.id));
   await capture('graph.png', 'Вычисления и связи');
-  const programs = canvas.getByRole('button', { name: /^Цели ·/ });
+  const programs = canvas.getByRole('button', { name: /^Цели,/ });
   for (let i = 0; i < await programs.count(); i++) {
     await programs.nth(i).click();
     const dialog = page.getByRole('dialog', { name: 'Программа действий' });
@@ -55,7 +55,7 @@ try {
   const world = page.locator('.world-canvas');
   // A project may contain several worlds. Only show a world whose name occurs
   // in the selected graph's input bindings, as displayed by the constructor.
-  const worldName = (await page.locator('.board-modes span').allTextContents())[0]?.split(' · ')[0];
+  const worldName = (await page.locator('.board-modes span').allTextContents())[0]?.split(', ')[0];
   const inputs = labels.filter(n => !JSON.parse(steps).includes(n.id));
   if (worldName && inputs.some(n => n.label.split('\n').some(line => line === worldName))) {
     await expect(world.locator('.world-node').first()).toBeVisible();

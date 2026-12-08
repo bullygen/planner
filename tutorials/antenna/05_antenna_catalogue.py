@@ -46,10 +46,10 @@ def main(args):
         (store.project_path(project.name) / "files" / "icrf3.txt").write_bytes(args.catalogue_file.read_bytes())
         planner = MissionPlanner(project, artifact_store=store)
         catalogue = planner.run_task(intent, file_path="icrf3.txt", task="import_icrf3")
-        # 25 s интегрирования; начало можно сдвинуть на ±15 s от t=60 s.
+        # Экспозиция длится 25 с. Начало выбирает планировщик в пределах видимости.
         requests = [{"candidate_id": "chosen-scan", "source_id": args.source_id,
                      "station_ids": [s["station_id"] for s in intent.scenario.config["stations"]],
-                     "duration_s": 25., "preferred_start_s": 60., "flexibility_s": 15.}]
+                     "duration_s": 25.}]
         selected = planner.run_task(intent, catalogue_name=catalogue.name, scan_intents=requests,
                                    task="generate_antenna_candidates")
         store.save(project.name, project)

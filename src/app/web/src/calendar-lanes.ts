@@ -15,12 +15,12 @@ function simultaneousMotion(entries:Entry[]) {
   return false;
 }
 
-export function calendarLanes(actions:Action[], domains:{resources:string[]}[], edits:Record<string,Interval>, overview:boolean) {
+export function calendarLanes(actions:Action[], edits:Record<string,Interval>, overview:boolean) {
   const ids = (resources:string[]) => resources.length ? [...new Set(resources)] : ['Без ресурса'];
   const rows:string[] = overview ? ['Обзор'] : [];
   const motionRows = new Set<number>();
   const contactLabels = new Map<number,string>();
-  const first = new Map<string,number>(), assigned = new Map<string,Map<string,number>>();
+  const assigned = new Map<string,Map<string,number>>();
   const byResource = new Map<string,Entry[]>();
   for (const action of actions) for (const resource of ids(action.resources)) {
     const entries = byResource.get(resource) ?? [];
@@ -28,12 +28,8 @@ export function calendarLanes(actions:Action[], domains:{resources:string[]}[], 
       motion:action.motion === true || driveModes.has(action.mode ?? '')});
     byResource.set(resource, entries);
   }
-  for (const domain of domains) for (const resource of ids(domain.resources)) {
-    if (!byResource.has(resource)) byResource.set(resource, []);
-  }
   for (const [resource,entries] of byResource) {
     const indices = new Map<string,number>();
-    first.set(resource,rows.length);
     assigned.set(resource,indices);
     entries.sort((a,b)=>a.interval.start_s-b.interval.start_s || a.id.localeCompare(b.id));
     const split = simultaneousMotion(entries);
@@ -61,7 +57,7 @@ export function calendarLanes(actions:Action[], domains:{resources:string[]}[], 
       }
     }
   }
-  return {rows,first,assigned,motionRows,contactLabels};
+  return {rows,assigned,motionRows,contactLabels};
 }
 
 export type Activity = {actor:string;mode:string;role:string;basis:string};
@@ -94,7 +90,7 @@ export function activityStyle(mode:string){
 }
 export const basisLabels:Record<string,string> = {
   declared_mode:'Операция объявлена моделью', plan:'Программа L2', executed_action:'Действие подтверждено L3',
-  geometric_track:'Запланировано · модель привода станции не подключена',
+  geometric_track:'Запланировано, модель привода станции не подключена',
   mount_trace:'Кинематика антенны в системе корпуса по эфемериде SOAP', native_drive_trace:'Исполнение наземного привода L3',
   drive_trace:'Трасса привода в расписании L2',draft:'Черновик',
 };

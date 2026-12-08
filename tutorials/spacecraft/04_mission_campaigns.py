@@ -11,24 +11,22 @@ import argparse
 import json
 from pathlib import Path
 from planner import MissionPlanner
-from planner.domain import Goals, MissionProject, ObservationGoal, TimeWindow
+from planner.domain import Goals, MissionProject, ObservationGoal
 from planner.domain.plans import require_checked
 from planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
 from planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
-    """Физический вход этого примера: все параметры аппарата заданы здесь.
+    """Учебная модель аппарата для SOAP.
 
-    Это контрольные инженерные числа, а не подтверждённый паспорт аппарата.
-    Заменяйте начальное состояние, массу, геометрию и приводы согласованно.
-    Внешние файлы ниже содержат научные таблицы; конфигурация аппарата из них
-    не загружается. SoapAdapter проверяет наличие файлов в своей папке Files.
+    Для своего аппарата задайте начальное состояние, массу, геометрию и
+    характеристики приводов по его паспорту. Орбитальные таблицы и эфемериды
+    SoapAdapter читает из файлов, перечисленных в filenames.
     """
     return {
-        # UTC; interval — горизонт физического расчёта, step — шаг интегратора,
-        # output_step — период сохранения телеметрии. Все три величины в секундах.
-        # Шаг L2 задаётся отдельно: он не заменяет шаг интегрирования SOAP.
+        # Начало задано по UTC. Интервал расчёта, шаг интегрирования и период
+        # записи телеметрии указаны в секундах. Сетку планирования задаёт L2.
         "simulation": {
             "start_time": "2014-08-23T08:29:43.000",
             "interval": interval_s,
@@ -44,7 +42,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
             "quaternion": [0.1260455, -0.933031, 0.2089708, 0.2643803],
             "angular_velocity": [0.0, 0.0, 0.0],  # rad/s в осях корпуса.
             "inertia_tensor": [15560.0, 17560.0, 20560.0],  # Главные моменты, kg*m^2.
-            "mass": 3236.0,  # Масса расчётного тела, kg; не масса отдельного прибора.
+            "mass": 3236.0,  # Масса аппарата в сборе, кг.
         },
         "geometry": {
             # Плоские поверхности в осях корпуса: центры в m относительно центра
@@ -149,7 +147,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     import math
     import numpy as np
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
@@ -221,7 +219,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
             "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
         },
         "transition": {
-            "duration_grid_s": [10.0, 30.0, 60.0, 120.0],
             "angular_rate_tolerance_rad_s": 1e-05,
             "max_native_evaluations": 100,
             "routine_parameters": {"additional_power_w": 0.0},
@@ -262,7 +259,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     )
     goals = Goals(name="spacecraft-demo-goals")
     for index in range(scan_count):
-        start = float(2 + index * (exposure_s + 2))
         goals.add(
             ObservationGoal(
                 name=f"point-{index}",
@@ -270,7 +266,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 kind="point",
                 duration_s=float(exposure_s),
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="window", start_s=start, end_s=start + exposure_s)],
                 parameters={
                     "soap": {"kind": "stop"},
                     "target_quaternion_wxyz": quaternion,
@@ -285,7 +280,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-# Ресурсная модель ниже дополняет SOAP, а не заменяет его динамику:
+# Параметры питания, накопителей, тепловой модели и топлива:
 # battery: заряд/ёмкость/резерв в Ah, напряжение в V, КПД безразмерны;
 # storage: ёмкости в byte, mapping связывает полосы приёмников с накопителями;
 # formatter/base_power_w: мощности в W; числа здесь — явные допущения примера;
@@ -352,7 +347,7 @@ def resource_inputs(horizon_s):
 
 
 def year_program():
-    """Явные учебные окна не утверждают видимость неба или готовность приборов."""
+    """Учебный годовой каталог и три зарезервированных сеанса РСДБ."""
     intent = build_spacecraft_input()
     day = 86400.0
     intent.name = "year-program"
@@ -380,10 +375,7 @@ def year_program():
         for i in range(2)
     ]
     intent.goals = Goals(name="year-goals")
-    for index, source in enumerate(sources):
-        start = index % 330 * day
-        if source["source_id"] in survey:
-            start = (50 if survey.index(source["source_id"]) < 25 else 150) * day
+    for source in sources:
         duration = (
             1200.0 if source["mode"] == "point" else 600.0 if source["mode"] == "spectral_survey" else 3660.0
         )
@@ -396,7 +388,6 @@ def year_program():
                 resources=["spacecraft"],
                 priority=source["priority"],
                 optional=source["low_priority_too"],
-                windows=[TimeWindow(name="declared-window", start_s=start, end_s=start + 10 * day)],
                 parameters={
                     "scientific_value": source["scientific_value"],
                     "urgency": source["urgency"],
@@ -426,16 +417,13 @@ def year_program():
 
 
 def native_program():
-    """Весь prefix остаётся в исходной эпохе; первый старт 2 s не кратен 60 s."""
+    """Две экспозиции по 1200 с планируются на двух сетках одной эпохи."""
     intent = build_spacecraft_input(exposure_s=1200.0, scan_count=2)
     intent.scenario.profile.observation = "single_dish"
     intent.scenario.profile.science = "single_dish_completion"
     intent.name = "native-campaign-program"
     intent.scenario.horizon_s = 2520.0
     intent.scenario.config["resources"] = resource_inputs(2520.0)
-    goals = intent.goals.get_items()
-    goals[0].windows = [TimeWindow(name="first", start_s=2.0, end_s=1202.0)]
-    goals[1].windows = [TimeWindow(name="second", start_s=1320.0, end_s=2520.0)]
     windows = [
         {
             "window_id": name,
@@ -475,7 +463,7 @@ def main(mode, output, project_output=None):
         require_checked(first.schedule)
         second = planner.run_task(first, task="refine_mission")
         require_checked(second.schedule)
-        assert second.status == "REFINED" and second.schedule.actions[0].start_s == 2.0
+        assert second.status == "REFINED" and second.schedule.actions[0].start_s == first.schedule.actions[0].start_s
         execution = planner.simulate(second.schedule)
         science = planner.infer(planner.synthesize(execution))
         assert execution.success

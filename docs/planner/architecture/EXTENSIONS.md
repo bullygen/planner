@@ -170,6 +170,6 @@ assert result.data['steps']['values']['output']['value'] == {'flux_jy': 7.}
 переиспользуемые доменные действия.
 
 Подробности физического подключения:
-[L1](../L1_optimizer/external.md) · [L2](../L2_scheduler/external.md)
-· [L3](../L3_simulator/external.md) · [L4](../L4_science/external.md)
-· [L5](../L5_training/external.md).
+[L1](../L1_optimizer/external.md), [L2](../L2_scheduler/external.md),
+[L3](../L3_simulator/external.md), [L4](../L4_science/external.md),
+[L5](../L5_training/external.md).

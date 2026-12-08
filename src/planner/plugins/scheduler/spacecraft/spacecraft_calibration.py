@@ -96,13 +96,13 @@ def calibration_options(scenario, science_goal):
             rejected.append({"source_id": sid, "reasons": ["instrument_band_coverage"]})
             continue
         try:
-            windows = [(float(a), float(b)) for a, b in contract["windows_s"]]
+            windows = [(float(a), float(b)) for a, b in contract.get("windows_s", [[0., scenario.horizon_s]])]
             duration = contract["required_exposure_s"]
             if (not windows or not math.isfinite(duration) or duration <= 0
                     or any(not 0 <= a < b < math.inf for a, b in windows)):
                 raise ValueError("windows/duration")
         except (KeyError, TypeError, ValueError) as error:
-            raise PlannerError("CALIBRATION_CONTRACT_INVALID", "Нужны длительность и абсолютные окна калибратора", source_id=sid) from error
+            raise PlannerError("CALIBRATION_CONTRACT_INVALID", "Проверьте длительность и границы интервалов калибратора", source_id=sid) from error
         windows = [(a, min(b, scenario.horizon_s)) for a, b in windows if min(b, scenario.horizon_s) - a >= duration]
         # Требуем измерения, пригодные на всём интервале калибровки, включая конец.
         for band in request["bands"]:
@@ -124,8 +124,10 @@ def calibration_options(scenario, science_goal):
             continue
         # Calibration не получает научной ценности основной цели.
         target = dict(calibrator, mode="calibration", scientific_value=0., urgency=0.)
-        goal = observation_goal(target, duration_s=duration,
-            windows=[TimeWindow(name=f"calibration-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(windows)],
+        free_horizon = 'windows_s' not in contract and windows == [(0., scenario.horizon_s)]
+        allowed = [] if free_horizon else [
+            TimeWindow(name=f"calibration-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(windows)]
+        goal = observation_goal(target, duration_s=duration, windows=allowed,
             contract=contract, orientation=scenario.config["orientation"], time_quantum_s=scenario.time_quantum_s)
         goal.name = f"calibration-for-{science_goal.name}"
         goal.parameters.update(calibrates_goal_id=science_goal.name, calibration_role=request["role"])
@@ -164,7 +166,7 @@ def calibration_violations(schedule, *, allow_pending=False):
             expected = next((o["goal"] for o in options if o["source"]["source_id"] == calibration.target_id), None)
             if (expected is None or calibration.kind != "calibration" or calibration.duration_s < expected.duration_s
                     or calibration.parameters != expected.parameters or set(calibration.resources) != set(expected.resources)
-                    or not any(w.start_s <= calibration.start_s and calibration.get_end_s() <= w.end_s for w in expected.windows)):
+                    or expected.windows and not any(w.start_s <= calibration.start_s and calibration.get_end_s() <= w.end_s for w in expected.windows)):
                 raise PlannerError("CALIBRATION_QUALITY_INVALID", "Калибровка не соответствует каталогу, сроку измерений или контракту прибора")
             before, after = (action, calibration) if request["position"] == "after" else (calibration, action)
             gap = after.start_s - before.get_end_s()

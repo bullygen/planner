@@ -15,7 +15,6 @@ import { readableName } from './presentation.ts';
 export type Interval = {start_s:number; duration_s:number};
 export type CalendarAction = Interval & {start_utc:string; id:string; goal:string; target:string|null; kind:string; resources:string[]; activities?:Activity[]; target_label?:string; locked:boolean; windows:number[][]};
 export type DensityBin = {start_s:number; end_s:number; actions:number};
-export type DomainBand = {goal:string; resources:string[]; starts:[number,number][]};
 export type AxisTicks = {range:[number,number]; values:number[]; labels:string[]; note:string; offset:number; power:number};
 type Range = [number,number];
 type Group = {label:string; resource_id?:string; points:[number,number|null][]};
@@ -25,7 +24,7 @@ type EditableShape = Partial<Shape> & {editable:boolean};
 export type PickedActivity = Interval & {parent:string; actor:string; mode:string; basis:string; target:string; derived:boolean};
 type Props = {
   address:string; step:string|null; variant?:string; preferences:string; selectedGoal:string; station:string; onStation:(id:string)=>void; onScan:(id:string,t:number)=>void; networkAvailable:boolean; zone:string;
-  resourceLabels:Record<string,string>; driveIntervals:DriveInterval[]; actions:CalendarAction[]; density:DensityBin[]; domains:DomainBand[]; quantum:number; edits:Record<string,Interval>; selected:string;
+  resourceLabels:Record<string,string>; driveIntervals:DriveInterval[]; actions:CalendarAction[]; density:DensityBin[]; edits:Record<string,Interval>; selected:string;
   range:Range; ticks:AxisTicks; clockTicks:number[]; clockUtc:string[]; horizon:number; cursor:number|null; editable:boolean;
   onWindow:(r:Range)=>void; onActivity:(activity:PickedActivity)=>void; onEdit:(id:string,patch:Interval)=>void; onPickTime:(t:number)=>void;
 };
@@ -74,7 +73,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   // Synthetic layout keys are private to the figure. Action IDs in clicks stay those from MSB.
   const layoutRows = [...scheduled.flatMap(({parts,interval})=>
     parts.map(part=>({id:part.key, resources:[part.actor], mode:part.mode, start_s:interval.start_s,duration_s:interval.duration_s}))), ...drives];
-  const {rows,first,assigned,motionRows,contactLabels}=calendarLanes(layoutRows,p.domains,{},!!p.density.length);
+  const {rows,assigned,motionRows,contactLabels}=calendarLanes(layoutRows,{},!!p.density.length);
   const resourceLabel=(id:string)=>p.resourceLabels[id] ?? readableName(id,'Ресурс');
   const data:Data[] = [], shapes:EditableShape[] = [], annotations:Partial<Annotations>[] = [];
   const editable = new Map<number,{id:string; interval:Interval; row:number; activity:PickedActivity}>();
@@ -83,14 +82,14 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const timeLabel=calendarClock(span, p.zone==='UTC' ? 'UTC' : undefined);
   const clockLabels=p.clockUtc.map(timeLabel);
   const hasClock=clockLabels.length>1 && new Set(clockLabels).size===clockLabels.length;
-  const resourceRows = first.size + (p.density.length ? 1 : 0);
+  const resourceRows = assigned.size + (p.density.length ? 1 : 0);
   const laneHeight = Math.max(86,32*resourceRows,Math.min(460,resourceRows*46)) + (rows.length-resourceRows)*32;
   const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=24;
   const ctx=document.createElement('canvas').getContext('2d')!;
   ctx.font='13px Inter, sans-serif';
   const selectedFields=curves.map(curve=>curve.field);
   const headings=curves.map(({field,axis})=>wrapAxisHeading(
-    [[cleanField(field.label),plotSource(field,selectedFields)].filter(Boolean).join(' · '),field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
+    [[cleanField(field.label),plotSource(field,selectedFields)].filter(Boolean).join(', '),field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
     Math.max(45,figureWidth-leftMargin-rightMargin-12), ctx));
   const heights=[laneHeight,...curves.map(()=>121)];
   const gaps=headings.map((lines,i)=>42+Math.max(0,lines.length-1)*18+(i===0?toolbarHeight:0));
@@ -148,18 +147,16 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   }
   const bars:{id:string;kind:string; y:number; start:number; duration:number; title:string; draft:boolean}[]=[];
   const activityInfo:PickedActivity[]=[];
-  const windows:{y:number; start:number; duration:number}[]=[];
   for(const {action,interval,parts} of scheduled){
     for(const part of parts){
       const resource=part.actor,y=assigned.get(resource)!.get(part.key)!;
       const title=escape([resourceLabel(resource),activityStyle(part.mode).label,action.target_label ?? readableName(action.target ?? action.goal),
         basisLabels[p.edits[action.id]?'draft':part.basis] ?? part.basis,
-        interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(' · '));
+        interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(', '));
       const activity={start_s:interval.start_s,duration_s:interval.duration_s,parent:action.id,actor:resource,mode:part.mode,basis:p.edits[action.id]?'draft':part.basis,
         target:action.target_label ?? action.target ?? action.goal,derived:false};
       activityInfo.push(activity);
       bars.push({id:action.id,kind:part.mode,y,start:interval.start_s,duration:interval.duration_s,title,draft:!!p.edits[action.id]});
-      for(const [a,b] of action.windows) windows.push({y:y-.35,start:a,duration:b-a});
       if(p.editable && !action.locked && p.selected===action.id){
         editable.set(shapes.length,{id:action.id,interval,row:y,activity});
         shapes.push({type:'rect',xref:'x',yref:'y',x0:interval.start_s,x1:interval.start_s+interval.duration_s,
@@ -173,17 +170,9 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     activityInfo.push({parent:move.action_id,actor:move.actor,mode:move.mode,basis:move.basis,target:move.target,
       start_s:move.start_s,duration_s:move.duration_s,derived:true});
     const title=escape([resourceLabel(move.actor),activityStyle(move.mode).label,move.target,
-      basisLabels[move.basis],move.start_s.toFixed(2)+' с от эпохи',move.duration_s.toFixed(2)+' с'].join(' · '));
+      basisLabels[move.basis],move.start_s.toFixed(2)+' с от эпохи',move.duration_s.toFixed(2)+' с'].join(', '));
     bars.push({id:move.action_id,kind:move.mode,y,start:move.start_s,duration:move.duration_s,title,draft:false});
   }
-  data.push({type:'bar',name:'Окно цели',showlegend:false,orientation:'h',y:windows.map(r=>r.y),x:windows.map(r=>r.duration),
-    ...{base:windows.map(r=>r.start)},width:.11,marker:{color:'#9da9b1'},hoverinfo:'skip'});
-  const domains=p.domains.flatMap(row=>(row.resources.length ? row.resources : ['Без ресурса']).flatMap(resource=>
-    row.starts.map(([a,b])=>({a,b,y:first.get(resource)!,
-      title:escape(readableName(row.goal)+', старты GDS '+a+'…'+Number((b-p.quantum).toPrecision(12))+' с, шаг '+p.quantum+' с')}))));
-  data.push({type:'bar',name:'Разрешённые старты GDS',showlegend:false,orientation:'h',width:.11,
-    y:domains.map(d=>d.y+.35),x:domains.map(d=>d.b-d.a),...{base:domains.map(d=>d.a)},
-    marker:{color:'#97cfa5'},hovertext:domains.map(d=>d.title),hovertemplate:'%{hovertext}<extra></extra>'});
   // Label only the visible part of a slot, without changing its clock or its click target.
   const pixelsPerSecond=(figureWidth-leftMargin-rightMargin)/span;
   const laneBars=new Map<number,typeof bars>();
@@ -246,7 +235,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
           if(v===null)return '';
           const discrete=curve.field.kind==='category'||curve.field.kind==='switch';
           const value=discrete && curve.axis ? curve.axis.labels[curve.axis.values.indexOf(v)] : String(v).replace('.',',');
-          return name+'<br>'+String(t).replace('.',',')+' с · '+escape(value ?? String(v))+' '+escape(curve.field.unit ?? '');
+          return name+'<br>'+String(t).replace('.',',')+' с, '+escape(value ?? String(v))+' '+escape(curve.field.unit ?? '');
         }),
         hovertemplate:'%{text}<extra></extra>'});
       seen.add(name);
@@ -275,7 +264,7 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
   const [width,setWidth]=useState(1050);
   const toolsRef=useRef<HTMLDivElement>(null);
   const [toolsHeight,setToolsHeight]=useState(44);
-  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight),[width,toolsHeight,props.address,props.step,props.variant,props.actions,props.domains,props.driveIntervals,props.resourceLabels,props.quantum,props.edits,props.density,props.selected,props.editable,
+  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight),[width,toolsHeight,props.address,props.step,props.variant,props.actions,props.driveIntervals,props.resourceLabels,props.edits,props.density,props.selected,props.editable,
     props.range[0],props.range[1],props.ticks,props.clockTicks,props.clockUtc,props.station,props.zone,props.cursor,props.horizon,curves]);
   const latest=useRef({props,scene});latest.current={props,scene};
   const applied=useRef<typeof scene|null>(null), rendering=useRef(false);
@@ -325,7 +314,7 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
           path.dataset.actionId=record.id;
           let title=path.querySelector<SVGTitleElement>('title');
           if(!title){title=document.createElementNS('http://www.w3.org/2000/svg','title');path.append(title);}
-          title.textContent=[activityStyle(record.activity.mode).label,record.activity.target,record.interval.start_s+' с · '+record.interval.duration_s+' с'].join(' · ');
+          title.textContent=[activityStyle(record.activity.mode).label,record.activity.target,record.interval.start_s+' с, '+record.interval.duration_s+' с'].join(', ');
         }
     }
     function relayout(update:PlotRelayoutEvent){
@@ -477,7 +466,7 @@ export default function CalendarFigure(props:Props){
   const plotCount=selected.filter(id=>!id.startsWith('panel:')).length;
   const spatial=fields.data?.spatial ?? [];
   const datasets=fields.data?.baseline_datasets ?? [];
-  const panels=[...(datasets.length?[{id:baselinePanel,name:'Базы РСДБ'}]:[]),{id:rulePanel,name:'Граф ограничений'},{id:tablePanel,name:'Таблица условий'},{id:networkPanel,name:'Сеть и веса'},
+  const panels=[...(datasets.length?[{id:baselinePanel,name:'Базы РСДБ'}]:[]),{id:rulePanel,name:'Граф ограничений'},{id:tablePanel,name:'Таблица условий'},{id:networkPanel,name:'Решение сети GDS'},
     ...(spatial.includes('map')?[{id:mapPanel,name:'Карта станций'}]:[]),...(spatial.includes('orbit')?[{id:orbitPanel,name:'Орбита аппарата'}]:[])]
     .filter(x=>selected.includes(x.id) && (x.id!==networkPanel||props.networkAvailable));
   const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);

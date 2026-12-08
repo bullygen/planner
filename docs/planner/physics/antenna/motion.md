@@ -329,5 +329,5 @@ assert math.isclose(margin, 15.0)
 Переход от небесных координат к азимуту и высоте описан
 [в главе об астрометрии](../astrometry/coordinates.md).
 
-[Исходник кинематики](../../../../src/planner/physics/antenna/antenna_motion.py)
-· [Исходник маски горизонта](../../../../src/planner/physics/antenna/antenna_horizon.py).
+[Исходник кинематики](../../../../src/planner/physics/antenna/antenna_motion.py),
+[Исходник маски горизонта](../../../../src/planner/physics/antenna/antenna_horizon.py).

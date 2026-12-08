@@ -32,7 +32,7 @@ export default function ScenarioPicker({ onOpen }: { onOpen: (project: CreatedSc
       {catalogue.isPending && <p role="status">Загрузка сценариев…</p>}
       {catalogue.error && <p role="alert">{String(catalogue.error)}</p>}
       <ul>{catalogue.data?.map(item => <li key={item.id}>
-        <button type="button" disabled={!!loading} onClick={() => void create(item.id)}>{item.id} · {item.title}</button>
+        <button type="button" disabled={!!loading} onClick={() => void create(item.id)}>{item.id}. {item.title}</button>
       </li>)}</ul>
       {loading && <p role="status">Подготовка проекта {loading}…</p>}
       {error && <p role="alert">{error}</p>}

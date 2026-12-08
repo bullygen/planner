@@ -20,7 +20,6 @@ from planner.domain import (
     ObservationGoal,
     ScenarioSnapshot,
     SyntheticDataset,
-    TimeWindow,
 )
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
@@ -34,7 +33,6 @@ def main():
         target_id="source",
         duration_s=1200.0,
         priority=2.0,
-        windows=[TimeWindow(name="window", start_s=0.0, end_s=2400.0)],
         resources=["receiver"],
         parameters={
             "scientific_value": 10.0,

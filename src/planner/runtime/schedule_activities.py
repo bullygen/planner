@@ -52,7 +52,7 @@ class ActivityProjection:
         for fid, feed in (array.items() if isinstance(array,dict) else ()):
             if isinstance(feed,dict) and isinstance(feed.get('carrier'),str):
                 owner = feed['carrier']
-                self.actor(fid,'Приёмник '+str(feed.get('band',''))+' · '+self.labels.get(owner,owner),'instrument')
+                self.actor(fid,'Приёмник '+str(feed.get('band',''))+', '+self.labels.get(owner,owner),'instrument')
                 self.mounts[fid] = owner
                 self.feeds[fid] = feed
         science = cfg.get('science')
@@ -71,7 +71,7 @@ class ActivityProjection:
                 kind = ('spacecraft' if component['kind']=='spacecraft' else 'antenna' if component['kind'] in
                         ('antenna','ground_antenna','ground_station') else 'instrument' if 'instrument' in roles else component['kind'])
                 title = component['title']
-                self.actor(key, title if titles[title] == 1 else f'{title} · {key}', kind)
+                self.actor(key, title if titles[title] == 1 else f'{title}, {key}', kind)
             for binding in world.get('model_bindings',[]):
                 if stamp.get('input_ref') and binding['input_ref'] != stamp['input_ref']:
                     continue

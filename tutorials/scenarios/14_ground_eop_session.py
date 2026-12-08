@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 
 from astropy.time import Time
-from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ObservationGoal, ScenarioSnapshot, TimeWindow
+from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ObservationGoal, ScenarioSnapshot
 from planner.plugins.experiment.antenna.instruments import attach_observing_instrument
 from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.science.astrometry.ariadna_cfx import eop_window
@@ -91,11 +91,9 @@ def make_intent(ephemeris_path=None, eop_path=None, *, file_refs=None, seed=42, 
         profile=EngineProfile(name='network-eop',scheduler='gds',twin='antenna',observation='eop',science='fisher'))
     goals=Goals(name='geodetic-scans')
     for i in range(scan_count):
-        start=50.+i*160
         goals.add(ObservationGoal(name=f'scan-{i+1}',target_id=sources[i%len(sources)]['source_id'],
                   kind='science_scan',duration_s=25.,resources=list(native),
-                  parameters={'instrument_ids':['feed-'+sid for sid in native]},
-                  windows=[TimeWindow(name='scan-window',start_s=start,end_s=start+45.)]))
+                  parameters={'instrument_ids':['feed-'+sid for sid in native]}))
     intent=ExperimentIntent(name='earth-rotation-session',scenario=scene,goals=goals,seed=seed)
     for sid in native:
         intent=attach_observing_instrument(intent,instrument_id='feed-'+sid,title='Приёмник '+sid,
@@ -123,7 +121,7 @@ def make_world(intent):
         components.append({'id':key,'kind':'sky_source','roles':['target'],'title':row['name']})
         bindings.append({'component_id':key,'input_ref':intent.name,'object_id':'source:'+key})
     observations=[{'id':g.name,'target_id':g.target_id,'instrument_ids':g.parameters['instrument_ids'],
-                   'window_s':[g.windows[0].start_s,g.windows[0].end_s],'duration_s':g.duration_s} for g in intent.goals.get_items()]
+                   'duration_s':g.duration_s} for g in intent.goals.get_items()]
     return compose_experiment('network-world',system_id='Наземный интерферометр',epoch_utc=scene.epoch_utc,
         horizon_s=scene.horizon_s,components=components,mounts=mounts,model_bindings=bindings,observations=observations)
 

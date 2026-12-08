@@ -99,9 +99,9 @@ def draw_schedule_rows(figure, axis, entity, *, actions=None, history=(), interr
             title = projection.labels.get(actor, actor)
             radio = RADIO.get(next(iter(modes))) if len(modes) == 1 else None
             if radio:
-                title += ' · ' + radio[0]
+                title += ', ' + radio[0]
             elif has_payload and all(slot.drive for slot in lane):
-                title += ' · Привод'
+                title += ', Привод'
             labels.append(title)
             for slot in lane:
                 label, color = STYLES.get(slot.mode, (slot.target, '#157a87'))

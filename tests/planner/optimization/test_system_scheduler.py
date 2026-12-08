@@ -115,3 +115,30 @@ def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(m
     result = scheduler.plan(intent)
     assert result.status == 'FEASIBLE'
     assert next(a for a in result.actions if a.goal_id == 'joint-first').start_s >= 120.
+
+
+@pytest.mark.parametrize(('code', 'field'), [('SYSTEM_POINTING_GAP', 'earliest_start_s'),
+                                         ('SLEW_TOO_LONG', 'required_start_s')])
+def test_common_greedy_start_retries_a_measured_pointing_gap_without_restricting_the_domain(monkeypatch, code, field):
+    from types import SimpleNamespace
+    from planner.domain import Violation
+
+    planner, system = coordinated_system()
+    value = deepcopy(system.data)
+    for row in value['observations']:
+        row.pop('window_s')
+    intent, scheduler = scheduler_for(planner, system_product('new-session', value))
+    actual = []
+    observed_goal = value['observations'][0]['id']
+    def recheck(trial, seed):
+        start = next(a.start_s for a in trial.actions if a.goal_id == observed_goal)
+        actual.append(start)
+        errors = [] if start >= 30. else [Violation(name='slew', code=code, message='slew',
+            observed={field:30.}, activity_ids=[observed_goal])]
+        return SimpleNamespace(success=not errors, feedback=SimpleNamespace(violations=errors))
+    monkeypatch.setattr(scheduler.twin, 'recheck_full_plan', recheck)
+    monkeypatch.setattr(scheduler, 'check', lambda trial: trial)
+    result = scheduler.plan(intent)
+    assert actual[:2] == [0., 30.]
+    row = next(r for r in result.diagnostics['gds_search_view']['goals'] if r['goal'] == observed_goal)
+    assert row['values'][0]['start_s'] == 0.

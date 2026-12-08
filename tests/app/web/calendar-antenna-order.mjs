@@ -74,10 +74,9 @@ try{
     if(/scan-[b-h]/.test(inspected))throw Error('Another scan appeared in the conditions');
     await conditions.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'scan-a-conditions.png')});
     for(const name of ['Граф ограничений','Таблица условий'])await btn(toolbar,name).click();
-    await btn(toolbar,'Сеть и веса').click();
-    const matrix=dialog.getByRole('table',{name:'Варианты всей программы'});await expect(matrix.locator('tbody tr')).toHaveCount(8);
-    await matrix.locator('tbody tr').filter({hasText:'scan-f'}).getByRole('button').first().click();
-    await expect(dialog.getByLabel('Цель сети')).toHaveValue('scan-f');
+    await btn(toolbar,'Решение сети GDS').click();
+    const matrix=dialog.getByRole('table',{name:'Назначения GDS'});await expect(matrix.locator('tbody tr')).toHaveCount(8);
+    await expect(matrix.locator('tbody tr').filter({hasText:'scan-f'})).toHaveCount(1);
     await matrix.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'all-scan-network.png')});
     if(!requests.some(r=>r.section==='rules'&&r.constraint_goal===goal)||!requests.some(r=>r.section==='network'&&!r.constraint_goal))throw Error(JSON.stringify(requests));
     await writeFile(path.join(out,'diagnostics.json'),JSON.stringify({inspected,network:await matrix.innerText(),requests,errors},null,2));

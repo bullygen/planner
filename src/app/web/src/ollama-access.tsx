@@ -38,13 +38,13 @@ export default function OllamaAccess({ project, user, branch, context, onArticle
     {profiles.error && <p role="alert">{String(profiles.error)}</p>}
     {profiles.data && (profiles.data.profiles.length === 0 ? <p>Администратор ещё не настроил LAN-профиль Ollama.</p> : <>
       <label hidden={compact && profiles.data.profiles.length === 1}>Сервер Ollama<select disabled={busy} value={profileId} onChange={e => { setId(e.target.value); select(null); setReport(null); setError(''); }}>
-        <option value="">Выберите сервер</option>{profiles.data.profiles.map(row => <option key={row.id} value={row.id}>{row.label}{!compact && ' · ' + row.origin}</option>)}</select></label>
+        <option value="">Выберите сервер</option>{profiles.data.profiles.map(row => <option key={row.id} value={row.id}>{row.label}{!compact && ', ' + row.origin}</option>)}</select></label>
       {current && <><button hidden={compact} disabled={busy || models.isFetching} onClick={() => { setReport(null); void models.refetch(); }}>Перечитать модели</button>
         {models.error && <p role="alert">{String(models.error)}</p>}
         {models.data && <><label>Модель Ollama<select value={matched?.name ?? ''} disabled={busy} onChange={e => {
           select(models.data.models.find(row => row.name === e.target.value) ?? null); setReport(null); setError(''); }}>
           <option value="">Выберите локальную модель</option>{models.data.models.map(row => <option key={row.name}>{row.name}</option>)}</select></label>
-          <details open={compact ? undefined : true}><summary>Проверка подключения</summary><p>Ollama {models.data.version}{matched && <> · {matched.quantization ?? 'квантование неизвестно'}</>}</p>
+          <details open={compact ? undefined : true}><summary>Проверка подключения</summary><p>Ollama {models.data.version}{matched && <>, {matched.quantization ?? 'квантование неизвестно'}</>}</p>
           {selected && !matched && <p role="alert">Модель изменилась. Выберите её версию заново.</p>}
           <p>Проверка проверяет, может ли модель прочитать руководство через MCP.</p>
           <button disabled={!matched || busy || !!models.error || models.isFetching} onClick={() => void probe()}>{busy ? 'Проверка модели…' : 'Проверить вызов инструмента'}</button></details>

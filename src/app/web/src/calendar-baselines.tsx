@@ -18,7 +18,7 @@ const reasons:Record<string,string>={recordings_not_available:'К отсечке
 function arrival(receipt?:Receipt){
   if(!receipt)return '—';
   const status=({DELIVERED:'Доставлена',LATE:'Позже отсечки',UNKNOWN:'Неизвестно'} as Record<string,string>)[receipt.status ?? ''] ?? receipt.status;
-  return [status,receipt.received_at_s!=null?time(receipt.received_at_s,receipt.time_is_upper_bound)+' с':''].filter(Boolean).join(' · ') || '—';
+  return [status,receipt.received_at_s!=null?time(receipt.received_at_s,receipt.time_is_upper_bound)+' с':''].filter(Boolean).join(', ') || '—';
 }
 
 export default function BaselineInspector({url,datasets}:{url:string;datasets:string[]}) {
@@ -55,9 +55,9 @@ export default function BaselineInspector({url,datasets}:{url:string;datasets:st
     {pair && <label>База B−A<select value={key(pair)} onChange={e=>{setChoice(e.target.value);setOffset(0);setShowRejections(false);}}>
       {pairs.map(p=><option key={key(p)} value={key(p)}>{p.a} → {p.b}</option>)}</select></label>}
     {data && pair && <>
-      <p>{data.model ?? 'Геометрия недоступна'} · {pair.count} измерений · получатель {data.receiver} · отсечка {fmt(data.as_of_s)} с</p>
-      {data.participants.map(p=><div key={p.id}><strong>{p.id}</strong> · {p.instrument} · {p.band} · σ часов {fmt(p.clock_std_s*1e12)} пс
-        <small> · L3 {p.execution}{p.orbit_sha256 ? ' · SCF '+p.orbit_sha256.slice(0,12) : ''}</small></div>)}
+      <p>{data.model ?? 'Геометрия недоступна'}, {pair.count} измерений, получатель {data.receiver}, отсечка {fmt(data.as_of_s)} с</p>
+      {data.participants.map(p=><div key={p.id}><strong>{p.id}</strong>, {p.instrument}, {p.band}, σ часов {fmt(p.clock_std_s*1e12)} пс
+        <small>, L3 {p.execution}{p.orbit_sha256 ? ', SCF '+p.orbit_sha256.slice(0,12) : ''}</small></div>)}
       {data.clock==='native_zero_accumulated_space_clock_at_common_scan_start' && <p>Ход бортовых часов отсчитывается от начала общего скана.</p>}
     </>}
     {data && !!pair?.count && data.rejection_count>0 && <button aria-pressed={rejected}

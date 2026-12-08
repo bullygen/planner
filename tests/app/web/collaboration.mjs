@@ -170,7 +170,7 @@ try {
         project_id: copy.project_id, same_body_and_key_after_reload: true, copies: 1 }, null, 2));
       await expect(fork).toHaveAttribute('data-source-revision',project.visible);
       await fork.getByRole('button', { name: 'Участники и доступ' }).click();
-      await expect(editor.getByText('route-other · Владелец')).toBeVisible();
+      await expect(editor.getByText('route-other, Владелец')).toBeVisible();
       await button(editor, 'К проектам').click();
       await button(editor, 'Публичные').click();
       await button(editor, 'Открыть публикацию').click();

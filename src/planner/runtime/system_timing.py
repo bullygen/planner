@@ -5,11 +5,15 @@ from planner.domain import TimeWindow
 from planner.errors import PlannerError
 
 
-def request_window(request):
+def request_windows(request, *, selected=False, name='allowed'):
     """Окно остаётся исходным, пока пользователь не выбрал точное начало."""
-    if 'start_s' in request:
-        return [request['start_s'], request['start_s'] + request['duration_s']]
-    return list(request['window_s'])
+    if selected and 'start_s' in request:
+        start, end = request['start_s'], request['start_s'] + request['duration_s']
+    elif 'window_s' in request:
+        start, end = request['window_s']
+    else:
+        return []
+    return [TimeWindow(name=name, start_s=start, end_s=end)]
 
 
 def apply_program_timing(intent, system, mapping):
@@ -35,8 +39,8 @@ def apply_program_timing(intent, system, mapping):
             raise PlannerError('SYSTEM_TIME_GRID',
                 'Начало и длительность должны лежать на временной сетке модели',
                 request_id=request['id'], quantum_s=quantum)
-        begin, end = request_window(request)
-        if not any(window.start_s <= begin < end <= window.end_s for window in goal.windows):
+        begin, end = request['start_s'], request['start_s'] + request['duration_s']
+        if goal.windows and not any(window.start_s <= begin < end <= window.end_s for window in goal.windows):
             raise PlannerError('SYSTEM_TIME_NATIVE_WINDOW',
                 'Выбранное время выходит за окно, подготовленное моделью', request_id=request['id'])
         goal.windows = [TimeWindow(name='requested-time', start_s=begin, end_s=end)]

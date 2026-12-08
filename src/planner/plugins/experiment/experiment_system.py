@@ -83,7 +83,7 @@ def _schema():
                 **_text('Условие'), 'x-options-from': {'path': ['data', 'constraints'], 'value': 'name'}}}
             for key, title in zip(GROUPS, ('Окружение', 'Носитель', 'Наука', 'Условия наблюдения', 'Срочность', 'Прочие'), strict=True)
         }, ()), 'description': 'Необязательная группировка ссылок для отчёта. Формулы проверяются по указанным в них заданиям и без этой группировки.'},
-    }, ('id', 'target_id', 'instrument_ids', 'window_s', 'duration_s'))
+    }, ('id', 'target_id', 'instrument_ids', 'duration_s'))
     transfer = _object('Задание передачи', {
         'id': _text('Идентификатор передачи'),
         'connection_id': {**_text('Линия'), 'x-options-from': {'path': ['data', 'connections'], 'value': 'id'}},
@@ -96,7 +96,7 @@ def _schema():
         'start_s': {'type': 'number', 'title': 'Выбранное начало контакта', 'x-unit': 's', 'minimum': 0,
             'description': 'Точное начало внутри окна; требует явно заданной длительности контакта.'},
         'deadline_s': {'type': 'number', 'title': 'Срок поступления', 'x-unit': 's', 'exclusiveMinimum': 0},
-    }, ('id', 'connection_id', 'observation_ids', 'instrument_ids', 'window_s', 'deadline_s'))
+    }, ('id', 'connection_id', 'observation_ids', 'instrument_ids', 'deadline_s'))
     binding = _object('Привязка входа модели', {
         'component_id': _ref('Объект эксперимента'),
         'input_ref': {**_text('Сохранённый вход модели'), 'x-project-input': True},
@@ -237,26 +237,27 @@ def validate_system(value):
         if connection['transmitter_id'] == connection['receiver_id']:
             _error('Передатчик и получатель линии должны различаться', connection_id=connection['id'])
     def interval(row):
-        start, end = row['window_s']
+        start, end = row.get('window_s', (0., value['horizon_s']))
         if not 0 <= start < end <= value['horizon_s']:
             _error('Окно должно лежать внутри общего горизонта', item_id=row['id'])
         if 'start_s' in row and ('duration_s' not in row or not
                 start <= row['start_s'] < row['start_s'] + row['duration_s'] <= end):
             _error('Выбранное начало и длительность должны помещаться в допустимое окно', item_id=row['id'])
+        return start, end
     for observation in observations.values():
         component(observation['target_id'], 'target')
         for instrument in observation['instrument_ids']:
             component(instrument, 'instrument')
-        interval(observation)
-        if observation['duration_s'] > observation['window_s'][1] - observation['window_s'][0]:
+        start, end = interval(observation)
+        if observation['duration_s'] > end - start:
             _error('Длительность наблюдения не помещается в окно', observation_id=observation['id'])
     for transfer in value['transfers']:
         if transfer['connection_id'] not in connections:
             _error('Задание передачи ссылается на отсутствующую линию', transfer_id=transfer['id'])
-        interval(transfer)
-        if 'duration_s' in transfer and transfer['duration_s'] > transfer['window_s'][1] - transfer['window_s'][0]:
+        start, end = interval(transfer)
+        if 'duration_s' in transfer and transfer['duration_s'] > end - start:
             _error('Длительность контакта не помещается в окно', transfer_id=transfer['id'])
-        if not transfer.get('start_s', transfer['window_s'][0]) < transfer['deadline_s'] <= value['horizon_s']:
+        if not transfer.get('start_s', start) < transfer['deadline_s'] <= value['horizon_s']:
             _error('Срок поступления должен быть позже начала окна и внутри горизонта', transfer_id=transfer['id'])
         transmitter = connections[transfer['connection_id']]['transmitter_id']
         for instrument in transfer['instrument_ids']:
@@ -267,7 +268,7 @@ def validate_system(value):
             if observation_id not in observations or not set(transfer['instrument_ids']) <= set(observations[observation_id]['instrument_ids']):
                 _error('Передавать можно данные указанных участников существующего наблюдения', transfer_id=transfer['id'])
             observed = observations[observation_id]
-            if transfer['deadline_s'] < observed.get('start_s', observed['window_s'][0]) + observed['duration_s']:
+            if transfer['deadline_s'] < observed.get('start_s', observed.get('window_s', (0.,))[0]) + observed['duration_s']:
                 _error('Срок доставки полного наблюдения раньше его возможного окончания', transfer_id=transfer['id'])
     return {'components': components, 'parents': parents, 'owners': owners}
 

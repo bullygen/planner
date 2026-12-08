@@ -3,8 +3,9 @@
 import math
 from copy import deepcopy
 
-from planner.domain import ObservationGoal, TimeWindow
+from planner.domain import ObservationGoal
 from planner.errors import PlannerError
+from planner.runtime.system_timing import request_windows
 
 
 def receiver_configuration(station):
@@ -66,7 +67,6 @@ def prepare_transfers(source, context, goals):
             next(row for row in source.scenario.config["stations"] if row["station_id"] == station)
         ):
             raise PlannerError("SYSTEM_RECEIVER_INVALID", "У станции не объявлен приём данных")
-        start, end = request["window_s"]
         goals.add(
             ObservationGoal(
                 name=request["id"],
@@ -75,7 +75,7 @@ def prepare_transfers(source, context, goals):
                 resources=[station],
                 duration_s=request["duration_s"],
                 optional=False,
-                windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
+                windows=request_windows(request),
             )
         )
 
@@ -84,6 +84,7 @@ def install_contact_settling(problem, scenario, goal_indices):
     """Expose the native antenna's settling lower bound to GDS in either contact order."""
     from itertools import combinations
     records = scenario.config.get('system_programs', {})
+    separation = []
     stations = {}
     for identity, link in scenario.config.get('system_transfers', {}).items():
         stations.setdefault((link['receiver'], link['station_id']), []).append((identity, link))
@@ -98,9 +99,32 @@ def install_contact_settling(problem, scenario, goal_indices):
         for (a, first), (b, second) in combinations(contacts, 2):
             if first['target_id'] == second['target_id']:
                 continue
-            aw, bw = first['request']['window_s'], second['request']['window_s']
+            aw, bw = (contact['request'].get('window_s', (0., scenario.horizon_s)) for contact in (first, second))
             if aw[1] + station['settle_s'] <= bw[0] or bw[1] + station['settle_s'] <= aw[0]:
                 continue
             def separated(left, right, slots=gap):
                 return float(left.omitted or right.omitted or left.end + slots <= right.start or right.end + slots <= left.start)
-            problem.add_pair_suitability(goal_indices[a], goal_indices[b], separated)
+            left, right = goal_indices[a], goal_indices[b]
+            problem.add_pair_suitability(left, right, separated)
+            separation.append((left, right, station['settle_s']))
+    return separation
+
+
+def initial_contact_order(compiled, initial, goals, separation):
+    """Apply the station settling bound to the contact order of the greedy proposal."""
+    starts = {}
+    for left, right, _ in separation:
+        for index in (left, right):
+            if index not in starts:
+                columns = compiled.domain_columns(index)
+                choice = initial[index]
+                starts[index] = (None if memoryview(columns['omitted'])[choice]
+                                 else memoryview(columns['start'])[choice])
+    rules = []
+    for left, right, gap in separation:
+        if starts[left] is None or starts[right] is None:
+            continue
+        if (starts[right], right) < (starts[left], left):
+            left, right = right, left
+        rules.append({'expression': {'before': goals[left].name, 'after': goals[right].name, 'min_gap_s': gap}})
+    return rules

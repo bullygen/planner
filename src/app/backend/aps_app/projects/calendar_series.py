@@ -204,9 +204,9 @@ def channels(project, publications, job, output, plan, step, *, participants=Fal
         if not native_hash or source.get('source_schedule_hash') != native_hash or source.get('common_schedule_hash',plan.checked_hash)!=plan.checked_hash:
             continue
         title = source.get('definition',{}).get('title') or source['instrument_id']
-        yield 'measurements/'+dataset.name,'Измерения · '+title,dataset,dataset,'records'
+        yield 'measurements/'+dataset.name,'Измерения, '+title,dataset,dataset,'records'
     for i,twin in enumerate(twins,1):
-        suffix=' · модель '+str(i) if len(twins)>1 else ''
+        suffix=', модель '+str(i) if len(twins)>1 else ''
         yield 'execution/'+twin.name, 'Исполнение'+suffix, twin, twin, 'telemetry'
         if twin.final_state or 'final_state' in twin.payload_refs:
             yield 'final/'+twin.name,'Состояние в конце исполнения'+suffix,twin,twin,'final_state'
@@ -222,9 +222,9 @@ def channels(project, publications, job, output, plan, step, *, participants=Fal
                 if not (isinstance(child, TwinRunResult) and child.fingerprint() == outputs[name].get('fingerprint')
                         and child.schedule.checked_hash == receipt['schedule_hash']):
                     raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Нет опубликованного исполнения модели', input_ref=model)
-                yield 'execution/'+name, 'Исполнение · '+model, child, child, 'telemetry'
+                yield 'execution/'+name, 'Исполнение, '+model, child, child, 'telemetry'
                 if child.feedback and (child.feedback.resource_profiles or 'resource_profiles' in child.feedback.payload_refs):
-                    yield 'resources/'+name, 'Ресурсы · '+model, child, child.feedback, 'resource_profiles'
+                    yield 'resources/'+name, 'Ресурсы, '+model, child, child.feedback, 'resource_profiles'
     feedback = plan.diagnostics.get('dynamic_feedback')
     if isinstance(feedback, DynamicConstraintFeedback):
         feedback = feedback.to_dict()
@@ -243,7 +243,7 @@ def carrier_titles(world):
             by_model.setdefault(binding['input_ref'], set()).add(carrier)
     names = {model: carriers[next(iter(ids))] for model, ids in by_model.items() if len(ids) == 1}
     counts = Counter(names.values())
-    return {model: title if counts[title] == 1 else f'{title} · {model}' for model, title in names.items()}
+    return {model: title if counts[title] == 1 else f'{title}, {model}' for model, title in names.items()}
 
 
 def instrument_title(world, measurement, carrier):
@@ -259,7 +259,8 @@ def instrument_title(world, measurement, carrier):
             mount = next((m for m in world.get('mounts', ()) if m['instrument_id'] == component), None)
             if mount:
                 carrier = labels.get(mount['carrier_id'], carrier)
-    return f'{title} · {carrier}' if carrier and carrier not in title.split(' · ') else title
+    title = title.replace(' \u00b7 ', ', ')
+    return f'{title}, {carrier}' if carrier and carrier not in title.split(', ') else title
 
 
 def project_series(project, publications, job, output, plan, step, field, start, end, *, store, world=None, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
@@ -350,7 +351,7 @@ def project_series(project, publications, job, output, plan, step, field, start,
         if constraint_goal is not None and series['goal']!=constraint_goal:
             continue
         key='gds-visibility:'+str(i)
-        label='Запас над горизонтом · '+series['constraint']+' · '+series['goal']
+        label='Запас над горизонтом, '+series['constraint']+', '+series['goal']
         if field is None:
             fields.append({'id':key,'label':label,'unit':'°','source':'Проверка видимости GDS','role':'Вход поиска','constraint_goals':[series['goal']]})
         elif field==key:
@@ -360,10 +361,12 @@ def project_series(project, publications, job, output, plan, step, field, start,
     from aps_app.projects.calendar_solver import rule_sources
     sources=rule_sources(plan)
     for i, series in enumerate(native.get('series', [])):
+        if series.get('source') == 'slot_weight':
+            continue
         if constraint_goal is not None and series['goal']!=constraint_goal:
             continue
         key = 'gds-suitability:' + str(i)
-        name = sources.get(series['constraint'],{}).get('name',series['constraint']) + ' · ' + series['goal']
+        name = sources.get(series['constraint'],{}).get('name',series['constraint']) + ', ' + series['goal']
         hard=series.get('source')=='hard_predicate'
         if field is None:
             fields.append({'id':key, 'label':name, 'unit':'1', 'source':'Жёсткое условие GDS' if hard else 'Пригодность в поиске GDS',

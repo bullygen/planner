@@ -70,7 +70,9 @@ def tracker_trace(schedule, rows, eop):
                 fail('MOUNT_CHANNEL_CONFLICT', 'Один привод получил несовместимые команды или крепления', action.start_s)
                 continue
             begin = max(end, action.start_s - mount['axis_drive']['prepoint_s'])
-            end = action.get_end_s()
+            # A causal body-state rollout can end while the independent radio
+            # contact is still active. Check coverage up to that rollout boundary.
+            end = min(action.get_end_s(), schedule.scenario.horizon_s)
             samples = [row for row in rows if begin <= row['time_s'] <= end]
             coverage = []
             for first in range(0, len(samples), 4096):

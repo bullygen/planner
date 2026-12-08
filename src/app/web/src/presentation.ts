@@ -1,11 +1,11 @@
 /** Keep machine identities in option values, requests and downloads. */
 export function readableName(value: unknown, fallback = 'Версия') {
   const original = String(value ?? '').trim();
-  const clean = original
+  const clean = original.replace(/\s+\u00b7\s+/g, ', ')
     .replace(/(?<![a-z0-9.])(?:sha256:|aps_|u:)?[0-9a-f]{32,64}(?![a-z0-9.])/gi, '')
     .replace(/(?:[_-][0-9a-f]{8,31})+(?=$|[\s.,)/])/gi,'')
     .replace(/(?<![a-z0-9.])[0-9a-f]{16,31}(?![a-z0-9.])/gi,'')
-    .replace(/[\s:·_-]+$/, '').trim();
+    .replace(/[\s:\u00b7_-]+$/, '').trim();
   return clean || fallback;
 }
 export function when(value: string | number | undefined) {

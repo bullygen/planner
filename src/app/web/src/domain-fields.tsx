@@ -15,8 +15,8 @@ export type DomainContext = { projectId: string; branchId: string; revision: str
   readPaths: string[]; capabilities?: string[]; protected?: boolean; catalogue: FormCatalogue; forms: Record<string, FormDescriptor> };
 export type FieldContext = Partial<DomainContext> & { rootData: any; rootPath?: Path; readOnlyFields?: string[]; updateRoot: (data: any) => void };
 const native = getDefaultRegistry().fields;
-const roles = [['outer', 'L1 · Оптимизация'], ['scheduler', 'L2 · Расписание'], ['twin', 'L3 · Двойник'],
-  ['observation', 'L4 · Измерения'], ['science', 'L4 · Обработка'], ['training', 'L5 · Обучение']];
+const roles = [['outer', 'L1. Оптимизация'], ['scheduler', 'L2. Расписание'], ['twin', 'L3. Двойник'],
+  ['observation', 'L4. Измерения'], ['science', 'L4. Обработка'], ['training', 'L5. Обучение']];
 const choiceKeys = ['x-options-from', 'x-project-types', 'x-project-input', 'x-engine-kind',
   'x-input-objects-from', 'x-input-adapters-from', 'x-state-choice', 'x-parameter-path'];
 const keyOf = (name: string, adapter?: string) => JSON.stringify([name, adapter ?? null]);
@@ -87,10 +87,15 @@ function ChoiceField(props: FieldProps) {
   } else if (schema['x-input-objects-from']) {
     const selection = schema['x-input-adapter-from'] ? helper.adapterSelection(root, path, schema['x-input-objects-from'], schema['x-input-adapter-from']) : {};
     const entry = wanted.length ? describe(wanted[0].name, wanted[0].adapter) : {};
-    offered = { options: (entry.result?.objects ?? []).map(item => ({ value: item.id, label: item.title + ' · ' + item.id })),
+    const binding = path.at(-3)==='model_bindings' ? helper.read(root,path.slice(0,-1)) : null;
+    const component = binding && root.data?.components?.find((row:any)=>row.id===binding.component_id);
+    const occupied = new Set((root.data?.model_bindings ?? []).filter((row:any)=>binding && row.input_ref===binding.input_ref
+      && row.component_id!==binding.component_id).map((row:any)=>row.object_id));
+    const candidates = (entry.result?.objects ?? []).filter(item=>(!component || item.roles.some(role=>component.roles.includes(role))) && !occupied.has(item.id));
+    offered = { options: candidates.map(item => ({ value: item.id, label: item.title + ', ' + item.id })),
       pending: entry.pending, truncated: entry.result?.truncated, error: selection.conflict ? 'Для одного входа выберите один описатель.' : entry.error };
   }
-  const serialized = formData === undefined ? '' : JSON.stringify(formData);
+  const serialized = formData === undefined || formData==='' && schema.minLength ? '' : JSON.stringify(formData);
   const selected = offered.options.find(item => JSON.stringify(item.value) === serialized);
   const incomplete = offered.truncated || wanted.length > 200;
   const missing = serialized !== '' && !offered.pending && !selected && !incomplete;
@@ -120,7 +125,7 @@ function ChoiceField(props: FieldProps) {
     <select ref={input} id={fieldPathId.$id} data-form-path={JSON.stringify(path)} value={serialized}
       required={required} disabled={disabled || readonly || offered.pending} onChange={event => choose(event.target.value ? JSON.parse(event.target.value) : undefined)}>
       <option value="">{offered.pending ? 'Чтение описания…' : schema['x-empty-label'] ?? 'Выберите значение'}</option>
-      {!selected && serialized !== '' && <option value={serialized} disabled={!incomplete}>{readableName(formData,'Сохранённый выбор')} · {offered.pending ? 'чтение…' : incomplete ? 'вне загруженной части' : 'недоступно'}</option>}
+      {!selected && serialized !== '' && <option value={serialized} disabled={!incomplete}>{readableName(formData,'Сохранённый выбор')}, {offered.pending ? 'чтение…' : incomplete ? 'вне загруженной части' : 'недоступно'}</option>}
       {offered.options.map((item: Choice) => <option key={JSON.stringify(item.value)} value={JSON.stringify(item.value)}>{readableName(item.label,'Объект')}</option>)}
     </select>{schema.description && <small>{schema.description}</small>}
     {selected?.hint && <small>{selected.hint}</small>}
@@ -210,10 +215,22 @@ function ModuleSettingsField(props: FieldProps) {
   }} />;
 }
 
+function OptionalTimeWindow({formData, fieldPathId, schema, onChange, disabled, readonly}:FieldProps) {
+  const values = Array.isArray(formData) && formData.length ? formData : undefined;
+  return <fieldset disabled={disabled || readonly}><label><input type="checkbox" checked={!!values}
+    onChange={event=>onChange(event.target.checked ? [null,null] : undefined,fieldPathId.path)}/>
+    Ограничить время: {schema.title}</label>
+    {values && ['Начало, с','Конец, с'].map((label,index)=><label key={label}>{label}<input type="number" step="any"
+      required value={values[index] ?? ''} onChange={event=>{
+        const next=[...values];next[index]=event.target.value===''?null:event.target.valueAsNumber;onChange(next,fieldPathId.path);
+      }}/></label>)}</fieldset>;
+}
+
 export function DomainSchemaField(props: FieldProps) {
   const schema = props.schema;
   const ui = { ...props.uiSchema };
   if (schema['x-hidden']) ui['ui:field'] = 'fixed';
+  else if (props.name==='window_s' && !props.required && schema.type==='array' && schema.maxItems===2) ui['ui:field'] = OptionalTimeWindow;
   else if (schema['x-json']) ui['ui:field'] = 'json';
   else if (schema['x-engine-parameters']) ui['ui:field'] = EngineParametersField;
   else if (schema['x-module-settings'] && props.registry.formContext.catalogue) ui['ui:field'] = ModuleSettingsField;
@@ -241,7 +258,7 @@ export function ModulePanel({ data, context, disabled, onChange, idPrefix }: { d
       return <fieldset key={kind} disabled={disabled}><legend>{title}</legend>
         <label>{kind === 'twin' ? 'Внешний цифровой двойник динамики (L3)' : title + ': модуль'}<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
           <option value="" disabled={!['observation', 'science', 'training'].includes(kind)}>Выключено / не выбрано</option>
-          {selected && !available.some(engine => engine.plugin_id === selected) && <option value={selected} disabled>{readableName(selected,'Модель')} · недоступно</option>}
+          {selected && !available.some(engine => engine.plugin_id === selected) && <option value={selected} disabled>{readableName(selected,'Модель')}, недоступно</option>}
           {available.map(engine => <option key={engine.plugin_id} value={engine.plugin_id}>{engine.capabilities?.title ?? engine.plugin_id}</option>)}
         </select></label>
         {kind === 'twin' && <TwinConnectionHelp scene={scene} catalogue={context.catalogue} />}

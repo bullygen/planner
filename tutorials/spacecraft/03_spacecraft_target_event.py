@@ -21,17 +21,15 @@ from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catal
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
-    """Физический вход этого примера: все параметры аппарата заданы здесь.
+    """Учебная модель аппарата для SOAP.
 
-    Это контрольные инженерные числа, а не подтверждённый паспорт аппарата.
-    Заменяйте начальное состояние, массу, геометрию и приводы согласованно.
-    Внешние файлы ниже содержат научные таблицы; конфигурация аппарата из них
-    не загружается. SoapAdapter проверяет наличие файлов в своей папке Files.
+    Для своего аппарата задайте начальное состояние, массу, геометрию и
+    характеристики приводов по его паспорту. Орбитальные таблицы и эфемериды
+    SoapAdapter читает из файлов, перечисленных в filenames.
     """
     return {
-        # UTC; interval — горизонт физического расчёта, step — шаг интегратора,
-        # output_step — период сохранения телеметрии. Все три величины в секундах.
-        # Шаг L2 задаётся отдельно: он не заменяет шаг интегрирования SOAP.
+        # Начало задано по UTC. Интервал расчёта, шаг интегрирования и период
+        # записи телеметрии указаны в секундах. Сетку планирования задаёт L2.
         "simulation": {
             "start_time": "2014-08-23T08:29:43.000",
             "interval": interval_s,
@@ -47,7 +45,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
             "quaternion": [0.1260455, -0.933031, 0.2089708, 0.2643803],
             "angular_velocity": [0.0, 0.0, 0.0],  # rad/s в осях корпуса.
             "inertia_tensor": [15560.0, 17560.0, 20560.0],  # Главные моменты, kg*m^2.
-            "mass": 3236.0,  # Масса расчётного тела, kg; не масса отдельного прибора.
+            "mass": 3236.0,  # Масса аппарата в сборе, кг.
         },
         "geometry": {
             # Плоские поверхности в осях корпуса: центры в m относительно центра
@@ -152,7 +150,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     import math
     import numpy as np
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
@@ -224,7 +222,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
             "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
         },
         "transition": {
-            "duration_grid_s": [10.0, 30.0, 60.0, 120.0],
             "angular_rate_tolerance_rad_s": 1e-05,
             "max_native_evaluations": 100,
             "routine_parameters": {"additional_power_w": 0.0},
@@ -265,7 +262,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     )
     goals = Goals(name="spacecraft-demo-goals")
     for index in range(scan_count):
-        start = float(2 + index * (exposure_s + 2))
         goals.add(
             ObservationGoal(
                 name=f"point-{index}",
@@ -273,7 +269,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 kind="point",
                 duration_s=float(exposure_s),
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="window", start_s=start, end_s=start + exposure_s)],
                 parameters={
                     "soap": {"kind": "stop"},
                     "target_quaternion_wxyz": quaternion,
@@ -288,7 +283,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-# Ресурсная модель ниже дополняет SOAP, а не заменяет его динамику:
+# Параметры питания, накопителей, тепловой модели и топлива:
 # battery: заряд/ёмкость/резерв в Ah, напряжение в V, КПД безразмерны;
 # storage: ёмкости в byte, mapping связывает полосы приёмников с накопителями;
 # formatter/base_power_w: мощности в W; числа здесь — явные допущения примера;
@@ -379,7 +374,6 @@ def main(output, project_output=None):
         },
     }
     orientation = {"telescope_axis_body": [1.0, 0.0, 0.0], "reference_axis_body": [0.0, 0.0, 1.0]}
-    original_window = intent.goals.get_items()[0].windows
     intent.goals = goals_from_catalogue(
         [source],
         2500.0,
@@ -388,7 +382,6 @@ def main(output, project_output=None):
         time_quantum_s=1.0,
         optional=False,
     )
-    intent.goals.get_items()[0].windows = original_window
     plan = GdsScheduler().plan(intent)
     require_checked(plan)
     block = freeze_selection(
@@ -418,7 +411,6 @@ def main(output, project_output=None):
             "source": deepcopy(source)
             | {"source_id": "new-transient", "low_priority_too": True, "priority": 0.1},
             "duration_s": 1200.0,
-            "windows_s": [[1260.0, 2500.0]],
             "contract": contract,
             "orientation": orientation,
             "optional": True,
@@ -427,9 +419,8 @@ def main(output, project_output=None):
     project = MissionProject(name="target-event-tutorial")
     project.add_item(parent)
     planner = MissionPlanner(project)
-    updated = planner.run_task(
-        parent, event=event, window_s=[1260.0, 2500.0], task="add_target_of_opportunity"
-    )
+    remaining = [max(a.get_end_s() for a in parent.actions), parent.scenario.horizon_s]
+    updated = planner.run_task(parent, event=event, window_s=remaining, task="add_target_of_opportunity")
     require_checked(updated)
     execution = planner.simulate(updated)
     science = planner.infer(planner.synthesize(execution))

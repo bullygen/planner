@@ -31,7 +31,7 @@ export default function ProjectInputs({ project, csrf, onBack }: { project: stri
         <label>Известный SHA-256 (необязательно)<input value={checksum} pattern="[0-9a-f]{64}" onChange={e => setChecksum(e.target.value.trim().toLowerCase())} /></label>
         <button disabled={busy || !file}>{busy ? 'Загрузка…' : 'Загрузить файл'}</button></form>}
       <ul>{files.data.pages.flatMap(p => p.inputs).map(v => <li key={v.reference.sha256}>
-        <button onClick={() => setSelected(v)}>{v.filename}</button> · {v.reference.size_bytes} байт</li>)}</ul>
+        <button onClick={() => setSelected(v)}>{v.filename}</button>, {v.reference.size_bytes} байт</li>)}</ul>
       {files.hasNextPage && <button onClick={() => void files.fetchNextPage()}>Ещё файлы</button>}
       {selected && <section data-file-hash={selected.reference.sha256}><h2>{selected.filename}</h2><p>{selected.reference.size_bytes} байт</p><button onClick={()=>void navigator.clipboard.writeText(JSON.stringify(selected.reference))}>Скопировать ссылку на файл</button></section>}
       {error && <p role="alert">{error}</p>}

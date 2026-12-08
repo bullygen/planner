@@ -1,6 +1,7 @@
 """Общие наблюдения → совместные сканы одной подготовленной антенной сети."""
-from planner.domain import Goals, ObservationGoal, TimeWindow
+from planner.domain import Goals, ObservationGoal
 from planner.errors import PlannerError
+from planner.runtime.system_timing import request_windows
 
 # Указанные поля сохраняются целиком. Расширение поддерживаемых входов требует
 # проверки, не содержат ли они ссылок на прежние goals/исполненные действия.
@@ -66,13 +67,12 @@ def prepare_antenna_program(source, context):
             if not local.startswith('station:') or local[8:] not in stations:
                 raise PlannerError('SYSTEM_PROGRAM_BINDING_REQUIRED', 'Участник должен быть наблюдательной антенной этого входа')
             resources.append(local[8:])
-        start, end = observation['window_s']
         parameters = {'instrument_ids': ids} if explicit else {}
         if explicit:
             selected_instruments(source.scenario, parameters, resources)
         goals.add(ObservationGoal(name=observation['id'], target_id=target[7:], kind='science_scan',
             duration_s=observation['duration_s'], resources=resources, parameters=parameters,
-            windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
+            windows=request_windows(observation), optional=False))
     from planner.plugins.experiment.antenna.system_transfers import prepare_transfers
     prepare_transfers(source, context, goals)
     intent = source.clone()

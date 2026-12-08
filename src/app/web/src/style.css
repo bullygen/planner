@@ -260,8 +260,6 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 
 .calendar-dialog .calendar-key { display:flex; flex-wrap:wrap; gap:1rem; margin:.4rem 0; font-size:.85rem; }
 .calendar-key span::before { content:""; display:inline-block; width:.85rem; height:.65rem; margin-right:.35rem; border:1px solid #748e9a; background:#c8e6ee; }
-.calendar-key .goal-window::before { background:#9da9b1; }
-.calendar-key .gds-starts::before { background:#97cfa5; }
 .calendar-key .draft::before { background:repeating-linear-gradient(120deg,#ffe5b3,#ffe5b3 3px,#fff3d9 3px,#fff3d9 6px); }
 #calendar-gestures { flex:1 1 24rem; font-size:.87rem; color:#385363; }
 
@@ -323,3 +321,8 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .scenario-picker h2 { margin-top: 0; }
 .scenario-picker ul { list-style: none; padding: 0; display: grid; gap: .3rem; }
 .scenario-picker li button { width: 100%; text-align: left; }
+
+.world-node .react-flow__handle.connectable { width: 14px; height: 14px; }
+.world-node .react-flow__handle.connectable::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
+.world-port-targets { position: absolute; bottom: 3rem; left: 50%; transform: translateX(-50%); background: white; z-index: 4; padding: .5rem; border: 1px solid #718398; border-radius: .4rem; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; max-width: 90%; }
+.world-issues { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; max-height: 8rem; overflow: auto; padding: .4rem .8rem; background: #fff6db; }

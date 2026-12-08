@@ -23,7 +23,7 @@ def test_overlapping_contacts_share_no_pixels_with_each_other_or_the_drive():
     axis = figure.subplots()
     draw_schedule_rows(figure, axis, twin)
     assert [tick.get_text() for tick in axis.get_yticklabels()] == [
-        'brtk_a · Передача (TX)', 'brtk_a · Передача (TX)', 'brtk_a · Привод']
+        'brtk_a, Передача (TX)', 'brtk_a, Передача (TX)', 'brtk_a, Привод']
     rectangles = [(r.get_x(), r.get_width(), round(r.get_y() + r.get_height()/2)) for r in axis.patches]
     assert rectangles == [(10, 5, 0), (15, 2, 0), (12, 2, 1), (8, 7, 2)]
     assert axis.yaxis_inverted()

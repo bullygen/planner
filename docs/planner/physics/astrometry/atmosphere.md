@@ -195,6 +195,6 @@ $$
 между базами с общей станцией. Если заменить эту матрицу одной диагональю,
 обратная задача будет описывать другой эксперимент.
 
-[Исходник функций](../../../../src/planner/physics/astrometry/atmosphere.py)
-· [Оценка ПВЗ](../../L4_science/astrometry/eop.md)
-· [Линейное оценивание с ковариацией](../statistics/estimation.md).
+[Исходник функций](../../../../src/planner/physics/astrometry/atmosphere.py),
+[Оценка ПВЗ](../../L4_science/astrometry/eop.md),
+[Линейное оценивание с ковариацией](../statistics/estimation.md).

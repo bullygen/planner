@@ -388,5 +388,5 @@ with TemporaryDirectory() as directory:
 Предметные функции `generate`, `infer`, `fit_spectrum`, `example_intent`
 и `example_planner` находятся во внешнем учебном пакете.
 
-[Все уровни внешних модулей](../architecture/EXTENSIONS.md) ·
+[Все уровни внешних модулей](../architecture/EXTENSIONS.md),
 [Примеры Python](../TUTORIALS.md).

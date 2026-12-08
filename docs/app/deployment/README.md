@@ -211,4 +211,4 @@ checkout из контекста Podman. Зафиксированные зави
 [служба](../../../deploy/container_service.py), [образ](../../../Containerfile)
 и [CLI](../../../src/app/backend/aps_app/adapters/cli/__init__.py).
 
-[Навигация приложения](../README.md) · [Примеры planner](../../planner/TUTORIALS.md).
+[Навигация приложения](../README.md), [Примеры planner](../../planner/TUTORIALS.md).

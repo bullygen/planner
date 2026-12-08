@@ -19,12 +19,11 @@ from planner.domain import (
     Goals,
     ObservationGoal,
     ScenarioSnapshot,
-    TimeWindow,
 )
 from planner.physics.astrometry.geometry import times
 
 def build_antenna_input(*, seed=42, scan_count=8):
-    """Явные физические входы этого опыта и окна сканов."""
+    """Каталог источников, состав сети и длительности сканов."""
     epoch = "2026-10-09T00:00:00Z"
     instant = times(epoch, 0., 0.)
     meridian = float(erfa.era00(instant.ut1.jd1, instant.ut1.jd2))
@@ -46,7 +45,7 @@ def build_antenna_input(*, seed=42, scan_count=8):
                for i, (offset, declination) in enumerate(((-.65, 10), (.6, 15), (-.25, 70), (.4, -5)))]
     horizon = float(scan_count * 120 + 60)
     config = {
-        "description": "Учебная геометрия и ограничения движения; не каталог физических станций",
+        "description": "Учебные станции с заданными координатами и пределами движения приводов",
         "sources": sources, "stations": stations, "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.},
         "minimum_stations_per_science_scan": 3, "scan_duration_range_s": [20., 30.],
         "geometry_step_s": 5., "constraints": [], "target_observations_per_day": 1400,
@@ -65,9 +64,7 @@ def build_antenna_input(*, seed=42, scan_count=8):
     goals = Goals(name="goals")
     for index in range(scan_count):
         goals.add(ObservationGoal(name=f"scan-{index}", target_id=sources[index % len(sources)]["source_id"],
-                                  kind="science_scan", duration_s=25., resources=[s["station_id"] for s in stations],
-                                  windows=[TimeWindow(name="window", start_s=60. + index * 120,
-                                                      end_s=100. + index * 120)]))
+                                  kind="science_scan", duration_s=25., resources=[s["station_id"] for s in stations]))
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
 
 
@@ -78,8 +75,16 @@ def main():
     planner = MissionPlanner(project)
     original = planner.schedule(intent)
     require_checked(original)
-    altered = planner.edit(original, changes=[{"action_id": "scan-1", "patch": {"start_s": 215.}}])
-    repaired = planner.repair(altered, window_s=[120., 240.], goal_ids=["scan-1"])
+    ordered = sorted(original.actions, key=lambda a: a.start_s)
+    i = next(i for i, action in enumerate(ordered) if action.goal_id == "scan-1")
+    scan = ordered[i]
+    left = ordered[i-1].get_end_s() if i else 0.
+    right = scan.get_end_s()
+    # Запрашиваем более ранний старт. После правой границы антенны уже
+    # переходят к следующей цели по проверенному исходному расписанию.
+    shifted = max(left, scan.start_s - original.scenario.time_quantum_s)
+    altered = planner.edit(original, changes=[{"action_id": scan.name, "patch": {"start_s": shifted}}])
+    repaired = planner.repair(altered, window_s=[left, right], goal_ids=[scan.goal_id])
     require_checked(repaired)
     fixed_before = [a.to_dict() for a in original.actions if a.goal_id != "scan-1"]
     fixed_after = [a.to_dict() for a in repaired.actions if a.goal_id != "scan-1"]

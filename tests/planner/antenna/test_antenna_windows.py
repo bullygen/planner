@@ -72,3 +72,15 @@ def test_explicit_windows_reject_lost_goals_and_invalid_boundaries(mutation):
     if mutation == "missing": windows[1]["goal_ids"] = []
     with pytest.raises(PlannerError, match="ANTENNA_WINDOWS_INVALID"):
         allocate_antenna(intent, windows=windows)
+
+
+def test_new_catalogue_needs_no_allocation_hints():
+    intent = program()
+    for goal in intent.goals.get_items():
+        goal.windows = []
+    intent.decisions = {}
+    intent.scenario.config["max_gds_grid_cells"] = 1000
+    allocation = allocate_antenna(intent)
+    window, = allocation.windows
+    assert (window['start_s'], window['end_s']) == (0., intent.scenario.horizon_s)
+    assert set(window['goal_ids']) == {goal.name for goal in intent.goals.get_items()}

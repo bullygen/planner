@@ -5,7 +5,7 @@ export default function SavedResult({ result }: { result: unknown }) {
   const data = (result as { data?: { steps?: Record<string, ResultStep>; status?: string } } | null)?.data;
   if (!data?.steps) return <pre>{shownJson(result)}</pre>;
   return <section aria-label="Результат графа">
-    {data.status && <p>Состояние графа · <strong>{data.status}</strong></p>}
+    {data.status && <p>Состояние графа, <strong>{data.status}</strong></p>}
     <table className="result-table"><thead><tr><th>Шаг</th><th>Состояние</th><th>Результат или диагностика</th></tr></thead>
       <tbody>{Object.entries(data.steps).map(([id, row]) => <tr key={id}><td>{id}</td><td>{row.status}</td>
         <td>{row.error != null ? <><small>{row.error_type}</small><pre>{typeof row.error === 'string' ? row.error : JSON.stringify(row.error, null, 2)}</pre></>

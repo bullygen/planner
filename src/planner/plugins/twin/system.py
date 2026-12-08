@@ -28,6 +28,8 @@ class SystemTwin:
 
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
+        'spacecraft_pointing': 'spacecraft/spacecraft_transition.py',
+        'spacecraft_duration': '../scheduler/spacecraft/spacecraft_callbacks.py',
         'checker': '../scheduler/checker.py',
         'formulas': '../../domain/formula_constraints.py',
         'expressions': '../../domain/expressions.py',
@@ -94,10 +96,22 @@ class SystemTwin:
         validate_system_goals(schedule.scenario, schedule.goals)
         programs = model_programs(schedule.scenario)
         links = transfer_program(schedule.scenario)
-        projected, reverses = {}, {}
+        projected, reverses, model_controls = {}, {}, {}
         for name, (native, mapping) in programs.items():
             local, reverse = project_schedule(schedule, native, mapping)
-            projected[name], reverses[name] = check_schedule(local, dynamics=False), reverse
+            checked = check_schedule(local, dynamics=False)
+            transition = local.scenario.config.get("transition")
+            if (checked.status == "FEASIBLE" and local.scenario.scenario == "spacecraft"
+                    and isinstance(transition, dict) and "duration_grid_s" not in transition):
+                from planner.plugins.twin.spacecraft.spacecraft_transition import complete_projected_pointing
+                controls, error = complete_projected_pointing(local, self.registry.resolve("twin", local.scenario))
+                if error is not None:
+                    checked.status, checked.checked_hash, checked.violations = "INFEASIBLE", None, [error]
+                elif controls:
+                    from planner.domain.program_origin import record_program_result
+                    model_controls[name] = controls
+                    checked = record_program_result(native, check_schedule(local, dynamics=False))
+            projected[name], reverses[name] = checked, reverse
         coupled, blocked, transfer_reports = {}, {}, {}
         if links:
             from planner.plugins.experiment.data_transport.system_transfers import run_transfers
@@ -202,6 +216,7 @@ class SystemTwin:
                 "seed": seed,
                 "model_seeds": model_seeds,
                 "model_results": receipts,
+                **({"model_controls": model_controls} if model_controls else {}),
                 **({'condition_assessments': condition_assessments} if condition_assessments else {}),
                 "scope": "common schedule, component model execution",
             },

@@ -26,7 +26,7 @@ export function ReferenceNavigation({ project, query, onSelect }: {
       {result.error && <p role="alert">{String(result.error)}</p>}
       {result.data && <small>В руководствах и исходниках: {result.data.total}</small>}
       <ul>{result.data?.entries.map(row => <li key={row.id}><button onClick={() => onSelect({ id: row.id })}>
-        {row.title}<small>{row.book} · {row.id}</small></button></li>)}</ul>
+        {row.title}<small>{row.book}, {row.id}</small></button></li>)}</ul>
     </>}
   </section>;
 }
@@ -90,7 +90,7 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
   return <section className="knowledge-article reference-reader" ref={root} aria-label="Руководство библиотеки">
     <div className="reference-toolbar"><button onClick={onClose}>К статьям проекта</button>
       <a href={download}>Скачать исходник</a></div>
-    <p className="subtle">{value.id} · установленный planner {value.planner_version}</p>
+    <p className="subtle">{value.id}, установленный planner {value.planner_version}</p>
     {value.kind === 'markdown' ? <div className="markdown-preview"><Markdown skipHtml
       remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeSlug, { prefix: 'reference-' }], [rehypeKatex, { output: 'mathml' }]]}
       components={{ a: ({ href, children, ...props }) => {

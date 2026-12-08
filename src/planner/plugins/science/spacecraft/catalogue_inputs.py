@@ -3,7 +3,7 @@
 import math
 import erfa
 import numpy as np
-from planner.domain import Goals, TimeWindow
+from planner.domain import Goals
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import unit_direction
 def generate_catalogue(*, count, seed=42, exclusion_radius_deg=0., too_fraction=0.,
@@ -85,7 +85,9 @@ source_ids выбирает подмножество, сохраняя прои�
             if low > high:
                 raise PlannerError("TIME_INVALID", "Диапазон экспозиции не содержит отсчётов сетки")
             duration = float(rng.integers(low, high + 1) * time_quantum_s)
+        if not math.isfinite(horizon_s) or not 0 < duration <= horizon_s:
+            raise PlannerError("OBSERVATION_INTERVAL_INVALID", "Экспозиция должна помещаться в горизонт")
         goals.add(observation_goal(source, duration_s=duration, contract=contract, orientation=orientation,
-                    windows=[TimeWindow(name="mission", start_s=0., end_s=horizon_s)],
+                    windows=[],
                     time_quantum_s=time_quantum_s, optional=optional))
     return goals

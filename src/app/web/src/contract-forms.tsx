@@ -4,6 +4,9 @@ import Form from '@rjsf/core';
 import { createPrecompiledValidator } from '@rjsf/validator-ajv8';
 import type { FieldProps, RJSFSchema, WidgetProps } from '@rjsf/utils';
 import compiled from '../generated/validators.ts';
+import ExperimentFields from './experiment-fields.tsx';
+import { PassportFields } from './passport-fields.tsx';
+import { PhysicalObject } from './physical-form.tsx';
 import { DomainSchemaField, ModulePanel } from './domain-fields.tsx';
 import type { DomainContext } from './domain-fields.tsx';
 import type { Path } from './input-contracts.ts';
@@ -33,7 +36,7 @@ function EnumWidget({ id, value, required, disabled, readonly, onChange, schema 
   const encoded = value === undefined ? '' : JSON.stringify(value);
   return <select id={id} value={encoded} required={required} disabled={disabled || readonly} onChange={event => onChange(event.target.value ? JSON.parse(event.target.value) : undefined)}>
     <option value="">Не задано</option>
-    {encoded && !values.some(item => JSON.stringify(item) === encoded) && <option value={encoded} disabled>{String(value)} · недоступно</option>}
+    {encoded && !values.some(item => JSON.stringify(item) === encoded) && <option value={encoded} disabled>{String(value)}, недоступно</option>}
     {values.map(item => <option key={JSON.stringify(item)} value={JSON.stringify(item)}>{schema['x-enum-labels']?.[String(item)] ?? (item === true ? 'Да' : item === false ? 'Нет' : String(item))}</option>)}
   </select>;
 }
@@ -111,7 +114,7 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
       } else {
         control = <JsonProperty disabled={locked} value={value} onChange={next => change(key, next)} />;
       }
-      return <label key={key}>{field.title ?? key}{typeof field['x-unit'] === 'string' && ' · ' + field['x-unit']}
+      return <label key={key}>{field.title ?? key}{typeof field['x-unit'] === 'string' && ', ' + field['x-unit']}
         {control}{field.description && <small>{field.description}</small>}</label>;
     })}
     {onSubmit && <button type={tagName === 'form' ? 'submit' : 'button'} disabled={disabled}
@@ -137,15 +140,24 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
   const validator = useMemo(() => matches ? createPrecompiledValidator(prepared.functions, prepared.schema) : null, [prepared, matches]);
   if (descriptor.unsupported_assertions?.length) return <p role="status">Схема использует неподдерживаемые редактором условия: {descriptor.unsupported_assertions.join(', ')}. Используйте JSON и серверную проверку.</p>;
   if (!Object.hasOwn(compiled, id) && descriptor.schema.type === 'object' && descriptor.schema.properties) {
+    if (id==='type:ExperimentIntent' && data.scenario) return <section className="contract-form">
+      <ExperimentFields {...{data,disabled,onChange}}/>
+      {context && ['spacecraft','svlbi'].includes((data.scenario as any)?.scenario) && <PassportFields {...{context,data,disabled,onChange}}/>}
+      <details><summary>Все поля физического входа</summary>
+        <ProviderFields {...{descriptor,data,disabled,onChange,tagName,readOnlyFields}}/></details>
+      {onSubmit && <button type="button" disabled={disabled} onClick={()=>onSubmit(data)}>{submitLabel ?? 'Сохранить конфигурацию'}</button>}
+    </section>;
     return <ProviderFields key={id} {...{ descriptor, data, disabled, onChange, onSubmit, submitLabel, tagName, readOnlyFields }} />;
   }
   if (!validator) return <p role="status">Для этой версии схемы форма ещё не собрана. Используйте JSON; сохранение проверяет сервер.</p>;
-  return <FormBoundary key={id}><div className="contract-form"><Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}
-    formData={data} disabled={disabled} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField }}
+  return <FormBoundary key={id}><div className="contract-form">
+    {context && id==='input:spacecraft_model' && <PassportFields {...{context,data,onChange,disabled}}/>}
+    <Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}
+    formData={data} disabled={disabled} templates={['input:spacecraft_model','input:antenna_model','input:antennaarray'].includes(id) ? {ObjectFieldTemplate:PhysicalObject} : undefined} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField }}
     formContext={{ ...context, rootData: rootData ?? data, rootPath: rootPath ?? [], updateRoot: onRootChange ?? onChange, readOnlyFields }} uiSchema={{ 'ui:globalOptions': { enableOptionalDataFieldForType: ['object', 'array'] } }}
     experimental_defaultFormStateBehavior={{ arrayMinItems: { populate: 'never' }, emptyObjectFields: 'skipDefaults', constAsDefaults: 'never' }}
     onChange={event => onChange(event.formData ?? {})} onSubmit={event => onSubmit?.(event.formData ?? {})}>
-    {onSubmit ? <button type="submit" disabled={disabled}>{submitLabel ?? 'Сохранить конфигурацию'}</button> : <span />}
+    {onSubmit ? <button type={tagName==='div'?'button':'submit'} disabled={disabled} onClick={tagName==='div' ? ()=>onSubmit(data) : undefined}>{submitLabel ?? 'Сохранить конфигурацию'}</button> : <span />}
   </Form>{descriptor.kind === 'configuration' && data.type === 'ExperimentIntent' && context && <ModulePanel data={data} context={context}
     disabled={disabled} onChange={onChange} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} />}</div></FormBoundary>;
 }

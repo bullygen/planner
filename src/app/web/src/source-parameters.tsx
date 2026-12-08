@@ -104,7 +104,7 @@ export default function SourceParameters({ context, name, collection, editable =
             onChange={value => edit(collection.parameterId, JSON.stringify(value, null, 2))} />
           : <label>Переопределение строки<textarea disabled={!editable} value={texts[collection.parameterId] ?? ''}
             onChange={event => edit(collection.parameterId, event.target.value)} /></label>}
-      </> : Object.entries(state.parameters).map(([id, row]) => <label key={id}>{row.title ?? id}{row.unit ? ' · ' + row.unit : ''}
+      </> : Object.entries(state.parameters).map(([id, row]) => <label key={id}>{row.title ?? id}{row.unit ? ', ' + row.unit : ''}
         {row.value !== null && typeof row.value === 'object'
           ? <textarea disabled={!editable} aria-label={row.title ?? id} value={texts[id] ?? ''} onChange={event => edit(id, event.target.value)} />
           : <input disabled={!editable} aria-label={row.title ?? id} value={texts[id] ?? ''} onChange={event => edit(id, event.target.value)} />}

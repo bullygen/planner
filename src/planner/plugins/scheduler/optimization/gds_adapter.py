@@ -24,7 +24,8 @@ class GdsScheduler:
     """Поиск GDS и независимое подтверждение результата после декодирования."""
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
-    IMPLEMENTATION_FILES: ClassVar = {"dynamics_contract": '../../../ports/dynamics.py',
+    IMPLEMENTATION_FILES: ClassVar = {"initial_assignment": "initial_assignment.py",
+                            "dynamics_contract": '../../../ports/dynamics.py',
                             'antenna_instruments': '../../experiment/antenna/instruments.py',
                             'instrument_measurement_contract': '../../science/instruments.py',
                             "dynamic_result_contract": '../../../domain/dynamics.py',
@@ -176,6 +177,7 @@ class GdsScheduler:
             if self._selected_twin is not None and type(model) is not AntennaTwin:
                 raise PlannerError('SCHEDULER_TWIN_INCOMPATIBLE',
                                    'Встроенные антенные callbacks требуют своей физики; выберите совместимый L2 для нового двойника')
+            antenna_twin = self._selected_twin if self._selected_twin is not None else AntennaTwin()
             if self._selected_twin is None and scenario.profile.twin not in ('', 'antenna'):
                 raise PlannerError('SCHEDULER_BINDING_REQUIRED', 'Сначала свяжите L2 с выбранным цифровым двойником')
         from planner.plugins.scheduler.spacecraft.preference_contract import validate as validate_preferences
@@ -277,11 +279,10 @@ class GdsScheduler:
             from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
             resource.initial_state = scheduler_state_vector(stations, sources)
             if prefix is not None and self.physical_checks:
-                from planner.plugins.twin.antenna.antennaarray import antenna_trace
                 structural = check_schedule(prefix)
                 if structural.status != "FEASIBLE":
                     raise PlannerError("WINDOW_PREFIX_INVALID", "Предшествующие действия нарушают ограничения", violations=[v.to_dict() for v in structural.violations])
-                errors, _, states, _ = antenna_trace(structural)
+                errors, _, states, _ = antenna_twin.drive_trace(structural)
                 if errors:
                     raise PlannerError("WINDOW_PREFIX_INVALID", "Предшествующие действия не исполнены", violations=[v.to_dict() for v in errors])
                 resource.initial_state = scheduler_state_vector(stations, sources, states)
@@ -365,9 +366,6 @@ class GdsScheduler:
                 if not action.optional or saved:
                     raise PlannerError("GOAL_OMISSION_FORBIDDEN", "Можно пропустить только свободную optional цель")
                 action.suitability = [0.] * horizon
-            if trace is not None:
-                for slot, score in enumerate(action.suitability):
-                    trace.observe('slot_weight', 'Пригодность слота', goal.name, slot, score)
             problem.add_action(action)
         concurrency.install(problem, goals, origin_s=origin, quantum_s=quantum)
         if scenario.scenario in {'spacecraft', 'svlbi'}:
@@ -409,7 +407,7 @@ class GdsScheduler:
             if visibility_trace is not None:
                 _callback_report['visibility_trace']=visibility_trace
             counters = install_callbacks(problem, scenario, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper,
-                                         visibility_trace=visibility_trace)
+                                         visibility_trace=visibility_trace, callback_report=_callback_report, twin=antenna_twin)
             if _callback_report is not None:
                 _callback_report["counters"] = counters
         elif self.physical_checks and scenario.scenario in {'spacecraft', 'svlbi'}:
@@ -424,6 +422,8 @@ class GdsScheduler:
                               parallel=bool(auxiliaries), forecast_end_s=end)
             physical_callbacks = callbacks
             if _callback_report is not None:
+                if not callbacks.parallel and wrapper is None:
+                    _callback_report['greedy_providers'] = ([0.], callbacks.transition, callbacks.operation)
                 _callback_report["spacecraft"] = callbacks
                 _callback_report["counters"] = callbacks.counters
         elif self.physical_checks:
@@ -431,8 +431,7 @@ class GdsScheduler:
         from planner.plugins.scheduler.optimization.network_preferences import install_network_weights
         provider = self.network_weight_provider(intent=intent, goals=tuple(goals), window=window,
             origin_s=origin, quantum_s=quantum, physical_callbacks=physical_callbacks)
-        capture = _callback_report.setdefault('weight_sample',{}) if _callback_report is not None and provider is not None else None
-        install_network_weights(problem, provider, version=self.spec.implementation_digest, capture=capture)
+        install_network_weights(problem, provider, version=self.spec.implementation_digest)
         if _callback_report is not None:
             _callback_report['network_preferences'] = provider
         return problem, goals
@@ -503,12 +502,43 @@ class GdsScheduler:
         initial = []
         if intent.initial_schedule:
             starts = {a.goal_id: a.start_s for a in intent.initial_schedule.actions}
-            for action_index, goal in enumerate(goals):
-                columns = compiled.domain_columns(action_index)
-                domain_starts, omitted = memoryview(columns['start']), memoryview(columns['omitted'])
-                candidates = ((abs(origin + start * problem.slot_seconds - starts.get(goal.name, origin)), index)
-                              for index, start in enumerate(domain_starts) if not omitted[index])
-                initial.append(min(candidates, default=(0., 0))[1])
+            if intent.initial_schedule.provenance.get('action_schema') == 'predicted-slots' and report.get('greedy_providers'):
+                from planner.domain.precedence import snapshot_precedences
+                from planner.plugins.scheduler.optimization.initial_assignment import greedy_assignment
+                # Preserve actual predicted slots while leaving room for measured station moves.
+                # If the late slots exhaust the horizon, keep their order and start at first availability.
+                for lower_bounds in (starts, {}):
+                    initial = greedy_assignment(compiled, goals, snapshot_precedences(intent.scenario, goals),
+                        problem.slot_seconds, providers=report['greedy_providers'], not_before=lower_bounds,
+                        order_by_start=starts)
+                    if initial:
+                        break
+            if not initial:
+                for action_index, goal in enumerate(goals):
+                    columns = compiled.domain_columns(action_index)
+                    domain_starts, omitted = memoryview(columns['start']), memoryview(columns['omitted'])
+                    candidates = ((abs(origin + start * problem.slot_seconds - starts.get(goal.name, origin)), index)
+                                  for index, start in enumerate(domain_starts) if not omitted[index])
+                    initial.append(min(candidates, default=(0., 0))[1])
+        elif (window is None and method != 'greedy' and any(not g.windows for g in goals)
+              and not intent.decisions.get('preferred_starts_s')):
+            from planner.domain.precedence import snapshot_precedences
+            from planner.plugins.scheduler.optimization.initial_assignment import greedy_assignment
+            precedences = snapshot_precedences(intent.scenario, goals)
+            callbacks = report.get('spacecraft')
+            bounds = {}
+            while True:
+                if callbacks:
+                    callbacks.last_operation_readiness = {}
+                initial = greedy_assignment(compiled, goals, precedences, problem.slot_seconds,
+                                            providers=report.get('greedy_providers'), not_before=bounds)
+                if initial or not callbacks:
+                    break
+                changes = {name: ready for name, ready in callbacks.last_operation_readiness.items()
+                           if ready > bounds.get(name, 0.)}
+                if not changes:
+                    break
+                bounds.update(changes)
         if method in {'greedy', 'min_conflicts'} and report.get('network_preferences') is not None:
             raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Для выбранных сетевых весов требуется сетевой поиск GDS')
         calls = []
@@ -519,7 +549,7 @@ class GdsScheduler:
             solved = solve('greedy', gds.greedy, compiled, options)
         elif method == 'min_conflicts':
             solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
-        elif method == 'solve_gds' or intent.initial_schedule and report.get('network_preferences') is not None:
+        elif method == 'solve_gds' or initial and (intent.initial_schedule is None or report.get('network_preferences') is not None):
             solved = solve('solve_gds', lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
         elif intent.initial_schedule:
             solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
@@ -582,7 +612,7 @@ class GdsScheduler:
                 actions.append(hold)
                 candidate_goals.add(goal_for_transition(hold))
         from planner.plugins.scheduler.optimization.search_view import search_view
-        recorded = search_view(problem, compiled, goals, solved, calls, origin, intent.seed, report.get('weight_sample'))
+        recorded = search_view(problem, compiled, goals, solved, calls, origin)
         actions.sort(key=lambda action: action.start_s)
         candidate = ScheduleCandidate(name=f"plan-{intent.name}", scenario=intent.scenario.clone(), goals=candidate_goals,
                                       blocks=[b.clone() for b in intent.blocks],
@@ -602,6 +632,13 @@ class GdsScheduler:
                                                                      "reserved_duration_s": math.ceil(s.metadata.seconds / problem.slot_seconds) * problem.slot_seconds,
                                                                      "duration_basis": "confirmed_grid_deadline"} if s.kind == "transition" else {})}
                                                                 for s in solved.segments]})
+        if "spacecraft" in report:
+            for segment in candidate.diagnostics["segments"]:
+                measurement = report["spacecraft"].transition_measurements.get(segment["certificate"])
+                if segment["kind"] == "transition" and measurement is not None:
+                    segment.update(physical_duration_s=measurement["native_reported_duration_s"],
+                                   duration_basis=measurement["measurement_source"],
+                                   native_duration=measurement)
         if "spacecraft" in report:
             report["spacecraft"].assert_model_unchanged()
         if 'external_dynamics' in report:
@@ -676,9 +713,30 @@ class GdsScheduler:
                 goal = goals.get(action.goal_id)
                 goal.windows = [TimeWindow(name="locked", start_s=action.start_s, end_s=action.get_end_s())]
         from planner.domain.plans import schedule_approximation
+        # A goal-order policy predicts a permutation. Its decoder timestamps only
+        # describe the structural prefix. Use the twin to place that permutation.
+        order = [action.goal_id for action in schedule.actions]
+        order_only = (schedule.provenance.get('action_schema') == 'goal-order-1.0'
+                      and window is None and not fixed and not schedule.blocks
+                      and not any(g.windows for g in goals.get_items())
+                      and len(order) == len(goals.items) and set(order) == set(goals.items))
+        if order_only:
+            ordered_goals = type(goals)(name=goals.name)
+            for name in order:
+                ordered_goals.add(goals.get(name))
+            goals = ordered_goals
         intent = ExperimentIntent(name=f"repair-{schedule.name}", scenario=scenario, goals=goals,
                                   decisions=schedule.repaired_decisions, seed=scenario.seed,
-                                  initial_schedule=schedule_approximation(schedule), blocks=[b.clone() for b in schedule.blocks])
+                                  initial_schedule=None if order_only else schedule_approximation(schedule),
+                                  blocks=[b.clone() for b in schedule.blocks])
+        slot_prediction = schedule.provenance.get('decision_proposal')
+        if (not order_only and isinstance(slot_prediction, dict)
+                and slot_prediction.get('mode') == 'return_conditioned_slots'
+                and isinstance(slot_prediction.get('fallback'), dict) and slot_prediction['fallback'].get('used') is False
+                and scenario.scenario == 'antennaarray' and window is None and not fixed and not schedule.blocks
+                and not any(g.windows for g in goals.get_items())
+                and len(order) == len(goals.items) and set(order) == set(goals.items)):
+            intent.initial_schedule.provenance['action_schema'] = 'predicted-slots'
         result = self.plan(intent, window=window, revalidate_block_configuration=revalidate_block_configuration)
         result.parent_ref = schedule.name
         from planner.domain.plans import schedule_hash

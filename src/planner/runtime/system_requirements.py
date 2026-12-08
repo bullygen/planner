@@ -167,9 +167,10 @@ def apply_requirements(intent, system, mapping):
                 }
     rules = native_requirements(system, mapping, sandbox=intent.scenario.sandbox)
     if rules:
-        if intent.scenario.config.get("constraints"):
+        existing = intent.scenario.config.get("constraints", [])
+        if {rule["name"] for rule in existing} & local_rules:
             raise PlannerError(
                 "SYSTEM_CONSTRAINT_CONFLICT",
-                "Условия общей программы нельзя смешивать с прежними правилами входа",
+                "Имена условий общей программы и модели должны различаться",
             )
-        intent.scenario.config["constraints"] = rules
+        intent.scenario.config["constraints"] = [*existing, *rules]

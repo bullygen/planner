@@ -9,7 +9,7 @@ export function twinConnection(scene: Record<string, any> | undefined, catalogue
   const scheduler = catalogue.engines.find(engine => engine.kind === 'scheduler'
     && engine.plugin_id === scene?.profile?.scheduler && engine.scenarios.includes(scene?.scenario));
   const capabilities = scheduler?.capabilities ?? {};
-  const model = twin ? (twin.capabilities?.title ?? twin.name ?? selected) : selected ? `${selected} · недоступен` : 'Не выбран';
+  const model = twin ? (twin.capabilities?.title ?? twin.name ?? selected) : selected ? `${selected}, недоступен` : 'Не выбран';
   let oracle = 'L2: подключение оракула длительности не заявлено выбранным планировщиком.';
   if (capabilities.physical_checks === false) oracle = 'L2: физическая проверка отключена; длительности не подтверждены двойником.';
   else if (capabilities.external_durations === true) {

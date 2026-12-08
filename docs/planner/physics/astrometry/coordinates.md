@@ -332,6 +332,6 @@ np.testing.assert_allclose(projection, [100000.0, 0.0, 0.0])
 Для неё применяются `AriadnaEopProgram` и `AriadnaSpaceProgram` с собственными
 эфемеридами, EOP и проверкой временного покрытия.
 
-[Исходник шкал времени](../../../../src/planner/physics/astrometry/time.py)
-· [Исходник геометрии](../../../../src/planner/physics/astrometry/geometry.py)
-· [Модель движения антенны](../antenna/motion.md).
+[Исходник шкал времени](../../../../src/planner/physics/astrometry/time.py),
+[Исходник геометрии](../../../../src/planner/physics/astrometry/geometry.py),
+[Модель движения антенны](../antenna/motion.md).

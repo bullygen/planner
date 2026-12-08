@@ -32,6 +32,7 @@ class SystemScheduler:
     IMPLEMENTATION_PACKAGES = ("asc-gds",)
     IMPLEMENTATION_FILES: ClassVar = {
         "checker": "../checker.py",
+        "initial_assignment": "initial_assignment.py",
         "search_view": "search_view.py",
         "contact_settling": "../../experiment/antenna/system_transfers.py",
         "formulas": "../../../domain/formula_constraints.py",
@@ -125,10 +126,20 @@ class SystemScheduler:
         horizon = math.floor(scene.horizon_s / quantum)
         if horizon * len(goals) > max_cells:
             raise PlannerError("COMPUTE_BUDGET_EXHAUSTED", "Общая сетка превышает бюджет")
+        # A receipt for an entire product cannot precede the end of its exposure.
+        deadlines = {}
+        for link in scene.config.get('system_transfers', {}).values():
+            request = link['request']
+            for name in request['observation_ids']:
+                deadlines[name] = min(deadlines.get(name, scene.horizon_s), request['deadline_s'])
         windows_by_goal = {}
         for goal in goals:
             length = gds.duration_slots(goal.duration_s, quantum)
             windows = []
+            if not goal.windows:
+                last = math.floor((deadlines.get(goal.name, scene.horizon_s) - goal.duration_s) / quantum)
+                if last >= 0:
+                    windows.append(gds.Window(0, min(horizon, last + length)))
             for window in goal.windows:
                 first = math.ceil(window.start_s / quantum)
                 last = math.floor((window.end_s - goal.duration_s) / quantum)
@@ -190,8 +201,8 @@ class SystemScheduler:
         trace = SuitabilityTrace(problem.horizon, 0.0, quantum)
         install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
         indices = {goal.name: index for index, goal in enumerate(goals)}
-        from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
-        install_contact_settling(problem, scene, indices)
+        from planner.plugins.experiment.antenna.system_transfers import install_contact_settling, initial_contact_order
+        separation = install_contact_settling(problem, scene, indices)
         for rule in precedences:
             expression = rule["expression"]
             before, after = expression["before"], expression["after"]
@@ -306,7 +317,30 @@ class SystemScheduler:
             elif method == 'greedy':
                 solved = audit.solve(method, gds.greedy, compiled, options)
             else:
-                solved = audit.solve(method, gds.solve_gds, compiled, options)
+                from planner.plugins.scheduler.optimization.initial_assignment import greedy_assignment, measured_starts
+                not_before = {}
+                initial = greedy_assignment(compiled, goals, precedences, quantum)
+                proposal_rules = precedences
+                if initial and separation:
+                    proposal_rules = [*precedences, *initial_contact_order(compiled, initial, goals, separation)]
+                    initial = greedy_assignment(compiled, goals, proposal_rules, quantum)
+                while initial and checks < max_checks:
+                    # Use measured readiness only to revise this starting proposal.
+                    # The complete compiled domain remains available to the solver.
+                    last_feedback = []
+                    trial = compiled.evaluate_summary(initial)
+                    if trial.feasible:
+                        break
+                    changes = {goal: start for goal, start in measured_starts(last_feedback).items()
+                               if start > not_before.get(goal, 0.)}
+                    if not changes:
+                        break
+                    not_before.update(changes)
+                    initial = greedy_assignment(compiled, goals, proposal_rules, quantum, not_before=not_before)
+                if initial:
+                    solved = audit.solve(method, lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
+                else:
+                    solved = audit.solve(method, gds.solve_gds, compiled, options)
             chosen = candidate(solved.placements)
             if not solved.feasible and best is not None:
                 chosen = best
@@ -339,7 +373,7 @@ class SystemScheduler:
                     )
                 ],
                 diagnostics={
-                    "gds_search_view": search_view(problem, compiled, goals, solved, [method], 0., intent.seed, None),
+                    "gds_search_view": search_view(problem, compiled, goals, solved, [method], 0.),
                     "placement_source": "no_accepted_plan",
                     "physical_checks": checks,
                     "cache_hits": hits,
@@ -350,7 +384,7 @@ class SystemScheduler:
         solution = solved if solved is not None and solved.feasible else None
         result = self.check(chosen)
         result.diagnostics.update(
-            gds_search_view=search_view(problem, compiled, goals, solution, [method], 0., intent.seed, None),
+            gds_search_view=search_view(problem, compiled, goals, solution, [method], 0.),
             placement_source="solver_assignment" if solution is not None else "physically_validated_gds_candidate",
             solver_calls=[method], engine=self.spec.to_dict(), gds_suitability=trace.report(),
             physical_checks=checks,

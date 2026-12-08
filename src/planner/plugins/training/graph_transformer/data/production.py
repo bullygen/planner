@@ -247,6 +247,13 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
             free = [i for i, a in enumerate(plan.actions) if not a.locked and a.start_s >= plan.scenario.config.get("past_until_s", 0)]
             if not free:
                 continue
+            scope = base.get("label_scope", "structural_only")
+            physical_checker = None
+            if scope == "physical" and per_plan:
+                prepared, _ = prepare_teacher(planner, intent, seed=base["seed"],
+                                              restart=base["teacher_provenance"]["restart"], physical_checks=True)
+                physical_checker = prepared.engine
+                twin = planner.registry.resolve("twin", intent.scenario)
             for repeat in range(per_plan):
                 changed = plan.clone()
                 index = int(rng.choice(free))
@@ -261,12 +268,16 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
                     first_start = changed.actions[index].start_s
                     changed.actions[index].start_s = changed.actions[other].start_s
                     changed.actions[other].start_s = first_start
-                changed = check_plan(planner, changed)
+                if physical_checker is None:
+                    changed = check_plan(planner, changed)
+                else:
+                    from planner.runtime.scheduling import run_scheduler
+                    changed = run_scheduler(physical_checker, "check", changed, twin=twin)
                 data = deepcopy(base)
                 data.update(actions=[a.to_dict() for a in changed.actions], status=changed.status,
                             violations=[v.to_dict() for v in changed.violations], generator_id=perturbation_generator(planner, changed.scenario),
                             parent_plan_id=base["plan_id"], perturbation={"kind": kind, "seed": seed, "repeat": repeat},
-                            label_scope="structural_only", planning_wall_s=0.)
+                            label_scope=scope, planning_wall_s=0.)
                 data["plan_id"] = digest({"parent": base["plan_id"], "actions": data["actions"], "seed": seed, "repeat": repeat})
                 ref = publish_json(planner, "perturbed-plan", data)
                 count += 1

@@ -22,6 +22,6 @@ CLI и очередь создают его при запуске задания
 редактировать вручную. Подробности, выбор результата и пример блокнота —
 [поиск по общему составу](optimization/search.md#поиск-по-общему-составу-эксперимента).
 
-[Общие алгоритмы поиска](optimization/search.md) ·
-[Внешний оптимизатор SciPy](external.md) ·
-[Космическая РСДБ](spacecraft/interferometry.md) · [Наземная сеть](antenna/network.md).
+[Общие алгоритмы поиска](optimization/search.md),
+[Внешний оптимизатор SciPy](external.md),
+[Космическая РСДБ](spacecraft/interferometry.md), [Наземная сеть](antenna/network.md).

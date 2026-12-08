@@ -110,6 +110,6 @@ assert max(empty, default=None) is None
 не подтверждает правильность единиц и не означает измерение с нулевым
 значением. Единицы конфигурации должны быть проверены отдельно до расчёта.
 
-[Определения функций](../../../src/planner/physics/units.py)
-· [Форматы входов и результатов](../architecture/DATA.md)
-· [Статистическое оценивание](statistics/estimation.md).
+[Определения функций](../../../src/planner/physics/units.py),
+[Форматы входов и результатов](../architecture/DATA.md),
+[Статистическое оценивание](statistics/estimation.md).

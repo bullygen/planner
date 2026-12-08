@@ -12,17 +12,15 @@ from planner.plugins.parameters import ParameterRecord, ParameterRegistry
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
-    """Физический вход этого примера: все параметры аппарата заданы здесь.
+    """Учебная модель аппарата для SOAP.
 
-    Это контрольные инженерные числа, а не подтверждённый паспорт аппарата.
-    Заменяйте начальное состояние, массу, геометрию и приводы согласованно.
-    Внешние файлы ниже содержат научные таблицы; конфигурация аппарата из них
-    не загружается. SoapAdapter проверяет наличие файлов в своей папке Files.
+    Для своего аппарата задайте начальное состояние, массу, геометрию и
+    характеристики приводов по его паспорту. Орбитальные таблицы и эфемериды
+    SoapAdapter читает из файлов, перечисленных в filenames.
     """
     return {
-        # UTC; interval — горизонт физического расчёта, step — шаг интегратора,
-        # output_step — период сохранения телеметрии. Все три величины в секундах.
-        # Шаг L2 задаётся отдельно: он не заменяет шаг интегрирования SOAP.
+        # Начало задано по UTC. Интервал расчёта, шаг интегрирования и период
+        # записи телеметрии указаны в секундах. Сетку планирования задаёт L2.
         "simulation": {
             "start_time": "2014-08-23T08:29:43.000",
             "interval": interval_s,
@@ -38,7 +36,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
             "quaternion": [0.1260455, -0.933031, 0.2089708, 0.2643803],
             "angular_velocity": [0.0, 0.0, 0.0],  # rad/s в осях корпуса.
             "inertia_tensor": [15560.0, 17560.0, 20560.0],  # Главные моменты, kg*m^2.
-            "mass": 3236.0,  # Масса расчётного тела, kg; не масса отдельного прибора.
+            "mass": 3236.0,  # Масса аппарата в сборе, кг.
         },
         "geometry": {
             # Плоские поверхности в осях корпуса: центры в m относительно центра
@@ -143,7 +141,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     import math
     import numpy as np
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
@@ -215,7 +213,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
             "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
         },
         "transition": {
-            "duration_grid_s": [10.0, 30.0, 60.0, 120.0],
             "angular_rate_tolerance_rad_s": 1e-05,
             "max_native_evaluations": 100,
             "routine_parameters": {"additional_power_w": 0.0},
@@ -256,7 +253,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     )
     goals = Goals(name="spacecraft-demo-goals")
     for index in range(scan_count):
-        start = float(2 + index * (exposure_s + 2))
         goals.add(
             ObservationGoal(
                 name=f"point-{index}",
@@ -264,7 +260,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 kind="point",
                 duration_s=float(exposure_s),
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="window", start_s=start, end_s=start + exposure_s)],
                 parameters={
                     "soap": {"kind": "stop"},
                     "target_quaternion_wxyz": quaternion,
@@ -279,7 +274,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-# Ресурсная модель ниже дополняет SOAP, а не заменяет его динамику:
+# Параметры питания, накопителей, тепловой модели и топлива:
 # battery: заряд/ёмкость/резерв в Ah, напряжение в V, КПД безразмерны;
 # storage: ёмкости в byte, mapping связывает полосы приёмников с накопителями;
 # formatter/base_power_w: мощности в W; числа здесь — явные допущения примера;
@@ -423,7 +418,6 @@ def make_configuration(target_id, *, band="GP3", reference_target=None, spectrum
 def set_reference_pointing(scene, off):
     """Вариант программы с отдельным наведением для общего опорного измерения."""
     import math
-    from planner.domain import TimeWindow
     from planner.physics.spacecraft.orientation import attitude_for_target
 
     scene.horizon_s = 88.
@@ -437,7 +431,6 @@ def set_reference_pointing(scene, off):
     reference = {**source, "source_id": "reference-direction", "ra_rad": ra}
     config["sources"].append(reference)
     off.target_id = reference["source_id"]
-    off.windows = [TimeWindow(name="reference-window", start_s=77., end_s=81.)]
     direction = [math.cos(dec)*math.cos(ra), math.cos(dec)*math.sin(ra), math.sin(dec)]
     off.parameters["target_quaternion_wxyz"] = attitude_for_target(direction, [1., 0., 0.], [0., 0., 1.], 0.)
     return off.target_id
@@ -508,6 +501,16 @@ def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
             "partial_science_allowed":False, "instrument":{"name":"GP3", "provenance":{"source":"tutorial"},
             "exclusive_resources":["radiometer"], "additional_power_w":goals[0].parameters.get("additional_power_w",0.),
             "bands":["GP3"], "recording_streams":goals[0].parameters["recording_streams"]}})
+    if on_off:
+        # Начальное состояние и связь с общим OFF задаются до расчёта.
+        # Поворот от OFF к ON рассчитывает SOAP из фактического состояния.
+        reference = goals[-1]
+        intent.scenario.config["soap_payload"]["spacecraft"]["quaternion"] = reference.parameters["target_quaternion_wxyz"]
+        intent.scenario.config["transition"]["idle_hold_parameters"] = {"additional_power_w": 0.}
+        if not wheel_dumps:
+            for on in goals[:-1]:
+                intent.scenario.config["constraints"].append({"name": "reference-before-"+on.name, "kind": "hard",
+                    "expression": {"kind":"precedence", "before":reference.name, "after":on.name}})
     if wheel_dumps:
         add_wheel_unloads(intent)
         intent.scenario.config["system_support_goal_ids"] = [
@@ -518,7 +521,6 @@ def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
 
 def add_wheel_unloads(intent):
     """Две разгрузки с измерением изменения импульса и обязательной стабилизацией."""
-    from planner.domain import TimeWindow
     from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 
     scene = intent.scenario
@@ -546,46 +548,37 @@ def add_wheel_unloads(intent):
     science_pointing = points[0].parameters["target_quaternion_wxyz"]
     ons = [goal for goal in points if goal.target_id == points[0].target_id]
     refs = [goal for goal in points if goal.target_id != points[0].target_id]
-    if refs:
-        reference, = refs
-        payload["spacecraft"]["quaternion"] = reference.parameters["target_quaternion_wxyz"]
-        reference.windows = [TimeWindow(name="reference-window", start_s=2., end_s=2.+reference.duration_s)]
-        start, duration = reference.windows[0].end_s, 60.
-        slew = ObservationGoal(name="point-at-source", kind="slew", target_id=ons[0].target_id,
-            duration_s=duration, resources=["spacecraft"],
-            windows=[TimeWindow(name="slew", start_s=start, end_s=start+duration)],
-            parameters={"soap":{"kind":"slew", "quaternion_wxyz":science_pointing},
-                        "target_quaternion_wxyz":science_pointing, "pointing_at_end":True,
-                        "pointing_tolerance_rad":ons[0].parameters["pointing_tolerance_rad"],
-                        "produces_observations":False, "additional_power_w":0.})
-        intent.goals.add(slew)
-    for index, goal in enumerate(ons):
-        start = 76. + 244.*index
-        goal.windows = [TimeWindow(name="science-window",start_s=start,end_s=start+goal.duration_s)]
     config["transition"]["max_native_evaluations"] = 36
-    second = max(350., ons[-1].windows[0].end_s+20.)
-    scene.horizon_s = second + 124.
+    scene.horizon_s = 474.
     payload["simulation"].update(interval=scene.horizon_s, step=.25, output_step=1.)
     config["resources"]["base_power_w"][0]["end_s"] = scene.horizon_s
-    for index, start in enumerate((90., second), 1):
-        stop = start + 120.
+    for index in (1, 2):
         support, constraints = dump_and_stabilize(name=f"unload-{index}",
-            window=TimeWindow(name="operation",start_s=start,end_s=stop), dump_duration_s=20.,
+            dump_duration_s=20.,
             stabilization_duration_s=100., policy={"offset_s":70., "slope_s_per_mm_s":14.},
             delta_v_measure="total", target_quaternion_wxyz=science_pointing,
             pointing_tolerance_rad=ons[0].parameters["pointing_tolerance_rad"], wheel_residual_limits_nms=[1e-6]*4,
             angular_rate_limit_rad_s=1e-7, dump_power_w=0., stabilization_power_w=0.)
         for goal in support.get_items():
-            first = start if goal.kind == "momentum_dump" else start + 20.
-            goal.windows = [TimeWindow(name="reserved",start_s=first,end_s=first+goal.duration_s)]
             intent.goals.add(goal)
         config["constraints"].extend(constraints)
+    # Очерёдность нужна для измерения влияния разгрузки между двумя ON.
+    sequence = [ref.name for ref in refs]
+    sequence.extend([ons[0].name, "unload-1:dump", "unload-1:stabilize"])
+    sequence.extend(goal.name for goal in ons[1:])
+    sequence.append("unload-2:dump")
+    for before, after in zip(sequence, sequence[1:]):
+        if before == "unload-1:dump":
+            continue  # Смежность уже задана dump_and_stabilize.
+        config["constraints"].append({"name": f"{before}-before-{after}", "kind": "hard",
+            "expression": {"kind": "precedence", "before": before, "after": after}})
+
 
 
 def make_observations(intent):
-    """Сканам ON и OFF принадлежат окна исходных целей. Разгрузки остаются в программе носителя."""
+    """Для каждого ON и OFF заданы источник и длительность экспозиции. Разгрузки остаются в программе носителя."""
     return [{"id":g.name,"target_id":g.target_id,"instrument_ids":["radiometer"],
-                     "window_s":[g.windows[0].start_s,g.windows[0].end_s],"duration_s":g.duration_s}
+                     "duration_s":g.duration_s}
                     for g in intent.goals.get_items() if g.kind=="point"]
 
 

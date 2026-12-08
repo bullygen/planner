@@ -57,6 +57,20 @@ def test_run_options_report_actual_policy_and_metadata_compatibility(clients):
     assert app.state.jobs.list() == []
 
 
+def test_trainer_pool_compatibility_is_visible_before_submission(clients):
+    from aps_app.jobs.resources import ResourceStore
+    app, users = clients
+    owner = users['owner']
+    url = '/api/v1/projects/' + owner.post('/api/v1/projects', json={}).json()['project_id'] + '/run-options'
+    pools = ResourceStore(app.state.jobs.queue.database)
+    capacity = {'cpu_count': 1, 'rss_bytes': 1024**3, 'max_jobs': 1}
+    assert owner.get(url).json()['current']['trainer_pool'] == 'unconfigured'
+    pools.configure_pool('test', capacity=capacity, kinds=['worker'])
+    assert owner.get(url).json()['current']['trainer_pool'] == 'no_match'
+    pools.configure_pool('test', expected_revision=1, capacity=capacity, kinds=['trainer'])
+    assert owner.get(url).json()['current']['trainer_pool'] == 'configured'
+
+
 def test_http_budget_and_environment_survive_policy_change_and_lost_acknowledgement(clients):
     app, users = clients
     owner = users['owner']

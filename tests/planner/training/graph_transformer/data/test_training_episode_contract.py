@@ -150,6 +150,18 @@ def test_wrong_label_provenance_is_rejected(ready_episode, field):
         ready_episode.make(labels)
 
 
+def test_structurally_valid_but_physically_rejected_plan_is_not_a_policy_target(ready_episode):
+    ready_episode.record.update(label_scope='physical', status='INFEASIBLE')
+    value, _ = ready_episode.make()
+    assert value['structural_feasible']
+    assert value['provenance']['physical_teacher_status'] == 'INFEASIBLE'
+    assert not any(value['policy_eligible'])
+    assert 'policy' not in value['label_sources']
+    value['policy_eligible'][0] = True
+    with pytest.raises(PlannerError, match='TRAINING_EPISODE_INVALID'):
+        validate_episode(value)
+
+
 def test_old_generator_metadata_is_explicitly_unknown_not_current_version(ready_episode):
     data = ready_episode
     data.record['generator'] = {}

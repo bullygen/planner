@@ -19,7 +19,6 @@ from planner.domain import (
     Goals,
     ObservationGoal,
     ScenarioSnapshot,
-    TimeWindow,
     Violation,
 )
 from planner.errors import PlannerError
@@ -157,9 +156,9 @@ def example_intent(*, seed=42):
             'objectives': [{'name': 'command_time', 'source': 'planning', 'metric': 'scheduled_time_s',
                             'direction': 'max', 'unit': 's'}]})
     goals = Goals(name='commands')
-    for index, (begin, end, torque) in enumerate(((0.0, 0.4, 0.1), (0.5, 0.9, -0.1))):
+    for index, torque in enumerate((0.1, -0.1)):
         goals.add(ObservationGoal(name=f'pulse-{index}', target_id='hinge', kind='apply_torque',
-            duration_s=0.2, windows=[TimeWindow(name=f'window-{index}', start_s=begin, end_s=end)],
+            duration_s=0.2,
             resources=['drive'], parameters={'torque_nm': torque}))
     return ExperimentIntent(name='mujoco-example', scenario=scene, goals=goals, seed=seed,
         provenance={'synthetic_hardware': True, 'purpose': 'external simulator API example'})

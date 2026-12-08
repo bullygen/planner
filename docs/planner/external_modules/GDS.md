@@ -473,9 +473,4 @@ options)` пытается исправить назначение, меняя �
 служит [сводка GdsScheduler](../L2_scheduler/optimization/gds.md). Она отделяет
 неизмеренные величины от нуля и не запускает поиск повторно ради счётчиков.
 
-Исходный API библиотеки описан в
-[локальном руководстве GDS](../../../external/optimization/gds/docs/api.md).
-Его [математическая постановка](../../../external/optimization/gds/docs/algorithms.md)
-и [внешние длительности](../../../external/optimization/gds/docs/external_durations.md)
-уточняют семантику структур. Подключение в приложении находится в
-[GdsScheduler](../../../src/planner/plugins/scheduler/optimization/gds_adapter.py).
+Исходный код закреплён в манифесте зависимостей APS. В документации этой версии описаны типы размещений, алгоритм поиска и контракт внешнего расчёта длительностей. [Python API GDS](https://github.com/bullygen/GDS/blob/f130bcba42/docs/api.md), [алгоритмы](https://github.com/bullygen/GDS/blob/f130bcba42/docs/algorithms.md), [внешние длительности](https://github.com/bullygen/GDS/blob/f130bcba42/docs/external_durations.md), [адаптер APS](../../../src/planner/plugins/scheduler/optimization/gds_adapter.py).

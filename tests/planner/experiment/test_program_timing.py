@@ -95,7 +95,8 @@ def test_transmission_time_is_shared_by_the_sender_and_receiver():
     planner,original=run_path('tutorials/scenarios/09_system_downlink.py')['make_experiment']()
     baseline=compile_system_program(planner,bind_system(planner,original))
     request=original.data['transfers'][0];duration=baseline.goals.get(request['id']).duration_s
-    start=request['window_s'][0]
+    assert not baseline.goals.get(request['id']).windows
+    start = request['deadline_s'] - duration
     revised=revise_program_time(original,name='contact-time',request_id=request['id'],start_s=start,duration_s=duration)
     program=compile_system_program(planner,bind_system(planner,revised))
     assert [(w.start_s,w.end_s) for w in program.goals.get(request['id']).windows]==[(start,start+duration)]
@@ -106,3 +107,51 @@ def test_transmission_time_is_shared_by_the_sender_and_receiver():
         goal=native.goals.get(mapping[request['id']][0])
         assert [(w.start_s,w.end_s) for w in goal.windows]==[(start,start+duration)]
     assert count==2
+
+
+def test_observation_without_window_uses_the_whole_horizon_on_both_spacecraft():
+    from planner.plugins.experiment.experiment_system import system_product
+
+    planner, _, original = spacecraft_pair_system()
+    definition = deepcopy(original.data)
+    request = definition['observations'][0]
+    del request['window_s']
+    system = system_product('from-catalogue', definition)
+    program = compile_system_program(planner, bind_system(planner, system))
+    for intent in [program, *(native for native, _ in model_programs(program.scenario).values())]:
+        assert intent.initial_schedule is None
+        assert intent.goals.get(request['id']).windows == []
+    result = planner.schedule(program)
+    assert result.status == 'FEASIBLE'
+    domain, = result.diagnostics['gds_search_view']['goals']
+    assert domain['size'] == 1 + int((program.scenario.horizon_s - request['duration_s']) / program.scenario.time_quantum_s)
+    chosen = domain['values'][domain['selected']]
+    assert result.actions[0].start_s == chosen['start_s']
+
+
+def test_native_preparation_precedes_a_shared_scan_in_the_coordinator():
+    from planner.domain import ObservationGoal
+
+    planner, _, system = spacecraft_pair_system()
+    model = planner.project.get_item('second-spacecraft')
+    model.goals.add(ObservationGoal(name='prepare', target_id='spacecraft', kind='slew', duration_s=1.,
+                                   resources=['spacecraft'], parameters={'produces_observations': False}))
+    model.scenario.config['system_support_goal_ids'] = ['prepare']
+    model.scenario.config['constraints'] = [{'name':'ready', 'kind':'hard', 'approval_state':'draft',
+        'expression':{'kind':'precedence', 'before':'prepare', 'after':'common-exposure', 'max_gap_s':0.}}]
+    program = compile_system_program(planner, bind_system(planner, system))
+    rule, = program.scenario.config['constraints']
+    assert rule['expression'] == {'kind':'precedence', 'before':'second-spacecraft/prepare',
+                                   'after':'common-exposure', 'max_gap_s':0.}
+
+
+def test_full_product_delivery_rules_out_exposures_ending_after_its_deadline():
+    from runpy import run_path
+    planner, world = run_path('tutorials/scenarios/09_system_downlink.py')['make_experiment']()
+    program = compile_system_program(planner, bind_system(planner, world))
+    result = planner.schedule(program)
+    request, = world.data['transfers']
+    exposure = request['observation_ids'][0]
+    row = next(item for item in result.diagnostics['gds_search_view']['goals'] if item['goal'] == exposure)
+    assert row['size'] > 1
+    assert max(value['end_s'] for value in row['values']) <= request['deadline_s']

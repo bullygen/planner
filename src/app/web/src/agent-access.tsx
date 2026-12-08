@@ -90,7 +90,7 @@ function ExternalAccess({ project, branch }: PanelProps) {
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const reply = await response.json();
       if (reply.result?.serverInfo?.name !== 'APS') throw new Error('Сервер APS не подтвердил протокол');
-      setMessage('Браузер подключился к APS MCP · ' + reply.result.protocolVersion);
+      setMessage('Браузер подключился к APS MCP, ' + reply.result.protocolVersion);
     } catch (error) { setMessage('Не удалось проверить подключение. ' + String(error)); } finally { setBusy(false); }
   }
   return <section>
@@ -111,7 +111,7 @@ function ExternalAccess({ project, branch }: PanelProps) {
       <button onClick={() => void copy(credential.token, 'Токен скопирован.')}>Скопировать токен</button>
       <button disabled={busy} onClick={() => void verifyToken()}>Проверить доступ к MCP</button>
     </div>}
-    {listing.data?.length ? <ul>{listing.data.map(row => <li key={row.id}>{row.agent_id ?? 'MCP'} · {row.scopes.join(', ')} · {
+    {listing.data?.length ? <ul>{listing.data.map(row => <li key={row.id}>{row.agent_id ?? 'MCP'}, {row.scopes.join(', ')}, {
       row.revoked ? 'отозван' : row.expires <= Date.now() / 1000 ? 'истёк' : 'до ' + new Date(row.expires * 1000).toLocaleString()}
       {!row.revoked && row.expires > Date.now() / 1000 && <button disabled={busy} onClick={() => void revoke(row.id)}>Отозвать доступ</button>}</li>)}</ul> : null}
     {listing.error && <p role="alert">{String(listing.error)}</p>}

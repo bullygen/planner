@@ -109,6 +109,6 @@ def form_schemas(public, catalogue):
             forms[prefix] = {'kind': 'engine-parameters', 'title': engine['plugin_id'],
                 **presented(capabilities['parameters_schema']), 'draft': {}}
         for mode, schema in capabilities.get('optimizer_modes', {}).items():
-            forms[prefix + ':' + mode] = {'kind': 'engine-parameters', 'title': engine['plugin_id'] + ' · ' + mode,
+            forms[prefix + ':' + mode] = {'kind': 'engine-parameters', 'title': engine['plugin_id'] + ', ' + mode,
                 **presented(schema), 'draft': {}}
     return forms

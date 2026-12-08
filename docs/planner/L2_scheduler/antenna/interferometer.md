@@ -141,5 +141,5 @@ assert supports_band({'bands': ['GP3']}, 'GP3', require_sensitivity=False)
 этот научный вход. Для шума базы используются SEFD двух приёмников и
 [радиометрическая формула](../../physics/instrumentation/receivers.md).
 
-[Определения функций](../../../../src/planner/plugins/science/astrometry/ground_array.py)
-· [Космическая РСДБ: измерения](../../L4_science/spacecraft/interferometry.md).
+[Определения функций](../../../../src/planner/plugins/science/astrometry/ground_array.py),
+[Космическая РСДБ: измерения](../../L4_science/spacecraft/interferometry.md).

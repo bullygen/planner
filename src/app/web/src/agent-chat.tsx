@@ -18,7 +18,7 @@ function ArticleReceipt({ tool, project, onArticle }: { tool: Receipt; project: 
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const receipt = tool.receipt;
   if (tool.tool !== 'save_project_article' || !receipt) return null;
-  if (receipt.status !== 'SAVED') return <p>Статья осталась в личном черновике · {String(receipt.status)}</p>;
+  if (receipt.status !== 'SAVED') return <p>Статья сохранена в личном черновике ({String(receipt.status)})</p>;
   const { path, commit } = receipt;
   if (typeof commit !== 'string') return null;
   async function open(sha: string) {
@@ -126,17 +126,17 @@ export default function AgentChat({ project, user, branch, context, profile, mod
     </fieldset></details>}
     {!!listing.data?.chats.length && <label>Личный диалог<select value={local.chat} disabled={busy || !!local.pending} onChange={e => {
       retain({ ...live.current, chat: e.target.value }); setError('');
-    }}><option value="">Выберите диалог</option>{listing.data.chats.map(row => <option key={row.id} value={row.id}>{row.model} · {new Date(row.expires * 1000).toLocaleString()}</option>)}</select></label>}
-    {chat && <><p>{chat.settings.model.name}{!compact && ' · ' + chat.settings.scopes.join(', ')} · {expired ? 'закрыт' : 'до ' + new Date(chat.expires * 1000).toLocaleTimeString()}</p>
+    }}><option value="">Выберите диалог</option>{listing.data.chats.map(row => <option key={row.id} value={row.id}>{row.model}, {new Date(row.expires * 1000).toLocaleString()}</option>)}</select></label>}
+    {chat && <><p>{chat.settings.model.name}{!compact && ', ' + chat.settings.scopes.join(', ')}, {expired ? 'закрыт' : 'до ' + new Date(chat.expires * 1000).toLocaleTimeString()}</p>
       {chat.settings.tool_names && <details><summary>Инструменты диалога ({chat.settings.tool_names.length})</summary>
         <p>{chat.settings.tool_names.join(', ') || 'Только текст'}</p></details>}
-      {chat.turns.map(turn => <article key={turn.id}><p><strong>Вы</strong> · {turn.prompt}</p>
-        <small>{states[turn.status] ?? turn.status}{turn.error ? ' · ' + turn.error : ''}</small>
+      {chat.turns.map(turn => <article key={turn.id}><p><strong>Вы</strong> {turn.prompt}</p>
+        <small>{states[turn.status] ?? turn.status}{turn.error ? ', ' + turn.error : ''}</small>
         {turn.answer && <p className="chat-reply">{turn.answer}</p>}
         {turn.tools.map((tool, i) => <ArticleReceipt key={i} project={project} tool={tool} onArticle={onArticle} />)}
         <details><summary>Контекст и вызовы ({turn.tools.length})</summary>
           {turn.usage.map((call, i) => <ModelTimingRow key={i} call={call} index={i} />)}<pre>{shownJson(turn.context)}</pre>
-          {turn.tools.map((tool, i) => <p key={i}>{tool.tool} · {tool.status} {tool.receipt && <><small> Квитанция MCP </small><code>{shownJson(tool.receipt)}</code></>}</p>)}</details>
+          {turn.tools.map((tool, i) => <p key={i}>{tool.tool}, {tool.status} {tool.receipt && <><small> Квитанция MCP </small><code>{shownJson(tool.receipt)}</code></>}</p>)}</details>
       </article>)}
       {!expired && <><label>Вопрос модели<textarea value={local.prompt} onChange={e => retain({ ...live.current, prompt: e.target.value })} /></label>
         <button disabled={busy || !!local.pending || !local.prompt.trim() || last?.status === 'RUNNING'} onClick={() => void submit({ action: 'ask',

@@ -71,6 +71,7 @@ def test_catalogue_modes_caps_and_compiled_point_contract():
     contracts = {s["source_id"]: contract() for s in selected}
     goals = goals_from_catalogue(selected, 86400., contracts=contracts, orientation=ORIENTATION)
     for goal, source in zip(goals.get_items(), selected):
+        assert goal.windows == []
         assert goal.duration_s % 60 == 0 and 1200 <= goal.duration_s <= 3600
         assert goal.resources == ["spacecraft", "receiver"] and goal.parameters["additional_power_w"] == 20
         assert np.allclose(Rotation.from_quat(goal.parameters["target_quaternion_wxyz"], scalar_first=True).apply([1, 0, 0]),

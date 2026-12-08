@@ -29,7 +29,7 @@ def identifier(path):
 
 
 def label(path):
-    return ' · '.join(LABELS.get(k,k) for k in path if isinstance(k,str))
+    return ' / '.join(LABELS.get(k,k) for k in path if isinstance(k,str))
 
 
 def published_units(entity):
@@ -153,7 +153,7 @@ def sample_channel(rows, path, *, kind, reduce, timed_exposures=False, usable_in
                         y=float(categories.setdefault(v,len(categories)))
                 else:
                     y=None
-                series = {'label':' · '.join(group) or label(path)}
+                series = {'label':' / '.join(group) or label(path)}
                 if _number(start) and _number(end) and start <= t <= end and start < end:
                     last = previous_end.get(group)
                     if last is not None and last < start:

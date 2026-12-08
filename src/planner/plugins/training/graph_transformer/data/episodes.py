@@ -87,13 +87,17 @@ def episode_record(planner, row):
                 or labels['provenance']['plan_hash'] != schedule_hash(plan)
                 or labels['provenance']['seed'] != plan_record['seed']))):
         raise PlannerError('TRAINING_EPISODE_SOURCE_MISMATCH', 'План или labels относятся к другому входу/плану/seed')
+    provenance = {"label_scope": plan_record["label_scope"]}
+    if provenance["label_scope"] == "physical":
+        provenance["physical_teacher_status"] = plan_record.get("status", "UNKNOWN")
+    policy_feasible = plan.status == "FEASIBLE" and provenance.get("physical_teacher_status", "FEASIBLE") == "FEASIBLE"
     eligible, states = [], []
     targets = [positions[action.goal_id] for action in actions] + [len(positions)]
     def mask_rows():
         """Каждая внешняя маска упаковывается до расчёта следующего prefix."""
         for step, target in enumerate(targets):
             result = hard_mask(intent, actions[:step], plugins=planner.registry.application_plugins())
-            eligible.append(bool(plan.status == "FEASIBLE" and result["mask"][target]))
+            eligible.append(bool(policy_feasible and result["mask"][target]))
             states.append(prefix_state(intent, actions[:step], plugins=planner.registry.application_plugins()))
             yield result['mask']
     masks = pack_masks(mask_rows())
@@ -124,7 +128,7 @@ def episode_record(planner, row):
                                                              for item in intent.scenario.config.get("objectives", [])},
                "objective_definitions": {"objective:" + item["name"]: {key: item.get(key) for key in ("source", "metric", "direction", "unit", "reduction", "bound")}
                                          for item in intent.scenario.config.get("objectives", [])},
-               "violations": [v.to_dict() for v in plan.violations], "provenance": {"label_scope": plan_record["label_scope"]}}
+               "violations": [v.to_dict() for v in plan.violations], "provenance": provenance}
     from planner.plugins.training.graph_transformer.data.episode_contract import (
         canonical_fields,
         validate_episode,

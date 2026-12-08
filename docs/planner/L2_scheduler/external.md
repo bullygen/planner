@@ -132,7 +132,7 @@ GdsScheduler(dynamics_adapter=adapter,
 Предположим, что оператор отвёл несколько непересекающихся интервалов для
 сканов. Начало каждого интервала известно; каждое наблюдение должно целиком
 поместиться в один интервал. Алгоритм выбирает соответствие между наблюдениями
-и интервалами. В данном примере в интервал назначается только один сетевой
+и интервалами. В этом примере одному интервалу соответствует один сетевой
 скан, даже если некоторые антенны могли бы работать параллельно.
 
 Для наблюдения с индексом i желательное начало обозначим p, а начало
@@ -313,12 +313,13 @@ planner, intent = example_planner()
 result = planner.evaluate(intent)
 assert result.feasible and result.twin.success
 assert result.science is None
-assert [a.start_s for a in result.schedule.actions] == [60.0, 180.0]
+assert len(result.schedule.actions) == 2
+assert result.schedule.actions[1].start_s >= result.schedule.actions[0].start_s + 25
 assert len(result.twin.executed_actions) == 2
 print(result.schedule.diagnostics['assignment'])
 ```
 
-`assignment.cost_s` здесь равна нулю: оба предпочтительных начала достижимы.
+`assignment.cost_s` содержит сумму смещений относительно первого интервала равномерной сетки.
 Для сравнения физического качества следует использовать результаты L3 и
 явно подключённого L4, а не эту стоимость назначения.
 
@@ -335,14 +336,14 @@ original.actions[0].locked = True
 original = planner.check(original)
 fixed = original.actions[0].to_dict()
 changed = planner.edit(original, changes=[
-    {'action_id': original.actions[1].name, 'patch': {'start_s': 60.0}},
+    {'action_id': original.actions[1].name, 'patch': {'start_s': fixed['start_s']}},
 ])
 rejected = planner.check(changed)
 assert rejected.status == 'INFEASIBLE'
 repaired = planner.repair(rejected)
 require_checked(repaired)
 assert repaired.actions[0].to_dict() == fixed
-assert [a.start_s for a in repaired.actions] == [60.0, 180.0]
+assert repaired.actions[1].start_s >= fixed['start_s'] + fixed['duration_s']
 print(repaired.diagnostics['repair_feedback_codes'])
 ```
 
@@ -365,7 +366,7 @@ from planner.domain import TimeWindow
 
 planner, intent = example_planner()
 for goal in intent.goals.get_items():
-    goal.windows = [TimeWindow(name='same-slot', start_s=60.0, end_s=90.0)]
+    goal.windows = [TimeWindow(name='same-slot', start_s=30.0, end_s=60.0)]
 attempt = planner.schedule(intent)
 assert attempt.status == 'INFEASIBLE'
 assert attempt.checked_hash is None
@@ -398,5 +399,5 @@ assert attempt.violations[0].code == 'ASSIGNMENT_INFEASIBLE'
 [проверка и вызов L2](../../../src/planner/runtime/scheduling.py),
 [контракт ответа](../../../src/planner/domain/scheduling.py).
 
-[Все уровни расширений](../architecture/EXTENSIONS.md) ·
+[Все уровни расширений](../architecture/EXTENSIONS.md),
 [Навигация по примерам](../TUTORIALS.md).

@@ -6,13 +6,13 @@ import { budgetErrors, environmentError } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from './submission.ts';
 import { readableName, when, shownJson } from './presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
-import type { AxisTicks, CalendarAction, DensityBin, DomainBand, Interval, PickedActivity } from './calendar-figure.tsx';
+import type { AxisTicks, CalendarAction, DensityBin, Interval, PickedActivity } from './calendar-figure.tsx';
 import {activityStyle,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
 import BenchmarkResult from './benchmark-result.tsx';
 
-type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; domain_bands:DomainBand[]; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
+type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
   time_scale: string; scheduler_id?:string; program_source?: string; horizon_s: number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
   diagnostics: {engine?:{name:string;plugin_version?:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
     stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>;
@@ -36,10 +36,10 @@ function CandidateObservation({value}:{value:unknown}) {
     return <pre>{shownJson(value)}</pre>;
   const deadline=value.deadline_s;
   return <>
-    <p>Срок доставки {deadline} с{'receiver_id' in value && typeof value.receiver_id==='string' && ' · получатель '+value.receiver_id}
-      {'sent_bytes' in value && typeof value.sent_bytes==='number' && ' · передано '+value.sent_bytes+' байт'}</p>
-    <ul>{value.products.map((product,i)=><li key={i}>{product.observation_id} · {product.band} · {product.status}
-      {typeof product.received_at_s==='number' && ' · поступление '+(product.time_is_upper_bound?'≤ ':'')+product.received_at_s+' с'}</li>)}</ul>
+    <p>Срок доставки {deadline} с{'receiver_id' in value && typeof value.receiver_id==='string' && ', получатель '+value.receiver_id}
+      {'sent_bytes' in value && typeof value.sent_bytes==='number' && ', передано '+value.sent_bytes+' байт'}</p>
+    <ul>{value.products.map((product,i)=><li key={i}>{product.observation_id}, {product.band}, {product.status}
+      {typeof product.received_at_s==='number' && ', поступление '+(product.time_is_upper_bound?'≤ ':'')+product.received_at_s+' с'}</li>)}</ul>
   </>;
 }
 
@@ -160,11 +160,11 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Нарушения последнего кандидата ({plan.diagnostics.last_candidate_violation_count})</summary>
       {plan.diagnostics.last_candidate_violations.length!==(plan.diagnostics.last_candidate_violation_count ?? 0) &&
         <p>Показаны первые {plan.diagnostics.last_candidate_violations.length} нарушений.</p>}
-      {plan.diagnostics.stop_reason==='physical_check_budget' && <p>Исчерпан бюджет физических проверок{plan.diagnostics.physical_checks!=null && ' · '+plan.diagnostics.physical_checks}.</p>}
-      {plan.diagnostics.last_candidate_violations.map((v,i)=><details key={i}><summary>{v.code} · {v.activity_ids?.join(', ')} · {v.message}</summary>
+      {plan.diagnostics.stop_reason==='physical_check_budget' && <p>Исчерпан бюджет физических проверок{plan.diagnostics.physical_checks!=null && ', '+plan.diagnostics.physical_checks}.</p>}
+      {plan.diagnostics.last_candidate_violations.map((v,i)=><details key={i}><summary>{v.code}, {v.activity_ids?.join(', ')}, {v.message}</summary>
         {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
     </details>}
-    <p className="calendar-key"><span className="goal-window">Окно цели (сверху)</span>{plan.solver_origin.compiled && <span className="gds-starts">Старты GDS (снизу){plan.diagnostics.planning_quantum_s!=null && ', шаг '+plan.diagnostics.planning_quantum_s+' с'}</span>}
+    <p className="calendar-key">
       {[...new Set([...plan.actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
         <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
       {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
@@ -173,12 +173,12 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     </div>
     {query.isPlaceholderData && <small role="status">Загрузка действий выбранного интервала…</small>}
     {activity && <p className="selected-activity" role="status" aria-label="Выбранная операция">
-      <strong>{plan.resource_labels?.[activity.actor] ?? activity.actor} · {activityStyle(activity.mode).label}</strong>
-      {' · '+activity.target+' · '+activity.start_s.toLocaleString('ru-RU',{maximumFractionDigits:2})+'–'+(activity.start_s+activity.duration_s).toLocaleString('ru-RU',{maximumFractionDigits:2})+' с · '+(basisLabels[activity.basis] ?? activity.basis)}</p>}
+      <strong>{plan.resource_labels?.[activity.actor] ?? activity.actor}, {activityStyle(activity.mode).label}</strong>
+      {', '+activity.target+', '+activity.start_s.toLocaleString('ru-RU',{maximumFractionDigits:2})+'–'+(activity.start_s+activity.duration_s).toLocaleString('ru-RU',{maximumFractionDigits:2})+' с, '+(basisLabels[activity.basis] ?? activity.basis)}</p>}
     <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation} onScan={(key,t)=>{
         select(key);setCursor(t);if(!plan.actions.some(a=>a.id===key))visit([t,t+(visible[1]-visible[0])]);
       }} networkAvailable={plan.solver_origin.network_available} selectedGoal={action?.goal ?? ''}
-      actions={plan.actions} driveIntervals={plan.drive_intervals ?? []} resourceLabels={plan.resource_labels ?? {}} density={plan.density} domains={plan.domain_bands} quantum={plan.diagnostics.planning_quantum_s ?? 0}
+      actions={plan.actions} driveIntervals={plan.drive_intervals ?? []} resourceLabels={plan.resource_labels ?? {}} density={plan.density}
       edits={draft.edits} clockUtc={plan.clock_ticks_utc} ticks={plan.time_axis} clockTicks={plan.clock_ticks_s}
       range={visible} horizon={plan.horizon_s} zone={zone} editable={canEdit} selected={id} cursor={cursor}
       onWindow={visit} onActivity={part=>{
@@ -192,7 +192,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {plan.violations.map((v,i)=><p key={i}><strong>{v.code}</strong> {v.activity_ids.join(', ')} — {v.message}</p>)}</section>}
     <details open={detailsOpen} onToggle={e=>{if(e.target===e.currentTarget)setDetailsOpen(e.currentTarget.open);}}><summary>{editable?'Правка и проверка':'Сведения о скане'}</summary>
     {action?.activities && <ul aria-label="Операции участников">{action.activities.map(part=>
-      <li key={part.actor}><strong>{plan.resource_labels?.[part.actor] ?? part.actor}</strong> · {activityStyle(part.mode).label} · {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul>}
+      <li key={part.actor}><strong>{plan.resource_labels?.[part.actor] ?? part.actor}</strong>, {activityStyle(part.mode).label}, {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul>}
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
       {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{action.target ?? action.goal}</span>
       <label>Начало, с<input type="number" step="any" value={start} onChange={e => setStart(e.target.value)} /></label>

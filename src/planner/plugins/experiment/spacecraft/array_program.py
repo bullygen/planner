@@ -29,7 +29,7 @@ def array_objects(intent):
 
 def prepare_array_program(source, context):
     """Project editable world requests onto the native scan and its linked preparation."""
-    from planner.runtime.system_timing import request_window
+    from planner.runtime.system_timing import request_windows
 
     system = context.system
     if system['transfers'] or source.initial_schedule is not None or source.blocks:
@@ -67,8 +67,7 @@ def prepare_array_program(source, context):
         stations = [key.removeprefix('station:') for key in participants if key != 'spacecraft']
         scan.parameters['ground_station_ids'] = stations
         scan.resources = list(dict.fromkeys([*scan.resources, *[key for key in participants if key != 'spacecraft']]))
-        start,end = request_window(request)
-        scan.windows = [TimeWindow(name='requested-observation', start_s=start, end_s=end)]
+        scan.windows = request_windows(request, selected=True, name='requested-observation')
         scan.duration_s = request['duration_s']
         if scan.target_id != src[7:]:
             options = pointings[src[7:]]
@@ -79,12 +78,12 @@ def prepare_array_program(source, context):
         service_id = scan.parameters.get('service_goal_id')
         if service_id:
             service = goals[service_id]
-            if start < service.duration_s:
+            if scan.windows and scan.windows[0].start_s < service.duration_s:
                 raise PlannerError('SYSTEM_TIME_PROJECTION', 'Окно скана должно учитывать время подготовки', goal=scan.name)
             service.target_id = scan.target_id
             service.parameters['target_quaternion_wxyz'] = deepcopy(scan.parameters['target_quaternion_wxyz'])
-            service.windows = [TimeWindow(name='before-observation', start_s=start-service.duration_s,
-                                         end_s=end-scan.duration_s)]
+            service.windows = [TimeWindow(name='before-observation', start_s=window.start_s-service.duration_s,
+                                         end_s=window.end_s-scan.duration_s) for window in scan.windows]
     # Keep user-authored turns bound to their preparation if a world edit changes the subsequent target or window.
     for turn in goals.values():
         service = goals.get(turn.parameters.get('transition_to')) if turn.kind == 'slew' else None
@@ -93,6 +92,9 @@ def prepare_array_program(source, context):
             turn.target_id = service.target_id
             turn.parameters['target_quaternion_wxyz'] = pointing
             turn.parameters['soap'] = {**turn.parameters['soap'], 'quaternion_wxyz': deepcopy(pointing)}
+            if not service.windows:
+                turn.windows = []
+                continue
             begin, end = service.windows[0].start_s-turn.duration_s, service.windows[0].end_s-service.duration_s
             if begin < 0:
                 raise PlannerError('SYSTEM_TIME_PROJECTION', 'Для заявленного поворота нет времени до подготовки', goal=turn.name)

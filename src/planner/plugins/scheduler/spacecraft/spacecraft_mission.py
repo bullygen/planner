@@ -38,7 +38,7 @@ scientific_value, priority, urgency независимы; partial science явн
         raise PlannerError("SOURCE_INVALID", "Координаты должны быть в радианах ICRF")
     if (not 0 < time_quantum_s < math.inf or not 0 < duration_s < math.inf
             or not math.isclose(duration_s / time_quantum_s, round(duration_s / time_quantum_s), abs_tol=1e-8, rel_tol=0)
-            or not windows or not any(w.end_s - w.start_s >= duration_s for w in windows)):
+            or not isinstance(windows, (list, tuple)) or (windows and not any(w.end_s - w.start_s >= duration_s for w in windows))):
         raise PlannerError("OBSERVATION_INTERVAL_INVALID", "Длительность должна лежать на сетке и помещаться в окно")
     if type(sandbox) is not bool:
         raise PlannerError('OBSERVATION_CONTRACT_INVALID', 'sandbox должен быть boolean')

@@ -6,7 +6,7 @@ test('shared field helpers preserve declared defaults, roles and unknown values'
   assert.deepEqual(fields.initial({ type: 'array', minItems: 2, items: [{ type: 'number' }, { const: 'm' }], additionalItems: false }), [null, 'm']);
   const root = { data: { components: [{ id: 'a', title: 'A', roles: ['instrument'] }, { id: 'b', roles: ['target'] }] } };
   const rule = { 'x-options-from': { path: ['data', 'components'], value: 'id', label: 'title', where: { field: 'roles', contains: 'instrument' } } };
-  assert.deepEqual(fields.choices(root, rule), [{ value: 'a', label: 'A · a' }]);
+  assert.deepEqual(fields.choices(root, rule), [{ value: 'a', label: 'A, a' }]);
   assert.deepEqual(root.data.components[1].roles, ['target']);
   assert.throws(() => fields.replace(root, ['__proto__', 'x'], 1));
 });

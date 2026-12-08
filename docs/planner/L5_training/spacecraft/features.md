@@ -167,4 +167,4 @@ assert telemetry_features({}, {'ang_x': 2., 'ang_y': 6., 'ang_z': 12.}) == {}
 полученных состояний в эпизоды. Исходник преобразований —
 [features.py](../../../../src/planner/plugins/training/graph_transformer/environment/spacecraft/features.py).
 
-[Навигация по руководству](../../README.md) · [Примеры для блокнота](../../TUTORIALS.md).
+[Навигация по руководству](../../README.md), [Примеры для блокнота](../../TUTORIALS.md).

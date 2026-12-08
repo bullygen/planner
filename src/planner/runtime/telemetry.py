@@ -50,12 +50,12 @@ def _group(row, component, view):
     if view is not None:
         return view.group(row, component)
     table, resource = str(row.get("table", "")), str(row.get("resource_id", ""))
-    label = " · ".join(filter(None, (table, resource, f"Компонента {component + 1}" if component is not None else ""))) or "Расчёт модели"
+    label = ", ".join(filter(None, (table, resource, f"Компонента {component + 1}" if component is not None else ""))) or "Расчёт модели"
     devices=tuple((key,str(row[key])) for key in ("station_id","spacecraft_id","instrument_id","sensor_id","device_id","channel_id")
                   if isinstance(row.get(key),(str,int)))
     if devices:
-        identities=" · ".join(value for _,value in devices)
-        return (table,resource,component,devices), {"label":identities+" · "+label,"component":component,
+        identities=", ".join(value for _,value in devices)
+        return (table,resource,component,devices), {"label":identities+", "+label,"component":component,
                                                     "table":table,"resource_id":resource,**dict(devices)}
     return (table, resource, component), {"label": label, "component": component, "table": table, "resource_id": resource}
 

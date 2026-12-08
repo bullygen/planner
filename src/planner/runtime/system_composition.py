@@ -8,13 +8,12 @@ from planner.domain import (
     Goals,
     ObservationGoal,
     ScenarioSnapshot,
-    TimeWindow,
 )
 from planner.domain.objectives import objective_units
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
 from planner.storage.local_project_store import digest
-from planner.runtime.system_timing import request_window
+from planner.runtime.system_timing import request_windows
 
 
 def compile_composed_system(planner, materialized, bound):
@@ -41,6 +40,7 @@ def compile_composed_system(planner, materialized, bound):
     inputs = bound["stateful_inputs"]
     records = {}
     support_goals = {}
+    model_constraints = []
     quantum = None
     sandbox = False
     execution_owners = {
@@ -122,6 +122,20 @@ def compile_composed_system(planner, materialized, bound):
             local_support[common_id] = [key]
         if local_support:
             records[name]['support_goals'] = local_support
+        native_to_world = {local: world for world, local_goals in
+                           (mapping | transfer_mapping | local_support).items() for local in local_goals}
+        world_rules = {rule['name'] for rule in local_system.get('constraints', [])}
+        for rule in native.scenario.config.get('constraints', []):
+            if rule['name'] in world_rules:
+                continue
+            expr = rule.get('expression', {})
+            if rule.get('kind') != 'hard' or expr.get('kind') != 'precedence':
+                continue
+            projected = deepcopy(rule)
+            projected['name'] = name + '/' + rule['name']
+            for endpoint in ('before', 'after'):
+                projected['expression'][endpoint] = native_to_world[expr[endpoint]]
+            model_constraints.append(projected)
     goals = Goals(name="common-observations")
     for observation in system["observations"]:
         occupied = set(observation['instrument_ids'])
@@ -138,7 +152,6 @@ def compile_composed_system(planner, materialized, bound):
                 )
             if matches[0].get('state_owner_component_id') is not None:
                 occupied.add(matches[0]['state_owner_component_id'])
-        start, end = request_window(observation)
         priorities = {record['intent']['goals']['items'][record['observation_goals'][observation['id']][0]]['priority']
                       for record in records.values() if observation['id'] in record['observation_goals']}
         if len(priorities) != 1:
@@ -152,7 +165,7 @@ def compile_composed_system(planner, materialized, bound):
                 target_id=observation["target_id"],
                 resources=sorted(occupied),
                 duration_s=observation["duration_s"],
-                windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
+                windows=request_windows(observation, selected=True),
                 priority=priorities.pop(),
                 optional=observation_optional(system, observation),
                 parameters={**observation_parameters(observation),
@@ -161,15 +174,17 @@ def compile_composed_system(planner, materialized, bound):
         )
     for request in system['transfers']:
         link = links[request['id']]
-        start, end = request_window(request)
         goals.add(ObservationGoal(name=request['id'], kind='system_transfer', target_id=link['receiver_component_id'],
             resources=[link['transmitter_component_id'], link['receiver_component_id']], duration_s=request['duration_s'],
-            windows=[TimeWindow(name='allowed', start_s=start, end_s=end)], optional=False))
+            windows=request_windows(request, selected=True), optional=False))
     for support in support_goals.values():
         goals.add(support)
     resources = {key for goal in goals.get_items() for key in goal.resources}
     from planner.domain.program_origin import constraint_identities, goal_identities
     conditions = native_requirements(system, {goal.name: [goal.name] for goal in goals.get_items()}, sandbox=sandbox)
+    conditions.extend(model_constraints)
+    if len({rule['name'] for rule in conditions}) != len(conditions):
+        raise PlannerError('SYSTEM_CONSTRAINT_DUPLICATE', 'Имена условий моделей и общего состава совпадают')
     stamp = {
         "system_name": bound["system_name"],
         "system_hash": bound["system_hash"],

@@ -7,8 +7,8 @@
 
 Начните с [одного опыта](experiment/README.md) или
 [короткого Python API](architecture/API.md). Затем выберите физическую задачу
-ниже. [Подключение внешней модели](architecture/EXTENSIONS.md)
-· [Смысл величин и единицы](physics/README.md).
+ниже. [Подключение внешней модели](architecture/EXTENSIONS.md),
+[Смысл величин и единицы](physics/README.md).
 
 <!-- tutorials: generated:start -->
 

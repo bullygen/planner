@@ -16,19 +16,22 @@ from planner.storage.local_project_store import digest
 
 
 def propose_scan_intents(scenario, *, source_ids, station_ids, start_s, end_s, cadence_s,
-                         duration_s, flexibility_s, seed, max_candidates=2000):
+                         duration_s, flexibility_s=None, seed, max_candidates=2000):
     """Равномерные независимые предложения из явного пула, без ранжирования науки.
 
     cadence задаёт плотность намерений, а не гарантированный темп исполнения.
     Число и распределение предложений воспроизводимы; max_candidates — бюджет.
     Полученные цели optional: target observations является целью, не hard quota.
     """
-    numbers = (start_s, end_s, cadence_s, duration_s, flexibility_s)
+    numbers = (start_s, end_s, cadence_s, duration_s)
+    if flexibility_s is not None:
+        numbers += (flexibility_s,)
     if (not isinstance(source_ids, list) or not source_ids
             or any(not isinstance(s, str) or not s for s in source_ids) or len(set(source_ids)) != len(source_ids)
             or not isinstance(station_ids, list) or any(not isinstance(s, str) or not s for s in station_ids)
             or any(type(x) not in (int, float) or not math.isfinite(x) for x in numbers)
-            or not 0 <= start_s < end_s <= scenario.horizon_s or cadence_s <= 0 or duration_s <= 0 or flexibility_s < 0
+            or not 0 <= start_s < end_s <= scenario.horizon_s or cadence_s <= 0 or duration_s <= 0
+            or flexibility_s is not None and flexibility_s < 0
             or type(seed) is not int or not 0 <= seed < 2**64 or type(max_candidates) is not int or max_candidates < 1):
         raise PlannerError("ANTENNA_CANDIDATES_INVALID", "Нужны пул источников, конечные окна/шаги, seed и бюджет")
     count = max(0, math.floor((end_s - start_s - duration_s) / cadence_s + 1e-10) + 1)
@@ -36,8 +39,9 @@ def propose_scan_intents(scenario, *, source_ids, station_ids, start_s, end_s, c
         raise PlannerError("ANTENNA_CANDIDATE_BUDGET", "Число предложений вне бюджета", candidates=count)
     rng = np.random.default_rng(seed)
     return [{"candidate_id": f"candidate-{index:05d}", "source_id": str(rng.choice(source_ids)),
-             "station_ids": list(station_ids), "preferred_start_s": start_s + index * cadence_s,
-             "duration_s": duration_s, "flexibility_s": flexibility_s, "optional": True}
+             "station_ids": list(station_ids), "duration_s": duration_s, "optional": True,
+             **({"preferred_start_s": start_s + index * cadence_s, "flexibility_s": flexibility_s}
+                if flexibility_s is not None else {})}
             for index in range(count)]
 
 
@@ -68,29 +72,36 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
     try:
         for request in requests:
             name, source, participants = (request[k] for k in ("candidate_id", "source_id", "station_ids"))
-            start, duration, flexibility = (request[k] for k in ("preferred_start_s", "duration_s", "flexibility_s"))
+            duration = request["duration_s"]
             priority, optional = request.get("priority", 1.), request.get("optional", True)
             if (not isinstance(name, str) or not name or name in seen or source not in sources
                     or not sources[source].get("enabled", True) or not isinstance(participants, list)
                     or len(set(participants)) != len(participants) or len(participants) < minimum
                     or set(participants) - station_ids or type(optional) is not bool
-                    or any(type(x) not in (int, float) or not math.isfinite(x) for x in (start, duration, flexibility, priority))
-                    or not low <= duration <= high or flexibility < 0 or priority < 0
-                    or not 0 <= start <= horizon - duration
-                    or any(abs(x / quantum - round(x / quantum)) > 1e-8 for x in (start, duration, flexibility))):
+                    or any(type(x) not in (int, float) or not math.isfinite(x) for x in (duration, priority))
+                    or not low <= duration <= min(high, horizon) or priority < 0
+                    or abs(duration / quantum - round(duration / quantum)) > 1e-8):
                 raise ValueError("source/station/window/grid")
+            windows = []
+            if "preferred_start_s" in request or "flexibility_s" in request:
+                start, flexibility = request["preferred_start_s"], request["flexibility_s"]
+                if (any(type(x) not in (int, float) or not math.isfinite(x) for x in (start, flexibility))
+                        or flexibility < 0 or not 0 <= start <= horizon - duration
+                        or any(abs(x / quantum - round(x / quantum)) > 1e-8 for x in (start, flexibility))):
+                    raise ValueError("candidate window/grid")
+                windows.append(TimeWindow(name="candidate-window", start_s=max(0., start - flexibility),
+                                          end_s=min(horizon, start + duration + flexibility)))
+                preferred[name] = start
             seen.add(name)
             goals.add(ObservationGoal(name=name, target_id=source, kind="science_scan", resources=list(participants),
                 duration_s=duration, priority=priority, optional=optional,
-                windows=[TimeWindow(name="candidate-window", start_s=max(0., start - flexibility),
-                                    end_s=min(horizon, start + duration + flexibility))],
+                windows=windows,
                 provenance={"candidate": deepcopy(request), "catalogue_hash": catalogue_hash}))
-            preferred[name] = start
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError("ANTENNA_CANDIDATES_INVALID", "Проверьте ID источников/станций, длительности и сетку кандидатов", detail=str(error)) from error
     result = template.clone()
     result.goals, result.initial_schedule = goals, None
-    result.decisions = {"preferred_starts_s": preferred}
+    result.decisions = {"preferred_starts_s": preferred} if preferred else {}
     config["sources"] = deepcopy(catalogue.data["sources"])
     if config.get("locked_actions") or config.get("past_until_s", 0):
         raise PlannerError("ANTENNA_FIXED_BLOCKS", "Генерация требует шаблон без зафиксированного прошлого")

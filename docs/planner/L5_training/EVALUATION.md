@@ -286,4 +286,4 @@ production = planner.promote_model(validated, state='PRODUCTION', benchmark=comp
 [критерии](../../../src/planner/plugins/training/graph_transformer/evaluation/benchmark_gates.py)
 и [проверка допуска](../../../src/planner/plugins/training/graph_transformer/evaluation/approval.py).
 
-[Обучение](MODELS.md) · [Применение](INFERENCE.md) · [Навигация по примерам](../TUTORIALS.md).
+[Обучение](MODELS.md), [Применение](INFERENCE.md), [Навигация по примерам](../TUTORIALS.md).

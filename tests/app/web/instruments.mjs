@@ -372,7 +372,7 @@ try {
       await page.getByLabel('Сохранённый состав', { exact: true }).selectOption('many-goals');
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       await expect(page.locator('.world-node-goals')).toHaveCount(1);
-      await expect(page.locator('.world-node-goals')).toContainText('Задания: 1000 · Источники: 1');
+      await expect(page.locator('.world-node-goals')).toContainText('Задания: 1000, Источники: 1');
       await page.locator('.react-flow__node[data-id="goal-collection"]').click();
       const table = page.getByRole('dialog', { name: 'Программа действий', exact: true });
       await expect(table.locator('tbody tr')).toHaveCount(50);

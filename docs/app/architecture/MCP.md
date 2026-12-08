@@ -61,8 +61,8 @@ bearer_token_env_var = "APS_MCP_TOKEN"
 переменную APS_MCP_TOKEN. Файл конфигурации можно копировать без секрета.
 Штатный app-server поддерживает получение списка инструментов и их вызов
 для подключённого MCP-сервера в контексте thread.
-[Документация MCP Codex](https://developers.openai.com/codex/mcp)
-· [App Server](https://developers.openai.com/codex/app-server).
+[Документация MCP Codex](https://developers.openai.com/codex/mcp),
+[App Server](https://developers.openai.com/codex/app-server).
 
 Для проверки всей цепочки используйте установленное приложение и свой авторизованный
 Codex CLI. Программа `tests/app/mcp/live_codex.py` создаёт приватный тестовый проект
@@ -160,7 +160,7 @@ configure хранят квитанции в существующих branches/d
 реально подключённого агента фиксируются отдельно в
 [протоколе локальной приёмки](../../agents/tasks/local-acceptance/log.md).
 
-[Рабочая область](WORKSPACES.md) · [Очередь](JOBS.md) · [Граф и код](SOURCE.md)
+[Рабочая область](WORKSPACES.md), [Очередь](JOBS.md), [Граф и код](SOURCE.md)
 
 ## Подключение из браузера APS
 
@@ -223,7 +223,7 @@ initialize из браузера с этим токеном. Внешний кл
 провайдера исключаются. Один пробный запрос использует контекст 4096,
 до 256 выходных токенов на ответ и 45 s общего времени. «Скачать протокол проверки» сохраняет JSON с профилем, версией модели,
 digest, временем и результатом чтения документа. Поле `offline_test` пробы подключения имеет значение `not_measured`.
-[Ollama chat](https://docs.ollama.com/api/chat) ·
+[Ollama chat](https://docs.ollama.com/api/chat),
 [Вызовы инструментов](https://docs.ollama.com/capabilities/tool-calling).
 
 

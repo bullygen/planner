@@ -250,3 +250,20 @@ def test_aggregation_uses_same_registered_teacher_and_preserves_metadata(teacher
     assert not list(data.planner.run_directory.glob('active-selection-*.sqlite*'))
 
 from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
+
+
+def test_perturbations_of_physical_teacher_use_the_selected_twin(teacher_fixture, monkeypatch):
+    data = teacher_fixture
+    teachers = solve_teacher(data.planner, data.instances(), restarts=1, physical_checks=True)
+    twin = data.planner.registry.resolve('twin', data.intent.scenario)
+    checks = []
+
+    def check(schedule, *, twin, revalidate_block_configuration=False):
+        checks.append(twin)
+        return LaboratoryDomain().check_plan(data.planner, schedule)
+
+    monkeypatch.setattr(data.engine, 'check', check)
+    changed = perturb_plans(data.planner, teachers, per_plan=1, seed=2, move_slots=1)
+    original, alternative = plan_records(data.planner, changed)
+    assert checks == [twin]
+    assert original['label_scope'] == alternative['label_scope'] == 'physical'

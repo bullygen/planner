@@ -4,12 +4,15 @@ from functools import lru_cache
 
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
+from sqlalchemy import select
 
 from aps_app.catalogue.connections import compatibility
 from aps_app.catalogue.forms import form_schemas
 from aps_app.catalogue.manifest import catalogue_manifest
 from aps_app.catalogue.store import EnvironmentStore
+from aps_app.db.schema import resource_pools
 from aps_app.jobs.resource_policy import policy_status
+from aps_app.jobs.resources import ResourceStore
 from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import MissionProject
@@ -53,10 +56,7 @@ def install_routes(app, projects, authorize, json_body):
         access(project_id, authorize(request, capability='read')['user_id'])
         return local_catalogue() | {'budget_max': budgets()['limits']['worker']}
 
-    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/input-description')
-    def input_description(project_id: str, branch_id: str, request: Request, revision: str, object_name: str,
-                          adapter: str | None = None):
-        actor = authorize(request, capability='read')['user_id']
+    def readable_item(project_id, branch_id, actor, revision, object_name):
         with projects.database.transaction() as connection:
             _, policy = projects._access(connection, project_id, actor)
             require(policy, 'read', path=encode(('items', object_name)))
@@ -64,14 +64,57 @@ def install_routes(app, projects, authorize, json_body):
         entity = visible.get('items', {}).get(object_name)
         if entity is None:
             raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Объект не найден или недоступен')
-        from planner.domain.jobs import artifact_references
-        if len(json_bytes(entity)) + sum(reference.size_bytes for reference in artifact_references(entity)) > 4 * 1024**2:
-            raise PlannerError('INPUT_DESCRIPTION_REQUIRES_JOB', 'Для этого входа подготовьте описание отдельным заданием')
-        # The read-only MSB operation receives only its authorized input, not a
-        # mutable shared project or hidden neighbouring entities.
-        isolated = MissionProject.from_dict({'type': 'MissionProject', 'name': project_id, 'items': {object_name: entity}})
-        with MissionPlanner(isolated, plugins=projects.plugins, artifact_store=projects.store) as planner:
-            result = planner.run_task(isolated.get_item(object_name), task='inspect_system_input', adapter=adapter)
+        return entity
+
+    def describe_input(project_id, object_name, entity):
+        from planner.storage.payloads import hydrate
+
+        remaining = 4 * 1024**2 - len(json_bytes(entity))
+        def check_size(size):
+            nonlocal remaining
+            remaining -= size
+            if remaining < 0:
+                raise PlannerError('INPUT_DESCRIPTION_REQUIRES_JOB', 'Для этого входа подготовьте описание отдельным заданием')
+
+        class PayloadReader:
+            def read_artifact(self, project, reference):
+                check_size(reference.size_bytes)
+                return projects.store.read_artifact(project, reference)
+
+        check_size(0)
+        isolated = MissionProject.from_dict({'type':'MissionProject','name':project_id,'items':{object_name:entity}})
+        return isolated, hydrate(isolated.get_item(object_name), PayloadReader(), project_id)
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/passport-fields')
+    def passport_fields(project_id: str, branch_id: str, request: Request, revision: str, object_name: str):
+        from planner.plugins.parameters import FORMAT, read_registry
+        from planner.plugins.twin.spacecraft.spacecraft_passport import BINDINGS
+
+        actor = authorize(request, capability='read')['user_id']
+        entity = readable_item(project_id, branch_id, actor, revision, object_name)
+        if entity.get('format_id') != FORMAT:
+            raise PlannerError('DATA_FORMAT_MISMATCH', 'Выберите паспорт параметров')
+        _, materialized = describe_input(project_id, object_name, entity)
+        registry = read_registry(materialized)
+        fields = []
+        for record in registry.parameters:
+            binding = BINDINGS.get(record.parameter_id)
+            if binding:
+                path, unit = binding
+                value = None if record.value is None or record.source_kind == 'unknown' else record.require_value(unit)
+                fields.append({'label': record.label, 'unit': unit, 'value': value, 'path': path,
+                               'source': record.source_kind, 'reason': record.unknown_reason})
+        return {'configuration_id': registry.configuration_id, 'revision': registry.revision,
+                'registry_id': registry.registry_id, 'fields': fields}
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/input-description')
+    def input_description(project_id: str, branch_id: str, request: Request, revision: str, object_name: str,
+                          adapter: str | None = None):
+        actor = authorize(request, capability='read')['user_id']
+        entity = readable_item(project_id, branch_id, actor, revision, object_name)
+        isolated, materialized = describe_input(project_id, object_name, entity)
+        with MissionPlanner(isolated, plugins=projects.plugins) as planner:
+            result = planner.run_task(materialized, task='inspect_system_input', adapter=adapter)
         objects = [{key: row[key] for key in ('id', 'title', 'roles', 'stateful', 'state_owner_id', 'state_sources') if key in row}
                    for row in result['objects'][:200]]
         return {'revision': revision, 'object_name': object_name, 'adapter': result['adapter'], 'clock': result['clock'],
@@ -82,6 +125,18 @@ def install_routes(app, projects, authorize, json_body):
         access(project_id, authorize(request, capability='read')['user_id'])
         current = local_environment()
         registry = EnvironmentStore(projects.database)
+        with projects.database.transaction() as connection:
+            pools = [ResourceStore._pool(row) for row in connection.execute(select(resource_pools)).mappings()]
+
+        def trainer_pool(engine_digest, container):
+            if not pools:
+                return 'unconfigured'
+            for pool in pools:
+                if pool['enabled'] and 'trainer' in pool['kinds'] and (not container or pool['executor'] == 'podman'):
+                    if pool['environments'] is None or engine_digest in pool['environments']:
+                        return 'configured'
+            return 'no_match'
+
         environments = []
         for row in registry.list():
             manifest = registry.manifest(row['manifest_digest'])
@@ -93,11 +148,13 @@ def install_routes(app, projects, authorize, json_body):
                 manifest['image_ref'] is not None and current['delivery'] != 'installed')
             environments.append(row | {'available': row['enabled'] and compatible,
                 'container_image': manifest['image_ref'] is not None,
+                'trainer_pool': trainer_pool(manifest['engine_digest'], manifest['image_ref'] is not None),
                 'reason': 'disabled' if not row['enabled'] else 'different_runtime' if not compatible else None,
                 'catalog_digest': manifest['catalog_digest'], 'engine_digest': manifest['engine_digest'],
                 'scientific_readiness': manifest['scientific_readiness']})
         return {'budget': budgets(), 'environments': environments,
-            'current': {key: current[key] for key in ('engine_digest', 'catalog_digest', 'delivery', 'scientific_readiness')},
+            'current': {key: current[key] for key in ('engine_digest', 'catalog_digest', 'delivery', 'scientific_readiness')}
+                | {'trainer_pool': trainer_pool(current['engine_digest'], False)},
             'execution': 'process_runtime', 'capacity_reserved': False}
 
     @app.post('/api/v1/projects/{project_id}/connections/check')

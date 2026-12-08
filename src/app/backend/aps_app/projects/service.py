@@ -173,7 +173,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 raise PlannerError('INPUT_INVALID', 'Выберите сценарий S01–S09')
             label, snapshot, source = load(scenario)
             inputs = input_files(self.store.root, snapshot)
-            title = scenario + ' · ' + label
+            title = scenario + '. ' + label
         if not isinstance(title, str) or not 1 <= len(title) <= 256:
             raise PlannerError('INPUT_INVALID', 'Название должно содержать от 1 до 256 символов')
         project_id = MANAGED_PREFIX + uuid.uuid4().hex

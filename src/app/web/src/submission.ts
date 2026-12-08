@@ -1,11 +1,12 @@
 export type Budget = { wall_time_s: number; cpu_time_s: number; rss_bytes: number; cpu_count: number;
   simulator_calls: number; cancel_grace_s: number };
 export type EnvironmentChoice = { id: string; revision: number; manifest_digest: string } | null;
+export type TrainerPool = 'unconfigured'|'configured'|'no_match';
 export type RunOptions = { budget: { limits: { worker: Budget; trainer: Budget }; revision: string; enforcement: Record<string, string> };
   environments: { id: string; revision: number; label: string; enabled: boolean; manifest_digest: string;
-    container_image?: boolean;
+    container_image?: boolean; trainer_pool?: TrainerPool;
     available: boolean; reason: string | null; engine_digest: string; catalog_digest: string; scientific_readiness: string }[];
-  current: { engine_digest: string; catalog_digest: string; delivery: string; scientific_readiness: string }; execution: string };
+  current: { trainer_pool?: TrainerPool; engine_digest: string; catalog_digest: string; delivery: string; scientific_readiness: string }; execution: string };
 export type Submission = { key: string; createdAt: number; body: { revision: string; operation: 'run_pipeline'|'run_training_pipeline'; object_name: string;
   attributes: { bindings: Record<string, string>; compute_budget: Budget }; environment?: { id: string; revision: number } } };
 

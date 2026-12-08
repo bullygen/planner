@@ -17,7 +17,7 @@ def test_plot_labels_distinguish_identical_titles_and_shared_models():
         {'component_id': 'b', 'input_ref': 'east'},
         {'component_id': 'a', 'input_ref': 'array'}, {'component_id': 'b', 'input_ref': 'array'},
     ]}
-    assert carrier_titles(world) == {'west': 'Антенна · west', 'east': 'Антенна · east'}
+    assert carrier_titles(world) == {'west': 'Антенна, west', 'east': 'Антенна, east'}
     assert carrier_titles(None) == {}
 
 
@@ -47,15 +47,15 @@ def test_rejected_visibility_pages_keep_scan_and_receipts_on_the_selected_baseli
 def test_instrument_series_use_the_world_mount_and_native_model_to_resolve_names():
     world = {
         'components': [{'id':'a', 'title':'КА-1'}, {'id':'b', 'title':'КА-2'}, {'id':'first', 'title':'Радиометр'},
-                       {'id':'second', 'title':'Второй канал · КА-2'}],
+                       {'id':'second', 'title':'Второй канал, КА-2'}],
         'mounts': [{'instrument_id':'first','carrier_id':'a'},{'instrument_id':'second','carrier_id':'b'}],
         'model_bindings': [{'input_ref':'left','component_id':'first','object_id':'instrument:receiver'},
                            {'input_ref':'right','component_id':'second','object_id':'instrument:receiver'}],
     }
     selection = {'instrument_id':'receiver','definition':{'title':'Приёмник'}}
-    assert instrument_title(world,{**selection,'input_ref':'left'},'left')=='Радиометр · КА-1'
-    assert instrument_title(world,{**selection,'input_ref':'right'},'right')=='Второй канал · КА-2'
-    assert instrument_title(None,selection,'left')=='Приёмник · left'
+    assert instrument_title(world,{**selection,'input_ref':'left'},'left')=='Радиометр, КА-1'
+    assert instrument_title(world,{**selection,'input_ref':'right'},'right')=='Второй канал, КА-2'
+    assert instrument_title(None,selection,'left')=='Приёмник, left'
 
 
 def test_external_series_range_and_group_page(tmp_path):
@@ -164,7 +164,7 @@ def test_rule_panel_does_not_send_neuron_payload():
     plan=SimpleNamespace(diagnostics={'gds_search_view':view},scenario=SimpleNamespace(config={}),violations=[],provenance={})
     rules=inspector(plan,section='rules')
     assert 'network' not in rules['search'] and 'weight_callback' not in rules['search']
-    assert inspector(plan,section='network')['search']['network']['nodes']==[1]
+    assert 'network' not in inspector(plan,section='network')['search']
     assert view['weight_callback']=={'calls':2}
 
 
@@ -181,11 +181,10 @@ def test_external_terminal_state_uses_its_recorded_clock(tmp_path):
         (('servo','temperature'),31,293.2),(('voltage',),31,4.5)]
 
 
-def test_constraint_scope_keeps_other_scans_in_the_network():
+def test_constraint_scope_keeps_other_scans_in_solver_assignments():
     from aps_app.projects.calendar_solver import inspector
     goals={k:SimpleNamespace(name=k,resources=['dish'],windows=[],duration_s=1.) for k in ('A','B')}
-    view={'schema':'gds-search-view-1','goals':[{'goal':k,'values':[],'selected':-1} for k in goals],
-          'network':{'nodes':[]},'weight_callback':None}
+    view={'schema':'gds-search-view-1','goals':[{'goal':k,'values':[],'selected':-1} for k in goals]}
     trace={'series':[{'source':'placement_callback','constraint':'availability','goal':k,'points':[]} for k in goals]}
     plan=SimpleNamespace(diagnostics={'gds_search_view':view,'gds_suitability':trace},
                          goals=SimpleNamespace(items=goals),scenario=SimpleNamespace(config={}),provenance={},violations=[])

@@ -18,7 +18,8 @@ from planner.storage.local_project_store import digest
 MODULE = 'vlbi-decision-transformer'
 FORMAT = 'vlbi-slot-trajectories-1.0'
 CASES = 'vlbi-heldout-sessions-1.0'
-SLOTS = 5
+LEGACY_SLOT_COUNT = 5
+MAX_SLOT_COUNT = 4096
 FEATURES = ('sin_ra','cos_ra','sin_dec','cos_dec','start_over_horizon','duration_over_30s',
             'window_over_60s','time_since_last_end_over_200s','station_count_over_3',
             'settling_over_10s','slowest_az_speed_over_10deg_s')
@@ -40,29 +41,28 @@ def scan_sequence(intent):
     stations={v['station_id']:v for v in scene.config['stations']}
     rows=[]
     for g in intent.goals.get_items():
-        if (g.kind!='science_scan' or g.optional or len(g.windows)!=1 or g.target_id not in sources
+        if (g.kind!='science_scan' or g.optional or len(g.windows)>1 or g.target_id not in sources
                 or set(g.resources)!=set(stations) or not stations):
             raise OutsideDomain('UNSUPPORTED_SCAN')
-        w=g.windows[0]; first=math.ceil(w.start_s/scene.time_quantum_s)
-        last=math.floor((w.end_s-g.duration_s)/scene.time_quantum_s)
-        if not 1<=last-first+1<=SLOTS:
+        start,end = (g.windows[0].start_s,g.windows[0].end_s) if g.windows else (0.,scene.horizon_s)
+        first=math.ceil(start/scene.time_quantum_s)
+        last=math.floor((end-g.duration_s)/scene.time_quantum_s)
+        if not 1<=last-first+1<=MAX_SLOT_COUNT:
             raise OutsideDomain('WINDOW_VOCABULARY')
         target=sources[g.target_id]
         rows.append((g,first,last,target['ra_rad'],target['dec_rad']))
     rows.sort(key=lambda row:(row[1],row[0].name))
     if not 1<=len(rows)<=MAX_SCANS:
         raise OutsideDomain('SEQUENCE_LENGTH')
-    for prev,nxt in zip(rows,rows[1:]):
-        if prev[0].windows[0].end_s>nxt[0].windows[0].start_s:
-            raise OutsideDomain('OVERLAPPING_WINDOWS')
     return rows
 
 
 def state_vector(scene,row,previous_end):
     goal,_,_,ra,dec=row
-    window=goal.windows[0];stations=scene.config['stations']
-    return [math.sin(ra),math.cos(ra),math.sin(dec),math.cos(dec),window.start_s/scene.horizon_s,
-            goal.duration_s/30.,(window.end_s-window.start_s)/60.,(window.start_s-previous_end)/200.,
+    start,end = (goal.windows[0].start_s,goal.windows[0].end_s) if goal.windows else (0.,scene.horizon_s)
+    stations=scene.config['stations']
+    return [math.sin(ra),math.cos(ra),math.sin(dec),math.cos(dec),start/scene.horizon_s,
+            goal.duration_s/30.,(end-start)/60.,(start-previous_end)/200.,
             len(stations)/3.,max(s['settle_s'] for s in stations)/10.,
             min(s['max_az_speed_deg_s'] for s in stations)/10.]
 
@@ -87,9 +87,9 @@ def trajectory(intent,actions):
     return {'states':states,'slots':choices,'slot_counts':counts}
 
 
-def network():
+def network(slot_count=LEGACY_SLOT_COUNT):
     from transformers import DecisionTransformerConfig, DecisionTransformerModel
-    config=DecisionTransformerConfig(state_dim=len(FEATURES),act_dim=SLOTS,hidden_size=32,n_layer=2,n_head=4,
+    config=DecisionTransformerConfig(state_dim=len(FEATURES),act_dim=slot_count,hidden_size=32,n_layer=2,n_head=4,
         n_positions=3*MAX_SCANS,max_ep_len=MAX_SCANS,action_tanh=False,use_cache=False,
         resid_pdrop=0.,attn_pdrop=0.,embd_pdrop=0.)
     return DecisionTransformerModel(config)
@@ -102,7 +102,7 @@ def logits(model,states,slots,desired):
     # the current action and all later tokens. Rewards are terminal, so RtG is constant.
     n=len(states)
     return model(states=torch.tensor(states,dtype=torch.float32)[None],
-        actions=one_hot(torch.tensor(slots),SLOTS).float()[None],
+        actions=one_hot(torch.tensor(slots),model.config.act_dim).float()[None],
         rewards=torch.zeros((1,n,1)),returns_to_go=torch.full((1,n,1),float(desired)),
         timesteps=torch.arange(n)[None],attention_mask=torch.ones((1,n),dtype=torch.long)
         ).action_preds[0]
@@ -121,23 +121,25 @@ def train(intent,context):
     batch=[s for s in samples if s['family_id']==family]
     if not batch:
         raise PlannerError('DECISION_SPLIT_INVALID','Обучающее семейство отсутствует')
-    for sample in batch:
+    slot_count=LEGACY_SLOT_COUNT
+    for sample in samples:
         states,slots,counts=sample['states'],sample['slots'],sample['slot_counts']
         if (not 1<=len(states)==len(slots)==len(counts)<=MAX_SCANS
                 or any(len(v)!=len(FEATURES) or any(type(x) not in (int,float) or not math.isfinite(x) for x in v) for v in states)
-                or any(type(a) is not int or type(c) is not int or not 0<=a<c<=SLOTS for a,c in zip(slots,counts))
+                or any(type(a) is not int or type(c) is not int or not 0<=a<c<=MAX_SLOT_COUNT for a,c in zip(slots,counts))
                 or type(sample['return_to_go']) not in (int,float) or not -1.<=sample['return_to_go']<=1.):
             raise PlannerError('DECISION_TRAJECTORY_INVALID','Несовместимые состояния, действия, маски или награда')
+        slot_count=max(slot_count,max(counts))
     old_threads=torch.get_num_threads()
     try:
         torch.set_num_threads(1)
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(intent.seed)
-            model=network()
+            model=network(slot_count)
             parent_steps=0
             if context.initial_files:
                 parent=context.initial_metadata
-                if (parent['features']!=list(FEATURES) or parent['slot_count']!=SLOTS
+                if (parent['features']!=list(FEATURES) or parent['slot_count']!=slot_count
                         or parent['dataset_id']!=corpus.data['dataset_id'] or parent['family']==family):
                     raise PlannerError('DECISION_TRANSFER_INCOMPATIBLE','Нужны совместимые веса другого обучающего семейства')
                 model.load_state_dict(load_file(context.initial_files['weights'].as_posix()))
@@ -149,7 +151,7 @@ def train(intent,context):
                 context.check()
                 sample=batch[update%len(batch)]
                 scores=logits(model,sample['states'],sample['slots'],sample['return_to_go'])
-                mask=torch.arange(SLOTS)[None,:]>=torch.tensor(sample['slot_counts'])[:,None]
+                mask=torch.arange(slot_count)[None,:]>=torch.tensor(sample['slot_counts'])[:,None]
                 loss=torch.nn.functional.cross_entropy(scores.masked_fill(mask,-torch.inf),torch.tensor(sample['slots']))
                 optimizer.zero_grad()
                 loss.backward()
@@ -160,7 +162,7 @@ def train(intent,context):
             save_file(model.state_dict(),str(path))
             return context.model({'weights':path},steps=len(losses),metadata={
                 'architecture':'transformers.DecisionTransformerModel','architecture_source':'https://arxiv.org/abs/2106.01345',
-                'features':list(FEATURES),'slot_count':SLOTS,'family':family,'dataset_id':corpus.data['dataset_id'],
+                'features':list(FEATURES),'slot_count':slot_count,'family':family,'dataset_id':corpus.data['dataset_id'],
                 'train_episodes':[s['episode_id'] for s in batch],
                 'training_families':sorted({family,*context.initial_metadata.get('training_families',[])}),
                 'training_instances':sorted({*(s['instance_id'] for s in batch),*context.initial_metadata.get('training_instances',[])}),
@@ -179,6 +181,9 @@ def predict(intent,context):
     info={'mode':'return_conditioned_slots','desired_return':desired,'fallback':{'used':False,'reason':None}}
     try:
         rows=scan_sequence(intent)
+        slot_count=context.metadata['slot_count']
+        if not 1<=slot_count<=MAX_SLOT_COUNT or any(last-first+1>slot_count for _,first,last,_,_ in rows):
+            raise OutsideDomain('MODEL_SLOT_VOCABULARY')
         if len(rows)>context.metadata['maximum_scans']:
             raise OutsideDomain('SEQUENCE_LONGER_THAN_TRAINING')
     except OutsideDomain as error:
@@ -189,7 +194,7 @@ def predict(intent,context):
         try:
             torch.set_num_threads(1)
             with torch.random.fork_rng(devices=[]),torch.inference_mode():
-                model=network()
+                model=network(slot_count)
                 model.load_state_dict(load_file(context.files['weights'].as_posix()))
                 model.eval()
                 actions,states,choices=[],[],[]
@@ -304,8 +309,8 @@ class ComparePolicies(ScenarioTask):
                     wall_s=None if method=='graph' else timing, verification_wall_s=timing if method=='graph' else None)
                 row[method]=outcome
             rows.append(row)
-        labels={'gds':'GDS','graph':'Графовый Transformer S06 · сохранённый план',
-                'scratch':'Decision Transformer · с нуля','learned':'Decision Transformer · перенос'}
+        labels={'gds':'GDS','graph':'Графовый Transformer S06, сохранённый план',
+                'scratch':'Decision Transformer, с нуля','learned':'Decision Transformer, перенос'}
         evidence={'records':rows,'dataset_id':cases['dataset_id'],'models':{k:v[2] for k,v in models.items()},
                   'graph_weights_sha256':cases['graph_weights_sha256']}
         differences={}

@@ -424,6 +424,6 @@ print(lower, upper)
 набор различных физических отказов без обоснованных вероятностей нельзя
 автоматически трактовать как такую выборку.
 
-[Исходник линейного оценивания](../../../../src/planner/physics/statistics/linear_gaussian.py)
-· [Исходник статистических функций](../../../../src/planner/physics/statistics/statistics.py)
-· [Радиометрический шум](../instrumentation/receivers.md).
+[Исходник линейного оценивания](../../../../src/planner/physics/statistics/linear_gaussian.py),
+[Исходник статистических функций](../../../../src/planner/physics/statistics/statistics.py),
+[Радиометрический шум](../instrumentation/receivers.md).

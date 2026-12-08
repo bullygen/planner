@@ -55,7 +55,7 @@ def _group_label(key):
         parts.append("Станция " + station)
     if component is not None:
         parts.append(f"Группа {component + 1}")
-    return " · ".join(filter(None, parts)) or "Расчёт модели"
+    return ", ".join(filter(None, parts)) or "Расчёт модели"
 
 
 

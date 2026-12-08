@@ -53,7 +53,7 @@ function choices(value, rule) {
   return Array.isArray(rows) ? [...new Map(rows.filter(row=>typeof row?.[source.value]==='string' && row[source.value].trim()
     && (!source.where || Array.isArray(row[source.where.field]) && row[source.where.field].includes(source.where.contains)))
     .map(row=>({value:row[source.value], label:source.label && row[source.label]
-      ? row[source.label]+' · '+row[source.value] : row[source.value]})).map(row=>[row.value,row])).values()] : [];
+      ? row[source.label]+', '+row[source.value] : row[source.value]})).map(row=>[row.value,row])).values()] : [];
 }
 function parameterChoices(value,path,rule,project,catalogue) {
   const spec=rule['x-parameter-path'], target=read(value,path.slice(0,-1)), name=target?.[spec.input_field];
@@ -75,7 +75,7 @@ function parameterChoices(value,path,rule,project,catalogue) {
     if(typeof item==='boolean' || typeof item==='number' && Number.isFinite(item)){
       if(!prefixes.some(prefix=>same(keys.slice(0,prefix.length),prefix)))return;
       const unit=definition?.['x-unit'], current=typeof item==='boolean'?(item?'Да':'Нет'):String(item);
-      options.push({value:keys,label:labels.join(' · ')+' = '+current+(unit?' '+unit:''),unit,current:item});return;
+      options.push({value:keys,label:labels.join(', ')+' = '+current+(unit?' '+unit:''),unit,current:item});return;
     }
     if(!item || typeof item!=='object')return;
     for(const [key,child] of Object.entries(item)){

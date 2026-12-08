@@ -18,9 +18,9 @@ from planner.storage.local_project_store import digest
 def prepare_target_event(schedule, event, *, window_s, goal_ids=None):
     """Создать DRAFT и receipt, сохранив начатые действия и границы окна.
 
-target содержит source, duration_s, windows_s, contract, orientation, optional.
-Обязательность и научная ценность задаются явно: срочность не заменяет priority.
-"""
+    В target указывают source, duration_s, contract, orientation и optional.
+    Известные ограничения видимости можно передать в windows_s.
+    """
     require_checked(schedule)
     if schedule.scenario.scenario != "spacecraft" or not isinstance(event, dict) or event.get("type") != "add_target_of_opportunity":
         raise PlannerError("MISSION_EVENT_UNSUPPORTED", "Эта операция добавляет ToO в сценарий spacecraft")
@@ -54,14 +54,15 @@ target содержит source, duration_s, windows_s, contract, orientation, op
             raise ValueError("low_priority_too")
         if source["low_priority_too"] and not target["optional"]:
             raise ValueError("low-priority ToO must be optional")
-        windows = [TimeWindow(name=f"too-window-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(target["windows_s"])]
+        windows = [TimeWindow(name=f"too-window-{i}", start_s=a, end_s=b)
+                   for i, (a, b) in enumerate(target.get("windows_s", []))]
         if any(w.start_s < at_s or w.end_s > schedule.scenario.horizon_s for w in windows):
             raise ValueError("past/horizon")
         goal = observation_goal(source, duration_s=target["duration_s"], windows=windows,
                                 contract=target["contract"], orientation=target["orientation"],
                                 time_quantum_s=schedule.scenario.time_quantum_s, optional=target["optional"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise PlannerError("MISSION_EVENT_TARGET_INVALID", "Задайте источник ToO, окна, экспозицию и физический контракт; low-priority ToO должен допускать пропуск") from exc
+        raise PlannerError("MISSION_EVENT_TARGET_INVALID", "Проверьте источник ToO, экспозицию и физический контракт. Для low-priority ToO разрешите пропуск") from exc
     if goal.name in {g.name for g in candidate.goals.get_items()}:
         raise PlannerError("MISSION_EVENT_DUPLICATE", "Цель уже зарегистрирована в этом плане")
     catalogue = candidate.scenario.config["sources"]

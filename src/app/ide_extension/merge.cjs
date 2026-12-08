@@ -68,7 +68,7 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
       } else if (status.conflict || status.changed || file.local !== file.incoming) {
         const previous = status.changed || status.conflict ? file.local : file.incoming;
         await vscode.commands.executeCommand('vscode.diff', comparison(path, previous ?? ''), target,
-          'APS: ' + path + (status.deleted ? ' · предлагается удаление' : ' · результат слияния'));
+          'APS: ' + path + (status.deleted ? ', предлагается удаление' : ', результат слияния'));
       }
     }
     await retain('aps.sourceMerge', { preview, staged });

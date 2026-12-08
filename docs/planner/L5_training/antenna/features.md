@@ -101,4 +101,4 @@ assert telemetry_features({'time_s': 30.}) == {}
 и происхождение меток описаны в [подготовке данных](../DATA.md).
 Исходник преобразований — [features.py](../../../../src/planner/plugins/training/graph_transformer/environment/antenna/features.py).
 
-[Навигация по руководству](../../README.md) · [Примеры для блокнота](../../TUTORIALS.md).
+[Навигация по руководству](../../README.md), [Примеры для блокнота](../../TUTORIALS.md).

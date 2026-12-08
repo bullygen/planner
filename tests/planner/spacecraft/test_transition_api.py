@@ -297,3 +297,64 @@ def test_msb_task_saves_json_result_and_reopens_without_new_msb_operation(tmp_pa
     assert "check_spacecraft_transition" not in planner.describe_operations()
     store.save(planner.project.name, planner.project)
     assert store.open(planner.project.name).get_item(result.name).data == result.data
+
+
+def test_native_duration_is_measured_before_rounding_to_execution_slots(tmp_path):
+    import gds
+
+    value = source()
+    del value.scenario.config["transition"]["duration_grid_s"]
+    twin = MeasuredFixture(tmp_path, required=2.2)
+    callbacks = SpacecraftCallbacks(value.scenario, value.goals.get_items(), twin)
+    result = callbacks.transition(SimpleNamespace(after=0, start_seconds=0., state=[1.], context=[]))
+    assert result.status == gds.DurationStatus.FEASIBLE
+    assert result.seconds == 3.
+    evidence = callbacks.transition_measurements[result.certificate]
+    assert evidence["native_reported_duration_s"] == 2.2
+    assert evidence["requested_duration_s"] == 3.
+    assert evidence["measurement_source"] == "SOAP.OutputInfo.ACTUAL_DURATION"
+
+
+def test_shared_schedule_materializes_measured_turns_without_moving_observations(tmp_path):
+    from planner.plugins.twin.spacecraft.spacecraft_transition import complete_projected_pointing
+
+    value = source()
+    del value.scenario.config["transition"]["duration_grid_s"]
+    goals = value.goals.get_items()
+    actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
+                      start_s=g.windows[0].start_s, duration_s=g.duration_s,
+                      resources=g.resources, parameters=g.parameters) for g in goals]
+    local = ScheduleCandidate(name="projected", scenario=value.scenario, goals=value.goals.clone(), actions=actions)
+    controls, error = complete_projected_pointing(local, MeasuredFixture(tmp_path, required=2.2))
+    assert error is None
+    assert [a.start_s for a in local.actions if a.kind == "point"] == [5., 13.]
+    assert [row["duration_s"] for row in controls if row["kind"] == "slew"] == [3., 3.]
+    assert {a.goal_id for a in local.actions} == {g.name for g in local.goals.get_items()}
+
+
+def test_measured_slew_waits_for_observed_angular_settling(tmp_path):
+    class SettlingTwin(MeasuredFixture):
+        def simulate_nominal(self, schedule, seed):
+            output = super().simulate_nominal(schedule, seed)
+            horizon = schedule.scenario.horizon_s
+            target = output.final_state["quaternion_wxyz"]
+            # The native slew reports completion at two seconds. Its angular rate
+            # first falls within the configured observation tolerance at five.
+            for second in range(1, int(horizon)+1):
+                output.telemetry.append({"table": "ephemeris", "time_s": second,
+                                         **dict(zip(("quat_w", "quat_x", "quat_y", "quat_z"), target))})
+                rate = [0. if second >= 5 else .1, 0., 0.]
+                output.telemetry.append({"table": "telemetry", "time_s": second,
+                                         **dict(zip(("omega_x", "omega_y", "omega_z"), rate))})
+            output.final_state["angular_velocity_body_rad_s"] = rate
+            return output
+
+    value = source()
+    del value.scenario.config["transition"]["duration_grid_s"]
+    callbacks = SpacecraftCallbacks(value.scenario, value.goals.get_items(), SettlingTwin(tmp_path))
+    result = callbacks.transition(SimpleNamespace(after=0, start_seconds=0., state=[1.], context=[]))
+    assert result.status == gds.DurationStatus.FEASIBLE
+    assert result.seconds == 5.
+    receipt = callbacks.transition_measurements[result.certificate]
+    assert receipt["native_reported_duration_s"] == 2.
+    assert receipt["requested_duration_s"] == 5.

@@ -4,7 +4,7 @@ from planner.domain.preferences import action_suitability, pair_suitability
 
 
 class SuitabilityTrace:
-    """Keep actual unary callback values and supplied slot weights, bounded per solve."""
+    """Keep bounded samples of the constraint and preference values returned to GDS."""
 
     def __init__(self, horizon, origin_s, quantum_s):
         self.horizon, self.origin_s, self.quantum_s = horizon, origin_s, quantum_s

@@ -16,6 +16,7 @@ from planner.client.project_inputs import apply_input_versions, preparation_cont
 from planner.client.project_inputs import version_changes
 from planner.domain import ArtifactRef, BenchmarkRun, DataProduct, DatasetManifest, ExperimentIntent, MissionProject
 from planner.errors import PlannerError
+from planner.plugins.experiment.experiment_system import system_schema
 from planner.plugins.science.astrometry.ariadna_inputs import references
 from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
 from planner.storage.local_project_store import ProjectStore, digest
@@ -111,6 +112,19 @@ def heldout_cases(source, project, reference):
                             'dataset_id':reference.dataset_hash})
 
 
+def prepare_new_session(project):
+    """Построить сеанс на той же сети. Метки и контрольные случаи хранят условия исходного обучения."""
+    session = project.get_item('earth-rotation-session')
+    session.initial_schedule = None
+    for goal in session.goals.get_items():
+        goal.windows = []
+    world = project.get_item('network-world')
+    world.data_schema = system_schema()
+    for observation in world.data['observations']:
+        observation.pop('window_s', None)
+    return apply_input_versions(project, INPUT_VERSIONS)
+
+
 def make_project(*, source_root=None, source_project='s06-graph-transformer', file_refs=None, packet=None):
     """Скопировать измеренные обучающие последовательности и физические входы независимых сеансов."""
     if packet is not None:
@@ -135,7 +149,7 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
         pinned = references(science['delay_model'])
         if {key: ref.to_dict() for key, ref in pinned.items()} != file_refs:
             raise ValueError('Для подготовки нужны те же закреплённые файлы ARIADNA, что и в пакете S06')
-        return apply_input_versions(project,INPUT_VERSIONS)
+        return prepare_new_session(project)
     if source_root is None:
         raise ValueError('Для создания входов передайте хранилище S06 или закреплённый пакет')
     store=ProjectStore(source_root); original=store.open(source_project)
@@ -151,7 +165,7 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
     project=MissionProject(name='return-conditioned-sessions')
     for item in (physical,world,corpus,holdouts):
         project.add_item(item)
-    return apply_input_versions(project,INPUT_VERSIONS)
+    return prepare_new_session(project)
 
 
 INPUT_VERSIONS = {}

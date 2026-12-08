@@ -49,7 +49,7 @@ def axis_rate_samples(movement, start, scan, at_end, *, direction_at=None):
     return [samples[t] for t in sorted(samples)]
 
 
-def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sample_axis_rates=False) -> tuple[list, list, dict, list]:
+def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sample_axis_rates=False, station_transition=None) -> tuple[list, list, dict, list]:
     """Пересчитать причинную последовательность по всем станциям с исходного состояния.
 
 Каждое scan проверяется на всём интервале. Отказ не выдаёт успешное измерение;
@@ -114,7 +114,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                     if pair not in directions:
                         directions[pair]=TrajectoryDirection(trajectories[action.target_id],station,scenario.epoch_utc,eop)
                     options={'direction_at':directions[pair]}
-                movement = transition(station, state, source, scenario.epoch_utc, state["ready_s"], eop,**options)
+                movement = (station_transition or transition)(station, state, source, scenario.epoch_utc, state["ready_s"], eop, **options)
                 ready = state["ready_s"] + movement["duration_s"]
                 if ready > action.start_s + 1e-6:
                     raise PlannerError("SLEW_TOO_LONG", "Перенаведение не завершается до скана", required_start_s=ready)
@@ -215,9 +215,14 @@ class AntennaTwin:
         result.trajectories={name:input_trajectory(value) for name,value in inputs.items()}
         return result
 
+    def station_transition(self, station, state, source, epoch_utc, start_s, eop, **options):
+        """Integrate the selected station's drive to acquisition and settling."""
+        return transition(station, state, source, epoch_utc, start_s, eop, **options)
+
     def drive_trace(self, schedule, *, condition_assessment=None):
         """Execute this instance's drive model for the supplied station programme."""
         return antenna_trace(schedule, trajectories=self.trajectories, condition_assessment=condition_assessment,
+                             station_transition=self.station_transition,
                              sample_axis_rates=schedule.scenario.config.get('sample_axis_rates',False))
 
     @measured_engine_method('l3_simulator_calls')

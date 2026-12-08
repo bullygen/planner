@@ -36,7 +36,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <dialog ref={dialog} className="goals-dialog" aria-labelledby="goals-title" onCancel={event => { event.preventDefault(); close(); }}>
-    <header><div><h2 id="goals-title">Программа действий</h2><span>{entity.name} · заданий {rows.length} · источников {sources.length}</span></div>
+    <header><div><h2 id="goals-title">Программа действий</h2><span>{entity.name}, заданий {rows.length}, источников {sources.length}</span></div>
       <button autoFocus onClick={close} aria-label="Закрыть таблицу целей">Закрыть ×</button></header>
     <nav className="board-modes" role="tablist" aria-label="Программа и каталог">
       <button role="tab" aria-selected={tab === 'goals'} aria-pressed={tab === 'goals'} onClick={() => { setTab('goals'); setPage(0); }}>Задания</button>
@@ -50,7 +50,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
       <button onClick={download}>Скачать выбранную таблицу JSON</button></div>
     <p className="subtle">Задание ссылается на источник: один источник может иметь много наблюдений. Коллекции можно генерировать в Python; открытие таблицы не запускает программу.</p>
     {tab === 'goals' ? <>
-    <div className="goals-body"><div className="goals-table-scroll"><table><caption>Наблюдения и другие цели · найдено {matches.length}</caption>
+    <div className="goals-body"><div className="goals-table-scroll"><table><caption>Наблюдения и другие цели, найдено {matches.length}</caption>
       <thead><tr><th>ID / описание</th><th>Вид</th><th>Объект</th><th>Приборы / ресурсы</th><th>Окно, с</th><th>Длительность, с</th></tr></thead>
       <tbody>{matches.slice(current * 50, current * 50 + 50).map(row => <tr key={row.key} aria-selected={selected === row.key}>
         <td><button onClick={() => setSelected(row.key)} aria-label={'Открыть цель ' + readableName(row.id,'Действие')}>{readableName(row.id,'Действие')}</button>
@@ -61,9 +61,9 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
       </tr>)}</tbody></table>{!matches.length && <p>Нет целей, соответствующих фильтру.</p>}</div>
       {chosen && <aside className="goal-details window-content"><header><h3>{readableName(chosen.id,'Действие')}</h3><button onClick={() => setSelected(null)}>Скрыть описание</button></header>
         {chosenSource && chosen.value.target_id === chosenSource.id && <section aria-label="Объект наблюдения">
-          <h4>{chosenSource.title} · {chosenSource.id}</h4>
+          <h4>{chosenSource.title}, {chosenSource.id}</h4>
           {chosenSource.component ? <pre>{shownJson(chosenSource.component)}</pre> : <p>Описание объекта недоступно.</p>}
-          {chosenSource.bindings.map((binding, index) => <p key={index}>Вход модели: {binding.input_ref} · {binding.object_id}</p>)}
+          {chosenSource.bindings.map((binding, index) => <p key={index}>Вход модели: {binding.input_ref}, {binding.object_id}</p>)}
           <button onClick={() => { setSourceQuery(chosenSource.id); setTab('sources'); setPage(0); }}>Открыть в каталоге источников</button>
         </section>}
         {descriptor && actions?.world && actions.context ? <SourceCollection context={actions.context} name={entity.name}
@@ -76,7 +76,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
           <p>Правки остаются в черновике. Закройте таблицу и сохраните новую версию мира.</p></SourceCollection>
           : <pre>{shownJson(chosen.value)}</pre>}
       </aside>}
-    </div></> : <div className="goals-body"><div className="goals-table-scroll"><table><caption>Каталог объектов · найдено {sourceMatches.length}</caption>
+    </div></> : <div className="goals-body"><div className="goals-table-scroll"><table><caption>Каталог объектов, найдено {sourceMatches.length}</caption>
       <thead><tr><th>ID</th><th>Название</th><th>Вид</th><th>Вход модели / object_id</th><th>Задания</th></tr></thead>
       <tbody>{sourceMatches.slice(current * 50, current * 50 + 50).map(source => <tr key={source.id} aria-selected={source.id === sourceId}>
         <td><button onClick={() => setSourceId(source.id)}>{readableName(source.id,'Источник')}</button></td><td>{readableName(source.title,'Источник')}</td><td>{source.kind}</td>
@@ -84,7 +84,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
         <td><button aria-label={'Задания источника ' + source.id} onClick={() => { setTargetFilter(source.id); setQuery(''); setKind(''); setTab('goals'); setPage(0); }}>{source.requests}</button></td>
       </tr>)}</tbody></table>{!sourceMatches.length && <p>Нет источников, соответствующих фильтру.</p>}</div>
       {chosenSource && <aside className="goal-details window-content"><header><h3>{chosenSource.title}</h3><button onClick={() => setSourceId(null)}>Скрыть описание</button></header>
-        <p>ID: {chosenSource.id} · заданий: {chosenSource.requests}</p>
+        <p>ID: {chosenSource.id}, заданий: {chosenSource.requests}</p>
         {chosenSource.component ? <pre>{shownJson(chosenSource.component)}</pre>
           : <p>Есть ссылка из задания; описание объекта не входит в выбранную коллекцию или недоступно.</p>}
         {actions && chosenSource.component && <button onClick={() => { close(); actions.select({ section: 'component', id: chosenSource.id }); }}>Описание объекта мира</button>}

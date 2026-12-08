@@ -39,4 +39,4 @@ python3 scripts/local_check.py -- /path/to/venv/bin/python -I scripts/app/check_
 
 Локальная работа в Python без приложения — в
 [установке planner](../../planner/deployment/LIBRARY.md).
-[Навигация приложения](../README.md) · [Состояние реализации](../PROGRESS.md).
+[Навигация приложения](../README.md), [Состояние реализации](../PROGRESS.md).

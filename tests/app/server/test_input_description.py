@@ -36,6 +36,28 @@ def test_description_is_scoped_to_pinned_input_and_does_not_publish_or_compute(c
     assert users['editor'].get(path, params=query).json()['objects'] == value['objects']
 
 
+def test_description_lists_stations_without_opening_the_scientific_input_file(clients, monkeypatch):
+    app, users = clients
+    owner = users['owner']
+    created = owner.post('/api/v1/projects', json={}).json()
+    project, revision = created['project_id'], created['revision']
+    base = '/api/v1/projects/' + project + '/branches'
+    owner.post(base, json={'revision': revision, 'branch_id':'work'}).raise_for_status()
+    reference = app.state.store.put_artifact(project, bytes(5 * 1024**2), role='project-input')
+    entity = custom_network(owner.get('/api/catalogue').json())
+    entity['scenario']['config']['science'] = {'delay_model': {'file_refs': {'ephemeris': reference.to_dict()}}}
+    accepted = owner.post(base + '/work/configure', json={'base_revision': revision, 'entity':entity})
+    accepted.raise_for_status()
+    original = app.state.store.read_artifact
+    def read_small(project_id, ref):
+        assert ref.sha256 != reference.sha256, 'The station catalogue does not need the ephemeris'
+        return original(project_id, ref)
+    monkeypatch.setattr(app.state.store, 'read_artifact', read_small)
+    response = owner.get(base + '/work/input-description', params={'revision':accepted.json()['revision'],'object_name':entity['name']})
+    assert response.status_code == 200, response.text
+    assert any('carrier' in obj['roles'] for obj in response.json()['objects'])
+
+
 def test_large_artifact_is_rejected_before_materialization(clients, monkeypatch):
     app, users = clients
     owner = users['owner']
@@ -56,3 +78,32 @@ def test_large_artifact_is_rejected_before_materialization(clients, monkeypatch)
     rejected = owner.get(url + '/branches/work/input-description', params={'revision': accepted.json()['revision'], 'object_name': 'large'})
     assert rejected.status_code == 400 and rejected.json()['code'] == 'INPUT_DESCRIPTION_REQUIRES_JOB'
     assert app.state.jobs.list() == []
+
+
+def test_passport_form_uses_only_declared_values_in_model_units(clients):
+    from planner.plugins.parameters import FORMAT, ParameterRegistry, registry_product
+    _, users = clients
+    owner = users['owner']
+    created = owner.post('/api/v1/projects', json={}).json()
+    base = '/api/v1/projects/' + created['project_id'] + '/branches'
+    owner.post(base, json={'revision': created['revision'], 'branch_id':'work'}).raise_for_status()
+    record = dict(parameter_id='solar.array_area', label='Площадь', quantity='area', unit='m2', value=7.5, parameter_bounds=None,
+        source_kind='user_assumption', source_url_or_ref='bench', retrieval_date='2026-12-08',
+        calibration_status='not_calibrated', coverage=['unit'], model_assumptions=['учебный замер'])
+    registry = ParameterRegistry.from_dict(dict(schema_version=FORMAT, registry_id='solar', configuration_id='unit',
+        revision=2, model_fidelity='parameter_only', validity_scope='structural',
+        parameters=[record, dict(record, parameter_id='solar.efficiency_bol', label='КПД', quantity='dimensionless', unit='1',
+                                 value=None, parameter_bounds=[0,1], unknown_reason='Нет измерения')]))
+    entity = registry_product(registry)
+    accepted = owner.post(base + '/work/configure', json={'base_revision':created['revision'],'entity':entity.to_dict()})
+    accepted.raise_for_status()
+    query = {'revision':accepted.json()['revision'],'object_name':entity.name}
+    path = base + '/work/passport-fields'
+    response = owner.get(path, params=query)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['revision'] == 2 and result['configuration_id'] == 'unit'
+    assert result['fields'][0]['path'] == ['resources','solar_array','area_m2']
+    assert result['fields'][0]['value'] == 7.5 and result['fields'][0]['unit'] == 'm2'
+    assert result['fields'][1]['value'] is None
+    assert users['stranger'].get(path, params=query).status_code == 404

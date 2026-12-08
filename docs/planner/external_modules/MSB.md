@@ -433,4 +433,4 @@ print(result)
 [сохранение результата](../../../src/planner/runtime/results.py),
 [общие операции](../../../src/planner/operations/workflow.py),
 [ScenarioTask](../../../src/planner/ports/tasks.py).
-[Навигация по примерам](../TUTORIALS.md) · [Форматы данных](../architecture/DATA.md).
+[Навигация по примерам](../TUTORIALS.md), [Форматы данных](../architecture/DATA.md).

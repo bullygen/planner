@@ -64,7 +64,7 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
   return <section className={'hosted-ide' + (opened ? ' is-open' : '')} aria-label="IDE проекта">
     <div className="hosted-ide-toolbar"><button disabled={!!pending || !branch.access.capabilities.includes('edit')} onClick={() => void connect()}>
       {pending === 'open' ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть code-server'}</button>
-      {opened && <><span>{branch.branch_id} · code-server{opened.isolation === 'TRUSTED_LOCAL_FIXTURE' ? ' · локальная проверка' : ''}</span>
+      {opened && <><span>{branch.branch_id}, code-server{opened.isolation === 'TRUSTED_LOCAL_FIXTURE' ? ', локальная проверка' : ''}</span>
         <button disabled={!!pending} onClick={() => { setOpened(null); onVisible(null); }}>Закрыть панель IDE</button>
         {opened.can_stop && <button disabled={!!pending} onClick={() => void stop()}>{pending === 'stop' ? 'Остановка…' : 'Остановить IDE'}</button>}</>}
     </div>

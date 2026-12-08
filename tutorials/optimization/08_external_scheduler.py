@@ -11,7 +11,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from planner.runtime.extensions import ExampleTemplate
-from planner.domain import Action, ExperimentIntent, TimeWindow, Violation
+from planner.domain import Action, ExperimentIntent, Violation
 from planner.errors import PlannerError
 from planner.integration import Module, plugin
 
@@ -28,7 +28,7 @@ from planner.domain import (
 from planner.physics.astrometry.geometry import times
 
 def build_experiment(*, seed=42, scan_count=8):
-    """Явные входы этого опыта: три антенны, четыре источника и окна сканов."""
+    """Явные входы этого опыта: три антенны, четыре источника и длительность экспозиции."""
     epoch = "2026-10-09T00:00:00Z"
     instant = times(epoch, 0., 0.)
     meridian = float(erfa.era00(instant.ut1.jd1, instant.ut1.jd2))
@@ -50,7 +50,7 @@ def build_experiment(*, seed=42, scan_count=8):
                for i, (offset, declination) in enumerate(((-.65, 10), (.6, 15), (-.25, 70), (.4, -5)))]
     horizon = float(scan_count * 120 + 60)
     config = {
-        "description": "Учебная геометрия и ограничения движения; не каталог физических станций",
+        "description": "Учебные станции с заданными координатами и пределами движения приводов",
         "sources": sources, "stations": stations, "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.},
         "minimum_stations_per_science_scan": 3, "scan_duration_range_s": [20., 30.],
         "geometry_step_s": 5., "constraints": [], "target_observations_per_day": 1400,
@@ -69,9 +69,7 @@ def build_experiment(*, seed=42, scan_count=8):
     goals = Goals(name="goals")
     for index in range(scan_count):
         goals.add(ObservationGoal(name=f"scan-{index}", target_id=sources[index % len(sources)]["source_id"],
-                                  kind="science_scan", duration_s=25., resources=[s["station_id"] for s in stations],
-                                  windows=[TimeWindow(name="window", start_s=60. + index * 120,
-                                                      end_s=100. + index * 120)]))
+                                  kind="science_scan", duration_s=25., resources=[s["station_id"] for s in stations]))
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
 
 
@@ -177,17 +175,22 @@ ScipySlotScheduler = scheduler_module.engine
 
 
 def example_intent(*, seed=42):
-    """Два скана одной учебной области неба; три возможных интервала, наука выключена."""
+    """Два скана одной учебной области неба. Сеть проверяет исполнение каждого скана."""
     intent = build_experiment(seed=seed, scan_count=2)
     intent.name = WORKFLOW
     intent.scenario.horizon_s = 360.
     intent.scenario.profile.scheduler = WORKFLOW
+    # Сетка учитывает экспозицию и время успокоения приводов. Движение
+    # антенн к выбранному направлению проверит модель сети.
+    exposure = max(goal.duration_s for goal in intent.goals.get_items())
+    settle = max(station['settle_s'] for station in intent.scenario.config['stations'])
+    quantum = intent.scenario.time_quantum_s
+    duration = math.ceil((exposure + settle) / quantum) * quantum
+    count = int(intent.scenario.horizon_s // duration)
     intent.scenario.config.setdefault('module_parameters', {})[WORKFLOW] = {
-        'slots_s': [60., 180., 300.], 'slot_duration_s': 30.,
-        'preferred_start_s': {'scan-0': 60., 'scan-1': 180.}}
+        'slots_s': [i * duration for i in range(1, count)], 'slot_duration_s': duration}
     for goal in intent.goals.get_items():
         goal.target_id = 'source-0'
-        goal.windows = [TimeWindow(name='visible-window', start_s=60., end_s=330.)]
     return intent
 
 

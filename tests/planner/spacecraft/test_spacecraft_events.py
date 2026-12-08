@@ -81,6 +81,14 @@ def context():
     return plan, event, twin
 
 
+def test_new_transient_needs_no_proposed_observation_start(context):
+    parent, event, _ = context
+    del event['target']['windows_s']
+    draft, receipt = prepare_target_event(parent, event, window_s=[1260., 3000.])
+    assert draft.goals.get(receipt['target_goal_id']).windows == []
+    assert receipt['at_s'] == 600.
+
+
 def test_event_replays_frozen_prefix_preserves_future_and_renews_configuration(context):
     parent, event, twin = context
     original = parent.to_dict()

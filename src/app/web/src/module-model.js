@@ -1,7 +1,7 @@
 // Installed engine selection; no DOM adapters or global state.
-const roles = [['outer', 'L1 · Оптимизация'], ['scheduler', 'L2 · Расписание'],
-  ['twin', 'L3 · Цифровой двойник'], ['observation', 'L4 · Измерения'], ['science', 'L4 · Обработка'],
-  ['training', 'L5 · Обучение']];
+const roles = [['outer', 'L1. Оптимизация'], ['scheduler', 'L2. Расписание'],
+  ['twin', 'L3. Цифровой двойник'], ['observation', 'L4. Измерения'], ['science', 'L4. Обработка'],
+  ['training', 'L5. Обучение']];
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
 function scene(value) {
   return value?.type === 'ExperimentIntent' ? value.scenario : value?.type === 'ScenarioSnapshot' ? value : null;

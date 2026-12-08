@@ -13,7 +13,7 @@ def finite(value):
 def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world=None, executed=(), trace=None, participants=()):
     from planner.runtime.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
     from aps_app.projects.calendar_axes import axis_ticks, clock_ticks, utc_labels
-    from aps_app.projects.calendar_solver import domain_bands, origins
+    from aps_app.projects.calendar_solver import origins
     horizon = plan.scenario.horizon_s
     start = 0. if start_s is None else start_s
     end = horizon if end_s is None else end_s
@@ -74,7 +74,6 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     for row in rows:
         row['activities'] = visible_activities(row['activities'], row['start_s'], row['duration_s'], by_action.get(row['id'], ()))
     search = plan.diagnostics.get('gds_search_view')
-    bands = domain_bands(search,start,end)
     if isinstance(search, dict) and search.get('schema')=='gds-search-view-1':
         quantum = search.get('quantum_s')
         if finite(quantum) and quantum>0:
@@ -88,13 +87,10 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
             diagnostics['last_candidate_violation_count'] = len(failures)
             if type(plan.diagnostics.get('physical_checks')) is int:
                 diagnostics['physical_checks'] = plan.diagnostics['physical_checks']
-    for band in bands:
-        band['resources'] = [roles.plan_resource_id(r) for r in band['resources']]
     displayed = {part['actor'] for row in rows for part in row['activities']}
     displayed.update(move['actor'] for move in movements)
-    displayed.update(resource for band in bands for resource in band['resources'])
     return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed},
-            'drive_intervals':movements, 'solver_origin':origins(plan),'domain_bands':bands,
+            'drive_intervals':movements, 'solver_origin':origins(plan),
             'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
             'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),

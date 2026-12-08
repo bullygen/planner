@@ -98,7 +98,7 @@ ScipyPlanOptimizer.optimize(intent, variables, evaluator, directory,
 | --- | --- |
 | `intent` | Исходная задача с критериями и физическими условиями |
 | `variables` | Границы и виды изменяемых величин для `DecisionCodec` |
-| `evaluator` | Функция приложения, возвращающая настоящий `PlanEvaluation` |
+| `evaluator` | Функция приложения, возвращающая `PlanEvaluation` |
 | `directory` | Каталог сохранённых оценок |
 | `maxiter` | Максимальное число поколений после начальной популяции, от 0 до 10 |
 | `popsize` | Множитель размера популяции SciPy, от 5 до 50 |
@@ -199,7 +199,7 @@ assert engine.spec.kind == 'outer'
 print(engine.spec.plugin_id)
 ```
 
-Второй запускает настоящий малый поиск и повторяет его с теми же входами.
+Второй пример дважды запускает оптимизацию на одних входах.
 Количество операций `evaluate` берётся из журнала затрат приложения:
 
 <!-- example: runnable external_l1_real_search_and_cache -->

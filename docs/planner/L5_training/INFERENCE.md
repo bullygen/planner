@@ -277,7 +277,7 @@ features=None)` формирует `partial_plan`, `current_state` и `valid_act
 [запрос L1](../../../src/planner/plugins/training/graph_transformer/inference/outer_request.py)
 и [подготовка записи модели](../../../src/planner/plugins/training/graph_transformer/model/model_artifacts.py).
 
-[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).
+[Навигация по руководству](../README.md), [Примеры для блокнота](../TUTORIALS.md).
 
 ### Проверить собственные веса до регистрации
 

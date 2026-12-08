@@ -60,4 +60,4 @@ with TemporaryDirectory() as directory:
 
 Объект бюджета сам по себе не выделяет CPU/RAM и не создаёт cgroup. Серверная политика и наблюдение за процессами описаны в [приложении](../../app/deployment/RESOURCES.md).
 
-[Python API](API.md) · [Примеры](../TUTORIALS.md).
+[Python API](API.md), [Примеры](../TUTORIALS.md).

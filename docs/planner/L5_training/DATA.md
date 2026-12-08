@@ -326,4 +326,4 @@ assert scaling['scale'] == [5., 1.]
 [паспорт набора](../../../src/planner/plugins/training/graph_transformer/data/manifests.py)
 и [последовательности операций](../../../src/planner/plugins/training/graph_transformer/workflow/pipelines.py).
 
-[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).
+[Навигация по руководству](../README.md), [Примеры для блокнота](../TUTORIALS.md).

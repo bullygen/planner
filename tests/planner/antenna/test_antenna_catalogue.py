@@ -56,6 +56,10 @@ def test_msb_import_and_explicit_candidates_preserve_template(tmp_path):
     assert template.to_dict() == before and result.initial_schedule is None
     goal = result.goals.get("one")
     assert goal.optional and (goal.windows[0].start_s, goal.windows[0].end_s) == (45., 100.)
+    unplaced = {key: value for key, value in requests[0].items() if key not in {"preferred_start_s", "flexibility_s"}}
+    from_catalogue = planner.run_task(template, catalogue_name=catalogue.name, scan_intents=[unplaced], task='generate_antenna_candidates')
+    assert from_catalogue.goals.get("one").windows == []
+    assert from_catalogue.initial_schedule is None and from_catalogue.decisions == {}
     assert result.scenario.config["sources"] == catalogue.data["sources"]
     assert store.read_artifact(project.name, catalogue.artifacts["source"]) == DATA
     assert DataProduct.from_dict(catalogue.to_dict()).to_dict() == catalogue.to_dict()
@@ -76,6 +80,11 @@ def test_proposals_are_seeded_bounded_and_do_not_claim_visibility():
     assert first == propose_scan_intents(scenario, **parameters)
     assert [r["preferred_start_s"] for r in first] == [60., 120., 180., 240.]
     assert all(r["optional"] for r in first)
+    independent = dict(parameters)
+    del independent["flexibility_s"]
+    free = propose_scan_intents(scenario, **independent)
+    assert [r["source_id"] for r in free] == [r["source_id"] for r in first]
+    assert all("preferred_start_s" not in request and "flexibility_s" not in request for request in free)
     with pytest.raises(PlannerError, match="ANTENNA_CANDIDATE_BUDGET"):
         propose_scan_intents(scenario, **(parameters | {"max_candidates": 2}))
 

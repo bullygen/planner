@@ -91,32 +91,31 @@ $$
 ## Программа нескольких сканов
 
 Аргументы `--icrf3` и `--programme` открывают собственную программу с
-табличными координатами. Пользователь задаёт источники, станции, длительность
-и окна; GDS и механика сети проверяют фактическую исполнимость. Пример ниже
+табличными координатами. Пользователь задаёт источники, станции и длительность экспозиции; GDS и механика сети проверяют фактическую исполнимость. Пример ниже
 записывает программу для эпохи открытого туториала. Для другого сеанса
-задайте собственные источники и окна.
+укажите каталог и горизонт наблюдений.
 
 ```python
 import json
 from pathlib import Path
 
-slots = [
-    ('ICRF J073019.1-114112', 60),
-    ('ICRF J080248.0+180949', 220),
-    ('ICRF J083155.0+084743', 380),
-    ('ICRF J070001.5+170921', 540),
-    ('ICRF J083740.2+245423', 700),
-    ('ICRF J080512.8-011113', 860),
-    ('ICRF J075052.0+123104', 1020),
-    ('ICRF J074640.4+273459', 1180),
+sources = [
+    'ICRF J073019.1-114112',
+    'ICRF J080248.0+180949',
+    'ICRF J083155.0+084743',
+    'ICRF J070001.5+170921',
+    'ICRF J083740.2+245423',
+    'ICRF J080512.8-011113',
+    'ICRF J075052.0+123104',
+    'ICRF J074640.4+273459',
 ]
 programme = {
     'horizon_s': 1280,
     'scan_intents': [
-        {'candidate_id': 'scan-' + letter, 'source_id': source, 'preferred_start_s': start,
-         'duration_s': 25, 'flexibility_s': 10, 'optional': False,
+        {'candidate_id': 'scan-' + letter, 'source_id': source,
+         'duration_s': 25, 'optional': False,
          'station_ids': ['synthetic-0', 'synthetic-1', 'synthetic-2']}
-        for letter, (source, start) in zip('abcdefgh', slots, strict=True)
+        for letter, source in zip('abcdefgh', sources, strict=True)
     ],
 }
 Path('programme.json').write_text(json.dumps(programme, indent=2))

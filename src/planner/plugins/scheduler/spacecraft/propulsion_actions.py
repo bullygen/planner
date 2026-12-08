@@ -34,7 +34,7 @@ def stabilization_after_dump(delta_v_mm_s, *, policy):
     return result
 
 
-def dump_and_stabilize(*, name, window, dump_duration_s, stabilization_duration_s, policy, delta_v_measure,
+def dump_and_stabilize(*, name, window=None, dump_duration_s, stabilization_duration_s, policy, delta_v_measure,
                        target_quaternion_wxyz, pointing_tolerance_rad, wheel_residual_limits_nms,
                        angular_rate_limit_rad_s, dump_power_w, stabilization_power_w):
     """Две связанные цели и constraint соседства; длительность затем подтверждает L3.
@@ -61,11 +61,11 @@ def dump_and_stabilize(*, name, window, dump_duration_s, stabilization_duration_
     common = {"produces_observations": False, "stabilization_policy": policy, "delta_v_measure": delta_v_measure}
     goals = Goals(name=name)
     goals.add(ObservationGoal(name=dump, kind="momentum_dump", target_id="spacecraft", duration_s=dump_duration_s,
-        resources=["spacecraft"], windows=[window.clone()],
+        resources=["spacecraft"], windows=[window.clone()] if window is not None else [],
         parameters=dict(common, soap={"kind": "dump"}, stabilization_goal_id=stabilize,
                         max_residual_wheel_momentum_nms=list(wheel_residual_limits_nms), additional_power_w=dump_power_w)))
     goals.add(ObservationGoal(name=stabilize, kind="stabilize_after_dump", target_id="spacecraft", duration_s=stabilization_duration_s,
-        resources=["spacecraft"], windows=[window.clone()],
+        resources=["spacecraft"], windows=[window.clone()] if window is not None else [],
         parameters=dict(common, **reference, soap={"kind": "stop"}, dump_goal_id=dump, requires_pointing=True,
                         max_angular_rate_rad_s=angular_rate_limit_rad_s, additional_power_w=stabilization_power_w)))
     constraint = {"name": name + ":adjacent", "kind": "hard", "approval_state": "draft",

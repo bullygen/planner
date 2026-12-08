@@ -49,6 +49,15 @@ def iter_system_executions(planner, execution, *, input_refs=None):
         check_budget()
         native,mapping = programs[name]
         projected,_ = project_schedule(common.schedule,native,mapping)
+        controls = common.provenance.get("model_controls", {}).get(name)
+        if controls:
+            from planner.domain import Action
+            from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
+            for record in controls:
+                control = Action.from_dict(record)
+                projected.actions.append(control)
+                projected.goals.add(goal_for_transition(control))
+            projected.actions.sort(key=lambda action: (action.start_s, action.name))
         expected = schedule_hash(projected)
         receipt = receipts[name]
         if receipt['schedule_hash'] != expected:

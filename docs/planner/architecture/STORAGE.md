@@ -9,7 +9,7 @@
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from planner.domain import ObservationGoal, TimeWindow
+from planner.domain import ObservationGoal
 from planner.storage.local_project_store import ProjectStore
 
 with TemporaryDirectory() as directory:
@@ -18,8 +18,7 @@ with TemporaryDirectory() as directory:
     project = store.create('my-observations', title='Мои наблюдения')
     version = project.fingerprint()
     goal = ObservationGoal(name='exposure', kind='point', target_id='my-source',
-        duration_s=10., resources=['my-instrument'],
-        windows=[TimeWindow(name='allowed', start_s=0., end_s=30.)])
+        duration_s=10., resources=['my-instrument'])
     project.add_item(goal)
     # Сохраняется намерение, ещё без физической модели и проверки исполнения.
     store.save(project.name, project, expected_fingerprint=version)

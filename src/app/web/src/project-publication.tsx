@@ -12,7 +12,7 @@ export function SoapTables({tables}: {tables: Branch['soap_tables']}) {
   if (!tables) return null;
   if (!tables.length) return <p>В этой ревизии нет закреплённых таблиц SOAP. Для запуска потребуются входы модели.</p>;
   return <details><summary>Таблицы SOAP в ревизии ({tables.length})</summary>
-    <ul>{tables.map(table => <li key={table.name}>{table.name} · {table.size_bytes.toLocaleString('ru-RU')} байт</li>)}</ul>
+    <ul>{tables.map(table => <li key={table.name}>{table.name}, {table.size_bytes.toLocaleString('ru-RU')} байт</li>)}</ul>
   </details>;
 }
 

@@ -172,7 +172,7 @@ try {
     { timeout: 15000 }).toBe(mode === 'script' ? 'DataProduct' : 'PipelineDefinition');
   // The HTTP commit can precede receipt delivery to the extension. Wait for
   // its acknowledged state before issuing the next interactive command.
-  await expect(page.locator('.statusbar')).toContainText(mode === 'script' ? 'APS: work · v4' : 'APS: work · v3');
+  await expect(page.locator('.statusbar')).toContainText(mode === 'script' ? 'APS: work, v4' : 'APS: work, v3');
   await mark('applied_ms');
   await command(mode === 'script' ? 'APS: Запустить принятую программу' : 'APS: Запустить принятый граф на worker');
   await expect.poll(async () => (await (await api.get(wsPath + '/jobs')).json()).jobs.length, { timeout: 20000 }).toBe(1);

@@ -7,6 +7,7 @@ Model output — предложение и прогноз, не physical certifi
 import math
 import pickle
 import time
+from copy import deepcopy
 
 import numpy as np
 import torch
@@ -477,8 +478,8 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                 for proposal in proposals[:limit]:
                     control_progress(planner, stage="neural_repair", completed=stats["repair_calls"])
                     plan = ScheduleCandidate(name="neural-proposal", scenario=intent.scenario.clone(), goals=intent.goals.clone(),
-                        blocks=[block.clone() for block in intent.blocks],
-                        actions=proposal["actions"], repaired_decisions={"preferred_starts_s": {a.goal_id: a.start_s for a in proposal["actions"]}})
+                        blocks=[block.clone() for block in intent.blocks], provenance={"action_schema": "goal-order-1.0"},
+                        actions=proposal["actions"], repaired_decisions=deepcopy(intent.decisions))
                     stats["solver_calls"] += 1
                     stats["repair_calls"] += 1
                     repaired = scheduler.repair(plan, DynamicConstraintFeedback(name="neural-proposal"))

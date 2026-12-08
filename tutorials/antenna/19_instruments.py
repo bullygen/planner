@@ -148,20 +148,13 @@ def build_world():
     return source, system
 
 
-def build_goals(*, count=1, first_start_s=60., spacing_s=50., window_width_s=50., duration_s=20.):
-    """Одна коллекция из Python: не надо заполнять форму каждой цели.
-
-    Горизонт проекта охватывает последнее окно. Доступность носителя
-    для выбранных окон проверяется при планировании. Эта функция не проверяет физическую выполнимость и не запускает L2.
-    В реальной программе исходные строки могут приходить из таблицы/каталога.
-    """
+def build_goals(*, count=1, duration_s=20.):
+    """Каждая заявка задаёт цель, два приёмника и длительность общей экспозиции."""
     if type(count) is not int or count < 0:
         raise ValueError('count должен быть неотрицательным целым числом')
     return [{'id': 'common-exposure' if index == 0 else f'exposure-{index:05d}',
              'target_id': 'target', 'instrument_ids': ['receiver_a', 'receiver_b'],
-             'duration_s': duration_s,
-             'window_s': [first_start_s + index * spacing_s,
-                          first_start_s + index * spacing_s + window_width_s]}
+             'duration_s': duration_s}
             for index in range(count)]
 
 
@@ -169,7 +162,7 @@ def build_inputs(*, count=1):
     """Собрать явный мир и коллекцию целей; совместимая точка подготовки входов."""
     source, system = build_world()
     rows = build_goals(count=count)
-    horizon_s = max(source.scenario.horizon_s, max((row['window_s'][1] for row in rows), default=0.))
+    horizon_s = max(source.scenario.horizon_s, sum(row['duration_s'] for row in rows))
     source.scenario.horizon_s = horizon_s
     system.data['horizon_s'] = horizon_s
     system.data['observations'] = rows
@@ -199,8 +192,7 @@ def run_experiment(planner, project):
     execution = planner.simulate(plan)
     # aps:end simulation
     products = []
-    # Этот цикл — обычный пользовательский код. Конструктор v1 не анализирует
-    # его и не превращает молча в несколько выдуманных прямоугольников.
+    # Для каждого приёмника используем его измерительную модель и seed шума.
     for identity, seed in [('receiver_a', 17), ('receiver_b', 23)]:
         data = planner.run_task(execution, task='synthesize_instrument', instrument_id=identity, seed=seed)
         science = planner.infer(data)

@@ -41,10 +41,10 @@ try{
   await expect.poll(()=>fig.evaluate(el=>new Set((el.data??[]).filter(t=>t.mode==='lines+markers' && t.x.length>1).map(t=>t.xaxis)).size),
     {timeout:16000}).toBe(3);
   const projection=await fig.evaluate(el=>({
-    starts:el.data.find(t=>t.name==='Разрешённые старты GDS').base, lengths:el.data.find(t=>t.name==='Разрешённые старты GDS').x,
-    goal:el.data.find(t=>t.name==='Окно цели').base,range:el._fullLayout.xaxis.range,
+    overlays:el.data.filter(t=>['Разрешённые старты GDS','Окно цели'].includes(t.name)).map(t=>t.name),
+    range:el._fullLayout.xaxis.range,
     inputRoles:[...el.querySelectorAll('g.annotation text')].map(t=>t.textContent)}));
-  if(!projection.starts.includes(60)||!projection.lengths.includes(15)||!projection.goal.includes(50) ||
+  if(projection.overlays.length ||
     projection.range.join(',')!=='40,105')throw Error(JSON.stringify(projection));
   await page.screenshot({path:path.join(dir,'constraint-calendar.png')});
   if(requests.some(r=>r.includes('/calendar/solver?')))throw Error('Network requested with only curves selected');
@@ -61,15 +61,14 @@ try{
     const tools=el.parentElement.querySelector('.below-schedule').getBoundingClientRect();
     return tools.top>=lane.bottom && tools.bottom<=next.top;
   })).toBe(true);
-  for(const name of ['Граф ограничений','Таблица условий','Сеть и веса'])await toolbar.getByRole('button',{name,exact:true}).click();
+  for(const name of ['Граф ограничений','Таблица условий','Решение сети GDS'])await toolbar.getByRole('button',{name,exact:true}).click();
   const inspector=dialog.getByRole('region',{name:'Диагностика решателя'});
   await expect(inspector).toContainText('Начало разрешено с 60 секунд',{timeout:10000});
   await expect(inspector.getByRole('region',{name:'Таблица условий'}).getByRole('table')).toContainText('50–95 с');
   await expect(inspector).toContainText('start >= 60');
   await inspector.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,'constraint-values.png')});
-  await expect(inspector.getByLabel('Вариант сети')).toBeVisible();
-  await expect(inspector.locator('.csp-diagram')).toHaveCount(2);
-  await inspector.getByLabel('Вариант сети').selectOption({index:1});
+  await expect(inspector.getByRole('table',{name:'Назначения GDS'})).toBeVisible();
+  await expect(inspector.locator('.csp-diagram')).toHaveCount(1);
   await inspector.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,'constraint-network.png')});
   if(errors.length)throw Error(JSON.stringify(errors));
   await writeFile(path.join(dir,'browser.json'),JSON.stringify({job,projection,errors,

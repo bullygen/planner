@@ -6,8 +6,9 @@ from copy import deepcopy
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from planner.domain import ObservationGoal, TimeWindow
+from planner.domain import ObservationGoal
 from planner.errors import PlannerError
+from planner.runtime.system_timing import request_windows
 from planner.physics.spacecraft.orientation import validate_virk_configuration
 
 
@@ -144,7 +145,6 @@ def prepare_transfers(source, context, goals):
             raise PlannerError(
                 "SYSTEM_TRANSFER_UNSUPPORTED", "Нужны носитель, наземный приёмник и длительность контакта"
             )
-        start, end = request["window_s"]
         station = rx["object_id"][8:]
         parameters = {
             "soap": {"kind": "none"},
@@ -170,7 +170,7 @@ def prepare_transfers(source, context, goals):
                 kind="downlink_" + item["channel_id"],
                 target_id=station,
                 duration_s=request["duration_s"],
-                windows=[TimeWindow(name="allowed", start_s=start, end_s=end)],
+                windows=request_windows(request),
                 resources=["brtk_" + item["channel_id"]],
                 parameters=parameters,
                 optional=False,

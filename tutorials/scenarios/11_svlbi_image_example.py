@@ -21,23 +21,20 @@ from planner.domain import (
     Goals,
     ObservationGoal,
     ScenarioSnapshot,
-    TimeWindow,
 )
 from planner.physics.astrometry.geometry import times
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
-    """Физический вход этого примера: все параметры аппарата заданы здесь.
+    """Учебная модель аппарата для SOAP.
 
-    Это контрольные инженерные числа, а не подтверждённый паспорт аппарата.
-    Заменяйте начальное состояние, массу, геометрию и приводы согласованно.
-    Внешние файлы ниже содержат научные таблицы; конфигурация аппарата из них
-    не загружается. SoapAdapter проверяет наличие файлов в своей папке Files.
+    Для своего аппарата задайте начальное состояние, массу, геометрию и
+    характеристики приводов по его паспорту. Орбитальные таблицы и эфемериды
+    SoapAdapter читает из файлов, перечисленных в filenames.
     """
     return {
-        # UTC; interval — горизонт физического расчёта, step — шаг интегратора,
-        # output_step — период сохранения телеметрии. Все три величины в секундах.
-        # Шаг L2 задаётся отдельно: он не заменяет шаг интегрирования SOAP.
+        # Начало задано по UTC. Интервал расчёта, шаг интегрирования и период
+        # записи телеметрии указаны в секундах. Сетку планирования задаёт L2.
         "simulation": {
             "start_time": "2014-08-23T08:29:43.000",
             "interval": interval_s,
@@ -53,7 +50,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
             "quaternion": [0.1260455, -0.933031, 0.2089708, 0.2643803],
             "angular_velocity": [0.0, 0.0, 0.0],  # rad/s в осях корпуса.
             "inertia_tensor": [15560.0, 17560.0, 20560.0],  # Главные моменты, kg*m^2.
-            "mass": 3236.0,  # Масса расчётного тела, kg; не масса отдельного прибора.
+            "mass": 3236.0,  # Масса аппарата в сборе, кг.
         },
         "geometry": {
             # Плоские поверхности в осях корпуса: центры в m относительно центра
@@ -157,7 +154,6 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
     """
     import math
     from copy import deepcopy
-    from planner.domain import TimeWindow
     import erfa
     from planner.domain import EngineProfile, ExperimentIntent
     from planner.physics.astrometry.geometry import apparent_direction
@@ -201,17 +197,11 @@ def build_interferometry_input(*, seed=42, scan_count=6, service_s=2.0):
         scan_duration_s=10.0,
         service_s=service_s,
         calibration_duration_s=10.0,
-        window_start_s=0.0,
-        window_end_s=horizon - 2.0,
         bands=["GP3"],
         routine_parameters=parameters,
         calibration_parameters=calibration,
         service_parameters={"additional_power_w": 20.0},
     )
-    start = 0.0
-    for goal in goals.get_items():
-        goal.windows = [TimeWindow(name="reference", start_s=start, end_s=start + goal.duration_s)]
-        start += goal.duration_s
     scenario.horizon_s = horizon
     scenario.config["soap_payload"]["simulation"]["interval"] = horizon
     scenario.config["constraints"] = constraints
@@ -265,8 +255,6 @@ def observation_sequence(
     scan_duration_s,
     service_s,
     calibration_duration_s,
-    window_start_s,
-    window_end_s,
     bands,
     routine_parameters,
     calibration_parameters,
@@ -283,7 +271,7 @@ def observation_sequence(
     """
     import math
     from copy import deepcopy
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
 
     if (
@@ -294,13 +282,12 @@ def observation_sequence(
         or any(
             (
                 type(v) not in (float, int) or not math.isfinite(v)
-                for v in (scan_duration_s, service_s, calibration_duration_s, window_start_s, window_end_s)
+                for v in (scan_duration_s, service_s, calibration_duration_s)
             )
         )
         or (not 10 <= scan_duration_s <= 300)
         or (service_s < 1)
         or (calibration_duration_s <= 0)
-        or (not 0 <= window_start_s < window_end_s)
     ):
         raise PlannerError("SCAN_BATCH_INVALID", "Нарушены scan/service/calibration интервалы")
     if (
@@ -326,7 +313,6 @@ def observation_sequence(
                 kind=kind,
                 duration_s=duration,
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="science-window", start_s=window_start_s, end_s=window_end_s)],
                 parameters=deepcopy(parameters),
             )
         )
@@ -400,7 +386,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     import math
     import numpy as np
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal, TimeWindow
+    from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
@@ -480,7 +466,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
             "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
         },
         "transition": {
-            "duration_grid_s": [10.0, 30.0, 60.0, 120.0],
             "angular_rate_tolerance_rad_s": 1e-05,
             "max_native_evaluations": 100,
             "routine_parameters": {"additional_power_w": 0.0},
@@ -521,7 +506,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     )
     goals = Goals(name="spacecraft-demo-goals")
     for index in range(scan_count):
-        start = float(2 + index * (exposure_s + 2))
         goals.add(
             ObservationGoal(
                 name=f"point-{index}",
@@ -529,7 +513,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 kind="point",
                 duration_s=float(exposure_s),
                 resources=["spacecraft"],
-                windows=[TimeWindow(name="window", start_s=start, end_s=start + exposure_s)],
                 parameters={
                     "soap": {"kind": "stop"},
                     "target_quaternion_wxyz": quaternion,
@@ -544,7 +527,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
 
-# Ресурсная модель ниже дополняет SOAP, а не заменяет его динамику:
+# Параметры питания, накопителей, тепловой модели и топлива:
 # battery: заряд/ёмкость/резерв в Ah, напряжение в V, КПД безразмерны;
 # storage: ёмкости в byte, mapping связывает полосы приёмников с накопителями;
 # formatter/base_power_w: мощности в W; числа здесь — явные допущения примера;
@@ -648,7 +631,7 @@ def build_antenna_input(*, seed=42, scan_count=8):
     ]
     horizon = float(scan_count * 120 + 60)
     config = {
-        "description": "Учебная геометрия и ограничения движения; не каталог физических станций",
+        "description": "Учебные станции с заданными координатами и пределами движения приводов",
         "sources": sources,
         "stations": stations,
         "eop": {"xp_rad": 0.0, "yp_rad": 0.0, "dut1_s": 0.0},
@@ -706,7 +689,6 @@ def build_antenna_input(*, seed=42, scan_count=8):
                 kind="science_scan",
                 duration_s=25.0,
                 resources=[s["station_id"] for s in stations],
-                windows=[TimeWindow(name="window", start_s=60.0 + index * 120, end_s=100.0 + index * 120)],
             )
         )
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
@@ -813,7 +795,7 @@ def science_settings(source_id):
     }
 
 
-def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, scan_count=4, gap_s=35, station_count=1, file_refs=None):
+def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, scan_count=4, gap_s=0, station_count=1, file_refs=None):
     """Вернуть совместную программу сканов и поворотов с запасом орбиты для ARIADNA.
 
     ephemeris_path — местный файл JPL; eop_path — местный C04 рядом с каталогами.
@@ -825,42 +807,19 @@ def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, scan_count=4, ga
     ground, delay = ground_inputs(ephemeris_path, eop_path, seed=seed, file_refs=file_refs)
     intent = build_interferometry_input(seed=seed, scan_count=scan_count)
     scene, config = intent.scenario, intent.scenario.config
-    # Пауза перед каждой следующей парой «обслуживание + скан».
-    # По обоим краям остаются узлы орбиты для интерполяции внешней ARIADNA.
-    # Первый наземный slew начинается из парковки. Перед сменой направления
-    # оставляем окно для поворота аппарата, длительность проверяет SOAP в GDS.
+    # Состав групп задаёт порядок сканов. Время подготовки направления
+    # зависит от состояния аппарата и привода станции на выбранном префиксе.
     config["transition"]["idle_hold_parameters"] = {"additional_power_w":0.}
-    offset = 140.
-    previous = None
-    slews = []
-    for goal in intent.goals.get_items():
-        if goal.kind == "service_scan":
-            if previous is not None:
-                offset += gap_s
-                if previous != goal.target_id:
-                    duration = 60.
-                    offset += duration
-                    stop = goal.windows[0].start_s + offset
-                    target = goal.parameters["target_quaternion_wxyz"]
-                    slews.append(ObservationGoal(name="turn-for-"+goal.name,kind="slew",target_id=goal.target_id,
-                        resources=["spacecraft"],duration_s=duration,
-                        windows=[TimeWindow(name="slew-window",start_s=stop-duration,end_s=stop)],
-                        parameters={"soap":{"kind":"slew","quaternion_wxyz":target},
-                                    "target_quaternion_wxyz":target,"pointing_at_end":True,"transition_to":goal.name,
-                                    "pointing_tolerance_rad":goal.parameters["pointing_tolerance_rad"],
-                                    "produces_observations":False,"additional_power_w":0.}))
-            previous = goal.target_id
-        for window in goal.windows:
-            window.set({"start_s": window.start_s + offset, "end_s": window.end_s + offset})
-    for slew in slews:
-        intent.goals.add(slew)
-    scene.horizon_s += offset + 20.
+    scene.horizon_s = 600. + max(0, scan_count-4)*100.
+    if gap_s:
+        for rule in config["constraints"]:
+            expr = rule["expression"]
+            if expr["after"].startswith("service-for-"):
+                expr["min_gap_s"] = float(gap_s)
     config["soap_payload"]["simulation"]["interval"] = scene.horizon_s
     config["soap_timeout_s"] = 15.0
     config["transition"]["max_native_evaluations"] = 40
     config["resources"] = resource_inputs(scene.horizon_s)
-    science_scan = next((goal for goal in intent.goals.get_items() if goal.kind == "science_scan"))
-    begin, end = (science_scan.windows[0].start_s, science_scan.windows[0].end_s)
     source = config["sources"][0]
     candidates = []
     for template, station in zip(config["stations"], ground.config["stations"], strict=True):
@@ -877,16 +836,12 @@ def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, scan_count=4, ga
             "sefd": "explicit synthetic sensitivity",
             "availability": "declared tutorial interval",
         }
-        if visibility(
-            source,
-            candidate,
-            scene.epoch_utc,
-            begin,
-            end,
-            eop_values(config),
-            step_s=1.0,
-            retain_samples=False,
-        )["visible"]:
+        # Достаточно одного видимого интервала для экспозиции; выбор времени остаётся у GDS.
+        step = scene.time_quantum_s
+        exposure = next(g.duration_s for g in intent.goals.get_items() if g.kind == "science_scan")
+        if any(visibility(source, candidate, scene.epoch_utc, slot*step, slot*step+exposure,
+                          eop_values(config), step_s=exposure, retain_samples=False)["visible"]
+               for slot in range(math.floor((scene.horizon_s-exposure)/step)+1)):
             candidates.append(candidate)
     if not candidates:
         raise PlannerError("DEMO_GEOMETRY_UNAVAILABLE", "Ни одна заданная станция не видит учебный скан")
@@ -931,7 +886,7 @@ def make_world(intent):
     for name, receiver in config["svlbi_receivers"].items():
         carrier = receiver["carrier"]
         location = "борт" if carrier=="spacecraft" else next(c["title"] for c in components if c["id"]==carrier)
-        components.append({"id":name, "title":"Приёмник "+receiver["band"]+" · "+location, "kind":"receiver", "roles":["instrument"]})
+        components.append({"id":name, "title":"Приёмник "+receiver["band"]+", "+location, "kind":"receiver", "roles":["instrument"]})
         bindings.append({"component_id":name, "input_ref":intent.name, "object_id":"instrument:"+name})
         mounts.append({"instrument_id":name,"carrier_id":carrier,"position_m":[0.,0.,0.],"quaternion_wxyz":[1.,0.,0.,0.]})
     for source in config["sources"]:
@@ -939,7 +894,7 @@ def make_world(intent):
         components.append({"id": sid, "title": sid, "kind": "sky_source", "roles": ["target"]})
         bindings.append({"component_id": sid, "input_ref": intent.name, "object_id": "source:" + sid})
     observations = [{"id": g.name, "target_id": g.target_id, "instrument_ids": list(config["svlbi_receivers"]),
-                     "window_s": [g.windows[0].start_s, g.windows[0].end_s], "duration_s": g.duration_s}
+                     "duration_s": g.duration_s}
                     for g in intent.goals.get_items() if g.kind in {"science_scan", "calibration_scan"}]
     return compose_experiment("space-ground-array", system_id="Интерферометр космос–Земля",
         epoch_utc=scene.epoch_utc, horizon_s=scene.horizon_s, components=components, model_bindings=bindings,
@@ -1056,7 +1011,7 @@ def main():
     parser.add_argument("--search", action="store_true", help="Провести поиск L1 с вычислением физики и изображения для вариантов")
     parser.add_argument("--stages", action="store_true", help="Выполнить и сохранить отдельные шаги графа")
     parser.add_argument("--scans", type=int, default=4, help="Число научных сканов, после каждой тройки — калибровка")
-    parser.add_argument("--gap-s", type=int, default=35, help="Промежуток между группами обслуживания и скана, с")
+    parser.add_argument("--gap-s", type=int, default=0, help="Промежуток между группами обслуживания и скана, с")
     parser.add_argument("--stations", type=int, default=1, help="Максимум видимых наземных станций")
     args = parser.parse_args()
     intent = make_intent(args.ephemeris, args.eop, scan_count=args.scans, gap_s=args.gap_s, station_count=args.stations)

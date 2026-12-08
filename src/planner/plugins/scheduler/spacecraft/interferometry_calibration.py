@@ -125,7 +125,7 @@ def calibration_options(scenario, goals, original):
         try:
             duration, roll, tolerance = (contract[k] for k in ("duration_s", "roll_rad", "pointing_tolerance_rad"))
             power, bands, streams = (contract[k] for k in ("additional_power_w", "bands", "recording_streams"))
-            windows = contract["windows_s"]
+            windows = contract.get("windows_s", [[0., scenario.horizon_s]])
             if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (duration, roll, tolerance, power))
                     or duration <= 0 or not 0 < tolerance < math.pi or power < 0
                     or not contract["provenance"] or set(bands) != set(request["bands"])
@@ -163,7 +163,9 @@ def calibration_options(scenario, goals, original):
                 for key, value in zip(science_sources, qualities, strict=True)}
         goal = original.clone()
         goal.target_id, goal.duration_s = sid, float(duration)
-        goal.windows = [TimeWindow(name=f"calibration-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(windows)]
+        free_horizon = 'windows_s' not in contract and not original.windows and windows == [(0., scenario.horizon_s)]
+        goal.windows = [] if free_horizon else [
+            TimeWindow(name=f"calibration-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(windows)]
         # Сохранять пользовательские связи и параметры других подключённых
         # операций; заменить только физические поля выбранного приёмника.
         goal.parameters = deepcopy(original.parameters)
@@ -232,7 +234,7 @@ Prefix без будущей calibration не объявляет её выпол
                         or support.parameters != expected["service"].parameters
                         or support.target_id != action.target_id)
                     or action.duration_s != expected["goal"].duration_s
-                    or not any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s for w in expected["goal"].windows)):
+                    or expected["goal"].windows and not any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s for w in expected["goal"].windows)):
                 raise PlannerError("SVLBI_CALIBRATION_QUALITY_INVALID", "Калибратор, измерения или контракт не подходят этому скану")
             sources = resolved_sources(scenario)
             request = calibration_request(goal, scenario)

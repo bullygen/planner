@@ -8,7 +8,7 @@ from planner.errors import PlannerError
 from planner.plugins.scheduler.optimization.statistics import count_gds
 
 
-def install_network_weights(problem, provider, *, version, capture=None):
+def install_network_weights(problem, provider, *, version):
     """Подключить функцию (compiled, binary_state) → gds.NetworkWeights.
 
     Callback получает все выбранные нейроны, в том числе промежуточные строки
@@ -24,10 +24,6 @@ def install_network_weights(problem, provider, *, version, capture=None):
     def calculate(compiled, state):
         """Считать реальные вызовы, включая завершившиеся исключением."""
         count_gds(network_weight_provider_calls=1)
-        weights = provider(compiled, state)
-        if capture is not None:
-            from planner.plugins.scheduler.optimization.search_view import capture_weights
-            capture_weights(capture, compiled, state, weights)
-        return weights
+        return provider(compiled, state)
 
     problem.set_network_weight_provider(calculate, version)

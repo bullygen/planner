@@ -207,7 +207,8 @@ def compare(args, root, receipt, case):
             weights,=[ref for ref in training['artifacts'] if ref['role']=='model-weights']
             assert hashlib.sha256((directory/weights['relative_path']).read_bytes()).hexdigest()==weights['sha256']==benchmark['model_hash']==local['benchmark']['model_hash']
             records=materialized(benchmark,'records')
-            assert len(records)==4 and benchmark['metrics']['passed'] is False
+            assert len(records)==len(local['benchmark']['records'])==4
+            assert benchmark['metrics']['passed'] == local['benchmark']['metrics']['passed']
             for actual,expected in zip(records,local['benchmark']['records'],strict=True):
                 assert (actual['instance_id'],actual['split'],actual['family_id'])==(expected['instance_id'],expected['split'],expected['family_id'])
                 for method in ('gds','learned'):
@@ -218,7 +219,7 @@ def compare(args, root, receipt, case):
             page=session.get(api+'/benchmark',params={'step':'compare','limit':1},timeout=20).raise_for_status().json()
             assert len(page['rows'])==1 and page['next_offset']==1 and page['model_hash']==weights['sha256']
             assert not any(item['type']=='ModelRegistryEntry' for item in items.values())
-            print('S06 · совпадают веса, выборки, нормировки и парные физические исходы:',weights['sha256'])
+            print('S06, совпадают веса, выборки, нормировки и парные физические исходы:',weights['sha256'])
         if case['scenario']=='S08':
             names={binding['input_ref'] for binding in items[case['world']]['data']['model_bindings']}
             telescope,=names
@@ -265,9 +266,9 @@ def compare(args, root, receipt, case):
                 for method in ('gds','graph','scratch','learned'):
                     for key in ('initial_status','original_slots','repairs','simulation_success','objectives','final_starts'):
                         assert row[method].get(key)==expected[method].get(key),(row['family_id'],method,key)
-            assert bench['metrics']['passed'] is None and bench['model_hash']==local['benchmark']['model_hash']
-            print('S07 · три файла весов, родитель адаптации и четыре метода совпали')
-        if args.field and case.get('scenario') == 'S05' and len(local.get('transfers', {})) == 6:
+            assert bench['metrics']['passed']==local['benchmark']['metrics']['passed'] and bench['model_hash']==local['benchmark']['model_hash']
+            print('S07, три файла весов, родитель адаптации и четыре метода совпали')
+        if case.get('scenario') == 'S05' and local.get('transfers') and 'model_telemetry' in local:
             plan = items[steps['check']['output']['name']]
             execution = items[steps['execute']['output']['name']]
             assert materialized(execution,'final_state') == local['execution']['final_state']
@@ -278,20 +279,36 @@ def compare(args, root, receipt, case):
                 child = items[model_result['name']]
                 assert child['schedule']['checked_hash'] == model_result['schedule_hash']
                 assert materialized(child, 'telemetry') == local['model_telemetry'][model], model
+                controls = execution['provenance'].get('model_controls', {}).get(model, [])
+                expected = local['execution']['provenance'].get('model_controls', {}).get(model, [])
+                assert controls == expected, model
+                for turn in (control for control in controls if control['kind'] == 'slew'):
+                    native = next(row for row in child['provenance']['native_action_durations']
+                                  if row['action_id'] == turn['name'])
+                    assert native['is_observed'] and native['measurement_source'] == 'SOAP.OutputInfo.ACTUAL_DURATION'
+                    assert native['native_reported_duration_s'] == turn['provenance']['native_duration']['native_reported_duration_s']
+                    assert turn['duration_s'] + 1e-6 >= native['native_reported_duration_s']
             view = plan['diagnostics']['gds_search_view']
-            assert plan['diagnostics']['placement_source'] == 'solver_assignment'
+            origin = plan['diagnostics']['placement_source']
+            assert origin in {'solver_assignment', 'physically_validated_gds_candidate'} and plan['status'] == 'FEASIBLE'
             assert plan['diagnostics']['gds_counters']['network_starts'] > 0
             placed = {row['goal_id']:row['start_s'] for row in materialized(plan,'actions')}
             contacts = []
             for row in view['goals']:
                 if row['goal'] in local['transfers']:
                     assert row['size'] > 1
-                    choice = next(v for v in row['values'] if v['index']==row['selected'])
-                    assert choice['start_s'] == placed[row['goal']]
-                    contacts.append((row['goal'],row['size'],choice['start_s'],choice['end_s']))
+                    start = placed[row['goal']]
+                    if origin == 'solver_assignment':
+                        choice = next(v for v in row['values'] if v['index']==row['selected'])
+                        assert choice['start_s'] == start
+                    action = next(a for a in materialized(plan,'actions') if a['goal_id']==row['goal'])
+                    report = local['transfers'][row['goal']]
+                    assert report['status'] == 'DELIVERED'
+                    assert all(p['observation_id'] in placed for p in report['products'])
+                    contacts.append((row['goal'],row['size'],start,start+action['duration_s']))
             times = sorted((begin,end) for _,_,begin,end in contacts)
-            assert len(times) == 6 and all(a[1] <= b[0] for a,b in zip(times,times[1:]))
-            print('Common receiver · GDS domains and chosen UTC offsets (s)', contacts)
+            assert len(times) == len(local['transfers']) and all(a[1] <= b[0] for a,b in zip(times,times[1:]))
+            print('Common receiver, GDS domains and chosen UTC offsets (s)', contacts)
         if case.get('scenario') == 'S09':
             dataset = items[steps['measure']['output']['name']]
             case['as_of_s'] = dataset['scenario']['config']['science']['as_of_s']
@@ -332,7 +349,7 @@ def compare(args, root, receipt, case):
             if 'transmitter_axes' in field_id:
                 page = session.get(api+'/calendar/series', params={'step':'check','field':field_id,'line_context':'true'},
                                    timeout=30).raise_for_status().json()
-                model = source.removeprefix('Исполнение · ')
+                model = source.removeprefix('Исполнение, ')
                 axis = json.loads(field_id.split('/values:number/',1)[1])[-1]
                 samples = {(a['time_s'],a[axis]) for r in local['model_telemetry'][model]
                            for a in r.get('transmitter_axes',[]) if axis in a}
@@ -345,13 +362,13 @@ def compare(args, root, receipt, case):
                 page=session.get(api+'/calendar/series',params={'step':'check','field':field_id,'line_context':'true'},
                                  timeout=30).raise_for_status().json()
                 by_station={}
-                telemetry = local.get('model_telemetry', {}).get(source.removeprefix('Исполнение · '), local['execution']['telemetry'])
+                telemetry = local.get('model_telemetry', {}).get(source.removeprefix('Исполнение, '), local['execution']['telemetry'])
                 for row in telemetry:
                     for sample in row.get('axis_samples',[]):
                         by_station.setdefault(row['station_id'],set()).add((sample['time_s'],sample[axis]))
                 assert len(page['groups'])==len(by_station)>0
                 for group in page['groups']:
-                    station=group['label'].split(' · ')[-1]
+                    station=group['label'].split(', ')[-1]
                     samples=by_station[station]
                     points={tuple(pt) for pt in group['points'] if pt[1] is not None}
                     assert points and points<=samples

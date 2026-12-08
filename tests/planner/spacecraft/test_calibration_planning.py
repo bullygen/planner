@@ -39,6 +39,16 @@ def program(*, optional=False):
     return intent
 
 
+def test_single_dish_calibrator_uses_observing_horizon_without_proposed_time():
+    intent = program()
+    for contract in intent.scenario.config['calibration']['contracts'].values():
+        contract.pop('windows_s')
+    science = intent.goals.get_items()[0]
+    options, _ = calibration_options(intent.scenario, science)
+    assert [row['goal'].target_id for row in options] == ['cal']
+    assert options[0]['goal'].windows == []
+
+
 class TwinFixture:
     """Только проверка I/O. Реальную механику подтверждает отдельный native tutorial."""
 

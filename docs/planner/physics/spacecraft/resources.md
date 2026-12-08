@@ -284,6 +284,6 @@ spacecraft_resource_trace(
 
 Полный пример с явными физическими входами: [код для блокнота](../../../../tutorials/spacecraft/15_radiometer_example.py).
 
-[Мощность солнечной батареи](../../../../src/planner/physics/spacecraft/solar.py)
-· [Ресурсный расчёт](../../../../src/planner/plugins/twin/spacecraft/spacecraft_resources.py)
-· [Тепловая модель](../../../../src/planner/plugins/twin/spacecraft/spacecraft_thermal.py).
+[Мощность солнечной батареи](../../../../src/planner/physics/spacecraft/solar.py),
+[Ресурсный расчёт](../../../../src/planner/plugins/twin/spacecraft/spacecraft_resources.py),
+[Тепловая модель](../../../../src/planner/plugins/twin/spacecraft/spacecraft_thermal.py).

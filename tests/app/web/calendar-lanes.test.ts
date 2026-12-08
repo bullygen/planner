@@ -5,10 +5,10 @@ import {calendarLanes} from '../../../src/app/web/src/calendar-lanes.ts';
 test('an adjacent service and scan share a lane; an overlapping edit gets its own lane',()=>{
   const actions=[{id:'service',resources:['spacecraft'],start_s:20,duration_s:2},
     {id:'scan',resources:['spacecraft','antenna'],start_s:22,duration_s:10}];
-  const base=calendarLanes(actions,[],{},false);
+  const base=calendarLanes(actions,{},false);
   assert.deepEqual(base.rows,['spacecraft','antenna']);
   assert.equal(base.assigned.get('spacecraft')?.get('scan'),0);
-  const edit=calendarLanes(actions,[{resources:['antenna']}],{scan:{start_s:21,duration_s:10}},true);
+  const edit=calendarLanes(actions,{scan:{start_s:21,duration_s:10}},true);
   assert.deepEqual(edit.rows,['Обзор','spacecraft','spacecraft','antenna']);
   assert.equal(edit.assigned.get('spacecraft')?.get('scan'),2);
   assert.equal(edit.assigned.get('antenna')?.get('scan'),3);
@@ -22,7 +22,7 @@ test('declared antenna motion and two overlapping transmissions keep selectable 
     {id:'c',mode:'transmit',start_s:12,duration_s:3},
   ].map(slot=>({...slot,resources:['tx']}));
   for(const slots of [intervals,intervals.toReversed()]){
-    const {assigned,motionRows,contactLabels}=calendarLanes(slots,[],{},false);
+    const {assigned,motionRows,contactLabels}=calendarLanes(slots,{},false);
     const rows=assigned.get('tx')!;
     assert.deepEqual(['a','b','c','follow'].map(k=>rows.get(k)),[0,1,0,2]);
     assert.deepEqual([...motionRows],[2]);
@@ -33,13 +33,13 @@ test('declared antenna motion and two overlapping transmissions keep selectable 
 test('concurrent transmitter contacts and drive intervals have stable, separately selectable lanes',()=>{
   const slot=(id:string,start_s:number,duration_s:number,motion=false)=>({id,resources:['radio'],start_s,duration_s,motion});
   const slots=[slot('tx-2',20,2),slot('track-1',2,5,true),slot('tx-1',5,2),slot('track-2',17,5,true),slot('acquire',0,2,true)];
-  const lanes=calendarLanes(slots,[],{},false);
+  const lanes=calendarLanes(slots,{},false);
   const y=lanes.assigned.get('radio')!;
   assert.deepEqual(lanes.rows,['radio','radio']);
   assert.deepEqual([...lanes.motionRows],[1]);
   for(const id of ['tx-1','tx-2']) assert.equal(y.get(id),0);
   for(const id of ['acquire','track-1','track-2']) assert.equal(y.get(id),1);
-  const adjacent=calendarLanes([slot('track',0,5,true),slot('tx',5,2)],[],{},false);
+  const adjacent=calendarLanes([slot('track',0,5,true),slot('tx',5,2)],{},false);
   assert.deepEqual(adjacent.rows,['radio']);
   assert.equal(adjacent.motionRows.size,0);
 });

@@ -327,4 +327,4 @@ assert selected['stage'] == value and selected['epoch'] == 3
 [сохраняемые эпохи](../../../src/planner/plugins/training/graph_transformer/learning/checkpoints.py)
 и [паспорт модели](../../../src/planner/plugins/training/graph_transformer/model/contracts.py).
 
-[Навигация по руководству](../README.md) · [Примеры для блокнота](../TUTORIALS.md).
+[Навигация по руководству](../README.md), [Примеры для блокнота](../TUTORIALS.md).

@@ -23,13 +23,12 @@ from planner.domain import (
     ExperimentIntent,
     ObservationGoal,
     ScenarioSnapshot,
-    TimeWindow,
 )
 from planner.physics.astrometry.geometry import times
 
 
 def build_antenna_input(*, seed=42, scan_count=8):
-    """Явные физические входы этого опыта и окна сканов."""
+    """Каталог источников, состав сети и длительности сканов."""
     epoch = "2026-10-09T00:00:00Z"
     instant = times(epoch, 0.0, 0.0)
     meridian = float(erfa.era00(instant.ut1.jd1, instant.ut1.jd2))
@@ -66,7 +65,7 @@ def build_antenna_input(*, seed=42, scan_count=8):
     ]
     horizon = float(scan_count * 120 + 60)
     config = {
-        "description": "Учебная геометрия и ограничения движения; не каталог физических станций",
+        "description": "Учебные станции с заданными координатами и пределами движения приводов",
         "sources": sources,
         "stations": stations,
         "eop": {"xp_rad": 0.0, "yp_rad": 0.0, "dut1_s": 0.0},
@@ -124,7 +123,6 @@ def build_antenna_input(*, seed=42, scan_count=8):
                 kind="science_scan",
                 duration_s=25.0,
                 resources=[s["station_id"] for s in stations],
-                windows=[TimeWindow(name="window", start_s=60.0 + index * 120, end_s=100.0 + index * 120)],
             )
         )
     return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
@@ -175,7 +173,6 @@ def run_example(directory):
                         "id": "observe",
                         "target_id": "target",
                         "instrument_ids": [row["id"] for row in stations],
-                        "window_s": [60.0, 90.0],
                         "duration_s": 20.0,
                     }
                 ],

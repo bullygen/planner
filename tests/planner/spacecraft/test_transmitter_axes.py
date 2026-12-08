@@ -1,12 +1,15 @@
 """Relative transmitter pointing is checked on native time samples, including missed contacts."""
 from types import SimpleNamespace
 
+import pytest
+
 from planner.domain import Action
 from planner.physics.spacecraft.orientation import virk_geometry_batch
 from planner.plugins.twin.spacecraft.transmitter_axes import tracker_trace
 
 
-def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time():
+@pytest.mark.parametrize(('horizon', 'last_sample'), [(3, 3), (2, 2), (3, 2)])
+def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time(horizon, last_sample):
     epoch = '2014-08-23T08:29:43Z'
     mount = {'mount_to_body_matrix': [[1,0,0],[0,1,0],[0,0,1]], 'az_limits_deg':[-360.,360.],
         'el_limits_deg':[-90.,90.], 'ground_min_elevation_deg':0., 'beam_deg':2.,
@@ -21,9 +24,13 @@ def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time():
     action = Action(name='contact',goal_id='contact',target_id='station',kind='downlink_a',start_s=2.,
                     duration_s=1.,resources=['radio'],parameters={'ground_links':[link]})
     rows = [{'time_s':float(t),'quat_w':1.,'quat_x':0.,'quat_y':0.,'quat_z':0.,
-             **{'coord_'+axis:value/1000 for axis,value in zip('xyz',position)}} for t in range(4)]
-    errors = tracker_trace(SimpleNamespace(actions=[action],scenario=SimpleNamespace(epoch_utc=epoch)),rows,(0.,0.,0.))
-    assert [(v.code,v.time_range) for v in errors] == [('MOUNT_BEAM_MISSED',[2.,2.]),('MOUNT_BEAM_MISSED',[3.,3.])]
+             **{'coord_'+axis:value/1000 for axis,value in zip('xyz',position)}} for t in range(last_sample+1)]
+    scenario = SimpleNamespace(epoch_utc=epoch, horizon_s=horizon)
+    errors = tracker_trace(SimpleNamespace(actions=[action],scenario=scenario),rows,(0.,0.,0.))
+    expected = [('MOUNT_BEAM_MISSED', [float(t), float(t)]) for t in range(2, last_sample+1)]
+    if last_sample < horizon:
+        expected.append(('MOUNT_COVERAGE_MISSING', [2., 2.]))
+    assert [(v.code, v.time_range) for v in errors] == expected
     points = [row['transmitter_axes'][0] for row in rows]
     assert points[0]['az_deg'] < points[-1]['az_deg'] < az
     assert all(abs(point['az_mean_rate_deg_s']) <= .10000001 for point in points[1:])

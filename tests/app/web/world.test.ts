@@ -128,7 +128,7 @@ test('baseline delays use one scientific profile across mounted feeds and the bo
   assert.match(String(node[0].data.description),/ARIADNA/);
   assert.equal(g.edges.filter(e=>e.target===node[0].id).length,3);
   assert.deepEqual(g.edges.filter(e=>e.source===node[0].id).map(e=>e.target),['calculation:delays']);
-  assert.equal(g.nodes.find(n=>n.id==='calculation:solution')?.data.subtitle,'Оценка ПВЗ · fisher');
+  assert.equal(g.nodes.find(n=>n.id==='calculation:solution')?.data.subtitle,'Оценка ПВЗ, fisher');
   assert.equal(project({}).nodes.some(n=>n.data.kind==='science_profile'),false);
   w.data.observations=[];
   assert.equal(project({network:input}).nodes.some(n=>n.data.kind==='science_profile'),false);

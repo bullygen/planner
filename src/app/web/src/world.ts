@@ -78,8 +78,8 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const model = items[name] as any;
     const surfaces=soapSurfaces(model);
     nodes.push({ id: modelNode(name), type: 'world', position: positions[modelNode(name)] ?? { x: 10, y: 60 + index * 170 },
-      data: { kind: 'model', ref: name, label: name, subtitle: model?.scenario?.profile?.twin ? 'L3 · ' + model.scenario.profile.twin : 'Вход внешней модели',
-        description: surfaces.length ? 'Поверхности SOAP · '+surfaces.length : model?.scenario?.scenario ?? model?.format_id ?? 'Вход недоступен' } });
+      data: { kind: 'model', ref: name, label: name, subtitle: model?.scenario?.profile?.twin ? 'L3. ' + model.scenario.profile.twin : 'Вход внешней модели',
+        description: surfaces.length ? 'Поверхности SOAP, '+surfaces.length : model?.scenario?.scenario ?? model?.format_id ?? 'Вход недоступен' } });
   }
   const mounted = new Map(mounts.map(m => [m.instrument_id, m.carrier_id]));
   const carrierRows = new Map<string,number>(), instrumentRows = new Map<string,number>();
@@ -118,7 +118,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   for(const [index,name] of [...groundModels].entries()){
     const id=groundNode(name);
     nodes.push({id,type:'world',position:positions[id] ?? {x:10,y:60+(modelNames.length+index)*170},
-      data:{kind:'ground_drive',ref:name,label:'Привод наземных антенн',subtitle:'L3 · antenna',description:name}});
+      data:{kind:'ground_drive',ref:name,label:'Привод наземных антенн',subtitle:'L3. antenna',description:name}});
   }
   for (const [index, component] of physicalComponents.entries()) {
     const bound = modelBindings.some(item => item.component_id === component.id && item.input_ref && item.object_id);
@@ -133,7 +133,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const layout=mounts.length && y!==undefined ? {x:(mounted.has(component.id)?560:530) + 330*(columns.get(component.id) ?? 0),y}
       : {x:360+(index%2)*280,y:30+Math.floor(index/2)*170};
     nodes.push({ id: componentNode(component.id), type: 'world', position: positions[componentNode(component.id)] ?? layout,
-      data: { kind: 'component', ref: component.id, label: titles.get(component.title) === 1 ? component.title : component.title+' · '+component.id, subtitle: component.kind,
+      data: { kind: 'component', ref: component.id, label: titles.get(component.title) === 1 ? component.title : component.title+', '+component.id, subtitle: component.kind,
         incomingLinks: connections.filter(link=>link.receiver_id===component.id).map(link=>link.id),
         roles: component.roles, description: purpose || (bound ? 'Задана привязка модели' : 'Модель не привязана') } });
     if(!mounted.has(component.id)) edges.push({ id: 'member:' + component.id, source: componentNode(component.id), target: 'world', sourceHandle: 'member', targetHandle: 'member',
@@ -146,7 +146,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     if (!instrument) continue;
     if (!instrument.model) {
       const node=nodes.find(row=>row.id===componentNode(component.id));
-      if(node && !String(node.data.description).startsWith('Экспозиция'))node.data.description='Состояние носителя · отдельный прибор';
+      if(node && !String(node.data.description).startsWith('Экспозиция'))node.data.description='Прибор использует состояние носителя';
       continue;
     }
     const id = instrumentModelNode(component.id);
@@ -155,9 +155,9 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     nodes.push({ id, type: 'world', position: positions[id] ?? { x: 10, y: 60 + (modelNames.length + groundModels.size + measurementIndex++) * 170 },
       data: { kind: 'instrument_model', ref: component.id,
         label: instrument.model.observation,
-        subtitle: 'Прибор · ' + component.title, description: 'L4.generate · ' + instrument.id } });
+        subtitle: 'Прибор, ' + component.title, description: 'L4.generate, ' + instrument.id } });
     const node = nodes.find(row => row.id === componentNode(component.id));
-    if (node && !String(node.data.description).startsWith('Экспозиция')) node.data.description = 'Состояние носителя · отдельный прибор';
+    if (node && !String(node.data.description).startsWith('Экспозиция')) node.data.description = 'Прибор использует состояние носителя';
     edges.push({ id: 'measurement:' + component.id, source: id, target: componentNode(component.id),
       sourceHandle: 'measurement', targetHandle: 'model', label: 'модель измерения',
       className: 'world-edge-measurement', deletable: false });
@@ -167,20 +167,20 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   if(scienceProfile){
     const {model, observation, provider, instruments, input}=scienceProfile;
     nodes.push({id:profileId,type:'world',position:positions[profileId] ?? {x:970+offsetX,y:650},
-      data:{kind:'science_profile',ref:input.name,subtitle:'L4 · '+(model?.scope ?? 'профиль наблюдений'),
+      data:{kind:'science_profile',ref:input.name,subtitle:'L4. '+(model?.scope ?? 'профиль наблюдений'),
         label:model?.title ?? observation,
-        description:[observation,provider].filter(Boolean).join(' · ')}});
+        description:[observation,provider].filter(Boolean).join(', ')}});
     for(const instrument of instruments)edges.push({id:'profile-feed:'+instrument.id,
       source:componentNode(instrument.id),sourceHandle:'member',target:profileId,targetHandle:'participants',
       className:'world-edge-measurement',deletable:false});
   }
   nodes.push({ id: 'world', type: 'world', position: positions.world ?? { x: 1000+offsetX, y: 70 },
-    data: { kind: 'system', label: data.system_id || world.name || 'Мир', subtitle: 'Общий состав и программа', description: 'DataProduct · ' + world.name } });
+    data: { kind: 'system', label: data.system_id || world.name || 'Мир', subtitle: 'Общий состав и программа', description: 'DataProduct, ' + world.name } });
   const goalCount = (Array.isArray(data.observations) ? data.observations.length : 0) + (Array.isArray(data.transfers) ? data.transfers.length : 0);
   const sourceCount = new Set((Array.isArray(data.observations) ? data.observations : [])
     .map((row: any) => row?.target_id).filter((id: unknown) => typeof id === 'string')).size;
   nodes.push({ id: 'goal-collection', type: 'world', position: positions['goal-collection'] ?? { x: 1000+offsetX, y: 270 },
-    data: { kind: 'goals', label: 'Программа действий', subtitle: `Задания: ${goalCount} · Источники: ${sourceCount}`, description: 'Задания и связанные источники' } });
+    data: { kind: 'goals', label: 'Программа действий', subtitle: `Задания: ${goalCount}, Источники: ${sourceCount}`, description: 'Задания и связанные источники' } });
   edges.push({ id: 'program-goals', source: 'goal-collection', target: 'world', sourceHandle: 'goals', targetHandle: 'goals',
     label: 'цели', className: 'world-edge-data', deletable: false });
   for (const [index, row] of modelBindings.entries()) {
@@ -202,7 +202,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const carrier = spacecraft.find(c=>c.id===mounted.get(row.transmitter_id));
     const receiver = components.find(c=>c.id===row.receiver_id);
     const downlink = carrier && receiver && ['antenna','ground_antenna','ground_station'].includes(receiver.kind);
-    const sender = carrier && (titles.get(carrier.title)===1 ? carrier.title : carrier.title+' · '+carrier.id);
+    const sender = carrier && (titles.get(carrier.title)===1 ? carrier.title : carrier.title+', '+carrier.id);
     const label = downlink ? 'Запись '+sender+' → '+receiver.title : 'Передача данных → '+(receiver?.title ?? row.receiver_id);
     edges.push({id:'connection:'+row.id, source:componentNode(row.transmitter_id), target:componentNode(row.receiver_id),
       type:'default', markerEnd:{type:MarkerType.ArrowClosed,color:'#aa5922'}, sourceHandle:'link-out',
@@ -306,14 +306,14 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
         target:remap(node.id),targetHandle:'profile-in',className:'world-edge-measurement',deletable:false});
       nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320 + offsetX + (columns[column]+lane) * 280, y: 20 + row * 140 },
         data: { kind: step ? 'operation' : 'input', ref: node.id, reversePorts:reverse, profilePort:stage==='measurements', label: step ? `${level} ${step.operation}`.trim() : node.id,
-          subtitle: trainingModule ? 'Внешнее обучение · '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+' · '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : bindings[node.id]), description: task ?? node.id } });
+          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : bindings[node.id]), description: task ?? node.id } });
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));
   }
   const known = new Set(nodes.map(node => node.id));
   const visibleEdges = edges.filter(edge => known.has(edge.source) && known.has(edge.target));
-  if (visibleEdges.length !== edges.length) nodes.find(node => node.id === 'world')!.data.description += ' · Не разрешены связи: ' + (edges.length - visibleEdges.length);
+  if (visibleEdges.length !== edges.length) nodes.find(node => node.id === 'world')!.data.description += ', Не разрешены связи: ' + (edges.length - visibleEdges.length);
   return { nodes, edges: visibleEdges };
 }
 

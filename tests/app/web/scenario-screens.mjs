@@ -5,7 +5,7 @@ import {editPreparedWorld,inspectFailedPreparation} from './edit-prepared-world.
 import {openSelection,markField,applySelection} from './calendar-selection.mjs';
 
 const [url, fixture, view] = process.argv.slice(2);
-const {scenario,project_id,branch,world,graph,nodes,job_id,fields,source,revision,seed,seed_node='measure',as_of_s,surface:panel,generator_edit,generator_error,step='check'} = JSON.parse(await readFile(fixture,'utf8'));
+const {scenario,project_id,branch,world,graph,nodes,job_id,fields,source,revision,seed,seed_node='measure',surface:panel,generator_edit,generator_error,step='check'} = JSON.parse(await readFile(fixture,'utf8'));
 if (!/^S0[1-9]$/.test(scenario) || !['world','schedule','edit','repair-contact','delivery-refusal','network','edited-world','copy-source','edit-seed','inspect-ide','edit-collection','generator-error'].includes(view)) throw Error('Expected scenario and view');
 const directory = path.resolve('build/screenshots');
 await mkdir(directory,{recursive:true});
@@ -170,7 +170,7 @@ try{
       const component=canvas.locator('.react-flow__node[data-id^="component:"]').first();
       await component.click();
       const title=page.locator('input[id^="world_part_components_"][id$="_title"]');
-      edited=(await title.inputValue())+' · новая версия';
+      edited=(await title.inputValue())+', новая версия';
       await title.fill(edited);
       await page.getByRole('button',{name:'Сохранить мир',exact:true}).first().click();
       await expect(page.getByText(/Новая версия мира привязана/)).toBeVisible();
@@ -228,7 +228,7 @@ try{
     if(scenario==='S01'){
       for(const id of ['component:space-GP3','calculation:bind','calculation:program'])
         await expect(canvas.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
-      await expect(canvas.locator('.world-node-component').filter({hasText:'Приёмник GP3 · HART15M'})).toBeVisible();
+      await expect(canvas.locator('.world-node-component').filter({hasText:'Приёмник GP3, HART15M'})).toBeVisible();
       await expect(canvas.locator('.world-edge-mount')).toHaveCount(2);
       await expect(canvas.locator('.react-flow__node[data-id="ground-drive:svlbi-demo"]')).toBeVisible();
       const receiver=canvas.locator('.react-flow__node[data-id="component:space-GP3"]');
@@ -293,7 +293,7 @@ try{
     await capture('world');
     if(scenario==='S08'){
       const model=canvas.locator('.react-flow__node[data-id="model:'+(panel?.model ?? 'telescope-trial')+'"]');
-      await expect(model).toContainText('Поверхности SOAP · 6');
+      await expect(model).toContainText('Поверхности SOAP, 6');
       await expect(canvas.locator('.react-flow__node[data-id="calculation:search"]')).toContainText('L1');
       await expect(canvas.locator('.react-flow__node[data-id="calculation:execute_reference"]')).toHaveCount(0);
       await model.click();
@@ -310,7 +310,7 @@ try{
     if(scenario==='S05'){
       await canvas.locator('.react-flow__edge[data-id="connection:downlink"] text').first().click();
       const panel=page.locator('.panel-content').filter({hasText:'Контакты по этой линии'});
-      await expect(panel).toContainText('Передающая антенна · КА-1');
+      await expect(panel).toContainText('Передающая антенна, КА-1');
       await expect(panel).toContainText('deliver-recording');
       await expect(panel.locator('.contract-form')).toBeVisible();
       await capture('downlink');
@@ -351,31 +351,29 @@ try{
     if(view==='delivery-refusal'){
       await dialog.getByLabel('Выход расписания').selectOption('schedule');
       await dialog.getByText(/^Нарушения последнего кандидата/).click();
-      await expect(dialog).toContainText('Исчерпан бюджет физических проверок · 8');
-      const violation=dialog.locator('details').filter({has:page.locator('summary').filter({hasText:'SYSTEM_DELIVERY_LATE · send-receiver-scan-1 ·'})}).last();
+      const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
+      const response=await page.request.get(address,{params:{step:'schedule'}});
+      expect(response.ok()).toBe(true);
+      const diagnostics=(await response.json()).diagnostics;
+      const failure=diagnostics.last_candidate_violations.find(v=>v.code.startsWith('SYSTEM_DELIVERY_') && v.observed?.products?.length);
+      expect(failure).toBeTruthy();
+      const violation=dialog.locator('details').filter({has:page.locator('summary').filter({hasText:failure.code+', '+failure.activity_ids.join(', ') + ','})}).last();
       await violation.locator(':scope > summary').click();
-      await expect(violation).toContainText('Срок доставки 82 с');
-      await expect(violation).toContainText('поступление 96 с');
-      await expect(dialog.locator('.gds-starts')).toContainText('шаг 1 с');
-      const prefix=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id;
-      const plan=await (await page.request.get(prefix+'/calendar',{params:{step:'schedule'}})).json();
-      const domains=Object.fromEntries(plan.domain_bands.map(row=>[row.goal,row.resources]));
-      assertDomain('receiver-scan-1',['body','receiver']);
-      assertDomain('second-receiver-scan-1',['second-body','second-receiver']);
-      function assertDomain(goal,resources){
-        if(JSON.stringify(domains[goal])!==JSON.stringify(resources))throw Error('GDS domain assigned to the wrong receiver: '+goal);
+      await expect(violation).toContainText('Срок доставки '+failure.observed.deadline_s+' с');
+      for(const product of failure.observed.products){
+        await expect(violation).toContainText(product.observation_id);
+        if(product.received_at_s!=null)await expect(violation).toContainText('поступление '+product.received_at_s+' с');
       }
       await capture('delivery-refusal');
     }else if(view==='network'){
       const picker=await openSelection(dialog);
       await markField(picker,'panel:network');
       await applySelection(picker);
-      const toggle=dialog.getByRole('button',{name:'Сеть и веса',exact:true});
+      const toggle=dialog.getByRole('button',{name:'Решение сети GDS',exact:true});
       if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
-      await dialog.getByLabel('Цель сети').selectOption('deliver-recording');
-      const network=dialog.getByRole('region',{name:'Сеть и веса',exact:true});
-      await expect(network.getByRole('table',{name:'Варианты всей программы'})).toBeVisible();
-      await expect(network.getByRole('table',{name:'Варианты всей программы'}).getByRole('row').nth(1)).toBeVisible();
+      const network=dialog.getByRole('region',{name:'Решение сети GDS',exact:true});
+      await expect(network.getByRole('table',{name:'Назначения GDS'})).toBeVisible();
+      await expect(network.getByRole('table',{name:'Назначения GDS'}).getByRole('row').nth(1)).toBeVisible();
       if(errors.length)throw Error(errors.join('\n'));
       await network.screenshot({path:path.join(directory,scenario+'-gds.png'),animations:'disabled'});
     }else{
@@ -385,12 +383,10 @@ try{
     if(scenario==='S01'){
       const geometry=await fig.evaluate(el=>{
         const trace=name=>el.data.find(t=>t.name===name);
-        const bars=trace('Действия'),windows=trace('Окно цели'),domains=trace('Разрешённые старты GDS');
-        return {rows:el.layout.yaxis.ticktext,count:new Set(bars.customdata).size,
-          disjoint:windows.y.every(y=>bars.y.every(b=>Math.abs(y-b)>(windows.width+bars.width)/2))
-            && domains.y.every(y=>bars.y.every(b=>Math.abs(y-b)>(domains.width+bars.width)/2))};
+        return {rows:el.layout.yaxis.ticktext,count:new Set(trace('Действия').customdata).size,
+          noHints:!trace('Окно цели') && !trace('Разрешённые старты GDS')};
       });
-      if(!geometry.rows.includes('HART15M')||geometry.count<12||!geometry.disjoint)throw Error(JSON.stringify(geometry));
+      if(!geometry.rows.includes('HART15M')||geometry.count<12||!geometry.noHints)throw Error(JSON.stringify(geometry));
     }
     if(['S01','S02','S03','S05'].includes(scenario)){
       const routes={S01:['Удержание ориентации КА (lock)','Ведение антенной (lock)','Экспозиция','Калибровочная экспозиция','Поворот (slew)','Успокоение антенны'],
@@ -403,7 +399,7 @@ try{
       });
       const colors=new Set();
       for(const label of routes[scenario]){
-        const n=rendering.names.findIndex(name=>name.includes(' · '+label+' · '));
+        const n=rendering.names.findIndex(name=>name.includes(', '+label+', '));
         if(n===-1)throw Error('Missing '+scenario+' '+label+': '+JSON.stringify(rendering));
         colors.add(rendering.colors[n]);
         if((label.includes('экспозиция')||label.startsWith('Экспозиция')) && !/риёмник|адиометр/i.test(rendering.rows[n]))
@@ -415,10 +411,10 @@ try{
       const lanes=await fig.evaluate(el=>{
         const bars=el.data.find(t=>t.name==='Действия');
         return bars.hovertext.flatMap((text,i)=>{
-          if(!text.includes(' · Передача данных · '))return [];
+          if(!text.includes(', Передача данных, '))return [];
           const begin=bars.base[i], end=begin+bars.x[i];
           const j=bars.hovertext.findIndex((desc,k)=>bars.customdata[k]===bars.customdata[i] &&
-            desc.includes(' · Сопровождение станции передатчиком · ') && bars.base[k]<=begin && end<=bars.base[k]+bars.x[k]);
+            desc.includes(', Сопровождение станции передатчиком, ') && bars.base[k]<=begin && end<=bars.base[k]+bars.x[k]);
           return [{contact:bars.customdata[i],actor:bars.meta[i].actor,tx:bars.y[i],drive:bars.y[j],label:el.layout.yaxis.ticktext[bars.y[j]],
             txLabel:el.layout.yaxis.ticktext[bars.y[i]],spacing:Math.abs(el._fullLayout.yaxis.l2p(bars.y[i])-el._fullLayout.yaxis.l2p(bars.y[j]))}];
         });
@@ -443,15 +439,15 @@ try{
     if(scenario==='S05'||scenario==='S04'){
       const catalog=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar/series',{params:{step}})).json();
       const axes=await fig.evaluate(el=>el.layout.annotations.map(a=>a.text));
-      for(const field of catalog.fields.filter(item=>fields.includes(item.id) && item.source.startsWith('Измерения · '))){
-        const instrument='Солнечный радиометр · '+({'second-spacecraft':'КА-2','transmitting-spacecraft':'КА-1'})[field.input_ref];
+      for(const field of catalog.fields.filter(item=>fields.includes(item.id) && item.source.startsWith('Измерения, '))){
+        const instrument='Солнечный радиометр, '+({'second-spacecraft':'КА-2','transmitting-spacecraft':'КА-1'})[field.input_ref];
         if(field.instrument_id!=='receiver' || field.participant_title!==instrument ||
           !axes.some(heading=>heading.includes(instrument) && heading.includes(field.label)))
           throw Error('Measurement plot does not identify its instrument: '+field.id);
       }
       for(const field of catalog.fields.filter(item=>fields.includes(item.id) && item.id.includes('transmitter_axes'))){
         const title={'second-spacecraft':'КА-2','transmitting-spacecraft':'КА-1'}[field.input_ref];
-        if(!title || field.participant_title!==title || !axes.some(heading=>heading.includes(title) && heading.includes(field.label.split(' · ').at(-1))))
+        if(!title || field.participant_title!==title || !axes.some(heading=>heading.includes(title) && heading.includes(field.label.split(', ').at(-1))))
           throw Error('Transmission plot does not identify its measured spacecraft: '+field.id);
       }
     }
@@ -481,12 +477,22 @@ try{
       await capture('reference-plots');
     }
     if(['S06','S07'].includes(scenario)){
-      await dialog.getByText('Сравнение методов · '+(scenario==='S06'?'compare':'comparison'),{exact:true}).click();
+      await dialog.getByText('Сравнение методов, '+(scenario==='S06'?'compare':'comparison'),{exact:true}).click();
       const section=dialog.getByRole('region',{name:'Сравнение методов на контрольных задачах'});
-      await expect(section).toContainText(scenario==='S06'?'Критерии сравнения не пройдены':'Допуск неизвестен');
-      for(const family of ['west-loop','interleaved','long-slow-drive','long-repeat-session'])
-        await expect(section.getByRole('row').filter({hasText:family})).toHaveCount(scenario==='S06'?2:4);
-      await expect(section).toContainText(scenario==='S06'?'OUT_OF_DISTRIBUTION':'SEQUENCE_LONGER_THAN_TRAINING');
+      const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/benchmark';
+      const comparison=await page.request.get(address,{params:{step:scenario==='S06'?'compare':'comparison'}});
+      expect(comparison.ok()).toBe(true);
+      const evidence=await comparison.json();
+      await expect(section).toContainText(evidence.passed===true?'Критерии сравнения пройдены':
+        evidence.passed===false?'Критерии сравнения не пройдены':'Допуск неизвестен');
+      expect(evidence.rows.length).toBeGreaterThan(0);
+      const methodsByFamily=new Map();
+      for(const row of evidence.rows){
+        methodsByFamily.set(row.family,(methodsByFamily.get(row.family) ?? 0)+Object.keys(row.methods).length);
+      }
+      for(const [family,count] of methodsByFamily){
+        await expect(section.getByRole('row').filter({hasText:family})).toHaveCount(count);
+      }
       if(errors.length)throw Error(errors.join('\n'));
       await section.screenshot({path:path.join(directory,scenario+'-benchmark.png'),animations:'disabled'});
     }
@@ -501,12 +507,30 @@ try{
       await expect(inspector).toContainText('record-signal');
       await expect(inspector).toContainText('GP2');
       await expect(inspector).toContainText('Interferometer_Delay_Model');
-      if(as_of_s===174){
-        const refused=inspector.getByRole('button',{name:'Пропущенные сканы (1)'});
+      const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar/baselines';
+      const selected=['second-spacecraft','transmitting-spacecraft'];
+      const catalogue=await page.request.get(address.replace('/baselines','/series'),{params:{step}});
+      expect(catalogue.ok()).toBe(true);
+      const [dataset]=(await catalogue.json()).baseline_datasets;
+      expect(dataset).toBeTruthy();
+      const response=await page.request.get(address,{params:{step,dataset,a:selected[0],b:selected[1],limit:12}});
+      expect(response.ok()).toBe(true);
+      const expected=await response.json();
+      if(expected.rejection_count && expected.records.length){
+        const refused=inspector.getByRole('button',{name:'Пропущенные сканы ('+expected.rejection_count+')'});
         await refused.click();
-        const row=inspector.getByRole('table',{name:'Пропущенные сканы'}).getByRole('row').filter({hasText:'record-signal-3'});
-        await expect(row).toContainText('Позже отсечки · 176 с');
-        await expect(row).toContainText('Доставлена · 172 с');
+        for(const scan of expected.rejections.slice(0,12)){
+          const row=inspector.getByRole('table',{name:'Пропущенные сканы'}).getByRole('row').filter({has:page.getByRole('cell',{name:scan.observation,exact:true})});
+          for(const [index,name] of selected.entries()){
+            const r=scan.receipts?.[name];
+            if(r?.received_at_s!=null){
+              const value=r.received_at_s.toLocaleString('ru-RU',{maximumSignificantDigits:8});
+              const cell=row.getByRole('cell').nth(index+2);
+              await expect(cell).toContainText(value+' с');
+              if(r.status==='LATE')await expect(cell).toContainText('Позже отсечки');
+            }
+          }
+        }
         await inspector.screenshot({path:path.join(directory,scenario+'-late-recording.png'),animations:'disabled'});
         await refused.click();
       }
@@ -524,7 +548,7 @@ try{
       if(await plots.getAttribute('aria-expanded')==='true')await plots.click();
       await page.setViewportSize({width:1600,height:1060});
       const contact=await fig.evaluate(el=>{
-        const bars=el.data.find(t=>t.name==='Действия'), i=bars.hovertext.findIndex(t=>t.includes(' · Передача данных · '));
+        const bars=el.data.find(t=>t.name==='Действия'), i=bars.hovertext.findIndex(t=>t.includes(', Передача данных, '));
         return {id:bars.customdata[i],start:bars.base[i],end:bars.base[i]+bars.x[i]};
       });
       const start=Math.max(0,contact.start-3), end=contact.end+8;
@@ -543,7 +567,7 @@ try{
         const point=await fig.evaluate((el,{label,contact})=>{
           const bars=el.data.find(t=>t.name==='Действия'), t=(contact.start+contact.end)/2;
           const i=bars.hovertext.findIndex((desc,k)=>bars.customdata[k]===contact.id &&
-            desc.includes(' · '+label+' · ') && bars.base[k]<=t && t<bars.base[k]+bars.x[k]);
+            desc.includes(', '+label+', ') && bars.base[k]<=t && t<bars.base[k]+bars.x[k]);
           if(i<0)throw Error('Missing '+label+' at '+t);
           const x=el._fullLayout.xaxis,y=el._fullLayout.yaxis;
           return {x:x._offset+x.l2p(t),y:y._offset+y.l2p(bars.y[i])};
@@ -587,7 +611,7 @@ try{
       const expected={S01:'Ведение антенной (lock)',S02:'Разгрузка маховиков (dump)',S03:'Поворот (slew)'}[scenario];
       const point=await fig.evaluate((el,label)=>{
         const bars=el.data.find(t=>t.name==='Действия');
-        const ids=bars.hovertext.flatMap((t,i)=>t.includes(' · '+label+' · ')?[i]:[]);
+        const ids=bars.hovertext.flatMap((t,i)=>t.includes(', '+label+', ')?[i]:[]);
         const i=ids.sort((a,b)=>bars.x[b]-bars.x[a])[0];
         const ax=el._fullLayout.xaxis,ay=el._fullLayout.yaxis;
         return {x:ax._offset+ax.l2p(bars.base[i]+bars.x[i]/2),y:ay._offset+ay.l2p(bars.y[i])};

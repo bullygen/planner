@@ -18,7 +18,7 @@ import erfa
 from planner import MissionPlanner
 from planner.domain import (
     EngineProfile, ExperimentIntent, Goals, MissionProject,
-    ObservationGoal, ScenarioSnapshot, TimeWindow,
+    ObservationGoal, ScenarioSnapshot,
 )
 from planner.physics.astrometry.geometry import times
 
@@ -51,7 +51,6 @@ goals = Goals(name='my-observations')
 goals.add(ObservationGoal(
     name='observe-target', target_id='target', kind='science_scan', duration_s=20.,
     resources=[station['station_id'] for station in stations],
-    windows=[TimeWindow(name='allowed', start_s=60., end_s=100.)],
 ))
 intent = ExperimentIntent(name='my-experiment', scenario=scene, goals=goals, seed=42)
 project = MissionProject(name='my-project')
@@ -64,9 +63,7 @@ assert execution.success
 print([(a.target_id, a.start_s, a.duration_s) for a in execution.executed_actions])
 ```
 
-Окно `[60, 100]` допускает скан целиком: для длительности 20 s начало должно
-лежать между 60 и 80 s. `time_quantum_s` задаёт сетку расписания; шаг физической
-модели задаётся отдельно. При `INFEASIBLE` читайте `plan.violations`, при
+Скан может начаться в любой точке сетки, где экспозиция длительностью 20 с помещается в сеанс и антенны успевают навести приборы. Шаг сетки задаёт `time_quantum_s`. При `INFEASIBLE` читайте `plan.violations`, при
 `TIMEOUT` увеличивайте собственный бюджет поиска либо меняйте постановку.
 
 ## Продолжить расчёт в блокноте
@@ -105,4 +102,4 @@ print([(a.target_id, a.start_s, a.duration_s) for a in execution.executed_action
 [L3 MuJoCo](../../../tutorials/mechanics/01_mujoco_example.py),
 [L4](../../../tutorials/antenna/16_external_spectrum.py),
 [L5 PPO](../../../tutorials/antenna/15_external_ppo.py).
-[Подключение модулей](EXTENSIONS.md) · [Хранение проекта](STORAGE.md).
+[Подключение модулей](EXTENSIONS.md), [Хранение проекта](STORAGE.md).

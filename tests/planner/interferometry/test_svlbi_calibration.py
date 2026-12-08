@@ -43,6 +43,18 @@ def planned(*, scientific=False):
     return GdsScheduler(TwinFixture()).plan(intent)
 
 
+def test_calibrator_catalogue_needs_no_proposed_scan_windows():
+    intent = catalogue_demo_intent()
+    goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
+    goal.windows = []
+    for contract in intent.scenario.config['svlbi_calibration']['contracts'].values():
+        contract.pop('windows_s')
+    options, _ = calibration_options(intent.scenario, intent.goals, goal)
+    assert {row['goal'].target_id for row in options} == {'synthetic-near', 'synthetic-far'}
+    for row in options:
+        assert not row['goal'].windows
+
+
 def test_selected_calibration_recomputes_recording_bus_demand():
     from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
     from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates

@@ -30,9 +30,9 @@ export default function ArticleHistory({ project, path, head, canEdit, onRestore
       {history.isPending && <p role="status">Загрузка версий…</p>}
       {history.error && <p role="alert">{String(history.error)}</p>}
       <ul>{history.data?.versions.map(row => <li key={row.commit}>
-        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Версия от ' + when(row.created_at) + ' · ' + row.author} onClick={() => setCommit(row.commit)}>
+        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Версия от ' + when(row.created_at) + ', ' + row.author} onClick={() => setCommit(row.commit)}>
           {when(row.created_at)}</button>
-        <small>{row.author} · {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
+        <small>{row.author}, {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
       </li>)}</ul>
       {offset > 0 && <button onClick={() => selectPage(Math.max(0, offset - limit))}>Предыдущие версии в списке</button>}
       {history.data?.next_offset != null && <button onClick={() => selectPage(history.data!.next_offset!)}>Более ранние версии</button>}
