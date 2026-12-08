@@ -1,3 +1,7 @@
+import {useState} from 'react';
+import {useInfiniteQuery} from '@tanstack/react-query';
+import {branchUrl,request} from './api.ts';
+import {when} from './presentation.ts';
 import {references} from './graph.ts';
 import type {Pipeline} from './graph.ts';
 import type {Branch, Entity} from './api.ts';
@@ -17,9 +21,36 @@ function ancestors(id:string,pipeline:Pipeline,bindings:Record<string,string>) {
   return result;
 }
 
-export default function TrainingInputs({id,branch,pipeline,bindings,options,environment,engines,select,choose,editable}:
+type PublishedTraining = {job:string; revision:string; name:string; created_at:string; module:string|null;
+  dataset_id:string|null; datasets:string[]; initial_contract:string|null; weights:{sha256:string;size_bytes:number}[]};
+
+function PublishedWeights({branch,graph,step}:{branch:Branch;graph:string;step:string}) {
+  const [open,setOpen]=useState(false);
+  const {project_id,branch_id,revision}=branch;
+  const query=useInfiniteQuery({queryKey:['history-runs',project_id,branch_id,revision,'weights',graph,step],
+    enabled:open,initialPageParam:0,
+    queryFn:({pageParam})=>request<{results:PublishedTraining[];next_offset:number|null}>(branchUrl(project_id,branch_id)
+      +'/training-results?'+new URLSearchParams({revision,graph,step,offset:String(pageParam)})),
+    getNextPageParam:page=>page.next_offset ?? undefined});
+  const rows=query.data?.pages.flatMap(page=>page.results) ?? [];
+  return <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>Веса завершённых запусков</summary>
+    {open && (query.isPending ? <p>Загрузка результатов…</p> : query.error ? <p role="alert">{String(query.error)}</p> : <>
+      {!rows.length && <p>У этого шага в выбранной версии графа пока нет опубликованных весов.</p>}
+      {rows.map(row=><div key={row.job} data-training-job={row.job}><p><strong>{row.name}</strong>, {when(row.created_at)}</p>
+        <p>Версия проекта <code>{row.revision}</code></p>
+        {row.module && <p>Модуль {row.module}</p>}
+        {row.dataset_id && <p>Обучающий набор <code>{row.dataset_id}</code></p>}
+        {row.datasets.map(hash=><p key={hash}>Обучающие данные <code>{hash}</code></p>)}
+        {row.initial_contract && <p>Контракт исходной модели <code>{row.initial_contract}</code></p>}
+        {row.weights.map(weight=><p key={weight.sha256}>Веса <code>{weight.sha256}</code>, {weight.size_bytes} байт</p>)}</div>)}
+      {query.hasNextPage && <button type="button" onClick={()=>void query.fetchNextPage()}>Ещё запуски</button>}
+    </>)}
+  </details>;
+}
+
+export default function TrainingInputs({id,branch,pipeline,bindings,options,environment,engines,select,choose,editable,saved}:
   {id:string;branch:Branch;pipeline:Pipeline;bindings:Record<string,string>;options?:RunOptions;environment:EnvironmentChoice;
-   engines:Record<string,any>[];select:(id:string)=>void;choose:(name:string,field:string)=>void;editable:boolean}) {
+   engines:Record<string,any>[];select:(id:string)=>void;choose:(name:string,field:string)=>void;editable:boolean;saved:boolean}) {
   const step = pipeline.steps[id];
   const attrs = {...step.attributes,...step};
   const parents=ancestors(id,pipeline,bindings);
@@ -32,6 +63,9 @@ export default function TrainingInputs({id,branch,pipeline,bindings,options,envi
   const reason=options && environmentError(environment,options);
   const module=typeof attrs.module==='string' ? attrs.module : null;
   const field=step.operation==='train'?'initial_model': typeof attrs.model_entry==='string'?'model_entry':'training_run';
+  const direct=attrs.training_run ?? attrs.model_entry;
+  const publishedStep=step.operation==='train' ? id : step.operation==='propose' && typeof direct==='string'
+    && direct.startsWith('@') && pipeline.steps[direct.slice(1)]?.operation==='train' ? direct.slice(1) : null;
   const displayWeights = step.operation==='propose' || step.operation==='train';
   const pool=environment ? options?.environments.find(row=>row.id===environment.id && row.revision===environment.revision)?.trainer_pool : options?.current.trainer_pool;
   const poolText=pool==='configured' ? 'Настроен совместимый пул обучения.' : pool==='no_match' ? 'Для этого окружения нет совместимого пула обучения.'
@@ -46,6 +80,7 @@ export default function TrainingInputs({id,branch,pipeline,bindings,options,envi
     </li>)}</ul> : <p>Не выбран набор семейств или обучающих данных. Выберите источник шага ниже.</p>}
     {!!sources.length && <p>Веса готовят шаги {sources.map(key=><button type="button" key={key} onClick={()=>select(key)}>{key}</button>)}</p>}
     {displayWeights && !sources.length && !weights.length && <p>{step.operation==='propose' ? 'Для предложения расписания нужен результат обучения. Добавьте шаг обучения или откройте ветвь с весами.' : 'Обучение начинается без сохранённых весов.'}</p>}
+    {saved && publishedStep && <PublishedWeights key={publishedStep} branch={branch} graph={pipeline.name} step={publishedStep}/>}
     {!!weights.length && <details><summary>Сохранённые результаты обучения ({weights.length})</summary>
       {weights.map(item=><details key={item.name}><summary>{item.name}{[...parents].some(key=>bindings[key]===item.name)?' (вход шага)':''}</summary>
         <p>Версия проекта <code>{branch.revision}</code></p>

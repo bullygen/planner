@@ -105,7 +105,7 @@ def signature(description, files, identity):
             'files': {path: prepared['files'][path] for path in paths}}
 
 
-def verify(service, project, revision, snapshot, description, files, bindings):
+def verify(service, project, revision, snapshot, description, files, bindings, *, connection):
     import json
     from aps_app.code.parameters import parse, public, verify_snapshot
     from aps_app.code.project_source import manifest, source_paths
@@ -113,13 +113,19 @@ def verify(service, project, revision, snapshot, description, files, bindings):
     from aps_app.scripts.spec import load_bundle
     from planner.domain import ArtifactRef
     references = json.loads(revision['prepared_refs'])
+    inputs = description['sections']['program']['inputs']
+    packaged = [(bindings[alias], spec['prepared']) for alias, spec in inputs.items()
+                if 'prepared' in spec and bindings[alias] not in references]
+    if packaged:
+        from aps_app.projects.scenarios import verify_packaged_inputs
+        verify_packaged_inputs(service, connection, project, snapshot, description, files, packaged)
     entries, seen = None, set()
     for alias, spec in description['sections']['program']['inputs'].items():
         owner = spec.get('prepared')
         if owner is None: continue
         name = bindings[alias]
         if name not in references:
-            raise PlannerError('SOURCE_PARAMETER_PREPARATION_REQUIRED', 'У входа нет объявленного происхождения', object_name=name)
+            continue
         origin = json.loads(service.store.read_artifact(project, ArtifactRef.from_dict(references[name])))
         identity = owner['generator']
         if origin.get('generator_id') != identity or origin.get('bindings', {}).get(owner['binding']) != name:

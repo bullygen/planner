@@ -1,0 +1,67 @@
+// Inspect a completed trainer job through its original branch and graph step.
+import assert from 'node:assert/strict';
+import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+
+const [state,project,branch,job,base='http://127.0.0.1:8080']=process.argv.slice(2);
+assert.ok(state&&project&&branch&&job);
+const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
+const page=await browser.newPage({storageState:state,viewport:{width:1600,height:1000}});
+page.setDefaultTimeout(9000);
+try {
+  await page.goto(base+'/workbench/');
+  const expected=await page.evaluate(async ({project,branch,job})=>{
+    const root='/api/v1/projects/'+encodeURIComponent(project),address=root+'/jobs/'+encodeURIComponent(job);
+    async function read(path){const r=await fetch(path,{credentials:'same-origin'});if(!r.ok)throw Error(r.status+' '+path);return await r.json();}
+    const status=await read(address),published=await read(address+'/result'),snapshot=await read(root+'/branches/'+encodeURIComponent(branch));
+    if(status.status!=='COMPLETE'||status.branch_id!==branch||status.revision!==snapshot.revision||published.revision!==snapshot.revision)
+      throw Error('Job must be complete on the selected revision');
+    const graph=Object.values(snapshot.project.items).find(v=>v.type==='PipelineDefinition' && Object.values(v.steps).some(s=>s.operation==='train'));
+    const trained=[];
+    for(const [id,step] of Object.entries(graph.steps)){
+      if(step.operation!=='train')continue;
+      const output=published.result.data.steps[id];
+      if(output.status!=='COMPLETE'||output.output.type!=='TrainingRun')throw Error('Missing published TrainingRun for '+id);
+      const value=path=>read(address+'/value?'+new URLSearchParams({step:id,path}));
+      for(let index=0;;index++){
+        const prefix='/artifacts/'+index;
+        const role=await value(prefix+'/role');
+        if(!['model-weights','external-state:weights'].includes(role.value))continue;
+        const hash=await value(prefix+'/sha256'),size=await value(prefix+'/size_bytes');
+        if(hash.object_name!==output.output.name||hash.revision!==snapshot.revision)throw Error('Result identity mismatch');
+        const source={};
+        if(role.value==='external-state:weights'){
+          source.module=(await value('/config/external_module')).value;
+          for(let offset=0;;offset++){
+            if((await value('/artifacts/'+offset+'/role')).value==='external-training-data'){
+              source.dataset=(await value('/artifacts/'+offset+'/sha256')).value;break;
+            }
+          }
+          if((step.attributes?.initial_model ?? step.initial_model)!=null)
+            source.initial=(await value('/provenance/initial_model_contract/sha256')).value;
+        }else source.dataset=(await value('/dataset_manifest/dataset_id')).value;
+        trained.push({id,name:hash.object_name,sha256:hash.value,bytes:size.value,source});break;
+      }
+    }
+    return {graph:graph.name,revision:snapshot.revision,trained};
+  },{project,branch,job});
+  assert.ok(expected.trained.length);
+  await page.getByLabel('Найти проект').fill(project);
+  await page.getByLabel('Рабочая ветвь').fill(branch);
+  await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
+  await page.getByRole('button',{name:'Вычисления',exact:true}).click();
+  await expect(page.getByLabel('Имя версии графа')).toHaveValue(expected.graph);
+  for(const trained of expected.trained){
+    await page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+trained.id+'"]').click();
+    const section=page.getByRole('region',{name:'Входы обучения'});
+    await section.getByText('Веса завершённых запусков',{exact:true}).click();
+    const result=section.locator('[data-training-job="'+job+'"]');
+    await expect(result).toContainText(trained.name);
+    await expect(result).toContainText(expected.revision);
+    await expect(result).toContainText(trained.sha256);
+    await expect(result).toContainText(trained.bytes+' байт');
+    for(const value of Object.values(trained.source))await expect(result).toContainText(value);
+    const inspector=page.getByRole('tab',{name:'Настройки',exact:true});
+    if(await inspector.getAttribute('aria-selected')==='true')await inspector.click();
+  }
+  console.log(JSON.stringify({project,branch,job,...expected}));
+} finally {await browser.close();}

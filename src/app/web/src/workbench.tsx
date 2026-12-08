@@ -52,7 +52,7 @@ type Operation = { id: string; operation: string; task: string | null; descripti
   side_effect_class: string; interfaces: string[]; permissions?:string[]; input_types: string[]; result_types: string[];
   parameters_schema: RJSFSchema; execution_kind: string; provider_id: string; contract_version: string;
   capabilities?: Record<string, unknown> };
-type Work = { branch: Branch; pipeline: Pipeline; setPipeline: (value: Pipeline) => void;
+type Work = { branch: Branch; savedGraph: boolean; pipeline: Pipeline; setPipeline: (value: Pipeline) => void;
   bindings: Record<string, string>; setBindings: (value: Record<string, string>) => void;
   positions: Positions; setPositions: (value: Positions) => void; selected: string | null;
   select: (value: string | null) => void; operations: Operation[]; editable: boolean; busy: boolean;
@@ -290,7 +290,7 @@ function PipelineInspector() {
   return <section className="panel-content">
     <h2>{readableName(work.selected,'Шаг')}: {step.operation}</h2><p>{descriptor?.description}</p>
     {(['train','propose','generate_training_instances','simulate_training','benchmark'].includes(step.operation) || descriptor?.execution_kind==='trainer') &&
-      <TrainingInputs id={work.selected} branch={work.branch} pipeline={work.pipeline} bindings={work.bindings} options={work.runOptions}
+      <TrainingInputs saved={work.savedGraph} id={work.selected} branch={work.branch} pipeline={work.pipeline} bindings={work.bindings} options={work.runOptions}
         environment={work.environment} engines={work.runtime?.catalogue.engines ?? []} select={work.select} editable={work.editable && !work.busy}
         choose={(name,field)=>{
           let alias=Object.keys(work.bindings).find(key=>work.bindings[key]===name);
@@ -836,7 +836,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     },
     addWorkflow: addWorldWorkflow, connect: worldConnect, copyModel: entity => { if (copyConfiguration(entity)) showPanel('palette'); },
     removeComponent: id => { if (world) { try { updateWorld(removeComponent(world, id)); setWorldSelection(null); } catch (error) { setMessage(String(error)); } } } };
-  return <Context.Provider value={{ branch, pipeline, setPipeline, bindings, setBindings, positions, setPositions,
+  return <Context.Provider value={{ branch, savedGraph: !dirty && saved?.revision===branch.revision && saved.name===pipeline.name, pipeline, setPipeline, bindings, setBindings, positions, setPositions,
     selected, select: selectNode, operations, editable, busy, saveEntity, job: jobQuery.data, result: result.data, jobId,
     runtime: runtime.data, runOptions:options.data, environment, formDraft, setFormDraft, checkConnection, proposed, acceptConnection,
     pending, retry: send, reconcile, canRun, openPipeline, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,

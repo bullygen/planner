@@ -71,3 +71,50 @@ def populate(store, project, snapshot, program, inputs):
     for item in MissionProject.from_dict(snapshot['project']).get_items():
         project.add_item(item)
     project.add_item(PipelineDefinition.from_dict(program['entity']))
+
+
+def verify_packaged_inputs(service, connection, project_id, snapshot, manifest, sources, requested):
+    """Match inputs against the installed tutorial captured when its project was created."""
+    from sqlalchemy import select
+
+    from aps_app.code.generators import signature
+    from aps_app.db.schema import project_forks, revisions
+    from planner.storage.local_project_store import digest
+
+    # A fork can start with user edits. Its ultimate source has a server-created
+    # initial revision, either an empty project or a particular installed tutorial.
+    while True:
+        parent = connection.execute(select(project_forks.c.source).where(
+            project_forks.c.target == project_id)).scalar_one_or_none()
+        if parent is None:
+            break
+        project_id = parent
+    initial = connection.execute(select(revisions).where(revisions.c.project_id == project_id,
+        revisions.c.parent_id.is_(None))).mappings().one()
+    original = service._snapshot(project_id, initial)
+    provenance = original.get_item('metadata').provenance
+    ref = json.loads(initial['source_refs']).get(provenance.get('scenario_graph'))
+    if provenance.get('scenario') not in SCENARIOS or ref is None:
+        raise PlannerError('SOURCE_PARAMETER_PREPARATION_REQUIRED', 'У входа нет объявленного происхождения',
+                           object_name=requested[0][0])
+    source = json.loads(service.store.read_artifact(project_id, ArtifactRef.from_dict(ref)))
+    previous = source['manifest']
+    declared = {row['entity']: row['prepared'] for row in previous['sections']['program']['inputs'].values()
+                if 'prepared' in row}
+    objects = set()
+    for name, owner in requested:
+        if declared.get(name) != owner:
+            raise PlannerError('SOURCE_GENERATOR_MISMATCH', 'В поставленной программе выбран другой выход', object_name=name)
+        objects.add(name)
+        data = original.get_item(name).to_dict().get('data', {})
+        objects.update(row['input_ref'] for row in data.get('model_bindings', []))
+    for name in sorted(objects):
+        current = snapshot.get_item(name)
+        if current is None or digest(current.to_dict()) != digest(original.get_item(name).to_dict()):
+            raise PlannerError('SOURCE_PREPARATION_STALE', 'Вход изменён после создания проекта из примера',
+                               object_name=name)
+    if sources != source['files'] or manifest != previous:
+        for identity in {owner['generator'] for _, owner in requested}:
+            if signature(manifest, sources, identity) != signature(previous, source['files'], identity):
+                raise PlannerError('SOURCE_PREPARATION_STALE', 'Код подготовки изменён после создания проекта из примера',
+                                   generator=identity)

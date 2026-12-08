@@ -309,7 +309,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             source_guard(parsed.entity)
             if hasattr(parsed, 'manifest'):
                 from aps_app.code.parameters import verify_bound_inputs
-                verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings)
+                verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings, connection=connection)
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
                 validate_pipeline(planner, PipelineDefinition.from_dict(parsed.entity), bindings=effective_bindings, execution_kind='trainer')
             return {'status': 'valid', 'version': version, 'source_hash': source_hash(parsed.text),

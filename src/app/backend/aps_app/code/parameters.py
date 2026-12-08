@@ -116,13 +116,13 @@ def verify_snapshot(entries, entities, bindings, *, collections=None):
                 raise PlannerError('SOURCE_COLLECTION_MISMATCH', 'Выход генератора не соответствует переопределениям', parameter=identity)
 
 
-def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings):
+def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings, *, connection):
     """A parameterized program cannot silently run against older field values."""
     from aps_app.code.input_versions import verify as verify_versions
     verify_versions(description, files, snapshot)
     if 'generators' in description:
         from aps_app.code.generators import verify
-        verify(service, project, revision, snapshot, description, files, bindings)
+        verify(service, project, revision, snapshot, description, files, bindings, connection=connection)
         return
     from aps_app.code.preparation_source import verify_bound_sources
     if not description.get('parameters') or not bindings:

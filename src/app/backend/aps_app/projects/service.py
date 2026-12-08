@@ -494,7 +494,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if source_document and source_document['format_id'] == 'aps-project-source-2.0':
                     from aps_app.code.parameters import verify_bound_inputs
                     verify_bound_inputs(self, project_id, row, project, source_document['manifest'],
-                                        source_document['files'], source_document['bindings'])
+                                        source_document['files'], source_document['bindings'], connection=connection)
                 if source_document is not None:
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     if origin:
@@ -726,7 +726,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Inputs запуска должны совпадать с принятым исходным проектом')
                 if source.get('format_id') == 'aps-project-source-2.0':
                     from aps_app.code.parameters import verify_bound_inputs
-                    verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'])
+                    verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'], connection=connection)
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
                                                'format_id': source['format_id']}
             pinned_inputs = self._revision_inputs(project_id, row)

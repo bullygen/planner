@@ -36,3 +36,21 @@ def test_run_context_has_actual_outputs_and_obeys_full_input_scope(clients):
     assert owner.put(url + '/members/editor', json={'role': 'reader', 'read_paths': ['/items/input']}).status_code == 200
     assert users['editor'].get(url + '/branches/work/runs').status_code == 403
     assert users['editor'].get(url + '/jobs/' + job + '/context').status_code == 403
+
+
+def test_training_weights_require_full_access_to_the_selected_branch(clients):
+    _, users = clients
+    owner = users['owner']
+    created = owner.post('/api/v1/projects', json={'title': 'Training outputs'}).json()
+    root = '/api/v1/projects/' + created['project_id']
+    revision = created['revision']
+    address = root + '/branches/main/training-results'
+    params = {'revision': revision, 'graph': 'training', 'step': 'train'}
+    response = owner.get(address, params=params)
+    assert response.status_code == 200, response.text
+    assert response.json() == {'results': [], 'next_offset': None}
+    assert users['stranger'].get(address, params=params).status_code == 404
+    owner.put(root + '/members/editor', json={'role': 'reader', 'read_paths': ['/items/input']})
+    assert users['editor'].get(address, params=params).status_code == 403
+    assert owner.get(root + '/branches/absent/training-results', params=params).status_code == 404
+    assert owner.get(address, params=dict(params, revision='absent')).status_code == 404

@@ -26,6 +26,51 @@ def install_routes(app, projects, authorize):
             rows = connection.execute(query.order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit)).mappings()
             return {'runs': [dict(row) for row in rows], 'offset': offset}
 
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/training-results')
+    def training_results(project_id: str, branch_id: str, request: Request, revision: str,
+                         graph: str, step: str, offset: int = 0, limit: int = 10):
+        from planner.domain import ArtifactRef, TrainingRun
+        from planner.domain.run_outputs import recorded_output
+        actor = authorize(request, capability='read')['user_id']
+        projects._page(limit, offset)
+        with projects.database.transaction() as connection:
+            _, access = projects._access(connection, project_id, actor)
+            require(access, 'read', path='')
+            projects._branch(connection, project_id, branch_id)
+            projects._revision(connection, project_id, revision)
+            query = select(jobs.c.id, jobs.c.result_name, jobs.c.created_at).join_from(
+                jobs, submissions, jobs.c.id == submissions.c.job_id).where(
+                submissions.c.project_id == project_id, submissions.c.branch_id == branch_id,
+                submissions.c.revision == revision, jobs.c.operation == 'run_training_pipeline',
+                jobs.c.object_name == graph, jobs.c.status == 'COMPLETE')
+            rows = connection.execute(query.order_by(jobs.c.created_at.desc(), jobs.c.id)
+                                      .offset(offset).limit(limit + 1)).mappings().all()
+            results = []
+            if rows:
+                project, publications = projects._published_calendar_view(project_id)
+                for row in rows[:limit]:
+                    result = project.get_item(row['result_name'])
+                    if not result or getattr(result, 'data', {}).get('status') != 'COMPLETE':
+                        continue
+                    entry = result.data.get('steps', {}).get(step, {})
+                    if entry.get('status') != 'COMPLETE' or entry.get('output', {}).get('type') != 'TrainingRun':
+                        continue
+                    _, trained = recorded_output(project, publications, result, operation='run_training_pipeline', step=step)
+                    if isinstance(trained, TrainingRun):
+                        weights = [{'sha256': ref.sha256, 'size_bytes': ref.size_bytes} for ref in trained.artifacts
+                                   if ref.role in ('model-weights', 'external-state:weights')]
+                        if weights:
+                            initial_contract = trained.provenance.get('initial_model_contract')
+                            if isinstance(initial_contract, ArtifactRef):
+                                initial_contract = initial_contract.to_dict()
+                            results.append({'job': row['id'], 'revision': revision, 'step': step, 'name': trained.name,
+                                            'created_at': row['created_at'], 'weights': weights,
+                                            'dataset_id': trained.dataset_manifest.get('dataset_id'),
+                                            'module': trained.config.get('external_module'),
+                                            'datasets': [ref.sha256 for ref in trained.artifacts if ref.role == 'external-training-data'],
+                                            'initial_contract': initial_contract.get('sha256') if isinstance(initial_contract, dict) else None})
+            return {'results': results, 'next_offset': offset + limit if len(rows) > limit else None}
+
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/context')
     def run_context(project_id: str, job_id: str, request: Request):
         actor = authorize(request, capability='read')['user_id']

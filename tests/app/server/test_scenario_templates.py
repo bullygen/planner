@@ -1,4 +1,6 @@
 """Saved scenarios are editable private revisions with the actual tutorial graph and inputs."""
+import pytest
+
 from tests.app.server.test_project_http import clients
 
 
@@ -84,3 +86,48 @@ def test_training_and_transfer_templates_use_the_full_session_horizon():
     assert {episode['family_id'] for episode in corpus['episodes']} == set(training_domains)
     for episode in corpus['episodes']:
         assert episode['slot_counts'] == training_domains[episode['family_id']]
+
+
+@pytest.mark.parametrize('scenario', ['S02', 'S08'])
+def test_submit_prepared_inputs_from_an_installed_scenario(clients, scenario):
+    _, sessions = clients
+    owner = sessions['owner']
+    created = owner.post('/api/v1/projects', json={'scenario': scenario}).json()
+    branch = f"/api/v1/projects/{created['project_id']}/branches/work"
+    source = owner.get(branch + '/workflow', params={'object_name': created['graph']}).json()
+    request = {'revision': created['revision'], 'operation': 'run_pipeline', 'object_name': created['graph'],
+               'attributes': {'bindings': source['bindings']}}
+    submitted = owner.post(branch + '/jobs', json=request, headers={'Idempotency-Key': 'first-scenario-run'})
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()['job_id']
+
+
+def test_packaged_generator_rejects_changed_source_and_indirect_model(clients):
+    from aps_app.code.generators import verify
+    from planner.errors import PlannerError
+
+    app, sessions = clients
+    owner = sessions['owner']
+    created = owner.post('/api/v1/projects', json={'scenario': 'S02'}).json()
+    project = created['project_id']
+    work = f'/api/v1/projects/{project}/branches/work'
+    source = owner.get(work + '/workflow', params={'object_name': created['graph']}).json()
+    service = app.state.project_service
+    with service.database.transaction(write=True) as connection:
+        row = service._revision(connection, project, created['revision'])
+        snapshot = service._snapshot(project, row)
+        files = dict(source['files'])
+        files['main.py'] = files['main.py'].replace('def receiver_setup():', 'def receiver_setup():\n    gain = 1.5')
+        with pytest.raises(PlannerError, match='SOURCE_PREPARATION_STALE'):
+            verify(service, project, row, snapshot, source['manifest'], files, source['bindings'], connection=connection)
+
+        # A saved branch may contain a changed physical model behind an unchanged world.
+        spacecraft = snapshot.get_item('spacecraft-demo')
+        spacecraft.scenario.config['science']['radiometer']['parameter_registry']['parameters'][0]['value'] *= 1.1
+        revision = service._publish(connection, snapshot, 'owner', parent_id=created['revision'])
+    request = {'revision': revision, 'operation': 'run_pipeline', 'object_name': created['graph'],
+               'attributes': {'bindings': source['bindings']}}
+    rejected = owner.post(work + '/jobs', json=request, headers={'Idempotency-Key': 'edited-model'})
+    assert rejected.status_code == 400
+    assert rejected.json()['code'] == 'SOURCE_PREPARATION_STALE'
+    assert rejected.json()['details']['object_name'] == spacecraft.name
