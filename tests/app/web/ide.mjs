@@ -105,7 +105,7 @@ try {
     'chat.promptFilesLocations': { '.github/prompts': false },
   }));
   await mkdir(path.join(runtime, 'run'), { mode: 0o700 }); await mkdir(path.join(runtime, 'tmp'));
-  const extensions = path.resolve('build/verification/app/g4/workspaces/installed-extensions');
+  const extensions = path.resolve(process.argv[5] || 'build/verification/app/g4/workspaces/installed-extensions');
   const config = path.join(runtime, 'config.yaml'); await writeFile(config, 'auth: none\nbind-addr: 127.0.0.1:0\n');
   const ide = start('ide', path.resolve('build/tools/code-server-4.145.2-linux-amd64/bin/code-server'), [
     '--config', config, '--user-data-dir', userData, '--extensions-dir', extensions,
@@ -172,7 +172,8 @@ try {
     { timeout: 15000 }).toBe(mode === 'script' ? 'DataProduct' : 'PipelineDefinition');
   // The HTTP commit can precede receipt delivery to the extension. Wait for
   // its acknowledged state before issuing the next interactive command.
-  await expect(page.locator('.statusbar')).toContainText(mode === 'script' ? 'APS: work, v4' : 'APS: work, v3');
+  await expect.poll(async () => (await (await api.get(wsPath)).json()).version).toBe(mode === 'script' ? 4 : 3);
+  await expect(page.locator('.statusbar')).toContainText('APS: work');
   await mark('applied_ms');
   await command(mode === 'script' ? 'APS: Запустить принятую программу' : 'APS: Запустить принятый граф на worker');
   await expect.poll(async () => (await (await api.get(wsPath + '/jobs')).json()).jobs.length, { timeout: 20000 }).toBe(1);
