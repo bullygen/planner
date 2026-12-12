@@ -154,10 +154,8 @@ class CollectReceiverData(ScenarioTask):
         selected = attributes['sources']
         if set(selected) - set(assets):
             raise PlannerError('RECEIVER_SELECTION_INVALID', 'Выбран объект вне сохранённого исследования')
-        def check():
-            callback = self.planner.control if callable(self.planner.control) else getattr(self.planner.control, 'check', None)
-            if callback is not None:
-                callback()
+        check = self.planner.engine_context.check
+
         def sources():
             for asset_id in sorted(selected):
                 check()

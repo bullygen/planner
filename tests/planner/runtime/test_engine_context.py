@@ -153,6 +153,11 @@ def test_function_engine_checks_current_project_control_and_close():
     stopped = True
     with pytest.raises(StopRequested):
         engine.check_control()
+    planner.control = None
+    engine.check_control()
+    planner.control = check
+    with pytest.raises(StopRequested):
+        planner.engine_context.check()
     stopped = False
     planner.close()
     with pytest.raises(PlannerError, match='ENGINE_CONTEXT_CLOSED'):

@@ -78,7 +78,7 @@ class MissionPlanner(Manipulator):
         from planner.domain.publications import validate_publications
         self._publication_baseline = validate_publications(project)
         from planner.runtime.routines import default_routine_registry
-        self.run_directory, self.control, self.progress = run_directory, control, progress
+        self.run_directory, self.progress = run_directory, progress
         self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
         from planner.ports.execution_context import EngineContext
         self.engine_context = EngineContext(project=project, run_directory=run_directory,
@@ -122,6 +122,15 @@ class MissionPlanner(Manipulator):
         except BaseException:
             self.engine_context.close()
             raise
+
+    @property
+    def control(self):
+        """Tasks and engines use the same control for the current run."""
+        return self.engine_context.control
+
+    @control.setter
+    def control(self, value):
+        self.engine_context.control = value
 
     def close(self):
         """Release project/run-local engine resources without altering saved data."""

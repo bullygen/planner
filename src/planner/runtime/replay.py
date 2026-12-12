@@ -146,8 +146,6 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
         store.clone(source_id, target_id, initial_project=project,
                     references=artifact_references(request) if portable else None)
         if model_inputs and model_inputs.get('soap'):
-            atomic_json(store.project_path(target_id)/'models/soap/inputs.json', model_inputs['soap'])
-        if model_inputs and model_inputs.get('soap'):
             atomic_json(safe_path(store.project_path(target_id), 'models/soap/inputs.json'), model_inputs['soap'])
         run_directory.mkdir()
         failures = []
@@ -164,8 +162,6 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
         with scope as budget:
             if budget is not None:
                 planner.control = budget.check
-                from planner.ports.run_control import RunControl
-                planner.registry.bind_run_control(RunControl(check=budget.check, cancelled=lambda: False, progress=lambda value: None))
             for index, entry in enumerate(entries[-1:] if outer else entries):
                 budget.check()
                 journal = RequestJournal.from_entries([entry], fingerprints=True)

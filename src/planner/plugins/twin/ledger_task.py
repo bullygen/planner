@@ -56,8 +56,7 @@ class EvaluateResourceLedger(ScenarioTask):
                     if written > staging_budget:
                         raise PlannerError("QUOTA_EXCEEDED", "Недостаточно квоты для потока ledger и его CAS-копии")
                     stream.write(data)
-                control = (self.planner.control if callable(self.planner.control)
-                           else getattr(self.planner.control, "check", None))
+                control = self.planner.engine_context.check if self.planner.control is not None else None
                 report = ledger.evaluate(obj, sample_sink=lambda row: emit(sample_file, row),
                     violation_sink=lambda row: emit(violation_file, row), control_check=control)
                 for stream in (sample_file, violation_file):

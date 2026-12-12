@@ -26,12 +26,6 @@ from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import safe_path
 
 
-def _check(planner):
-    control = planner.control if callable(planner.control) else getattr(planner.control, "check", None)
-    if control is not None:
-        control()
-
-
 def _freeze(task, protocol):
     definition = protocol.to_dict()
     for item in task.planner.project.get_items():
@@ -97,12 +91,12 @@ class AnalyzeExperiment(ScenarioTask):
         sources = []
         def records():
             for name in names:
-                _check(self.planner)
+                self.planner.engine_context.check()
                 record = read_run(protocol, self.planner.materialize(self.planner.project.get_item(name)))
                 sources.append({"name": name, "record_hash": record["record_hash"]})
                 yield record
         report = compare_runs(protocol, records())
-        _check(self.planner)
+        self.planner.engine_context.check()
         return self.keep(analysis_product(report, protocol_name=obj.name, run_sources=sources))
 
 
@@ -150,7 +144,7 @@ class ExportExperiment(ScenarioTask):
             directory = Path(temporary) / "files"
             directory.mkdir()
             def check():
-                _check(self.planner)
+                self.planner.engine_context.check()
                 size = sum(path.stat().st_size for path in Path(temporary).rglob("*") if path.is_file())
                 if size > staging_budget:
                     raise PlannerError("QUOTA_EXCEEDED", "Недостаточно квоты для экспорта и его CAS-копии")

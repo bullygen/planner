@@ -150,12 +150,6 @@ def shared_resource_check(value, schedules, *, control_check=None):
             'scope': 'declared bindings and resource capacities/availability; no automatic identity inference or joint optimization'}
 
 
-def _control(planner):
-    check = planner.control if callable(planner.control) else getattr(planner.control, 'check', None)
-    if check is not None:
-        check()
-
-
 class CreateAssetStudy(ScenarioTask):
     """Зафиксировать независимые задачи объектов и совместно используемые ресурсы."""
 
@@ -173,7 +167,7 @@ class CreateAssetStudy(ScenarioTask):
             raise PlannerError('ASSET_STUDY_INVALID', 'Передайте полное определение исследования')
         assets = []
         for row in attributes['assets']:
-            _control(self.planner)
+            self.planner.engine_context.check()
             fields = {'asset_id', 'role', 'intent_name', 'shared_bindings'}
             if not isinstance(row, dict) or not fields <= set(row) or set(row) - fields - {'analysis_channels'} or not _text(row['intent_name']):
                 raise PlannerError('ASSET_STUDY_INVALID', 'Каждый объект требует intent_name и общие привязки')
@@ -205,7 +199,7 @@ class EvaluateAssetStudy(ScenarioTask):
     def run_dataproduct(self, obj, attributes):
         if attributes:
             raise PlannerError('ASSET_STUDY_INVALID', 'Все входы зафиксированы в asset-study')
-        _control(self.planner)
+        self.planner.engine_context.check()
         obj = self.planner.materialize(obj)
         value, intents = read_study(obj)
         science_enabled = set()
@@ -219,7 +213,7 @@ class EvaluateAssetStudy(ScenarioTask):
                     science_enabled.add(asset['asset_id'])
         schedules, rows = [], []
         for asset, intent in zip(value['assets'], intents, strict=True):
-            _control(self.planner)
+            self.planner.engine_context.check()
             context = {'study_hash': obj.provenance['study_hash'], 'asset_id': asset['asset_id'],
                        'source_intent_hash': digest(asset['intent'])}
             intent.provenance['asset_study_context'] = context
@@ -243,12 +237,12 @@ class EvaluateAssetStudy(ScenarioTask):
                     'scope': 'independent local planning; shared resource admission follows'}
         if policy['method'] == 'shared_contact_greedy':
             if all(row['status'] == 'VALID' for row in rows):
-                bookings, sources = shared_bookings(value, schedules, control_check=lambda: _control(self.planner))
+                bookings, sources = shared_bookings(value, schedules, control_check=self.planner.engine_context.check)
                 replacements, planning = coordinate_contacts(value, intents, schedules, bookings, sources,
-                                                             control_check=lambda: _control(self.planner))
+                                                             control_check=self.planner.engine_context.check)
                 if replacements is not None:
                     for index, (row, intent) in enumerate(zip(rows, replacements, strict=True)):
-                        _control(self.planner)
+                        self.planner.engine_context.check()
                         intent.name += '-coordinated'
                         saved = self.keep(intent)
                         plan = self.planner.materialize(self.planner.schedule(saved))
@@ -271,7 +265,7 @@ class EvaluateAssetStudy(ScenarioTask):
                             planning.update(status='UNKNOWN', failure_reason='chosen_contact_changed_by_local_planner')
             else:
                 planning.update(status='UNKNOWN', failure_reason='initial_local_plan_unavailable')
-        shared = shared_resource_check(value, schedules, control_check=lambda: _control(self.planner))
+        shared = shared_resource_check(value, schedules, control_check=self.planner.engine_context.check)
         admitted = planning['status'] == 'VALID' and shared['status'] == 'VALID' and all(row['status'] == 'VALID' for row in rows)
         for row in rows:
             row['phase'] = 'planned'
@@ -281,7 +275,7 @@ class EvaluateAssetStudy(ScenarioTask):
                 row['checks']['execution'] = {'status': 'NOT_AVAILABLE', 'reason': 'study_not_admitted'}
         if admitted:
             for asset, row, intent, plan in zip(value['assets'], rows, intents, schedules, strict=True):
-                _control(self.planner)
+                self.planner.engine_context.check()
                 execution = self.planner.materialize(self.planner.simulate(plan, seed=intent.seed))
                 row['execution_name'] = execution.name
                 row['phase'] = 'evaluated'

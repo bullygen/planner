@@ -99,12 +99,6 @@ def execution_view(execution, channel):
     return result
 
 
-def _check(planner):
-    check = planner.control if callable(planner.control) else getattr(planner.control, 'check', None)
-    if check is not None:
-        check()
-
-
 def read_channel_result(product):
     if not isinstance(product, DataProduct) or product.format_id != FORMAT:
         raise PlannerError('SCIENCE_CHANNEL_RESULT_INVALID', 'Нужен сохранённый результат научных каналов')
@@ -161,7 +155,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
     def run_twinrunresult(self, obj, attributes):
         if not {'channels'} <= set(attributes) or set(attributes) - {'channels', 'seed'}:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите channels и необязательный seed')
-        _check(self.planner)
+        self.planner.engine_context.check()
         execution = self.planner.materialize(obj)
         scene = execution.schedule.scenario
         seed = attributes.get('seed', scene.seed)
@@ -174,7 +168,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
         views = [execution_view(execution, channel) for channel in channels]
         rows = []
         for channel, view, (observer, estimator) in zip(channels, views, engines, strict=True):
-            _check(self.planner)
+            self.planner.engine_context.check()
             analysis_hash = schedule_hash(view.schedule)
             with measure_engine_calls() as calls:
                 from planner.runtime.science import run_science
@@ -195,7 +189,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
                 'observation_implementation': observer.spec.implementation_digest,
                 'science_implementation': estimator.spec.implementation_digest}
             saved = self.keep(data)
-            _check(self.planner)
+            self.planner.engine_context.check()
             science = self.planner.materialize(self.planner.infer(saved))
             eligibility = getattr(estimator, 'evaluation_status', lambda scenario, result: {})(data.scenario, science)
             check = science_check(science, 'science:' + science.name + ':' + science.fingerprint(), evaluation_status=eligibility)
