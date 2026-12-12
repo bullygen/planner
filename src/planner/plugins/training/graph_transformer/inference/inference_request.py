@@ -6,22 +6,11 @@
 
 from copy import deepcopy
 
-from planner.domain import ExperimentIntent, Goals, ModelRegistryEntry
 from planner.errors import PlannerError
-from planner.ports.schema import packaged_validator, validate_record
+from planner.plugins.training.graph_transformer.inference.request_contract import (
+    model_entry, request_intent, validate_message, validator as validator,
+)
 from planner.storage.local_project_store import digest
-
-
-def validator(kind):
-    return packaged_validator(__package__, kind)
-
-
-def validate_message(value, kind):
-    """Закреплённая схема без remote refs; конечный JSON без ещё одной полной копии."""
-    validate_record(value, validator(kind),
-        code='0502_INFERENCE_REQUEST_INVALID', invalid_json='Сообщение должно быть конечным JSON',
-        invalid_schema='Сообщение не соответствует публичной схеме')
-    return value
 
 
 def configuration(search, goal_count, prefix_count):
@@ -40,54 +29,10 @@ def configuration(search, goal_count, prefix_count):
     return config
 
 
-def model_entry(planner, model_id):
-    """Выбрать конечную запись одной явной цепочки допуска тех же весов.
-
-    Порядок вставки и время не определяют выбор. Ветви, циклы, разные
-    контракты или независимые записи с одним ID требуют явного разрешения.
-    Исключённая последняя версия не заменяется прежней PRODUCTION.
-    """
-    choices = [value for value in planner.project.get_items()
-               if isinstance(value, ModelRegistryEntry) and value.contract.get('model_id') == model_id]
-    def ambiguous():
-        raise PlannerError('MODEL_ENTRY_REQUIRED', 'model_id должен задавать одну непротиворечивую цепочку записей', model_id=model_id)
-    by_name = {value.name: value for value in choices}
-    parents = set()
-    for value in choices:
-        parent = value.provenance.get('parent_entry')
-        if parent is not None:
-            if not isinstance(parent, str) or not parent:
-                ambiguous()
-            parents.add(parent)
-    leaves = [value for value in choices if value.name not in parents]
-    if len(leaves) != 1:
-        ambiguous()
-    selected, seen = leaves[0], set()
-    current = selected
-    while current is not None:
-        if current.name in seen or current.contract != selected.contract:
-            ambiguous()
-        seen.add(current.name)
-        current = by_name.get(current.provenance.get('parent_entry'))
-    if len(seen) != len(choices):
-        ambiguous()
-    return selected
-
-
 def propose_request(planner, request, *, expected_intent=None):
     """Вернуть сохраняемый ScheduleCandidate; действия не дублируются в diagnostics."""
     validate_message(request, 'planner-inference-request-1.0')
-    intent = ExperimentIntent.from_dict(request['scenario'])
-    # JSON object keys могут сортироваться при HTTP/queue/CAS. Порядок действий
-    # передаётся явным массивом mask.goal_ids и входит в context identity.
-    goals = intent.goals.to_dict()
-    order = request['valid_action_mask']['goal_ids']
-    if not set(goals['items']) <= set(order):
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'Маска не содержит все цели исходного intent')
-    goals['items'] = {key: goals['items'][key] for key in order if key in goals['items']}
-    intent.goals = Goals.from_dict(goals)
-    if expected_intent is not None and intent.to_dict() != expected_intent.to_dict():
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'scenario запроса не соответствует объекту MSB propose')
+    intent = request_intent(request['scenario'], request['valid_action_mask']['goal_ids'], expected_intent, mask=True)
     from planner.plugins.training.graph_transformer.inference.inference_context import prepare_context
     prepared, context = prepare_context(planner, intent, request)
     config = configuration(request['search'], len(context['graph']['goal_ids']), len(context['actions']))

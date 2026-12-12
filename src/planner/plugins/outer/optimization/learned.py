@@ -50,6 +50,7 @@ class LearnedOuterOptimizer:
     IMPLEMENTATION_FILES = {**OuterOptimizer.IMPLEMENTATION_FILES,
                             'model_contract': '../../training/graph_transformer/model/contracts.py',
                             'inference': '../../training/graph_transformer/inference/engine.py', 'search': 'nsga.py',
+                            'request_contract': '../../training/graph_transformer/inference/request_contract.py',
                             'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
                             'selection': 'learned_selection.py',
                             'request': '../../training/graph_transformer/inference/outer_request.py',

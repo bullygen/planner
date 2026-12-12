@@ -80,7 +80,7 @@ def test_partial_plan_and_current_state_reach_policy_and_final_prediction(protoc
     assert data.events == [('repair', 'neural-proposal')]
 
 
-@pytest.mark.parametrize('damage', ['mask', 'mask_ids', 'state_hash', 'mask_hash', 'feature_schema', 'unknown_feature',
+@pytest.mark.parametrize('damage', ['mask', 'mask_ids', 'bad_goals', 'state_hash', 'mask_hash', 'feature_schema', 'unknown_feature',
     'time', 'remaining', 'fraction', 'nan', 'prefix_unknown', 'prefix_duplicate', 'prefix_outside',
     'model_id', 'search_extra', 'bool_budget', 'float_budget', 'engine'])
 def test_invalid_request_never_loads_weights_or_calls_solver(protocol, monkeypatch, damage):
@@ -88,6 +88,7 @@ def test_invalid_request_never_loads_weights_or_calls_solver(protocol, monkeypat
     request = data.request()
     if damage == 'mask': request['valid_action_mask']['allowed'][0] = False
     elif damage == 'mask_ids': request['valid_action_mask']['goal_ids'].reverse()
+    elif damage == 'bad_goals': request['scenario']['goals'] = None
     elif damage == 'state_hash': request['current_state']['context_sha256'] = '0'*64
     elif damage == 'mask_hash': request['valid_action_mask']['context_sha256'] = '0'*64
     elif damage == 'feature_schema': request['current_state']['schema_version'] = 'old'

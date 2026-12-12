@@ -19,6 +19,7 @@ class LearnedScheduler:
                             'block_moves': '../../../domain/plans.py',
                             'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
                             'inference': '../../training/graph_transformer/inference/engine.py',
+                            'request_contract': '../../training/graph_transformer/inference/request_contract.py',
                             'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
                             'inference_context': '../../training/graph_transformer/inference/inference_context.py',
                             'inference_request': '../../training/graph_transformer/inference/inference_request.py',

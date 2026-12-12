@@ -20,7 +20,9 @@
       "properties": {
         "type": {
           "const": "ExperimentIntent"
-        }
+        },
+        "scenario": {"type": "object"},
+        "goals": {"type": "object"}
       }
     },
     "partial_plan": {

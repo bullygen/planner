@@ -81,7 +81,7 @@ def test_public_value_ranking_uses_lazy_candidates_and_never_promotes_prediction
 
 
 @pytest.mark.parametrize('damage', ['width', 'bounds', 'rounding', 'nan', 'duplicate', 'numeric_duplicate', 'missing_goal', 'missing_model',
-    'goal_order', 'candidate_budget', 'archive_budget', 'node_budget', 'proposal_budget', 'generation',
+    'goal_order', 'bad_goals', 'candidate_budget', 'archive_budget', 'node_budget', 'proposal_budget', 'generation',
     'float_generation_budget', 'bool_budget', 'float_budget', 'pool_multiplier', 'unknown_weight', 'zero_weight', 'schema'])
 def test_preflight_rejects_invalid_request_before_weights_or_teacher(outer_protocol, damage):
     data = outer_protocol
@@ -98,6 +98,7 @@ def test_preflight_rejects_invalid_request_before_weights_or_teacher(outer_proto
     elif damage == 'missing_goal': source['variables'][0]['goal_id'] = 'absent'
     elif damage == 'missing_model': request['model_id'] = 'unknown'
     elif damage == 'goal_order': source['goal_order'] = ['z']
+    elif damage == 'bad_goals': source['intent']['goals'] = None
     elif damage == 'candidate_budget': source['budgets']['max_candidates'] = 3
     elif damage == 'archive_budget': source['budgets']['max_archive_points'] = 0
     elif damage == 'node_budget': source['budgets']['max_nodes'] = 1

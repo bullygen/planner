@@ -4,52 +4,29 @@ Population — предложения внешнего optimizer (его ask). �
 как истинные objectives: нужны обычные L2 и выбранные L3/L4.
 """
 
-import math
 from copy import deepcopy
 from itertools import chain
 
-from planner.domain import ArtifactRef, DataProduct, ExperimentIntent, Goals
+from planner.domain import ArtifactRef, DataProduct
 from planner.domain.objectives import objective_units
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import publish_json, read_json
-from planner.plugins.training.graph_transformer.inference.inference_request import (
-    model_entry,
-    validate_message,
+from planner.plugins.training.graph_transformer.inference.outer_observations import read_archive, validate_vector
+from planner.plugins.training.graph_transformer.inference.request_contract import (
+    model_entry, request_intent, validate_message,
 )
 from planner.storage.local_project_store import digest
-
-
-def validate_vector(vector, variables):
-    """Нет clipping/округления; значения должны уже удовлетворять decision contract."""
-    if len(vector) != len(variables):
-        raise PlannerError('DECISION_INVALID', 'Размер вектора не соответствует variables')
-    for value, spec in zip(vector, variables):
-        low, high = spec['bounds']
-        try:
-            valid = (type(value) in (int, float) and math.isfinite(value) and low <= value <= high
-                     and (spec.get('type', 'float') != 'int' or value == int(value)))
-        except (OverflowError, ValueError):
-            valid = False
-        if not valid:
-            raise PlannerError('DECISION_INVALID', 'Вектор вне bounds либо требует неявного округления')
 
 
 def infer_outer_request(planner, request, *, expected_intent=None):
     """Полный JSON запрос; история, квоты и контракт проверяются до весов/teacher."""
     validate_message(request, 'outer-planner-inference-1.0')
     source = request['instance']
-    intent = ExperimentIntent.from_dict(source['intent'])
-    goals = intent.goals.to_dict()
-    if set(source['goal_order']) != set(goals['items']):
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'goal_order не соответствует исходным целям')
-    goals['items'] = {name: goals['items'][name] for name in source['goal_order']}
-    intent.goals = Goals.from_dict(goals)
-    if expected_intent is not None and intent.to_dict() != expected_intent.to_dict():
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'instance.intent не соответствует MSB объекту propose')
+    intent = request_intent(source['intent'], source['goal_order'], expected_intent)
     variables, limits, configuration = source['variables'], source['budgets'], source['configuration']
     population, count = request['population'], request['n_proposals']
     if (len(population) > limits['max_candidates'] or len(request['pareto_archive']) > limits['max_archive_points']
-            or count > len(population) or len(intent.goals.get_items()) > limits['max_nodes']):
+            or count > len(population) or len(intent.goals.get_all()) > limits['max_nodes']):
         raise PlannerError('INFERENCE_BUDGET', 'Population/archive/n_proposals/graph превышают явный бюджет')
     if (any(type(limits[key]) is not int for key in limits) or type(count) is not int
             or any(type(source[key]) is not int for key in ('generation', 'generation_budget'))):
@@ -68,7 +45,7 @@ def infer_outer_request(planner, request, *, expected_intent=None):
     if not specs:
         raise PlannerError('OBJECTIVE_INVALID', 'Нужна хотя бы одна явная цель L1')
     for spec in variables:
-        if spec['kind'] in ('preferred_start', 'duration') and spec.get('goal_id') not in goals['items']:
+        if spec['kind'] in ('preferred_start', 'duration') and not intent.goals.has_item(spec.get('goal_id')):
             raise PlannerError('DECISION_INVALID', 'Переменная должна ссылаться на существующую цель')
     for row in chain(population, request['pareto_archive']):
         validate_vector(row['decision_vector'], variables)
@@ -76,7 +53,6 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         raise PlannerError('INFERENCE_REQUEST_INVALID', 'Population содержит повторные decision vectors')
     from planner.plugins.outer.optimization.nsga import DecisionCodec
     codec = DecisionCodec(intent, variables)
-    from planner.plugins.training.graph_transformer.inference.outer_observations import read_archive
     archive, origins = read_archive(planner, intent, variables, codec, request['pareto_archive'])
     preferences = request['objective_preferences']
     from planner.plugins.outer.optimization.learned_selection import preference_vector

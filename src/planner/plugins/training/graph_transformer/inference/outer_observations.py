@@ -1,5 +1,7 @@
 """Training §36: immutable измеренные точки L1, отдельно от neural predictions."""
 
+import math
+
 from planner.domain import PlanEvaluation
 from planner.domain.content import content_identity
 from planner.domain.objectives import checked_evaluation
@@ -9,12 +11,27 @@ from planner.plugins.training.core.storage import publish_json, read_json
 from planner.storage.local_project_store import digest
 
 
+def validate_vector(vector, variables):
+    """Нет clipping/округления; значения должны уже удовлетворять decision contract."""
+    if len(vector) != len(variables):
+        raise PlannerError('DECISION_INVALID', 'Размер вектора не соответствует variables')
+    for value, spec in zip(vector, variables):
+        low, high = spec['bounds']
+        try:
+            valid = (type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+                     and (spec.get('type', 'float') != 'int' or value == int(value)))
+        except (OverflowError, ValueError):
+            valid = False
+        if not valid:
+            raise PlannerError('DECISION_INVALID', 'Вектор вне bounds либо требует неявного округления')
+
+
 def problem_identity(intent, variables):
     """Контекст, seed, определения целей и координат; имя контейнера не является физикой."""
     value = content_identity(intent.to_dict())
     value.pop('name', None)
     value.pop('provenance', None)
-    return digest({'intent': value, 'variables': variables, 'goal_order': [goal.name for goal in intent.goals.get_items()]})
+    return digest({'intent': value, 'variables': variables, 'goal_order': list(intent.goals.get_all())})
 
 
 def validate_observation(intent, evaluation):
@@ -31,7 +48,7 @@ def validate_observation(intent, evaluation):
         return result
     if scene(intent.scenario) != scene(evaluation.schedule.scenario):
         raise PlannerError('OUTER_ARCHIVE_INVALID', 'Оценка относится к другому физическому snapshot')
-    for goal in intent.goals.get_items():
+    for goal in intent.goals.get_all().values():
         saved = evaluation.schedule.goals.items.get(goal.name)
         if saved is None or saved.kind != goal.kind or saved.target_id != goal.target_id:
             raise PlannerError('OUTER_ARCHIVE_INVALID', 'Оценка относится к другому набору целей')
@@ -47,7 +64,6 @@ def save_outer_observation(planner, intent, variables, vector, evaluation):
     Не сертифицирует физическую модель и не создаёт измерения из predictions.
     """
     from planner.plugins.outer.optimization.nsga import DecisionCodec
-    from planner.plugins.training.graph_transformer.inference.outer_request import validate_vector
     codec = DecisionCodec(intent, variables)
     validate_vector(vector, variables)
     candidate = codec.decode(vector)
@@ -70,7 +86,6 @@ def read_archive(planner, intent, variables, codec, records):
     points, origins, hashes = [], [], set()
     identity = problem_identity(intent, variables)
     specs = intent.scenario.config['objectives']
-    from planner.plugins.training.graph_transformer.inference.outer_request import validate_vector
     for row in records:
         sha = row['evaluation_ref']['sha256']
         if sha in hashes:

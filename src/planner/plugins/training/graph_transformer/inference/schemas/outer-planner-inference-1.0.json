@@ -22,7 +22,9 @@
           "properties": {
             "type": {
               "const": "ExperimentIntent"
-            }
+            },
+            "scenario": {"type": "object"},
+            "goals": {"type": "object"}
           }
         },
         "goal_order": {
