@@ -9,29 +9,18 @@ import math
 from copy import deepcopy
 
 from planner.domain import Goals, ObservationGoal, Violation
+from planner.domain.propulsion import PROPULSION_KINDS as KINDS
+from planner.domain.propulsion import compile_events
+from planner.domain.propulsion import propulsion_actions as propulsion_actions
+from planner.domain.propulsion import stabilization_after_dump as stabilization_after_dump
 from planner.errors import PlannerError
 
 
-KINDS = {"momentum_dump", "stabilize_after_dump"}
 LINK_FIELDS = ("stabilization_goal_id", "dump_goal_id", "stabilization_policy", "delta_v_measure",
                "max_residual_wheel_momentum_nms", "max_angular_rate_rad_s", "soap",
                "target_quaternion_wxyz", "pointing_tolerance_rad", "requires_pointing",
                "pointing_at_end", "attitude_trajectory", "additional_power_w",
                "generated_momentum_dump", "momentum_start_index", "hold_before_dump")
-
-
-def stabilization_after_dump(delta_v_mm_s, *, policy):
-    """User-declared requirement: offset_s + slope_s_per_mm_s * measured Δv."""
-    if type(delta_v_mm_s) not in (int, float) or not math.isfinite(delta_v_mm_s) or delta_v_mm_s < 0:
-        raise PlannerError("DUMP_INVALID", "Δv разгрузки должна быть конечной и неотрицательной")
-    if (not isinstance(policy, dict) or set(policy) != {'offset_s', 'slope_s_per_mm_s'}
-            or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
-                   for value in policy.values())):
-        raise PlannerError("DUMP_INVALID", "Укажите неотрицательные offset_s и slope_s_per_mm_s")
-    result = policy['offset_s'] + policy['slope_s_per_mm_s'] * delta_v_mm_s
-    if not math.isfinite(result):
-        raise PlannerError("DUMP_INVALID", "Требование стабилизации выходит за численный диапазон")
-    return result
 
 
 def dump_and_stabilize(*, name, window=None, dump_duration_s, stabilization_duration_s, policy, delta_v_measure,
@@ -74,17 +63,9 @@ def dump_and_stabilize(*, name, window=None, dump_duration_s, stabilization_dura
     return goals, [constraint]
 
 
-def propulsion_actions(schedule):
-    """Выделить команды КА; переименование kind не позволяет скрыть SOAP dump."""
-    if schedule.scenario.scenario not in {"spacecraft", "svlbi"}:
-        return []
-    return [a for a in schedule.actions if a.kind in KINDS or a.parameters.get("soap", {}).get("kind") == "dump"]
-
-
 def propulsion_sequence_violations(schedule, *, allow_pending=False):
     """Проверить пару и запрет науки; terminal prefix может закончиться самой разгрузкой."""
     if schedule.scenario.config.get('dump_stabilization_failures'):
-        from planner.plugins.twin.spacecraft.spacecraft_dump_failures import compile_events
         compile_events(schedule.scenario, schedule.scenario.config['dump_stabilization_failures'],
                        schedule=schedule, prefix=allow_pending, history=True)
     actions = propulsion_actions(schedule)

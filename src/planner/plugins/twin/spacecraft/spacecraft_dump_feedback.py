@@ -9,9 +9,7 @@ import math
 import numpy as np
 
 from planner.domain import Violation
-from planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_actions
-from planner.plugins.scheduler.spacecraft.propulsion_actions import stabilization_after_dump
-from planner.plugins.twin.spacecraft.spacecraft_dump_failures import effective_policy
+from planner.domain.propulsion import propulsion_actions, stabilization_after_dump, stabilization_policies
 
 
 def dump_feedback(schedule, telemetry):
@@ -27,6 +25,7 @@ def dump_feedback(schedule, telemetry):
     rows = [r for r in telemetry if r.get("table") == "telemetry"]
     errors, durations, measurements = [], {}, []
     horizon = schedule.scenario.horizon_s
+    policies = stabilization_policies(schedule.scenario) if dumps else {}
 
     def fail(code, message, action, observed=None, limit=None):
         # Невосстановленное управление запрещает и последующую науку.
@@ -48,9 +47,10 @@ def dump_feedback(schedule, telemetry):
     for action in dumps:
         p = action.parameters
         stabilization = by_goal.get(p["stabilization_goal_id"])
+        command_policy = p["stabilization_policy"]
         receipt = {"dump_goal_id": action.goal_id, "stabilization_goal_id": p["stabilization_goal_id"],
                    "start_s": action.start_s, "end_s": action.get_end_s(),
-                   "policy": effective_policy(schedule, action), "command_policy": p["stabilization_policy"],
+                   "policy": policies.get(action.goal_id, command_policy), "command_policy": command_policy,
                    "delta_v_measure": p["delta_v_measure"], "complete": False}
         measurements.append(receipt)
         begin, end = at(action.start_s), at(action.get_end_s())

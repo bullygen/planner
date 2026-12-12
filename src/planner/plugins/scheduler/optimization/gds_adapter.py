@@ -37,6 +37,7 @@ class GdsScheduler:
                             "ground_array": '../../science/astrometry/ground_array.py',
                             "recovery_data": '../../twin/spacecraft/spacecraft_recovery.py',
                             "dump_requirements": '../../twin/spacecraft/spacecraft_dump_failures.py',
+                            "propulsion_contract": '../../../domain/propulsion.py',
                             "soft_preferences": '../preferences.py', "preference_contract": '../../../domain/preferences.py',
                             "network_preferences": 'network_preferences.py',
                             "search_evidence": 'search_view.py',

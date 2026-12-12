@@ -104,6 +104,7 @@ class SoapTwin:
                             "named_failures": 'spacecraft_failures.py',
                             "parameter_failures": 'spacecraft_parameter_failures.py', "parameter_sampling": '../parameter_sampling.py',
                             "dump_failures": 'spacecraft_dump_failures.py', "dump_feedback": 'spacecraft_dump_feedback.py',
+                            "propulsion_contract": '../../../domain/propulsion.py',
                             "hardware_failures": 'spacecraft_hardware.py', "storage_lineage": 'spacecraft_storage.py',
                             "link_availability": 'spacecraft_links.py',
                             "receiver_admission": 'spacecraft_reception.py',
