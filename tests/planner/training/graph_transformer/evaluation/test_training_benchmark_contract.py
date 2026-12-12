@@ -7,7 +7,7 @@ import pytest
 from planner.domain import DatasetManifest, ScheduleCandidate, Violation
 from planner.plugins.training.core.storage import publish_json, publish_records, read_json
 from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
+from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics, production_comparison
 from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
     regression_metrics,
 )
@@ -54,7 +54,7 @@ def test_public_benchmark_keeps_pre_model_rejection_and_resumes_records(runtime_
     config = configuration()
     config.update(role='l2', objective_absolute_tolerance={'score': 0.}, ranking_preference={'objective:score': 1.},
                   inference={'mode': 'neural_proposal_gds_repair'})
-    monkeypatch.setattr(benchmark, 'software_manifest', lambda **k: {'fixture': 'literal'})
+    monkeypatch.setattr(production_comparison, 'software_manifest', lambda **k: {'fixture': 'literal'})
     monkeypatch.setattr(benchmark, 'ranking_benchmark', lambda *a: {'family_accuracy': {}, 'pairs': 0})
     monkeypatch.setattr(model_diagnostics, 'evaluate_model_diagnostics', lambda *a, **k: {'measured_test_family_coverage': False})
     rejections = []

@@ -166,7 +166,7 @@ class Benchmark(PlannerOperation):
 
     def _benchmark_modelregistryentry(self, obj, attributes):
         from planner.domain import DatasetManifest
-        from planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_model
+        from planner.plugins.training.graph_transformer.evaluation.production_comparison import benchmark_model
         # MSB pipeline передаёт результат @dataset как объект; Python/UI также
         # могут выбрать уже сохранённый manifest по имени.
         dataset = attributes["dataset"]
@@ -174,12 +174,6 @@ class Benchmark(PlannerOperation):
             dataset = self.planner.project.get_item(dataset)
         if not isinstance(dataset, DatasetManifest):
             raise PlannerError("DATASET_REQUIRED", "Выберите DatasetManifest")
-        from planner.plugins.training.graph_transformer.evaluation.approval import benchmark_role
-        if benchmark_role(attributes["configuration"]) == "l1":
-            from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import (
-                benchmark_outer,
-            )
-            return self.keep(benchmark_outer(self.planner, obj, dataset, attributes["configuration"]))
         return self.keep(benchmark_model(self.planner, obj, dataset, attributes["configuration"]))
 
 

@@ -205,6 +205,7 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
 
 
 def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypatch, tmp_path):
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics, production_comparison
     import sys
 
     from tests.planner.antenna.test_antenna_state import checked_plan
@@ -231,9 +232,9 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
     project.add_item(dataset)
     project.add_item(entry)
     monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=lambda *args: NS()))
-    monkeypatch.setattr(outer, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
-    monkeypatch.setattr(outer, 'ranking_benchmark', lambda *args: ranking())
-    monkeypatch.setattr(outer, 'evaluate_model_diagnostics', lambda *args, **kwargs: {'measured_test_family_coverage': True, 'fixture': True})
+    monkeypatch.setattr(production_comparison, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
+    monkeypatch.setattr(benchmark, 'ranking_benchmark', lambda *args: ranking())
+    monkeypatch.setattr(model_diagnostics, 'evaluate_model_diagnostics', lambda *args, **kwargs: {'measured_test_family_coverage': True, 'fixture': True})
     calls = []
     by_family = {row['family_id']: row for row in records()}
     def method(planner, entry, bundle, intent, variables, config, directory, name):

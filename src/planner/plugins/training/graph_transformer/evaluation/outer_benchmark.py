@@ -9,30 +9,20 @@ import json
 import math
 import time
 from collections import defaultdict
-from copy import deepcopy
 
 import numpy as np
 from pymoo.indicators.hv import HV
 
-from planner.runtime.provenance import software_manifest
-from planner.domain import BenchmarkRun, ScheduleCandidate, TwinRunResult
+from planner.domain import ScheduleCandidate, TwinRunResult
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.learned import (
     LearnedOuterOptimizer,
-    outer_search_contract,
+    outer_search_contract as outer_search_contract,
     validate_learned_configuration,
 )
 from planner.plugins.outer.optimization.nsga import OuterOptimizer as OuterOptimizer
 from planner.plugins.scheduler.optimization.statistics import measure_gds
-from planner.plugins.training.core.storage import (
-    by_role,
-    iter_records,
-    publish_json,
-    publish_records,
-    read_json,
-    require_storage,
-)
-from planner.plugins.training.graph_transformer.data.production import control_progress
+from planner.plugins.training.core.storage import publish_json, publish_records
 from planner.plugins.training.graph_transformer.environment.runtime import (
     native_calls,
     runtime_scheduler,
@@ -40,17 +30,13 @@ from planner.plugins.training.graph_transformer.environment.runtime import (
 from planner.plugins.training.graph_transformer.evaluation.benchmark import (
     CountingTwin,
     benchmark_metrics,
-    ranking_benchmark,
-)
-from planner.plugins.training.graph_transformer.evaluation.model_diagnostics import (
-    diagnostic_configuration,
-    evaluate_model_diagnostics,
+    split_limits,
 )
 from planner.plugins.training.graph_transformer.metrics.execution_metrics import (
     ExecutionAccumulator,
     execution_summary,
 )
-from planner.storage.local_project_store import atomic_json, digest, safe_path
+from planner.storage.local_project_store import atomic_json, digest
 
 HV_NAME = "benchmark:hypervolume"
 
@@ -119,19 +105,11 @@ def outer_metrics(records, ranking, definitions, configuration):
 def validate_configuration(configuration, definitions=None):
     """Никаких подгоняемых после просмотра фронта масштабов или порогов."""
     config = configuration
+    split_limits(config, outer=True)
     try:
-        for key in ("minimum_test_families", "max_instances", "max_ranking_pairs", "generations", "population"):
-            if type(config[key]) is not int or config[key] < 1:
-                raise ValueError(key)
-        if not 2 <= config["minimum_test_families"] <= config["max_instances"] <= 100000 or config["population"] < 4:
+        if (type(config["generations"]) is not int or config["generations"] < 1
+                or type(config["population"]) is not int or config["population"] < 4):
             raise ValueError("budgets")
-        if not 0 < config["confidence"] < 1 or not 0 <= config["maximum_failure_increase"] <= 1:
-            raise ValueError("confidence")
-        if not 0 <= config["minimum_cost_reduction"] < 1 or not 0 < config["minimum_ranking_gain"] < .5:
-            raise ValueError("gates")
-        quotas = config["split_limits"]
-        if set(quotas) != {"test", "ood_test"} or any(type(n) is not int or n < 1 for n in quotas.values()) or sum(quotas.values()) > config["max_instances"]:
-            raise ValueError("quotas")
         if not config.get("variables_by_family") or not isinstance(config["variables_by_family"], dict):
             raise ValueError("variables_by_family")
         for family, variables in config["variables_by_family"].items():
@@ -151,12 +129,11 @@ def validate_configuration(configuration, definitions=None):
         if "model_entry" in options:
             raise ValueError("entry is selected by operation")
         hv = config["hypervolume"]
-        values = [config["confidence"], config["minimum_cost_reduction"], config["maximum_failure_increase"],
-                  config["minimum_ranking_gain"], options["exploration_fraction"], hv["absolute_tolerance"],
-                  *hv["reference_point"].values(), *hv["scales"].values(), *config["objective_absolute_tolerance"].values()]
+        values = [options["exploration_fraction"], hv["absolute_tolerance"],
+                  *hv["reference_point"].values(), *hv["scales"].values()]
         if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
             raise ValueError("finite")
-        if hv["absolute_tolerance"] < 0 or any(value <= 0 for value in hv["scales"].values()) or any(value < 0 for value in config["objective_absolute_tolerance"].values()):
+        if hv["absolute_tolerance"] < 0 or any(value <= 0 for value in hv["scales"].values()):
             raise ValueError("tolerances")
         if definitions is not None and (not definitions or HV_NAME in definitions or
                 any(set(mapping) != set(definitions) for mapping in (hv["scales"], hv["reference_point"], config["objective_absolute_tolerance"]))):
@@ -205,6 +182,9 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
         # в большой список или второй объект проекта ради отчёта benchmark.
         outcomes, measured = defaultdict(int), ExecutionAccumulator()
 
+        requested_goals = [goal.name for goal in intent.goals.get_all().values()
+                           if not goal.parameters.get("generated_transition")]
+
         def summaries():
             for path in sorted((directory / "evaluations").glob("*.json")):
                 payload = json.loads(path.read_text())
@@ -220,8 +200,7 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
                 # Только один L3 payload; большие L4 arrays/covariance не загружаются.
                 plan = ScheduleCandidate.from_dict(value["schedule"])
                 twin = planner.materialize(TwinRunResult.from_dict(value["twin"])) if value.get("twin") else None
-                summary = execution_summary(plan, twin, requested_goal_ids=[goal.name for goal in intent.goals.get_items()
-                                                                           if not goal.parameters.get("generated_transition")])
+                summary = execution_summary(plan, twin, requested_goal_ids=requested_goals)
                 measured.add(summary)
                 yield {"evaluation_file": path.name, "feasible": value["feasible"], "objectives": value["objectives"],
                        "science_metrics": (value.get("science") or {}).get("metrics"),
@@ -240,93 +219,3 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
         return output
     finally:
         child.close()
-
-
-def benchmark_outer(planner, entry, dataset, configuration):
-    """Два метода/одни instances/seeds; completed пары сохраняются и продолжаются."""
-    from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
-        prepare_previous,
-        regression_metrics,
-        run_previous,
-    )
-    from planner.plugins.training.graph_transformer.inference.engine import ModelBundle
-    require_storage(planner)
-    config = deepcopy(configuration)
-    config["role"] = "l1"
-    config["diagnostics"] = diagnostic_configuration(config)
-    validate_configuration(config)
-    previous = prepare_previous(planner, entry, dataset, config)
-    if entry.state in ("REJECTED", "RETIRED"):
-        raise PlannerError("MODEL_ENTRY_REQUIRED", "Выберите активную model registry entry")
-    if dataset.manifest["dataset_id"] != entry.contract["training_dataset_id"]:
-        raise PlannerError("BENCHMARK_DATASET_MISMATCH", "Нужен закреплённый training dataset с test/OOD splits")
-    if "simulator_value_training" not in entry.contract["trained_stages"]:
-        raise PlannerError("MODEL_HEAD_UNTRAINED", "L1 benchmark требует measured value training")
-    variables = [variable for items in config["variables_by_family"].values() for variable in items]
-    if not variables or any(item.get("kind") not in ("preferred_start", "duration") for item in variables):
-        raise PlannerError("BENCHMARK_CONFIG_INVALID", "L1 value head поддерживает preferred_start/duration")
-    config["search_contract"] = outer_search_contract(config["learned_outer"], variables, config)
-    versions = software_manifest(planner=planner)
-    identity = digest({"model": entry.contract["weights_sha256"], "dataset": dataset.manifest["dataset_id"], "config": config, "versions": versions})
-    directory = planner.run_directory / ("outer-benchmark-" + identity[:24])
-    directory.mkdir(exist_ok=True)
-    started = time.monotonic()
-    bundle = ModelBundle(planner, entry)
-    loading = time.monotonic() - started
-    records, definitions, counts = [], {}, defaultdict(int)
-    for row in iter_records(planner, by_role(dataset, "instances-index")):
-        split = row["split"]
-        if split not in config["split_limits"] or counts[split] >= config["split_limits"][split]:
-            continue
-        instance = read_json(planner, row["reference"])
-        from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
-        intent = restore_intent(instance)
-        current = {item["name"]: {key: item.get(key) for key in ("source", "metric", "direction", "unit", "reduction", "bound")}
-                   for item in intent.scenario.config.get("objectives", [])}
-        validate_configuration(config, current)
-        if definitions and definitions != current:
-            raise PlannerError("BENCHMARK_OBJECTIVES_MISMATCH", "Единицы и определения objectives должны совпадать между families")
-        definitions = current
-        if row["family_id"] not in config["variables_by_family"]:
-            raise PlannerError("BENCHMARK_CONFIG_INVALID", "Не заданы переменные для test/OOD family", family=row["family_id"])
-        variables = config["variables_by_family"][row["family_id"]]
-        record = {key: row[key] for key in ("instance_id", "family_id", "split")}
-        record.update(seed=intent.seed, instance_ref=row["reference"], n_goals=len(intent.goals.get_items()),
-                      n_nodes=len(instance["graph"]["node_features"]) if "graph" in instance else None)
-        order = ["classical", "learned"] if intent.seed % 2 else ["learned", "classical"]
-        record["execution_order"] = order
-        for method in order:
-            control_progress(planner, stage="outer_benchmark", completed=len(records), method=method)
-            record[method] = run_method(planner, entry, bundle, intent, variables, config,
-                                        safe_path(directory, row["instance_id"] + "/" + method), method)
-        records.append(record)
-        counts[split] += 1
-        atomic_json(safe_path(directory, row["instance_id"] + ".json"), record)
-        if all(counts[key] >= count for key, count in config["split_limits"].items()):
-            break
-    ranking = ranking_benchmark(planner, bundle, dataset, config)
-    diagnostics = evaluate_model_diagnostics(planner, bundle, dataset, config, directory=directory)
-    del bundle
-    comparison = run_previous(planner, previous, dataset, records, config, directory)
-    metrics = outer_metrics(records, ranking, definitions, config)
-    metrics["model_diagnostics"] = diagnostics
-    metrics["previous_production"] = regression_metrics(records, ranking, definitions, config, comparison)
-    if previous is not None:
-        metrics["gates"]["previous_production_noninferiority"] = metrics["previous_production"]["passed"]
-    metrics["gates"]["measured_model_diagnostics"] = metrics["model_diagnostics"]["measured_test_family_coverage"]
-    metrics["gates"]["complete_gds_diagnostics"] = bool(records) and all(
-        row[method].get("cost_complete", False) and row[method].get("gds", {}).get("native_counts_complete", False)
-        for row in records for method in (("classical", "learned", "previous") if previous else ("classical", "learned")))
-    metrics["passed"] = all(metrics["gates"].values())
-    metrics["cold_model_loading_s"] = loading
-    evidence = {"records": records, "metrics": metrics, "versions": versions, "configuration": config,
-                "objective_definitions": definitions,
-                "model_hash": entry.contract["weights_sha256"], "dataset_hash": dataset.manifest["dataset_id"]}
-    reference = publish_json(planner, "outer-benchmark-results", evidence)
-    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import (
-        publish_summary,
-    )
-    summary_ref = publish_summary(planner, evidence, reference)
-    return BenchmarkRun(name="outer-benchmark-" + identity[:24], model_hash=evidence["model_hash"], dataset_hash=evidence["dataset_hash"],
-                        configuration=config, metrics=metrics, records=records, artifacts=[reference, summary_ref],
-                        provenance={"versions": versions, "results_ref": reference.to_dict(), "objective_definitions": definitions})

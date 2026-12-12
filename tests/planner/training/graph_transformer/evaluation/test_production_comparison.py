@@ -137,7 +137,7 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
     from planner import MissionPlanner
     from planner.domain import ExperimentIntent
     from planner.plugins.scheduler.optimization import gds_adapter
-    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics, production_comparison
     base = planner_fixture(tmp_path)
     planner = MissionPlanner(base.project, artifact_store=base.artifact_store, run_directory=base.run_directory)
     register_previous(planner, role="l2")
@@ -163,7 +163,7 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
         result.diagnostics["learned"] = {"fallback": {"used": is_ood}, "ood": {"detected": is_ood}}
         return result
     monkeypatch.setitem(sys.modules, "planner.plugins.training.graph_transformer.inference.engine", NS(ModelBundle=lambda *args: NS(), infer_schedule=infer))
-    monkeypatch.setattr(benchmark, "software_manifest", lambda **kwargs: {"fixture": True})
+    monkeypatch.setattr(production_comparison, "software_manifest", lambda **kwargs: {"fixture": True})
     monkeypatch.setattr(benchmark, "ranking_benchmark", lambda *args: ranking())
     monkeypatch.setattr(model_diagnostics, "evaluate_model_diagnostics", lambda *args, **kwargs: {"measured_test_family_coverage": True})
     spec = planner.registry.get('scheduler', 'gds').spec
@@ -173,6 +173,15 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
     monkeypatch.setattr(benchmark, "evaluate_plan", lambda *args, **kwargs: {
         "structural_feasible": True, "simulation_success": True, "objectives": {"cost": 2., "science": 1.}})
     config = dict(configuration(), role="l2", inference={"mode": "teacher_assist"})
+    from msb_arch.errors import HandlerError
+
+    def forbidden(*args):
+        pytest.fail("Invalid split limits reached model loading")
+    with monkeypatch.context() as patch:
+        patch.setattr(sys.modules["planner.plugins.training.graph_transformer.inference.engine"], "ModelBundle", forbidden)
+        for quota in (0, True, 1.5):
+            with pytest.raises(HandlerError, match="0119_BENCHMARK_CONFIG_INVALID"):
+                planner.benchmark(entry, dataset=dataset.name, configuration={**config, "split_limits": {"test": quota, "ood_test": 1}})
     result = planner.benchmark(entry, dataset=dataset.name, configuration=config)
     assert result.metrics["gates"]["previous_production_noninferiority"]
     assert result.metrics["previous_production"]["entry"] == "prior"

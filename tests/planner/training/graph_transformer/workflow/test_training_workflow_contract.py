@@ -156,7 +156,7 @@ def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkey
     from planner.domain import ModelRegistryEntry, TrainingRun
     from planner.plugins.training.core.storage import publish_json
     from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.evaluation import benchmark, outer_benchmark
+    from planner.plugins.training.graph_transformer.evaluation import production_comparison
     from planner.plugins.training.graph_transformer.learning import trainer as learning
     from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
     from planner.plugins.training.graph_transformer.workflow import results
@@ -189,8 +189,7 @@ def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkey
     monkeypatch.setattr(episodes, 'build_dataset', build)
     monkeypatch.setattr(learning, 'train_model', train)
     monkeypatch.setattr(results, 'attach_training_result', lambda context, obj: obj)
-    monkeypatch.setattr(benchmark, 'benchmark_model', compare)
-    monkeypatch.setattr(outer_benchmark, 'benchmark_outer', compare)
+    monkeypatch.setattr(production_comparison, 'benchmark_model', compare)
     steps = training_pipeline(source.config, source=source.name, training=config, benchmark={'role': role})
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)

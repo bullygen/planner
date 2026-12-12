@@ -11,8 +11,6 @@ from collections import defaultdict
 
 import numpy as np
 
-from planner.runtime.provenance import software_manifest
-from planner.domain import BenchmarkRun
 from planner.domain.objectives import objective_units
 from planner.errors import PlannerError
 from planner.operations.workflow import configured_science, objective_values
@@ -23,9 +21,8 @@ from planner.plugins.training.core.storage import (
     iter_records,
     publish_json,
     read_json,
-    require_storage,
 )
-from planner.plugins.training.graph_transformer.data.production import control_progress, restore_plan
+from planner.plugins.training.graph_transformer.data.production import restore_plan
 from planner.plugins.training.graph_transformer.environment.runtime import (
     native_calls,
     runtime_scheduler,
@@ -36,7 +33,6 @@ from planner.plugins.training.graph_transformer.metrics.execution_metrics import
     search_flag,
     size_strata,
 )
-from planner.storage.local_project_store import atomic_json, digest, safe_path
 
 
 class CountingTwin:
@@ -116,139 +112,64 @@ def evaluate_plan(planner, plan, seed, twin, *, requested_goal_ids=None):
     return output
 
 
-def benchmark_model(planner, entry, dataset, configuration):
-    """Сохранять каждую пару запусков; повторный запрос продолжает exact benchmark."""
-    from planner.plugins.training.graph_transformer.evaluation.model_diagnostics import (
-        diagnostic_configuration,
-        evaluate_model_diagnostics,
-    )
-    from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
-        prepare_previous,
-        regression_metrics,
-        run_previous,
-    )
-    from planner.plugins.training.graph_transformer.inference.engine import (
-        ModelBundle,
-        infer_schedule,
-    )
-    require_storage(planner)
-    contract, manifest, config = entry.contract, dataset.manifest, dict(configuration)
-    from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
-        minimum_feasibility,
-    )
-    minimum_feasibility(config)
-    config["diagnostics"] = diagnostic_configuration(config)
-    previous = prepare_previous(planner, entry, dataset, config)
-    if manifest["dataset_id"] != contract["training_dataset_id"]:
-        raise PlannerError("BENCHMARK_DATASET_MISMATCH", "Используйте test/OOD split закреплённого training manifest")
-    if "simulator_value_training" not in contract["trained_stages"]:
-        raise PlannerError("MODEL_HEAD_UNTRAINED", "Benchmark готовности требует policy и measured value stages")
-    if not 0 < config["confidence"] < 1 or not 2 <= config["minimum_test_families"] <= config["max_instances"] <= 100000:
-        raise PlannerError("BENCHMARK_CONFIG_INVALID", "Неверные confidence/family/instance budgets")
-    if not 0 <= config["maximum_failure_increase"] <= 1 or not 0 <= config["minimum_cost_reduction"] < 1:
-        raise PlannerError("BENCHMARK_CONFIG_INVALID", "Неверные пороги failure/cost")
-    if not 0 < config["minimum_ranking_gain"] < .5:
-        raise PlannerError("BENCHMARK_CONFIG_INVALID", "Ranking gain над случайным выбором должен лежать в (0,0.5)")
-    tolerances = config["objective_absolute_tolerance"]
-    if not tolerances or any(not math.isfinite(value) or value < 0 for value in tolerances.values()):
-        raise PlannerError("BENCHMARK_CONFIG_INVALID", "Задайте неотрицательные допуски objectives в их физических единицах")
-    versions = software_manifest(planner=planner)
-    identity = digest({"model": contract["weights_sha256"], "dataset": manifest["dataset_id"], "config": config, "versions": versions})
-    directory = planner.run_directory / ("benchmark-" + identity[:24])
-    directory.mkdir(exist_ok=True)
-    loading = time.monotonic()
-    bundle = ModelBundle(planner, entry)
-    loading = time.monotonic() - loading
-    records, directions, split_counts = [], {}, defaultdict(int)
-    split_limits = config.get("split_limits", {"test": max(1, config["max_instances"] * 3 // 4),
-                                               "ood_test": max(1, config["max_instances"] // 4)})
-    if (set(split_limits) != {"test", "ood_test"} or min(split_limits.values()) < 1 or
-            sum(split_limits.values()) > config["max_instances"]):
-        raise PlannerError("BENCHMARK_CONFIG_INVALID", "Задайте положительные test/OOD quotas внутри max_instances")
-    for row in iter_records(planner, by_role(dataset, "instances-index")):
-        if row["split"] not in ("test", "ood_test"):
-            continue
-        if len(records) >= config["max_instances"]:
-            break
-        if split_counts[row["split"]] >= split_limits[row["split"]]:
-            continue
-        instance = read_json(planner, row["reference"])
-        from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
-        intent = restore_intent(instance)
-        definitions = {item["name"]: item for item in intent.scenario.config.get("objectives", [])}
-        if set(definitions) != set(tolerances):
-            raise PlannerError("BENCHMARK_OBJECTIVES_MISMATCH", "Допуски должны точно соответствовать objectives всех test instances")
-        for name, definition in definitions.items():
-            signature = {key: definition.get(key) for key in ("source", "metric", "direction", "unit", "reduction", "bound")}
-            if name in directions and directions[name] != signature:
-                raise PlannerError("BENCHMARK_OBJECTIVES_MISMATCH", "Одна метрика имеет разные определения/единицы в families")
-            directions[name] = signature
-        checkpoint = safe_path(directory, row["instance_id"] + ".json")
-        if checkpoint.exists():
-            import json
-            record = json.loads(checkpoint.read_text())
-        else:
-            record = {"instance_id": row["instance_id"], "family_id": row["family_id"], "split": row["split"],
-                      "instance_ref": row["reference"], "seed": intent.seed,
-                      "n_goals": len(intent.goals.get_items()), "n_nodes": len(instance["graph"]["node_features"]) if "graph" in instance else None}
-            # Меняем порядок baseline/learned по seed, чтобы прогрев не всегда
-            # доставался одному алгоритму. Cold model loading учитывается отдельно.
-            order = ("gds", "learned") if intent.seed % 2 else ("learned", "gds")
-            record["execution_order"] = list(order)
-            for method in order:
-                twin = planner.registry.resolve("twin", intent.scenario)
-                counting = CountingTwin(twin)
-                scheduler = runtime_scheduler(planner, intent.scenario, twin=counting)
-                native_calls(planner, intent.scenario, counting)  # Проверить контракт счётчика до исполнения.
-                started = time.monotonic()
-                with measure_gds("complete_L2_benchmark_method") as counters:
-                    try:
-                        plan = (scheduler.plan(intent) if method == "gds" else
-                                infer_schedule(planner, entry, intent, config["inference"], bundle=bundle, scheduler=scheduler, benchmark=True))
-                        outcome = evaluate_plan(planner, plan, intent.seed, counting,
-                                                requested_goal_ids=[goal.name for goal in intent.goals.get_items()
-                                                                    if not goal.parameters.get("generated_transition")])
-                        outcome["search"] = plan.diagnostics.get("learned")
-                    except Exception as error:
-                        if planner.control is not None:
-                            planner.control()
-                        outcome = {"structural_feasible": None, "simulation_success": None, "objectives": None, "error": str(error),
-                                   "execution_summary": execution_summary(intent, None)}
-                outcome["gds"] = counters.result()
-                outcome["wall_s"] = time.monotonic() - started
-                outcome["full_native_calls"] = native_calls(planner, intent.scenario, counting)
-                outcome['twin_calls'] = counting.calls
-                outcome['baseline_engine'] = scheduler.spec.to_dict()
-                record[method] = outcome
-            atomic_json(checkpoint, record)
-        records.append(record)
-        split_counts[row["split"]] += 1
-        control_progress(planner, stage="benchmark", completed=len(records), total=config["max_instances"])
-    ranking = ranking_benchmark(planner, bundle, dataset, config)
-    diagnostics = evaluate_model_diagnostics(planner, bundle, dataset, config, directory=directory)
-    del bundle  # Прежние веса загружаются отдельно, без второго encoder в RAM.
-    comparison = run_previous(planner, previous, dataset, records, config, directory)
-    metrics = benchmark_metrics(records, ranking, directions, config)
-    metrics["model_diagnostics"] = diagnostics
-    metrics["previous_production"] = regression_metrics(records, ranking, directions, config, comparison)
-    if previous is not None:
-        metrics["gates"]["previous_production_noninferiority"] = metrics["previous_production"]["passed"]
-    metrics["gates"]["measured_model_diagnostics"] = metrics["model_diagnostics"]["measured_test_family_coverage"]
-    metrics["gates"]["complete_gds_diagnostics"] = bool(records) and all(
-        row[method]["gds"]["native_counts_complete"] for row in records for method in (("gds", "learned", "previous") if previous else ("gds", "learned")))
-    metrics["passed"] = all(metrics["gates"].values())
-    metrics["cold_model_loading_s"] = loading
-    evidence = {"records": records, "metrics": metrics, "versions": versions,
-                              "configuration": config, "model_hash": contract["weights_sha256"], "dataset_hash": manifest["dataset_id"],
-                              "objective_definitions": directions}
-    result_ref = publish_json(planner, "benchmark-results", evidence)
-    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import (
-        publish_summary,
-    )
-    summary_ref = publish_summary(planner, evidence, result_ref)
-    return BenchmarkRun(name="benchmark-" + identity[:24], model_hash=contract["weights_sha256"], dataset_hash=manifest["dataset_id"],
-                        configuration=config, metrics=metrics, records=records, artifacts=[result_ref, summary_ref],
-                        provenance={"versions": versions, "results_ref": result_ref.to_dict(), "objective_definitions": directions})
+def split_limits(config, *, outer=False):
+    """Проверить пороги и объём контрольной выборки до загрузки весов."""
+    if not outer:
+        from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import minimum_feasibility
+        minimum_feasibility(config)
+    try:
+        maximum = config["max_instances"]
+        if (any(type(config[key]) is not int for key in ("minimum_test_families", "max_instances", "max_ranking_pairs"))
+                or not 2 <= config["minimum_test_families"] <= maximum <= 100000
+                or not 1 <= config["max_ranking_pairs"] <= 100000):
+            raise ValueError("budgets")
+        limits = config["split_limits"] if outer or "split_limits" in config else {
+            "test": maximum * 3 // 4, "ood_test": max(1, maximum // 4)}
+        if (not isinstance(limits, dict) or set(limits) != {"test", "ood_test"}
+                or any(type(n) is not int or n < 1 for n in limits.values()) or sum(limits.values()) > maximum):
+            raise ValueError("quotas")
+        tolerances = config["objective_absolute_tolerance"]
+        values = [config["confidence"], config["maximum_failure_increase"],
+                  config["minimum_cost_reduction"], config["minimum_ranking_gain"]]
+        if (not isinstance(tolerances, dict) or not tolerances
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in [*values, *tolerances.values()])
+                or min(tolerances.values()) < 0 or not 0 < config["confidence"] < 1
+                or not 0 <= config["maximum_failure_increase"] <= 1 or not 0 <= config["minimum_cost_reduction"] < 1
+                or not 0 < config["minimum_ranking_gain"] < .5):
+            raise ValueError("thresholds")
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
+        raise PlannerError("BENCHMARK_CONFIG_INVALID", "Проверьте размеры выборок, пороги и допуски критериев") from error
+    return limits
+
+
+def run_method(planner, entry, bundle, intent, configuration, method):
+    """Запустить базовый метод, кандидата или ранее допущенную модель L2."""
+    from planner.plugins.training.graph_transformer.inference.engine import infer_schedule
+    counting = CountingTwin(planner.registry.resolve("twin", intent.scenario))
+    scheduler = runtime_scheduler(planner, intent.scenario, twin=counting)
+    native_calls(planner, intent.scenario, counting)
+    started = time.monotonic()
+    stage = "previous_production" if method == "previous" else "complete"
+    with measure_gds(stage + "_L2_benchmark_method") as counters:
+        try:
+            plan = (scheduler.plan(intent) if method == "gds" else
+                    infer_schedule(planner, entry, intent, configuration["inference"],
+                                   bundle=bundle, scheduler=scheduler, benchmark=True))
+            outcome = evaluate_plan(planner, plan, intent.seed, counting,
+                                    requested_goal_ids=[goal.name for goal in intent.goals.get_all().values()
+                                                        if not goal.parameters.get("generated_transition")])
+            outcome["search"] = plan.diagnostics.get("learned")
+        except Exception as error:
+            if planner.control is not None:
+                planner.control()
+            if method == "previous":
+                raise PlannerError("PREVIOUS_MODEL_EVALUATION_FAILED", "Не удалось оценить предыдущую модель", error=str(error)) from error
+            outcome = {"structural_feasible": None, "simulation_success": None, "objectives": None,
+                       "error": str(error), "execution_summary": execution_summary(intent, None)}
+    outcome["gds"] = counters.result()
+    outcome.update(wall_s=time.monotonic() - started, full_native_calls=native_calls(planner, intent.scenario, counting),
+                   twin_calls=counting.calls, baseline_engine=scheduler.spec.to_dict())
+    return outcome
 
 
 def ranking_benchmark(planner, bundle, dataset, configuration):
@@ -304,12 +225,11 @@ def benchmark_metrics(records, ranking, definitions, configuration):
             return not (value.get("structural_feasible") and value.get("simulation_success") and value.get("objectives") is not None)
         samples["failure_increase"].append(float(np.mean([int(failed("learned", row)) - int(failed("gds", row)) for row in rows])))
         samples["relative_cost_reduction"].append(float(np.mean([1 - row["learned"]["wall_s"] / max(row["gds"]["wall_s"], 1e-12) for row in rows])))
+        if any(failed("gds", row) or failed("learned", row) for row in rows):
+            continue  # Не подставлять нули вместо отсутствующих значений.
         for name, definition in definitions.items():
-            paired = [row for row in rows if not failed("gds", row) and not failed("learned", row)]
-            if len(paired) != len(rows):
-                continue  # отсутствующие objectives не подставляются нулями
             sign = 1 if definition["direction"] == "max" else -1
-            samples[name].append(float(np.mean([sign * (row["learned"]["objectives"][name] - row["gds"]["objectives"][name]) for row in paired])))
+            samples[name].append(float(np.mean([sign * (row["learned"]["objectives"][name] - row["gds"]["objectives"][name]) for row in rows])))
     intervals = {name: family_interval(values, confidence) for name, values in samples.items()}
     regressions = sum(any(row["gds"].get("structural_feasible") and row["gds"].get("simulation_success") is True
                           and not (row["learned"].get("structural_feasible") and row["learned"].get("simulation_success") is True)

@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from planner.errors import PlannerError
-from planner.plugins.training.graph_transformer.evaluation import benchmark
+from planner.plugins.training.graph_transformer.evaluation import benchmark, production_comparison
 from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import (
     validate_gate_evidence,
 )
@@ -20,7 +20,7 @@ def test_feasibility_threshold_is_explicit_before_loading_weights(tmp_path, monk
     monkeypatch.setattr(inference, 'ModelBundle', forbidden)
     config = {} if value is None else {'minimum_structural_feasible_fraction': value}
     with pytest.raises(PlannerError, match='BENCHMARK_CONFIG_INVALID'):
-        benchmark.benchmark_model(NS(artifact_store=object(), run_directory=tmp_path), NS(contract={}), NS(manifest={}), config)
+        production_comparison.benchmark_model(NS(artifact_store=object(), run_directory=tmp_path), NS(contract={}), NS(manifest={}), config)
 
 
 @pytest.mark.parametrize('threshold,passes', [(2/3, True), (.9, False), (1., False)])

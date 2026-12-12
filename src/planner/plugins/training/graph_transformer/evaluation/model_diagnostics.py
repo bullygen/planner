@@ -84,7 +84,7 @@ def _rows(database, where="", parameters=()):
 
 def summarize(database, bins, metric_names, confidence):
     """Одна family и одна regression head за раз; bins накапливаются потоком."""
-    from planner.plugins.training.graph_transformer.evaluation.benchmark import family_interval
+    from planner.physics.statistics.statistics import family_interval
     result = {}
     for split in ("test", "ood_test"):
         calibration = {key: Calibration(bins) for key in PROBABILITIES}

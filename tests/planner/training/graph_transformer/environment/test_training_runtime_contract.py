@@ -205,7 +205,7 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     from planner.domain import DatasetManifest
     from planner.plugins.training.core.storage import publish_json, publish_records
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics, production_comparison
     from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
         run_previous,
     )
@@ -227,7 +227,7 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     config = configuration()
     config.update(role='l2', objective_absolute_tolerance={'score': 0.}, ranking_preference={'objective:score': 1.},
         inference={'mode': 'teacher_assist', 'teacher_restarts': 2, 'objective_preference': {'objective:score': 1.}})
-    monkeypatch.setattr(benchmark, 'software_manifest', lambda **kwargs: {'literal': True})
+    monkeypatch.setattr(production_comparison, 'software_manifest', lambda **kwargs: {'literal': True})
     monkeypatch.setattr(benchmark, 'ranking_benchmark', lambda *args: ranking())
     monkeypatch.setattr(model_diagnostics, 'evaluate_model_diagnostics', lambda *args, **kwargs: {'measured_test_family_coverage': True})
     evaluations = []
