@@ -134,7 +134,7 @@ def test_job_budget_cannot_be_overridden_and_cancellation_is_checked(monkeypatch
 
 
 def test_horizon_help_exposes_shared_ground_geometry_and_units():
-    from planner.domain.configuration_help import configuration_help
+    from planner.domain.data.configuration_help import configuration_help
     paths={('config','stations','*','horizon_mask_deg'),
            ('config','stations','*','visibility_numerics'),
            ('config','stations','*','visibility_numerics','angular_speed_bound_rad_s'),

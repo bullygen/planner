@@ -7,7 +7,7 @@ from msb_arch import BaseEntity
 
 from planner.errors import PlannerError
 from planner.domain.content import digest
-from planner.domain.publications import record_publication, revise_workflow, validate_publications
+from planner.domain.jobs.publications import record_publication, revise_workflow, validate_publications
 
 publication_contract = ContextVar('planner_publication_contract', default=None)
 

@@ -36,7 +36,7 @@ def multiday_demo_intent(orbit_receipt, *, shared_bus_capacity_bps, seed=42):
     scenario.horizon_s = horizon
     scenario.profile.scheduler = "windowed_gds"
     config = scenario.config
-    from planner.domain.concurrent_resources import positive
+    from planner.domain.plans.concurrent_resources import positive
     if not positive(shared_bus_capacity_bps):
         from planner.errors import PlannerError
         raise PlannerError('PHYSICAL_INPUT_MISSING', 'Задайте пропускную способность общей шины проекта в bit/s')

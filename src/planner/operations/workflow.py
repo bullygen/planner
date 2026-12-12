@@ -9,7 +9,7 @@ from planner.domain import (
     PlanEvaluation,
 )
 from planner.domain.plans import edit_schedule, require_checked, schedule_hash
-from planner.domain.objectives import objective_units
+from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, converted_values
 
@@ -63,13 +63,13 @@ class Configure(PlannerOperation):
         if data.get("type") not in allowed:
             raise PlannerError("CONFIG_TYPE_FORBIDDEN", "Этот тип создаётся только вычислительной операцией")
         if data["type"] == 'ScheduleCandidate':
-            from planner.domain.run_outputs import configure_recorded_schedule
+            from planner.domain.jobs.run_outputs import configure_recorded_schedule
             entity = configure_recorded_schedule(self.planner, data)
         else:
             entity = allowed[data["type"]].from_dict(data)
         from planner.domain import ExperimentIntent
         if isinstance(entity, ExperimentIntent):
-            from planner.domain.program_origin import validate_program_origin
+            from planner.domain.mission.program_origin import validate_program_origin
             validate_program_origin(entity)
         workflow_revision = attributes.get('workflow_revision', False)
         if not entity.name or (obj.get_item(entity.name) is not None and not workflow_revision):
@@ -195,10 +195,10 @@ class Simulate(PlannerOperation):
     def _simulate_schedulecandidate(self, obj, attributes):
         """Seed передаётся явно и остаётся в журнале MSB."""
         obj = self.planner.materialize(obj)
-        from planner.domain.program_origin import validate_program_origin
+        from planner.domain.mission.program_origin import validate_program_origin
         validate_program_origin(obj)
         require_checked(obj)
-        from planner.domain.dynamics import checked_twin_result
+        from planner.domain.simulation.dynamics import checked_twin_result
         supplied = obj.clone()
         identity = schedule_hash(supplied)
         from planner.runtime.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
@@ -353,7 +353,7 @@ class Evaluate(PlannerOperation):
 
     def _evaluate_experimentintent(self, obj, attributes):
         """Repair ограничен бюджетом; неудача не включается в feasible Pareto."""
-        from planner.domain.decision_changes import decision_changes
+        from planner.domain.mission.decision_changes import decision_changes
 
         def keep_evaluation(result):
             result.provenance['decision_changes'] = decision_changes(obj, result.schedule)

@@ -2,7 +2,7 @@
 import json
 import math
 
-from planner.domain.objectives import objective_units
+from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
 

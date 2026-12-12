@@ -10,7 +10,7 @@ from typing import ClassVar
 from planner.runtime.implementation import engine_spec
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.errors import error_code
-from planner.domain.dynamics import checked_twin_result
+from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
 from planner.plugins.experiment.system_runtime import (
     SYSTEM_SCENARIO,
@@ -20,7 +20,7 @@ from planner.plugins.experiment.system_runtime import (
     validate_system_goals,
 )
 from planner.plugins.scheduler.checker import check_schedule
-from planner.ports.execution_measurements import measured_engine_adapter
+from planner.ports.execution.measurements import measured_engine_adapter
 from planner.ports.runtime_budget import check_budget
 
 
@@ -34,20 +34,20 @@ class SystemTwin:
         'spacecraft_duration': '../scheduler/spacecraft/spacecraft_callbacks.py',
         'checker': '../scheduler/checker.py',
         'formulas': '../../domain/formula_constraints.py',
-        'expressions': '../../domain/expressions.py',
+        'expressions': '../../domain/rules/expressions.py',
         'precedence_contract': '../../domain/precedence.py',
         'preference_contract': '../../domain/preferences.py',
-        'observation_conditions': '../../domain/observation_conditions.py',
+        'observation_conditions': '../../domain/rules/observation_conditions.py',
         'spacecraft_predicates': '../scheduler/spacecraft/spacecraft_predicates.py',
         'transfers': '../experiment/data_transport/system_transfers.py',
         'receiver_admission': '../experiment/data_transport/reception.py',
         'delivery_receipt': '../science/spacecraft/spacecraft_delivery.py',
-        'science_identity': '../../domain/science.py',
+        'science_identity': '../../domain/simulation/science.py',
         'content_identity': '../../domain/content.py',
         'fragment_coverage': '../../physics/data_transport/coverage.py'}
 
     def __init__(self, registry, context=None):
-        from planner.ports.execution_context import engine_context
+        from planner.ports.execution.context import engine_context
         self.context = engine_context(context) if context is not None else None
         self.registry = self.context.registry if self.context is not None else registry
         self.spec = engine_spec(
@@ -192,7 +192,7 @@ class SystemTwin:
                 if error is not None:
                     checked.status, checked.checked_hash, checked.violations = "INFEASIBLE", None, [error]
                 elif controls:
-                    from planner.domain.program_origin import record_program_result
+                    from planner.domain.mission.program_origin import record_program_result
                     model_controls[name] = controls
                     checked = record_program_result(native, check_schedule(local, dynamics=False))
             projected[name], reverses[name] = checked, reverse
@@ -218,7 +218,7 @@ class SystemTwin:
                 model_seeds[name] = native.seed
                 result = coupled[name] if name in coupled else self._simulate_component(local, seed=native.seed, keep=keep)
                 if keep and self.context is not None and self.context.has_dispatch:
-                    from planner.domain.science import science_identity
+                    from planner.domain.simulation.science import science_identity
                     receipts[name] = {"name": result.name, "schedule_hash": schedule_hash(local),
                                       "result_hash": science_identity(result)}
                 states[name] = deepcopy(result.final_state)

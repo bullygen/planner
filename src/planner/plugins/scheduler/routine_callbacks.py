@@ -2,7 +2,7 @@
 
 import gds
 
-from planner.domain.routines import routine_allowed
+from planner.domain.simulation.routines import routine_allowed
 
 
 def duration_guard(provider, goals, scenario, *, origin_s=0.):

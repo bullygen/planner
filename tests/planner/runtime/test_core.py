@@ -9,7 +9,7 @@ from msb_arch import RequestJournal, Super
 
 from planner import MissionPlanner
 from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, TimeWindow
-from planner.domain.expressions import evaluate_expression
+from planner.domain.rules.expressions import evaluate_expression
 from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor, object_schema
 from planner.storage.local_project_store import ArtifactCache, ProjectStore, safe_path

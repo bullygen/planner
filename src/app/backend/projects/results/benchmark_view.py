@@ -2,7 +2,7 @@
 from itertools import islice
 
 from planner.domain import BenchmarkRun
-from planner.domain.run_outputs import recorded_output
+from planner.domain.jobs.run_outputs import recorded_output
 from planner.errors import PlannerError
 from planner.workflow import FORMAT
 

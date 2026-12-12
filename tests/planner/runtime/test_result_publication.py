@@ -51,7 +51,7 @@ def test_published_version_cannot_be_changed_by_nested_mutation(tmp_path):
 
 
 def test_legacy_content_named_result_is_readable_but_not_silently_rewritten(tmp_path):
-    from planner.domain.publications import KEY
+    from planner.domain.jobs.publications import KEY
     from planner.storage.local_project_store import atomic_json, digest
     store = ProjectStore(tmp_path)
     project = store.create('legacy')
@@ -76,7 +76,7 @@ def test_legacy_content_named_result_is_readable_but_not_silently_rewritten(tmp_
 
 
 def test_publication_index_cannot_be_removed_to_allow_overwrite(tmp_path):
-    from planner.domain.publications import KEY
+    from planner.domain.jobs.publications import KEY
     store, planner = setup(tmp_path, threshold=10_000)
     result = planner.run_task(planner.project.get_item('input'), task=LiteralArray.TASK)
     store.save(planner.project.name, planner.project)
@@ -136,7 +136,7 @@ def test_named_publication_never_writes_to_another_project_implicitly(tmp_path):
 
 def test_late_worker_conflict_leaves_no_partial_publication():
     from planner.domain import MissionProject
-    from planner.domain.publications import merge_publications, record_publication
+    from planner.domain.jobs.publications import merge_publications, record_publication
 
     source = MissionProject(name='worker')
     target = MissionProject(name='current')

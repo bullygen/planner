@@ -37,10 +37,10 @@ def run_scheduler(engine, operation, source, *args, **options):
     Проверяется контракт данных, а не научная достоверность чужого алгоритма.
     Независимую физическую проверку реализует check выбранного адаптера.
     """
-    from planner.domain.scheduling import checked_schedule_result
+    from planner.domain.plans.scheduling import checked_schedule_result
     if operation not in {'plan', 'check', 'repair'}:
         raise PlannerError('SCHEDULER_OPERATION_INVALID', 'Неизвестная операция L2')
-    from planner.domain.program_origin import validate_program_origin
+    from planner.domain.mission.program_origin import validate_program_origin
     validate_program_origin(source)
     scheduler_contract(engine)
     result = getattr(engine, operation)(source.clone(), *args, **options)

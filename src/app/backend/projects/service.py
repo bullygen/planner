@@ -529,7 +529,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 planner.close()
             if not response.ok:
                 return finish('invalid', '0218_CONFIGURATION_INVALID')
-            from planner.domain.publications import validate_publications
+            from planner.domain.jobs.publications import validate_publications
             validate_publications(project, previous=before, revised_workflow=revised_workflow)
             for changed in changed_paths(before, project.to_dict()):
                 # MSB's checked publication ledger is service metadata. The
@@ -621,8 +621,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         return generate(entity).document()
 
     def preview_world(self, project_id, branch_id, actor, *, revision, entity, source_text=None, previous_source=None, file_selection=None):
-        from planner.domain.world.files import file_roles, select_file, selected_files
-        from planner.world_source import read_world_source, refresh_world_source, render_world
+        from planner.world_source import (file_roles, read_world_source, refresh_world_source, render_world,
+                                          select_file, selected_files)
         if file_selection is not None and (not isinstance(file_selection,dict)
                 or file_selection and (set(file_selection) != {'owner','role','name'}
                 or not all(isinstance(v,str) for v in file_selection.values()))
@@ -832,7 +832,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
     def _published_calendar_view(self, project_id):
         """Share a verified read-only MSB snapshot across concurrent chart/window requests."""
-        from planner.domain.publications import validate_publications
+        from planner.domain.jobs.publications import validate_publications
         from planner.storage.local_project_store import safe_path
         path = safe_path(self.store.project_path(project_id), 'project.json')
         def identity():
@@ -866,7 +866,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if calendar:
                 project, publications = self._published_calendar_view(project_id)
             else:
-                from planner.domain.publications import validate_publications
+                from planner.domain.jobs.publications import validate_publications
                 project = self.store.open(project_id)
                 publications = validate_publications(project)
             output = project.get_item(job['result_name']) if job['result_name'] else None
@@ -884,7 +884,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 self._page(limit,offset)
                 return benchmark_page(self.store,project,publications,output,job['operation'],step,offset,limit)
             if calendar:
-                from planner.domain.run_outputs import selected_plan
+                from planner.domain.jobs.run_outputs import selected_plan
                 plan, source = selected_plan(project, publications, output, job['operation'], step, variant)
                 if calendar in ('map','orbit'):
                     from aps_app.projects.calendar.spatial import spatial_view

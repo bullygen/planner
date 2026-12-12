@@ -2,7 +2,7 @@
 
 from planner.domain import ConstraintSpec
 from planner.operations.workflow import PlannerOperation
-from planner.domain.routines import validate_routine_bindings
+from planner.domain.simulation.routines import validate_routine_bindings
 
 
 class InstantiateRoutine(PlannerOperation):

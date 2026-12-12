@@ -14,7 +14,7 @@ class EngineRegistry:
     """Выбор по kind/id с проверкой версии, а не динамический импорт кода проекта."""
 
     def __init__(self, *, plugins=None, context=None):
-        from planner.ports.execution_context import EngineContext
+        from planner.ports.execution.context import EngineContext
         self.engines = {}
         self.plugins = plugins
         self.context = context or EngineContext()
@@ -26,7 +26,7 @@ class EngineRegistry:
 
     def register_factory(self, factory, *, _instance=None):
         """Construct one instance with this registry's project/run context."""
-        from planner.ports.execution_context import EngineFactory
+        from planner.ports.execution.context import EngineFactory
         if not isinstance(factory, EngineFactory):
             raise PlannerError('ENGINE_FACTORY_INVALID', 'Нужна декларация EngineFactory')
         key = (factory.kind, factory.plugin_id)
@@ -34,7 +34,7 @@ class EngineRegistry:
             raise PlannerError('ENGINE_DUPLICATE', 'Движок уже зарегистрирован')
         instance = factory.construct(self.context) if _instance is None else _instance
         if _instance is not None:
-            from planner.ports.execution_context import claim_engine
+            from planner.ports.execution.context import claim_engine
             if (instance.spec.kind, instance.spec.plugin_id) != key:
                 raise PlannerError('ENGINE_FACTORY_RESULT_INVALID', 'Фабрика и экземпляр имеют разные ID')
             claim_engine(instance, self.context)
@@ -50,7 +50,7 @@ class EngineRegistry:
 
     def for_context(self, context):
         """Factory declarations may be reused; mutable engine instances may not."""
-        from planner.ports.execution_context import copy_engine
+        from planner.ports.execution.context import copy_engine
         bound = EngineRegistry(plugins=self.application_plugins(), context=context)
         memo = {id(self): bound, id(self.context): context}
         try:
@@ -259,7 +259,7 @@ class EngineRegistry:
 
 def default_registry(*, artifact_store=None, project_id=None, plugins=None, context=None):
     """Собрать явно выбранные установленные расширения без знания их сценариев."""
-    from planner.ports.execution_context import EngineContext
+    from planner.ports.execution.context import EngineContext
     context = context or EngineContext(artifact_store=artifact_store, project_id=project_id)
     registry = EngineRegistry(plugins=plugins, context=context)
     try:

@@ -38,7 +38,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
     )
     from planner.plugins.twin import antenna_twin, spacecraft_twin
     from planner.plugins.twin.system import SystemTwin
-    from planner.ports.execution_context import EngineFactory
+    from planner.ports.execution.context import EngineFactory
 
     def add(create):
         instance = create(registry.context)

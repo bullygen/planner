@@ -134,7 +134,7 @@ def dependent_outputs(result, step):
 def configure_recorded_schedule(planner, data):
     """Only derive a typed plan from a sealed job output in this project."""
     from planner.domain import RunManifest
-    from planner.domain.publications import validate_publications
+    from planner.domain.jobs.publications import validate_publications
     if set(data) != {'type', 'name', 'from_run', 'changes'} or not isinstance(data['from_run'], dict):
         raise PlannerError('CONFIG_TYPE_FORBIDDEN', 'Для плана нужна ссылка на опубликованный результат')
     expected = data['from_run']
@@ -169,7 +169,7 @@ def configure_recorded_schedule(planner, data):
     if planner.artifact_store is not None:
         from planner.domain import MissionProject
         from planner.domain.jobs import artifact_references
-        from planner.domain.publications import record_publication
+        from planner.domain.jobs.publications import record_publication
         from planner.domain.content import json_bytes
         # Ordinary MSB input state for an offline replay. Never use an uploaded
         # snapshot in place of the server's sealed job when authorizing a version.

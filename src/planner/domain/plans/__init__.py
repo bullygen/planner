@@ -4,8 +4,8 @@ from copy import deepcopy
 
 from planner.domain.models import Action, BlockContract, BlockPlacement, ExperimentIntent, Goals, ObservationGoal, PlanNode, ScheduleCandidate, TimeWindow
 from planner.domain.hierarchy import flatten_node, node_hash, protected_action_paths, validate_placement
-from planner.domain.goal_references import rebind_goal_parameters
-from planner.domain.routines import (block_routine_definitions, merge_routine_definitions,
+from planner.domain.rules.goal_references import rebind_goal_parameters
+from planner.domain.simulation.routines import (block_routine_definitions, merge_routine_definitions,
     require_same_routine, routine_definitions_for, validate_routine_bindings)
 from planner.errors import PlannerError
 from planner.domain.content import digest

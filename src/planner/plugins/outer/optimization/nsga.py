@@ -29,7 +29,7 @@ from planner.runtime.optimization import EvaluationCache
 from planner.runtime.provenance import software_manifest, evaluation_input_manifest
 from planner.runtime.implementation import engine_spec, implementation_manifest
 from planner.domain import PlanEvaluation
-from planner.domain.objectives import checked_evaluation, objective_units
+from planner.domain.mission.objectives import checked_evaluation, objective_units
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
 
@@ -236,7 +236,7 @@ class OuterOptimizer:
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi', 'system-design')
     IMPLEMENTATION_FILES = {'goal_parameters': 'goal_parameters.py', 'decision_handlers': '../__init__.py',
                             'block_decisions': '../../../domain/block_decisions.py',
-                            'block_moves': '../../../domain/plans.py', 'hierarchy': '../../../domain/hierarchy.py',
+                            'block_moves': '../../../domain/plans/__init__.py', 'hierarchy': '../../../domain/hierarchy.py',
                             'block_model': '../../../domain/models.py',
                             'evaluation_cache': '../../../runtime/optimization.py'}
 

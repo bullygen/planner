@@ -28,7 +28,7 @@ def test_high_level_actions_map_to_explicit_commands_without_new_msb_types():
 
 
 def test_action_help_is_scoped_to_spacecraft_plugins_and_describes_missing_model():
-    from planner.domain.configuration_help import configuration_help
+    from planner.domain.data.configuration_help import configuration_help
     expected = {
         (owner, path) for owner in ('ObservationGoal', 'Action')
         for path in (('kind',), ('parameters', 'soap', 'kind'))}

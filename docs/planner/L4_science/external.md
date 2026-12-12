@@ -372,7 +372,7 @@ with TemporaryDirectory() as directory:
 
 Общие определения:
 [методы и проверка вызова](../../../src/planner/runtime/science.py),
-[контроль результатов](../../../src/planner/domain/science.py),
+[контроль результатов](../../../src/planner/domain/simulation/science.py),
 [типы L4](../../../src/planner/ports/engines.py).
 Предметные функции `generate`, `infer`, `fit_spectrum`, `example_intent`
 и `example_planner` находятся во внешнем учебном пакете.

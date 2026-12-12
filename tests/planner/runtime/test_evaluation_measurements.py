@@ -14,7 +14,7 @@ from planner.domain import (DynamicConstraintFeedback, ExperimentIntent, Mission
                                     RunManifest, SyntheticDataset, TwinRunResult)
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.ports.execution_measurements import measure_engine_calls, measured_engine_method
+from planner.ports.execution.measurements import measure_engine_calls, measured_engine_method
 from tests.fixtures.saved_evaluations import antenna_evaluation as fixture
 
 

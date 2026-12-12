@@ -4,7 +4,7 @@ import re
 
 from aps_app.projects.access import pointer
 from planner.errors import PlannerError
-from planner.domain.run_outputs import recorded_output
+from planner.domain.jobs.run_outputs import recorded_output
 
 
 def recorded_value(project, publications, result, *, operation, step, path):

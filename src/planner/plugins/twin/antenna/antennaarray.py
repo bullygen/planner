@@ -23,7 +23,7 @@ from planner.physics.antenna.antenna import (
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.astrometry.geometry import eop_values, source_coordinates
 from planner.plugins.twin.antenna.antenna_execution import completed_history_actions, execution_checkpoint
-from planner.ports.execution_measurements import measured_engine_method
+from planner.ports.execution.measurements import measured_engine_method
 from planner.runtime.implementation import engine_spec
 
 
@@ -171,16 +171,16 @@ class AntennaTwin:
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
                             'instruments': '../../experiment/antenna/instruments.py', 'recorder':'station_recording.py',
-                            'instrument_measurement_contract': '../../../domain/science.py',
+                            'instrument_measurement_contract': '../../../domain/simulation/science.py',
                             'event_time': '../../../physics/astrometry/time.py',
                             'moving_target': '../../../physics/astrometry/moving_target.py',
                             'source_trajectory': '../../../physics/spacecraft/trajectory.py',
                             'trajectory_format': '../../science/astrometry/trajectories.py',
                             "label_sources": 'antenna_label_sources.py', "label_contract": '../label_sources.py',
-                            "routine_conditions": '../../../domain/routine_conditions.py', "state_reader": 'antenna_state.py',
+                            "routine_conditions": '../../../domain/simulation/routine_conditions.py', "state_reader": 'antenna_state.py',
                             "condition_feedback": '../routine_monitor.py', "drive_counters": '../../../physics/antenna/antenna_counters.py',
                             "antenna_geometry": '../../../physics/antenna/antenna.py', "horizon_mask": '../../../physics/antenna/antenna_horizon.py',
-                            "execution_measurements": '../../../ports/execution_measurements.py',
+                            "execution_measurements": '../../../ports/execution/measurements.py',
                             "named_failures": 'antenna_failures.py', "execution_metrics": '../../outer/antenna/minimum_slew.py'}
 
     def failure_model(self):
@@ -190,7 +190,7 @@ class AntennaTwin:
 
     def configuration_unit(self, path, scenario):
         """Единицы входа объявляет механическая модель, независимо от настроек ансамбля."""
-        from planner.domain.parameter_units import matched_unit
+        from planner.domain.data.parameter_units import matched_unit
         from planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 

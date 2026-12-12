@@ -5,7 +5,7 @@ import pytest
 from planner.domain import (ConstraintSpec, DynamicConstraintFeedback, EngineProfile,
     ExperimentIntent, Goals, MissionProject, PlanEvaluation, RoutineDefinition, ScenarioSnapshot,
     ScheduleCandidate, TwinRunResult, Violation)
-from planner.domain.constraint_coverage import coverage_report
+from planner.domain.plans.constraint_coverage import coverage_report
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 

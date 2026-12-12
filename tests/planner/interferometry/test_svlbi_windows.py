@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from planner.domain import DynamicConstraintFeedback, MissionProgress, PlanNode, TimeWindow, TwinRunResult
-from planner.domain.goal_references import rebind_goal_parameters
+from planner.domain.rules.goal_references import rebind_goal_parameters
 from planner.domain.hierarchy import flatten_node, validate_node
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError

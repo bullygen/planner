@@ -11,7 +11,7 @@ def read_item(store, project_id, name, *, materialize=False):
     item = project.get_item(name)
     if not materialize:
         return item
-    from planner.domain.publications import validate_publications
+    from planner.domain.jobs.publications import validate_publications
     from planner.storage.payloads import hydrate
     validate_publications(project)
     return hydrate(item, store, project_id)

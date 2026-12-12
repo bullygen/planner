@@ -15,7 +15,7 @@ from aps_app.workspaces.editing.generator_controls import GeneratorControls
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
-from planner.domain.publications import validate_publications
+from planner.domain.jobs.publications import validate_publications
 from planner.errors import PlannerError
 from planner.catalogue import configurable_types
 from planner.domain.content import digest, json_bytes

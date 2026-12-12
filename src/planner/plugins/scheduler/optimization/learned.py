@@ -16,7 +16,7 @@ class LearnedScheduler:
     """Project-scoped выбор immutable ModelRegistryEntry по имени, без dynamic code."""
 
     IMPLEMENTATION_FILES = {'block_decisions': '../../../domain/block_decisions.py',
-                            'block_moves': '../../../domain/plans.py',
+                            'block_moves': '../../../domain/plans/__init__.py',
                             'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
                             'inference': '../../training/graph_transformer/inference/engine.py',
                             'request_contract': '../../training/graph_transformer/inference/request_contract.py',
@@ -29,7 +29,7 @@ class LearnedScheduler:
                             'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
 
     def __init__(self, context):
-        from planner.ports.execution_context import engine_context
+        from planner.ports.execution.context import engine_context
         self.context = engine_context(context)
         self.spec = engine_spec(type(self), "scheduler", "learned", repair=True, external_masks=True,
                                 scenarios=supported_scenarios(self.context), baseline_fallback=True, final_physics_external=True)

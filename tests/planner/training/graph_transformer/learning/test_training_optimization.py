@@ -219,7 +219,7 @@ def test_epoch_failure_cleans_pending_gradient_and_does_not_step(monkeypatch, fa
 
 
 def test_ui_help_covers_editable_settings_for_request_and_saved_configuration():
-    from planner.domain.configuration_help import configuration_help
+    from planner.domain.data.configuration_help import configuration_help
     rows = configuration_help()['entries']
     for owner, prefix in [('operation:train', ['configuration']), ('TrainingRun', ['config'])]:
         fields = {'.'.join(row['path'][len(prefix):]): row for row in rows

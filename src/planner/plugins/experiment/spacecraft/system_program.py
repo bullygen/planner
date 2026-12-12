@@ -7,7 +7,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from planner.domain import Goals
-from planner.domain.science import validate_measurement_model
+from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
 from planner.runtime.system_timing import request_windows

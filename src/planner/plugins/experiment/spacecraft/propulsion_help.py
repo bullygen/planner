@@ -4,7 +4,7 @@
 Начальный момент, Δv и завершение разгрузки определяются отдельно по SOAP.
 """
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

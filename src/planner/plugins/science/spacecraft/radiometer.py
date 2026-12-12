@@ -25,7 +25,7 @@ from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_int
 from planner.plugins.science.spacecraft.spacecraft_masks import assessment
 from planner.plugins.science.spacecraft.spacecraft_masks import duration
 from planner.plugins.science.spacecraft.spacecraft_masks import intersect
-from planner.ports.execution_measurements import measured_engine_method
+from planner.ports.execution.measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
 FILES = {"spectrum": "spectral_radiometer.py", "line_profile": "../../../physics/instrumentation/spectral_line.py",

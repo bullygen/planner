@@ -108,7 +108,7 @@ def compile_system_program(planner, product):
             raise PlannerError('SYSTEM_SEARCH_SETTINGS',
                 'Настройки общего поиска предназначены нескольким моделям; для одной задайте параметры её планировщика во входе')
         if system.get('objectives'):
-            from planner.domain.objectives import objective_units
+            from planner.domain.mission.objectives import objective_units
             program.scenario.config['objectives'] = deepcopy(system['objectives'])
             objective_units(program.scenario)
         if 'seed' in system:
@@ -159,7 +159,7 @@ def prepare_model_program(planner, binding_hash, bound, input_ref, system):
                         for item in goal.provenance.get('system_state_conditions', [])]
     if state_conditions:
         stamp['state_conditions'] = state_conditions
-    from planner.domain.program_origin import constraint_identities, goal_identities
+    from planner.domain.mission.program_origin import constraint_identities, goal_identities
     stamp['goal_identities'] = goal_identities(intent.goals)
     # Object keys can be sorted when a prepared program is saved. The list preserves its declaration.
     stamp['goal_declaration_order'] = list(stamp['goal_identities'])

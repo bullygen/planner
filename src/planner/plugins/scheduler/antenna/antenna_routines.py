@@ -10,7 +10,7 @@ class AntennaScanRoutine:
 
     ID, VERSION, SCENARIOS = "antenna_scan", "1.1", ("antennaarray",)
     IMPLEMENTATION_FILES = {"common": '../routine_common.py', "registry": '../../../runtime/routines.py',
-                            "contract": '../../../domain/routines.py', "conditions": '../../../domain/routine_conditions.py'}
+                            "contract": '../../../domain/simulation/routines.py', "conditions": '../../../domain/simulation/routine_conditions.py'}
     IMPLEMENTATION_PACKAGES = ("jsonschema",)
 
     def compile(self, definition, parameters, scenario, *, engines, **arguments):

@@ -129,7 +129,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                                    cumulative_slew_deg=previous["cumulative_slew_deg"])
             if request.state[-1] == 1.:
                 from planner.domain import Action
-                from planner.domain.routine_conditions import first_termination, has_runtime_conditions
+                from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
                 from planner.plugins.twin.antenna.antenna_routines import condition_samples, tracking_reader
                 context = SimpleNamespace(scenario=scenario, goals=SimpleNamespace(get_items=lambda: [goal]))
                 if has_runtime_conditions(context):

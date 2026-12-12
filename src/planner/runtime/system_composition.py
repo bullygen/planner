@@ -9,7 +9,7 @@ from planner.domain import (
     ObservationGoal,
     ScenarioSnapshot,
 )
-from planner.domain.objectives import objective_units
+from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
 from planner.storage.local_project_store import digest
@@ -179,7 +179,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
     for support in support_goals.values():
         goals.add(support)
     resources = {key for goal in goals.get_items() for key in goal.resources}
-    from planner.domain.program_origin import constraint_identities, goal_identities
+    from planner.domain.mission.program_origin import constraint_identities, goal_identities
     conditions = native_requirements(system, {goal.name: [goal.name] for goal in goals.get_items()}, sandbox=sandbox)
     conditions.extend(model_constraints)
     if len({rule['name'] for rule in conditions}) != len(conditions):

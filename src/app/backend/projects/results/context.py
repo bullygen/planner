@@ -33,7 +33,7 @@ def install_routes(app, projects, authorize):
     def training_results(project_id: str, branch_id: str, request: Request, revision: str,
                          graph: str, step: str, offset: int = 0, limit: int = 10):
         from planner.domain import ArtifactRef, TrainingRun
-        from planner.domain.run_outputs import recorded_output
+        from planner.domain.jobs.run_outputs import recorded_output
         actor = authorize(request, capability='read')['user_id']
         projects._page(limit, offset)
         with projects.database.transaction() as connection:

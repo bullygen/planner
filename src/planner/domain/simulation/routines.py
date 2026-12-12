@@ -109,7 +109,7 @@ def validate_routine_bindings(intent):
         if ('host_profile_hash' in binding and binding['host_profile_hash'] != routine_host_profile_hash(intent.scenario)
                 or 'clock_origin_s' in binding and binding['clock_origin_s'] != goal.parameters.get('routine_clock_origin_s', 0.)):
             raise PlannerError('ROUTINE_RECOMPILE_REQUIRED', 'Изменён профиль составного исполнения или начало отсчёта процедуры', goal=goal.name)
-        from planner.domain.routine_conditions import condition_spec
+        from planner.domain.simulation.routine_conditions import condition_spec
         for rule in goal.parameters.get("routine_abort_conditions", []):
             condition_spec(rule, sandbox=intent.scenario.sandbox)
         # Здесь проверяются форма и единицы. Ложь при start=0 не запрещает
@@ -123,7 +123,7 @@ def routine_allowed(goal, start_s, *, duration_s=None, sandbox=True):
 Другие физические предусловия требуют сценарного обработчика. Неизвестная
 переменная не получает выдуманного начального состояния/нулевого значения.
 """
-    from planner.domain.routine_conditions import condition_spec, condition_value
+    from planner.domain.simulation.routine_conditions import condition_spec, condition_value
     origin = goal.parameters.get('routine_clock_origin_s', 0.)
     if type(origin) not in (int, float) or not math.isfinite(origin):
         raise PlannerError('ROUTINE_CLOCK_INVALID', 'Начало отсчёта процедуры должно быть конечным числом секунд')

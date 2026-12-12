@@ -8,7 +8,7 @@ from copy import deepcopy
 from itertools import chain
 
 from planner.domain import ArtifactRef, DataProduct
-from planner.domain.objectives import objective_units
+from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import publish_json, read_json
 from planner.plugins.training.graph_transformer.inference.outer_observations import read_archive, validate_vector

@@ -10,7 +10,7 @@ import gds
 
 from planner.runtime.implementation import _function_identity
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
-from planner.domain.dynamics import checked_twin_result
+from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget

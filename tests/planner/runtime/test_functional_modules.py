@@ -88,7 +88,7 @@ def test_functional_l3_is_selected_during_oracle_and_final_check():
 
 
 def test_function_adapter_does_not_double_count_an_instrumented_library():
-    from planner.ports.execution_measurements import measure_engine_calls
+    from planner.ports.execution.measurements import measure_engine_calls
     twin = Module('functional-antenna', 'L3', run_twin, ('antennaarray',))
     solver = Module('one-function', 'L2', solve, ('antennaarray',), parameters=PARAMETERS)
     planner, intent = planner_for([solver, twin])

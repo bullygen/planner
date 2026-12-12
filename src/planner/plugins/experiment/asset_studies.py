@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import ClassVar
 
 from planner.domain import Action, DataProduct, ExperimentIntent, ScheduleCandidate
-from planner.domain.concurrent_resources import ConcurrentResources
+from planner.domain.plans.concurrent_resources import ConcurrentResources
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.operations.workflow import configured_science

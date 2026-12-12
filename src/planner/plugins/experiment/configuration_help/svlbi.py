@@ -1,6 +1,6 @@
 """Только svlbi: измерения visibility и восстановление изображения на L4."""
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

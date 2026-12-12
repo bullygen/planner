@@ -4,7 +4,7 @@ from itertools import combinations
 
 import gds
 
-from planner.domain.concurrent_resources import ConcurrentResources
+from planner.domain.plans.concurrent_resources import ConcurrentResources
 
 
 class GdsConcurrentResources:

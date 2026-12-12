@@ -5,7 +5,7 @@ from copy import deepcopy
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
 from planner.domain import SyntheticDataset, TwinRunResult
-from planner.domain.science import (
+from planner.domain.simulation.science import (
     checked_inference,
     checked_observations,
     finite_science_payload,
@@ -75,7 +75,7 @@ def run_science(engine, method, source, *args, caller=None, **options):
         capabilities = engine.spec.capabilities
         if capabilities.get('instrument_selection') is True and (
                 'instrument_selection' in source.provenance or capabilities.get('standalone_observation') is not True):
-            from planner.domain.science import checked_instrument_selection
+            from planner.domain.simulation.science import checked_instrument_selection
             checked_instrument_selection(source, engine_id=engine.spec.plugin_id)
     else:
         _validate_schema(schema, source)

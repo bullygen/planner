@@ -127,7 +127,7 @@ def validate_plugins(plugins):
         if not compatible:
             raise PlannerError('PLUGIN_CORE_VERSION_UNSUPPORTED', 'Провайдер не поддерживает эту версию ядра',
                                provider=plugin.name, requires_core=plugin.requires_core, current=__version__)
-        from planner.ports.execution_context import EngineFactory
+        from planner.ports.execution.context import EngineFactory
         if not isinstance(plugin.engine_factories, tuple) or any(not isinstance(factory, EngineFactory) for factory in plugin.engine_factories):
             raise PlannerError('PLUGIN_INVALID', 'Нужен кортеж EngineFactory')
         from msb_arch import Super

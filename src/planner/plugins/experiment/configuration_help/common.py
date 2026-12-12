@@ -1,6 +1,6 @@
 """Общие L1/L2 и координаты L3/L4; без ресурсной модели КА."""
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

@@ -7,7 +7,7 @@ sampling_override. Независимость наборов не предпол
 
 import math
 
-from planner.domain.parameter_units import prepare_parameters
+from planner.domain.data.parameter_units import prepare_parameters
 from planner.errors import PlannerError
 from planner.physics.statistics.statistics import covariance_matrix
 from planner.physics.units import physical_unit

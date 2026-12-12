@@ -113,7 +113,7 @@ def test_complete_layout_keeps_msb_root_and_uses_streamed_refs(files_fixture, mo
     assert list((root / 'reports').glob('*/report.ref.json'))
     assert not list((root / 'tmp').glob('training-files-*'))
     assert all(planner.project.get_item(name).to_dict() == value for name, value in source_before['items'].items() if name != 'metadata')
-    from planner.domain.publications import KEY, validate_publications
+    from planner.domain.jobs.publications import KEY, validate_publications
     validate_publications(planner.project, previous=source_before)
     before_metadata = dict(source_before['items']['metadata'])
     after_metadata = planner.project.get_item('metadata').to_dict()

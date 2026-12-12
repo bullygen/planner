@@ -8,8 +8,9 @@
 from dataclasses import dataclass
 import math
 
-from planner.domain.expressions import evaluate_expression, validate_expression
-from planner.domain.goal_references import bound_block_rules
+from planner.domain.rules.expressions import evaluate_expression, validate_expression
+from planner.domain.rules.goal_references import bound_block_rules, snapshot_rules
+from planner.domain.precedence import precedence_satisfied, valid_gap_bounds
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
 
@@ -53,10 +54,7 @@ def bind_preference(raw, goal_map, *, reference, origin_s=0., sandbox=True):
         ids = [expression.get('before'), expression.get('after')]
         if ids[0] == ids[1]:
             raise PlannerError('SOFT_CONSTRAINT_INVALID', 'Нужны две разные цели', constraint=reference)
-        minimum, maximum = expression.get('min_gap_s', 0.), expression.get('max_gap_s')
-        if (type(minimum) not in (int, float) or not math.isfinite(minimum) or minimum < 0
-                or 'max_gap_s' in expression and (type(maximum) not in (int, float)
-                    or not math.isfinite(maximum) or maximum < minimum)):
+        if not valid_gap_bounds(expression):
             raise PlannerError('SOFT_CONSTRAINT_INVALID', 'Неверные границы разрыва', constraint=reference)
     else:
         ids = expression.get('goal_ids')
@@ -75,15 +73,9 @@ def bind_preference(raw, goal_map, *, reference, origin_s=0., sandbox=True):
 
 def soft_preferences(scenario, goals, blocks=()):
     """Активные правила snapshot и каждого уровня PlanNode; ID блока переводятся явно."""
-    result = []
-    identity = None
-    for index, raw in enumerate(scenario.config.get('constraints', [])):
-        rule = raw.to_dict() if hasattr(raw, 'to_dict') else raw
-        if rule.get('kind') == 'soft':
-            if identity is None:
-                identity = {goal.name: goal.name for goal in goals}
-            result.append(bind_preference(rule, identity, reference=f'config.constraints[{index}]:{rule.get("name", "")}',
-                                          sandbox=scenario.sandbox))
+    rules = snapshot_rules(scenario, goals, lambda r: r.get('kind') == 'soft')
+    result = [bind_preference(rule, mapping, reference=ref, sandbox=scenario.sandbox)
+              for rule, mapping, ref in rules]
     result.extend(bound_block_rules(blocks, lambda rule: rule.kind == 'soft', bind_preference,
         sandbox=scenario.sandbox, invalid_mapping='Неоднозначный или неполный goal_map предпочтения'))
     return result
@@ -112,8 +104,7 @@ def pair_suitability(preference, *, before_start_s, before_duration_s, after_sta
     """Предпочтение разрыва применяется только при наличии обеих целей."""
     check_budget()
     rule = preference.expression
-    gap = after_start_s - (before_start_s + before_duration_s)
-    satisfied = gap >= rule.get('min_gap_s', 0.) and ('max_gap_s' not in rule or gap <= rule['max_gap_s'])
+    satisfied = precedence_satisfied(rule, before_start_s, before_duration_s, after_start_s)
     return 1. if satisfied else rule['unsatisfied_suitability']
 
 

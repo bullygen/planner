@@ -5,7 +5,7 @@
 распределения и вероятности задаёт пользователь, metadata их не подбирает.
 """
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

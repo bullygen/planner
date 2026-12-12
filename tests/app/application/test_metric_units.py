@@ -1,7 +1,7 @@
 """Контракт единиц на малых скалярах; без SOAP, native поиска и реальных каталогов."""
 from types import SimpleNamespace as NS
 
-from planner.domain.objectives import objective_units
+from planner.domain.mission.objectives import objective_units
 
 
 def test_pareto_axes_include_units(monkeypatch):

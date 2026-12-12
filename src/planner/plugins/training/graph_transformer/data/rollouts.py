@@ -204,7 +204,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                     if execution.success:
                         # Engineering criteria use already measured L3, independently
                         # of whether the user's program includes a scientific stage.
-                        from planner.domain.objectives import objective_units
+                        from planner.domain.mission.objectives import objective_units
                         from planner.operations.workflow import objective_values
                         try:
                             values = objective_values(schedule, None, execution,
@@ -246,7 +246,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
 
 def run_science_batch(planner, teachers, *, enabled=True, workers=1):
     """L4 из сохранённого L3; изменение научной модели не повторяет номинальный L3."""
-    from planner.domain.objectives import objective_units
+    from planner.domain.mission.objectives import objective_units
     from planner.operations.workflow import objective_values
     require_storage(planner)
     _workers(workers)

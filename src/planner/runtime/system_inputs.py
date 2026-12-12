@@ -98,7 +98,7 @@ def validated_description(value):
                 raise ValueError('objects')
             seen.add(item['id'])
             if 'state_sources' in item:
-                from planner.domain.state_sources import validate_state_sources
+                from planner.domain.simulation.state_sources import validate_state_sources
                 validate_state_sources(item['state_sources'])
                 if item['state_sources'] and not (item['stateful'] or item.get('state_owner_id')):
                     raise ValueError('stateless source')

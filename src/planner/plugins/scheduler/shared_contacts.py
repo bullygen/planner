@@ -9,7 +9,7 @@ import math
 from copy import deepcopy
 
 from planner.domain import TimeWindow
-from planner.domain.concurrent_resources import ConcurrentResources
+from planner.domain.plans.concurrent_resources import ConcurrentResources
 from planner.errors import PlannerError
 
 

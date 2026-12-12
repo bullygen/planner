@@ -9,7 +9,7 @@ from planner.runtime.registry import EngineRegistry, engine_spec
 from planner.runtime.science import run_science
 from planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
-from planner.domain.science import science_identity
+from planner.domain.simulation.science import science_identity
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.rollouts import DirectRollout

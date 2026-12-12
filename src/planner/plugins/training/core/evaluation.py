@@ -3,7 +3,7 @@
 import math
 from copy import copy
 
-from planner.domain.objectives import objective_units
+from planner.domain.mission.objectives import objective_units
 from planner.operations.workflow import configured_science, objective_values
 from planner.plugins.training.core.storage import publish_json
 from planner.physics.telemetry.telemetry_fields import (

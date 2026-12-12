@@ -50,6 +50,17 @@ def node_goal_ids(node):
         yield from node_goal_ids(child)
 
 
+def snapshot_rules(scenario, goals, accepts):
+    """Построить карту целей один раз, когда найдено первое подходящее правило."""
+    mapping = None
+    for index, raw in enumerate(scenario.config.get('constraints', [])):
+        rule = raw.to_dict() if hasattr(raw, 'to_dict') else raw
+        if accepts(rule):
+            if mapping is None:
+                mapping = {goal.name: goal.name for goal in goals}
+            yield rule, mapping, f'config.constraints[{index}]:{rule.get("name", "")}'
+
+
 def bound_block_rules(placements, accepts, bind, *, sandbox, invalid_mapping):
     """Привязать правила к области узла без копирования действий и их параметров."""
     for placement, node, origin, path in placed_nodes(placements):

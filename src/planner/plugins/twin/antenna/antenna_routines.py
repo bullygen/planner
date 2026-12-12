@@ -2,7 +2,7 @@
 
 import math
 
-from planner.domain.routine_conditions import first_termination, has_runtime_conditions
+from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
 from planner.domain import Violation
 from planner.errors import PlannerError
 from planner.plugins.twin.antenna.antenna_state import forecast_state_reader

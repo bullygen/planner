@@ -5,7 +5,7 @@ import math
 from planner.runtime.evaluation_measurements import SCHEMA, select_measurement
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.ports.execution_measurements import STAGES
+from planner.ports.execution.measurements import STAGES
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 

@@ -6,7 +6,7 @@
 """
 
 from planner.domain import Violation
-from planner.domain.dynamics import checked_twin_result
+from planner.domain.simulation.dynamics import checked_twin_result
 from planner.errors import PlannerError
 from planner.domain.plans import schedule_hash
 
@@ -19,7 +19,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     selected_twin = (twin if twin is not None else spacecraft_twin
                      if schedule.scenario.scenario in {'spacecraft', 'svlbi'} else None)
     result = schedule.clone()
-    from planner.domain.routines import routine_allowed, validate_routine_bindings
+    from planner.domain.simulation.routines import routine_allowed, validate_routine_bindings
     validate_routine_bindings(result)
     for key in ("dynamic_feedback", "feedback_schedule_hash", "momentum_dumps", "antenna_trace_hash", "dynamic_twin",
                 "precedence_constraints", "formula_constraints", "soft_constraints"):
@@ -27,7 +27,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     errors = []
     scenario = result.scenario
     goals = result.goals.get_all()
-    from planner.domain.concurrent_resources import ConcurrentResources
+    from planner.domain.plans.concurrent_resources import ConcurrentResources
     resource_policy = ConcurrentResources(scenario.config)
     if resource_policy.explicit and scenario.scenario in {'spacecraft', 'svlbi'}:
         from planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_lanes

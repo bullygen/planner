@@ -9,7 +9,7 @@ from planner.runtime.extensions import ApplicationPlugin, validate_plugins
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry
 from planner.domain import MissionProject
-from planner.domain.decision_changes import decision_changes
+from planner.domain.mission.decision_changes import decision_changes
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema

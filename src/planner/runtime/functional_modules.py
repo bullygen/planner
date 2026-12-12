@@ -13,10 +13,10 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, SchemaError
 
 from planner.domain import ScheduleCandidate
-from planner.domain.dynamics import checked_twin_result
+from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import intent_from_schedule, require_checked, schedule_hash
 from planner.errors import PlannerError
-from planner.ports.execution_measurements import measured_engine_adapter
+from planner.ports.execution.measurements import measured_engine_adapter
 from planner.runtime.function_context import (
     LEVELS,
     FunctionEngine,
@@ -252,7 +252,7 @@ class FunctionObserver(FunctionEngine):
     @measured_engine_adapter('l4_synthetic_runs')
     def generate(self, execution, seed=42):
         if self.module.instrument_selection:
-            from planner.domain.science import checked_instrument_selection
+            from planner.domain.simulation.science import checked_instrument_selection
             checked_instrument_selection(execution, engine_id=self.spec.plugin_id)
         return self.module.run(execution, self.context(execution, 'generate', seed=seed))
 
@@ -294,7 +294,7 @@ class FunctionOptimizer(FunctionEngine):
 def plugin(*modules, name=None, factories=(), **options):
     """Готовый ApplicationPlugin для экспорта в entry point; функция-фабрика не нужна."""
     from planner.ports import ApplicationPlugin
-    from planner.ports.execution_context import EngineFactory
+    from planner.ports.execution.context import EngineFactory
     if any(not isinstance(module, Module) for module in modules):
         raise PlannerError('MODULE_INVALID', 'Нужны объявления Module')
     if any(not isinstance(factory, EngineFactory) and not callable(factory) for factory in factories) or 'register_engines' in options:

@@ -9,7 +9,7 @@ from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
 from planner.domain import DataProduct, EngineProfile, MissionProject, ScenarioSnapshot
 from planner.domain.content import content_identity
-from planner.domain.goal_references import rebind_goal_parameters
+from planner.domain.rules.goal_references import rebind_goal_parameters
 from planner.errors import PlannerError
 from planner.ports.tasks import ScenarioTask
 from planner.ports.operation import object_schema
@@ -92,21 +92,28 @@ def serialized_condition_group(path, tree, node):
 
 
 def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
-    root = Path(__file__).parents[3] / 'src/planner/domain'
-    for path in root.glob('*.py'):
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                assert not (node.module or '').startswith(('planner.plugins.', 'planner.scenarios.')), path
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                if serialized_condition_group(path, tree, node):
-                    continue
-                assert node.value not in {'antennaarray', 'spacecraft', 'svlbi', 'antenna', 'eop', 'fisher', 'ICRF', 'station_id'}, path
+    root = Path(__file__).parents[3] / 'src/planner'
+    names = {'antennaarray', 'spacecraft', 'svlbi', 'station_id', 'antenna_execution', 'spectral_survey'}
+    models = ('physics.antenna', 'physics.icrf', 'plugins.twin.soap_adapter')
+    for folder in ('domain', 'operations', 'storage', 'ports'):
+        forbidden = names | {'antenna', 'eop', 'fisher', 'ICRF'} if folder == 'domain' else names
+        paths = list((root / folder).rglob('*.py'))
+        assert paths, folder
+        for path in paths:
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    module = node.module or ''
+                    assert not any(name in module for name in models), path
+                    if folder == 'domain':
+                        assert not module.startswith(('planner.plugins.', 'planner.scenarios.')), path
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in forbidden:
+                    assert serialized_condition_group(path, tree, node), path
 
 
 def test_condition_selector_is_opaque_to_common_domain():
     from planner.domain import Action, ConstraintSpec
-    from planner.domain.routine_conditions import condition_value
+    from planner.domain.simulation.routine_conditions import condition_value
 
     rule = ConstraintSpec(name='temperature', kind='hard', expression={
         'kind': 'formula', 'source': 'temperature > 300', 'state_source': 'laboratory_sensor',

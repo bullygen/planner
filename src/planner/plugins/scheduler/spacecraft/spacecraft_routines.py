@@ -10,8 +10,8 @@ class SoapActionRoutine:
 
     ID, VERSION, SCENARIOS = "soap_action", "1.1", ("spacecraft", "svlbi")
     IMPLEMENTATION_FILES = {"common": '../routine_common.py', "registry": '../../../runtime/routines.py',
-                            "contract": '../../../domain/routines.py',
-                            "conditions": '../../../domain/routine_conditions.py',
+                            "contract": '../../../domain/simulation/routines.py',
+                            "conditions": '../../../domain/simulation/routine_conditions.py',
                             "instrument": '../../twin/spacecraft/spacecraft_instrument.py',
                             "sky_field": '../../../physics/spacecraft/sky_field.py', "native_actions": '../../twin/spacecraft/soap_twin.py'}
     IMPLEMENTATION_PACKAGES = ("jsonschema",)

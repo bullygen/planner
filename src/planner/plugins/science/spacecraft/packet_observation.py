@@ -18,7 +18,7 @@ from planner.plugins.science.spacecraft.spacecraft_delivery import receiver_hist
 from planner.plugins.science.spacecraft.spacecraft_masks import assessment
 from planner.plugins.science.spacecraft.spacecraft_masks import intersect
 from planner.plugins.science.spacecraft.spacecraft_masks import union
-from planner.ports.execution_measurements import measured_engine_method
+from planner.ports.execution.measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
 

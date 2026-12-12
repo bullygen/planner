@@ -7,8 +7,8 @@ from msb_arch.errors import HandlerError
 from planner.runtime.system_programs import compile_system_program
 from planner.domain import ExperimentIntent, ObservationGoal, ScheduleCandidate
 from planner.domain.plans import intent_from_schedule
-from planner.domain.program_origin import validate_program_origin
-from planner.domain.scheduling import checked_schedule_result
+from planner.domain.mission.program_origin import validate_program_origin
+from planner.domain.plans.scheduling import checked_schedule_result
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_bindings import bind_system
 

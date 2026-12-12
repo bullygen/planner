@@ -266,7 +266,7 @@ class VisibilityObservationEngine:
 
     def configuration_unit(self, path, scenario):
         """Единицы конфигурации visibility, без единиц ресурсной модели КА."""
-        from planner.domain.parameter_units import matched_unit
+        from planner.domain.data.parameter_units import matched_unit
         from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 
@@ -351,7 +351,7 @@ class VisibilityScienceEngine:
 
     def configuration_unit(self, path, scenario):
         """Явные единицы входной sky model и precision восстановления."""
-        from planner.domain.parameter_units import matched_unit
+        from planner.domain.data.parameter_units import matched_unit
         from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
     # L4 SVLBI: эти скалярные метрики безразмерны; fisher_image в inference имеет Jy^-2.

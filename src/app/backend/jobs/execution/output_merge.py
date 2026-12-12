@@ -1,6 +1,6 @@
 """Publish only checked MSB versions, using the existing publication ledger."""
 
-from planner.domain.publications import merge_publication_index, record_publication, validate_publications
+from planner.domain.jobs.publications import merge_publication_index, record_publication, validate_publications
 from planner.errors import PlannerError
 
 

@@ -27,9 +27,9 @@ class GdsScheduler:
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
     IMPLEMENTATION_FILES: ClassVar = {"contiguous": "contiguous.py", "dynamics_contract": '../../../ports/dynamics.py',
                             'antenna_instruments': '../../experiment/antenna/instruments.py',
-                            'instrument_measurement_contract': '../../../domain/science.py',
-                            "dynamic_result_contract": '../../../domain/dynamics.py',
-                            "routine_guard": '../routine_callbacks.py', "routine_contract": '../../../domain/routines.py',
+                            'instrument_measurement_contract': '../../../domain/simulation/science.py',
+                            "dynamic_result_contract": '../../../domain/simulation/dynamics.py',
+                            "routine_guard": '../routine_callbacks.py', "routine_contract": '../../../domain/simulation/routines.py',
                             "receiver_bands": '../../../physics/instrumentation/instrument_bands.py',
                             "calibration_frequencies": '../../science/astrometry/calibration_updates.py',
                             "ground_acquisition": "../../twin/antenna/ground_drive.py",
@@ -45,23 +45,23 @@ class GdsScheduler:
                             "spacecraft_preference_metrics": '../spacecraft/spacecraft_preference_metrics.py',
                             "spacecraft_preference_policy": '../spacecraft/preference_contract.py',
                             'program_labels': '../spacecraft/spacecraft_programs.py',
-                            "formula_language": '../../../domain/expressions.py',
-                            "planning_window": '../window.py', "checker": '../checker.py', "plan_validation": '../../../domain/plans.py',
+                            "formula_language": '../../../domain/rules/expressions.py',
+                            "planning_window": '../window.py', "checker": '../checker.py', "plan_validation": '../../../domain/plans/__init__.py',
                             "hard_formulas": '../formulas.py', "formula_contract": '../../../domain/formula_constraints.py',
-                            'goal_references': '../../../domain/goal_references.py',
+                            'goal_references': '../../../domain/rules/goal_references.py',
                             "precedence_contract": '../../../domain/precedence.py',
                             "block_decisions": '../../../domain/block_decisions.py', "hierarchy": '../../../domain/hierarchy.py',
                             "block_model": '../../../domain/models.py',
-                            "conditions": '../../../domain/routine_conditions.py', "antenna_callbacks": '../antenna/antenna_callbacks.py',
+                            "conditions": '../../../domain/simulation/routine_conditions.py', "antenna_callbacks": '../antenna/antenna_callbacks.py',
                             "axis_limits": "../antenna/axis_limits.py",
                             "observation_goal": '../../experiment/spacecraft/observation_goal.py',
                             "observation_predicates": '../spacecraft/spacecraft_predicates.py',
-                            "observation_condition_groups": '../../../domain/observation_conditions.py',
+                            "observation_condition_groups": '../../../domain/rules/observation_conditions.py',
                             "spacecraft_callbacks": '../spacecraft/spacecraft_callbacks.py', "antenna_conditions": '../../twin/antenna/antenna_routines.py',
                             "transition_evidence": '../../twin/spacecraft/spacecraft_transition.py',
                             "spacecraft_controls": '../spacecraft/spacecraft_controls.py',
                             "concurrent_resources": '../concurrent_resources.py',
-                            "resource_contract": '../../../domain/concurrent_resources.py',
+                            "resource_contract": '../../../domain/plans/concurrent_resources.py',
                             "spacecraft_parallel": '../spacecraft/spacecraft_parallel.py',
                             "downlink_streams": '../../twin/spacecraft/spacecraft_downlink.py',
                             "downlink_goals": '../spacecraft/spacecraft_downlink.py',
@@ -195,7 +195,7 @@ class GdsScheduler:
         validate_preferences(scenario, source_goals)
         from planner.plugins.scheduler.spacecraft.spacecraft_programs import validate as validate_programs
         validate_programs(scenario, source_goals)
-        from planner.domain.routines import validate_routine_bindings
+        from planner.domain.simulation.routines import validate_routine_bindings
         validate_routine_bindings(intent)
         if scenario.scenario == 'spacecraft':
             from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings

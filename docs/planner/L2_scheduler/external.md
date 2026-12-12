@@ -385,7 +385,7 @@ assert attempt.violations[0].code == '1799_ASSIGNMENT_INFEASIBLE'
 Исходные определения:
 [SchedulerEngine](../../../src/planner/ports/engines.py),
 [проверка и вызов L2](../../../src/planner/runtime/scheduling.py),
-[контракт ответа](../../../src/planner/domain/scheduling.py).
+[контракт ответа](../../../src/planner/domain/plans/scheduling.py).
 
 [Все уровни расширений](../architecture/EXTENSIONS.md),
 [Навигация по примерам](../TUTORIALS.md).

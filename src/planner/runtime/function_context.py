@@ -17,7 +17,7 @@ from planner.domain import (
     SyntheticDataset,
     TwinRunResult,
 )
-from planner.domain.dynamics import checked_twin_result
+from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget, consume_simulator_call
@@ -119,7 +119,7 @@ class Context:
             raise PlannerError('MODULE_CONDITIONS_INVALID', 'Нужны ответ L3 и функция чтения отсчётов')
         if schedule_hash(execution.schedule) != schedule_hash(self.source):
             raise PlannerError('TWIN_RESULT_MISMATCH', 'Отсчёты относятся к другому расписанию')
-        from planner.domain.routine_conditions import first_termination
+        from planner.domain.simulation.routine_conditions import first_termination
         assessment = {}
         event = first_termination(self.source, samples, assessment=assessment)
         execution.provenance['condition_assessment'] = assessment
@@ -203,7 +203,7 @@ class Context:
 
     def front(self, selected, **diagnostics):
         """Оформить выбранные алгоритмом реальные оценки без ручных счётчиков/единиц."""
-        from planner.domain.objectives import objective_units
+        from planner.domain.mission.objectives import objective_units
         fingerprints = {value['fingerprint']: key for key, value in self._evaluations.items()}
         rows = {}
         for evaluation in selected:

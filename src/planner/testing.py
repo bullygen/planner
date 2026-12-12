@@ -12,7 +12,7 @@ from msb_arch import Manipulator
 from planner.runtime.registry import EngineRegistry
 from planner.domain import Entity
 from planner.errors import PlannerError
-from planner.ports.execution_context import EngineContext
+from planner.ports.execution.context import EngineContext
 from planner.ports.operation import portable
 
 

@@ -12,7 +12,7 @@ from functools import lru_cache
 from jsonschema import Draft202012Validator
 
 from planner.domain import DataProduct
-from planner.domain.observation_conditions import GROUPS
+from planner.domain.rules.observation_conditions import GROUPS
 from planner.errors import PlannerError
 from planner.plugins.experiment.design_form import design_schema
 from planner.plugins.experiment.conditions import condition_schema

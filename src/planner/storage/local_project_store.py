@@ -197,7 +197,7 @@ class ProjectStore:
 
     def _save_unlocked(self, root: Path, project: MissionProject):
         """Использовать MSB save в staging, затем атомарно опубликовать JSON."""
-        from planner.domain.publications import validate_publications
+        from planner.domain.jobs.publications import validate_publications
         previous = (MissionProject.from_dict(json.loads((root / 'project.json').read_text()))
                     if (root / 'project.json').is_file() else None)
         validate_publications(project, previous=previous)
@@ -412,7 +412,7 @@ source создаёт доверенный worker. Перед активацие
                 # A new namespace may start from a pinned input snapshot. The
                 # replacement happens in private staging, before any project is published.
                 project = MissionProject.from_dict(initial_project.to_dict())
-                from planner.domain.publications import validate_publications
+                from planner.domain.jobs.publications import validate_publications
                 validate_publications(project)
                 (staging / 'project.json').unlink()
             project.name = project_id

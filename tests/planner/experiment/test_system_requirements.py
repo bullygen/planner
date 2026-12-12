@@ -8,7 +8,7 @@ from tests.planner.spacecraft.system_program_cases import spacecraft_observing_s
 
 from tests.planner.experiment.coordinated_cases import coordinated_system
 from planner.runtime.system_programs import compile_system_program
-from planner.domain.program_origin import validate_program_origin
+from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.system_bindings import bind_system
@@ -196,7 +196,7 @@ def test_models_with_different_default_priorities_need_an_explicit_common_priori
 
 def test_l2_may_not_rewrite_the_original_time_condition():
     from planner.domain import ScheduleCandidate
-    from planner.domain.scheduling import checked_schedule_result
+    from planner.domain.plans.scheduling import checked_schedule_result
 
     planner, _, original = observing_system()
     value = deepcopy(original.data)

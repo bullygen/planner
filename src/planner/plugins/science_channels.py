@@ -11,7 +11,7 @@ from planner.domain import DataProduct, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.experiment.intent_experiment import science_check
-from planner.ports.execution_measurements import measure_engine_calls
+from planner.ports.execution.measurements import measure_engine_calls
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import digest

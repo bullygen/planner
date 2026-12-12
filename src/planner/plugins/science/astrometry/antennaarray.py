@@ -43,14 +43,14 @@ from planner.plugins.science.antenna.antenna_quality import METRIC_UNITS as QUAL
 from planner.plugins.science.antenna.antenna_quality import antenna_quality
 from planner.plugins.science.antenna.antenna_quality import coverage_configuration
 from planner.plugins.science.antenna.antenna_scope import observation_model_scope
-from planner.ports.execution_measurements import measured_engine_method
+from planner.ports.execution.measurements import measured_engine_method
 
 
 class EopObservationEngine:
     """Генератор измерений; фоновые ошибки не влияют на механический success flag."""
 
     SCENARIOS = ('antennaarray',)
-    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution_measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution/measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
     def configuration_unit(self, path, scenario):

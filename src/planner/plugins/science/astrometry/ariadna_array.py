@@ -83,7 +83,7 @@ class AriadnaArrayProgram:
         научных записей этим методом не оцениваются.
         """
         from planner.runtime.system_science import iter_system_executions
-        from planner.domain.science import science_identity
+        from planner.domain.simulation.science import science_identity
         ground_participants = {} if ground_participants is None else ground_participants
         if (not isinstance(ground_participants,dict) or not isinstance(configuration,dict)
                 or not isinstance(configuration.get('stations'),dict) or set(configuration['stations'])!=set(ground_participants)):

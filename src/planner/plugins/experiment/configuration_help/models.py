@@ -4,7 +4,7 @@
 аргументы inference, benchmark и aggregation. Научные единицы задаёт сценарий.
 """
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 INFERENCE = {

@@ -8,7 +8,7 @@ import tempfile
 
 from planner import MissionPlanner
 from planner.domain import ArtifactRef, MissionProject
-from planner.domain.publications import validate_publications
+from planner.domain.jobs.publications import validate_publications
 from planner.storage.local_project_store import ProjectStore
 
 

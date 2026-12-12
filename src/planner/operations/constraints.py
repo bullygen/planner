@@ -2,7 +2,7 @@
 
 from msb_arch import Super
 
-from planner.domain.constraint_coverage import coverage_report
+from planner.domain.plans.constraint_coverage import coverage_report
 
 
 class ConstraintCoverage(Super):

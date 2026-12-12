@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from planner.domain import Action, ConstraintSpec, DynamicConstraintFeedback, Goals, ObservationGoal, ScheduleCandidate, TwinRunResult
-from planner.domain.routine_conditions import condition_value, first_termination
+from planner.domain.simulation.routine_conditions import condition_value, first_termination
 from planner.errors import PlannerError
 
 

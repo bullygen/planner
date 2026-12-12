@@ -5,7 +5,7 @@ import math
 
 from planner.domain import ObservationGoal
 from planner.domain import ConstraintSpec
-from planner.domain.routine_conditions import condition_spec
+from planner.domain.simulation.routine_conditions import condition_spec
 from planner.errors import PlannerError
 
 

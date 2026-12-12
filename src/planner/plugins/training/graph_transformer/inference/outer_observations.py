@@ -4,7 +4,7 @@ import math
 
 from planner.domain import PlanEvaluation
 from planner.domain.content import content_identity
-from planner.domain.objectives import checked_evaluation
+from planner.domain.mission.objectives import checked_evaluation
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import publish_json, read_json

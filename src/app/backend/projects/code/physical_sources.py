@@ -7,7 +7,8 @@ import json
 from aps_app.projects.code.embedded import replace
 from aps_app.projects.code.project_source import generate_program, parse, rebind, symbol
 from planner.errors import PlannerError
-from planner.world_source import render_world, read_world_source, refresh_world_source
+from planner.world_source import (edited_models, read_world_source, refresh_world_source, render_world,
+                                  selected_files, shared_telescope)
 
 IMPORT = "from planner.world_source import project_worlds\n"
 
@@ -126,7 +127,6 @@ def attach(source, get, occupied=(), *, preserve_builder=True, partial=False, in
             stem += "_world"
         worlds[alias] = stem
         models = model_rows(entity, get)
-        from planner.domain.world.files import selected_files
         selected = selected_files(entity, models, input_files)
         result = render_world(
             entity, models, explicit_models=True, input_file=stem + "_inputs.json", partial=partial, input_files=selected
@@ -349,7 +349,6 @@ def fork_file_choices(source, available):
 
 def refresh(parsed, before, bindings, get, *, registered_files=None, partial=False):
     """Update changed board inputs in the files covered by ordinary three-way merging."""
-    from planner.domain.world.files import selected_files
     if not parsed.manifest.get("physical_worlds"):
         return parsed
     files = dict(parsed.files)
@@ -378,7 +377,6 @@ def refresh(parsed, before, bindings, get, *, registered_files=None, partial=Fal
                                         if name not in side['input_files']}
     compact={}
     if shared:
-        from planner.domain.world.templates import shared_telescope
         candidates={stem+'.py':data['source_text'] for stem,data in rendered.items()}
         folded=shared_telescope(candidates,worlds,previous=shared)
         if folded and ast.dump(ast.parse(folded['telescope.py']))==ast.dump(ast.parse(shared)):
@@ -442,7 +440,6 @@ def verify_worlds(description, files, bindings, snapshot):
 
 
 def align_board_models(original, entity, project, read):
-    from planner.domain.world.program import edited_models
 
     models = edited_models(original, entity, read)
     if not models:
@@ -602,7 +599,6 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
         f"    {launcher}\n"
     )
     if not partial:
-        from planner.domain.world.templates import shared_telescope
         common = shared_telescope(files,desc.get('physical_worlds',{}))
         if common:
             files.update(common)

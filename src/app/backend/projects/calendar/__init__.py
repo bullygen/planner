@@ -103,7 +103,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
 
 def outputs(project, publications, output, operation):
     from planner.domain import OptimizationResult
-    from planner.domain.run_outputs import optimization_plans, recorded_output
+    from planner.domain.jobs.run_outputs import optimization_plans, recorded_output
     from planner.workflow import FORMAT
     stages = {}
     if getattr(output, 'format_id', None) == FORMAT:

@@ -450,6 +450,6 @@ with TemporaryDirectory() as directory:
 [операции поиска и выбора](../../../../src/planner/plugins/experiment/system_search_tasks.py).
 
 Исходники: [общий поиск](../../../../src/planner/plugins/outer/optimization/nsga.py),
-[контракт критериев](../../../../src/planner/domain/objectives.py),
+[контракт критериев](../../../../src/planner/domain/mission/objectives.py),
 [обученный отбор](../../../../src/planner/plugins/outer/optimization/learned.py),
 [ранжирование кандидатов](../../../../src/planner/plugins/outer/optimization/learned_selection.py).

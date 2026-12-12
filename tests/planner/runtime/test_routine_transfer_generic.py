@@ -2,7 +2,7 @@
 
 from planner.runtime.routines import RoutineRegistry
 from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, RoutineDefinition, ScenarioSnapshot, TimeWindow
-from planner.domain.routines import validate_routine_bindings
+from planner.domain.simulation.routines import validate_routine_bindings
 
 
 class DetectorRoutine:

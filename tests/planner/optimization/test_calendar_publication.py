@@ -5,8 +5,8 @@ from copy import deepcopy
 import pytest
 from planner import MissionPlanner
 from planner.domain import Action, MissionProject, RunManifest, ScheduleCandidate
-from planner.domain.publications import record_publication, validate_publications
-from planner.domain.run_outputs import selected_plan
+from planner.domain.jobs.publications import record_publication, validate_publications
+from planner.domain.jobs.run_outputs import selected_plan
 from msb_arch.errors import HandlerError
 from tests.fixtures.antenna import demo_intent
 

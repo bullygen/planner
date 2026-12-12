@@ -9,7 +9,7 @@ from planner.plugins.training.core.external import verified_model
 from planner.plugins.training.core.storage import publish_json
 from planner.ports.operation import OperationDescriptor, object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.ports.execution_context import EngineContext, EngineFactory
+from planner.ports.execution.context import EngineContext, EngineFactory
 
 if TYPE_CHECKING:
     from planner.plugins.scheduler.optimization.oracle import GdsOracleAdapter, OracleDecision

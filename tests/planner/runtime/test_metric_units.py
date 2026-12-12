@@ -9,7 +9,7 @@ import pytest
 
 from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, ExperimentIntent, Goals,
     MissionProject, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
-from planner.domain.objectives import checked_evaluation, objective_units
+from planner.domain.mission.objectives import checked_evaluation, objective_units
 from planner.errors import PlannerError
 from planner.operations.workflow import Evaluate, objective_values
 from planner.physics.units import convert_value, converted_values, physical_unit

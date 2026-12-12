@@ -238,7 +238,7 @@ def test_msb_task_and_assessment_dispatch_reuse_generic_operations(context):
     registry.engines.update(laboratory_registry.engines)
     report = assess_configuration(plan, registry, {'configuration': config})
     assert report['science_loss.delay.cvar'] == pytest.approx(2000.)
-    from planner.domain.configuration_help import configuration_help
+    from planner.domain.data.configuration_help import configuration_help
     help_rows = configuration_help()['entries']
     assert any(row['owner'] == 'task:recover_schedule' and row['path'] == ['event', 'failures', '*', 'group_indices'] for row in help_rows)
 

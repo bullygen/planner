@@ -6,7 +6,7 @@ import pytest
 
 from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
     Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TimeWindow, TwinRunResult, Violation)
-from planner.domain.concurrent_resources import ConcurrentResources
+from planner.domain.plans.concurrent_resources import ConcurrentResources
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler

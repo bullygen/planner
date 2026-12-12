@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from planner.domain import ArtifactRef, DataProduct, DynamicConstraintFeedback, PlanEvaluation, SyntheticDataset, TwinRunResult
-from planner.domain.run_outputs import recorded_output
+from planner.domain.jobs.run_outputs import recorded_output
 from planner.errors import PlannerError
 from planner.runtime.telemetry import telemetry_fields, telemetry_points
 

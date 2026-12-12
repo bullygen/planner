@@ -1,6 +1,6 @@
 """Shared external-delay input descriptions for terrestrial and space VLBI."""
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

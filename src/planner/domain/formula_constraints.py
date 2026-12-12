@@ -7,8 +7,8 @@
 
 from dataclasses import dataclass
 
-from planner.domain.expressions import evaluate_expression, validate_expression
-from planner.domain.goal_references import bound_block_rules
+from planner.domain.rules.expressions import evaluate_expression, validate_expression
+from planner.domain.rules.goal_references import bound_block_rules, snapshot_rules
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
 
@@ -62,15 +62,9 @@ def formula_satisfied(rule, *, start_s, duration_s, parameters):
 
 def snapshot_formulas(scenario, goals):
     """Правила snapshot: без goal_ids они применяются ко всем его действиям."""
-    result, identity = [], None
-    for index, raw in enumerate(scenario.config.get('constraints', [])):
-        rule = raw.to_dict() if hasattr(raw, 'to_dict') else raw
-        if rule.get('kind') != 'soft' and rule.get('expression', {}).get('kind') == 'formula':
-            if identity is None:
-                identity = {goal.name: goal.name for goal in goals}
-            result.append(bind_formula(rule, identity, reference=f'config.constraints[{index}]:{rule.get("name", "")}',
-                                       sandbox=scenario.sandbox))
-    return result
+    rules = snapshot_rules(scenario, goals,
+        lambda r: r.get('kind') != 'soft' and r.get('expression', {}).get('kind') == 'formula')
+    return [bind_formula(rule, mapping, reference=ref, sandbox=scenario.sandbox) for rule, mapping, ref in rules]
 
 
 def block_formulas(scenario, placements):

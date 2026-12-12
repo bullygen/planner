@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from planner.domain.configuration_help import configuration_help
+from planner.domain.data.configuration_help import configuration_help
 
 
 def test_receiver_configuration_help_and_runtime_units_agree():

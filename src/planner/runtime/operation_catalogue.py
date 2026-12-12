@@ -175,7 +175,7 @@ class OperationBoundary:
         try:
             project = getattr(self.manipulator, 'project', None)
             if project is not None:
-                from planner.domain.publications import validate_publications
+                from planner.domain.jobs.publications import validate_publications
                 validate_publications(project, expected=self.manipulator._publication_baseline)
             unknown = set(request) - {'operation', 'obj', 'attributes', 'method', 'contract_version'}
             if unknown:

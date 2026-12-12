@@ -8,7 +8,7 @@ import pytest
 from planner.runtime.routines import default_routine_registry, validate_parameters
 from planner.domain import (Action, ConstraintSpec, EngineProfile, ExperimentIntent, Goals,
     MissionProject, RoutineDefinition, ScenarioSnapshot, ScheduleCandidate, TimeWindow)
-from planner.domain.routines import routine_allowed, validate_routine_bindings
+from planner.domain.simulation.routines import routine_allowed, validate_routine_bindings
 from planner.errors import PlannerError
 
 

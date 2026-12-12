@@ -10,7 +10,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from planner.domain.models import PlanNode, Violation
-from planner.domain.goal_references import rebind_goal_parameters
+from planner.domain.rules.goal_references import rebind_goal_parameters
 from planner.errors import PlannerError
 from planner.domain.content import digest
 

@@ -9,7 +9,7 @@ from planner.runtime.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.ports.execution_measurements import measured_engine_method
+from planner.ports.execution.measurements import measured_engine_method
 
 FIDELITY = 'workflow_placeholder'
 FORMAT = 'workflow-observations-1.0'

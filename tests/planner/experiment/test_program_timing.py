@@ -6,7 +6,7 @@ from tests.planner.antenna.system_program_cases import observing_system
 from tests.planner.spacecraft.system_program_cases import spacecraft_pair_system
 
 from planner.runtime.system_programs import compile_system_program
-from planner.domain.program_origin import validate_program_origin
+from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_bindings import bind_system
 from planner.plugins.experiment.system_runtime import model_programs

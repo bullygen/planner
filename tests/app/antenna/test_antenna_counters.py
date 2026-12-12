@@ -12,7 +12,7 @@ def test_gui_telemetry_exposes_count_and_help_defines_it(monkeypatch):
     assert field['unit'] == '1'
     series = telemetry_series(execution, 'long_slew_count')
     assert series
-    from planner.domain.configuration_help import configuration_help
+    from planner.domain.data.configuration_help import configuration_help
     entries = configuration_help()['entries']
     help_entry = next(e for e in entries if e['path'] == ['config', 'stations', '*', 'long_slew_threshold_deg'])
     assert help_entry['unit'] == 'deg' and help_entry['scenarios'] == ['antennaarray']

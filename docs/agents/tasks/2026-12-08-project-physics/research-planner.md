@@ -8,10 +8,6 @@
 
 | Каталог | Было / проект | Группы |
 |---|---:|---|
-| Корень, папки | 10 / 9 | Три JSON из `data` положить в корень пакета. В Git хранится только `error_codes.json`, два других создаёт сборка. |
-| Корень, Python | 13 / 9 | В `client` положить `world_files, world_measurements, world_program, world_templates`. Вместе с прежними пятью файлами получится девять. |
-| `domain` | 34 / 9 | Пакеты `data` с collection_overrides, documentation, parameter_units, configuration_help, `jobs` с publications, run_outputs, `mission` с objectives, optimization, decision_changes, program_origin, scheduling, `simulation` с dynamics, science, state_sources. Отдельно `rules` с concurrent_resources, constraint_coverage, expressions, goal_references, observation_conditions, routine_conditions, routines. |
-| `ports` | 11 / 9 | В `execution` собрать execution_context и execution_measurements. Оставить импорты EngineContext и EngineFactory через planner.integration. |
 | `runtime` | 34 / 9 | `system` для семи system_* кроме system_science. `engines` для dependencies, function_context, functional_modules, implementation, optimization, routines, scheduling, science. `runs` для manipulator, replay, results, runtime_inputs, evaluation_measurements. `catalogue` для input_forms, operation_catalogue. Сделать `plots` пакетом с schedule_activities, schedule_plot. |
 | `experiment` | 24 / 9 | `forms` для conditions, state_conditions, input_forms, design_form, workflow_form. `runs` для experiment_execution, experiment_tasks, experiment_results, experiment_export, experiment_plotting, measurement_task. `design` для system_bindings, system_design, system_runtime, system_search. |
 | `experiment/configuration_help` | 11 / 8 | `risks` для failures, recovery, uncertainty. Сохранить порядок выдачи в _entries. |
@@ -30,7 +26,6 @@
 
 ## Где можно убрать повторы
 
-* [snapshot_formulas](../../../../src/planner/domain/formula_constraints.py) и [soft_preferences](../../../../src/planner/domain/preferences.py) одинаково обходят ограничения снимка, строят карту целей и подпись правила. Этот обход можно собрать рядом с [bound_block_rules](../../../../src/planner/domain/goal_references.py). Сохранить ленивую сборку карты, разную обязательность goal_ids, проверку bool и диапазона пригодности.
 * В [repair_feedback](../../../../src/planner/plugins/twin/spacecraft/spacecraft_dump_failures.py) и [dump_feedback](../../../../src/planner/plugins/twin/spacecraft/spacecraft_dump_feedback.py) совпадает округление длительности вверх с допуском 1e-8. Оставить одну функцию округления. До исполнения расчёт использует нулевое изменение скорости, после него использует измерение SOAP. Это разные физические входы.
 * Тела `_finite` в [experiments](../../../../src/planner/plugins/experiment/experiments.py) и [spacecraft_transition_api](../../../../src/planner/plugins/scheduler/spacecraft/spacecraft_transition_api.py) совпадают по AST. Общую проверку можно поместить в существующий модуль проверок схем с тестами на bool, NaN и переполнение. Отдельный класс или слой для неё избыточен.
 
@@ -48,10 +43,6 @@
 
 ## Выполнение пункта Р1 для planner
 
-1. Ведущий на `e9f5d44` фиксирует карту типов, имена операций, состав реализаций движков и результаты на копии прежнего проекта. Изменения владельца в `plan.md` и отложенную правку S08 сохранить отдельно.
-2. Исполнитель API переносит четыре помощника в `domain/world/{files,measurements,program,templates}.py` с пустым `__init__.py`. Это уточняет вариант таблицы. Импорт `client` сразу загружает `remote`. Вынести проверку и копирование ArtifactRef из `WorldSketch.input_file` в общую функцию в `files`. Тогда `select_file` сможет выбрать таблицу без создания мира. В отдельном процессе проверить загрузку помощников без `planner.client.remote`. В S02 проверить 1,8 кЯн и 4100 мс из IDE и обратную правку с доски. Для S01, S03, S09 запустить `tests/app/server/test_world_file_roles.py`.
-3. Исполнитель ядра переносит ресурсы и сверяет `test_error_catalogue.py` и `test_source_version.py`. Затем группирует domain, ports и runtime по очереди. Проверяет карту типов, прежний проект, условия целей, сторонний движок и повтор запуска в закреплённой среде. Прежние полные имена типов должны разрешаться в те же классы.
-4. Исполнитель плагинов отдельно переносит L2, L3, L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
-5. Ведущий сверяет sdist, wheel и editable, запускает обе проверки границ пакетов из [пункта Р1](plan.md), пересчитывает дерево и строки. Закрепляет правило в AGENTS.md.
-
-Для шага 2 выполнить до и после переноса `python3 scripts/local_check.py -- "$VIRTUAL_ENV/bin/python" -I scripts/planner/check_tests.py --mode source -- tests/planner/experiment/test_world_source.py`. Для проверки лишнего создания мира в существующем случае выбора таблицы запретить вызов `World.draft` только внутри `select_file`. До изменения запрет прерывает выбор. После изменения возвращается копия выбранной ссылки, исходная таблица остаётся прежней. Для остальных переносов сравнивать успешные результаты до и после по [командам проекта](../../../../tests/README.md).
+1. При переносе runtime проверить прежний проект, условия целей, сторонний движок и повтор запуска в закреплённой среде. Сверить имена типов и файлы движков с исходной картой.
+2. Исполнитель плагинов отдельно переносит L2, L3, L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
+3. Ведущий сверяет sdist, wheel и editable, запускает обе проверки границ пакетов из [пункта Р1](plan.md), пересчитывает дерево и строки. Закрепляет правило в AGENTS.md.

@@ -76,12 +76,12 @@ class MissionPlanner(Manipulator):
         super().__init__(managing_object=project, base_classes=DOMAIN_TYPES)
         self.project = project
         self.job_reader = job_reader
-        from planner.domain.publications import validate_publications
+        from planner.domain.jobs.publications import validate_publications
         self._publication_baseline = validate_publications(project)
         from planner.runtime.routines import default_routine_registry
         self.run_directory, self.progress = run_directory, progress
         self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
-        from planner.ports.execution_context import EngineContext
+        from planner.ports.execution.context import EngineContext
         self.engine_context = EngineContext(project=project, run_directory=run_directory,
             artifact_store=artifact_store, control=control, progress=progress, model_inputs=model_inputs,
             simulator_work_directory=simulator_work_directory)
@@ -176,7 +176,7 @@ class MissionPlanner(Manipulator):
 
     def validate_request(self, operation, obj=None, attributes=None, *, contract_version=None):
         """Dry-run the same contract used by dispatch and worker admission; run no algorithms."""
-        from planner.domain.publications import validate_publications
+        from planner.domain.jobs.publications import validate_publications
         validate_publications(self.project, expected=self._publication_baseline)
         return self.operation_catalogue.normalize(operation, self.project if obj is None else obj,
             {} if attributes is None else attributes, context=self, contract_version=contract_version)
@@ -211,8 +211,8 @@ class MissionPlanner(Manipulator):
 
     def get_catalogue(self) -> dict:
         """Формы и доступные операции происходят из модели самого MSB."""
-        from planner.domain.configuration_help import configuration_help
-        from planner.domain.documentation import model_field_descriptions
+        from planner.domain.data.configuration_help import configuration_help
+        from planner.domain.data.documentation import model_field_descriptions
         from planner.domain import configurable_types
         fields = {cls.__name__: {name: str(annotation).replace("typing.", "")
                                 for name, annotation in get_type_hints(cls).items() if not name.startswith("_")}

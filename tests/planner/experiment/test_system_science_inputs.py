@@ -7,7 +7,7 @@ from tests.planner.experiment.coordinated_cases import coordinated_system
 from planner import MissionPlanner
 from planner.runtime.system_science import iter_system_executions
 from planner.domain import MissionProject, TwinRunResult
-from planner.domain.science import science_identity
+from planner.domain.simulation.science import science_identity
 from planner.errors import PlannerError
 
 

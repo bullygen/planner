@@ -144,10 +144,9 @@ def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
     from pathlib import Path
     from unittest.mock import patch
     from planner import World
-    from planner.domain.world.files import select_file
     from planner.errors import PlannerError
     from planner.storage.local_project_store import artifact_reference
-    from planner.world_source import render_world, read_world_source
+    from planner.world_source import render_world, read_world_source, select_file
 
     project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
     model = project.get_item('spacecraft-demo').to_dict()

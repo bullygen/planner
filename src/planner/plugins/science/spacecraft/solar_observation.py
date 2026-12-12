@@ -22,7 +22,7 @@ from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_rece
 from planner.plugins.science.spacecraft.spacecraft_masks import assessment
 from planner.plugins.science.spacecraft.spacecraft_masks import duration
 from planner.plugins.science.spacecraft.spacecraft_masks import union
-from planner.ports.execution_measurements import measured_engine_method
+from planner.ports.execution.measurements import measured_engine_method
 from planner.ports.runtime_budget import memory_budget_bytes
 from planner.storage.local_project_store import digest
 

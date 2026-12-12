@@ -157,11 +157,11 @@ class SoapTwin:
                             "execution_metrics": '../../outer/spacecraft/spacecraft_metrics.py',
                             "downlink_streams": 'spacecraft_downlink.py', "delivery_clock": 'spacecraft_delivery_clock.py',
                             "fifo_clock": '../../../physics/data_transport/fluid_fifo.py', "freshness_inputs": '../../../physics/data_transport/freshness.py',
-                            "routine_conditions": '../../../domain/routine_conditions.py', "condition_feedback": '../routine_monitor.py'}
+                            "routine_conditions": '../../../domain/simulation/routine_conditions.py', "condition_feedback": '../routine_monitor.py'}
 
     def configuration_unit(self, path, scenario):
         """Ресурсы КА/SVLBI и явно описанные механические входы certified SOAP."""
-        from planner.domain.parameter_units import matched_unit
+        from planner.domain.data.parameter_units import matched_unit
         from planner.plugins.twin.spacecraft.spacecraft_units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 

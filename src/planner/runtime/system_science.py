@@ -6,9 +6,9 @@
 from copy import deepcopy
 
 from planner.domain import TwinRunResult
-from planner.domain.dynamics import checked_twin_result
+from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import schedule_hash
-from planner.domain.science import science_identity
+from planner.domain.simulation.science import science_identity
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_runtime import (
     SYSTEM_SCENARIO, model_programs, project_schedule, validate_system_goals,

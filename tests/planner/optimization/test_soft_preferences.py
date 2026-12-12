@@ -192,7 +192,7 @@ def test_l1_planning_metric_uses_current_actions_not_cached_diagnostics():
 
 
 def test_formula_cache_does_not_reuse_parameter_values():
-    from planner.domain.expressions import evaluate_expression
+    from planner.domain.rules.expressions import evaluate_expression
     assert evaluate_expression('start + parameters["x"]', {'start': 1., 'parameters': {'x': 2.}}) == 3.
     assert evaluate_expression('start + parameters["x"]', {'start': 8., 'parameters': {'x': 3.}}) == 11.
 

@@ -9,7 +9,7 @@ from copy import deepcopy
 from bisect import bisect_left
 from itertools import islice
 
-from planner.domain.routine_conditions import first_termination, has_runtime_conditions
+from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
 from planner.errors import PlannerError
 from planner.plugins.twin.routine_monitor import before_cut
 from planner.plugins.twin.routine_monitor import termination_violation

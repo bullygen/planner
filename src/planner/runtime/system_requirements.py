@@ -6,9 +6,9 @@
 
 from copy import deepcopy
 
-from planner.domain.expressions import expression_variables
+from planner.domain.rules.expressions import expression_variables
 from planner.domain.formula_constraints import bind_formula
-from planner.domain.observation_conditions import predicate_groups
+from planner.domain.rules.observation_conditions import predicate_groups
 from planner.domain.precedence import validate_precedence
 from planner.domain.preferences import bind_preference
 from planner.errors import PlannerError

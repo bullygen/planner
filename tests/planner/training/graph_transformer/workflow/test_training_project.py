@@ -83,7 +83,7 @@ def test_all_roles_share_exact_source_versions_and_do_not_load_weights(project_f
     for name, item in before['items'].items():
         if name != 'metadata':
             assert planner.project.get_item(name).to_dict() == item
-    from planner.domain.publications import KEY, validate_publications
+    from planner.domain.jobs.publications import KEY, validate_publications
     validate_publications(planner.project, previous=before)
     old_metadata = dict(before['items']['metadata'])
     new_metadata = planner.project.get_item('metadata').to_dict()

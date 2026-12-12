@@ -10,8 +10,8 @@ import numpy as np
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
 from planner.domain import PlanEvaluation
-from planner.domain.objectives import checked_evaluation, objective_units
-from planner.domain.optimization import validate_optimization_result
+from planner.domain.mission.objectives import checked_evaluation, objective_units
+from planner.domain.mission.optimization import validate_optimization_result
 from planner.errors import PlannerError
 from planner.runtime.provenance import evaluation_input_manifest, software_manifest
 from planner.storage.local_project_store import atomic_json, digest

@@ -2,7 +2,7 @@
 
 from planner.domain import RunManifest
 from planner.domain.jobs import artifact_references
-from planner.domain.publications import validate_publications
+from planner.domain.jobs.publications import validate_publications
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
 

@@ -7,8 +7,8 @@
 import math
 from copy import deepcopy
 
-from planner.domain.expressions import validate_expression
-from planner.domain.routine_conditions import TIME_NAMES, condition_spec
+from planner.domain.rules.expressions import validate_expression
+from planner.domain.simulation.routine_conditions import TIME_NAMES, condition_spec
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter
 

@@ -1,6 +1,6 @@
 """Обучение L1/L2: параметры датасета и train; без импорта PyTorch."""
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

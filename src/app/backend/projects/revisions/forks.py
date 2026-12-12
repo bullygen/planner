@@ -14,7 +14,7 @@ from aps_app.projects.events import append_event
 from aps_app.scripts.spec import load_bundle
 from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
-from planner.domain.publications import validate_publications
+from planner.domain.jobs.publications import validate_publications
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest
 from planner.storage.model_inputs import restore_model_files

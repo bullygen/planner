@@ -11,7 +11,7 @@ from aps_app.projects.access import encode, require
 from aps_app.projects.events import append_event
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
-from planner.domain.publications import KEY, validate_publications
+from planner.domain.jobs.publications import KEY, validate_publications
 from planner.storage.model_inputs import model_files
 from planner.errors import PlannerError
 from planner.domain.content import digest

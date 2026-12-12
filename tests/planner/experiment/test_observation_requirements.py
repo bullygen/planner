@@ -7,7 +7,7 @@ from tests.planner.spacecraft.system_program_cases import spacecraft_observing_s
 
 from planner.runtime.system_programs import compile_system_program
 from planner.runtime.system_requirements import apply_requirements
-from planner.domain.program_origin import validate_program_origin
+from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.system_bindings import bind_system

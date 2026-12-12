@@ -299,7 +299,7 @@ def test_predicted_order_with_observation_windows_does_not_send_decoder_times(mo
 def test_explicit_l1_preference_on_a_prepared_world_preserves_its_observational_contract():
     from runpy import run_path
     from planner import MissionPlanner
-    from planner.domain.program_origin import validate_program_origin
+    from planner.domain.mission.program_origin import validate_program_origin
     from planner.plugins.outer.optimization.nsga import DecisionCodec
     project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
     with MissionPlanner(project) as planner:

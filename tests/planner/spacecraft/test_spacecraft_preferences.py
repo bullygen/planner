@@ -234,7 +234,7 @@ def test_gds_scheduler_connects_physical_preferences_and_seeds_existing_plan():
 
 
 def test_gui_help_exposes_policy_fields_with_scenario_and_level():
-    from planner.domain.configuration_help import configuration_help
+    from planner.domain.data.configuration_help import configuration_help
     # Глава описывает также наблюдения, приборы и L4; проверяем именно поля политики L2.
     rows=[r for r in configuration_help()['entries'] if r['path'][:2]==['config','scheduling_preferences']]
     assert all(r['guide']=='L2_scheduler/spacecraft/observations.md' for r in rows)

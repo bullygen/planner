@@ -9,7 +9,7 @@ from aps_app.jobs.execution.publication import reconcile_completion, request_ide
 from aps_app.jobs.execution.output_merge import merge_job_outputs
 from planner.domain import MissionProject, RunManifest
 from planner.domain.jobs import artifact_references
-from planner.domain.publications import validate_publications
+from planner.domain.jobs.publications import validate_publications
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, atomic_write_chunks, digest, file_digest
 

@@ -5,7 +5,7 @@
 контракт, что операция apply_antenna_event.
 """
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

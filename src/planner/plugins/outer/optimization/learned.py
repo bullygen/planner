@@ -61,7 +61,7 @@ class LearnedOuterOptimizer:
                             'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
 
     def __init__(self, context):
-        from planner.ports.execution_context import engine_context
+        from planner.ports.execution.context import engine_context
         self.context = engine_context(context)
         from planner.plugins.outer.optimization.nsga import search_parameters_schema
         self.spec = engine_spec(type(self), "outer", "learned", value_ranking=True, true_pareto_external=True,

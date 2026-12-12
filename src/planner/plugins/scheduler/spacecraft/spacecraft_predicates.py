@@ -4,9 +4,9 @@
 контракту планирования. Группы лишь связывают их с назначением наблюдения.
 """
 
-from planner.domain.goal_references import node_goal_ids, placed_nodes
+from planner.domain.rules.goal_references import node_goal_ids, placed_nodes
 from planner.errors import PlannerError
-from planner.domain.observation_conditions import GROUPS as GROUPS, predicate_groups as predicate_groups
+from planner.domain.rules.observation_conditions import GROUPS as GROUPS, predicate_groups as predicate_groups
 
 
 def retain_predicate_context(scenario, goals):

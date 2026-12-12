@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from planner.domain.parameter_units import configuration_unit, matched_unit, prepare_parameters
+from planner.domain.data.parameter_units import configuration_unit, matched_unit, prepare_parameters
 from planner.domain import EngineSpec, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError

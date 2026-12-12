@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from planner.domain import ExperimentIntent, MissionProject, ObservationGoal
-from planner.domain.world.files import input_file
+from planner.plugins.experiment.world.files import input_file
 
 from planner.errors import PlannerError
 from planner.plugins.experiment.composition import compose_experiment
@@ -206,7 +206,7 @@ class WorldSketch:
 
     def use(self, name, **parameters):
         """Configure this world with a shared instrument file and its physical parameter values."""
-        from planner.domain.world import templates as world_templates
+        from planner.plugins.experiment.world import templates as world_templates
         world_templates.use(self,self._directory,name,parameters)
 
     def model(self, **fields):
@@ -214,7 +214,7 @@ class WorldSketch:
         fields = deepcopy(fields)
         name = fields['name']
         if 'kind' in fields and 'type' not in fields:
-            from planner.domain.world import measurements
+            from planner.plugins.experiment.world import measurements
             header = self._model_headers.get(name, {})
             profile = {'type':'EngineProfile', 'name':name, **header.get('profile', {}), **fields.pop('engines')}
             groups = {'type':'Goals', 'name':'goals', **header.get('collection', {}), 'items':{}}
@@ -282,7 +282,7 @@ class WorldSketch:
 
     def calibration(self, *, name, values, **fields):
         """Use physical quantities and limits with the source record of each instrument parameter."""
-        from planner.domain.world import measurements
+        from planner.plugins.experiment.world import measurements
         return measurements.calibration(self._calibrations,name,values,**fields)
 
     def precedence(self, *, before, after, minimum_gap=None, maximum_gap=None, **fields):
@@ -297,7 +297,7 @@ class WorldSketch:
         return {**row,'expression':expression}
 
     def sequence(self, **fields):
-        from planner.domain.world import program
+        from planner.plugins.experiment.world import program
         sequence = program.sequence(**fields)
         for index,row in enumerate(sequence):
             edge = row['expression']
@@ -459,8 +459,8 @@ def revise_observations(plan, program, *, name, changes):
     """Apply calendar edits to the source requests of a schedule and keep the original windows."""
     from planner.domain import DataProduct
     from planner.domain.content import digest
-    from planner.domain.program_origin import validate_program_origin
-    from planner.domain.run_outputs import validate_calendar_changes
+    from planner.domain.mission.program_origin import validate_program_origin
+    from planner.domain.jobs.run_outputs import validate_calendar_changes
     from planner.plugins.experiment.composition import revise_program_times
 
     validate_calendar_changes(name, changes)

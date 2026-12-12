@@ -8,10 +8,19 @@ import re
 
 from planner.errors import PlannerError
 from planner.domain import MissionProject
-from planner.domain.world import measurements, program, templates as world_templates
 from planner.authoring import WorldSketch
-from planner.domain.world.measurements import apply_screen_dimensions as apply_screen_dimensions
 from planner.plugins.experiment.experiment_system import system_product
+from planner.plugins.experiment.world import measurements, program, templates as world_templates
+from planner.plugins.experiment.world.files import file_roles, select_file, selected_files
+from planner.plugins.experiment.world.measurements import apply_screen_dimensions
+from planner.plugins.experiment.world.program import edited_models, observations
+from planner.plugins.experiment.world.templates import shared_telescope
+
+__all__ = [
+    "apply_screen_dimensions", "edited_models", "file_roles", "load_world_project", "observations",
+    "project_worlds", "read_world_source", "refresh_world_source", "render_world", "run_world_program",
+    "select_file", "selected_files", "shared_telescope",
+]
 
 
 _ROWS = {'component': 'components', 'mount': 'mounts', 'connect': 'connections', 'bind': 'model_bindings',

@@ -9,7 +9,7 @@ from copy import deepcopy
 
 from planner.domain import SyntheticDataset
 from planner.domain.plans import schedule_hash
-from planner.domain.science import validate_measurement_model
+from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.science_channels import execution_view
 from planner.ports.operation import object_schema

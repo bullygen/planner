@@ -1,7 +1,7 @@
 """Контекстная справка доменов; guide задаётся относительно docs/planner."""
 from copy import deepcopy
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def configuration_help(plugins=None):

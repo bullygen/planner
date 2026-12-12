@@ -9,7 +9,7 @@ import math
 from copy import deepcopy
 from functools import lru_cache
 
-from planner.domain.expressions import FUNCTIONS, evaluate_expression, validate_expression
+from planner.domain.rules.expressions import FUNCTIONS, evaluate_expression, validate_expression
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter, physical_unit
 from planner.ports.runtime_budget import check_budget

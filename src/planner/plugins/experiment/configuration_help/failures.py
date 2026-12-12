@@ -1,6 +1,6 @@
 """Именованные отказы: отдельные контексты antennaarray и spacecraft/svlbi."""
 
-from planner.domain.documentation import section
+from planner.domain.data.documentation import section
 
 
 def entries():

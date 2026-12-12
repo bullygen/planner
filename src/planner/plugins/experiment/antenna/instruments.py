@@ -9,7 +9,7 @@ import math
 from copy import deepcopy
 
 from planner.domain import ExperimentIntent, ScenarioSnapshot
-from planner.domain.science import validate_measurement_model
+from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
 

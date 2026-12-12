@@ -1,6 +1,6 @@
 """Входы L4 antennaarray: задержки, часы, тропосфера и физические параметры ПВЗ."""
 
-from planner.domain.parameter_units import matched_unit
+from planner.domain.data.parameter_units import matched_unit
 
 CONFIGURATION_UNITS = {
     "science.delay_model.block_s": "s", "science.delay_model.sample_s": "s", "science.delay_model.degree": "1",
