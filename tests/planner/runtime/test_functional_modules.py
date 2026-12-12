@@ -26,7 +26,7 @@ PARAMETERS = {'type': 'object', 'properties': {'start_s': {'type': 'number', 'de
               'additionalProperties': False}
 
 
-def planner_for(modules, *, directory=None):
+def planner_for(modules, *, directory=None, **plugin_options):
     intent = demo_intent(scan_count=1)
     for module in modules:
         key = {'L1': 'outer', 'L2': 'scheduler', 'L3': 'twin',
@@ -34,7 +34,7 @@ def planner_for(modules, *, directory=None):
         setattr(intent.scenario.profile, key, module.name)
     project = MissionProject(name='functional-modules')
     project.add_item(intent)
-    return MissionPlanner(project, plugins=notebook_plugins(*modules), run_directory=directory), intent
+    return MissionPlanner(project, plugins=notebook_plugins(*modules, **plugin_options), run_directory=directory), intent
 
 
 def test_one_function_gets_plan_check_repair_and_selected_twin():
@@ -139,11 +139,32 @@ def optimize(intent, context):
 
 def test_l1_function_gets_cache_counters_and_units(tmp_path):
     outer = Module('one-optimizer', 'L1', optimize, ('antennaarray',))
-    planner, intent = planner_for([outer], directory=tmp_path)
-    result = planner.optimize(intent, variables=[{'kind': 'duration', 'goal_id': 'scan-0', 'bounds': [20., 25.]}])
-    assert result.results['evaluation_count'] == result.results['feasible_count'] == 1
-    assert result.results['front'][0]['objectives']['scheduled_time'] == 25.
-    assert result.results['objective_units']['scheduled_time'] == 's'
+    calls = []
+    start, calibration = 60., 1
+
+    def place(intent, context):
+        calls.append((start, calibration))
+        return [action(intent, start)]
+
+    scheduler = Module('from-project', 'L2', place, ('antennaarray',))
+    planner, intent = planner_for([outer, scheduler], directory=tmp_path,
+        evaluation_inputs=lambda intent: {'start': start},
+        provenance_inputs=lambda **kwargs: {'calibration': calibration})
+
+    def run():
+        result = planner.optimize(intent, variables=[{'kind': 'duration', 'goal_id': 'scan-0', 'bounds': [20., 25.]}])
+        assert result.results['evaluation_count'] == result.results['feasible_count'] == 1
+        assert result.results['front'][0]['objectives']['scheduled_time'] == 25.
+        assert result.results['objective_units']['scheduled_time'] == 's'
+        return result.results['front'][0]['cache_key']
+
+    first = run()
+    assert run() == first
+    start = 65.
+    second = run()
+    calibration = 2
+    assert len({first, second, run()}) == 3
+    assert calls == [(60., 1), (65., 1), (65., 2)]
 
 
 def test_module_parameters_are_validated_before_call():

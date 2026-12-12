@@ -6,10 +6,9 @@ from typing import ClassVar
 import numpy as np
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
-from planner.runtime.provenance import software_manifest
 from planner.domain import CandidateSearchResult, ExperimentIntent, OptimizationResult
 from planner.errors import PlannerError
-from planner.plugins.outer.optimization.nsga import EvaluationCache
+from planner.runtime.optimization import EvaluationCache
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.outer.spacecraft.orbit_windows import materialize_window, search_windows
@@ -83,7 +82,8 @@ class CompareOrbitWindows(ScenarioTask):
             raise PlannerError("OBJECTIVE_INVALID", "Задайте отдельные цели и направления min/max")
         identity = digest({"search": obj.to_dict(), "parameters": attributes})
         cache = EvaluationCache(self.planner.run_directory / "orbit-windows" / identity,
-                                versions=software_manifest(planner=self.planner))
+                                versions=self.planner.engine_context.software_manifest(),
+                                input_provider=self.planner.engine_context.evaluation_inputs)
         records, feasible = [], []
         for index in indices:
             if self.planner.control:

@@ -1,16 +1,63 @@
 """Общий вызов внешнего L1: объявленные параметры, режимы и форма результата."""
 import inspect
 import json
+import random
 from copy import deepcopy
+from pathlib import Path
+
+import numpy as np
 
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
+from planner.domain import PlanEvaluation
+from planner.domain.objectives import checked_evaluation, objective_units
 from planner.domain.optimization import validate_optimization_result
 from planner.errors import PlannerError
+from planner.runtime.provenance import evaluation_input_manifest, software_manifest
+from planner.storage.local_project_store import atomic_json, digest
 
 MODES = {'pareto', 'extrema', 'sensitivity'}
 RESERVED = {'intent', 'variables', 'configurations', 'evaluator', 'directory',
             'mode', 'control', 'progress', 'compute_budget'}
+
+
+class EvaluationCache:
+    """Каждая полная оценка хранится отдельно; ключ учитывает seeds, sources, engines."""
+
+    def __init__(self, root, *, versions=None, input_provider=None):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.versions = software_manifest() if versions is None else deepcopy(versions)
+        self.input_provider = input_provider or evaluation_input_manifest
+
+    def evaluate(self, intent, evaluator):
+        """Повторный кандидат не запускает SOAP или синтез, если версии идентичны."""
+        objective_units(intent.scenario)
+        provider = getattr(evaluator, 'evaluation_inputs', self.input_provider)
+        inputs = provider(intent)
+        if 'evaluation_inputs' in self.versions and self.versions['evaluation_inputs'] != inputs:
+            raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оптимизации')
+        key = digest({"intent": intent.to_dict(), "versions": self.versions, "inputs": inputs})
+        path = self.root / f"{key}.json"
+        if path.exists():
+            payload = json.loads(path.read_text())
+            if digest(payload["evaluation"]) != payload["sha256"]:
+                raise PlannerError("CACHE_CORRUPTED", "Повреждена сохранённая оценка")
+            return checked_evaluation(PlanEvaluation.from_dict(payload["evaluation"]), intent.scenario), key
+        # pymoo 0.6.1.5 использует global RNG. Domain evaluator не должен менять
+        # генетическую траекторию, даже если сторонний simulator использует numpy.
+        numpy_state, python_state = np.random.get_state(), random.getstate()
+        try:
+            result = evaluator(intent)
+        finally:
+            np.random.set_state(numpy_state)
+            random.setstate(python_state)
+        result = checked_evaluation(result, intent.scenario)
+        if provider(intent) != inputs:
+            raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оценки')
+        value = result.to_dict()
+        atomic_json(path, {"evaluation": value, "sha256": digest(value)})
+        return result, key
 
 
 def optimizer_contract(engine):

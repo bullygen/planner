@@ -53,7 +53,7 @@ def outer_fixture(runtime_fixture, monkeypatch, tmp_path):
     monkeypatch.setattr(nsga, 'NSGA2', ScriptedAlgorithm)
     monkeypatch.setattr(nsga, 'NSGA3', ScriptedAlgorithm)
     monkeypatch.setattr(nsga, 'get_reference_directions', lambda kind, objectives, population, **k: np.ones((population, objectives)))
-    monkeypatch.setattr(learned, 'software_manifest', lambda **kwargs: {'fixture': 'literal'})
+    monkeypatch.setattr(data.planner.engine_context, 'software_manifest', lambda: {'fixture': 'literal'})
 
     def evaluate(candidate):
         start = candidate.decisions['preferred_starts_s']['z']

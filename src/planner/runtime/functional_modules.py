@@ -5,12 +5,10 @@
 """
 import inspect
 import json
-import marshal
 from collections.abc import Callable
 from copy import copy, deepcopy
 from dataclasses import dataclass, field
 from functools import wraps
-from hashlib import sha256
 from importlib import metadata
 from pathlib import Path
 
@@ -31,6 +29,7 @@ from planner.domain.plans import intent_from_schedule, require_checked, schedule
 from planner.errors import PlannerError
 from planner.ports.execution_measurements import measured_engine_adapter
 from planner.ports.runtime_budget import check_budget, consume_simulator_call
+from planner.runtime.implementation import _function_identity
 from planner.storage.local_project_store import digest
 
 LEVELS = {'L1': ('outer', 'optimize'), 'L2': ('scheduler', 'schedule'),
@@ -43,22 +42,6 @@ class _CallbackFailure(Exception):
     def __init__(self, original):
         self.original, self.cause = original, original.__cause__
         super().__init__(str(original))
-
-
-def _function_identity(function):
-    """Файл установленного модуля или код живой ячейки; JSON не загружает функции."""
-    try:
-        filename = Path(inspect.getfile(function))
-    except (TypeError, OSError):
-        filename = None
-    if filename is not None and filename.is_file():
-        return {'origin': 'file', 'module': function.__module__, 'function': function.__qualname__,
-                'source': sha256(filename.read_bytes()).hexdigest()}
-    code = getattr(function, '__code__', None)
-    if code is None:
-        raise PlannerError('MODULE_FUNCTION_INVALID', 'Нужна Python-функция с доступным файлом или кодом ячейки')
-    return {'origin': 'notebook', 'function': function.__qualname__,
-            'code': sha256(marshal.dumps(code)).hexdigest(), 'worker_installation_required': True}
 
 
 @dataclass(frozen=True)
@@ -157,12 +140,14 @@ class Module:
             identity['instrument_selection'] = True
         return identity
 
-    def engine(self):
+    def engine(self, *, context=None):
         """Создать обычный движок существующего реестра и операций MSB."""
+        if self.level == 'L1':
+            return FunctionOptimizer(self, context)
         if self.level == 'L5':
             from planner.plugins.training.core.external import FunctionTrainer
             return FunctionTrainer(self)
-        return {'L1': FunctionOptimizer, 'L2': FunctionScheduler, 'L3': FunctionTwin,
+        return {'L2': FunctionScheduler, 'L3': FunctionTwin,
                 'L4.generate': FunctionObserver, 'L4.infer': FunctionScience}[self.level](self)
 
 
@@ -291,10 +276,13 @@ class Context:
         if 'evaluator' not in self.inputs:
             raise PlannerError('MODULE_EVALUATOR_UNAVAILABLE', 'Оценивание кандидатов доступно в контексте L1')
         if self._cache is None:
-            from planner.plugins.outer.optimization.nsga import EvaluationCache
+            from planner.runtime.optimization import EvaluationCache
             from planner.runtime.provenance import software_manifest
+            context = self.engine.execution_context
             self._cache = EvaluationCache(self.inputs['directory'] / 'evaluations', versions={
-                'software': software_manifest(), 'module': self.engine.module.implementation()})
+                'software': context.software_manifest() if context else software_manifest(),
+                'module': self.engine.module.implementation()},
+                input_provider=context.evaluation_inputs if context else None)
         result, key = self._cache.evaluate(candidate, self.inputs['evaluator'])
         self._evaluations[key] = {'fingerprint': result.fingerprint(), 'feasible': result.feasible,
             'schedule': result.schedule.name, 'objectives': deepcopy(result.objectives),
@@ -562,7 +550,8 @@ class FunctionScience(FunctionEngine):
 
 
 class FunctionOptimizer(FunctionEngine):
-    def __init__(self, module):
+    def __init__(self, module, context=None):
+        self.execution_context = context
         super().__init__(module)
         self.spec.capabilities['optimizer_modes'] = {mode: deepcopy(module.parameters) for mode in module.modes}
 
@@ -592,7 +581,7 @@ def plugin(*modules, name=None, factories=(), **options):
     def register(registry, **kwargs):
         for module in modules:
             registry.register_factory(EngineFactory(LEVELS[module.level][0], module.name,
-                lambda context, module=module: module.engine()))
+                lambda context, module=module: module.engine(context=context)))
         for factory in factories:
             if isinstance(factory, EngineFactory):
                 registry.register_factory(factory)

@@ -73,7 +73,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
                 SingleDishObservationEngine, SingleDishScienceEngine, RadiometerObservationEngine, RadiometerScienceEngine,
                 PacketDeliveryObservationEngine, DataFreshnessScienceEngine, SolarObservationEngine, SolarEventScienceEngine):
         add(lambda ctx, cls=cls: cls())
-    add(lambda ctx: OuterOptimizer(version_provider=ctx.software_manifest))
+    add(lambda ctx: OuterOptimizer(context=ctx))
     add(LearnedScheduler)
     add(LearnedOuterOptimizer)
 

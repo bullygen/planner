@@ -64,7 +64,7 @@ def selected_adapter(plugins, source, adapter_id=None):
 
 def adapter_identity(adapter):
     """Та же идентичность функции файла/блокнота, что у стандартного Module."""
-    from planner.runtime.functional_modules import _function_identity
+    from planner.runtime.implementation import _function_identity
     return _function_identity(adapter.describe)
 
 

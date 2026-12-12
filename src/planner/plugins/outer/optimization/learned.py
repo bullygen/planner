@@ -7,7 +7,6 @@ Production требует отдельного L1 benchmark на тех же п�
 
 import math
 
-from planner.runtime.provenance import software_manifest
 from planner.runtime.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import OuterOptimizer, validate_budgets
@@ -73,7 +72,7 @@ class LearnedOuterOptimizer:
         from planner.domain import ModelRegistryEntry
         validate_budgets(arguments.get('generations', 10), arguments.get('population', 24))
         configuration = intent.scenario.config.get("learned_outer", {})
-        baseline = OuterOptimizer(version_provider=lambda: software_manifest(planner=self.context))
+        baseline = OuterOptimizer(context=self.context)
 
         def fallback(reason):
             nonlocal bundle
@@ -153,4 +152,4 @@ class LearnedOuterOptimizer:
 
     def sensitivity(self, intent, configurations, evaluator, directory):
         """Sensitivity требует настоящих физических оценок всех заданных точек."""
-        return OuterOptimizer(version_provider=lambda: software_manifest(planner=self.context)).sensitivity(intent, configurations, evaluator, directory)
+        return OuterOptimizer(context=self.context).sensitivity(intent, configurations, evaluator, directory)

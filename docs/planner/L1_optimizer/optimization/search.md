@@ -60,7 +60,7 @@ cache.evaluate(intent, evaluator)
 
 Результат — `(PlanEvaluation, key)`. При совпадении задачи, версий и входов кэш проверяет сохранённую оценку. При первом обращении вызывает `evaluator(intent)` и сохраняет выход. Обычно это `planner.evaluate`.
 
-Кэш учитывает программную среду и объявленные внешние входы. Для своего оценивателя задайте зависимости в `versions` и `input_provider`. Метод `evaluation_inputs(intent)` заменяет `input_provider`, например для проверки внешних файлов моделей общего состава. Во время серии сохраняйте согласованность настроек и данных. Необъявленное внешнее состояние в ключ не входит.
+В проекте штатный и внешний L1 используют код и внешние входы подключённых модулей проекта. При смене калибровки или входного файла объявите новое значение в `provenance_inputs` или `evaluation_inputs`. Для своего оценивателя задайте зависимости в `versions` и `input_provider`. Метод `evaluation_inputs(intent)` заменяет `input_provider`, например для проверки внешних файлов моделей общего состава. Во время серии сохраняйте согласованность настроек и данных. Необъявленное внешнее состояние в ключ не входит.
 
 Изменение входов между проверками до и после расчёта даёт `0395_EVALUATION_INPUT_CHANGED`. Повреждение сохранённой оценки даёт `0169_CACHE_CORRUPTED`. `checked_evaluation` проверяет наличие критериев и совместимость единиц допустимого варианта.
 
@@ -69,7 +69,7 @@ cache.evaluate(intent, evaluator)
 ## `OuterOptimizer.optimize(...)`
 
 ```python
-OuterOptimizer(version_provider=None, decision_handlers=None).optimize(
+OuterOptimizer(version_provider=None, decision_handlers=None, context=None).optimize(
     intent, variables, evaluator, directory, *,
     generations=10, population=24, mode='pareto', objective_names=None,
     control=None, progress=None, candidate_selector=None, selector_contract=None,

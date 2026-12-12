@@ -76,6 +76,12 @@ class EngineContext:
         from planner.storage.payloads import hydrate
         return hydrate(entity, self.artifact_store, self.project_id)
 
+    def evaluation_inputs(self, intent):
+        """Read the external inputs declared by this project's providers."""
+        self.check()
+        from planner.runtime.provenance import evaluation_input_manifest
+        return evaluation_input_manifest(intent, plugins=self.registry.plugins)
+
     def software_manifest(self):
         self.check()
         from planner.runtime.provenance import software_manifest
@@ -143,7 +149,7 @@ class EngineFactory:
         """Track constructor code too; parameters belong in the constructed EngineSpec.config."""
         from functools import partial
 
-        from planner.runtime.functional_modules import _function_identity
+        from planner.runtime.implementation import _function_identity
         target = self.create
         while isinstance(target, partial):
             target = target.func

@@ -3,7 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from planner.runtime.functional_modules import _function_identity
+from planner.runtime.implementation import _function_identity
 from planner.runtime.system_inputs import selected_adapter
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError

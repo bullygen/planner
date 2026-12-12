@@ -180,7 +180,10 @@ def test_bound_outer_uses_each_project_registry_and_rejects_stale_checkpoint(tmp
     intent = demo_intent(scan_count=1)
     project.add_item(intent)
     # Пользовательский registry не обязан заменять все стандартные движки.
-    first = MissionPlanner(project, artifact_store=ProjectStore(tmp_path / "one"))
+    from planner.runtime.functional_modules import notebook_plugins
+    calibration = 1
+    plugins = notebook_plugins(evaluation_inputs=lambda intent: {'calibration': calibration})
+    first = MissionPlanner(project, plugins=plugins, artifact_store=ProjectStore(tmp_path / "one"))
     first.registry.register(registry.get("science", "fixture"))
     second = MissionPlanner(MissionProject(name="second"), registry=first.registry,
                             artifact_store=ProjectStore(tmp_path / "two"))
@@ -198,6 +201,10 @@ def test_bound_outer_uses_each_project_registry_and_rejects_stale_checkpoint(tmp
         pytest.fail("Unchanged checkpoint must not evaluate or simulate")
 
     assert outer.optimize(intent, variables, forbidden, directory, generations=1, population=4) == expected
+    calibration = 2
+    with pytest.raises(PlannerError, match="CHECKPOINT_MISMATCH"):
+        outer.optimize(intent, variables, forbidden, directory, generations=1, population=4)
+    calibration = 1
     helper.write_text("coefficient = 2\n")
     with pytest.raises(PlannerError, match="CHECKPOINT_MISMATCH"):
         outer.optimize(intent, variables, forbidden, directory, generations=1, population=4)

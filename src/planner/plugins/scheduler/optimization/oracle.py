@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import gds
 
-from planner.runtime.functional_modules import _function_identity
+from planner.runtime.implementation import _function_identity
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
 from planner.domain.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash

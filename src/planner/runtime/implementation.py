@@ -1,7 +1,9 @@
 """Describe the implementation of an engine without loading the registry or providers."""
 
 import inspect
+import marshal
 from functools import lru_cache
+from hashlib import sha256
 from importlib import metadata
 from pathlib import Path
 
@@ -31,6 +33,22 @@ def content_hash(path):
     if _stamp(path) != before:
         raise PlannerError("PROVENANCE_INPUT_CHANGED", "Файл изменился во время чтения версии", path=str(path))
     return value
+
+
+def _function_identity(function):
+    """Файл установленного модуля или код живой ячейки; JSON не загружает функции."""
+    try:
+        filename = Path(inspect.getfile(function))
+    except (TypeError, OSError):
+        filename = None
+    if filename is not None and filename.is_file():
+        return {'origin': 'file', 'module': function.__module__, 'function': function.__qualname__,
+                'source': content_hash(filename)}
+    code = getattr(function, '__code__', None)
+    if code is None:
+        raise PlannerError('MODULE_FUNCTION_INVALID', 'Нужна Python-функция с доступным файлом или кодом ячейки')
+    return {'origin': 'notebook', 'function': function.__qualname__,
+            'code': sha256(marshal.dumps(code)).hexdigest(), 'worker_installation_required': True}
 
 
 def implementation_manifest(engine_class):
