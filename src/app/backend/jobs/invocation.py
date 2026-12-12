@@ -15,6 +15,13 @@ def job_subject(project, object_name):
     return project if object_name == '' else project.get_item(object_name)
 
 
+def operation_contract(descriptor):
+    """Pin the same provider and schema at submission and execution."""
+    return {'id': descriptor.id, 'schema_id': descriptor.schema_id, 'contract_version': descriptor.contract_version,
+            'provider_id': descriptor.provider_id, 'provider_version': descriptor.provider_version,
+            'descriptor_sha256': digest(descriptor.describe())}
+
+
 class JobInterrupted(BaseException):
     def __init__(self, state):
         self.state = state
@@ -49,9 +56,7 @@ def invoke_request(planner, request):
     subject = job_subject(planner.project, request['object_name'])
     descriptor = planner.operation_catalogue.resolve(request['operation'], request['attributes'])
     fixed = request.get('operation_contract')
-    if fixed is not None and fixed != {'id': descriptor.id, 'schema_id': descriptor.schema_id,
-            'contract_version': descriptor.contract_version, 'provider_id': descriptor.provider_id,
-            'provider_version': descriptor.provider_version, 'descriptor_sha256': digest(descriptor.describe())}:
+    if fixed is not None and fixed != operation_contract(descriptor):
         raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Контракт провайдера изменился после enqueue')
     normalized = planner.validate_request(request['operation'], subject, request['attributes'],
                                          contract_version=fixed['contract_version'] if fixed else None)

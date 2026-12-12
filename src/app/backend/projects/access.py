@@ -10,9 +10,9 @@ ROLES = {'reader': {'read'}, 'operator': {'read', 'run'},
          'editor': {'read', 'edit', 'fork'}, 'owner': CAPABILITIES}
 
 
-def require_run_permissions(contracts):
+def require_run_permission(item):
     """A project run cannot grant administrator rights or request an external effect."""
-    if any(item.side_effect_class == 'external' or 'admin' in item.permissions for item in contracts):
+    if item.side_effect_class == 'external' or 'admin' in item.permissions:
         raise PlannerError('PROJECT_FORBIDDEN', 'Эта заявка требует отдельного разрешения')
 
 

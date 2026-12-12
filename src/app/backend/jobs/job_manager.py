@@ -7,7 +7,7 @@ import uuid
 from contextlib import ExitStack, contextmanager, nullcontext
 from typing import ClassVar
 
-from aps_app.jobs.invocation import job_subject, utc_now
+from aps_app.jobs.invocation import job_subject, operation_contract, utc_now
 from planner.errors import PlannerError
 from planner.catalogue import installed_operations, standard_operations
 from planner.storage.model_inputs import model_files
@@ -97,18 +97,17 @@ class JobManager:
                 model_inputs = model_files({}, include_unused=True)
             from planner import MissionPlanner
             from planner.ports.operation import portable
+            from aps_app.projects.access import require_run_permission
+            from planner.domain.content import digest
             planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store,
-                                     model_inputs=model_inputs)
+                                     model_inputs=model_inputs,
+                                     operation_guard=require_run_permission if revision_context is not None else None)
             cleanup.callback(planner.close)
             attributes = portable(planner.validate_request(operation, subject, attributes))
             # The request must be portable before any run directory or database row is created.
             json_bytes(attributes)
-            from planner.domain.content import digest
             descriptor = planner.operation_catalogue.resolve(operation, attributes)
-            contract = {'id': descriptor.id, 'schema_id': descriptor.schema_id,
-                        'contract_version': descriptor.contract_version,
-                        'provider_id': descriptor.provider_id, 'provider_version': descriptor.provider_version,
-                        'descriptor_sha256': digest(descriptor.describe())}
+            contract = operation_contract(descriptor)
             requirements = descriptor.execution_requirements(subject, attributes, context=planner)
             from aps_app.jobs.execution_receipt import require_environment
             require_environment(requirements, selected_environment[1]['digest'] if selected_environment is not None else None)
@@ -172,14 +171,15 @@ class JobManager:
                 engine_digest=versions, provenance={'executor': executor, **({'model_inputs': model_inputs} if model_inputs else {}), **({'environment': environment} if environment else {}), **(
                     {'experiment_revision': revision_context} if revision_context is not None else {})},
                 retry_policy='manual' if descriptor.side_effect_class == 'external' else 'recompute')
-            atomic_json(directory / "request.json", envelope.to_dict())
+            request = envelope.to_dict()
+            atomic_json(directory / "request.json", request)
             self.queue.insert_job({'id': job_id, 'project_id': project_id, 'operation': operation,
                 'object_name': object_name, 'attributes': json_bytes(attributes).decode(), 'owner': owner,
                 'status': 'QUEUED', 'requested': None, 'token': None, 'progress': '{}', 'error': None,
                 'created_at': now, 'updated_at': now, 'fingerprint': expected_fingerprint,
                 'result_name': None, 'pid': None}, kind,
-                {'sha256': digest(envelope.to_dict()), 'idempotency_key': envelope.idempotency_key},
-                connection=connection, resource_request=envelope.to_dict())
+                {'sha256': digest(request), 'idempotency_key': envelope.idempotency_key},
+                connection=connection, resource_request=request)
         return self.queue.get(job_id, connection=connection)
 
     def read_request(self, job, *, control=None):

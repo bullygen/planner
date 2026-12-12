@@ -71,7 +71,8 @@ class MissionPlanner(Manipulator):
     def __init__(self, project: MissionProject, *, registry=None, journal_path: Path | None = None,
                  run_directory: Path | None = None, control=None, progress=None,
                  artifact_store=None, payload_threshold_bytes=256 * 1024, routine_registry=None, plugins=None,
-                 job_reader=None, model_inputs=None, simulator_work_directory=None):
+                 job_reader=None, model_inputs=None, simulator_work_directory=None, operation_guard=None):
+        """Apply the optional guard to each resolved contract, including deferred pipeline steps."""
         super().__init__(managing_object=project, base_classes=DOMAIN_TYPES)
         self.project = project
         self.job_reader = job_reader
@@ -101,8 +102,8 @@ class MissionPlanner(Manipulator):
             self.measurements = EvaluationMeasurements(self)
             self.add_interceptor(self.measurements)
             from planner.runtime.operation_catalogue import OperationBoundary, assemble_operations
-            implementations, catalogue = assemble_operations(self.registry.application_plugins(),
-                                                             self.operation_implementations())
+            implementations, catalogue = assemble_operations(plugins, self.operation_implementations(),
+                                                             operation_guard=operation_guard)
             for operation in implementations:
                 self.register_operation(operation(self))
             supported = self.get_supported_operations()

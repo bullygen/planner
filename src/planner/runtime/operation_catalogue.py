@@ -18,7 +18,9 @@ from planner.runtime.results import publication_contract, validate_publication a
 class OperationCatalogue:
     """Metadata indexed by public ID and MSB route, with no handler registry."""
 
-    def __init__(self, descriptors=()):
+    def __init__(self, descriptors=(), *, operation_guard=None):
+        self._operation_guard = operation_guard
+        self._pipeline_checks = {}
         self._descriptors = {}
         self._routes = {}
         for descriptor in descriptors:
@@ -53,7 +55,10 @@ class OperationCatalogue:
         if key is None:
             raise PlannerError('1491_TASK_UNAVAILABLE' if operation == 'run_task' else '0802_OPERATION_UNAVAILABLE',
                                'Операция не объявлена установленным провайдером')
-        return deepcopy(self._descriptors[key])
+        descriptor = deepcopy(self._descriptors[key])
+        if self._operation_guard is not None:
+            self._operation_guard(descriptor)
+        return descriptor
 
     def normalize(self, operation, subject, attributes, *, context=None, contract_version=None):
         """Independently normalize a caller or restored worker request, without execution."""
@@ -66,6 +71,8 @@ class OperationCatalogue:
                       if key != 'compute_budget' and not (operation == 'run_task' and key == 'task')}
         normalized = descriptor.validate_request(subject, parameters, context=context,
                                                  contract_version=contract_version)
+        if operation in self._pipeline_checks:
+            self._pipeline_checks[operation](subject, normalized, context)
         if descriptor.task is not None:
             normalized['task'] = descriptor.task
         if 'compute_budget' in attributes:
@@ -99,7 +106,7 @@ def standard_operations():
     return (*planning_contracts(), *operation_contracts())
 
 
-def assemble_operations(plugins, implementations):
+def assemble_operations(plugins, implementations, *, operation_guard=None):
     """Compose shared verbs and namespaced installed extensions before MSB registration.
 
     Standard signatures are shared between providers. A new domain verb needs
@@ -139,7 +146,14 @@ def assemble_operations(plugins, implementations):
                                     if key in {kind.__name__ for kind in inputs}},
                 description=implementation.__doc__ or descriptor.description)
         descriptors.append(descriptor)
-    catalogue = OperationCatalogue(descriptors)
+    catalogue = OperationCatalogue(descriptors, operation_guard=operation_guard)
+    if operation_guard is not None and owners:
+        # Keep access checks on nested steps when a plugin replaces the standard validator.
+        from planner.workflow import PIPELINE_OPERATIONS
+        for name in owners & PIPELINE_OPERATIONS:
+            check = standards[name].request_validator
+            if declarations[name].request_validator is not check:
+                catalogue._pipeline_checks[name] = check
     for plugin in plugins:
         for task in plugin.tasks:
             catalogue.register(task.operation_descriptor(plugin.name, plugin.version))

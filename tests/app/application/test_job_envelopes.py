@@ -76,9 +76,24 @@ def test_canonical_roundtrip_stable_key_and_independent_request_ids(context):
 
 def test_revision_job_denies_dynamically_nested_external_operation(context):
     store, project, jobs, _ = context
-    job = jobs.enqueue(project.name, 'run_task', 'input', {'task': 'nested_external'},
-        'operator', project.fingerprint(), project_snapshot=project,
-        revision_context={'project_id': project.name, 'branch_id': 'work', 'revision': 'fixed', 'user_id': 'operator'})
+    from planner.errors import PlannerError
+    revision = {'project_id': project.name, 'branch_id': 'work', 'revision': 'fixed', 'user_id': 'operator'}
+    def enqueue(task):
+        return jobs.enqueue(project.name, 'run_task', 'input', {'task': task}, 'operator', project.fingerprint(),
+                            project_snapshot=project, revision_context=revision)
+    with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+        enqueue('external_value')
+    from planner.domain import EngineProfile, PipelineDefinition
+    plan = store.open(project.name)
+    plan.add_item(PipelineDefinition(name='steps', profile=EngineProfile(name='explicit'), steps={
+        'first': {'operation': 'run_task', 'task': 'copy_value', 'obj': '@entry'},
+        'second': {'operation': 'run_task', 'attributes': {'task': 'external_value'}, 'obj': '@first'},
+    }))
+    with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+        jobs.enqueue(project.name, 'run_pipeline', 'steps', {'bindings': {'entry': 'input'}}, 'operator',
+                     plan.fingerprint(), project_snapshot=plan, revision_context=revision)
+    assert jobs.list() == []
+    job = enqueue('nested_external')
     claim = jobs.claim(job_id=job['id'])
     execute_job(store.root, job['id'], claim['token'])
     final = jobs.get(job['id'])

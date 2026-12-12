@@ -30,7 +30,7 @@ from aps_app.db.schema import (
     revisions,
     submissions,
 )
-from aps_app.projects.access import ROLES, changed_paths, contains, encode, policy, project_view, require, require_run_permissions
+from aps_app.projects.access import ROLES, changed_paths, contains, encode, policy, project_view, require, require_run_permission
 from aps_app.projects.events import append_event, deliver_job_events, public_event
 from aps_app.projects.history import ProjectHistory
 from aps_app.projects.forks import ProjectForks
@@ -799,16 +799,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     identifier, requested_revision = environment['id'], environment['revision']
                 selected_environment = EnvironmentStore(self.database).select(identifier, requested_revision, connection=connection)
             snapshot = self._snapshot(project_id, row)
-            same_plugins = self.plugins is None or tuple(map(id, self.plugins)) == tuple(map(id, self.jobs.registry.application_plugins()))
-            if same_plugins and operation not in PIPELINE_OPERATIONS:
-                # Plain operations have no nested graph permissions to inspect.
-                # JobManager remains the mandatory validation/normalization and
-                # environment boundary; reuse its immutable installed catalogue.
-                descriptors = [self.jobs.catalogue.resolve(operation, attributes)]
-            else:
-                with MissionPlanner(snapshot, plugins=self.plugins, artifact_store=self.store) as planner:
-                    descriptors = request_operations(planner, operation, object_name, attributes)
-            require_run_permissions(descriptors)
+            # A project may expose a narrower set of providers than the queue.
+            if self.plugins is not None and tuple(map(id, self.plugins)) != tuple(map(id, self.jobs.registry.application_plugins())):
+                with MissionPlanner(snapshot, plugins=self.plugins, artifact_store=self.store,
+                                    operation_guard=require_run_permission) as planner:
+                    request_operations(planner, operation, object_name, attributes)
             context = {'project_id': project_id, 'branch_id': branch_id, 'revision': revision, 'user_id': actor,
                        **attribution}
             if publication is not None:

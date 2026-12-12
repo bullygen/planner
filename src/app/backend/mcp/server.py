@@ -16,9 +16,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from aps_app.adapters.web.hosts import allowed_host_names
-from aps_app.projects.access import require, require_run_permissions
+from aps_app.projects.access import require, require_run_permission
 from planner import MissionPlanner
-from planner.workflow import request_operations
 from planner.domain import MissionProject
 from planner.errors import PlannerError
 from planner.domain.content import digest, json_bytes
@@ -386,10 +385,10 @@ def build_server(app, *, check_paths):
             if len(json_bytes(visible['project'])) > 4 * 1024**2:
                 raise PlannerError('VALIDATION_REQUIRES_JOB', 'Большой вход проверяется отдельным заданием')
             snapshot = MissionProject.from_dict(visible['project'])
-            with MissionPlanner(snapshot, plugins=projects.plugins, artifact_store=projects.store) as planner:
+            with MissionPlanner(snapshot, plugins=projects.plugins, artifact_store=projects.store,
+                                operation_guard=require_run_permission) as planner:
                 obj = snapshot.get_item(object_name)
                 planner.validate_request(operation, obj, attributes)
-                require_run_permissions(request_operations(planner, operation, obj, attributes))
             return {'revision': revision, 'operation': operation, 'status': 'VALID_CONTRACT',
                     'scientific_validation': False, 'resource_reservation': False}
         return await run_in_threadpool(validate)

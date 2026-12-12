@@ -171,7 +171,9 @@ def test_http_revision_queue_worker_result_and_legacy_job_protection(clients):
     body = {'revision': revision, 'operation': 'run_pipeline', 'object_name': 'graph',
             'attributes': {'bindings': {'input': 'input'}}}
     headers = {'Idempotency-Key': 'browser-request'}
-    submitted = owner.post(url + '/branches/work/jobs', json=body, headers=headers)
+    from unittest.mock import patch
+    with patch('aps_app.projects.service.MissionPlanner', side_effect=AssertionError('duplicate project planner')):
+        submitted = owner.post(url + '/branches/work/jobs', json=body, headers=headers)
     assert submitted.status_code == 200, submitted.text
     assert owner.post(url + '/branches/work/jobs', json=body, headers=headers).json()['reused'] is True
     job = submitted.json()['job_id']

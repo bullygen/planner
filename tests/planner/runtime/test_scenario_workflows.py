@@ -108,4 +108,17 @@ def test_public_workflow_inspection_keeps_the_declared_queue_and_nested_operatio
     before = planner.project.to_dict()
     contracts = request_operations(planner, command, definition.name, {'bindings': {'input': 'input'}})
     assert [contract.operation for contract in contracts] == ['run_training_pipeline', Scale.OPERATION]
+
+    # A provider may implement the pipeline verb and supply its own validator.
+    # An unmaterialized step must still pass the caller's access check.
+    from planner.operations.pipelines import RunTrainingPipeline
+    override = replace(contracts[0], provider_id='laboratory', provider_version='0.1.0', request_validator=None)
+    plugin = ApplicationPlugin(name='laboratory', version='0.1.0',
+                               operations=((RunTrainingPipeline, override), (Scale, contracts[1])))
+    def check(contract):
+        if contract.operation == Scale.OPERATION:
+            raise PlannerError('PROJECT_FORBIDDEN', 'Insufficient permission')
+    with MissionPlanner(planner.project, plugins=(plugin,), operation_guard=check) as restricted:
+        with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+            restricted.validate_request(command, definition, {'bindings': {'input': 'input'}})
     assert planner.project.to_dict() == before
