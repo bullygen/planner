@@ -4,7 +4,7 @@
 Пустой путь описывает саму операцию, в том числе операцию без аргументов.
 """
 
-from planner.domain.configuration_help import section
+from planner.domain.documentation import section
 
 
 VARIABLES = {

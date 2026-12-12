@@ -1,6 +1,6 @@
 """Antennaarray: приводы/ПВЗ; общая со svlbi геометрия горизонта отмечена явно."""
 
-from planner.domain.configuration_help import section
+from planner.domain.documentation import section
 
 
 def entries():

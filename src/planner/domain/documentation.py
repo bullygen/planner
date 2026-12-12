@@ -31,3 +31,14 @@ def model_field_descriptions():
             fields.update(local.get(base.__name__, {}))
         result[cls.__name__] = fields
     return result
+
+
+def section(owner, prefix, *, scenarios=(), formats=(), layer, guide, fields):
+    """Развернуть описания соседних полей, сохранив явную область применимости."""
+    rows = []
+    for key, (description, unit) in fields.items():
+        path = (prefix + "." + key).strip(".")
+        rows.append({"owner": owner, "path": path.split(".") if path else [],
+                     "scenarios": list(scenarios), "formats": list(formats), "layer": layer, "guide": guide,
+                     "description": description, "unit": unit})
+    return rows

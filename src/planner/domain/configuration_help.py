@@ -1,22 +1,14 @@
 """Контекстная справка доменов; guide задаётся относительно docs/planner."""
 from copy import deepcopy
 
-def section(owner, prefix, *, scenarios=(), formats=(), layer, guide, fields):
-    """Развернуть описания соседних полей, сохранив явную область применимости."""
-    rows = []
-    for key, (description, unit) in fields.items():
-        path = (prefix + "." + key).strip(".")
-        rows.append({"owner": owner, "path": path.split(".") if path else [],
-                     "scenarios": list(scenarios), "formats": list(formats), "layer": layer, "guide": guide,
-                     "description": description, "unit": unit})
-    return rows
-
+from planner.domain.documentation import section
 
 
 def configuration_help(plugins=None):
     """Собрать только metadata установленных расширений, без исполнения их моделей."""
-    from planner.runtime.extensions import installed_plugins
-    plugins = installed_plugins() if plugins is None else plugins
+    if plugins is None:
+        from planner.runtime.extensions import installed_plugins
+        plugins = installed_plugins()
     entries = [row for plugin in plugins if plugin.configuration_entries is not None
                for row in plugin.configuration_entries()]
     entries += section(owner='operation:run_task', prefix='', layer='L1–L4', guide='architecture/EXTENSIONS.md',

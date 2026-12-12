@@ -4,7 +4,7 @@
 обслуживания определяет пользователь; качество проверяется по каталогу.
 """
 
-from planner.domain.configuration_help import section
+from planner.domain.documentation import section
 
 
 QUALITY = {

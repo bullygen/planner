@@ -1,6 +1,6 @@
 """Общие hard/soft правила L2; мягкая пригодность доступна отдельной цели L1."""
 
-from planner.domain.configuration_help import section
+from planner.domain.documentation import section
 
 
 def entries():

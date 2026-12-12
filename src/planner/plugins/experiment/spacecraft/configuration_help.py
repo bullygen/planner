@@ -1,6 +1,6 @@
 """Только spacecraft/svlbi: входы SOAP и ресурсной модели L3."""
 
-from planner.domain.configuration_help import section
+from planner.domain.documentation import section
 
 
 def entries():
