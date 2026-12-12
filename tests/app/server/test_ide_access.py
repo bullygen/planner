@@ -2,13 +2,10 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from aps_app.auth.auth import IDE_SESSION_AUDIENCE, IDE_TICKET_AUDIENCE
-from aps_app.db.database import Database
+from aps_app.db.database import Database, upgrade_schema
 from aps_app.db.schema import auth_tokens
 from aps_app.workspaces.service import Workspaces
 from sqlalchemy import select, text
@@ -136,13 +133,9 @@ def test_authenticated_renewal_keeps_existing_websocket_session_identity(auth):
 
 
 def test_migration_preserves_independent_token_rows(tmp_path):
-    import aps_app.db.database as implementation
     database = Database.sqlite(tmp_path / 'old.sqlite', migrate=False)
-    config = Config()
-    config.set_main_option('script_location', str(Path(implementation.__file__).parent / 'migrations'))
     with database.transaction(write=True) as connection:
-        config.attributes['connection'] = connection
-        command.upgrade(config, '0012_revision_receipts')
+        upgrade_schema(connection, '0012_revision_receipts')
         connection.execute(text("INSERT INTO accounts (id,username,password_hash,role,active,deleted,created,auth_epoch) VALUES ('u','legacy','unused-fixture-hash','viewer',1,0,10,3)"))
         connection.execute(text("INSERT INTO service_projects (id,title,owner,event_cursor,ready) VALUES ('p','Legacy','u',0,1)"))
         connection.execute(text("INSERT INTO auth_tokens (id,token_hash,account_id,auth_epoch,project_id,scopes,audience,created,expires,revoked) VALUES ('t','digest','u',3,'p','[\"read\"]','aps-api-v1',10,20,0)"))

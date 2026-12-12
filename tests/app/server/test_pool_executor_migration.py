@@ -1,12 +1,9 @@
 """Executor migration preserves prior pool policies and cannot retype live reservations."""
 
 import json
-from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from aps_app.db.database import Database
+from aps_app.db.database import Database, upgrade_schema
 from sqlalchemy import text
 
 from planner.errors import PlannerError
@@ -17,14 +14,10 @@ __all__ = ['queue']
 
 
 def test_old_pool_defaults_to_process_without_rewriting_policy(tmp_path):
-    import aps_app.db.database as implementation
     database = Database.sqlite(tmp_path / 'previous.sqlite', migrate=False)
-    config = Config()
-    config.set_main_option('script_location', str(Path(implementation.__file__).parent / 'migrations'))
     capacity = json.dumps({'cpu_count': 1, 'rss_bytes': 1024, 'max_jobs': 1})
     with database.transaction(write=True) as connection:
-        config.attributes['connection'] = connection
-        command.upgrade(config, '0010_workspaces')
+        upgrade_schema(connection, '0010_workspaces')
         connection.execute(text('INSERT INTO resource_pools (id,revision,enabled,capacity,kinds,environments) VALUES (:id,7,1,:capacity,:kinds,:env)'),
             {'id': 'existing', 'capacity': capacity, 'kinds': '["worker"]', 'env': 'null'})
     database.migrate()

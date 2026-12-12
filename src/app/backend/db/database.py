@@ -81,13 +81,17 @@ class Database:
                 raise
 
     def migrate(self):
-        config = Config()
-        config.set_main_option('script_location', str(Path(__file__).parent / 'migrations'))
         with self.transaction(write=True) as connection:
             if self.dialect == 'postgresql':
                 connection.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': 1095783217})
-            config.attributes['connection'] = connection
-            command.upgrade(config, 'head')
+            upgrade_schema(connection)
 
     def close(self):
         self.engine.dispose()
+
+
+def upgrade_schema(connection, revision='head'):
+    config = Config(attributes={'connection': connection})
+    config.set_main_option('script_location', str(Path(__file__).parent / 'migrations'))
+    config.set_main_option('recursive_version_locations', 'true')
+    command.upgrade(config, revision)

@@ -43,21 +43,13 @@ def test_explicit_range_is_private_immutable_and_idempotent(workspace):
 
 
 def test_previous_workspace_keeps_git_head_and_has_no_inferred_selection(tmp_path):
-    from pathlib import Path
-
-    import aps_app
-    from alembic import command
-    from alembic.config import Config
-    from aps_app.db.database import Database
+    from aps_app.db.database import Database, upgrade_schema
     from sqlalchemy import text
 
     database = Database.sqlite(tmp_path / 'previous.sqlite', migrate=False)
     try:
-        config = Config()
-        config.set_main_option('script_location', str(Path(aps_app.__file__).parent / 'db/migrations'))
         with database.transaction(write=True) as connection:
-            config.attributes['connection'] = connection
-            command.upgrade(config, '0014_prepared_sources')
+            upgrade_schema(connection, '0014_prepared_sources')
             connection.execute(text("INSERT INTO code_workspaces (id,project_id,branch_id,user_id,base_revision,"
                 "head_commit,version,graph_name,applied_revision,applied_source_hash,created_at,updated_at) "
                 "VALUES ('w','p','work','owner','r','commit',7,'graph','r','hash',1,2)"))

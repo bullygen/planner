@@ -1,12 +1,9 @@
 """Retries reuse durable outcomes; revocation and CAS remain authoritative."""
 
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from aps_app.db.database import Database
+from aps_app.db.database import Database, upgrade_schema
 from sqlalchemy import text
 
 from planner.errors import PlannerError
@@ -75,13 +72,9 @@ def test_crash_after_publish_rolls_back_receipt_and_retry_recovers(service, monk
 
 
 def test_migration_retains_previous_branch_and_draft(tmp_path):
-    import aps_app.db.database as implementation
     database = Database.sqlite(tmp_path / 'previous.sqlite', migrate=False)
-    config = Config()
-    config.set_main_option('script_location', str(Path(implementation.__file__).parent / 'migrations'))
     with database.transaction(write=True) as connection:
-        config.attributes['connection'] = connection
-        command.upgrade(config, '0011_pool_executor')
+        upgrade_schema(connection, '0011_pool_executor')
         connection.execute(text("INSERT INTO project_branches (project_id,id,head_revision,owner,protected) VALUES ('p','b','r','owner',0)"))
         connection.execute(text("INSERT INTO project_drafts (id,project_id,branch_id,user_id,base_revision,payload,status) VALUES ('d','p','b','owner','r','user-text','conflict')"))
     database.migrate()

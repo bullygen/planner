@@ -1,0 +1,41 @@
+# Р1. Структура backend
+
+На ревизии `a63ce51` в [backend](../../../../src/app/backend) шесть превышений лимита из [пункта 1](../../../app/sources/project/20261209_prompt_ricing.md). Подсчёт по файлам Git включает `__init__.py`. Сборка дополнительно создаёт `web_assets` и `reference_data`. В начале работы уже изменены `plan.md` и `tests/app/web/sunshade_revision.py`. Здесь только статическое исследование, без запуска тестов.
+
+[Workspaces.submit](../../../../src/app/backend/workspaces/service.py) закрепляет редакцию. [ProjectService.submit](../../../../src/app/backend/projects/service.py) ставит её в очередь через `JobManager.enqueue`. В локальном и изолированном исполнителях `jobs/invocation.py::invoke_request` проверяет контракт и вызывает операцию planner. Правки сущностей идут через `ProjectService.configure` и `planner.configure`. При группировке сохранить этот маршрут, порядок примесей обоих сервисов и публичные методы.
+
+## Порядок переноса
+
+В каждой строке указаны модули без расширения. Остальные файлы остаются на месте. Сразу с каждой группой обновить импорты, строки запуска, пути в тестах и документации. Сохранить одно дерево исходников. [setup.py](../../../../src/app/setup.py) обнаруживает пакеты по `__init__.py`. Для новых каталогов кода достаточно пустого файла.
+
+| Исходная группа | Размещение | Остаток |
+|---|---|---|
+| `db/migrations/versions`, 24 файла | Разделить по диапазонам ревизий 0001–0008, 0009–0016 и 0017–0023. | 1 файл, в группах 9, 9 и 8 |
+| `jobs`, 25 файлов | В `queue` собрать claim_keeper, queue_store, resources, resource_policy, disk_usage. В `offline` собрать bundle, container_executor, container_worker, isolation, offline_executor, output_collector. В `execution` собрать invocation, job_publication, output_merge, run_artifacts, scenario_runner. | 9 файлов |
+| `projects`, 25 файлов | Сохранить импорт `projects.calendar` в пакете с прежним calendar.py как реализацией и шестью модулями calendar_* без префикса. В `revisions` собрать forks, history, reviews, sharing. В `inputs` собрать authoring_library, bound_inputs, scenarios, uploads. В `results` собрать benchmark_view, context, run_value. | 7 файлов |
+| `workspaces`, 19 файлов | В `ide` собрать gateway, launch, provision, runtime, selection. В `editing` собрать live_preview, live_projection, merges, sketch, source_merge, source_sync, generator_controls, preparation. | 6 файлов |
+| `code`, 14 файлов | В `preparation` собрать collection_overrides, generator_inputs, generators, input_versions, parameters, preparation_source, prepared. | 7 файлов |
+| Корень, 17 каталогов | В `projects` перенести code, catalogue, scenario_inputs. В `adapters` перенести agents, mcp, auth, reference. В `deploy` поместить third_party с лицензиями. Сохранить db, docs_sync, jobs, launcher, scripts и workspaces. | 9 каталогов Git |
+
+## Совместимость и проверки
+
+1. В [Database.migrate](../../../../src/app/backend/db/database.py) вынести создание Config в одну функцию и установить `recursive_version_locations=true`. В закреплённом Alembic 1.20.1 рекурсия выключена по умолчанию. Это следует из установленного `alembic/script/base.py`, методов `ScriptDirectory.from_config` и `Script._list_py_dir`. В [tests/app/server](../../../../tests/app/server) собственный Config создают семь тестовых модулей `test_{workflow_sources,project_visibility,revision_receipts,ide_access,workspace_selection,pool_executor_migration,prepared_migration}.py`. Перевести их на ту же функцию. Сверить все 23 пары revision и down_revision, единственную вершину `0023_revision_model_inputs` в wheel и editable. Сохранить транзакцию и блокировку PostgreSQL. Проверить новую базу и обновление копии старой.
+2. Сохранить имена из [pyproject.toml](../../../../src/app/pyproject.toml), включая `aps_app.adapters.cli`, `aps_app.launcher.__main__`, `aps_app.scripts.operation`. Для запуска отдельных процессов нужны `scripts.child`, `workspaces.entrypoint`, `workspaces.docker_bridge`, `jobs.job_entrypoint`, `jobs.run_controller`, `jobs.offline_process` с префиксом `aps_app.`. [rootless.py](../../../../deploy/rootless.py) использует `deploy.initialize`, `deploy.backup_secrets` и путь к `deploy/doctor.py`. Сохранить глубину worker, job_entrypoint, execution_receipt и environment, которые определяют корень через parents. Проверить `application/test_{package_boundaries,job_envelopes,worker_isolation}.py`, `server/test_container_worker.py` и `deployment/test_workspace_launcher.py`.
+3. [executor_manifest](../../../../src/app/backend/jobs/environment.py) учитывает относительные пути всех Python-файлов. После переноса пересобрать среду и экспортировать каталог из установленного wheel. Не переписывать данные старых заданий. Для возобновления закреплённой задачи нужна прежняя среда. В другой среде [run_controller](../../../../src/app/backend/jobs/run_controller.py) ожидаемо возвращает `1623_VERSION_MISMATCH`. Проверить отдельно открытие прежнего проекта и новый запуск.
+4. Обновить package-data для scenario_inputs и third_party, путь в `projects/scenarios.py`, [build_scenario_inputs.py](../../../../scripts/app/build_scenario_inputs.py), `tests/app/web/manual-physics-recipe.py` и `server/test_{world_source,program_declaration,source_parameters}.py`. В `reference/book.py` привязать reference_data к корню пакета. В [check_web.py](../../../../scripts/app/check_web.py) заменить пути forms и manifest, иначе проверка свежести схем сломается. Проверить из wheel девять архивов, лицензии, справку, `server/test_{reference,project_source_workspace,generator_workspaces,calendar_activities}.py`. Запускать через штатный guard и `scripts/app/check_tests.py` с явными путями.
+
+## Что можно сократить
+
+Самый надёжный выигрыш даёт единая настройка Alembic. В `Workspaces.draft` и `PreparedInputs.preparation_document` совпадают проверка доступа и выборка workspace_requests по запросу, рабочей области и пользователю. Оставить одну выборку с этими тремя условиями. Проверку вида документа и чтение артефакта оставить у подготовки. В `agents/probe.py::check_tools` и `agents/conversation.py::run_turn` повторяется открытие MCP-сеанса. Объединять только при уменьшении общего объёма с учётом закрытия сеанса и разных прав. Восстановление процесса и контейнера требует разных доказательств остановки. Сходство циклов в `recover_orphans` и `recover_containers` недостаточно для их объединения.
+
+Открытый вопрос для проверки при упаковке — остались ли в wheel и editable одинаковые ресурсы после чистой сборки без старых копий. Сравнить состав пакетов и запуск из каталога вне checkout.
+
+## Выполнение backend по пункту Р1
+
+1. Ведущий фиксирует публичные импорты, точки запуска, маршруты HTTP и 23 связи ревизий. Сохраняет прежнюю среду для закреплённых заданий. Выделяет копию старой БД и проекта.
+2. Исполнитель БД в `server/test_prepared_migration.py` добавляет проверку поиска ревизий во вложенной папке на временной копии. До правки Alembic не видит перенесённую ревизию. После общей настройки для приложения и семи тестовых модулей видны все 23 и одна вершина. Повторить после разбиения. Сверить старые записи и создание новой БД.
+3. Исполнитель очереди группирует `jobs`. Проверяет изолированный запуск и публикацию через `test_worker_isolation.py` и `test_job_envelopes.py`. Для прежнего задания сверяет отказ при смене среды и запуск в закреплённой среде.
+4. Исполнитель редактора группирует `projects`, `workspaces` и `code`. Объединяет проверку доступа и выборку черновика. В `test_generator_workspaces.py` проверяет свой и чужой запросы и отказ при неверном виде снимка. Из IDE сохраняет правку копии проекта и сверяет её на доске.
+5. Исполнитель сборки переносит оставшиеся пакеты и обновляет пути к ресурсам. Вне репозитория сравнивает чистые wheel и editable по API из шага 1, справке, лицензиям, девяти архивам и запуску CLI. Ведущий сверяет границы пакетов, число групп свыше девяти и строки до и после.
+
+Для шага 2 выполнить `python3 scripts/local_check.py -- "$VIRTUAL_ENV/bin/python" -I scripts/app/check_tests.py --mode installed -- tests/app/server/test_prepared_migration.py` в среде с установленными wheel planner и приложения. Повторять после пересборки. В шагах 3–5 подставлять пути из раздела «Совместимость и проверки».

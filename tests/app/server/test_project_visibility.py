@@ -1,10 +1,7 @@
 """Public access is scoped to one chosen snapshot and to signed-in accounts."""
 
 import json
-from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import text
 from fastapi.testclient import TestClient
 
@@ -54,11 +51,8 @@ def test_public_read_tracks_only_explicit_publication_and_honors_scoped_members(
 
 def test_existing_project_migrates_private_and_public_catalogue_requires_account(tmp_path):
     db = database.Database.sqlite(tmp_path / 'old.sqlite', migrate=False)
-    config = Config()
-    config.set_main_option('script_location', str(Path(database.__file__).parent / 'migrations'))
     with db.transaction(write=True) as connection:
-        config.attributes['connection'] = connection
-        command.upgrade(config, '0016_agent_chats')
+        database.upgrade_schema(connection, '0016_agent_chats')
         connection.execute(text("INSERT INTO service_projects(id,title,owner,event_cursor,ready) VALUES ('old','Старая антенна','u',5,1)"))
         for actor, role, rights in [('u', 'owner', ['read', 'edit', 'fork', 'members']), ('v', 'editor', ['read', 'edit', 'fork'])]:
             connection.execute(text("INSERT INTO project_members(project_id,user_id,policy) VALUES ('old',:id,:policy)"),

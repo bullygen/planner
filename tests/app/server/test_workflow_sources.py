@@ -160,19 +160,11 @@ def test_publication_failure_rolls_back_graph_and_source_together(workspace, mon
 
 
 def test_upgrade_keeps_existing_snapshot_and_generates_source_lazily(tmp_path):
-    from pathlib import Path
-
-    import aps_app.db.database as database_module
-    from alembic import command
-    from alembic.config import Config
-    from aps_app.db.database import Database
+    from aps_app.db.database import Database, upgrade_schema
     from sqlalchemy import text
     database = Database.sqlite(tmp_path / 'old.sqlite', migrate=False)
-    config = Config()
-    config.set_main_option('script_location', str(Path(database_module.__file__).parent / 'migrations'))
     with database.transaction(write=True) as connection:
-        config.attributes['connection'] = connection
-        command.upgrade(config, '0008_docs')
+        upgrade_schema(connection, '0008_docs')
         connection.execute(text("INSERT INTO experiment_revisions (project_id,id,author,snapshot_ref,fingerprint,created_at) "
                                 "VALUES ('old','rev','owner','snapshot','fingerprint','date')"))
     database.migrate()
