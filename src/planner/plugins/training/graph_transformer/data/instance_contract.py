@@ -15,6 +15,45 @@ from planner.plugins.training.graph_transformer.model.graph import (
 from planner.storage.local_project_store import digest
 
 
+def physical_identity(intent):
+    """Физическая задача без выбора L1/L2, бюджета поиска и начального приближения.
+
+Это дополнительная проверка точных дубликатов, не статистическое доказательство
+независимости families. Физические L3/L4 engines, epoch, noise models, targets,
+constraints и единицы сохраняются. Семантически переименованные goal/source ID
+автоматически не отождествляются: происхождение family задаёт генератор.
+"""
+    semantic = intent.to_dict()
+    for key in ("name", "seed", "provenance", "payload_refs", "initial_schedule", "decisions"):
+        semantic.pop(key, None)
+    scenario = semantic["scenario"]
+    for key in ("name", "seed", "provenance", "payload_refs"):
+        scenario.pop(key, None)
+    for key in ("name", "outer", "scheduler", "provenance", "payload_refs"):
+        scenario["profile"].pop(key, None)
+    for key in ("outer", "scheduler"):
+        scenario["profile"].get("config", {}).pop(key, None)
+    for key in ("gds", "learned_scheduler", "learned_outer", "max_gds_grid_cells", "suitability_time_scale_s", "description"):
+        scenario["config"].pop(key, None)
+    scenario["config"].get("transition", {}).pop("max_native_evaluations", None)
+    for key in ("name", "provenance", "payload_refs"):
+        semantic["goals"].pop(key, None)
+    return digest({"schema": "planner-physical-instance-2", "intent": semantic})
+
+
+def selected_engine_profiles(planner, scenario):
+    """Зафиксировать выбранные L3/L4 при создании instance, не исполняя их."""
+    return {kind: planner.registry.resolve(kind, scenario).spec.to_dict()
+            for kind in ("twin", "observation", "science") if getattr(scenario.profile, kind)}
+
+
+def adapter_metadata(adapter):
+    """Record the same adapter inputs for training examples and teacher calls."""
+    from planner.runtime.implementation import implementation_manifest
+    return {'version': adapter.VERSION, 'implementation': implementation_manifest(type(adapter)),
+            'inputs': adapter.provenance_inputs() if hasattr(adapter, 'provenance_inputs') else {}}
+
+
 def project_inputs(intent, bindings, *, copy_values=True):
     """Прочитать только пути к JSON; ни eval, ни импорт, ни произвольное выполнение."""
     result = {key: {} for key in ('initial_state', 'resources', 'environment')}
@@ -63,13 +102,12 @@ def planning_fields(intent, *, goal_order=None, copy_values=True):
 
 def model_passports(planner, intent, adapter):
     """Выбранные L2/L3 и код проекции; паспорта не утверждают исполнение модели."""
-    from planner.runtime.implementation import implementation_manifest
-    adapter_record = {'version': adapter.VERSION, 'implementation': implementation_manifest(type(adapter)),
-                      'inputs': adapter.provenance_inputs() if hasattr(adapter, 'provenance_inputs') else {}}
+    adapter_record = adapter_metadata(adapter)
+    adapter_digest = digest(adapter_record)
     models = {}
     for field, kind in (('constraint_model', 'scheduler'), ('resource_model', 'twin')):
         engine = planner.registry.resolve(kind, intent.scenario)
-        models[field] = {'engine': engine.spec.to_dict(), 'training_adapter_sha256': digest(adapter_record),
+        models[field] = {'engine': engine.spec.to_dict(), 'training_adapter_sha256': adapter_digest,
                          'inputs': engine.provenance_inputs() if hasattr(engine, 'provenance_inputs') else {},
                          'selection': 'configured'}
     return adapter_record, models
@@ -77,8 +115,6 @@ def model_passports(planner, intent, adapter):
 
 def build_instance(planner, intent, *, instance_id, family_id, split, sampled_parameters=(), passports=None):
     """Один полный input blob; общие поля и physical projections имеют одни источники."""
-    from planner.plugins.training.graph_transformer.data.manifests import selected_engine_profiles
-    from planner.plugins.training.graph_transformer.data.production import physical_identity
     from planner.plugins.training.graph_transformer.environment.registry import (
         planner_plugins,
         training_domain,
@@ -116,7 +152,7 @@ def build_instance(planner, intent, *, instance_id, family_id, split, sampled_pa
     return validate_instance(deepcopy(record))
 
 
-def validate_instance(value):
+def validate_instance(value, *, dataset=False):
     """Проверить значения/версии по сохранённому входу, без текущих L2/L3 providers."""
     validate_record(value, packaged_validator(__package__, 'training-instance-1.0'),
         code='1540_TRAINING_INSTANCE_INVALID', invalid_json='Planning instance должен быть конечным JSON',
@@ -126,16 +162,21 @@ def validate_instance(value):
         raise PlannerError('TRAINING_INSTANCE_INVALID', 'Тип сценария/seed не соответствует исходной задаче')
     selected = {kind for kind in ('twin', 'observation', 'science') if intent['scenario']['profile'].get(kind)}
     if set(value['engine_profiles']) != selected:
-        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Неполные сохранённые профили L3/L4')
+        raise PlannerError('DATASET_SOURCE_METADATA_MISSING' if dataset else 'TRAINING_INSTANCE_INVALID',
+                           'Неполные сохранённые профили L3/L4')
     for kind, engine in value['engine_profiles'].items():
         if (not isinstance(engine, dict) or engine.get('kind') != kind
                 or engine.get('plugin_id') != intent['scenario']['profile'][kind]
-                or value['scenario_type'] not in engine.get('scenarios', [])):
-            raise PlannerError('TRAINING_INSTANCE_INVALID', 'Сохранённый L3/L4 не соответствует scenario profile')
+                or not isinstance(engine.get('scenarios'), list) or value['scenario_type'] not in engine['scenarios']
+                or any(not isinstance(engine.get(key), str) or not engine[key]
+                       for key in ('plugin_version', 'implementation_digest', 'contract_version'))):
+            raise PlannerError('DATASET_SOURCE_METADATA_INVALID' if dataset else 'TRAINING_INSTANCE_INVALID',
+                               'Описание движка L3 или L4 неполно или не соответствует сценарию')
     for field, expected in {**planning_fields(intent, goal_order=value['graph']['goal_ids'], copy_values=False),
                             **project_inputs(intent, value['input_bindings'], copy_values=False)}.items():
         if value[field] != expected:
             raise PlannerError('TRAINING_INSTANCE_INVALID', 'Каноническое поле отличается от исходных данных', field=field)
+    adapter_digest = digest(value['training_adapter'])
     require_graph_schema(value['graph'])
     if value['graph']['scenario'] != value['scenario_type'] or value['graph']['goal_ids'] != [goal['name'] for goal in value['goals']]:
         raise PlannerError('TRAINING_INSTANCE_INVALID', 'Graph не соответствует сценарию или порядку целей')
@@ -144,7 +185,7 @@ def validate_instance(value):
         engine = saved['engine']
         if (engine['kind'] != kind or engine['plugin_id'] != intent['scenario']['profile'][kind]
                 or value['scenario_type'] not in engine['scenarios']
-                or saved['training_adapter_sha256'] != digest(value['training_adapter'])
+                or saved['training_adapter_sha256'] != adapter_digest
                 or value['domain_versions'][field] != 'sha256:' + digest(saved)):
             raise PlannerError('TRAINING_INSTANCE_INVALID', 'Версия модели противоречит сохранённому профилю', field=field)
         if kind == 'twin' and engine != value['engine_profiles']['twin']:

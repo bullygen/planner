@@ -7,59 +7,47 @@ from datetime import datetime, timezone
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.core.storage import by_role, iter_records, read_json, require_storage
+from planner.plugins.training.graph_transformer.data.instance_contract import selected_engine_profiles as selected_engine_profiles, validate_instance
 from planner.storage.local_project_store import atomic_json, digest
 
 
-def selected_engine_profiles(planner, scenario):
-    """Зафиксировать выбранные L3/L4 при создании instance, не исполняя их."""
-    return {kind: planner.registry.resolve(kind, scenario).spec.to_dict()
-            for kind in ("twin", "observation", "science") if getattr(scenario.profile, kind)}
+def _add_engine(index, entry):
+    """Accumulate each input once and keep distinct implementations separate."""
+    fields = {key: value for key, value in entry.items() if key not in ("scenarios", "splits")}
+    item = index.setdefault(digest(fields), {**fields, "scenarios": set(), "splits": set()})
+    for key in ("scenarios", "splits"):
+        item[key].update(entry[key])
 
 
-def _engines(entries):
-    """Объединить только одинаковые версии; разные реализации не скрываются."""
-    result = {}
-    for entry in entries:
-        fields = {key: value for key, value in entry.items() if key not in ("scenarios", "splits")}
-        item = result.setdefault(digest(fields), {**fields, "scenarios": set(), "splits": set()})
-        for key in ("scenarios", "splits"):
-            item[key].update(entry[key])
+def _engines(result):
     return [{**item, "scenarios": sorted(item["scenarios"]), "splits": sorted(item["splits"])}
             for _, item in sorted(result.items())]
 
 
 def source_metadata(planner, reference, *, validate_input=None):
     """Один проход по instances; в памяти только набор версий и счётчики."""
-    versions, engines, count = {}, [], 0
+    versions, engines, count = {}, {}, 0
     for row in iter_records(planner, reference):
         instance = read_json(planner, row["reference"])
         if validate_input is not None:
             validate_input(row, instance)
-        if not instance.get("domain_versions") or not isinstance(instance.get("engine_profiles"), dict):
+        if not isinstance(instance, dict) or not instance.get("domain_versions") or not isinstance(instance.get("engine_profiles"), dict):
             raise PlannerError("DATASET_SOURCE_METADATA_MISSING",
                                "В instance нет сохранённых версий схем/L3/L4; пересоздайте входы датасета")
+        if not isinstance(instance["domain_versions"], dict):
+            raise PlannerError("DATASET_SOURCE_METADATA_INVALID", "Укажите версии схем по именам")
         for key, value in instance["domain_versions"].items():
             if not isinstance(value, str) or not value:
                 raise PlannerError("DATASET_SOURCE_METADATA_INVALID", "Версия схемы должна быть непустой строкой")
             versions.setdefault(key, set()).add(value)
+        validate_instance(instance, dataset=True)
         scene = instance["intent"]["scenario"]
-        expected = {kind for kind in ("twin", "observation", "science") if scene["profile"].get(kind)}
-        if set(instance["engine_profiles"]) != expected:
-            raise PlannerError("DATASET_SOURCE_METADATA_MISSING", "Сохранены не все выбранные профили L3/L4")
         for kind, spec in instance["engine_profiles"].items():
-            if (spec["kind"] != kind or spec["plugin_id"] != scene["profile"][kind]
-                    or scene["scenario"] not in spec["scenarios"]):
-                raise PlannerError("DATASET_SOURCE_METADATA_INVALID", "Паспорт движка не соответствует профилю instance")
-            engines.append({"kind": kind, "engine_id": spec["plugin_id"], "version": spec["plugin_version"],
+            _add_engine(engines, {"kind": kind, "engine_id": spec["plugin_id"], "version": spec["plugin_version"],
                             "implementation_digest": spec["implementation_digest"], "contract_version": spec["contract_version"],
                             "selection": "configured", "scenarios": [scene["scenario"]], "splits": [row["split"]]})
-        from planner.plugins.training.graph_transformer.data.instance_contract import (
-            validate_instance,
-        )
-        validate_instance(instance)
-        # Не накапливать по три engine records на каждый instance большого набора.
-        engines = _engines(engines)
         count += 1
+    engines = _engines(engines)
     return {"instance_count": count, "domain_versions": {key: sorted(value) for key, value in sorted(versions.items())},
             "simulators": [entry for entry in engines if entry["kind"] == "twin"],
             "l4_generators": [entry for entry in engines if entry["kind"] != "twin"]}
@@ -68,11 +56,15 @@ def source_metadata(planner, reference, *, validate_input=None):
 def merge_source_metadata(first, second):
     """Сохранить все версии обоих наборов, включая неизменные holdout inputs."""
     versions = {}
+    groups = {"simulators": {}, "l4_generators": {}}
     for source in (first, second):
+        for key, index in groups.items():
+            for entry in source[key]:
+                _add_engine(index, entry)
         for key, values in source["domain_versions"].items():
             versions.setdefault(key, set()).update(values)
     return {"domain_versions": {key: sorted(value) for key, value in sorted(versions.items())},
-            **{key: _engines([*first[key], *second[key]]) for key in ("simulators", "l4_generators")}}
+            **{key: _engines(index) for key, index in groups.items()}}
 
 
 def validate_dataset_manifest(value):

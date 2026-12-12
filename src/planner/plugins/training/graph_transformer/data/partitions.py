@@ -28,7 +28,7 @@ class PartitionIndex:
 
     def add(self, row, instance):
         """Index и сохранённый instance обязаны совпасть до использования labels."""
-        from planner.plugins.training.graph_transformer.data.production import physical_identity
+        from planner.plugins.training.graph_transformer.data.instance_contract import physical_identity
         identity, family, split = row.get('instance_id'), row.get('family_id'), row.get('split')
         if (not isinstance(identity, str) or not identity or not isinstance(family, str) or not family or split not in SPLITS
                 or instance.get('instance_id') != identity or instance.get('instance_family_id') != family

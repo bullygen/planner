@@ -28,8 +28,7 @@ class PreparedTeacher:
 
 def prepare_teacher(planner, intent, *, seed, restart=0, physical_checks=False):
     """Выбрать teacher плагином, сохранив исходный intent и его физическую задачу."""
-    from planner.runtime.implementation import implementation_manifest
-    from planner.plugins.training.graph_transformer.data.production import physical_identity
+    from planner.plugins.training.graph_transformer.data.instance_contract import adapter_metadata, physical_identity
     if type(seed) is not int or type(restart) is not int or restart < 0 or type(physical_checks) is not bool:
         raise PlannerError('TEACHER_CONFIG_INVALID', 'Нужны целые seed/restart и явный boolean physical_checks')
     adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
@@ -49,8 +48,7 @@ def prepare_teacher(planner, intent, *, seed, restart=0, physical_checks=False):
         raise PlannerError('TEACHER_CONTRACT_INVALID', 'Учитель не поддерживает scheduler/scenario контракт')
     metadata = {'generator_id': prepared.generator_id, 'engine': spec.to_dict(), 'parameters': prepared.parameters,
                 'label_scope': prepared.label_scope, 'seed': seed, 'restart': restart,
-                'adapter': {'version': adapter.VERSION, 'implementation': implementation_manifest(type(adapter)),
-                            'inputs': adapter.provenance_inputs() if hasattr(adapter, 'provenance_inputs') else {}},
+                'adapter': adapter_metadata(adapter),
                 'engine_inputs': prepared.engine.provenance_inputs() if hasattr(prepared.engine, 'provenance_inputs') else {}}
     try:
         # Отделить паспорт от изменяемого состояния движка до plan().

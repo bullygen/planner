@@ -101,3 +101,29 @@ def binomial_interval(successes: int, total: int, confidence=.95):
     alpha = 1 - confidence
     return [0. if successes == 0 else float(beta.ppf(alpha / 2, successes, total - successes + 1)),
             1. if successes == total else float(beta.ppf(1 - alpha / 2, successes + 1, total - successes))]
+
+
+def weighted_quantiles(values, weights, probabilities):
+    """Обратная взвешенная эмпирическая CDF; без интерполяции неизвестных margin."""
+    order = np.argsort(values)
+    values, weights = np.asarray(values)[order], np.asarray(weights)[order]
+    active = weights > 0
+    values, weights = values[active], weights[active]
+    cumulative = np.cumsum(weights) / weights.sum()
+    return {str(q): float(values[min(np.searchsorted(cumulative, q), len(values) - 1)]) for q in probabilities}
+
+
+def weighted_cvar(losses, weights, alpha=.95):
+    """CVaR верхних (1−alpha) потерь с дробной массой на quantile, Rockafellar–Uryasev."""
+    losses, weights = np.asarray(losses, dtype=float), np.asarray(weights, dtype=float)
+    if not 0 <= alpha < 1 or len(losses) == 0 or losses.shape != weights.shape or np.any(weights < 0) or not np.isfinite([losses, weights]).all() or weights.sum() <= 0:
+        raise PlannerError("STATISTICS_INVALID", "Некорректная взвешенная выборка CVaR")
+    weights = weights / weights.sum()
+    remaining, value = 1 - alpha, 0.
+    for index in np.argsort(losses)[::-1]:
+        mass = min(remaining, weights[index])
+        value += mass * losses[index]
+        remaining -= mass
+        if remaining <= 1e-15:
+            break
+    return float(value / (1 - alpha))

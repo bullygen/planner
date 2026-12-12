@@ -109,7 +109,7 @@ def test_manifest_rejects_corruption_and_inconsistent_statistics(manifest_factor
         validate_dataset_manifest(manifest)
 
 
-@pytest.mark.parametrize('damage', ['missing', 'profile'])
+@pytest.mark.parametrize('damage', ['missing', 'profile', 'incomplete', 'scenarios', 'versions'])
 def test_missing_source_metadata_is_not_replaced_with_current_installation(manifest_factory, damage):
     planner, make = manifest_factory
     _, teachers = make()
@@ -117,6 +117,9 @@ def test_missing_source_metadata_is_not_replaced_with_current_installation(manif
     row = next(iter(iter_records(planner, teachers.instances_ref)))
     instance = read_json(planner, row['reference'])
     if damage == 'missing': del instance['engine_profiles']
+    elif damage == 'incomplete': del instance['engine_profiles']['twin']['plugin_version']
+    elif damage == 'scenarios': instance['engine_profiles']['twin']['scenarios'] = None
+    elif damage == 'versions': instance['domain_versions'] = ['wrong']
     else: instance['engine_profiles']['twin']['plugin_id'] = 'another'
     ref = publish_json(planner, 'training-instance', instance)
     index, _ = publish_records(planner, 'instances-index', [{**row, 'reference': ref.to_dict()}])

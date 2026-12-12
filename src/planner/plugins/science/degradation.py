@@ -58,7 +58,7 @@ def summarize(rows, specs, *, alpha, probabilities):
 безусловная цель остаётся null. Иначе оптимизатор мог бы предпочесть отказ,
 для которого L4 вообще не смог вычислить качество.
 """
-    from planner.plugins.twin.uncertainty import weighted_cvar, weighted_quantiles
+    from planner.physics.statistics.statistics import weighted_cvar, weighted_quantiles
     details, metrics, units = {}, {}, {}
     for spec in specs:
         name = spec['name']

@@ -158,7 +158,7 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
 
 def summarize_cases(rows, requirements):
     """Точные взвешенные итоги заданного набора; неизвестная science mass показана явно."""
-    from planner.plugins.twin.uncertainty import weighted_quantiles
+    from planner.physics.statistics.statistics import weighted_quantiles
     confirmed = math.fsum(r['weight'] for r in rows if r['repair_success'])
     science_rows = [r for r in rows if r['weight'] > 0 and r['science_retention'] is not None]
     science_mass = math.fsum(r['weight'] for r in science_rows)

@@ -14,14 +14,12 @@ from planner.physics.units import metric_converter
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
 from planner.plugins.training.graph_transformer.data.instance_contract import (
+    physical_identity,
     read_instance,
     restore_intent,
 )
 from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_artifacts
-from planner.plugins.training.graph_transformer.data.production import (
-    control_progress,
-    physical_identity,
-)
+from planner.plugins.training.graph_transformer.data.production import control_progress
 from planner.plugins.training.graph_transformer.metrics.label_sources import validate_sources
 from planner.plugins.training.graph_transformer.workflow.active_criteria import (
     HypervolumeImprovement,

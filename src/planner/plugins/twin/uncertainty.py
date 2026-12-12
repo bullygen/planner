@@ -17,8 +17,7 @@ import numpy as np
 
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
-from planner.physics.statistics.statistics import binomial_interval
-from planner.physics.statistics.statistics import gaussian_factor
+from planner.physics.statistics.statistics import binomial_interval, gaussian_factor, weighted_cvar, weighted_quantiles
 from planner.physics.units import convert_value, converted_values, physical_unit
 from planner.plugins.outer.optimization.goal_parameters import assign_path
 from planner.plugins.scheduler.checker import check_schedule
@@ -72,16 +71,6 @@ def assessment_engines(scenario, registry, configuration):
         raise PlannerError('SCIENCE_REQUIRED', 'Научные критерии ансамбля требуют включённого L4')
     return {kind: registry.resolve(kind, scenario) for kind in ('twin', 'observation', 'science')
             if kind == 'twin' or selected[kind]}
-
-
-def weighted_quantiles(values, weights, probabilities):
-    """Обратная взвешенная эмпирическая CDF; без интерполяции неизвестных margin."""
-    order = np.argsort(values)
-    values, weights = np.asarray(values)[order], np.asarray(weights)[order]
-    active = weights > 0
-    values, weights = values[active], weights[active]
-    cumulative = np.cumsum(weights) / weights.sum()
-    return {str(q): float(values[min(np.searchsorted(cumulative, q), len(values) - 1)]) for q in probabilities}
 
 
 def _validate_configuration(configuration):
@@ -157,22 +146,6 @@ def _margins(execution, specifications):
             distances.append(spec["upper"] - high)
         result[spec["name"]] = float(min(distances))
     return result
-
-
-def weighted_cvar(losses, weights, alpha=.95):
-    """CVaR верхних (1−alpha) потерь с дробной массой на quantile, Rockafellar–Uryasev."""
-    losses, weights = np.asarray(losses, dtype=float), np.asarray(weights, dtype=float)
-    if not 0 <= alpha < 1 or len(losses) == 0 or losses.shape != weights.shape or np.any(weights < 0) or not np.isfinite([losses, weights]).all() or weights.sum() <= 0:
-        raise PlannerError("STATISTICS_INVALID", "Некорректная взвешенная выборка CVaR")
-    weights = weights / weights.sum()
-    remaining, value = 1 - alpha, 0.
-    for index in np.argsort(losses)[::-1]:
-        mass = min(remaining, weights[index])
-        value += mass * losses[index]
-        remaining -= mass
-        if remaining <= 1e-15:
-            break
-    return float(value / (1 - alpha))
 
 
 def fault_variant(schedule, changes, *, remove_failed_stations=False, failures=None, registry=None):

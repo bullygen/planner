@@ -21,6 +21,7 @@ from planner.plugins.training.core.storage import (
     read_json,
     require_storage,
 )
+from planner.plugins.training.graph_transformer.data.instance_contract import physical_identity
 from planner.plugins.training.graph_transformer.environment.teachers import (
     check_plan,
     perturbation_generator,
@@ -36,32 +37,6 @@ def control_progress(planner, **progress):
         planner.control()
     if planner.progress:
         planner.progress(progress)
-
-
-def physical_identity(intent):
-    """Физическая задача без выбора L1/L2, бюджета поиска и начального приближения.
-
-Это дополнительная проверка точных дубликатов, не статистическое доказательство
-независимости families. Физические L3/L4 engines, epoch, noise models, targets,
-constraints и единицы сохраняются. Семантически переименованные goal/source ID
-автоматически не отождествляются: происхождение family задаёт генератор.
-"""
-    semantic = intent.to_dict()
-    for key in ("name", "seed", "provenance", "payload_refs", "initial_schedule", "decisions"):
-        semantic.pop(key, None)
-    scenario = semantic["scenario"]
-    for key in ("name", "seed", "provenance", "payload_refs"):
-        scenario.pop(key, None)
-    for key in ("name", "outer", "scheduler", "provenance", "payload_refs"):
-        scenario["profile"].pop(key, None)
-    for key in ("outer", "scheduler"):
-        scenario["profile"].get("config", {}).pop(key, None)
-    for key in ("gds", "learned_scheduler", "learned_outer", "max_gds_grid_cells", "suitability_time_scale_s", "description"):
-        scenario["config"].pop(key, None)
-    scenario["config"].get("transition", {}).pop("max_native_evaluations", None)
-    for key in ("name", "provenance", "payload_refs"):
-        semantic["goals"].pop(key, None)
-    return digest({"schema": "planner-physical-instance-2", "intent": semantic})
 
 
 def generate_instances(planner, configuration):
