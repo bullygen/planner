@@ -1,6 +1,8 @@
 # Внешние зависимости
 
-APS использует исходные репозитории GDS, SOAP и ARIADNA. В `dependency_manifests/sources.lock.json` указаны их адреса и закреплённые коммиты. Каждый исходный каталог сохраняет историю Git. В `spacecraft/soap_adapter/` находится Python-пакет для SOAP, в `astrometry/ariadna/` — файлы сборки обёртки ARIADNA.
+В [разборе архитектуры](ARCHITECTURE.md) показано, как APS вызывает модели антенны и КА и какие части можно устанавливать отдельно.
+
+GDS, SOAP и Interferometer_Delay_Model имеют собственные репозитории Git. APS хранит [адаптер SOAP](spacecraft/soap_adapter/pyproject.toml), [сборку модуля ariadna](astrometry/ariadna/CMakeLists.txt) из Interferometer_Delay_Model и [дополнительный плагин Decision Transformer](learning/decision_transformer/pyproject.toml).
 
 | Файл | Назначение |
 | --- | --- |
@@ -13,7 +15,7 @@ APS использует исходные репозитории GDS, SOAP и AR
 
 ## Проверить и обновить зависимость
 
-Из корня APS в проектном окружении проверьте состояние исходников. Команда `sync` получает закреплённые коммиты и останавливается, если в каталоге есть локальные изменения.
+Из корня APS проверьте состояние исходников командой `status`. Для получения закреплённых коммитов используйте `sync`. Она останавливается при изменениях в отслеживаемых файлах. По умолчанию обе команды работают с GDS и SOAP. Добавьте `--with-science`, чтобы включить Interferometer_Delay_Model.
 
 ```bash
 python3 scripts/local_check.py -- python3 scripts/planner/dependencies.py status
@@ -22,7 +24,7 @@ python3 scripts/local_check.py -- python3 scripts/planner/dependencies.py sync
 
 При смене выпуска обновите коммит, а для SOAP также тег. Соберите нужные пакеты, выполните тесты и сравните выход нативной модели с эталоном. Сохраните сведения об исходниках и результат сравнения.
 
-GDS поставляется как `asc-gds==0.2.0`. Соберите wheel из закреплённого репозитория. [Python API GDS](../docs/planner/external_modules/GDS.md)
+Соберите [пакет asc-gds](../docs/planner/external_modules/GDS.md) из закреплённых исходников. Версию указывает [requirements.lock](dependency_manifests/requirements.lock).
 
 Для сборки независимого пакета `asc-soap-adapter` выполните из корня APS команду ниже. Готовый wheel появится в `build/wheels`.
 
@@ -30,6 +32,6 @@ GDS поставляется как `asc-gds==0.2.0`. Соберите wheel и�
 python3 scripts/local_check.py -- .venv/bin/python -I scripts/planner/dependencies.py soap-adapter-wheel
 ```
 
-Штатная установка SOAP хранит исполняемый файл в `external/spacecraft/soap_runtime/build/soap`. Там же находятся исходники, библиотеки, предыдущая сборка и сведения об установке. Данные и история расчётов находятся в `system/simulators/soap` каталога данных приложения. Пользователь может заменить таблицы `Files/`. При запуске сохраняются сведения о фактических входах. Воспроизведение использует входы сохранённого запуска. [Установка и проверка SOAP](../docs/planner/external_modules/SOAP.md)
+Для расчёта нужна [установка SOAP](../docs/planner/external_modules/SOAP.md). По умолчанию исполняемый файл находится в `external/spacecraft/soap_runtime/build/soap`. В каталоге данных APS общие таблицы лежат в `projects/model-inputs/models/soap/Files`. Для старых установок поддерживается `system/simulators/soap/Files`. Проект сохраняет выбранные входы для повторного расчёта. История каждого запуска находится в его рабочем каталоге.
 
 В контейнере `container-bootstrap.lock` закрепляет uv и pip для Python 3.12.12, а `requirements-container-build.lock` — CMake и Ninja. Команды установки выполняйте в контейнере или в проектном окружении. [Установка и запуск приложения](../docs/app/deployment/CONTAINER.md)
