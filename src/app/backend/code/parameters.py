@@ -1,7 +1,5 @@
 """Explicit literal parameters and their declared snapshot fields, never Python execution."""
 
-import json
-
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
@@ -67,42 +65,6 @@ def verify_snapshot(entries, entities, bindings, *, collections=None):
             expected = apply_record_overrides(collections[identity], spec['value'], id_field=spec['overrides']['id_field'])
             if digest(target_value(spec['overrides'])) != digest(expected):
                 raise PlannerError('SOURCE_COLLECTION_MISMATCH', 'Выход генератора не соответствует переопределениям', parameter=identity)
-
-
-def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings, *, connection):
-    """A parameterized program cannot silently run against older field values."""
-    from aps_app.code.input_versions import verify as verify_versions
-    verify_versions(description, files, snapshot)
-    if description.get('physical_worlds'):
-        from aps_app.code.physical_sources import verify_worlds
-        verify_worlds(description, files, bindings, snapshot)
-    if 'generators' in description:
-        from aps_app.code.generators import verify
-        verify(service, project, revision, snapshot, description, files, bindings, connection=connection)
-        return
-    from aps_app.code.preparation_source import verify_bound_sources
-    if not description.get('parameters') or not bindings:
-        verify_bound_sources(service, project, revision, description, files, bindings)
-        return
-    from planner.domain import ArtifactRef
-    _, entries = parse(description, files)
-    references = json.loads(revision['prepared_refs']); matched = False
-    for name in set(bindings.values()):
-        if name not in references:
-            continue
-        origin = json.loads(service.store.read_artifact(project, ArtifactRef.from_dict(references[name])))
-        declared = {key: {field: value for field, value in spec.items() if field in {'symbol', 'title', 'unit', 'targets', 'overrides'}}
-                    for key, spec in origin.get('parameters', {}).items()}
-        if declared != description['parameters']:
-            continue
-        matched = True
-        from aps_app.code.collection_overrides import load_bases
-        verify_snapshot(entries, list(snapshot.to_dict()['items'].values()), origin['bindings'], collections=load_bases(service.store, project, origin))
-        if any(digest(row['value']) != digest(origin['parameters'][key]['value']) for key, row in entries.items()):
-            raise PlannerError('SOURCE_PARAMETER_MISMATCH', 'Параметры генератора изменены; сначала подготовьте и примите новый снимок')
-    if not matched:
-        raise PlannerError('SOURCE_PARAMETER_PREPARATION_REQUIRED', 'Для объявленных параметров нет соответствующего подготовленного входа')
-    verify_bound_sources(service, project, revision, description, files, bindings)
 
 
 def patch(description, files, values, bindings):

@@ -107,7 +107,7 @@ def test_packaged_generator_rejects_changed_source_and_indirect_model(clients, m
     from planner.errors import PlannerError
 
     from aps_app.code import physical_sources
-    from aps_app.code.parameters import verify_bound_inputs
+    from aps_app.projects.bound_inputs import verify_bound_inputs
     if legacy:
         monkeypatch.setattr(physical_sources, 'canonical_program', lambda source, *args, **kwargs: source)
     app, sessions = clients

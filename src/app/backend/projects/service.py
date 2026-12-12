@@ -515,7 +515,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                         raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Входы не совпадают с манифестом исходного проекта')
                     source_document['bindings'] = dict(bindings)
                 if source_document and source_document['format_id'] == 'aps-project-source-2.0':
-                    from aps_app.code.parameters import verify_bound_inputs
+                    from aps_app.projects.bound_inputs import verify_bound_inputs
                     verify_bound_inputs(self, project_id, row, project, source_document['manifest'],
                                         source_document['files'], source_document['bindings'], connection=connection)
                 if source_document is not None:
@@ -854,7 +854,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if source.get('format_id') == 'aps-project-source-2.0' and attributes.get('bindings') != source['bindings']:
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Inputs запуска должны совпадать с принятым исходным проектом')
                 if source.get('format_id') == 'aps-project-source-2.0':
-                    from aps_app.code.parameters import verify_bound_inputs
+                    from aps_app.projects.bound_inputs import verify_bound_inputs
                     verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'], connection=connection)
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
                                                'format_id': source['format_id']}

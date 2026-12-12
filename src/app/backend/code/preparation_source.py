@@ -5,13 +5,9 @@ Everything outside it is conservatively treated as a preparation dependency.
 No import graph inference or execution of user Python happens here.
 """
 
-import json
-
 from aps_app.code.managed import source_hash
-from aps_app.code.project_manifest import check_bundle_sources, declared_paths, manifest, symbol
+from aps_app.code.project_manifest import check_bundle_sources as check_bundle_sources, declared_paths, manifest, symbol
 from aps_app.code.project_source import parse
-from aps_app.scripts.spec import load_bundle
-from planner.domain import ArtifactRef
 from planner.errors import PlannerError
 from planner.domain.content import digest
 
@@ -59,38 +55,3 @@ def signature(description, files):
     return {'format_id': 'aps-preparation-source-1.0', 'mode': mode,
             'manifest_hash': digest(description),
             'files': {path: source_hash(text) for path, text in selected.items()}}
-
-
-def verify_bound_sources(service, project, revision, description, files, bindings):
-    # A program which only consumes published inputs need not own their builders.
-    if not bindings or not (description.get('parameters') or any(role in description['sections']
-            for role in ('inputs', 'world', 'goals', 'project'))):
-        return
-    references = json.loads(revision['prepared_refs'])
-    current, checked = None, set()
-    for name in sorted(set(bindings.values())):
-        if name not in references:
-            continue
-        origin = json.loads(service.store.read_artifact(project, ArtifactRef.from_dict(references[name])))
-        identity = origin['code_ref']['sha256']
-        if identity in checked:
-            continue
-        checked.add(identity)
-        bundle = load_bundle(service.store, project, origin['code_ref'])
-        if 'aps-project.json' not in bundle['files']:
-            continue
-        def code(path):
-            if path not in bundle['files']:
-                raise PlannerError('SOURCE_PREPARATION_STALE', 'В коде подготовки отсутствует объявленная зависимость', path=path)
-            return service.store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
-        original = manifest(code('aps-project.json'))
-        check_bundle_sources(original, bundle)
-        previous = signature(original, {path: code(path) for path in declared_paths(original)})
-        current = current or signature(description, files)
-        if current != previous:
-            changed = sorted(path for path in set(current['files']) | set(previous['files'])
-                             if current['files'].get(path) != previous['files'].get(path))
-            raise PlannerError('SOURCE_PREPARATION_STALE',
-                'Код подготовки изменился; выполните новое задание и примите новый снимок',
-                object_name=name, job_id=origin['job_id'], files=changed,
-                manifest_changed=current['manifest_hash'] != previous['manifest_hash'])
