@@ -32,6 +32,8 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
         assert remote.fork(revision, 'sdk', request_key='fork') == branch
         ws = remote.open_workspace('sdk', revision)
         assert isinstance(ws, WorkspaceHandle) and issued['token'] not in repr(ws)
+        workflow = remote.revision('sdk', revision=revision)['active_workflow']
+        assert workflow == 'graph'
         state = ws.state()
         files = sources()
         published = ws.save_files(state['version'], files | {'analysis.txt': 'Unmanaged notes\n'}, request_key='files')
@@ -41,8 +43,9 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
         rejected = ws.draft(stale.value.details['response']['request_id'])
         assert rejected['status'] == 'conflict' and rejected['payload']['changes']['analysis.txt'] == 'unsaved attempt'
         assert ws.validate(published['version'], revision)['bindings'] == {'item': 'input'}
-        accepted = ws.apply_workflow(published['version'], revision, 'region-graph', request_key='region')
-        source = remote.workflow('sdk', 'region-graph', revision=accepted['revision'])
+        accepted = ws.apply_workflow(published['version'], revision, workflow, request_key='region')
+        source_revision = accepted['revision']
+        source = remote.workflow('sdk', workflow, revision=source_revision)
         assert source['files']['main.py'] == files['main.py']
         assert set(source['source_map']) == {'label', 'data'}
         comment = '# Private note from the author\n'
@@ -50,39 +53,39 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
             'main.py': comment + files['main.py'].replace("get='name'", "get='isactive'")})
 
         graph = deepcopy(source['entity'])
-        graph['name'] = 'edited'
         graph['steps']['label']['attributes']['get'] = 'data'
-        args = {'source_origin': 'region-graph', 'request_key': 'new-graph'}
-        changed = remote.configure('sdk', accepted['revision'], graph, **args)
-        assert changed == remote.configure('sdk', accepted['revision'], graph, **args)
-        derived = remote.workflow('sdk', 'edited', revision=changed['revision'])
+        args = {'source_origin': workflow, 'request_key': 'graph-edit'}
+        changed = remote.configure('sdk', source_revision, graph, **args)
+        assert changed == remote.configure('sdk', source_revision, graph, **args)
+        derived = remote.workflow('sdk', workflow, revision=changed['revision'])
         assert derived['format_id'] == 'aps-project-source-2.0'
         assert 'expensive_builder_that_must_not_run' in derived['source_text']
         assert derived['source_map']['label']['source_hash'] == derived['source_hash']
         mcp = browser.post('/api/v1/tokens', json={'project_id':project, 'scopes':['read','edit'], 'audience':'aps-mcp-v1'}).json()
-        replay = call(browser, mcp, 'propose_patch', branch_id='sdk', base_revision=accepted['revision'], entity=graph, **args)
+        replay = call(browser, mcp, 'propose_patch', branch_id='sdk', base_revision=source_revision, entity=graph, **args)
         assert replay == changed
         linked = call(browser, mcp, 'read_workflow_source', branch_id='sdk', revision=changed['revision'],
-                      object_name='edited', node_id='label')
+                      object_name=workflow, node_id='label')
         assert linked['content'] == derived['source_text'] and linked['sha256'] == derived['source_hash']
         assert linked['source_range'] == derived['source_map']['label'] and linked['bundle_hash'] == derived['bundle_hash']
         manifest_page = call(browser, mcp, 'read_workflow_source', branch_id='sdk', revision=changed['revision'],
-                             object_name='edited', path='aps-project.json')
+                             object_name=workflow, path='aps-project.json')
         assert json.loads(manifest_page['content']) == derived['manifest']
         assert browser.get('/api/v1/projects/' + project + '/branches/sdk/workflow',
-            params={'object_name':'edited', 'revision':changed['revision']}).json() == derived
-        preview = ws.preview_merge(private['version'], changed['revision'], 'edited')
+            params={'object_name':workflow, 'revision':changed['revision']}).json() == derived
+        preview = ws.preview_merge(private['version'], changed['revision'], workflow)
         assert preview['status'] == 'conflicted'
         file = ws.merge_file(preview['request_id'], 'main.py')
-        assert file['base'] == files['main.py'] and file['local'].startswith(comment) and file['incoming'] == derived['source_text']
+        assert file['base'] == files['main.py']
+        assert file['local'] == comment + file['base'].replace("get='name'", "get='isactive'")
+        assert file['incoming'] == derived['source_text'] == file['base'].replace("get='name'", "get='data'")
         merged = ws.apply_merge(private['version'], preview['request_id'], {'main.py': comment + file['incoming']})
         assert merged['requires_apply']
         assert ws.read_file('analysis.txt')['text'] == 'Unmanaged notes\n'
         manifest = json.loads(ws.read_file('aps-project.json')['text'])
-        manifest['sections']['program']['graph_name'] = 'resolved'
-        saved = ws.save_files(merged['version'], {'aps-project.json': json.dumps(manifest)})
-        accepted = ws.apply_workflow(saved['version'], changed['revision'], 'resolved')
-        assert remote.workflow('sdk','resolved')['source_text'] == comment + file['incoming']
+        assert manifest['sections']['program']['graph_name'] == workflow
+        accepted = ws.apply_workflow(merged['version'], changed['revision'], workflow)
+        assert remote.workflow('sdk', workflow)['source_text'] == comment + file['incoming']
         handle = ws.submit_pipeline(accepted['workspace_version'], request_key='resolved-run')
         assert ws.submit_pipeline(accepted['workspace_version'], request_key='resolved-run').job_id == handle.job_id
     run_worker(app.state.store.root, once=True, job_id=handle.job_id)
@@ -92,7 +95,8 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
         measured = handle.read_value('/value', step='label')
         assert measured['value'] == 17 and measured['revision'] == accepted['revision']
         assert remote.revision('work')['revision'] == revision
-        assert remote.workflow('sdk','region-graph')['source_text'] == files['main.py']
+        assert remote.workflow('sdk', workflow, revision=source_revision)['source_text'] == files['main.py']
+        assert remote.revision('sdk')['active_workflow'] == workflow
 
 
 def test_workspace_submissions_remain_bounded_and_refuse_nested_waits(api, monkeypatch):

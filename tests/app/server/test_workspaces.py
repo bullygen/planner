@@ -32,9 +32,9 @@ def workspace(database, tmp_path):
     return service, project, ws
 
 
-def edit(service, project, ws, *, name='graph_copy', key='edit'):
+def edit(service, project, ws, *, key='edit'):
     source = service.read_file(project, 'owner', ws['id'], 'workflow.py')['text']
-    text = '# Keep my manual comment\n' + source.replace("'name': 'graph'", "'name': " + repr(name))
+    text = '# Keep my manual comment\n' + source
     result = service.save(project, 'owner', ws['id'], version=ws['version'], changes={'workflow.py': text}, request_key=key)
     assert result['status'] == 'saved', result
     return text, result['version']
@@ -107,7 +107,7 @@ def test_unsafe_paths_are_durable_rejections(workspace, path):
     assert service.read(project, 'owner', ws['id'])['version'] == 1
 
 
-def test_legacy_workspace_bindings_survive_graph_copy_and_respect_input_acl(workspace):
+def test_legacy_workspace_bindings_survive_new_revision_and_respect_input_acl(workspace):
     import json
     from aps_app.db.schema import revisions
     from sqlalchemy import update
@@ -115,27 +115,27 @@ def test_legacy_workspace_bindings_survive_graph_copy_and_respect_input_acl(work
     service, project, ws = workspace
     _, version = edit(service, project, ws)
     saved = service.apply(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
-                         graph_name='graph_copy', bindings={'input':'input'}, request_key='publish-graph',
+                         graph_name='graph', bindings={'input':'input'}, request_key='publish-graph',
                          source_guard=check_server_input_paths)
     projects = service.projects
     rev = saved['revision']
     bindings = {'input':'input'}
-    assert projects.read_bindings(project,'work','owner',object_name='graph_copy')['bindings'] == bindings
+    assert projects.read_bindings(project,'work','owner',object_name='graph')['bindings'] == bindings
     with projects.database.transaction(write=True) as conn:
         row = projects._revision(conn, project, rev)
         refs = json.loads(row['source_refs'])
-        doc = json.loads(projects.store.read_artifact(project,ArtifactRef.from_dict(refs['graph_copy'])))
+        doc = json.loads(projects.store.read_artifact(project,ArtifactRef.from_dict(refs['graph'])))
         assert doc.pop('bindings') == bindings
-        refs['graph_copy'] = projects.store.put_artifact(project,json.dumps(doc).encode(),role='workflow-source').to_dict()
+        refs['graph'] = projects.store.put_artifact(project,json.dumps(doc).encode(),role='workflow-source').to_dict()
         conn.execute(update(revisions).where(revisions.c.project_id==project,revisions.c.id==rev).values(source_refs=json.dumps(refs)))
-    assert projects.read_bindings(project,'work','owner',object_name='graph_copy')['bindings'] == bindings
-    projects.set_member(project,'owner','reader',role='reader',read_paths=['/items/graph_copy'],write_paths=[])
-    assert projects.read_bindings(project,'work','reader',object_name='graph_copy')['bindings'] == {}
-    src = projects.read_source(project,'work','owner',object_name='graph_copy')
-    child = projects.configure(project,'work','owner',base_revision=rev,source_origin='graph_copy',
-                               entity=src['entity'] | {'name':'next-graph'},request_key='copy-graph')
+    assert projects.read_bindings(project,'work','owner',object_name='graph')['bindings'] == bindings
+    projects.set_member(project,'owner','reader',role='reader',read_paths=['/items/graph'],write_paths=[])
+    assert projects.read_bindings(project,'work','reader',object_name='graph')['bindings'] == {}
+    src = projects.read_source(project,'work','owner',object_name='graph')
+    child = projects.configure(project,'work','owner',base_revision=rev,source_origin='graph',
+                               entity=src['entity'],request_key='revise-graph')
     assert child['status'] == 'accepted'
-    assert projects.read_source(project,'work','owner',object_name='next-graph')['bindings'] == bindings
+    assert projects.read_source(project,'work','owner',object_name='graph')['bindings'] == bindings
 
 
 def test_apply_uses_existing_revision_and_retains_git_identity(workspace):
@@ -143,14 +143,14 @@ def test_apply_uses_existing_revision_and_retains_git_identity(workspace):
     text, version = edit(service, project, ws)
     validated = service.validate(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
         bindings={'input': 'input'}, source_guard=check_server_input_paths)
-    assert validated['entity']['name'] == 'graph_copy'
-    kwargs = {'version': version, 'base_revision': ws['base_revision'], 'graph_name': 'graph_copy',
+    assert validated['entity']['name'] == 'graph'
+    kwargs = {'version': version, 'base_revision': ws['base_revision'], 'graph_name': 'graph',
         'bindings': {'input': 'input'}, 'request_key': 'apply', 'source_guard': check_server_input_paths}
     result = service.apply(project, 'owner', ws['id'], **kwargs)
     assert result['status'] == 'accepted', result
     again = service.apply(project, 'owner', ws['id'], **kwargs)
     assert again == result
-    source = service.projects.read_source(project, 'work', 'owner', object_name='graph_copy')
+    source = service.projects.read_source(project, 'work', 'owner', object_name='graph')
     assert source['source_text'] == text and source['workspace']['code_commit'] == validated['code_commit']
     assert service.projects.store.read_artifact(project, ArtifactRef.from_dict(source['workspace']['source_ref'])).decode() == text
     archive = zipfile.ZipFile(io.BytesIO(service.export(project, 'owner', ws['id'])))
@@ -176,7 +176,7 @@ def test_code_edit_race_rolls_back_project_publication(workspace, monkeypatch):
         return original(*args, **kwargs)
     monkeypatch.setattr(service.projects, 'configure', race)
     result = service.apply(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
-        graph_name='graph_copy', bindings={'input': 'input'}, request_key='apply-race', source_guard=check_server_input_paths)
+        graph_name='graph', bindings={'input': 'input'}, request_key='apply-race', source_guard=check_server_input_paths)
     assert result['status'] == 'conflict' and result['code'] == '1645_WORKSPACE_CONFLICT'
     assert service.projects.read(project, 'work', 'owner')['revision'] == ws['base_revision']
 
@@ -190,7 +190,7 @@ def test_publication_failure_rolls_back_workspace_and_project_then_retry_recover
         original(self, *args)
         raise OSError('injected publication failure')
     monkeypatch.setattr(WorkspacePublication, 'accepted', crash)
-    kwargs = {'version': version, 'base_revision': ws['base_revision'], 'graph_name': 'graph_copy',
+    kwargs = {'version': version, 'base_revision': ws['base_revision'], 'graph_name': 'graph',
         'bindings': {'input': 'input'}, 'request_key': 'atomic', 'source_guard': check_server_input_paths}
     with pytest.raises(OSError, match='injected'):
         service.apply(project, 'owner', ws['id'], **kwargs)

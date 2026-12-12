@@ -209,6 +209,7 @@ class PreparedInputs(GeneratorControls):
     @staticmethod
     def _prepared_changes(snapshot, entities, source_guard):
         current = snapshot.to_dict()['items']; allowed = configurable_types()
+        has_workflow = any(item['type'] == 'PipelineDefinition' for item in current.values())
         changes, normalized = [], []
         for row in entities:
             source_guard(row)
@@ -218,6 +219,9 @@ class PreparedInputs(GeneratorControls):
                 raise PlannerError('PREPARATION_INVALID', 'Некорректная конфигурация', object_name=row.get('name')) from error
             previous = current.get(row['name'])
             state = 'new' if previous is None else 'unchanged' if digest(previous) == digest(entity) else 'conflict'
+            if row['type'] == 'PipelineDefinition' and state == 'new':
+                state = 'conflict' if has_workflow else 'new'
+                has_workflow = True
             changes.append({'name': row['name'], 'type': row['type'], 'state': state, 'sha256': digest(entity)})
             normalized.append(entity)
         return changes, normalized
@@ -288,7 +292,7 @@ class PreparedInputs(GeneratorControls):
                 before = snapshot.to_dict(); access = self._access(connection, project, actor)
                 changes, entities = self._prepared_changes(snapshot, document['entities'], source_guard)
                 if any(item['state'] == 'conflict' for item in changes):
-                    raise PlannerError('PREPARATION_NAME_CONFLICT', 'Изменённым конфигурациям нужны новые имена; существующие не перезаписываются')
+                    raise PlannerError('PREPARATION_NAME_CONFLICT', 'Снимок подготовки конфликтует с конфигурацией ветви')
                 journal = self.projects.store.project_path(project) / 'runs' / ('preparation-' + record['id']) / 'journal.json'
                 documents, graphs = {}, []
                 with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store, journal_path=journal) as planner:

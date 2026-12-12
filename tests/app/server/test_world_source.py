@@ -188,10 +188,19 @@ def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_p
 def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
     scenario = projects.create('owner', scenario='S02')
-    project = scenario['project_id']
+    inputs = projects.read(scenario['project_id'], 'work', 'owner')['project']['items']
+    world = inputs[scenario['world']]
+    created = projects.create('owner')
+    project, revision = created['project_id'], created['revision']
+    projects.fork(project, revision, 'work', 'owner')
+    models = list(dict.fromkeys(row['input_ref'] for row in world['data']['model_bindings']))
+    for name in [*models, world['name']]:
+        configured = projects.configure(project, 'work', 'owner', base_revision=revision, entity=inputs[name])
+        assert configured['status'] == 'accepted', configured
+        revision = configured['revision']
     graph = {'type':'PipelineDefinition', 'name':'my-observation', 'profile':{'type':'EngineProfile', 'name':'selected'}, 'steps':{
         'observe':{'operation':'prepare','obj':'@world','attributes':{},'after':[]}}}
-    accepted = projects.configure(project, 'work', 'owner', base_revision=scenario['revision'],
+    accepted = projects.configure(project, 'work', 'owner', base_revision=revision,
                                   entity=graph, bindings={'world':scenario['world']})
     assert accepted['status'] == 'accepted', accepted
     source = projects.read_source(project, 'work', 'owner', object_name=graph['name'])
@@ -199,7 +208,7 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     assert '1000.0 * u.Jy' in source['files']['world.py']
     assert 'load_world_project' in source['files']['main.py']
     assert 'INPUT_VERSIONS' not in source['files']['main.py']
-    original = projects.read_source(project, 'work', 'owner', object_name=scenario['graph'])
+    original = projects.read_source(scenario['project_id'], 'work', 'owner', object_name=scenario['graph'], revision=scenario['revision'])
     assert '# Начальное состояние и связь с общим OFF задаются до расчёта.' in original['files']['world.py']
     assert 'две разгрузки' in original['files']['main.py']
 
@@ -243,7 +252,7 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
     rename_references(next_world['data'],{name:model['name']})
     saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=next_world,json_origin=trial['name'])
     assert saved['status']=='accepted',saved
-    graph=deepcopy(valid['entity']);graph['name']='laboratory-observation'
+    graph=valid['entity']
     saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=graph,
         source_origin=valid['entity']['name'],bindings={**valid['bindings'],'world':next_world['name']})
     assert saved['status']=='accepted',saved
@@ -419,7 +428,7 @@ def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp
     training['name']='my-training-observations'
     saved=projects.configure(project,branch,'owner',base_revision=original['revision'],entity=training,json_origin=links[port])
     assert saved['status']=='accepted',saved
-    graph=deepcopy(items[original['graph']]);graph['name']='my-computation'
+    graph=items[original['graph']]
     links[port]=training['name']
     accepted=projects.configure(project,branch,'owner',base_revision=saved['revision'],entity=graph,source_origin=original['graph'],bindings=links)
     assert accepted['status']=='accepted',accepted
@@ -528,8 +537,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     changed = projects.configure(project, 'work', 'owner', base_revision=accepted['revision'],
                                  entity=edited_world, json_origin=world.name)
     assert changed['status'] == 'accepted', changed
-    graph = deepcopy(valid['entity'])
-    graph['name'] = 'observation-with-updated-title'
+    graph = valid['entity']
     changed = projects.configure(project, 'work', 'owner', base_revision=changed['revision'], entity=graph,
                                  source_origin=valid['entity']['name'], bindings={**valid['bindings'], 'world':edited_world['name']})
     assert changed['status'] == 'accepted', changed

@@ -45,7 +45,7 @@ def experiment_files(source):
         assert code.count(old) == 1, old
         code = code.replace(old, new)
     manifest = deepcopy(source['manifest'])
-    manifest['sections']['program'].update(graph_name='sdk-program', inputs={'system': {'entity': 'sdk-world'}})
+    manifest['sections']['program']['inputs'] = {'system': {'entity': 'sdk-world'}}
     manifest['sections']['goals']['target']['entity'] = 'sdk-world'
     return {**source['files'], 'main.py': code, 'aps-project.json': json.dumps(manifest, ensure_ascii=False, indent=2)}
 
@@ -53,7 +53,9 @@ def experiment_files(source):
 def submit_preparation(remote, ws, output, original):
     prior = remote.job(original['job_id'])
     assert prior.read_value('/actions/0/duration_s', step='plan')['value'] == 20
-    source = remote.workflow('work', 'merged_from_ide', revision=prior.revision)
+    workflow = remote.revision(ws.branch_id, revision=prior.revision)['active_workflow']
+    assert workflow
+    source = remote.workflow(ws.branch_id, workflow, revision=prior.revision)
     assert source['source_hash'] == hashlib.sha256(source['source_text'].encode()).hexdigest()
     state = ws.state()
     changes = experiment_files(source)
@@ -74,7 +76,7 @@ def submit_preparation(remote, ws, output, original):
     job = ws.submit_script(accepted['workspace_version'], accepted['script_request'], **options)
     assert job.to_dict() == ws.submit_script(accepted['workspace_version'], accepted['script_request'], **options).to_dict()
     save(output / 'sdk-preparation.json', {'job': job.to_dict(), 'source_sha256': source['source_hash'],
-         'prior_revision': prior.revision, 'workspace_id': ws.workspace_id, 'applied': accepted})
+         'prior_revision': prior.revision, 'workspace_id': ws.workspace_id, 'graph': workflow, 'applied': accepted})
 
 
 def submit_workflow(remote, ws, output):
@@ -83,20 +85,22 @@ def submit_workflow(remote, ws, output):
     assert job.status()['status'] == 'COMPLETE'
     version = prepared['applied']['workspace_version']
     revision = job.revision
-    before = remote.revision('work')['revision']
+    workflow = prepared['graph']
+    before = remote.revision(ws.branch_id)['revision']
     preview = ws.preview_preparation(version, revision, job.job_id, 'project', request_key='sdk-preview')
-    assert preview['status'] == 'ready' and remote.revision('work')['revision'] == before
+    assert preview['status'] == 'ready' and remote.revision(ws.branch_id)['revision'] == before
     adopted = ws.accept_preparation(version, preview['request_id'], request_key='sdk-adopt')
     assert adopted['status'] == 'accepted', adopted
     bindings = {'system': 'sdk-world'}
     version = adopted['workspace_version']
-    if remote.revision('work')['revision'] == adopted['revision']:
+    if remote.revision(ws.branch_id)['revision'] == adopted['revision']:
         validated = ws.validate(version, adopted['revision'], bindings=bindings)
-        assert validated['bindings'] == bindings
-    accepted = ws.apply_workflow(version, adopted['revision'], 'sdk-program', bindings=bindings, request_key='sdk-graph')
+        assert validated['bindings'] == bindings and validated['entity']['name'] == workflow
+    accepted = ws.apply_workflow(version, adopted['revision'], workflow, bindings=bindings, request_key='sdk-graph')
     generator = ws.generator(accepted['revision'], 'sdk-world')
     assert generator['source_job'] == job.job_id and generator['output_name'] == 'project'
-    source = remote.workflow('work', 'sdk-program', revision=accepted['revision'])
+    assert remote.revision(ws.branch_id, revision=accepted['revision'])['active_workflow'] == workflow
+    source = remote.workflow(ws.branch_id, workflow, revision=accepted['revision'])
     assert set(source['source_map']) == {'bind', 'compile', 'inspect_model', 'plan', 'execute',
                                         'measure_a', 'infer_a', 'measure_b', 'infer_b'}
     path = output / 'sdk-source'
@@ -106,7 +110,7 @@ def submit_workflow(remote, ws, output):
     budget = {'cpu_count': 1, 'rss_bytes': 536870912, 'wall_time_s': 25, 'cpu_time_s': 25}
     job = ws.submit_pipeline(accepted['workspace_version'], bindings=bindings, compute_budget=budget,
                              request_key='sdk-pipeline-512m')
-    save(output / 'sdk-pipeline.json', {'job': job.to_dict(), 'source_hash': source['source_hash'],
+    save(output / 'sdk-pipeline.json', {'job': job.to_dict(), 'graph': workflow, 'source_hash': source['source_hash'],
          'source_map': source['source_map'], 'bundle_hash': source['bundle_hash'], 'generator': generator, 'adopted': adopted})
 
 
@@ -138,12 +142,15 @@ def board(url, remote, output):
         node = Path('build/tools/node-v26.13.1-linux-x64/bin/node')
         subprocess.run([node, Path(__file__).with_name('sdk-board.mjs'), url, output], check=True)
     edit = load(receipt)
-    before = remote.workflow('work', 'sdk-program', revision=edit['source_revision'])
-    after = remote.workflow('work', edit['graph'], revision=edit['revision'])
+    published = load(output / 'sdk-pipeline.json')
+    workflow = published['graph']
+    assert edit['graph'] == workflow and edit['source_revision'] == published['job']['revision']
+    before = remote.workflow('work', workflow, revision=edit['source_revision'])
+    after = remote.workflow('work', workflow, revision=edit['revision'])
     assert before['source_hash'] == edit['source_sha256']
     assert before['source_text'].replace("instrument_id='receiver_a', seed=17", "instrument_id='receiver_a', seed=29") == after['source_text']
     assert set(after['source_map']) == set(before['source_map'])
-    job = remote.submit_pipeline('work', edit['revision'], edit['graph'], bindings={'system': 'sdk-world'},
+    job = remote.submit_pipeline('work', edit['revision'], workflow, bindings={'system': 'sdk-world'},
         compute_budget={'cpu_count': 1, 'rss_bytes': 536870912, 'wall_time_s': 25, 'cpu_time_s': 25}, request_key='sdk-run-board')
     save(output / 'sdk-board-job.json', {'job': job.to_dict(), 'source_hash': after['source_hash']})
 

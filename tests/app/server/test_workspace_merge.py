@@ -23,16 +23,16 @@ def prepared(workspace):
     return service, project, ws, files
 
 
-def graph_edit(service, project, revision, *, origin='region-graph', name='graph-edit', get='type'):
-    source = service.projects.read_source(project, 'work', 'owner', object_name=origin)
-    entity = deepcopy(source['entity']); entity['name'] = name
+def graph_edit(service, project, revision, *, get='type'):
+    source = service.projects.read_source(project, 'work', 'owner', object_name='graph', revision=revision)
+    entity = deepcopy(source['entity'])
     entity['steps']['label']['attributes']['get'] = get
-    changed = service.projects.configure(project, 'work', 'owner', base_revision=revision, entity=entity, source_origin=origin)
+    changed = service.projects.configure(project, 'work', 'owner', base_revision=revision, entity=entity, source_origin='graph')
     assert changed['status'] == 'accepted', changed
     return changed
 
 
-def preview(service, project, ws, changed, *, key='preview', graph='graph-edit'):
+def preview(service, project, ws, changed, *, key='preview', graph='graph'):
     return service.merge_preview(project, 'owner', ws['id'], version=ws['version'], target_revision=changed['revision'],
         target_graph=graph, request_key=key)
 
@@ -44,6 +44,7 @@ def merge(service, project, ws, draft, resolutions=None, *, key='merge'):
 
 def test_graph_change_preserves_local_builder_comments_and_unpublished_files(workspace):
     service, project, ws, files = prepared(workspace)
+    original_revision = ws['base_revision']
     local = files['main.py'].replace('expensive_builder_that_must_not_run()', 'my_changed_builder()  # local choice')
     saved = service.save(project, 'owner', ws['id'], version=ws['version'], changes={'main.py': local, 'personal.py': '# private'}, request_key='local')
     ws = service.read(project, 'owner', ws['id'])
@@ -63,11 +64,12 @@ def test_graph_change_preserves_local_builder_comments_and_unpublished_files(wor
     with pytest.raises(PlannerError, match='WORKSPACE_UNAPPLIED'):
         service.submit(project, 'owner', ws['id'], version=result['version'], bindings={}, budget=None, environment=None, request_key='not-yet')
     ws = service.read(project, 'owner', ws['id'])
-    published = apply(service, project, ws, version=ws['version'], name='merged-program', key='publish-merged')
+    published = apply(service, project, ws, version=ws['version'], key='publish-merged')
     assert published['status'] == 'accepted', published
-    code = service.projects.read_source(project, 'work', 'owner', object_name='merged-program')
+    code = service.projects.read_source(project, 'work', 'owner', object_name='graph')
     assert 'my_changed_builder' in code['source_text'] and "get='type'" in code['source_text']
-    assert service.projects.read_source(project, 'work', 'owner', object_name='region-graph')['source_text'] == files['main.py']
+    history = service.projects.read_source(project, 'work', 'owner', object_name='graph', revision=original_revision)
+    assert history['source_text'] == files['main.py']
 
 
 def test_conflict_never_replaces_local_text_and_explicit_resolution_keeps_original_receipt(workspace):
@@ -96,27 +98,31 @@ def test_preview_is_fenced_against_concurrent_code_or_branch_changes(workspace, 
     if race == 'files':
         service.save(project, 'owner', ws['id'], version=ws['version'], changes={'note.py': '# later'}, request_key='race')
     else:
-        graph_edit(service, project, changed['revision'], origin='graph-edit', name='later')
+        graph_edit(service, project, changed['revision'], get='isactive')
     result = merge(service, project, ws, draft)
     assert result['status'] == 'conflict'
     assert result['code'] == ('1645_WORKSPACE_CONFLICT' if race == 'files' else '1061_REVISION_CONFLICT')
     assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == files['main.py']
 
 
-def test_lineage_and_private_access_are_checked_before_returning_comparison(workspace):
+def test_lineage_and_private_access_are_checked_before_returning_comparison(workspace, monkeypatch):
     service, project, ws, _ = prepared(workspace)
     first = graph_edit(service, project, ws['base_revision'])
-    second = graph_edit(service, project, first['revision'], origin='graph-edit', name='second')
-    draft = preview(service, project, ws, second, graph='second')
+    second = graph_edit(service, project, first['revision'], get='isactive')
+    draft = preview(service, project, ws, second)
     assert draft['status'] == 'ready'
     service.projects.set_member(project, 'owner', 'other', role='editor')
     with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
         service.merge_file(project, 'other', ws['id'], draft['request_id'], 'main.py')
     with pytest.raises(PlannerError, match='WORKSPACE_FILE_NOT_FOUND'):
         service.merge_file(project, 'owner', ws['id'], draft['request_id'], 'personal.py')
-    source = service.projects.read_source(project, 'work', 'owner', object_name='second')
+    source = service.projects.read_source(project, 'work', 'owner', object_name='graph')
     unrelated = deepcopy(source['entity']); unrelated['name'] = 'unrelated'
-    changed = service.projects.configure(project, 'work', 'owner', base_revision=second['revision'], entity=unrelated)
+    # Older revisions can contain an independent declaration without a source parent.
+    with monkeypatch.context() as legacy:
+        legacy.setattr(service.projects, '_active_workflow', lambda *_: None)
+        changed = service.projects.configure(project, 'work', 'owner', base_revision=second['revision'], entity=unrelated)
+    assert changed['status'] == 'accepted'
     with pytest.raises(PlannerError, match='SOURCE_MERGE_UNRELATED'):
         preview(service, project, ws, changed, key='unrelated', graph='unrelated')
 
@@ -130,7 +136,7 @@ def test_clean_merge_can_use_the_already_accepted_graph_without_republishing(wor
     assert service.read(project, 'owner', ws['id'])['applied_revision'] == changed['revision']
     validated = service.validate(project, 'owner', ws['id'], version=result['version'], base_revision=changed['revision'],
         bindings={}, source_guard=check_server_input_paths)
-    assert validated['entity']['name'] == 'graph-edit'
+    assert validated['entity']['name'] == 'graph'
 
 
 def test_failed_merge_publication_rolls_back_visible_git_head_and_can_be_retried(workspace, monkeypatch):
@@ -176,9 +182,9 @@ def test_changed_local_projection_owner_is_not_silently_merged_into_an_unused_fu
 def test_v1_graph_scoped_reader_does_not_receive_parent_configuration_metadata(workspace):
     service, project, ws = workspace
     original = service.projects.read_source(project, 'work', 'owner', object_name='graph')
-    entity = deepcopy(original['entity']); entity['name'] = 'visible'
+    entity = deepcopy(original['entity']); entity['steps']['read']['get'] = 'name'
     saved = service.projects.configure(project, 'work', 'owner', base_revision=ws['base_revision'], entity=entity, source_origin='graph')
     assert saved['status'] == 'accepted'
-    service.projects.set_member(project, 'owner', 'reader', role='reader', read_paths=['/items/visible'], write_paths=[])
-    result = service.projects.read_source(project, 'work', 'reader', object_name='visible')
-    assert result['entity']['name'] == 'visible' and 'source_parent' not in result
+    service.projects.set_member(project, 'owner', 'reader', role='reader', read_paths=['/items/graph'], write_paths=[])
+    result = service.projects.read_source(project, 'work', 'reader', object_name='graph')
+    assert result['entity']['name'] == 'graph' and 'source_parent' not in result

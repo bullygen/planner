@@ -2,6 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import { readJson } from './browser-read.mjs';
 
 const [url, output] = process.argv.slice(2);
 const submitted = JSON.parse(await readFile(path.join(output, 'sdk-pipeline.json'), 'utf8'));
@@ -17,9 +18,9 @@ try {
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.locator('[data-project-id="'+submitted.job.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
-  const branchURL = url + '/api/v1/projects/' + submitted.job.project_id + '/branches/work';
-  const before = await (await page.request.get(branchURL)).json();
-  expect(before.active_workflow).toBe('sdk-program');
+  const branchURL = '/api/v1/projects/' + submitted.job.project_id + '/branches/work';
+  const before = await readJson(page,branchURL);
+  expect(before.active_workflow).toBe(submitted.graph);
   expect(before.revision).toBe(submitted.job.revision);
   await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
   for (const id of Object.keys(submitted.source_map)) {
@@ -42,10 +43,13 @@ try {
   const response = await saving;
   if (!response.ok()) throw new Error(await response.text());
   const receipt = await response.json();
-  const after = await (await page.request.get(branchURL)).json();
+  const after = await readJson(page,branchURL);
   expect(after.revision).toBe(receipt.revision);
   expect(after.revision).not.toBe(before.revision);
   expect(after.active_workflow).toBe(before.active_workflow);
+  expect(response.request().postDataJSON().entity.name).toBe(submitted.graph);
+  const pinned=await readJson(page,branchURL,{revision:submitted.job.revision});
+  expect(pinned.project.items[submitted.graph].steps.measure_a.attributes.seed).toBe(17);
   expect(after.project.items[after.active_workflow].steps.measure_a.attributes.seed).toBe(29);
   if (errors.length) throw new Error(errors.join('\n'));
   await page.screenshot({ path: path.join(output, 'sdk-board.png') });

@@ -27,6 +27,9 @@ def submit(fixture, case, *, prepared=False):
         ws=WorkspaceHandle(remote,edit['workspace'],branch)
         version=ws.state()['version']
         revision=remote.revision(branch)['revision']
+        graph_name=case['graph']
+        assert remote.revision(branch,revision=case['revision'])['active_workflow']==graph_name
+        original=remote.workflow(branch,graph_name,revision=case['revision'])
         if not prepared:
             assert version==edit['version']
             try:
@@ -42,13 +45,18 @@ def submit(fixture, case, *, prepared=False):
             return items[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]
         assert [position(k) for k in ('telescope-reference','telescope-trial','telescope-trial-v2')]==[2.,4.,3.5]
         assert {r['input_ref'] for r in items['screen-trial-v2']['data']['model_bindings']}=={'telescope-trial-v2'}
-        assert ws.validate(version,revision)['scope']=='selected_function_region'
-        graph_name='sunshade-edited'
+        projection=ws.validate(version,revision)
+        assert projection['scope']=='selected_function_region' and projection['entity']['name']==graph_name
         applied=ws.apply_workflow(version,revision,graph_name)
+        assert applied['status']=='accepted',applied
+        assert remote.revision(branch,revision=applied['revision'])['active_workflow']==graph_name
         graph=remote.workflow(branch,graph_name,revision=applied['revision'])
-        assert graph['bindings']['world']=='screen-trial-v2'
+        assert graph['bindings']==projection['bindings'] and graph['bindings']['world']=='screen-trial-v2'
+        assert graph['source_map']==projection['source_map']
+        assert remote.workflow(branch,graph_name,revision=case['revision'])==original
         job=ws.submit_pipeline(applied['workspace_version'],bindings=graph['bindings'],compute_budget={
             'cpu_count':1,'rss_bytes':620000000,'wall_time_s':160,'cpu_time_s':158})
+        assert job.revision==applied['revision']
         (fixture/'edited-job.json').write_text(json.dumps(job.to_dict()))
 
 
@@ -100,16 +108,25 @@ def accept_ide_shape(fixture, submitted):
         assert tilted[0] == earlier[0] and tilted[2:] == earlier[2:]
         assert tilted[1] == {**earlier[1], 'normal': [-cos(radians(15)), 0., sin(radians(15))]}
         assert tilted[1]['position'] == [-1.025, 3.5, 0.]
+        name = remote.revision(branch,revision=original['revision'])['active_workflow']
+        assert name
+        previous_source = remote.workflow(branch,name,revision=original['revision'])
         projection = ws.validate(accepted['workspace_version'],accepted['revision'])
+        assert projection['scope']=='selected_function_region' and projection['entity']['name']==name
         assert projection['bindings']=={'world':'screen-tilted','reference':'screen-reference'}
-        name = 'tilted-screen-study'
         graph = ws.apply_workflow(accepted['workspace_version'],accepted['revision'],name)
+        assert graph['status']=='accepted', graph
+        assert remote.revision(branch,revision=graph['revision'])['active_workflow']==name
         published = remote.workflow(branch,name,revision=graph['revision'])
-        assert published['bindings']==projection['bindings'] and len(published['source_map'])==15
+        assert published['bindings']==projection['bindings']
+        assert set(published['source_map'])==set(previous_source['source_map'])
+        assert published['source_map']==projection['source_map']
+        assert remote.workflow(branch,name,revision=original['revision'])==previous_source
         source = published['source_text'].encode()
         assert hashlib.sha256(source).hexdigest()==published['source_hash']
         job = ws.submit_pipeline(graph['workspace_version'],bindings=published['bindings'],
             compute_budget={'cpu_count':1,'rss_bytes':620000000,'wall_time_s':56,'cpu_time_s':54})
+        assert job.revision==graph['revision']
         (fixture/'tilted-job.json').write_text(json.dumps({**job.to_dict(),'graph':name,'branch':branch,
             'workspace':ws.workspace_id,'source_sha256':published['source_hash']}))
         (fixture/'accepted.py').write_bytes(source)

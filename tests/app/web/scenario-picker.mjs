@@ -32,7 +32,7 @@ try {
       && new URL(response.url()).pathname === '/api/v1/projects');
     await dialog.getByRole('button', { name: new RegExp('^' + scenario + '\\.') }).click();
     const response = await created;
-    assert.ok(response.ok(), scenario + ' HTTP ' + response.status());
+    assert.ok(response.ok(), response.ok() ? '' : scenario + ' HTTP ' + response.status() + ' ' + (await response.text()).slice(0,500));
     const project = await response.json();
     await expect(button('Конструктор')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.world-canvas .react-flow__node[data-id^="component:"]').first()).toBeVisible();

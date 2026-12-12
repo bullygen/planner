@@ -64,9 +64,9 @@ def test_change_one_registered_table_on_board(tmp_path, scenario):
     saved = projects.configure(project,'work','owner',base_revision=revision,entity=selected,json_origin=world['name'])
     source = projects.read_source(project,'work','owner',revision=saved['revision'],object_name=made['graph'])
     bindings = {**source['bindings'],'world':selected['name']}
-    graph = {**inputs[made['graph']],'name':'comparison-with-new-C04'}
+    graph = inputs[made['graph']]
     accepted = projects.configure(project,'work','owner',base_revision=saved['revision'],entity=graph,
-                                  bindings=bindings,source_origin=None if scenario=='S03' else made['graph'])
+                                  bindings=bindings,source_origin=made['graph'])
     assert accepted['status'] == 'accepted', accepted
     ws = Workspaces(projects)
     box = ws.create(project,'work','owner',revision=accepted['revision'],graph_name=graph['name'])

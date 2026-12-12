@@ -73,7 +73,7 @@ def test_current_workflow_uses_revisions_instead_of_named_copies(workspace):
     assert service.read(project, 'work', 'limited')['active_workflow'] is None
 
 
-def test_code_graph_code_revision_preserves_comments_and_source_origin(workspace):
+def test_legacy_named_workflow_revision_preserves_comments_and_source_origin(workspace, monkeypatch):
     service, project, revision = workspace
     text = '# Author comment\n' + generate(graph()).text + '\nraise RuntimeError("not executed")\n'
     result = service.configure(project, 'work', 'owner', base_revision=revision,
@@ -83,7 +83,10 @@ def test_code_graph_code_revision_preserves_comments_and_source_origin(workspace
     assert current['source_text'] == text and current['opaque_ranges']
     new = graph('copy')
     new['steps']['stable']['get'] = 'type'
-    changed = service.configure(project, 'work', 'owner', base_revision=result['revision'], entity=new, source_origin='graph')
+    # Create the named copy that an older server could have accepted.
+    with monkeypatch.context() as legacy:
+        legacy.setattr(service, '_active_workflow', lambda *_: None)
+        changed = service.configure(project, 'work', 'owner', base_revision=result['revision'], entity=new, source_origin='graph')
     assert changed['status'] == 'accepted', changed
     copied = service.read_source(project, 'work', 'owner', object_name='copy')
     assert copied['entity'] == new and copied['source_text'].startswith('# Author comment\n')

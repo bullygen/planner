@@ -19,11 +19,11 @@ def test_graph_to_workspace_merge_is_authenticated_explicit_and_does_not_republi
             steps={'read': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
         saved = client.post(root + '/branches/work/configure', json={'base_revision': created['revision'], 'entity': graph}).json()
         ws = client.post(root + '/workspaces', json={'branch_id': 'work', 'revision': saved['revision'], 'graph_name': 'graph'}).json()
-        graph['name'] = 'edited'; graph['steps']['read']['get'] = 'type'
+        graph['steps']['read']['get'] = 'type'
         changed = client.post(root + '/branches/work/configure', json={
             'base_revision': saved['revision'], 'entity': graph, 'source_origin': 'graph'}).json()
         url = root + '/workspaces/' + ws['id']
-        payload = {'version': 1, 'target_revision': changed['revision'], 'target_graph': 'edited'}
+        payload = {'version': 1, 'target_revision': changed['revision'], 'target_graph': 'graph'}
         preview = client.post(url + '/merges', headers={'Idempotency-Key': 'compare'}, json=payload)
         assert preview.status_code == 200, preview.text
         draft = preview.json(); assert draft['status'] == 'ready'
@@ -35,6 +35,6 @@ def test_graph_to_workspace_merge_is_authenticated_explicit_and_does_not_republi
         assert applied.status_code == 200 and applied.json()['status'] == 'merged', applied.text
         assert client.post(endpoint, headers={'Idempotency-Key': 'merge'}, json={'version': 1, 'resolutions': {}}).json() == applied.json()
         assert client.get(root + '/branches/work').json()['revision'] == changed['revision']
-        assert "'edited'" in client.get(url + '/file', params={'path': 'workflow.py'}).json()['text']
-        source = client.get(root + '/branches/work/workflow', params={'object_name': 'edited'}).json()
+        assert "'type'" in client.get(url + '/file', params={'path': 'workflow.py'}).json()['text']
+        source = client.get(root + '/branches/work/workflow', params={'object_name': 'graph'}).json()
         assert 'source_parent' not in source

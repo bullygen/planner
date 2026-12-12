@@ -352,8 +352,8 @@ try{
       await capture('measurement');
       await page.getByRole('tab',{name:'Настройки',exact:true}).click();
     }
-    await objects.click();
-    await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
+    await button(page,'Вычисления').click();
+    await checkActive();
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
     for(const id of nodes)await expect(flow.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
@@ -374,7 +374,7 @@ try{
       expect(response.ok()).toBe(true);
       const diagnostics=(await response.json()).diagnostics;
       const failures=diagnostics.last_candidate_violations;
-      const failure=failures.find(v=>v.code.startsWith('SYSTEM_DELIVERY_') && v.observed?.products?.length)
+      const failure=failures.find(v=>/^\d{4}_SYSTEM_DELIVERY_/.test(v.code) && v.observed?.products?.length)
         ?? failures.find(v=>v.code==='1417_SYSTEM_POINTING_GAP' && v.observed?.required_s>v.observed?.available_s);
       expect(failure).toBeTruthy();
       const violation=dialog.locator('details').filter({has:page.locator('summary').filter({hasText:failure.code+', '+failure.activity_ids.join(', ') + ','})}).last();

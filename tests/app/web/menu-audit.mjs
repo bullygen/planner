@@ -195,7 +195,7 @@ try {
       const code=page.getByText('Код вычислений',{exact:true});
       await code.click();
       const source=code.locator('xpath=parent::details');
-      const files=source.getByLabel('Файл',{exact:true});
+      const files=source.getByRole('combobox',{name:'Файл',exact:true});
       await files.selectOption('world_inputs.json');
       const data=await source.locator('pre').first().innerText();
       assert.doesNotMatch(data,/"(?:[^"]*_)?(?:hash|sha256|version|revision|digest)"\s*:|[0-9a-f]{32,64}/i);

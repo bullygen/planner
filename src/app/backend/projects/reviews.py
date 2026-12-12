@@ -76,6 +76,7 @@ class ProjectReviews:
         source_row, _, source_doc, source = read(record['source_revision'])
         target_row, target_snapshot, target_doc, current = read(target)
         workflow = self._active_workflow(connection, source_row, source_doc)
+        target_workflow = self._active_workflow(connection, target_row, target_doc)
         if _header(source_doc) != _header(base_doc):
             raise PlannerError('REVIEW_CONFLICT', 'Метаданные корня требуют отдельного согласования')
         changed, additions, conflicts = [], [], []
@@ -88,6 +89,10 @@ class ProjectReviews:
             now = _version(*current, name)
             if now == new:
                 continue
+            if new is not None and source_doc['items'][name]['type'] == 'PipelineDefinition':
+                if name != workflow or target_workflow not in (None, name):
+                    conflicts.append(name)
+                    continue
             if now == old and new is not None and (now is None or name == workflow):
                 additions.append(name)
             else:

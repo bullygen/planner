@@ -33,12 +33,12 @@ def main():
 '''
     manifest = {'format_id': 'aps-project-code-2.0', 'entrypoint': 'main.py:main', 'sections': {
         'world': {'symbol': 'main.py:build_world', 'projection': 'snapshot'},
-        'program': {'symbol': 'main.py:run_experiment', 'projection': 'regions', 'graph_name': 'region-graph',
+        'program': {'symbol': 'main.py:run_experiment', 'projection': 'regions', 'graph_name': 'graph',
             'planner_parameter': 'planner', 'project_parameter': 'project', 'inputs': {'item': {'entity': 'input'}}}}}
     return {'main.py': text, 'aps-project.json': json.dumps(manifest)}
 
 
-def apply(service, project, ws, *, version=2, name='region-graph', key='apply'):
+def apply(service, project, ws, *, version=2, name='graph', key='apply'):
     return service.apply(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
         graph_name=name, bindings={}, request_key=key, source_guard=check_server_input_paths)
 
@@ -54,21 +54,23 @@ def test_whole_file_apply_and_graph_edit_share_the_existing_publication_boundary
     accepted = apply(service, project, ws)
     assert accepted['status'] == 'accepted', accepted
     assert apply(service, project, ws) == accepted
-    source = service.projects.read_source(project, 'work', 'owner', object_name='region-graph')
+    source = service.projects.read_source(project, 'work', 'owner', object_name='graph')
     assert source['source_text'] == files['main.py'] and source['files']['main.py'] == files['main.py']
     assert source['workspace']['source_hash'] == source['bundle_hash']
-    assert service.projects.read_bindings(project, 'work', 'owner', object_name='region-graph',
+    assert service.projects.read_bindings(project, 'work', 'owner', object_name='graph',
         revision=accepted['revision'])['bindings'] == {'item': 'input'}
-    service.projects.set_member(project, 'owner', 'graph-reader', role='reader', read_paths=['/items/region-graph'])
-    assert service.projects.read_bindings(project, 'work', 'graph-reader', object_name='region-graph')['bindings'] == {}
-    changed = deepcopy(source['entity']); changed['name'] = 'changed'; changed['steps']['label']['attributes']['get'] = 'type'
+    service.projects.set_member(project, 'owner', 'graph-reader', role='reader', read_paths=['/items/graph'])
+    assert service.projects.read_bindings(project, 'work', 'graph-reader', object_name='graph')['bindings'] == {}
+    changed = deepcopy(source['entity'])
+    changed['steps']['label']['attributes']['get'] = 'type'
     edited = service.projects.configure(project, 'work', 'owner', base_revision=accepted['revision'],
-        entity=changed, source_origin='region-graph')
+        entity=changed, source_origin='graph')
     assert edited['status'] == 'accepted', edited
-    copy = service.projects.read_source(project, 'work', 'owner', object_name='changed')
-    assert "get='type'" in copy['source_text'] and 'expensive_builder_that_must_not_run' in copy['source_text']
-    assert copy['source_text'].endswith("    raise RuntimeError('Not executed by saving a file')\n")
-    assert service.projects.read_source(project, 'work', 'owner', object_name='region-graph')['source_text'] == files['main.py']
+    updated = service.projects.read_source(project, 'work', 'owner', revision=edited['revision'], object_name='graph')
+    assert "get='type'" in updated['source_text'] and 'expensive_builder_that_must_not_run' in updated['source_text']
+    assert updated['source_text'].endswith("    raise RuntimeError('Not executed by saving a file')\n")
+    prior = service.projects.read_source(project, 'work', 'owner', revision=accepted['revision'], object_name='graph')
+    assert prior['source_text'] == files['main.py']
 
 
 def test_invalid_region_keeps_private_git_snapshot_and_durable_request(workspace):
@@ -91,10 +93,10 @@ def test_full_project_source_requires_full_read_and_exact_manifest_bindings(work
             bindings={'item': 'something-else'}, source_guard=check_server_input_paths)
     accepted = apply(service, project, ws)
     assert accepted['status'] == 'accepted'
-    service.projects.set_member(project, 'owner', 'limited', role='reader', read_paths=['/items/region-graph'], write_paths=[])
-    assert 'region-graph' in service.projects.read(project, 'work', 'limited')['project']['items']
+    service.projects.set_member(project, 'owner', 'limited', role='reader', read_paths=['/items/graph'], write_paths=[])
+    assert 'graph' in service.projects.read(project, 'work', 'limited')['project']['items']
     with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
-        service.projects.read_source(project, 'work', 'limited', object_name='region-graph')
+        service.projects.read_source(project, 'work', 'limited', object_name='graph')
 
 
 def test_new_workspace_preserves_multifile_source_and_graph_patches(workspace):
@@ -108,14 +110,14 @@ def test_new_workspace_preserves_multifile_source_and_graph_patches(workspace):
         changes={**files, 'private-note.py': '# not published'}, request_key='files')
     accepted = apply(service, project, ws)
     assert accepted['status'] == 'accepted', accepted
-    source = service.projects.read_source(project, 'work', 'owner', object_name='region-graph')
-    changed = deepcopy(source['entity']); changed['name'] = 'copy'
+    source = service.projects.read_source(project, 'work', 'owner', object_name='graph')
+    changed = deepcopy(source['entity'])
     changed['steps']['label']['attributes']['get'] = 'type'
     edited = service.projects.configure(project, 'work', 'owner', base_revision=accepted['revision'],
-        entity=changed, source_origin='region-graph')
+        entity=changed, source_origin='graph')
     assert edited['status'] == 'accepted', edited
     service.projects.fork(project, edited['revision'], 'copy-branch', 'owner')
-    clone = service.create(project, 'copy-branch', 'owner', revision=edited['revision'], graph_name='copy')
+    clone = service.create(project, 'copy-branch', 'owner', revision=edited['revision'], graph_name='graph')
     assert set(clone['files']) == {'main.py', 'analysis.py', 'aps-project.json'}
     assert clone['project_manifest'] == 'aps-project.json'
     assert "get='type'" in service.read_file(project, 'owner', clone['id'], 'main.py')['text']
@@ -176,17 +178,16 @@ def test_single_file_project_exports_changed_input_and_reopens_in_git(workspace)
     item = {'type': 'DataProduct', 'name': 'other-input', 'format_id': 'values-1.0', 'data': {'value': 19}}
     version = service.projects.configure(project, 'work', 'owner', base_revision=first['revision'], entity=item)
     assert version['status'] == 'accepted'
-    origin = service.projects.read_source(project, 'work', 'owner', object_name='region-graph')
+    origin = service.projects.read_source(project, 'work', 'owner', object_name='graph')
     graph = deepcopy(origin['entity'])
-    graph['name'] = 'changed'
     updated = service.projects.configure(project, 'work', 'owner', base_revision=version['revision'],
-        entity=graph, source_origin='region-graph', bindings={'item':'other-input'})
+        entity=graph, source_origin='graph', bindings={'item':'other-input'})
     assert updated['status'] == 'accepted', updated
-    published = service.projects.read_source(project, 'work', 'owner', object_name='changed')
+    published = service.projects.read_source(project, 'work', 'owner', object_name='graph')
     assert declaration(published['source_text'])[3] == published['manifest']
     assert 'other-input' in read(published['manifest'], published['files'])[-1]
     service.projects.fork(project, updated['revision'], 'board', 'owner')
-    clone = service.create(project, 'board', 'owner', revision=updated['revision'], graph_name='changed')
+    clone = service.create(project, 'board', 'owner', revision=updated['revision'], graph_name='graph')
     draft = service.read_file(project, 'owner', clone['id'], 'main.py')['text']
     assert "project.get_item('other-input')" in draft
     # A Python-only physical change cannot claim to be the earlier accepted snapshot.
@@ -249,9 +250,15 @@ def test_lookup_edit_updates_embedded_and_sidecar_in_the_same_git_version(worksp
     assert sidecar['sections']['program']['inputs']['item']['entity'] == 'different'
 
 
-def test_ide_publish_as_new_name_commits_corresponding_declaration(workspace):
+def test_ide_first_publication_commits_corresponding_declaration(workspace):
     from aps_app.code.embedded import declaration
-    service, project, ws = workspace
+    service, project, _ = workspace
+    base = service.projects.read(project, 'main', 'owner')['revision']
+    branch = 'first-computation'
+    service.projects.fork(project, base, branch, 'owner')
+    entity = {'type': 'DataProduct', 'name': 'input', 'format_id': 'fixture', 'data': {'value': 7}}
+    revision = service.projects.configure(project, branch, 'owner', base_revision=base, entity=entity)['revision']
+    ws = service.create(project, branch, 'owner', revision=revision, graph_name='')
     files = sources()
     desc = json.loads(files['aps-project.json'])
     text = 'PROJECT_CODE = ' + repr(desc) + '\n' + files['main.py']

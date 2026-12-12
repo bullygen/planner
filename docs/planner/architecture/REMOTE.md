@@ -10,8 +10,8 @@ python -m pip install 'asc-mission-planner[remote]'
 
 Получите токен одного проекта с правами `read` и `run` по
 [инструкции приложения](../../app/deployment/AUTH.md). В проекте уже должны
-быть сохранены нужные входы и `PipelineDefinition`. Например, если ветвь
-`work` содержит граф `graph` с входом `input`:
+быть сохранены нужные входы и схема вычислений `PipelineDefinition`. В этом
+примере схема рабочей ветви `work` использует вход `input`.
 
 ```python
 import os
@@ -21,7 +21,7 @@ with RemotePlanner('https://aps.example.org',
                    project_id=os.environ['APS_PROJECT'],
                    token=os.environ['APS_TOKEN']) as remote:
     source = remote.revision('work')
-    job = remote.submit_pipeline('work', source['revision'], 'graph',
+    job = remote.submit_pipeline('work', source['revision'], source['active_workflow'],
                                  bindings={'input': 'input'})
     print(job.to_dict())  # ID, ревизия, ключ запроса; без токена.
     state = job.wait(timeout=60)
@@ -50,6 +50,10 @@ URL, токен, project ID и имена входов задаёт пользо
 страницы передайте `next_revision`. `remote.compare_revisions(before, after)`
 читает изменённые пути и значения в пределах ваших прав. При большом числе
 изменений продолжайте с `offset=next_offset`.
+
+`remote.revision(branch)` возвращает имя текущей схемы в `active_workflow`.
+Сохраняйте исправления под этим именем в новой ревизии ветви. Для сравнения
+прочтите прежний исходник с явным `revision`.
 
 `remote.fork(revision, branch_id)` создаёт рабочую ветвь. Для независимого
 проекта используйте `remote.copy_project(revision, title, request_key=key)`

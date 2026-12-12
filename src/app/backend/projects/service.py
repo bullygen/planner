@@ -113,7 +113,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if ref is not None:
             return paths[ref]
         original = items.get('metadata', {}).get('provenance', {}).get('scenario_graph')
-        return original if original in paths.values() else None
+        return original if original in paths.values() else min(paths.values())
 
     def _revision_inputs(self, project_id, row):
         raw = row['model_inputs_ref']
@@ -501,6 +501,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 elif entity.get('type') == 'PipelineDefinition':
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     source_document = self._graph_source(connection, project_id, row, project, access, origin, entity, bindings)
+                if source_document is not None and self._active_workflow(connection, row, before) not in (None, entity['name']):
+                    raise PlannerError('SOURCE_NAME_MISMATCH', 'Сохраните вычисления под именем принятой схемы ветви')
                 if bindings is not None:
                     if (source_document is None or not isinstance(bindings, dict)
                             or any(not isinstance(k,str) or not k or not isinstance(v,str) or not v for k,v in bindings.items())):
