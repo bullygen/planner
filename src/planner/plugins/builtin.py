@@ -59,36 +59,32 @@ def register_engines(registry, *, artifact_store=None, project_id=None):
     from planner.plugins.twin.system import SystemTwin
     from planner.ports.execution_context import EngineFactory
 
-    context = registry.context
-    def add(instance, create):
+    def add(create):
+        instance = create(registry.context)
         registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id, create), _instance=instance)
 
-    ground_twin = AntennaTwin()
-    add(ground_twin, lambda ctx: AntennaTwin())
-    spacecraft_twin = SoapTwin(ground_twin=ground_twin, artifact_store=context.artifact_store, project_id=context.project_id,
-                             run_directory=context.simulator_work_directory, pinned_inputs=context.model_inputs.get("soap"))
-    add(spacecraft_twin, lambda ctx: SoapTwin(ground_twin=ctx.registry.get('twin','antenna'), artifact_store=ctx.artifact_store, project_id=ctx.project_id,
-                             run_directory=ctx.simulator_work_directory, pinned_inputs=ctx.model_inputs.get("soap")))
+    add(lambda ctx: AntennaTwin())
+    add(lambda ctx: SoapTwin(ground_twin=ctx.registry.get('twin', 'antenna'), artifact_store=ctx.artifact_store,
+                            project_id=ctx.project_id, run_directory=ctx.simulator_work_directory,
+                            pinned_inputs=ctx.model_inputs.get("soap")))
     for cls in (EopObservationEngine, VisibilityObservationEngine, GeometryObservationEngine):
-        add(cls(artifact_store=context.artifact_store, project_id=context.project_id),
-            lambda ctx, cls=cls: cls(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
-    add(ArrayVisibilityEngine(context), lambda ctx: ArrayVisibilityEngine(ctx))
-    add(ArrayFluxEngine(), lambda ctx: ArrayFluxEngine())
-    add(SystemTwin(registry, context), lambda ctx: SystemTwin(ctx.registry, ctx))
-    add(GdsScheduler(spacecraft_twin=spacecraft_twin), lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.get('twin', 'soap')))
-    add(WindowScheduler(spacecraft_twin), lambda ctx: WindowScheduler(ctx.registry.get('twin', 'soap')))
+        add(lambda ctx, cls=cls: cls(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
+    add(ArrayVisibilityEngine)
+    add(lambda ctx: ArrayFluxEngine())
+    add(lambda ctx: SystemTwin(ctx.registry, ctx))
+    add(lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.get('twin', 'soap')))
+    add(lambda ctx: WindowScheduler(ctx.registry.get('twin', 'soap')))
+    domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)
     for cls in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
-        domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)
-        add(cls(scenarios=domains), lambda ctx, cls=cls, domains=domains: cls(scenarios=domains))
+        add(lambda ctx, cls=cls: cls(scenarios=domains))
     for cls in (SystemScheduler, AntennaWindowScheduler, FisherScienceEngine,
                 VisibilityScienceEngine, GeometryScienceEngine,
                 SingleDishObservationEngine, SingleDishScienceEngine, RadiometerObservationEngine, RadiometerScienceEngine,
                 PacketDeliveryObservationEngine, DataFreshnessScienceEngine, SolarObservationEngine, SolarEventScienceEngine):
-        add(cls(), lambda ctx, cls=cls: cls())
-    add(OuterOptimizer(version_provider=context.software_manifest),
-        lambda ctx: OuterOptimizer(version_provider=ctx.software_manifest))
-    for cls in (LearnedScheduler, LearnedOuterOptimizer):
-        add(cls(context), lambda ctx, cls=cls: cls(ctx))
+        add(lambda ctx, cls=cls: cls())
+    add(lambda ctx: OuterOptimizer(version_provider=ctx.software_manifest))
+    add(LearnedScheduler)
+    add(LearnedOuterOptimizer)
 
 
 def application_plugin():

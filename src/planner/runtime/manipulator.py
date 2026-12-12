@@ -207,21 +207,22 @@ class MissionPlanner(Manipulator):
                                 for name, annotation in get_type_hints(cls).items() if not name.startswith("_")}
                   for cls in DOMAIN_TYPES}
         descriptions = {cls.__name__: cls.__doc__ for cls in DOMAIN_TYPES}
-        return {"model": self.describe_model(), "operations": self.describe_operations(),
-                "providers": {plugin.name: {"version": plugin.version, **deepcopy(plugin.availability)}
-                              for plugin in self.registry.application_plugins()},
-                "public_operations": self.operation_catalogue.describe(),
-                "tasks": self.registry.describe_tasks(),
-                "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
-                "input_forms": self.registry.describe_input_forms(),
-                "system_inputs": self.registry.describe_system_inputs(),
-                "scenario_labels": self.registry.scenario_labels(),
-                "data_views": deepcopy({key: value for plugin in self.registry.application_plugins() for key, value in plugin.data_views.items()}),
-                "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": model_field_descriptions(),
-                "configuration_help": configuration_help(self.registry.application_plugins()),
-                "configuration_types": list(configurable_types()),
-                "operation_defaults": self.registry.operation_defaults(),
-                "engines": self.registry.describe(), "routine_compilers": self.routines.provenance()}
+        with self.registry.plugin_snapshot() as plugins:
+            return {"model": self.describe_model(), "operations": self.describe_operations(),
+                    "providers": {plugin.name: {"version": plugin.version, **deepcopy(plugin.availability)}
+                                  for plugin in plugins},
+                    "public_operations": self.operation_catalogue.describe(),
+                    "tasks": self.registry.describe_tasks(),
+                    "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
+                    "input_forms": self.registry.describe_input_forms(),
+                    "system_inputs": self.registry.describe_system_inputs(),
+                    "scenario_labels": self.registry.scenario_labels(),
+                    "data_views": deepcopy({key: value for plugin in plugins for key, value in plugin.data_views.items()}),
+                    "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": model_field_descriptions(),
+                    "configuration_help": configuration_help(plugins),
+                    "configuration_types": list(configurable_types()),
+                    "operation_defaults": self.registry.operation_defaults(),
+                    "engines": self.registry.describe(), "routine_compilers": self.routines.provenance()}
 
     def materialize(self, entity):
         """Python-операции используют тот же lazy artifact store, что и Web/CLI."""

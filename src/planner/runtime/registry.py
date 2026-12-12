@@ -1,13 +1,17 @@
 """Allowlist установленных plugins: путь из JSON никогда не импортируется."""
 
 import inspect
+from contextlib import contextmanager
+from contextvars import ContextVar
 from importlib import metadata
 from pathlib import Path
 
 from planner.runtime.provenance import content_hash
 from planner.domain import EngineSpec
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
+
+_plugin_scope = ContextVar("planner_plugin_scope", default=None)
 
 
 def implementation_manifest(engine_class):
@@ -144,7 +148,20 @@ class EngineRegistry:
         from planner.runtime.extensions import installed_plugins, validate_plugins
         if self.plugins is None:
             self.plugins = installed_plugins()
+            return self.plugins
+        if _plugin_scope.get() is self.plugins:
+            return self.plugins
         return validate_plugins(self.plugins)
+
+    @contextmanager
+    def plugin_snapshot(self):
+        """Share a validated tuple only while building one registry or catalogue."""
+        plugins = self.application_plugins()
+        token = _plugin_scope.set(plugins)
+        try:
+            yield plugins
+        finally:
+            _plugin_scope.reset(token)
 
     def task(self, name):
         """Найти доверенный шаг сценария, одинаково для CLI, worker и GUI."""
@@ -304,11 +321,12 @@ def default_registry(*, artifact_store=None, project_id=None, plugins=None, cont
     context = context or EngineContext(artifact_store=artifact_store, project_id=project_id)
     registry = EngineRegistry(plugins=plugins, context=context)
     try:
-        for plugin in registry.application_plugins():
-            for factory in plugin.engine_factories:
-                registry.register_factory(factory)
-            if plugin.register_engines is not None:
-                plugin.register_engines(registry, artifact_store=context.artifact_store, project_id=context.project_id)
+        with registry.plugin_snapshot() as providers:
+            for plugin in providers:
+                for factory in plugin.engine_factories:
+                    registry.register_factory(factory)
+                if plugin.register_engines is not None:
+                    plugin.register_engines(registry, artifact_store=context.artifact_store, project_id=context.project_id)
     except BaseException:
         context.close()
         raise
