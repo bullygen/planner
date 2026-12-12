@@ -36,11 +36,20 @@ def check(*, models=False, expected_revision=None):
         raise RuntimeError('planner revision differs from the requested library revision')
     providers = {}
     if models:
+        from importlib.metadata import requires
+        from packaging.requirements import Requirement
+
         import gds
         import gds._core
         import soap_adapter
         gds_version, gds_files = installed_files('asc-gds')
         soap_version, soap_files = installed_files('asc-soap-adapter')
+        models_required = {dep.name: dep.specifier for dep in map(Requirement, requires('asc-mission-planner'))
+                           if dep.marker is None or dep.marker.evaluate({'extra': 'models'})}
+        for name, actual in (('asc-gds', gds_version), ('asc-soap-adapter', soap_version)):
+            expected = models_required[name]
+            if actual not in expected:
+                raise RuntimeError(f'planner requires {name}{expected}, found {actual}')
         assert Path(gds._core.__file__).resolve() in gds_files
         assert Path(soap_adapter.__file__).resolve() in soap_files
         required = {'search_statistics': 1, 'schedule_validator': 1, 'placement_suitability': 1,

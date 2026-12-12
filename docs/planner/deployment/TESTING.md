@@ -11,12 +11,12 @@ python3 scripts/local_check.py -- .venv/bin/python scripts/planner/build_consume
 
 ## Тесты и модели
 
-Соберите список тестов, выполните выбранную проверку и проверьте установленные GDS и SoapAdapter.
+Сначала проверьте установленные GDS и SoapAdapter. Команда `check_runtime.py --models` сверяет их версии с требованиями установленного wheel planner. Если версия не подходит, установите требуемый wheel в среду проверки и повторите команду.
 
 ```bash
+python3 scripts/local_check.py -- build/checks/planner/venv/bin/python -I scripts/planner/check_runtime.py --models
 python3 scripts/local_check.py -- build/checks/planner/venv/bin/python -I scripts/planner/check_tests.py -- --collect-only -q tests/planner
 python3 scripts/local_check.py -- build/checks/planner/venv/bin/python -I scripts/planner/check_tests.py -- -q tests/planner/runtime/test_msb_public_contract.py
-python3 scripts/local_check.py -- build/checks/planner/venv/bin/python -I scripts/planner/check_runtime.py --models
 ```
 
 Для полного прогона `check_batches.py` делит список на группы. Выполните каждую группу командой `run --index` через `local_check.py`. Итоговый отчёт использует новые протоколы JUnit. Для проверки исходников planner укажите `check_tests.py --mode source`.
