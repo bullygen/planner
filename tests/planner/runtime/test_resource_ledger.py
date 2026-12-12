@@ -105,7 +105,7 @@ def test_independent_conservation_check_rejects_inconsistent_step_output(monkeyp
     report = SpacecraftResourceLedger().evaluate(plan_with_thermal())
     assert report.status == "INVALID"
     assert not report.summary["conservation_checks"]["storage"]["passed"]
-    assert report.violations[-1]["code"] == "STORAGE_CONSERVATION"
+    assert report.violations[-1]["code"] == "1798_STORAGE_CONSERVATION"
 
 
 def test_unknown_thermal_and_fifo_coverage_do_not_become_valid():

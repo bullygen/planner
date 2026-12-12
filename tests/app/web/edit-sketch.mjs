@@ -1,5 +1,6 @@
 // Continue a real, unfinished board in the installed code-server before any project input is accepted.
 import {expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {readJson} from './browser-read.mjs';
 
 export async function editSketch(page, workspace, source, horizon){
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -19,18 +20,25 @@ export async function editSketch(page, workspace, source, horizon){
     await frame.locator('.monaco-workbench').click({position:{x:500,y:100}});
     await page.keyboard.press('Control+p');
     await frame.locator('.quick-input-widget .input').fill('sketch/world.py');
-    await frame.locator('.quick-input-widget').getByRole('option',{name:/world\.py, file results/}).click();
-    await expect(frame.locator('.tabs-container')).toContainText('world.py');
+    const result=frame.locator('.quick-input-widget').getByRole('option').filter({hasText:'world.py'});
+    await expect(result).toHaveCount(1);await result.click();
+    await expect(frame.locator('.tabs-container .tab.active .label-name')).toHaveText('world.py');
     await frame.locator('.monaco-editor .overflow-guard:visible').first().click({position:{x:160,y:30}});
     const marker='    return world',lines=source.split('\n'),line=lines.indexOf(marker)+1;
     if(!line)throw Error('Не найден конец построения мира');
     await page.keyboard.press('Control+g');await frame.locator('.quick-input-widget .input').fill(':'+line+':1');await page.keyboard.press('Enter');
-    await page.keyboard.insertText('    world.settings(horizon_s='+horizon+')\n');
+    await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
+    await page.keyboard.press('Control+Shift+Enter');
+    await page.keyboard.insertText('world.settings(horizon_s='+horizon+')');
     await page.keyboard.press('Control+s');await page.keyboard.press('F1');
     const command='APS: Сохранить файл на сервере';
     await frame.locator('.quick-input-widget .input').fill('>'+command);
     await frame.locator('.quick-input-widget').getByText(command,{exact:true}).click();
-    await expect.poll(async()=>{const r=await page.request.get(workspace+'/file?path=sketch/world.py');return (await r.json()).text;}).toContain('world.settings(horizon_s='+horizon+')');
+    const physical='    world.settings(horizon_s='+horizon+')';
+    await expect.poll(async()=>{
+      const text=(await readJson(page,workspace+'/file',{path:'sketch/world.py'})).text;
+      return text.split('\n').filter(line=>line.includes('horizon_s='+horizon)||line.includes('return world'));
+    }).toEqual([physical,marker]);
   }finally{
     await page.evaluate(async({workspace,generation})=>{
       const session=await(await fetch('/api/session')).json();

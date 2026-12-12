@@ -70,7 +70,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
   useEffect(() => setNodes(graph.nodes), [graph]);
   return <div className="canvas world-canvas" aria-label="Мир, модели и вычисления">
     <ReactFlow nodes={nodes} edges={graph.edges} nodeTypes={types} onNodesChange={onNodesChange} minZoom={0.1}
-      fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable}
+      fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable} nodesDraggable={!actions.privatePreview}
       onConnectStart={(_,params)=>{setTargetFilter(''); setPort(params.handleType==='source' && params.nodeId && params.handleId
         ? {source:params.nodeId, kind:params.handleId} : null);}}
       isValidConnection={edge=>{

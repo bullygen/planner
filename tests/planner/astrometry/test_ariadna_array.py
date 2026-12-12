@@ -127,3 +127,23 @@ def test_all_mixed_baselines_include_ground_ground_and_close(native_array):
     for a,b,c in combinations(station_values,3):
         for key in ('delay_s','u_s','v_s','w_s'):
             assert pairs[a,b][key]+pairs[b,c][key]==pytest.approx(pairs[a,c][key],abs=1e-12)
+
+
+def test_two_spacecraft_example_offers_every_start_with_complete_delay_samples():
+    from pathlib import Path
+    from runpy import run_path
+    from planner.physics.astrometry.ariadna_sampling import orbit_sampling_offsets
+
+    entry = Path(__file__).resolve().parents[3] / 'tutorials/spacecraft/14_space_space_delays.py'
+    planner, world = run_path(str(entry))['make_experiment']()
+    with planner:
+        intent = planner.prepare(world)
+    goal, = intent.goals.get_items()
+    clock = intent.scenario
+    left, right = orbit_sampling_offsets(goal.duration_s, 0.2, 0.1)
+    starts = [i * clock.time_quantum_s for i in range(int(clock.horizon_s / clock.time_quantum_s) + 1)
+              if i * clock.time_quantum_s + goal.duration_s <= clock.horizon_s]
+    expected = [t for t in starts if t + left >= 0 and t + right <= clock.horizon_s]
+    available = [t for t in starts if not goal.windows or any(
+        w.start_s <= t and t + goal.duration_s <= w.end_s for w in goal.windows)]
+    assert len(expected) > 1 and available == expected

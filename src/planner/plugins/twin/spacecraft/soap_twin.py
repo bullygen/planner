@@ -112,6 +112,7 @@ class SoapTwin:
                             "source_trajectory": '../../../physics/spacecraft/trajectory.py',
                             "trajectory_format": '../../science/astrometry/trajectories.py',
                             "observation_masks": '../../science/spacecraft/spacecraft_masks.py',
+                            'interval_coverage': '../../../physics/data_transport/coverage.py',
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
                             "wheel_inputs": 'spacecraft_wheels.py', "transmitter_axes": 'transmitter_axes.py',
                             "orientation": '../../../physics/spacecraft/orientation.py', "instrument": 'spacecraft_instrument.py',

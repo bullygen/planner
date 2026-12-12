@@ -90,13 +90,8 @@ class SourceMerges:
         if not isinstance(resolutions, dict):
             raise PlannerError('INPUT_INVALID', 'Нужен словарь разрешённых конфликтов')
         payload = {'kind': 'source_merge_apply', 'merge_request': merge_request, 'version': version, 'resolutions': resolutions}
-        record, _ = self._request(project, actor, workspace, request_key, payload)
-        if record['response']:
-            return json.loads(record['response'])
-        with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
-            row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            if (saved := self._saved_response(connection, record)) is not None:
-                return saved
+
+        def apply_merge(connection, row, record):
             try:
                 self.version(row, version)
                 document = self._merge_document(connection, project, actor, workspace, merge_request)
@@ -130,3 +125,5 @@ class SourceMerges:
             return self._finish(connection, record, {'status': 'merged', 'version': version + 1, 'code_commit': commit,
                 'target_revision': document['target_revision'], 'graph_name': document['target_graph'],
                 'requires_apply': requires_apply, 'validation_code': validation_code, 'request_id': record['id']})
+
+        return self._edit_request(project, actor, workspace, request_key, payload, apply_merge)

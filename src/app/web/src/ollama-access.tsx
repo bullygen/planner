@@ -1,3 +1,4 @@
+import {downloadText} from './presentation.ts';
 import { useState } from 'react';
 import ModelTimingRow from './model-timing.tsx';
 import type { ModelTiming } from './model-timing.tsx';
@@ -23,9 +24,7 @@ export default function OllamaAccess({ project, user, branch, context, onArticle
   const matched = models.data?.models.find(row => row.name === selected?.name && row.digest === selected?.digest) ??
     (compact && !selected && models.data?.models.length === 1 ? models.data.models[0] : undefined);
   function downloadReport(value: Report) {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = 'aps-ollama-tool-check.json';
-    link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText('aps-ollama-tool-check.json', JSON.stringify(value, null, 2) + '\n', 'application/json');
   }
   async function probe() {
     if (!matched) return;

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {mkdir,writeFile,chmod} from 'node:fs/promises';
+import {mkdir,writeFile,chmod,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {readJson} from './browser-read.mjs';
 const continueInEditor=process.env.APS_EDIT_SKETCH==='1';
 const [scenario,root='http://127.0.0.1:8080']=process.argv.slice(2);
 assert.match(scenario,/^S0[1-9]$/);
@@ -49,8 +50,9 @@ const changed=[];
 try {
   await page.goto(root+'/workbench/');await btn('Создать аккаунт').click();
   const nonce=randomBytes(6).toString('hex');
-  await page.getByLabel('Имя пользователя').fill('physical-'+nonce);
-  await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(22).toString('base64url'));
+  const account={origin:new URL(page.url()).origin,username:'physical-'+nonce,password:randomBytes(22).toString('base64url')};
+  await page.getByLabel('Имя пользователя').fill(account.username);
+  await page.getByLabel('Пароль',{exact:true}).fill(account.password);
   await btn('Зарегистрироваться').click();
   const title='Постановка '+scenario;
   await page.getByLabel('Название проекта').fill(title);
@@ -60,9 +62,10 @@ try {
   const fork=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/branches'));
   await item.getByRole('button',{name:'Создать мой вариант'}).click();const branch=(await (await fork).json()).branch_id;
   const base=root+'/api/v1/projects/'+project+'/branches/'+branch;
-  async function get(url){const response=await page.request.get(url);assert.ok(response.ok(),await response.text());return response.json();}
+  const get=url=>readJson(page,url);
   const started=performance.now();await page.evaluate(()=>{window.authoringClicks=0;window.choices=0;window.textFields=0;});
   const initial=await get(base);assert.deepEqual(Object.keys(initial.project.items),['metadata']);
+  assert.equal(initial.active_workflow,null);
   await expect(page.getByRole('tab',{name:'Объекты',exact:true})).toBeVisible();
   const primary=recipe.ports.world;
   const sketchGroups=['components','mounts','connections'];
@@ -80,8 +83,8 @@ try {
     }
   }
   await sketchWorld(primary,recipe.worlds[primary]);
-  await btn('Новый граф').click();await expect(page.locator('.canvas .react-flow__node')).toHaveCount(0);
-  const graph=await page.getByLabel('Название графа').inputValue(), names={};
+  await btn('Вычисления').click();await expect(page.locator('.canvas .react-flow__node')).toHaveCount(0);
+  const names={};
   for(const alias of Object.keys(recipe.ports)){await openPalette();await palette.getByLabel('Имя входа').fill(alias);await btn('Добавить вход').click();names[alias]=alias;}
   const catalogue=Object.values((await get(root+'/api/catalogue')).public_operations);
   for(const [index,row] of recipe.steps.entries()){
@@ -107,7 +110,7 @@ try {
   const sketch=await page.evaluate(()=>({clicks:window.authoringClicks,choices:window.choices,textFields:window.textFields,numericInputs:window.numericEdits}));
   assert.equal(sketch.numericInputs,0);
   assert.deepEqual(Object.keys((await get(base)).project.items),['metadata']);
-  await expect(btn('Сохранить граф')).toBeDisabled();
+  await expect(btn('Сохранить вычисления')).toBeDisabled();
   await expect(btn('Запустить')).toBeDisabled();
   await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();
   const drawn=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/sketch'));
@@ -125,10 +128,10 @@ try {
   }
   const returned=page.waitForResponse(r=>r.request().method()==='GET' && r.url()===sketchUrl);
   await btn('Вернуть эскиз из IDE').click();const restored=await returned;assert.ok(restored.ok(),await restored.text());
-  if(continueInEditor)assert.equal((await restored.json()).world.data.horizon_s,recipe.worlds[primary].horizon_s);
+  const restoredSketch=await restored.json();
+  if(continueInEditor)assert.equal(restoredSketch.world.data.horizon_s,recipe.worlds[primary].horizon_s);
   await expect(btn('Мир и модели')).toBeVisible();
   await btn('Вычисления').click();
-  await expect(page.getByLabel('Название графа')).toHaveValue(graph);
   for(const row of recipe.steps)await expect(page.locator('.canvas .react-flow__node[data-id="'+names[row.id]+'"]')).toHaveCount(1);
   await btn('Мир и модели').click();
   for(const row of recipe.worlds[primary].components)await expect(page.locator('.world-canvas .react-flow__node[data-id="component:'+row.id+'"]')).toHaveCount(1);
@@ -217,9 +220,12 @@ try {
     await openPalette();await palette.getByLabel('Имя входа').fill(alias);await palette.locator('#input-object').selectOption(createdWorlds[name]??name);
     await btn('Изменить вход').click();
   }
-  await clickSaved('Сохранить граф');
+  await clickSaved('Сохранить вычисления');
   const graphDone=performance.now();
-  const current=(await get(base)).project.items;assert.ok(changed.length,'Физическое значение введено самостоятельно');
+  const accepted=await get(base), graph=accepted.active_workflow, current=accepted.project.items;
+  assert.equal(graph,restoredSketch.graph.name);
+  assert.deepEqual(Object.values(current).filter(item=>item.type==='PipelineDefinition').map(item=>item.name),[graph]);
+  assert.ok(changed.length,'Физическое значение введено самостоятельно');
   for(const field of changed)assert.equal(field.path.reduce((row,key)=>row[key],current[field.name]),field.after,field.field);
   if(scenario==='S08'){
     const areas=name=>current[name].scenario.config.soap_payload.geometry.polygons.parameters.slice(0,2).map(row=>row.area);
@@ -243,8 +249,13 @@ try {
   }
   for(const row of recipe.steps){
     const step=current[graph].steps[names[row.id]];assert.equal(step.operation,row.op);assert.equal(step.obj,'@'+names[row.obj]);
-    for(const [key,v] of Object.entries(row.params))assert.deepEqual(step.attributes[key]??step[key],v);
+    const inline=Object.fromEntries(Object.entries(step).filter(([key])=>!['operation','obj','attributes','after'].includes(key)));
+    const expected={...row.params,...Object.fromEntries(Object.entries(row.links).map(([field,id])=>[field,'@'+names[id]]))};
+    if(row.task!==null)expected.task=row.task;
+    assert.deepEqual({...step.attributes,...inline},expected,row.id);
   }
+  const {bindings}=await readJson(page,base+'/workflow-bindings',{object_name:graph,revision:accepted.revision});
+  assert.deepEqual(bindings,Object.fromEntries(Object.entries(recipe.ports).map(([alias,name])=>[alias,createdWorlds[name]??name])));
   const queued=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/jobs'));
   await btn('Запустить').click();const submission=await queued;
   assert.ok(submission.ok(),await submission.text());const job=(await submission.json()).job_id;
@@ -256,6 +267,9 @@ try {
   const directory=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
   if(directory){
     await mkdir(directory,{recursive:true,mode:0o700});
+    const temporary=join(directory,'.login-'+nonce);
+    await writeFile(temporary,JSON.stringify(account),{flag:'wx',mode:0o600});
+    await rename(temporary,join(directory,scenario+'-login.json'));
     const sessionPath=join(directory,scenario+'-session.json');
     await writeFile(sessionPath,JSON.stringify(await page.context().storageState()),{mode:0o600});
     await chmod(sessionPath,0o600);

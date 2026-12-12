@@ -46,6 +46,7 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     saved=ws.save(project,'owner',box['id'],version=box['version'],changes={'world.py':change},request_key='edit-physics')
     checked=ws.validate(project,'owner',box['id'],version=saved['version'],base_revision=base,bindings={},source_guard=check_server_input_paths)
     assert checked['status']=='valid'
+    assert checked['entity']['name']==graph
     args=dict(version=saved['version'],base_revision=base,graph_name=checked['entity']['name'],bindings=checked['bindings'],request_key='physical-publish',source_guard=check_server_input_paths)
     applied=ws.apply(project,'owner',box['id'],**args)
     assert applied['status']=='accepted',applied
@@ -65,7 +66,11 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     generated=json.loads(prepared.read_text())
     assert {item['name']:item for item in generated['entities']}=={item.name:item.to_dict() for item in standalone.get_items() if item.name!='metadata'}
     assert ws.apply(project,'owner',box['id'],**args)==applied
-    current=projects.read(project,'work','owner')['project']['items']
+    branch=projects.read(project,'work','owner')
+    current=branch['project']['items']
+    assert branch['active_workflow']==graph
+    assert [item['name'] for item in current.values() if item['type']=='PipelineDefinition']==[graph]
+    assert projects.read_bindings(project,'work','owner',object_name=graph,revision=base)['bindings']=={'world':created['world']}
     bindings=projects.read_bindings(project,'work','owner',object_name=checked['entity']['name'])['bindings']
     world=current[bindings['world']]
     assert standalone.get_item(world['name']).data==world['data']
@@ -112,20 +117,22 @@ def test_board_to_existing_ide_three_way_conflict(tmp_path):
         'world.py':text.replace('4.0 * u.s','5.0 * u.s',1)+'\n# private laboratory note\n'},request_key='my-exposure')
     items=projects.read(project,'work','owner')['project']['items']
     world=deepcopy(items[created['world']]);world['name']='board-world'
-    world['data']['observations'][0]['duration_s']=6.0
+    world['data']['observations'][0]['duration_s']=6  # Whole seconds arrive from a browser as a JSON integer.
     accepted=projects.configure(project,'work','owner',base_revision=base,entity=world,json_origin=created['world'])
     assert accepted['status']=='accepted',accepted
     saved_world=projects.read(project,'work','owner')['project']['items']['board-world']
+    duration=saved_world['data']['observations'][0]['duration_s']
+    assert type(duration) is float and duration==6.0
     changed_model=next(row['input_ref'] for row in saved_world['data']['model_bindings'] if row['object_id']=='instrument:radiometer')
     model=projects.read(project,'work','owner')['project']['items'][changed_model]
     assert model['goals']['items']['point-0']['duration_s']==6.0
     assert model['goals']['items']['point-1']['duration_s']==4.0
-    pipeline=deepcopy(items[graph]);pipeline['name']='board-graph'
+    pipeline=deepcopy(items[graph]);
     next_revision=projects.configure(project,'work','owner',base_revision=accepted['revision'],entity=pipeline,
         source_origin=graph,bindings={'world':world['name']})
     assert next_revision['status']=='accepted',next_revision
     compared=ws.merge_preview(project,'owner',box['id'],version=saved['version'],target_revision=next_revision['revision'],
-                       target_graph='board-graph',request_key='compare-worlds')
+                       target_graph=graph,request_key='compare-worlds')
     assert compared['status']=='conflicted' and compared['files']['world.py']['conflict'],compared
     diff=ws.merge_file(project,'owner',box['id'],compared['request_id'],'world.py')
     assert '6.0 * u.s' in diff['incoming'] and '5.0 * u.s' in diff['local'] and '4.0 * u.s' in diff['base']
@@ -270,6 +277,18 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         assert 'data_schema' not in package['physical_inputs']['world_metadata']
         if scenario in ('S01','S02','S03','S06','S07','S08'):
             assert 'world.goal_series(' in code and 'world.observe_goals(' in code
+        if scenario in ('S01','S03','S06','S07','S09'):
+            import ast
+            files = [value for node in ast.walk(ast.parse(code)) if isinstance(node, ast.Dict)
+                     for key, value in zip(node.keys, node.values)
+                     if isinstance(key, ast.Constant) and key.value == 'file_refs']
+            roles, = files
+            assert {key.value for key in roles.keys} == snapshot['files'].keys()
+            assert len({key.lineno for key in roles.keys}) == len(roles.keys)
+            for key, value in zip(roles.keys, roles.values):
+                assert value.end_lineno == key.lineno, f'{key.value}: {value.end_lineno-key.lineno+1} lines'
+                assert ast.unparse(value) == f'world.input_file({key.value!r})'
+            assert package['physical_inputs']['input_files'] == snapshot['files']
         if scenario=='S01':
             assert 'world.sequence(' in code
         if scenario=='S08':
@@ -283,6 +302,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             assert instrument['provenance']['screen']['mass_model'] in code
             assert instrument['provenance']['screen']['shadow_model'] in code
 
+        assert 'world.saved(' not in code
         assert package['physical_inputs']['items']=={}
         assert 'payload_refs={}' not in code and 'initial_schedule=None' not in code
         assert "type='ExperimentIntent'" not in code and 'goals={' not in code
@@ -416,3 +436,115 @@ def test_shared_telescope_keeps_renamed_model_in_its_variant():
     from aps_app.code.physical_sources import rename_inputs
     source="world.use('telescope.py', model_name='first', panel_position_m=[1, 3.5, 0])  # laboratory\n"
     assert rename_inputs(source,'world','world_copy',{'first':'second'})==source.replace("'first'","'second'")
+
+
+def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, database, monkeypatch, record_testsuite_property):
+    import io
+    import json
+    import zipfile
+    from copy import deepcopy
+    from pathlib import Path
+    from runpy import run_path
+    from astropy.time import Time
+    from aps_app.adapters.web.api import check_server_input_paths
+    from aps_app.projects.uploads import InputUpload
+    from aps_app.workspaces.service import Workspaces
+    from planner.plugins.science.astrometry.ariadna_inputs import input_paths
+    from planner.presets.geodesy import c04_orientation
+
+    monkeypatch.setenv('APS_DATABASE_URL', database.engine.url.render_as_string(hide_password=False))
+    projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
+    assert projects.database.engine.url == database.engine.url
+    record_testsuite_property('metadata_database', projects.database.engine.dialect.name)
+    models = tmp_path / 'projects/model-inputs/models'
+    models.parent.mkdir(parents=True, exist_ok=True)
+    models.symlink_to(Path('build/aps/projects/model-inputs/models').resolve(), target_is_directory=True)
+    starting = projects.create('owner', scenario='S01')
+    project, revision = starting['project_id'], starting['revision']
+    ws = Workspaces(projects)
+    box = ws.create(project, 'work', 'owner', revision=revision, graph_name=starting['graph'])
+    code = ws.read_file(project, 'owner', box['id'], 'world.py')['text']
+    assert "'eop': world.input_file('eop')" in code
+    original = projects.read(project, 'work', 'owner')['project']['items']['svlbi-demo']['scenario']
+    epoch = original['epoch_utc']
+    delay = original['config']['science']['delay_model']
+    files = input_paths(delay, store=projects.store, project_id=project)
+    reference, _ = c04_orientation(epoch, files['eop'], file_refs=delay['file_refs'])
+    day = int(Time(epoch, scale='utc').mjd)
+    rows = files['eop'].read_text().splitlines(keepends=True)
+    for index, row in enumerate(rows):
+        fields = row.split()
+        if len(fields) > 6 and fields[3] in {str(day), str(day+1)}:
+            rows[index] = row.replace(fields[6], f'{float(fields[6])+0.015:.7f}', 1)
+    contents = ''.join(rows).encode()
+    assert contents != files['eop'].read_bytes()
+    def register(name, data):
+        upload = InputUpload(projects, project, 'owner', None, len(data), 'text/plain', name)
+        upload.begin()
+        try:
+            upload.write(data)
+            return upload.finish()
+        finally:
+            upload.close()
+    morning = register('morning/C04.cat', files['eop'].read_bytes() + b'\n')
+    alternate = register('evening/C04.cat', contents)
+    assert morning != alternate and register('evening/C04.cat', contents) == alternate
+    source = code.replace("world.input_file('eop')", "world.input_file('evening/C04.cat')") + '\n# Local C04 measurement\n'
+    saved = ws.save(project, 'owner', box['id'], version=box['version'], changes={'world.py':source}, request_key='c04')
+    base_world = projects.read(project, 'work', 'owner')['project']['items'][starting['world']]
+    preview = projects.preview_world(project, 'work', 'owner', revision=revision, entity=base_world, source_text=source)
+    preview_delay = preview['models']['svlbi-demo']['scenario']['config']['science']['delay_model']
+    assert preview_delay['file_refs'] == {**delay['file_refs'], 'eop':alternate}
+    options = dict(version=saved['version'], base_revision=revision, bindings={}, source_guard=check_server_input_paths)
+    valid = ws.validate(project, 'owner', box['id'], **options)
+    assert valid['status'] == 'valid', valid
+    accepted = ws.apply(project, 'owner', box['id'], **{**options,'bindings':valid['bindings']},
+                        graph_name=valid['entity']['name'], request_key='accept-c04')
+    assert accepted['status'] == 'accepted', accepted
+    exported = tmp_path / 'git-project'
+    with zipfile.ZipFile(io.BytesIO(ws.export(project, 'owner', box['id']))) as archive:
+        archive.extractall(exported)
+    standalone = run_path(str(exported/'main.py'))['make_project']()
+    items = projects.read(project, 'work', 'owner')['project']['items']
+    world = standalone.get_item(valid['bindings']['world'])
+    model_name = world.data['model_bindings'][0]['input_ref']
+    config = standalone.get_item(model_name).to_dict()['scenario']['config']['science']['delay_model']
+    expected = deepcopy(delay)
+    expected['file_refs']['eop'] = alternate
+    assert config == items[model_name]['scenario']['config']['science']['delay_model'] == expected
+    selected = input_paths(config, store=projects.store, project_id=project)
+    assert selected['eop'].read_bytes() == contents
+    measured, _ = c04_orientation(epoch, selected['eop'], file_refs=config['file_refs'])
+    record_testsuite_property('epoch_utc', epoch)
+    record_testsuite_property('original_dut1_s', reference['dut1_s'])
+    record_testsuite_property('selected_dut1_s', measured['dut1_s'])
+    assert measured['dut1_s'] == pytest.approx(reference['dut1_s'] + 0.015)
+    assert measured['xp_rad'] == reference['xp_rad'] and measured['yp_rad'] == reference['yp_rad']
+    assert '# Local C04 measurement' in (exported/'world.py').read_text()
+    # A subsequent board edit keeps both the chosen file and the independently registered table.
+    edited_world = deepcopy(items[world.name])
+    edited_world['name'] = 'updated-observatory'
+    edited_world['data']['system_id'] = 'Observatory with measured C04'
+    changed = projects.configure(project, 'work', 'owner', base_revision=accepted['revision'],
+                                 entity=edited_world, json_origin=world.name)
+    assert changed['status'] == 'accepted', changed
+    graph = deepcopy(valid['entity'])
+    graph['name'] = 'observation-with-updated-title'
+    changed = projects.configure(project, 'work', 'owner', base_revision=changed['revision'], entity=graph,
+                                 source_origin=valid['entity']['name'], bindings={**valid['bindings'], 'world':edited_world['name']})
+    assert changed['status'] == 'accepted', changed
+    board = projects.read_source(project, 'work', 'owner', object_name=graph['name'])['files']
+    assert "world.input_file('evening/C04.cat')" in board['world.py'] and '# Local C04 measurement' in board['world.py']
+    physical = json.loads(board['world_inputs.json'])
+    assert {**physical['registered_files'], **physical['input_files']}['morning/C04.cat'] == morning
+    projects.set_visibility(project, 'owner', revision=changed['revision'], version=0)
+    fork = projects.copy_project(project, 'colleague', revision=changed['revision'], title='Copied C04 observation', request_key='copy-c04')
+    copied = fork['project_id']
+    published = projects.read_source(copied, 'main', 'colleague', object_name=graph['name'])['files']
+    assert 'morning/C04.cat' not in published['world_inputs.json'] and published['world.py'] == board['world.py']
+    copied_box = ws.create(copied, 'main', 'colleague', revision=fork['revision'], graph_name=graph['name'])
+    copied_side = json.loads(ws.read_file(copied, 'colleague', copied_box['id'], 'world_inputs.json')['text'])
+    assert copied_side['input_files']['evening/C04.cat'] == alternate
+    assert 'morning/C04.cat' not in copied_side.get('registered_files', {})
+    assert not (projects.store.project_path(copied) / morning['relative_path']).exists()
+    assert input_paths(config, store=projects.store, project_id=copied)['eop'].read_bytes() == contents

@@ -58,6 +58,7 @@ try {
     const session = await (await context.request.get(url + '/api/session')).json();
     const headers = { 'X-CSRF-Token': session.csrf_token };
     const projectURL = url + '/api/v1/projects/' + initial.project_id;
+    const branchURL = projectURL + '/branches/work';
     const fork = await context.request.post(projectURL + '/branches', { headers, data: { revision: initial.revision, branch_id: 'work' } });
     if (!fork.ok()) throw new Error(await fork.text());
     let revision = initial.revision;
@@ -133,8 +134,9 @@ try {
     }
     await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Конструктор', exact: true })).toBeVisible({ timeout: 15000 });
+    expect((await (await context.request.get(branchURL)).json()).active_workflow).toBe(inputs.pipeline.name);
+    await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
     await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-    await page.locator('.object-list').getByRole('button', { name: inputs.pipeline.name + ' PipelineDefinition', exact: true }).click();
     await page.getByLabel('Объект', { exact: true }).selectOption(inputs.world.name);
     await page.getByLabel('Имя входа', { exact: true }).fill('world');
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
@@ -293,11 +295,11 @@ try {
         if (dependencyStudy && (current.project.items['carrier-and-instruments-v2'].scenario.config.stations[0].settle_s !== 3
             || current.project.items['carrier-and-instruments'].scenario.config.stations[0].settle_s !== 2)) throw new Error('Data file did not reach the new physical input');
         inputs.world.name = 'user-program-v2'; inputs.source.name = 'carrier-and-instruments-v2';
-        await page.getByRole('button', { name: 'Проекты', exact: true }).click();
+        await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
         await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+        await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
         await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
         await expect(page.locator('.object-list').getByRole('button', { name: inputs.world.name + ' DataProduct', exact: true })).toBeVisible();
-        await page.locator('.object-list').getByRole('button', { name: inputs.pipeline.name + ' PipelineDefinition', exact: true }).click();
         await page.getByLabel('Объект', { exact: true }).selectOption(inputs.world.name);
         await page.getByLabel('Имя входа', { exact: true }).fill('world');
         await page.getByRole('button', { name: /^(Добавить|Изменить) вход$/ }).click();
@@ -316,15 +318,20 @@ try {
     await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
     await page.locator('.react-flow__node[data-id="calculation:measure_a"]').click();
     await page.getByLabel('Seed реализации измерений', { exact: false }).fill('19');
-    await page.getByLabel('Название графа', { exact: true }).fill('instruments-edited');
+    const before = await (await context.request.get(branchURL)).json();
+    expect(before.active_workflow).toBe(inputs.pipeline.name);
+    await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
     const saved = page.waitForResponse(response => response.url().endsWith('/configure') && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
+    await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
     const savedResponse = await saved;
     if (!savedResponse.ok()) throw new Error(await savedResponse.text());
-    await expect(page.locator('.status-strip')).toContainText('Граф сохранён');
-    const accepted = await (await context.request.get(projectURL + '/branches/work')).json();
-    if (accepted.project.items['instruments-edited'].steps.measure_a.seed !== 19) throw new Error('Inspector edit was not saved');
-    if (accepted.project.items[inputs.pipeline.name].steps.measure_a.seed !== 17) throw new Error('Original graph was overwritten');
+    const accepted = await (await context.request.get(branchURL)).json();
+    expect(accepted.revision).toBe((await savedResponse.json()).revision);
+    expect(accepted.revision).not.toBe(before.revision);
+    expect(accepted.active_workflow).toBe(before.active_workflow);
+    expect(accepted.project.items[accepted.active_workflow].steps.measure_a.seed).toBe(19);
+    const older = await (await context.request.get(branchURL, { params: { revision: before.revision } })).json();
+    expect(older.project.items[older.active_workflow].steps.measure_a.seed).toBe(17);
     if (gallery) {
       await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
       await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
@@ -341,7 +348,7 @@ try {
     await page.screenshot({ path: path.join(output, 'execution.png'), fullPage: true });
     if (gallery) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
-      await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();
+      await page.getByText('Принятый код вычислений', { exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'workflow.py', exact: true })).toHaveValue(/PipelineDefinition/);
       await page.screenshot({ path: path.join(output, 'code.png'), fullPage: true });
       await page.getByRole('button', { name: 'Документация', exact: true }).click();

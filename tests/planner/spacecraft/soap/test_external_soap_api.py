@@ -22,7 +22,7 @@ assert api.history()[0]['run_id'] == result.run_id
 try:
     api.propagate({}, actions='invalid')
 except SoapAdapterError as error:
-    assert error.code == 'SIMULATOR_OPTIONS_INVALID'
+    assert error.code == '1204_SIMULATOR_OPTIONS_INVALID'
 else:
     raise AssertionError('Invalid actions accepted')
 assert not any(n == 'planner' or n.startswith('planner.') for n in sys.modules)

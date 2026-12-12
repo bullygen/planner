@@ -55,8 +55,8 @@ try{
   const card=page.locator('[data-project-id="'+project+'"]');
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await card.getByRole('button',{name:'Открыть рабочую ветвь'}).click();
-  await expect(button('Календарь')).toBeVisible({timeout:20000});await button('Календарь').click();
-  const dialog=page.getByRole('region',{name:'Календарь расписания'});
+  await expect(button('Расписание')).toBeVisible({timeout:20000});await button('Расписание').click();
+  const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByLabel('Задания всех ветвей').check();
   await dialog.getByLabel('Задание проекта').selectOption(job);
   await dialog.getByLabel('Выход расписания',{exact:true}).selectOption('check');

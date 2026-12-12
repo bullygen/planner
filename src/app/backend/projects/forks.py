@@ -9,7 +9,8 @@ from sqlalchemy import insert, select, update
 from aps_app.code.generator_inputs import actual
 from aps_app.code.storage import read_source
 from aps_app.db.schema import branches, jobs, members, project_forks, project_inputs, projects
-from aps_app.projects.access import policy, require
+from aps_app.projects.access import encode, policy, require
+from aps_app.projects.events import append_event
 from aps_app.scripts.spec import load_bundle
 from planner.domain import ArtifactRef
 from planner.domain.jobs import artifact_references
@@ -103,6 +104,7 @@ class ProjectForks:
             access = self._copy_access(connection, project, actor, revision)
             row = self._revision(connection, source, revision)
             snapshot = self._snapshot(source, row)
+            active_workflow = self._active_workflow(connection, row, snapshot.to_dict())
             source_documents = []
             for name in json.loads(row['source_refs']):
                 doc = read_source(self, source, row, snapshot, access, name, connection=connection)
@@ -128,10 +130,15 @@ class ProjectForks:
                     project_inputs.c.sha256.in_(hashes[offset:offset + 200]))).mappings().all()
                 if copied:
                     connection.execute(insert(project_inputs), [dict(item) | {'project_id': target, 'created_by': actor} for item in copied])
+            from aps_app.code.physical_sources import fork_file_choices
+            visible = set(hashes)
+            source_documents = [fork_file_choices(document, visible) for document in source_documents]
             accepted = self._publish(connection, snapshot, actor, source_documents=source_documents, prepared_documents=prepared,
                                      model_inputs=model_inputs or {})
             connection.execute(insert(branches).values(project_id=target, id='main', owner=actor, protected=1, head_revision=accepted))
             self._event(connection, target, 'project.created', 'main', accepted)
+            if active_workflow:
+                append_event(connection, target, 'graph.changed', 'main', accepted, entity_ref=encode(('items', active_workflow)))
             connection.execute(update(project_forks).where(*match).values(revision=accepted))
             connection.execute(update(projects).where(projects.c.id == target).values(ready=1))
             return receipt(target, accepted)

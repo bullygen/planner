@@ -94,15 +94,15 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
   return <section>
     {anchor !== branch.head_revision && <button onClick={() => { setAnchor(branch.head_revision); setChosen(''); setBase(''); }}>Показать последние изменения</button>}
     <label>Состояние проекта<select value={revision} onChange={e => { setChosen(e.target.value); setBase(''); }}>
-      {rows.map(row => <option key={row.id} value={row.id}>{when(row.created_at)}, {row.author_name ?? 'Участник проекта'}</option>)}
+      {rows.map(row => <option key={row.id} value={row.id}>{when(row.created_at)}, {readableName(row.author_name, 'Участник проекта')}</option>)}
     </select></label>
     {history.hasNextPage && <button onClick={() => void history.fetchNextPage()}>Ранее сохранённые изменения</button>}
-    <p>Сохранено {when(current.created_at)}, {current.author_name ?? 'Участник проекта'}</p>
+    <p>Сохранено {when(current.created_at)}, {readableName(current.author_name, 'Участник проекта')}</p>
 
     <details><summary>Снимок конфигурации</summary><pre>{shownJson(snapshot.data.project)}</pre></details>
     <SoapTables tables={snapshot.data.soap_tables} />
-    {snapshot.data.access.read_paths.includes('') && <SnapshotSource key={revision} items={snapshot.data.project.items ?? {}}
-      endpoint={graph => branchUrl(project, branch.id) + '/workflow?' + new URLSearchParams({ revision, object_name: graph })} />}
+    {snapshot.data.access.read_paths.includes('') && snapshot.data.active_workflow && <SnapshotSource key={revision}
+      url={branchUrl(project, branch.id) + '/workflow?' + new URLSearchParams({ revision, object_name: snapshot.data.active_workflow })} />}
     <label>Сравнить с состоянием<select value={compareTo ?? ''} onChange={e => setBase(e.target.value)}>
       {!current.parent_id && <option value="">Выберите состояние</option>}
       {Array.from(candidates, ([id, label]) => id !== revision && <option key={id} value={id}>{label}</option>)}

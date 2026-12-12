@@ -12,7 +12,7 @@ const events=[],errors=[],responses=[];
 page.on('pageerror',e=>errors.push(String(e)));
 page.on('response',r=>{const u=new URL(r.url());if(u.pathname.endsWith('/calendar/series') && u.searchParams.has('field'))
     responses.push({job:u.pathname.split('/').at(-3),field:u.searchParams.get('field'),status:r.status()});});
-const pane=page.getByRole('region',{name:'Календарь расписания'});
+const pane=page.getByRole('region',{name:'Расписание',exact:true});
 const fig=pane.locator('.aps-calendar-figure');
 const jobs=pane.getByRole('combobox',{name:/Задание ветви/});
 async function select(kind){
@@ -59,7 +59,7 @@ try{
     await page.getByRole('button',{name:'Войти',exact:true}).click();
     await page.getByLabel('Найти проект').fill(project);await page.getByLabel('Рабочая ветвь').fill(branch);
     await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
-    await page.getByRole('button',{name:'Календарь',exact:true}).click();
+    await page.getByRole('button',{name:'Расписание',exact:true}).click();
     if(route==='science'){
         await select('eop');await choose('eop','["observed_delay_s"]','Научные измерения');
         await select('spectrum');await choose('spectrum','["flux_jy"]','Научные измерения',{absent:'["observed_delay_s"]'});

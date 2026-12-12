@@ -1,10 +1,11 @@
 // Inspect four published windows from the project and job produced by manual-physics.mjs.
 import assert from 'node:assert/strict';
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {openSelection,markField,applySelection} from './calendar-selection.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
+import {readJson} from './browser-read.mjs';
 
 const [scenario,root='http://127.0.0.1:8080',phase='all']=process.argv.slice(2);
 assert.match(scenario,/^S0[1-9]$/);
@@ -18,9 +19,7 @@ const btn=(parent,name)=>parent.getByRole('button',{name,exact:true});
 page.setDefaultTimeout(12000);
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const info={scenario,phase};
-async function get(path,params){
-  const res=await page.request.get(root+path,{params});assert.ok(res.ok(),await res.text());return res.json();
-}
+const get=(path,params)=>readJson(page,path,params);
 async function capture(view){
   await mkdir(screenshots,{recursive:true});assert.deepEqual(errors,[]);
   assert.deepEqual(await findTechnicalLabels(page),[],view+' содержит служебную подпись');
@@ -28,15 +27,28 @@ async function capture(view){
 }
 try{
   await page.goto(root+'/workbench/');
-  await page.getByLabel('Найти проект').fill(record.project);await page.getByLabel('Рабочая ветвь').fill(record.branch);
+  const search=page.getByLabel('Найти проект'),login=page.getByLabel('Имя пользователя');
+  await search.or(login).first().waitFor({state:'visible'});
+  if(await login.isVisible()){
+    const account=JSON.parse(await readFile(join(directory,scenario+'-login.json'),'utf8'));
+    assert.equal(account.origin,new URL(page.url()).origin);
+    assert.match(account.username,/^physical-[a-f0-9]{12}$/);
+    await login.fill(account.username);
+    await page.getByLabel('Пароль',{exact:true}).fill(account.password);
+    await btn(page,'Войти').click();await expect(search).toBeVisible();
+    await writeFile(join(directory,scenario+'-session.json'),JSON.stringify(await page.context().storageState()),{mode:0o600});
+  }
+  await search.fill(record.project);await page.getByLabel('Рабочая ветвь').fill(record.branch);
   await btn(page.locator('[data-project-id="'+record.project+'"]'),'Открыть рабочую ветвь').click();
   const base='/api/v1/projects/'+record.project,objects=page.getByRole('tab',{name:'Объекты',exact:true});
   await expect(objects).toBeVisible();
   const branch=await get(base+'/branches/'+record.branch),scene=branch.project.items[record.graph];
   assert.ok(scene?.steps);
-  if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
-  await btn(page.locator('.object-list'),record.graph+' PipelineDefinition').click();
-  await expect(page.getByLabel('Название графа')).toHaveValue(record.graph);
+  assert.equal(branch.active_workflow,record.graph);
+  await btn(page,'Вычисления').click();
+  const openedGraph=page.locator('.canvas[aria-label="Схема вычислений"]');
+  await expect(openedGraph).toBeVisible();
+  for(const key of Object.keys(scene.steps))await expect(openedGraph.locator('.react-flow__node[data-id="'+key+'"]')).toBeAttached();
   if(phase==='all'||phase==='boards'){
     await btn(page,'Мир и модели').click();
     if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
@@ -56,7 +68,7 @@ try{
     await flow.locator('.react-flow__controls-fitview').click();
     info.workflowSteps=Object.keys(scene.steps).length;await capture('workflow');
   }
-  if(phase==='all'||phase==='calendar'){
+  if(phase==='all'||phase==='calendar'||phase==='plots'){
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const job=base+'/jobs/'+record.job;const state=await get(job);
     assert.equal(state.status,'COMPLETE',String(state.error?.message??state.error??state.status));
@@ -64,8 +76,9 @@ try{
     assert.deepEqual(Object.keys(result.steps).sort(),Object.keys(scene.steps).sort());
     for(const [name,step] of Object.entries(result.steps))assert.equal(step.status,'COMPLETE',name+' '+(step.error??step.status));
     info.completedSteps=Object.keys(result.steps).length;
-    await btn(page,'Календарь').click();
-    const panel=page.getByRole('region',{name:'Календарь расписания'});
+    await btn(page,'Расписание').click();
+    const panel=page.getByRole('region',{name:'Расписание',exact:true});
+    await expect(panel.getByRole('heading',{name:'Расписание',exact:true})).toBeVisible();
     await panel.getByRole('combobox',{name:/Задание ветви/}).selectOption(record.job);
     const selector=panel.getByLabel('Выход расписания'),wanted=record.stepNames.check??record.stepNames.schedule;
     const {outputs}=await get(job+'/calendar/outputs');
@@ -80,6 +93,10 @@ try{
     }
     const fig=panel.locator('.aps-calendar-figure');
     await expect(fig.locator('.barlayer').first()).toBeVisible({timeout:18000});
+    const legend=await panel.locator('.calendar-key .action-kind').evaluateAll(items=>items.map(item=>{
+      const {x,top,bottom}=item.getBoundingClientRect();return {x,top,bottom};
+    }));
+    assert.ok(legend.length && legend.slice(1).every((item,i)=>Math.abs(item.x-legend[0].x)<2 && item.top>=legend[i].bottom-1));
     const query={...(output.step===null?{}:{step:output.step}),...(output.variant===undefined?{}:{variant:output.variant})};
     const published=await get(job+'/calendar',query);
     const plot=job+'/calendar/series', catalog=await get(plot,query);
@@ -87,13 +104,13 @@ try{
     assert.ok(intervals.length,'Требуются опубликованные интервалы наблюдений');info.intervalCount=intervals.length;
     const expected=published.actions.flatMap(r=>[[r.start_s,r.duration_s],...(r.activities??[]).map(a=>[a.start_s??r.start_s,a.duration_s??r.duration_s])]);
     assert.ok(expected.some(([a,b])=>intervals.some(([x,y])=>Math.abs(a-x)<1e-5 && Math.abs(b-y)<1e-5)),'Интервал должен относиться к выбранному расчёту');
-    await capture('schedule');
-    const chosen=[],sources=new Set(),fieldValues=[];
+    if(phase!=='plots')await capture('schedule');
+    const chosen=[],sources=new Set(),fieldValues=[],groupCounts=[];
     const observables={
       S01:[/visibility|group_delay/,/coord_[uv]|baseline_length/],
       S02:[/channel_flux_jy/,/\["exposure_s"\]/],
       S03:[/group_delay|delay_s/,/clock|baseline_length/],
-      S04:[/flux|irradiance/,/sent_bytes|delivered_bytes/],
+      S04:[/\["signal"\]|flux|irradiance/,/sent_bytes|delivered_bytes/],
       S05:[/sent_bytes|delivered_bytes/,/flux|irradiance/],
       S06:[/group_delay|delay_s/,/baseline_length|clock/],
       S07:[/group_delay|delay_s/,/baseline_length|clock/],
@@ -107,28 +124,50 @@ try{
     for(const f of new Set([...preferred,...measured,...physical,...catalog.fields])){
       if(chosen.length===2)break;
       if(chosen.some(x=>x.id===f.id || x.label===f.label) || sources.has(f.source+' '+f.unit))continue;
-      const data=await get(plot,{...query,field:f.id,line_context:true});
-      const samples=(data.groups??[]).flatMap(row=>row.points??[]).filter(pair=>Array.isArray(pair)&&pair.every(Number.isFinite));
+      const channels=[];
+      let offset=0;
+      do {
+        const data=await get(plot,{...query,field:f.id,line_context:true,group_offset:offset});
+        channels.push(...data.groups);offset=data.next_offset;
+      }while(offset!=null);
+      const samples=channels.flatMap(row=>row.points??[]).filter(pair=>Array.isArray(pair)&&pair.every(Number.isFinite));
       if(!samples.length)continue;
-      fieldValues.push(samples);chosen.push(f);sources.add(f.source+' '+f.unit);
+      groupCounts.push(channels.length);fieldValues.push(samples);chosen.push(f);sources.add(f.source+' '+f.unit);
     }
-    assert.ok(chosen.length,'Нет числового ряда у выбранного расчёта');
+    assert.equal(chosen.length,2,'Нужны два независимых числовых ряда расчёта');
     const picker=await openSelection(panel),labels=[];
     for(const field of chosen){
       await markField(picker,field.id);
       const visible=await picker.locator('input[type=checkbox]').evaluateAll((boxes,id)=>boxes.find(b=>b.value===id)?.getAttribute('aria-label'),field.id);
       assert.ok(visible);
+      if(scenario==='S02' && field.id.endsWith('/["exposure_s"]'))assert.match(visible,/^Экспозиция \(s\)/);
+      if(scenario==='S04' && field.id.endsWith('/["signal"]'))assert.match(visible,/^Измеренный сигнал/);
       labels.push(field.unit?visible.split(' ('+field.unit+')')[0]:visible.split(', '+field.source)[0]);
     }
     await applySelection(picker);
+    await expect(panel.getByRole('button',{name:/^Ещё каналы/})).toHaveCount(0);
     await expect.poll(()=>fig.evaluate(el=>new Set(el.data.filter(t=>t.mode==='lines+markers'&&t.y.some(Number.isFinite)).map(t=>t.yaxis)).size),{timeout:18000}).toBe(chosen.length);
+    await expect.poll(()=>fig.evaluate((el,count)=>Array.from({length:count},(_,i)=>
+      el.data.filter(trace=>trace.mode==='lines+markers'&&trace.yaxis==='y'+(i+2)).length),chosen.length),{timeout:18000}).toEqual(groupCounts);
+    if(groupCounts.some(n=>n>1))expect(await fig.evaluate(el=>el._fullLayout.legend.orientation)).toBe('v');
     const headings=await fig.evaluate(el=>(el.layout.annotations??[]).map(a=>a.text.replace(/<br\s*\/?>/gi,' ')));
     for(const label of labels)assert.ok(headings.some(heading=>heading.includes(label)),label);
     const drawn=await fig.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers').flatMap(t=>t.y.filter(Number.isFinite)));
     for(const samples of fieldValues)assert.ok(samples.some(([time,value])=>drawn.includes(value)));
-    info.fields=chosen.map((f,i)=>({label:f.label,unit:f.unit,samples:fieldValues[i].length}));
-    const height=await panel.evaluate(el=>el.scrollHeight>el.clientHeight+2?Math.ceil((el.scrollHeight+80)/.88):0);
-    if(height)await page.setViewportSize({width:1600,height:Math.max(1060,height)});
+    info.fields=chosen.map((f,i)=>({label:f.label,unit:f.unit,channels:groupCounts[i],samples:fieldValues[i].length}));
+    const clockAxis=fig.locator('text.annotation-text').filter({hasText:'Время от эпохи, с'});
+    await clockAxis.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    const markers=await Promise.all(labels.map((label,i)=>fig.evaluate(async(el,{label,i})=>{
+      const title=[...el.querySelectorAll('text.annotation-text')].find(node=>node.textContent.includes(label));
+      const point=el.querySelector('.subplot.x'+(i+2)+'y'+(i+2)+' .scatterlayer path.point');
+      async function visible(node){
+        if(!node)return false;
+        return new Promise(resolve=>{const observer=new IntersectionObserver(([entry])=>{
+          observer.disconnect();resolve(entry.intersectionRatio>.95);});observer.observe(node);});
+      }
+      return {title:await visible(title),sample:await visible(point)};
+    },{label,i})));
+    assert.ok(markers.every(row=>row.title&&row.sample),JSON.stringify({labels,markers}));
     await capture('plots');
   }
   console.log(JSON.stringify(info));

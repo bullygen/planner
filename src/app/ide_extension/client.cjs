@@ -34,6 +34,7 @@ class WorkspaceClient {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000),
     });
+    if (response.status === 204) return null;
     const result = await response.json();
     if (!response.ok) {
       const error = new Error(result.message || result.code || 'APS request failed');
@@ -43,6 +44,11 @@ class WorkspaceClient {
   }
 
   read() { return this.request(); }
+  readPreview(base, after, clientId) {
+    return this.request('/live-preview?' + new URLSearchParams({ ...base, side: 'editor', after: String(after),
+      ...(clientId ? { client_id: clientId } : {}) }));
+  }
+  sendPreview(base, change) { return this.request('/live-preview', { ...base, ...change, side: 'editor' }); }
   shareSelection(body, key) { return this.request('/selection', body, key); }
   generator(objectName, revision) {
     return this.request('/generator?' + new URLSearchParams({ object_name: objectName, base_revision: revision }));

@@ -49,7 +49,8 @@ try {
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await page.getByRole('button',{name:'Вычисления',exact:true}).click();
-  await expect(page.getByLabel('Название графа')).toHaveValue(expected.graph);
+  const selected=await page.evaluate(async path=>(await fetch(path)).json(),'/api/v1/projects/'+project+'/branches/'+branch);
+  assert.equal(selected.active_workflow,expected.graph);
   for(const trained of expected.trained){
     const node=page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+trained.id+'"]');
     await node.scrollIntoViewIfNeeded();

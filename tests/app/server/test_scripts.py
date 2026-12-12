@@ -47,7 +47,7 @@ try:
     JobHandle(None, 'unreachable', 'revision').wait(timeout=.01)
     result['nested_refused'] = False
 except RemoteError as error:
-    result['nested_refused'] = error.code == 'REMOTE_NESTED_JOB'
+    result['nested_refused'] = error.code == '1005_REMOTE_NESTED_JOB'
 Path(ctx['outputs']['answer']).write_text(json.dumps(result))
 print('program finished')
 '''

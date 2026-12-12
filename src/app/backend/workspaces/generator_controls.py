@@ -87,13 +87,8 @@ class GeneratorControls:
     def patch_generator(self, project, actor, workspace, *, version, base_revision, object_name, execution, request_key):
         payload = {'kind': 'generator_execution', 'version': version, 'base_revision': base_revision,
                    'object_name': object_name, 'execution': execution}
-        record, _ = self._request(project, actor, workspace, request_key, payload)
-        if record['response']:
-            return json.loads(record['response'])
-        with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
-            row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            if (saved := self._saved_response(connection, record)) is not None:
-                return saved
+
+        def save_generator(connection, row, record):
             try:
                 self.version(row, version)
                 validate(execution)
@@ -119,3 +114,5 @@ class GeneratorControls:
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(head_commit=commit, version=version + 1, updated_at=time.time()))
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1, 'code_commit': commit,
                 'execution': execution, 'requires_preparation': True, 'request_id': record['id']})
+
+        return self._edit_request(project, actor, workspace, request_key, payload, save_generator)

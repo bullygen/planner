@@ -2,6 +2,7 @@
 
 from fastapi import Request
 from typing import Literal
+from urllib.parse import quote
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -118,7 +119,8 @@ def install_routes(app, service, authorize, json_body, check_paths):
                 if block:
                     await run_in_threadpool(value.write, block)
             authorize(request, capability='edit', mutation=True)
-            return await run_in_threadpool(value.finish)
+            reference = await run_in_threadpool(value.finish)
+            return JSONResponse(reference, headers={'X-APS-Input-Name': quote(value.filename, safe='')})
         finally:
             await run_in_threadpool(value.close)
 
@@ -196,7 +198,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def preview_world(project_id: str, branch_id: str, request: Request):
         actor = signed_in(request, capability='read')
         body = await json_body(request, 'revision', 'entity',
-            optional=('source_text', 'previous_source'), message='Укажите мир проекта')
+            optional=('source_text', 'previous_source', 'file_selection'), message='Укажите мир проекта')
         return await run_in_threadpool(service.preview_world, project_id, branch_id, actor, **body)
 
     @app.post('/api/v1/projects/{project_id}/branches/{branch_id}/workflow-preview')

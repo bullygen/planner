@@ -1,4 +1,5 @@
 // Pure InputForm data projection used by the React fields.
+import {technicalField} from '../../ide_extension/presentation.cjs';
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function variantSchema(rule,value) {
@@ -69,7 +70,7 @@ function parameterChoices(value,path,rule,project,catalogue) {
   let visited=0,truncated=false;
   function visit(item,keys,definition,labels) {
     if(++visited>20000){truncated=true;return;}
-    if(keys.some(key=>policy.protected.includes(key)))return;
+    if(keys.some(key=>policy.protected.includes(key) || technicalField(String(key))))return;
     const moduleIndex=keys.indexOf(policy.module_field);
     if(moduleIndex>=0 && keys.length>moduleIndex+1 && !modules.includes(keys[moduleIndex+1]))return;
     if(typeof item==='boolean' || typeof item==='number' && Number.isFinite(item)){

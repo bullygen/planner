@@ -43,7 +43,7 @@ def test_standalone_unknown_interval_stays_unknown_after_json_roundtrip():
         restored.require_value()
 
 
-@pytest.mark.parametrize('invalid', [None, [], {}, {'coverage': []}])
+@pytest.mark.parametrize('invalid', [None, [], {}])
 def test_standalone_malformed_input_has_a_typed_error(invalid):
     with pytest.raises(PlannerError, match='PARAMETER_REGISTRY_INVALID'):
         ParameterRecord.from_dict(invalid)

@@ -8,8 +8,15 @@ def _power(exponent):
     return '10' + str(exponent).translate(str.maketrans('-0123456789', '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'))
 
 
-def _offset_label(value):
-    number = Decimal(repr(abs(float(value)))).normalize()
+def _offset_label(value, spacing=None):
+    raw = abs(float(value))
+    number = Decimal(repr(raw)).normalize()
+    if spacing and math.isfinite(spacing):
+        # Remove a binary rounding tail only when even adjacent displayed ticks stay unambiguous.
+        shorter = Decimal(format(raw, '.15g')).normalize()
+        tolerance = min(Decimal(str(math.ulp(raw))), Decimal(str(spacing)) / 1000)
+        if abs(shorter - number) <= tolerance:
+            number = shorter
     exponent = number.adjusted()
     if exponent >= 4 or exponent <= -3:
         mantissa = number.scaleb(-exponent).normalize()
@@ -45,7 +52,9 @@ def axis_ticks(low, high, *, pad=False, count=5, locations=None):
     if formatter.orderOfMagnitude:
         note.append('×' + _power(formatter.orderOfMagnitude))
     if formatter.offset:
-        note.append(_offset_label(formatter.offset))
+        ordered = sorted(set(ticks))
+        spacing = min((b - a for a, b in zip(ordered, ordered[1:])), default=None)
+        note.append(_offset_label(formatter.offset, spacing))
     return {'range': [low, high], 'values': ticks, 'labels': [formatter(t).replace('.', ',') for t in ticks],
             'note': ' '.join(note), 'offset': float(formatter.offset), 'power': int(formatter.orderOfMagnitude)}
 

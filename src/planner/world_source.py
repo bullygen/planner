@@ -1,5 +1,6 @@
 """Editable Python for a physical world, including a sketch with unfinished fields."""
 import ast
+from collections import Counter
 from copy import deepcopy
 import json
 from math import isfinite
@@ -32,6 +33,7 @@ class WorldSketch:
         self._native = {}
         self._project = MissionProject.from_dict({'type':'MissionProject', 'name':'experiment', 'items':deepcopy(inputs.get('items', {}))})
         self._saved = inputs.get('world_fields', [])
+        self._input_files = {**inputs.get('registered_files', {}), **inputs.get('input_files', {})}
         self.additional = inputs.get('project_inputs', {})
         self._world_metadata = inputs.get('world_metadata', {})
         self._model_headers = inputs.get('model_headers', {})
@@ -55,6 +57,11 @@ class WorldSketch:
                         'scenario':fields.pop('kind'), 'profile':profile}
             for key in ('epoch_utc','frame','time_scale','horizon_s','time_quantum_s','sandbox','config'):
                 snapshot[key] = fields.pop(key) if key in fields else self.definition[key]
+            records = header.get('configuration', {})
+            if records:
+                for record, row, key in _configuration_records(snapshot['config']):
+                    if record in records:
+                        row.setdefault(key, deepcopy(records[record]))
             snapshot['seed'] = fields.pop('scenario_seed', fields.get('seed', 42))
             fields = {'type':'ExperimentIntent', **header.get('model',{}), **fields, 'scenario':snapshot, 'goals':groups}
             if 'sunshade' in fields:
@@ -168,6 +175,13 @@ class WorldSketch:
                 raise PlannerError('SPECTRUM_INPUT', 'Выберите существующие входной и выходной каналы')
             result[out_index][in_index] = coefficient
         return result
+
+    def input_file(self, name):
+        """Select a registered measurement file by its project name, without opening a host path."""
+        ref = self._input_files.get(name) if isinstance(name, str) else None
+        if not isinstance(ref, dict) or ref.get('type') != 'ArtifactRef':
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите полное имя, которое однозначно выбирает файл проекта', file=name)
+        return deepcopy(ref)
 
     def saved(self, index):
         """Read a field stored with the original input models."""
@@ -324,12 +338,13 @@ def _spectral_expression(key, value):
 class _SharedFields:
     """Name identical parts of physical models once in the exported Python."""
 
-    def __init__(self, models):
-        from collections import Counter
-
+    def __init__(self, models, input_files):
         self.counts = Counter()
         self.names = {}
         self.calibrations = {}
+        self.input_files = deepcopy(input_files or {})
+        self.named_files = input_files is not None
+        self.owner = ''
         self.precedence = {}
         self.lines = []
         self.used = {'world', 'u', 'Path', 'WorldSketch'}
@@ -354,6 +369,17 @@ class _SharedFields:
 
         for model in models.values():
             scan('', model)
+
+    def file_name(self, role, ref):
+        if self.input_files.get(role) == ref:
+            return role
+        name = next((name for name, saved in self.input_files.items() if saved == ref and not _OPAQUE.search(name)), role)
+        if name in self.input_files and self.input_files[name] != ref:
+            name = f'{self.owner}/{role}'
+        if name in self.input_files and self.input_files[name] != ref:
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите разные проектные имена для входных файлов', file=name)
+        self.input_files[name] = ref
+        return name
 
     @staticmethod
     def signature(key, value):
@@ -441,8 +467,46 @@ def apply_screen_dimensions(original, edited):
     return result
 
 
-def _model_fields(item):
-    """Split scientific settings and transport information without copying physical values to a sidecar."""
+def _configuration_records(config):
+    """Associate transport fields with the selected model, named instrument or exact catalogue entry."""
+    binding = config.get('parameter_registry_binding')
+    if binding is None or (isinstance(binding, dict) and binding.get('validity_scope') == 'structural'
+                           and isinstance(binding.get('rows'), list) and binding['rows']
+                           and all(isinstance(row, dict) and row.get('status') == 'not_bound' for row in binding['rows'])):
+        yield 'registry_binding', config, 'parameter_registry_binding'
+    science = config.get('science')
+    if isinstance(science, dict) and isinstance(science.get('radiometer'), dict):
+        yield 'radiometer', science['radiometer'], 'schema_version'
+    instruments = config.get('system_instruments')
+    for name, instrument in instruments.items() if isinstance(instruments, dict) else ():
+        fields = instrument
+        for key in ('measurement_model', 'science_config', 'solar'):
+            fields = fields.get(key) if isinstance(fields, dict) else None
+        if isinstance(fields, dict):
+            yield 'solar/' + name, fields, 'schema_version'
+            context = fields.get('context')
+            if isinstance(context, dict) and context.get('instrument_id') == name:
+                yield 'solar_context/' + name, context, 'schema_version'
+    sources = config.get('sources')
+    if not isinstance(sources, list):
+        return
+    counts = Counter(row['source_id'] for row in sources if isinstance(row, dict) and isinstance(row.get('source_id'), str))
+    for row in sources:
+        if not isinstance(row, dict) or not isinstance(row.get('source_id'), str) or counts[row['source_id']] != 1:
+            continue
+        origin = row.get('provenance')
+        if not isinstance(origin, dict) or not isinstance(origin.get('source_url'), str) or type(origin.get('line')) is not int:
+            continue
+        # A catalogue checksum can vouch for a direction only while the author keeps that direction.
+        fields = ('source_id', 'frame', 'ra_rad', 'dec_rad')
+        if not all(key in row for key in fields):
+            continue
+        identity = [*(row[key] for key in fields), origin['source_url'], origin['line']]
+        yield 'direction/' + json.dumps(identity, ensure_ascii=False), origin, 'source_sha256'
+
+
+def _model_fields(item, *, legacy=False):
+    """Keep editable measurements in Python and bind their supporting records to the named model."""
     fields = deepcopy(item)
     _entity_defaults(fields)
     groups = fields.pop('goals', {})
@@ -469,6 +533,10 @@ def _model_fields(item):
         del profile['config']
     kind = scenario.pop('scenario')
     configuration = scenario.pop('config')
+    if not legacy:
+        records = {name: row.pop(key) for name, row, key in _configuration_records(configuration) if key in row}
+        if records:
+            headers['configuration'] = records
     original_screen=headers.get('model',{}).get('provenance',{}).get('screen')
     screen=_screen(original_screen, configuration, authored=False)
     if screen:
@@ -505,7 +573,7 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
         return f'world.saved({len(stored)-1})'
 
     nested = indent + 4 if indent is not None else None
-    separate_entries = key == 'objects' and isinstance(value, dict) and len(value) > 1
+    separate_entries = key in ('objects', 'file_refs') and isinstance(value, dict) and len(value) > 1
     def collection(left, parts, right):
         one = left + ', '.join(parts) + right
         if not parts or indent is None or (not separate_entries and '\n' not in one and len(one) + indent < 94):
@@ -532,6 +600,7 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
                 rendered.append('world.precedence('+', '.join(args)+')')
             return collection('[', rendered, ']')
     if isinstance(value, dict):
+        file_refs = key == 'file_refs' and shared and shared.named_files
         private = {k:v for k,v in value.items() if _TECHNICAL.search(k) or _OPAQUE.search(k)}
         parts = ['**' + defaults[0]] if defaults else []
         if defaults:
@@ -543,6 +612,9 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
                 continue
             if goal_row and key=='duration_s':
                 parts.append(f"'exposure': {item!r} * u.s")
+                continue
+            if file_refs and isinstance(item, dict) and item.get('type') == 'ArtifactRef':
+                parts.append(f'{key!r}: world.input_file({shared.file_name(key, item)!r})')
                 continue
             expr = _spectral_expression(key,item) if indent is not None else None
             if (indent is not None and key=='value' and value.get('parameter_id')=='sefd'
@@ -623,7 +695,7 @@ def _placements(data, models):
     return rows if all(sketch.definition[k]==data[k] for k in ('components','mounts','model_bindings')) else None
 
 
-def render_world(entity, models, *, explicit_models=False, input_file="physical_inputs.json", partial=False):
+def render_world(entity, models, *, explicit_models=False, input_file="physical_inputs.json", partial=False, input_files=None, _legacy_fields=False):
     """Return a portable world.py and its bound models. No user Python is executed."""
     data = entity['data']
     stored = []
@@ -633,9 +705,11 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
     first = [_call('settings',clock,stored)] if clock else []
     shared = None
     if explicit_models:
-        declared = {name:_model_fields(model) for name,model in models.items()}
-        shared = _SharedFields({name:{**fields, 'goals':goals} for name,(fields, goals, _) in declared.items()})
+        declared = {name:_model_fields(model, legacy=_legacy_fields) for name,model in models.items()}
+        shared = _SharedFields({name:{**fields, 'goals':goals} for name,(fields, goals, _) in declared.items()},
+                               None if _legacy_fields else (input_files or {}))
         for model_name, (fields, goals, _) in declared.items():
+            shared.owner = model_name
             for key in ('epoch_utc','horizon_s'):
                 if key in clock and fields.get(key)==clock[key]:
                     del fields[key]
@@ -643,6 +717,7 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
             native_goals = [({'goal_key':key, **goal} if key!=goal['name'] else goal) for key,goal in goals.items()]
             for method, fields in world_program.goal_series(native_goals):
                 body.append(_call(method, {**({'model_name':model_name} if len(models)>1 else {}), **fields}, stored, shared))
+        shared.owner = entity['name']
     placements = _placements(data,models) if explicit_models else None
     if placements:
         body.extend(_call('place',{k:v for k,v in fields.items() if k!='model_name' or len(models)>1},stored) for fields in placements)
@@ -688,6 +763,8 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
         'if __name__ == "__main__":', '    world = make_world()', '']
     if explicit_models:
         physical_inputs['items'] = {}
+        if shared.input_files:
+            physical_inputs['input_files'] = shared.input_files
         if shared.calibrations:
             physical_inputs['calibrations'] = shared.calibrations
         if shared.precedence:
@@ -700,9 +777,12 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
 
 def _value(node, sketch, names=None):
     from astropy import units as u
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and ast.unparse(node.func) == 'world.saved':
-        if len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Constant) and type(node.args[0].value) is int:
-            return sketch.saved(node.args[0].value)
+    if isinstance(node, ast.Call) and len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Constant):
+        name, value = ast.unparse(node.func), node.args[0].value
+        if name == 'world.saved' and type(value) is int:
+            return sketch.saved(value)
+        if name == 'world.input_file' and isinstance(value, str):
+            return sketch.input_file(value)
     if isinstance(node, ast.Name) and names and node.id in names:
         return deepcopy(names[node.id])
     if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute):
@@ -738,13 +818,25 @@ def _value(node, sketch, names=None):
     return ast.literal_eval(node)
 
 
-def read_world_source(text, entity, models, *, physical_inputs=None, partial=False, templates=None):
+def read_world_source(text, entity, models, *, physical_inputs=None, partial=False, templates=None, registered_files=None):
     """Read declarations inside make_world without importing or calling a user's functions."""
     tree = world_templates.expanded(ast.parse(text), templates or {})
     explicit = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                    and isinstance(n.func.value, ast.Name) and n.func.value.id == 'world'
                    and n.func.attr == 'model' for n in ast.walk(tree))
-    inputs = physical_inputs if physical_inputs is not None else render_world(entity, models, explicit_models=explicit)['physical_inputs']
+    inputs = physical_inputs
+    if inputs is None:
+        inputs = render_world(entity, models, explicit_models=explicit)['physical_inputs']
+        indices = [n.args[0].value for n in ast.walk(tree) if isinstance(n, ast.Call) and
+                   ast.unparse(n.func) == 'world.saved' and len(n.args) == 1 and isinstance(n.args[0], ast.Constant)
+                   and type(n.args[0].value) is int]
+        if indices and max(indices) >= len(inputs['world_fields']):
+            previous = render_world(entity, models, explicit_models=explicit, _legacy_fields=True)['physical_inputs']
+            inputs['world_fields'] = previous['world_fields']
+            if 'model_headers' in previous:
+                inputs['model_headers'] = previous['model_headers']
+        if registered_files:
+            inputs['registered_files'] = registered_files
     sketch = WorldSketch(entity['name'], inputs=inputs)
     function, = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'make_world']
     first, *statements, last = function.body

@@ -21,6 +21,9 @@ from planner.physics.antenna.antenna_horizon import cap_margin
 from planner.physics.antenna.antenna_horizon import horizon_mask
 
 
+DRIVE_TIME_TOLERANCE_S = 1e-6
+
+
 def initial_drive_state(station: dict) -> dict:
     """Начало горизонта: сохранить заданный накопленный путь и не менять вход.
 

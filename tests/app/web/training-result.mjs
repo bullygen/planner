@@ -24,16 +24,12 @@ try {
     v.artifacts?.some(ref=>['model-weights','external-state:weights'].includes(ref.role)));
   assert.ok(training,'В выбранной ревизии нет результата с весами');
   const weights=training.artifacts.find(ref=>['model-weights','external-state:weights'].includes(ref.role));
-  const graph=Object.values(data.project.items).find(v=>v.type==='PipelineDefinition' && Object.values(v.steps).some(s=>s.operation==='propose'));
-  assert.ok(graph);
+  const graph=data.project.items[data.active_workflow];
+  assert.equal(graph?.type,'PipelineDefinition');
+  const operation=Object.entries(graph.steps).find(([,step])=>step.operation==='propose');
+  assert.ok(operation);
   await page.getByRole('button',{name:'Вычисления',exact:true}).click();
-  if (await page.getByLabel('Название графа').inputValue()!==graph.name) {
-    await page.getByRole('tab',{name:'Объекты',exact:true}).click();
-    await page.locator('.object-list').getByRole('button',{name:graph.name+' PipelineDefinition',exact:true}).click();
-    await expect(page.getByLabel('Название графа')).toHaveValue(graph.name);
-    await page.getByRole('tab',{name:'Объекты',exact:true}).click();
-  }
-  const [id]=Object.entries(graph.steps).find(([,s])=>s.operation==='propose');
+  const [id]=operation;
   await page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+id+'"]').click();
   const section=page.getByRole('region',{name:'Входы обучения'});
   await section.locator('summary').filter({hasText:'Сохранённые результаты обучения'}).click();

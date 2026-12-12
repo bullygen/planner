@@ -14,16 +14,15 @@ from aps_decision_transformer import CASES, FEATURES, FORMAT, RETURN_SCALE_S, tr
 from planner.program_source import project_program
 from planner import MissionPlanner
 from planner.client.project_inputs import add_project_inputs, apply_input_versions, program_inputs, run_program
-from planner.domain import ArtifactRef, BenchmarkRun, DataProduct, DatasetManifest, ExperimentIntent, MissionProject
+from planner.domain import ArtifactRef, DataProduct, ExperimentIntent, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_schema
 from planner.plugins.science.astrometry.ariadna_inputs import references
 from planner.storage.local_project_store import ProjectStore
 
 
-def training_examples(source, project, dataset):
+def training_examples(archive, dataset):
     """Вычитать только train. Неудача физического исполнения имеет явную цену −1."""
-    archive = TrainingArchive(source, project)
     episodes, rejected = [], []
     for episode in archive.episodes(dataset, split='train'):
         sigma = None
@@ -44,10 +43,9 @@ def training_examples(source, project, dataset):
         'episodes': episodes, 'excluded': rejected, 'episode_index_sha256': archive.episode_index(dataset).sha256})
 
 
-def heldout_cases(source, project, reference):
+def heldout_cases(archive, reference):
     """Закрепить те же задачи и сохранённые предложения встроенного Transformer."""
     # GDS repair serializes an empty list of locks even for an unlocked source.
-    archive = TrainingArchive(source, project)
     cases = archive.comparison_cases(reference, splits=('test', 'ood_test'))
     return DataProduct(name='transfer-holdouts', format_id=CASES, data=cases)
 
@@ -92,12 +90,13 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
         return prepare_new_session(project)
     if source_root is None:
         raise ValueError('Для создания входов передайте хранилище S06 или закреплённый пакет')
-    store=ProjectStore(source_root); original=store.open(source_project)
-    dataset,=[v for v in original.get_items() if isinstance(v,DatasetManifest)]
-    bench,=[v for v in original.get_items() if isinstance(v,BenchmarkRun) and v.dataset_hash==dataset.manifest['dataset_id']]
+    store = ProjectStore(source_root)
+    original = store.open(source_project)
+    archive = TrainingArchive(store, original)
+    dataset, bench = archive.dataset_and_comparison()
     with MissionPlanner(original,artifact_store=store) as reader:
-        corpus=training_examples(store,original,reader.materialize(dataset))
-        holdouts=heldout_cases(store,original,reader.materialize(bench))
+        corpus=training_examples(archive, reader.materialize(dataset))
+        holdouts=heldout_cases(archive, reader.materialize(bench))
     physical=original.get_item('earth-rotation-session').clone()
     if file_refs is not None and file_refs!=physical.scenario.to_dict()['config']['science']['delay_model']['file_refs']:
         raise ValueError('Нужны те же версии файлов астрометрии, что и при разметке')

@@ -68,7 +68,7 @@ def test_samples_reach_real_soap_json_boundary_and_are_not_repeated_or_clipped()
         assert payload['spacecraft']['mass'] == values[0]
         assert payload['spacecraft']['inertia_tensor'][0] == values[1]
         assert values[1]-(body['inertia_tensor'][0]+1.) == pytest.approx(2.*(values[0]-(body['mass']+5.)))
-        assert row['failure_modes'] == ['FIXTURE_NATIVE_BOUNDARY']
+        assert row['failure_modes'] == ['0000_EXTERNAL_ERROR']
         assert row['failures'] == []
         assert row['failure_configuration_ref']['stratum'] == 'mechanical'
     assert plan.to_dict() == before

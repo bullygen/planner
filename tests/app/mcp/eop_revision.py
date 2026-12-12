@@ -29,7 +29,7 @@ async def execute(url, token, directory, original, ide, graph, phase, executable
             return result['structuredContent']
         before = await call('read_run_value', job_id=ide['job_id'], step='estimate', path='/metrics/data_rank')
         assert before['value'] == original.get('expected_data_rank', 2) and before['revision'] == ide['revision']
-        ide_graph = ide.get('graph', 'eop-from-ide')
+        ide_graph = ide['graph']
         if phase == 'submit':
             declared = await call('read_workflow_source', branch_id=ide['branch'], revision=ide['revision'],
                                   object_name=ide_graph, node_id='measure')
@@ -38,12 +38,11 @@ async def execute(url, token, directory, original, ide, graph, phase, executable
             assert fork['revision'] == ide['revision']
             proposed = deepcopy(graph)
             assert proposed['steps']['measure']['attributes']['seed'] == 44
-            proposed['name'] = 'eop-from-agent'
             proposed['steps']['measure']['attributes']['seed'] = 45
             accepted = await call('propose_patch', branch_id='agent-eop', base_revision=ide['revision'],
                 entity=proposed, source_origin=ide_graph, request_key='eop-agent-seed')
             options = {'branch_id': 'agent-eop', 'revision': accepted['revision'], 'operation': 'run_pipeline',
-                'object_name': 'eop-from-agent', 'attributes': {'bindings': {'intent': original.get('intent', 'antenna-demo')},
+                'object_name': ide_graph, 'attributes': {'bindings': {'intent': original.get('intent', 'antenna-demo')},
                     'compute_budget': {'cpu_count':1, 'rss_bytes':536870912, 'wall_time_s':45, 'cpu_time_s':45}}, 'request_key':'eop-agent-run'}
             job = await call('submit_run', **options)
             assert (await call('submit_run', **options))['job_id'] == job['job_id']
@@ -81,7 +80,7 @@ def main():
     assert project == ide['project_id']
     with api_session(args.fixture_root or directory, '--resume') as (url, session):
         with credential(session, project, ['read']) as token, RemotePlanner(url, project_id=project, token=token, allow_insecure=True) as remote:
-            source = remote.workflow(ide['branch'], ide.get('graph', 'eop-from-ide'), revision=ide['revision'])
+            source = remote.workflow(ide['branch'], ide['graph'], revision=ide['revision'])
             assert source['source_hash'] == ide['source_sha256'] and len(source['source_map']) == 5
         scopes = ['read', 'fork', 'edit', 'run'] if args.phase == 'submit' else ['read']
         with credential(session, project, scopes, audience='aps-mcp-v1', agent_id='codex-eop-project') as token:

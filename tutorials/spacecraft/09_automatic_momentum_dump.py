@@ -11,10 +11,9 @@ import argparse
 import json
 from pathlib import Path
 from planner import MissionPlanner
-from planner.domain import MissionProject
+from planner.domain import MissionProject, TimeWindow
 from planner.plugins.outer.optimization.nsga import DecisionCodec
 from planner.plugins.outer.optimization.nsga import OuterOptimizer
-from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.storage.local_project_store import ProjectStore
 from planner.storage.payloads import externalize
 
@@ -177,6 +176,8 @@ def build_dump_input():
         },
     }
     science = source.goals.get("point-0").clone()
+    # Учебный сеанс приёма идёт с 105 до 140 с. Внутри сеанса время экспозиции выбирает GDS.
+    science.windows = [TimeWindow(name="observation-session", start_s=105.0, end_s=140.0)]
     science.parameters["pointing_tolerance_rad"] = 0.0001
     source.goals = Goals(name="science")
     source.goals.add(science)
@@ -475,14 +476,13 @@ def main(output):
     baseline = source.clone()
     baseline.name = "without-momentum-management"
     baseline.scenario.config.pop("momentum_management")
-    rejected = GdsScheduler().plan(baseline)
+    project = MissionProject(name="automatic-momentum")
+    planner = MissionPlanner(project)
+    rejected = planner.schedule(baseline)
     saturation = [v for v in rejected.violations if v.code == "1632_WHEEL_SATURATION"]
     assert rejected.status != "FEASIBLE" and saturation
     assert not any((v.code == "1631_WHEEL_INITIAL_LIMIT" for v in rejected.violations))
-    project = MissionProject(name="automatic-momentum")
     project.add_item(source)
-    project.add_item(rejected)
-    planner = MissionPlanner(project)
     automatic = planner.evaluate(source)
     assert automatic.feasible and automatic.twin.success
     dump = next((a for a in automatic.schedule.actions if a.kind == "momentum_dump"))

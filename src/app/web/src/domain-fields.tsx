@@ -96,6 +96,7 @@ function ChoiceField(props: FieldProps) {
       pending: entry.pending, truncated: entry.result?.truncated, error: selection.conflict ? 'Для одного входа выберите один описатель.' : entry.error };
   }
   const serialized = formData === undefined || formData==='' && schema.minLength ? '' : JSON.stringify(formData);
+  const storedPathHidden = schema['x-parameter-path'] && Array.isArray(formData) && formData.some(part => technicalField(String(part)));
   const selected = offered.options.find(item => JSON.stringify(item.value) === serialized);
   const incomplete = offered.truncated || wanted.length > 200;
   const missing = serialized !== '' && !offered.pending && !selected && !incomplete;
@@ -125,7 +126,7 @@ function ChoiceField(props: FieldProps) {
     <select ref={input} id={fieldPathId.$id} data-form-path={JSON.stringify(path)} value={serialized}
       required={required} disabled={disabled || readonly || offered.pending} onChange={event => choose(event.target.value ? JSON.parse(event.target.value) : undefined)}>
       <option value="">{offered.pending ? 'Чтение описания…' : schema['x-empty-label'] ?? 'Выберите значение'}</option>
-      {!selected && serialized !== '' && <option value={serialized} disabled={!incomplete}>{readableName(formData,'Сохранённый выбор')}, {offered.pending ? 'чтение…' : incomplete ? 'вне загруженной части' : 'недоступно'}</option>}
+      {!selected && serialized !== '' && <option value={serialized} disabled={!incomplete}>{storedPathHidden ? 'Выберите физическую величину' : readableName(formData,'Сохранённый выбор')}, {offered.pending ? 'чтение…' : incomplete ? 'вне загруженной части' : 'недоступно'}</option>}
       {offered.options.map((item: Choice) => <option key={JSON.stringify(item.value)} value={JSON.stringify(item.value)}>{readableName(item.label,'Объект')}</option>)}
     </select>{schema.description && <small>{schema.description}</small>}
     {selected?.hint && <small>{selected.hint}</small>}

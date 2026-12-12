@@ -45,16 +45,20 @@ def keep_result(planner, entity, *, namespace):
         return result
 
 
-def publish_named(planner, entity):
+def publish_named(planner, entity, *, workflow_revision=False):
     """Publish an explicitly named input version after its ordinary MSB operation validates it."""
     from planner.runtime.operation_catalogue import remember_publication, validate_publication
-    from planner.domain.publications import record_publication, validate_publications
+    from planner.domain.publications import record_publication, revise_workflow, validate_publications
     validate_publications(planner.project, expected=planner._publication_baseline)
     if entity.name == 'metadata':
         raise PlannerError('CONFIG_NAME_EXISTS', 'Имя metadata зарезервировано метаданными проекта')
     validate_publication(planner, entity)
-    planner.project.add_item(entity)
+    if workflow_revision:
+        fingerprint = revise_workflow(planner.project, entity)
+    else:
+        planner.project.add_item(entity)
+        fingerprint = record_publication(planner.project, planner.project.get_item(entity.name))
     result = planner.project.get_item(entity.name)
-    planner._publication_baseline[result.name] = record_publication(planner.project, result)
+    planner._publication_baseline[result.name] = fingerprint
     remember_publication(planner, result)
     return result

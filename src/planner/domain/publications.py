@@ -69,7 +69,12 @@ def publication_index(project):
     return entries
 
 
-def validate_publications(project, *, previous=None, expected=None):
+def _is_workflow(value):
+    from planner.domain import PipelineDefinition
+    return value.get('type') == 'PipelineDefinition' if isinstance(value, dict) else isinstance(value, PipelineDefinition)
+
+
+def validate_publications(project, *, previous=None, expected=None, revised_workflow=None):
     """Reject mutation, removal or unsealing of a published version at a commit boundary."""
     entries = publication_index(project)
     for name, fingerprint in (expected or {}).items():
@@ -77,8 +82,12 @@ def validate_publications(project, *, previous=None, expected=None):
             raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя менять опубликованную версию в памяти', name=name)
     if previous is not None:
         for name, fingerprint in publication_index(previous).items():
-            if entries.get(name) != fingerprint:
-                raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя заменить или удалить опубликованную версию', name=name)
+            if entries.get(name) == fingerprint:
+                continue
+            if name == revised_workflow and name in entries and all(
+                    _is_workflow(_items(snapshot).get(name)) for snapshot in (previous, project)):
+                continue
+            raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя заменить или удалить опубликованную версию', name=name)
     items = _items(project)
     for name, fingerprint in entries.items():
         try:
@@ -102,8 +111,25 @@ def record_publication(project, entity):
     if entity.name in entries and entries[entity.name] != fingerprint:
         raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Версия уже опубликована с другим содержимым', name=entity.name)
     entries[entity.name] = fingerprint
+    _write_index(project, entries)
+    return fingerprint
+
+
+def revise_workflow(project, entity):
+    """Publish the workflow for a new snapshot without changing the prior snapshot."""
+    if not _is_workflow(entity) or not _is_workflow(project.get_item(entity.name)):
+        raise PlannerError('CONFIG_TYPE_FORBIDDEN', 'Изменить под тем же именем можно только схему вычислений')
+    entries = validate_publications(project)
+    project.set_item(entity.name, entity)
+    fingerprint = digest(project.get_item(entity.name))
+    entries[entity.name] = fingerprint
+    _write_index(project, entries)
+    return fingerprint
+
+
+def _write_index(project, entries):
     if entries == _stored_index(project):
-        return fingerprint
+        return
     data = {'schema_version': FORMAT, 'entries': entries}
     identity = digest(data)
     product = DataProduct(name='publications-' + identity[:20], format_id=FORMAT, data=data,
@@ -112,7 +138,6 @@ def record_publication(project, entity):
         project.create_item()
     metadata = project.get_item('metadata')
     metadata.provenance = {**metadata.provenance, KEY: product}
-    return fingerprint
 
 
 def merge_publications(target, source):

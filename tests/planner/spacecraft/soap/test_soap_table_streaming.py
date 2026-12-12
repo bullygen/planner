@@ -52,8 +52,7 @@ def streaming_only(monkeypatch, paths):
     return opened
 
 
-@pytest.mark.parametrize('terminator', ['#End of header', '#End of YAML header'])
-@pytest.mark.parametrize('vector', [False, True])
+@pytest.mark.parametrize('vector,terminator', [(False, '#End of header'), (True, '#End of YAML header')])
 def test_incremental_read_and_materialized_contract_are_identical(tmp_path, monkeypatch, terminator, vector):
     path = tmp_path/'telemetry.txt'
     columns = ('timestamp', 'value', 'center_of_pressure') if vector else ('timestamp', 'value')

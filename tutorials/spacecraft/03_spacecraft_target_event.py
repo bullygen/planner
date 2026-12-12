@@ -1,8 +1,8 @@
 """Spacecraft: событие во время первой экспозиции, новая цель, native L3.
 
 python tutorials/spacecraft/03_spacecraft_target_event.py --output build/certification/target-event.json
-Нужны закреплённые GDS/SOAP. Прибор и состояние учебные; две реальные команды
-stop по 1200 s проверяют событийный workflow, не научную чувствительность.
+GDS планирует первую экспозицию внутри исходного сеанса. Во время экспозиции
+приходит запрос ещё на 1200 с. SOAP проверяет обе команды и состояние аппарата.
 """
 
 from planner.domain.simulation import native_result_view
@@ -15,8 +15,6 @@ from planner import MissionPlanner
 from planner.domain import BlockContract, Goals, MissionProject, ScheduleCandidate
 from planner.domain.hierarchy import configuration_hash
 from planner.domain.plans import freeze_selection, insert_block, require_checked
-from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
 
 
@@ -354,9 +352,10 @@ def main(output, project_output=None):
     intent = build_spacecraft_input(exposure_s=1200.0, scan_count=1)
     intent.scenario.profile.observation = "single_dish"
     intent.scenario.profile.science = "single_dish_completion"
-    intent.scenario.horizon_s = 2500.0
-    intent.scenario.config["soap_payload"]["simulation"]["interval"] = 2500.0
-    intent.scenario.config["resources"] = resource_inputs(2500.0)
+    # Модель аппарата и профиль питания охватывают всю миссию, включая первый сеанс.
+    mission_horizon_s = 2500.0
+    intent.scenario.config["soap_payload"]["simulation"]["interval"] = mission_horizon_s
+    intent.scenario.config["resources"] = resource_inputs(mission_horizon_s)
     source = intent.scenario.config["sources"][0]
     source.update(mode="point", scientific_value=2.0, priority=1.0, urgency=0.25, low_priority_too=False)
     contract = {
@@ -376,13 +375,15 @@ def main(output, project_output=None):
     orientation = {"telescope_axis_body": [1.0, 0.0, 0.0], "reference_axis_body": [0.0, 0.0, 1.0]}
     intent.goals = goals_from_catalogue(
         [source],
-        2500.0,
+        intent.scenario.horizon_s,
         contracts={source["source_id"]: contract},
         orientation=orientation,
         time_quantum_s=1.0,
         optional=False,
     )
-    plan = GdsScheduler().plan(intent)
+    project = MissionProject(name="target-event-tutorial")
+    planner = MissionPlanner(project)
+    plan = planner.schedule(intent)
     require_checked(plan)
     block = freeze_selection(
         plan,
@@ -392,15 +393,19 @@ def main(output, project_output=None):
             name="native-initial-configuration", validated_config_hashes=[configuration_hash(plan.scenario)]
         ),
     )
+    # Первая экспозиция уже принята в своём сеансе. Продлеваем наблюдения до 2500 с.
+    mission = plan.scenario.clone()
+    mission.horizon_s = mission_horizon_s
     parent = insert_block(
-        ScheduleCandidate(name="mission", scenario=plan.scenario.clone(), goals=Goals(name="goals")),
+        ScheduleCandidate(name="mission", scenario=mission, goals=Goals(name="goals")),
         block,
         min((a.start_s for a in plan.actions)),
         {},
         name="before-event",
     )
-    parent = check_schedule(parent, dynamics=True)
+    parent = planner.check(parent)
     require_checked(parent)
+    assert parent.actions[0].start_s <= 600.0 < parent.actions[0].get_end_s()
     timestamp = datetime.fromisoformat(parent.scenario.epoch_utc.replace("Z", "+00:00")) + timedelta(
         seconds=600.0
     )
@@ -416,9 +421,6 @@ def main(output, project_output=None):
             "optional": True,
         },
     }
-    project = MissionProject(name="target-event-tutorial")
-    project.add_item(parent)
-    planner = MissionPlanner(project)
     remaining = [max(a.get_end_s() for a in parent.actions), parent.scenario.horizon_s]
     updated = planner.run_task(parent, event=event, window_s=remaining, task="add_target_of_opportunity")
     require_checked(updated)

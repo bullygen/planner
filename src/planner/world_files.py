@@ -1,0 +1,64 @@
+"""Named scientific files used by a world and its bound models."""
+from copy import deepcopy
+
+from planner import World
+from planner.errors import PlannerError
+
+
+_TITLES = {
+    'eop': 'Ориентация Земли (C04)',
+    'ephemeris': 'Эфемериды Солнечной системы (JPL)',
+    'VLBI_ocload_40.cat': 'Океаническая нагрузка станций',
+    'VLBI_atmload4_12.cat': 'Атмосферная нагрузка станций',
+    'antenna-info.cat': 'Каталог антенн',
+}
+
+
+def _tables(world, models):
+    joint = world['data'].get('joint_science', {})
+    configurations = [(world['name'], joint.get('config') if isinstance(joint, dict) else None)]
+    owners = dict.fromkeys(binding['input_ref'] for binding in world['data'].get('model_bindings', [])
+                           if isinstance(binding, dict) and isinstance(binding.get('input_ref'), str))
+    for name in owners:
+        model = models.get(name)
+        scene = model.get('scenario') if isinstance(model, dict) else None
+        config = scene.get('config') if isinstance(scene, dict) else None
+        if isinstance(config, dict):
+            configurations.append((name, config.get('science')))
+    for owner, science in configurations:
+        delay = science.get('delay_model') if isinstance(science, dict) else None
+        if isinstance(delay, dict) and isinstance(delay.get('file_refs'), dict):
+            yield owner, delay['file_refs']
+
+
+def file_roles(world, models, *, registered_files=None):
+    """Describe each table's owner, physical role and selected project filename."""
+    catalogue = registered_files or {}
+    return [
+        {'owner': owner, 'role': role, 'title': _TITLES.get(role, role),
+         'filename': next((name for name, known in catalogue.items() if known == ref), None)}
+        for owner, refs in _tables(world, models) for role, ref in refs.items()
+        if isinstance(ref, dict) and ref.get('type') == 'ArtifactRef'
+    ]
+
+
+def selected_files(world, models, catalogue):
+    """Return the registered files used by the current world and its instruments."""
+    if not catalogue:
+        return {}
+    return {row['filename']: catalogue[row['filename']]
+            for row in file_roles(world, models, registered_files=catalogue) if row['filename'] is not None}
+
+
+def select_file(world, models, *, owner, role, name, registered_files):
+    """Replace one table by a registered file. Return the world and only changed model inputs."""
+    selected = World.draft(inputs={'registered_files': registered_files}).input_file(name)
+    changed_world = deepcopy(world)
+    changed_models = {owner: deepcopy(models[owner])} if owner in models else {}
+    for table_owner, refs in _tables(changed_world, changed_models):
+        if owner == table_owner and role in refs and isinstance(refs[role], dict):
+            if refs[role] == selected:
+                return {'world': changed_world, 'models': {}}
+            refs[role] = selected
+            return {'world': changed_world, 'models': changed_models}
+    raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите назначение таблицы физического мира')

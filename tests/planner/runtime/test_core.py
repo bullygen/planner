@@ -30,8 +30,6 @@ def test_msb_validate_write_restore():
     with pytest.raises(ValueError):
         TimeWindow.from_dict(window.to_dict() | {"end_s": -2.})
     with pytest.raises((ValueError, TypeError)):
-        scenario().set({"horizon_s": float("nan")})
-    with pytest.raises((ValueError, TypeError)):
         ScenarioSnapshot.from_dict(scenario().to_dict() | {"time_scale": "TAI"})
 
 

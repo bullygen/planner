@@ -45,7 +45,7 @@ def package_extension(output):
         '--allow-missing-repository', '--out', artifact], cwd=SOURCE, env=env, check=True)
     with zipfile.ZipFile(artifact) as archive:
         members = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist() if not name.endswith('/')}
-        for name in ('extension.cjs', 'presentation.cjs', 'scm.cjs', 'client.cjs', 'project.cjs', 'merge.cjs', 'bootstrap.cjs', 'tls.cjs', 'package.json', 'README.md', 'LICENSE.txt'):
+        for name in ('extension.cjs', 'presentation.cjs', 'scm.cjs', 'client.cjs', 'project.cjs', 'merge.cjs', 'live-preview.cjs', 'bootstrap.cjs', 'tls.cjs', 'package.json', 'README.md', 'LICENSE.txt'):
             target = 'readme.md' if name == 'README.md' else name
             assert members['extension/' + target] == sha(SOURCE / name), name
         assert not any('/node_modules/' in name for name in members), 'Build dependencies leaked into VSIX'

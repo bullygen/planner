@@ -13,6 +13,37 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     app.state.workspaces = service
     prefix = '/api/v1/projects/{project_id}/workspaces'
 
+    from aps_app.workspaces.live_preview import LivePreviews, CONTEXT
+    live = LivePreviews(service)
+
+    def preview_actor(request, *, workspace_id=None, edit=False):
+        principal = authorize(request, mutation=edit, capability='edit' if edit else 'read')
+        if 'credential_id' in principal and principal.get('agent_id') != 'workspace:' + (workspace_id or ''):
+            raise PlannerError('TOKEN_SCOPE', 'Откройте предпросмотр из своей рабочей области')
+        return principal['user_id']
+
+    def private_answer(value):
+        headers = {'Cache-Control': 'private, no-store'}
+        return Response(status_code=204, headers=headers) if value is None else JSONResponse(value, headers=headers)
+
+    @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/live-preview')
+    def live_workspace(project_id: str, branch_id: str, request: Request, graph_name: str):
+        actor = preview_actor(request)
+        return private_answer(live.discover(project_id, branch_id, actor, graph_name))
+
+    @app.get(prefix + '/{workspace_id}/live-preview')
+    def read_live(project_id: str, workspace_id: str, request: Request, side: str, after: int,
+                  graph_name: str, base_revision: str, head_commit: str, client_id: str | None = None):
+        actor = preview_actor(request, workspace_id=workspace_id)
+        context = dict(graph_name=graph_name, base_revision=base_revision, head_commit=head_commit)
+        return private_answer(live.read(project_id, actor, workspace_id, context, side=side, after=after, client_id=client_id))
+
+    @app.post(prefix + '/{workspace_id}/live-preview')
+    async def send_live(project_id: str, workspace_id: str, request: Request):
+        actor = preview_actor(request, workspace_id=workspace_id, edit=True)
+        body = await json_body(request, *CONTEXT, 'side', 'client_id', 'seq', optional=('files', 'board', 'clear'))
+        return private_answer(await run_in_threadpool(live.send, project_id, actor, workspace_id, body))
+
     @app.post(prefix + '/{workspace_id}/open')
     async def open_ide(project_id: str, workspace_id: str, request: Request):
         principal = authorize(request, mutation=True, capability='edit')
@@ -27,7 +58,10 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         from aps_app.workspaces.runtime import origin
         if origin(str(request.base_url)) != gateway.registry.parent_origin:
             raise PlannerError('WORKSPACE_ORIGIN_INVALID', 'Откройте APS по настроенному адресу службы IDE')
-        return await gateway.open(project_id, workspace_id, principal, expected_generation=body.get('generation'))
+        result = await gateway.open(project_id, workspace_id, principal, expected_generation=body.get('generation'))
+        if 'generation' not in body:
+            await run_in_threadpool(live.reset, workspace_id)
+        return result
 
     @app.post(prefix + '/{workspace_id}/stop')
     async def stop_ide(project_id: str, workspace_id: str, request: Request):
@@ -42,8 +76,10 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         if gateway is None or not gateway.registry.provisioner:
             raise PlannerError('WORKSPACE_LAUNCHER_NOT_CONFIGURED', 'Остановка недоступна для этого исполнителя IDE')
         actor = principal['user_id']
-        return await run_in_threadpool(gateway.registry.provisioner.stop, service, project_id, actor, workspace_id,
+        result = await run_in_threadpool(gateway.registry.provisioner.stop, service, project_id, actor, workspace_id,
                                        body['generation'], revoke_tokens=app.state.auth.revoke_workspace_tokens)
+        await run_in_threadpool(live.reset, workspace_id)
+        return result
 
     @app.post(prefix)
     async def create(project_id: str, request: Request):
@@ -234,8 +270,10 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         with projects.database.transaction() as connection:
             access = service._access(connection, project_id, principal['user_id'])
         scopes = [scope for scope in ('read', 'edit', 'run') if scope in access['capabilities']]
-        return app.state.auth.issue_token(principal, project_id=project_id, scopes=scopes,
+        result = app.state.auth.issue_token(principal, project_id=project_id, scopes=scopes,
             ttl_seconds=600, agent_id='workspace:' + workspace_id)
+        live.reset(workspace_id)
+        return result
 
     @app.post(prefix + '/{workspace_id}/disconnect')
     def disconnect(project_id: str, workspace_id: str, request: Request):
@@ -244,4 +282,5 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         if not hasattr(app.state.auth, 'tokens'):
             raise PlannerError('TOKEN_SCOPE', 'Отзыв подключения требует режима с пользовательскими токенами')
         app.state.auth.revoke_workspace_tokens(principal['user_id'], project_id, workspace_id)
+        live.reset(workspace_id)
         return {'revoked': True, 'runtime_stopped': False}

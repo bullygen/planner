@@ -4,12 +4,8 @@ import {expect} from '../../../src/app/web/node_modules/@playwright/test/index.m
 
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
 
-async function openModel(page,world,graph,modelName) {
+async function openModel(page,world,modelName) {
   const objects=page.getByRole('tab',{name:'Объекты',exact:true});
-  await button(page,'Вычисления').click();
-  if(await objects.getAttribute('aria-selected')!=='true') await objects.click();
-  await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
-  await expect(page.getByLabel('Название графа')).toHaveValue(graph);
   await button(page,'Мир и модели').click();
   if(await objects.getAttribute('aria-selected')!=='true') await objects.click();
   await page.getByLabel('Сохранённый состав').selectOption(world);
@@ -19,8 +15,8 @@ async function openModel(page,world,graph,modelName) {
   return model;
 }
 
-export async function editPreparedWorld(page, edit, {world,graph,branch,project_id}) {
-  const model=await openModel(page,world,graph,edit.model);
+export async function editPreparedWorld(page, edit, {world,branch,project_id}) {
+  const model=await openModel(page,world,edit.model);
   const params=page.locator('.source-parameters');
   await button(params,'Параметры генератора').click();
   for (const [label,oldValue,newValue] of edit.parameters) {
@@ -71,10 +67,10 @@ export async function editPreparedWorld(page, edit, {world,graph,branch,project_
   return receipt;
 }
 
-export async function inspectFailedPreparation(page, check, {world,graph}) {
+export async function inspectFailedPreparation(page, check, {world}) {
   const reads=[];
   page.on('request', r=>{ if(r.url().includes('/jobs/'+check.job+'/logs?')) reads.push(r.url()); });
-  await openModel(page,world,graph,check.model);
+  await openModel(page,world,check.model);
   const controls=page.locator('.generator-controls');
   await button(controls,'Подготовить новую версию из кода').click();
   await controls.getByLabel('Сохранённое задание подготовки',{exact:true}).selectOption(check.job);

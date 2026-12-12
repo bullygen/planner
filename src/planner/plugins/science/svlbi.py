@@ -249,6 +249,7 @@ class VisibilityObservationEngine:
 
     SCENARIOS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', "observation_masks": 'spacecraft/spacecraft_masks.py',
+                            'interval_coverage': '../../physics/data_transport/coverage.py',
                             'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/spacecraft_programs.py',
                             'delay_input': 'astrometry/ariadna_cfx.py', 'delay_api': 'astrometry/ariadna.py',
                             'orbit_input': 'spacecraft/ariadna_orbit.py', 'orbit_sampling': '../../physics/astrometry/ariadna_sampling.py',

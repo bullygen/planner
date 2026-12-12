@@ -69,7 +69,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
       {Object.entries(object.value).map(([key, value]) => <Field key={object.path + '/' + key} record={object} path={[key]}
         value={value} catalogue={catalogue} onGuide={onGuide} />)}</section>}
     <h2>Блоки вычислений L1–L5</h2>
-    {activeBlocks.length > 0 && <section><h3>Рабочий граф: {readableName(graph.definition.name,'Граф')}, {graph.dirty ? 'черновик' : 'сохранено'}</h3>
+    {activeBlocks.length > 0 && <section><h3>{graph.dirty ? 'Черновик вычислений' : 'Вычисления на доске'}</h3>
       <table data-testid="working-blocks"><thead><tr><th>Узел / уровень</th><th>Вход</th><th>Выбор из профиля входа</th></tr></thead>
         <tbody>{activeBlocks.map(block => {
           const alias = typeof block.step.obj === 'string' && block.step.obj.startsWith('@') ? block.step.obj.slice(1) : null;
@@ -82,8 +82,8 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
             <td>{readableName(input ?? block.step.obj,'контекст MSB')}</td><td>{override ? 'training: ' + override + ' (параметр шага)' : selected.length ? selected.map(engine => engine.kind + ': ' + engine.id).join(', ')
               : 'Нет однозначной привязки профиля; результат шага требует данных запуска'}</td></tr>;
         })}</tbody></table><p className="subtle">Привязки взяты из рабочего графа. Они не являются поимённой трассой вызовов.</p></section>}
-    {blocks.length ? <table data-testid="project-blocks"><thead><tr><th>Граф / узел</th><th>Уровень</th><th>Операция и вход</th><th>Поставщик контракта</th></tr></thead>
-      <tbody>{blocks.map(block => <tr key={block.pipeline + ':' + block.id}><td>{readableName(block.pipeline,'Граф')} / {readableName(block.id,'Шаг')}</td><td>{block.level}</td>
+    {blocks.length ? <table data-testid="project-blocks"><thead><tr><th>Шаг</th><th>Уровень</th><th>Операция и вход</th><th>Поставщик контракта</th></tr></thead>
+      <tbody>{blocks.map(block => <tr key={block.id}><td>{readableName(block.id,'Шаг')}</td><td>{block.level}</td>
         <td>{block.step.operation}<small>{readableName(block.step.obj, 'проект / контекст MSB')}</small></td>
         <td>{block.descriptor?.contract.provider_id ?? 'Контракт отсутствует в выбранном runtime'}</td></tr>)}</tbody></table>
       : <p>В принятой конфигурации нет PipelineDefinition с шагами. Профиль движков сам по себе не создаёт блоки.</p>}
@@ -107,6 +107,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
         {run.data.registry && <details><summary>Зафиксированный состав окружения запуска</summary><ul>{run.data.registry.map(item =>
           <li key={item.kind + item.plugin_id}>{engineLevels[item.kind] ?? '—'}, {item.kind}/{item.plugin_id}</li>)}</ul></details>}
         {run.data.input_project && <details><summary>Профили из закреплённых входов запуска</summary><ul>{selectedEngines(projectObjects({ ...branch,
+          active_workflow: typeof run.data.job.object_name === 'string' ? run.data.job.object_name : null,
           project: run.data.input_project }, catalogue).objects, catalogue).map(engine => <li key={engine.path + engine.kind}>
             {engine.level}, {readableName(engine.path)}, {engine.kind}: {engine.id}</li>)}</ul></details>}
         {!!run.data.measurement_reference && <details><summary>Ссылка на измерения evaluate</summary><pre>{shownJson(run.data.measurement_reference)}</pre>

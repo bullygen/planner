@@ -88,7 +88,7 @@ try {
     }
     async function saveForm(name) {
       await page.getByRole('button', { name: 'Сохранить конфигурацию', exact: true }).click();
-      await expect(page.getByRole('option', { name, exact: true })).toBeAttached();
+      await expect(page.getByLabel('Объект', { exact: true }).getByRole('option', { name, exact: true })).toBeAttached();
     }
     if (mode === 'physical') {
       const body = inputs.cases.find(item => item.id === 'input:spacecraft_model').data;
@@ -141,7 +141,11 @@ try {
       await expect(inputChoice).toHaveValue(JSON.stringify(inputs.model_input.name));
       const objectChoice = form.getByLabel('Объект внутри модели', { exact: false }).first();
       await expect(objectChoice).toBeEnabled();
-      await expect(objectChoice.locator('option')).toHaveCount(8);
+      // Other stations already belong to their own components. Sources cannot serve as stations.
+      const currentBinding = linked.data.model_bindings[0];
+      await expect(objectChoice.locator('option')).toHaveText([
+        'Выберите значение', 'Учебная станция 1, ' + currentBinding.object_id,
+      ]);
       await expect(form.getByLabel('Поле модели', { exact: false }).first()).toBeEnabled();
       await form.getByLabel('Способ задания', { exact: false }).selectOption('"formula"');
       await form.getByLabel('Формула', { exact: false }).first().fill('v_1 >= 5');
@@ -150,8 +154,9 @@ try {
       await form.getByLabel('Результат поиска', { exact: false }).selectOption('"extrema"');
       const parameter = form.getByLabel(/^Параметр(?: \*)?$/);
       await parameter.selectOption(JSON.stringify(['observations', 0, 'duration_s']));
-      await page.getByRole('button', { name: 'Перенести черновик в JSON', exact: true }).click();
-      const draft = JSON.parse(await page.getByLabel('Описание объекта (JSON)').inputValue());
+      const fileReady=page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Скачать описание модели для IDE', exact: true }).click();
+      const draft=JSON.parse(await readFile(await (await fileReady).path(),'utf8'));
       const expression = draft.data.state_conditions[0].expression;
       if (expression.kind !== 'formula' || expression.state_fields.v_1 !== 'el_deg' || expression.units.v_1 !== 'deg'
           || ['field', 'operator', 'value', 'unit'].some(key => key in expression)) throw new Error('Variant or declared unit was not updated atomically');
@@ -192,8 +197,19 @@ try {
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       await expect(page.locator('.required:visible')).toHaveCount(0);
       await page.screenshot({ path: path.join(output, 'world-board.png'), fullPage: true });
-      await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
-      await expect(page.locator('.status-strip')).toContainText('Граф сохранён');
+      const before = await branch();
+      await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
+      const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
+      const response = await saving;
+      expect(response.ok(), await response.text()).toBe(true);
+      const after = await branch();
+      expect(after.revision).toBe((await response.json()).revision);
+      expect(after.revision).not.toBe(before.revision);
+      expect(after.active_workflow).toBe(before.active_workflow ?? 'workflow');
+      const acceptedSteps = after.project.items[after.active_workflow].steps;
+      expect(acceptedSteps).toHaveProperty('plan_L2');
+      expect(acceptedSteps).toHaveProperty('execute_L3');
       await page.getByRole('tab', { name: 'Запуск', exact: true }).click();
       await page.getByLabel('Время задания, с', { exact: false }).fill('25');
       await page.getByLabel('Процессорное время, с', { exact: false }).fill('25');

@@ -58,6 +58,8 @@ def setup(tmp_path, *, run=train, inference=predict, control=None):
 def test_train_load_propose_and_complete_resume(tmp_path):
     planner, intent, _ = setup(tmp_path)
     original = intent.to_dict()
+    with pytest.raises(HandlerError, match='0435_EXTERNAL_CHECKPOINT_MISSING'):
+        planner.train(intent, resume=True)
     model = planner.train(intent)
     assert isinstance(model, TrainingRun) and model.state == 'COMPLETE'
     assert model.metrics['steps'] == 3

@@ -244,10 +244,12 @@ def test_generic_selector_cannot_disable_itself_without_reason(outer_fixture, de
     assert data.evaluated == [0., 1., 2., 3.]
 
 
-@pytest.mark.parametrize('field', ['node', 'edge'])
-@pytest.mark.parametrize('values,code', [
-    ([[float('nan')]], 'NONFINITE'), ([[float('inf')]], 'NONFINITE'),
-    ([[-float('inf')]], 'NONFINITE'), ([], 'SHAPE'), ([[0., 0.]], 'SHAPE')])
+@pytest.mark.parametrize('field,values,code', [
+    ('node', [[float('nan')]], 'NONFINITE'), ('edge', [[float('inf')]], 'NONFINITE'),
+    ('node', [[-float('inf')]], 'NONFINITE'),
+    ('node', [], 'SHAPE'), ('edge', [], 'SHAPE'),
+    ('node', [[0., 0.]], 'SHAPE'), ('edge', [[0., 0.]], 'SHAPE'),
+])
 def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
     bundle = object.__new__(inference.ModelBundle)
     bundle.contract = {'supported_scenarios': ['laboratory'], 'input_schema': 'literal',

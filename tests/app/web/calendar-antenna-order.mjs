@@ -26,8 +26,8 @@ try{
   await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');await btn(page,'Войти').click();
   await page.getByLabel('Найти проект').fill(job.project);await page.getByLabel('Рабочая ветвь').fill(job.branch);
   await btn(page.locator('[data-project-id="'+job.project+'"]'),'Открыть рабочую ветвь').click();
-  await btn(page,'Календарь').click();
-  const dialog=page.getByRole('region',{name:'Календарь расписания'});
+  await btn(page,'Расписание').click();
+  const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
   await dialog.getByLabel('Выход расписания').selectOption('check');
   const fig=dialog.locator('.aps-calendar-figure');await expect(fig.locator('.barlayer').first()).toBeVisible();

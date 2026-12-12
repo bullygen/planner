@@ -10,6 +10,7 @@ from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.learned_selection import rank_predictions
 from planner.plugins.outer.optimization.nsga import CandidateIntents, DecisionCodec, history_front
+from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.training.core.storage import publish_json, read_json
 from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
 from planner.plugins.training.graph_transformer.inference import engine as inference
@@ -50,7 +51,7 @@ def outer_protocol(runtime_fixture, monkeypatch):
             'pareto_archive': [], 'objective_preferences': None, 'n_proposals': 1}
     def observation(value=8.):
         candidate = DecisionCodec(data.intent, data.variables).decode([2.])
-        plan = data.solver().plan(candidate)  # Literal teacher repairs start 2 -> 0.
+        plan = check_schedule(data.solver().plan(candidate))  # The fixture repairs the preferred start from 2 to 0.
         evaluation = PlanEvaluation(name='saved', schedule=plan, feasible=True,
             twin=TwinRunResult(name='saved-twin', schedule=plan, success=True,
                 executed_actions=plan.actions, feedback=DynamicConstraintFeedback(name='ready')),
@@ -174,13 +175,13 @@ def test_archive_damage_is_rejected_before_model(outer_protocol, damage):
     assert not data.loads and not data.events
 
 
-@pytest.mark.parametrize('damage,reason', [('ood', '0561_L1_CANDIDATE_OOD'), ('load', 'MODEL_LOAD_FAILED'),
+@pytest.mark.parametrize('damage,reason', [('ood', '0561_L1_CANDIDATE_OOD'), ('load', '0705_MODEL_INFERENCE_FAILED'),
     ('source', '0566_L1_OBJECTIVE_SOURCE_MISMATCH'), ('prediction', '0712_MODEL_PREDICTION_INVALID')])
 def test_fallback_returns_original_pool_order_without_false_predictions(outer_protocol, monkeypatch, damage, reason):
     data = outer_protocol
     if damage == 'ood': data.bundle.ood = lambda *a, **kw: {'detected': True}
     elif damage == 'load':
-        def fail(*a, **kw): raise PlannerError(reason, 'literal')
+        def fail(*a, **kw): raise OSError('Fixture model weights are unavailable')
         monkeypatch.setattr(inference, 'ModelBundle', fail)
     elif damage == 'source': data.bundle.contract['head_label_sources']['objective:score']['label_source']['definition']['unit'] = 's'
     else: monkeypatch.setattr(inference, 'value_prediction', lambda *a, **kw: {'metrics': {}})

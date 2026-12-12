@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {readJson} from './browser-read.mjs';
 
 const [url,project] = process.argv.slice(2);
 const browser = await chromium.launch({args:['--disable-dev-shm-usage']});
@@ -24,9 +25,21 @@ try {
   await board.goto(url+'/workbench/');
   await board.getByLabel('Рабочая ветвь').fill('receiver-notes');
   await button(board.locator('[data-project-id="'+project+'"]'),'Открыть рабочую ветвь').click();
-  const graphName=board.getByLabel('Название графа');
-  await expect(graphName).toBeEditable();
-  await graphName.fill('draft-gain-estimate');
+  const branchUrl='/api/v1/projects/'+project+'/branches/receiver-notes';
+  await button(board,'Вычисления').click();
+  const initial=await readJson(board,branchUrl);
+  const previous=Object.keys(initial.project.items[initial.active_workflow]?.steps ?? {});
+  const canvas=board.locator('.canvas[aria-label="Схема вычислений"]');
+  const nodes=canvas.locator('.react-flow__node[data-id^="step_"]');
+  const objects=board.getByRole('tab',{name:'Объекты',exact:true});
+  if(await objects.getAttribute('aria-selected')!=='true') await objects.click();
+  await expect(nodes).toHaveCount(previous.filter(id=>id.startsWith('step_')).length);
+  await board.getByLabel('Поиск операции').fill('inspect');
+  await board.locator('[data-operation="inspect"]').click();
+  await expect(nodes).toHaveCount(previous.filter(id=>id.startsWith('step_')).length+1);
+  const draftId=(await nodes.evaluateAll(items=>items.map(node=>node.dataset.id))).find(id=>!previous.includes(id));
+  assert.ok(draftId);
+  const draft=canvas.locator('[data-id="'+draftId+'"]');
 
   await button(owner.locator('[data-project-id="'+project+'"]'),'Участники и доступ').click();
   async function setScope(full) {
@@ -42,14 +55,19 @@ try {
   await expect(member.getByRole('alert')).toBeVisible({timeout:12000});
   await expect(button(member,'calibration.csv')).toHaveCount(0);
   await expect(member.locator('[data-file-hash]')).toHaveCount(0);
-  await expect(graphName).toBeDisabled();
-  await expect(graphName).toHaveValue('workflow');
+  await button(board,'Вычисления').click();
+  await expect(draft).toHaveCount(0);
+  await expect(button(board,'Сохранить вычисления')).toBeDisabled();
+  assert.equal((await readJson(board,branchUrl)).active_workflow,null);
   // A change of read scope starts a new editor view; returning to the old scope restores its draft.
   await setScope(true);
-  await expect(graphName).toHaveValue('draft-gain-estimate',{timeout:12000});
+  await button(board,'Вычисления').click();
+  await expect(draft).toBeVisible({timeout:12000});
+  assert.equal((await readJson(board,branchUrl)).revision,initial.revision);
   await expect(button(member,'calibration.csv')).toBeVisible();
   await setScope(false);
-  await expect(graphName).toHaveValue('workflow');
+  await expect.poll(async()=> (await readJson(board,branchUrl)).active_workflow).toBeNull();
+  await expect(draft).toHaveCount(0);
   await button(member,'К проектам').click();
   await expect(card).toBeVisible();
   await expect(button(card,'Входные файлы')).toHaveCount(0);

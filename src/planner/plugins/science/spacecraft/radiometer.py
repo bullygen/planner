@@ -87,7 +87,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
                     raise PlannerError("RADIOMETER_CONFIG_INVALID", "Поток источника не может быть отрицательным")
                 truth.append(value)
             except PlannerError as error:
-                if error.code not in {"PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"}:
+                if error.symbol not in {"PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"}:
                     raise
                 truth.append(None)
                 unknown_parameters.append({"target_id": key[0], "band": key[1], "reason": error.code})
@@ -121,7 +121,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
                 try:
                     receiver = model.receiver_values(registry, config["receivers"][band])
                 except PlannerError as error:
-                    if error.code not in {"PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"}:
+                    if error.symbol not in {"PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"}:
                         raise
                     excluded.append(entry | {"reason": error.code})
                     continue

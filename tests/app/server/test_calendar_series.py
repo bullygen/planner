@@ -237,9 +237,17 @@ def test_discrete_exposures_preserve_station_and_band_and_break_between_scans():
 
 
 def test_radiometer_channels_break_between_the_actual_usable_exposures():
-    from aps_app.projects.calendar_channels import sample_channel
+    from aps_app.projects.calendar_channels import discover, sample_channel
     rows = [{'time_s':t, 'usable_intervals_s':[[t,t+2],[t+3,t+4]],
-             'channel_flux_jy':[3.,5.]} for t in (10.,50.)]
+             'channel_flux_jy':[3.,5.], 'exposure_s':3.} for t in (10.,50.)]
+    fields = {}
+    list(discover(rows, 'measure/', 'Измерения', 'receiver', {'exposure_s':'s'}, fields))
+    exposure = fields[('exposure_s',), 'number']
+    assert (exposure['id'], exposure['label'], exposure['unit']) == ('measure/number/["exposure_s"]','Экспозиция','s')
+    samples = sample_channel(rows, ('exposure_s',), kind='number',
+                             reduce=lambda stream:window_groups(stream,0,55,line_context=True))
+    assert samples['groups'][0]['label'] == 'Экспозиция'
+    assert samples['groups'][0]['points'] == [(10.,3.),(50.,3.)]
     data = sample_channel(rows,('channel_flux_jy',None),kind='number',usable_intervals=True,
                           reduce=lambda stream:window_groups(stream,0,55,line_context=True))
     for group, flux in zip(data['groups'],(3.,5.),strict=True):
@@ -247,9 +255,17 @@ def test_radiometer_channels_break_between_the_actual_usable_exposures():
 
 
 def test_interval_integrated_signal_is_plotted_at_last_contributing_exposure_end():
-    from aps_app.projects.calendar_channels import measurement_rows, sample_channel
+    from aps_app.projects.calendar_channels import discover, label, measurement_rows, sample_channel
     row={'intervals_s':[[2.,3.],[8.,9.]],'signal':4.,'received_at_s':14.}
-    assert list(measurement_rows([row],{'intervals_s':'s'}))==[{**row,'time_s':9.,'start_s':8.,'end_s':9.}]
+    fields = {}
+    observed = list(discover(measurement_rows([row],{'intervals_s':'s'}), '', 'Измерения', 'receiver',
+                             {'intervals_s':'s'}, fields))
+    assert observed == [{**row,'time_s':9.,'start_s':8.,'end_s':9.}]
+    interval = fields[('intervals_s',None,None),'number']
+    assert (interval['label'],interval['unit']) == ('Границы интервалов','s')
+    assert label(('reference_exposure_s',)) == 'Опорная экспозиция'
+    assert label(('usable_intervals_s',)) == 'Границы полезных интервалов'
+    assert label(('reference_usable_intervals_s',)) == 'Границы полезных интервалов опорной экспозиции'
     rows=measurement_rows([row,{**row,'intervals_s':[[12.,14.]]}],{'intervals_s':'s'})
     data=sample_channel(rows,('signal',),kind='number',timed_exposures=True,
                         reduce=lambda stream:window_groups(stream,0,15,line_context=True))
@@ -267,3 +283,15 @@ def test_recorded_baseline_delays_have_gaps_between_scan_clocks():
                         reduce=lambda stream:window_groups(stream,0,90,line_context=True))
     assert data['groups'][0]['points']==[(12.,1e-5),(14.,None),(82.,1e-5)]
     assert 'start_s' not in samples[0]
+
+
+def test_s09_visibility_offset_uses_the_precision_of_the_ticks():
+    from math import ulp
+    from aps_app.projects.calendar_axes import axis_ticks, _offset_label
+
+    locations = [3.042902, 3.042904, 3.042906]
+    axis = axis_ticks(3.042901, 3.0429065, locations=locations)
+    assert axis['values'] == locations
+    assert axis['offset'] == 3.0429000000000004
+    assert axis['note'] == '×10⁻⁶ + 3,0429'
+    assert _offset_label(axis['offset'], ulp(axis['offset'])) == '+ 3,0429000000000004'

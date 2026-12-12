@@ -14,8 +14,9 @@ import threading
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 
+from aps_app.code.physical_sources import preserve_json_numbers
 from aps_app.db.schema import (
     accounts,
     auth_tokens,
@@ -34,7 +35,7 @@ from aps_app.projects.events import append_event, deliver_job_events, public_eve
 from aps_app.projects.history import ProjectHistory
 from aps_app.projects.forks import ProjectForks
 from aps_app.projects.sharing import ProjectSharing
-from aps_app.projects.reviews import ProjectReviews
+from aps_app.projects.reviews import ProjectReviews, _ancestors
 from planner import MissionPlanner
 from planner.workflow import PIPELINE_OPERATIONS, request_operations
 from planner.domain import DataProduct, ArtifactRef, MissionProject
@@ -48,30 +49,6 @@ MANAGED_PREFIX = 'aps_'
 def wire(value):
     return json_bytes(value).decode()
 
-
-def preserve_json_numbers(original, edited):
-    """Recover the native JSON number type of unchanged fields after a browser round-trip."""
-    if type(original) in (int,float) and type(edited) in (int,float):
-        if original == edited:
-            return original
-        if type(original) is int and abs(original)>2**53-1:
-            try:
-                if float(original) == edited:
-                    return original
-            except OverflowError:
-                pass
-        return edited
-    if isinstance(original,dict) and isinstance(edited,dict):
-        return {key: preserve_json_numbers(original[key],value) if key in original else value
-                for key,value in edited.items()}
-    if isinstance(original,list) and isinstance(edited,list):
-        if all(isinstance(row,dict) and isinstance(row.get('id'),str) for row in original+edited):
-            by_id = {row['id']:row for row in original}
-            if len(by_id)==len(original) and len({row['id'] for row in edited})==len(edited):
-                return [preserve_json_numbers(by_id[row['id']],row) if row['id'] in by_id else row for row in edited]
-        if len(original)==len(edited):
-            return [preserve_json_numbers(a,b) for a,b in zip(original,edited)]
-    return edited
 
 
 class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReviews):
@@ -118,6 +95,25 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if result.fingerprint() != row['fingerprint'] or result.name != project_id:
             raise PlannerError('REVISION_INTEGRITY', 'Не совпала идентичность сохранённой ревизии')
         return result
+
+    @staticmethod
+    def _active_workflow(connection, row, document):
+        items = document['items']
+        paths = {encode(('items', name)): name for name, item in items.items()
+                 if item.get('type') == 'PipelineDefinition'}
+        if len(paths) < 2:
+            return next(iter(paths.values()), None)
+        # Older projects can carry several named declarations. Resolve the
+        # latest accepted scheme on this revision's own ancestry.
+        project = row['project_id']
+        chain = _ancestors(project, row['id'], 'workflow_ancestors')
+        ref = connection.execute(select(events.c.entity_ref).join_from(chain, events, events.c.revision == chain.c.id)
+            .where(events.c.project_id == project, events.c.kind == 'graph.changed', events.c.entity_ref.in_(paths))
+            .order_by(chain.c.depth, events.c.cursor.desc()).limit(1)).scalar_one_or_none()
+        if ref is not None:
+            return paths[ref]
+        original = items.get('metadata', {}).get('provenance', {}).get('scenario_graph')
+        return original if original in paths.values() else None
 
     def _revision_inputs(self, project_id, row):
         raw = row['model_inputs_ref']
@@ -249,10 +245,14 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             row = self._revision(connection, project_id, revision or branch['head_revision'])
             project = self._snapshot(project_id, row)
             document = project.to_dict()
+            workflow = self._active_workflow(connection, row, document)
+            if workflow is not None and not contains(access['read_paths'], encode(('items', workflow))):
+                workflow = None
             return {**self._input_preview(project_id, row, access, document),
                     'project_id': project_id, 'branch_id': branch_id, 'revision': row['id'],
                     'head_revision': branch['head_revision'], 'protected': bool(branch['protected']),
                     'is_branch_owner': branch['owner'] == actor,
+                    'active_workflow': workflow,
                     'project': project_view(document, access['read_paths']), 'access': access}
 
     def membership_page(self, project_id, actor, *, candidates=False, search='', offset=0, limit=30):
@@ -264,13 +264,17 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             require(own, 'members')
             if project['owner'] != actor:
                 raise PlannerError('PROJECT_FORBIDDEN', 'Список доступен владельцу проекта')
+            # Number before filtering so a person keeps the same label in search and on the roster.
+            directory = select(accounts.c.id, accounts.c.username, accounts.c.active, accounts.c.deleted,
+                func.row_number().over(order_by=(accounts.c.created, accounts.c.id)).label('account_number')).subquery()
             if candidates:
-                query = select(accounts.c.id, accounts.c.username).where(accounts.c.active == 1, accounts.c.deleted == 0,
-                    ~accounts.c.id.in_(select(members.c.user_id).where(members.c.project_id == project_id)),
-                    accounts.c.username.icontains(search, autoescape=True)).order_by(accounts.c.username)
+                query = select(directory.c.id, directory.c.username, directory.c.account_number).where(
+                    directory.c.active == 1, directory.c.deleted == 0,
+                    ~directory.c.id.in_(select(members.c.user_id).where(members.c.project_id == project_id)),
+                    directory.c.username.icontains(search, autoescape=True)).order_by(directory.c.username)
             else:
-                query = select(members.c.user_id.label('id'), accounts.c.username, members.c.policy
-                    ).outerjoin(accounts, accounts.c.id == members.c.user_id).where(members.c.project_id == project_id
+                query = select(members.c.user_id.label('id'), directory.c.username, directory.c.account_number, members.c.policy
+                    ).outerjoin(directory, directory.c.id == members.c.user_id).where(members.c.project_id == project_id
                     ).order_by(members.c.user_id)
             rows = connection.execute(query.offset(offset).limit(limit + 1)).mappings().all()
             users = [dict(row) for row in rows[:limit]]
@@ -535,6 +539,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
                 return finish(connection, {'status': 'invalid', 'code': error.code, 'draft_id': draft_id})
             journal_path = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
+            revised_workflow = (entity['name'] if source_document is not None
+                                and before['items'].get(entity['name'], {}).get('type') == 'PipelineDefinition' else None)
             planner = MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal_path)
             try:
                 if code_edit:
@@ -545,7 +551,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     except PlannerError as error:
                         connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
                         return finish(connection, {'status': 'invalid', 'code': error.code, 'draft_id': draft_id})
-                response = planner.configure(project, entity=entity, raise_on_error=False)
+                response = planner.configure(project, entity=entity, raise_on_error=False,
+                                             **({'workflow_revision': True} if revised_workflow else {}))
             finally:
                 planner.close()
             if not response.ok:
@@ -553,7 +560,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     status='invalid', error_code='0218_CONFIGURATION_INVALID'))
                 return finish(connection, {'status': 'invalid', 'code': '0218_CONFIGURATION_INVALID', 'draft_id': draft_id})
             from planner.domain.publications import validate_publications
-            validate_publications(project, previous=before)
+            validate_publications(project, previous=before, revised_workflow=revised_workflow)
             for changed in changed_paths(before, project.to_dict()):
                 # MSB's checked publication ledger is service metadata. The
                 # caller edits the new entity, never this generated index.
@@ -605,6 +612,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
     def _graph_source(self, connection, project_id, row, project, access, origin, entity, bindings, *, preview=False):
         from aps_app.code.managed import generate, patch
         from aps_app.code.storage import read_source
+        from aps_app.projects.uploads import registered_files
+        def file_names():
+            return registered_files(connection, project_id) if contains(access['read_paths'], '') else {}
         def read_input(name):
             require(access, 'read', path=encode(('items', name)))
             item = project.get_item(name)
@@ -629,7 +639,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 parsed = patch_project(source['manifest'], files, entity, bindings=bindings)
                 if bindings and bindings != source['bindings'] and parsed.manifest.get('physical_worlds'):
                     from aps_app.code.physical_sources import refresh
-                    parsed = refresh(parsed, source['bindings'], bindings, read_input)
+                    parsed = refresh(parsed, source['bindings'], bindings, read_input, registered_files=file_names())
                 return parsed.document()
             else:
                 return patch(source['source_text'], entity).document()
@@ -637,15 +647,21 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             from aps_app.code.project_source import board_program
             require(access, 'read', path='')
             try:
-                return board_program(entity, bindings, read_input=None if preview else read_input).document()
+                return board_program(entity, bindings, read_input=None if preview else read_input, input_files=None if preview else file_names()).document()
             except PlannerError as error:
                 # A non-sequential graph retains the literal PipelineDefinition representation.
                 if error.code not in {'1287_SOURCE_ORDER_UNSUPPORTED', '1296_SOURCE_REFERENCE_UNSUPPORTED', '1298_SOURCE_ROUNDTRIP', '0947_PROJECT_SOURCE_INVALID'}:
                     raise
         return generate(entity).document()
 
-    def preview_world(self, project_id, branch_id, actor, *, revision, entity, source_text=None, previous_source=None):
+    def preview_world(self, project_id, branch_id, actor, *, revision, entity, source_text=None, previous_source=None, file_selection=None):
+        from planner.world_files import file_roles, select_file, selected_files
         from planner.world_source import read_world_source, refresh_world_source, render_world
+        if file_selection is not None and (not isinstance(file_selection,dict)
+                or file_selection and (set(file_selection) != {'owner','role','name'}
+                or not all(isinstance(v,str) for v in file_selection.values()))
+                or source_text is not None or previous_source is not None):
+            raise PlannerError('INPUT_INVALID','Выберите таблицу мира и зарегистрированный файл')
         if not isinstance(entity, dict) or not isinstance(entity.get('name'), str) or not isinstance(entity.get('data'), dict):
             raise PlannerError('INPUT_INVALID', 'Укажите состав мира')
         if any(not isinstance(text, str) or len(text.encode()) > 1_000_000
@@ -664,13 +680,23 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 item = project.get_item(name)
                 if item is not None:
                     models[name] = item.to_dict()
+            from aps_app.projects.uploads import registered_files
+            has_tables = bool(file_roles(entity, models))
+            needs_files = file_selection is not None or has_tables or source_text and 'world.input_file' in source_text
+            choices = registered_files(connection, project_id) if needs_files else {}
         try:
+            if file_selection == {}:
+                return {'roles': file_roles(entity, models, registered_files=choices),
+                        'filenames': sorted(name for name, ref in choices.items() if ref is not None)}
+            if file_selection is not None:
+                return select_file(entity, models, registered_files=choices, **file_selection)
             if source_text is None:
-                preview = render_world(entity, models)
+                preview = render_world(entity, models, explicit_models=has_tables,
+                                       input_files=selected_files(entity, models, choices))
                 if previous_source:
                     preview['source_text'] = refresh_world_source(previous_source, preview['source_text'])
                 return preview
-            return read_world_source(source_text, entity, models)
+            return read_world_source(source_text, entity, models, registered_files=choices)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, SyntaxError, RecursionError) as error:
             raise PlannerError('INPUT_INVALID', f'Проверьте описание мира. {error}') from error
 

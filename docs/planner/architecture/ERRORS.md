@@ -6,6 +6,8 @@
 
 Номера закреплены за именами. При добавлении причины используйте следующий свободный номер в конце списка регистрации.
 
+В расписании режимов ориентации SOAP поле `start_s` задаёт секунды от начала расчёта, а `duration_s` — длительность в секундах. Начало должно быть неотрицательным, длительность — положительной. Адаптер переводит обе границы в календарные отметки UTC. При ручном вводе JSON укажите `start_time` и `stop_time`, например `2026-01-15T12:30:00.000` и `2026-01-15T12:30:05.000`. Конец должен быть позже начала. Обе границы должны попадать в интервал расчёта. В записи `parameters[i]` подставьте индекс из сообщения SOAP.
+
 ## A
 
 | Код | Причина и проверка |
@@ -1370,8 +1372,8 @@
 | `1690_SOAP_NATIVE_1111_INTERVAL` | Некорректное значение interval. |
 | `1691_SOAP_NATIVE_1121_ORBIT_FILE` | Поле orbit_file не удалось прочитать как имя файла. |
 | `1692_SOAP_NATIVE_1131_OUTPUT_STEP` | Некорректное значение output_step. |
-| `1693_SOAP_NATIVE_1140_START_TIME` | Отсутствует обязательное start_time. |
-| `1694_SOAP_NATIVE_1141_START_TIME` | Start_time имеет неверный формат или календарное значение. |
+| `1693_SOAP_NATIVE_1140_START_TIME` | У расчёта SOAP отсутствует начало. Задайте календарную отметку UTC в поле `simulation.start_time`. |
+| `1694_SOAP_NATIVE_1141_START_TIME` | SOAP не прочитал дату или время в `simulation.start_time`. Проверьте формат и существование календарной даты. |
 | `1695_SOAP_NATIVE_1150_STEP` | Отсутствует обязательный integration step. |
 | `1696_SOAP_NATIVE_1151_STEP` | Некорректный integration step. |
 | `1697_SOAP_NATIVE_11_APEX` | Недопустимая вершина пирамиды reaction wheels. |
@@ -1423,40 +1425,40 @@
 | `1743_SOAP_NATIVE_1461_REACTION_WHEELS_COUNT` | Некорректное число reaction wheels. |
 | `1744_SOAP_NATIVE_1461_REACTION_WHEELS_PARAMETERS` | Число parameter blocks reaction wheels некорректно. |
 | `1745_SOAP_NATIVE_1510_ORBITAL_CONTROL_CORRECTIONS` | Для orbital corrections не задан count. |
-| `1746_SOAP_NATIVE_1510_ORBITAL_CONTROL_CORRECTIONS_ITEM_START_TIME` | У коррекции отсутствует start_time. |
-| `1747_SOAP_NATIVE_1510_ORBITAL_CONTROL_CORRECTIONS_ITEM_STOP_TIME` | У коррекции отсутствует stop_time. |
+| `1746_SOAP_NATIVE_1510_ORBITAL_CONTROL_CORRECTIONS_ITEM_START_TIME` | В записи орбитальной коррекции отсутствует начало. Заполните `start_time`. |
+| `1747_SOAP_NATIVE_1510_ORBITAL_CONTROL_CORRECTIONS_ITEM_STOP_TIME` | В записи орбитальной коррекции отсутствует конец. Заполните `stop_time`. |
 | `1748_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_COUNT` | Некорректное число orbital corrections. Лишняя кавычка есть в фактическом выводе. |
 | `1749_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_ITEM` | Некорректен pulse/параметры конкретной orbital correction. |
-| `1750_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_ITEM_START_TIME` | Некорректный start_time коррекции. |
-| `1751_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_ITEM_STOP_TIME` | Некорректный stop_time коррекции. |
+| `1750_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_ITEM_START_TIME` | SOAP не прочитал начало орбитальной коррекции. В указанной записи проверьте календарную дату и время в `start_time`. |
+| `1751_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_ITEM_STOP_TIME` | SOAP не прочитал конец орбитальной коррекции. В указанной записи проверьте календарную дату и время в `stop_time`. |
 | `1752_SOAP_NATIVE_1511_ORBITAL_CONTROL_CORRECTIONS_PARAMETERS` | Массив corrections не соответствует count. |
 | `1753_SOAP_NATIVE_1610_DUMP_COUNT` | В dump не задан count. |
-| `1754_SOAP_NATIVE_1610_DUMP_ITEM` | У dump-режима отсутствует обязательное время начала. У dump-режима отсутствует обязательное время окончания. |
+| `1754_SOAP_NATIVE_1610_DUMP_ITEM` | У разгрузки маховиков отсутствует одна из границ. Задайте `start_time` и `stop_time` в указанной записи. |
 | `1755_SOAP_NATIVE_1611_DUMP_COUNT` | Некорректный count dump-режимов. |
-| `1756_SOAP_NATIVE_1611_DUMP_ITEM_START_TIME` | Некорректный start_time dump. |
-| `1757_SOAP_NATIVE_1611_DUMP_ITEM_STOP_TIME` | Некорректный stop_time dump. |
+| `1756_SOAP_NATIVE_1611_DUMP_ITEM_START_TIME` | SOAP не прочитал начало разгрузки маховиков. Проверьте дату и время UTC в `dump.parameters[i].start_time`. |
+| `1757_SOAP_NATIVE_1611_DUMP_ITEM_STOP_TIME` | SOAP не прочитал конец разгрузки маховиков. Укажите дату и время UTC в `dump.parameters[i].stop_time`. |
 | `1758_SOAP_NATIVE_1611_DUMP_PARAMETERS` | Массив dump parameters не соответствует count. |
 | `1759_SOAP_NATIVE_1620_SCAN_MOTION_COUNT` | В scan_motion не задан count. |
-| `1760_SOAP_NATIVE_1620_SCAN_MOTION_ITEM` | У scan-режима отсутствует обязательное время начала. У scan-режима отсутствует обязательное время окончания. |
+| `1760_SOAP_NATIVE_1620_SCAN_MOTION_ITEM` | У сканирования отсутствует одна из границ. Заполните `start_time` и `stop_time` в указанной записи. |
 | `1761_SOAP_NATIVE_1620_SCAN_MOTION_ITEM_VELOCITY` | У scan mode не задан velocity. |
 | `1762_SOAP_NATIVE_1621_SCAN_MOTION_COUNT` | Некорректный count scan modes. |
-| `1763_SOAP_NATIVE_1621_SCAN_MOTION_ITEM_START_TIME` | Некорректный start_time scan. |
-| `1764_SOAP_NATIVE_1621_SCAN_MOTION_ITEM_STOP_TIME` | Некорректный stop_time scan. |
+| `1763_SOAP_NATIVE_1621_SCAN_MOTION_ITEM_START_TIME` | SOAP не прочитал начало сканирования. Проверьте дату и время UTC в `scan_motion.parameters[i].start_time`. |
+| `1764_SOAP_NATIVE_1621_SCAN_MOTION_ITEM_STOP_TIME` | SOAP не прочитал конец сканирования. Укажите дату и время UTC в `scan_motion.parameters[i].stop_time`. |
 | `1765_SOAP_NATIVE_1621_SCAN_MOTION_ITEM_VELOCITY` | Некорректный трёхкомпонентный velocity scan. |
 | `1766_SOAP_NATIVE_1621_SCAN_MOTION_PARAMETERS` | Массив scan parameters не соответствует count. |
 | `1767_SOAP_NATIVE_1630_SLEW_MOTION_COUNT` | В slew_motion не задан count. |
-| `1768_SOAP_NATIVE_1630_SLEW_MOTION_ITEM` | У slew-режима отсутствует обязательное время начала. У slew-режима отсутствует обязательное время окончания. |
+| `1768_SOAP_NATIVE_1630_SLEW_MOTION_ITEM` | У разворота аппарата отсутствует одна из границ. Заполните `start_time` и `stop_time` в указанной записи. |
 | `1769_SOAP_NATIVE_1630_SLEW_MOTION_ITEM_QUATERNION` | У slew mode не задан целевой quaternion. |
 | `1770_SOAP_NATIVE_1631_SLEW_MOTION_COUNT` | Некорректный count slew modes. |
 | `1771_SOAP_NATIVE_1631_SLEW_MOTION_ITEM_QUATERNION` | Некорректный quaternion slew. |
-| `1772_SOAP_NATIVE_1631_SLEW_MOTION_ITEM_START_TIME` | Некорректный start_time slew. |
-| `1773_SOAP_NATIVE_1631_SLEW_MOTION_ITEM_STOP_TIME` | Некорректный stop_time slew. |
+| `1772_SOAP_NATIVE_1631_SLEW_MOTION_ITEM_START_TIME` | SOAP не прочитал начало разворота. Проверьте дату и время UTC в `slew_motion.parameters[i].start_time`. |
+| `1773_SOAP_NATIVE_1631_SLEW_MOTION_ITEM_STOP_TIME` | SOAP не прочитал конец разворота. Укажите дату и время UTC в `slew_motion.parameters[i].stop_time`. |
 | `1774_SOAP_NATIVE_1631_SLEW_MOTION_PARAMETERS` | Массив slew parameters не соответствует count. |
 | `1775_SOAP_NATIVE_1640_STOP_MOTION` | В stop_motion не задан count. |
-| `1776_SOAP_NATIVE_1640_STOP_MOTION_ITEM` | У stop-режима отсутствует обязательное время начала. У stop-режима отсутствует обязательное время окончания. |
+| `1776_SOAP_NATIVE_1640_STOP_MOTION_ITEM` | У режима остановки отсутствует одна из границ. Заполните `start_time` и `stop_time` в указанной записи. |
 | `1777_SOAP_NATIVE_1641_STOP_MOTION_COUNT` | Некорректный count stop modes. |
-| `1778_SOAP_NATIVE_1641_STOP_MOTION_ITEM_START_TIME` | Некорректный start_time stop. |
-| `1779_SOAP_NATIVE_1641_STOP_MOTION_ITEM_STOP_TIME` | Некорректный stop_time stop. |
+| `1778_SOAP_NATIVE_1641_STOP_MOTION_ITEM_START_TIME` | SOAP не прочитал начало режима остановки. Проверьте дату и время UTC в `stop_motion.parameters[i].start_time`. |
+| `1779_SOAP_NATIVE_1641_STOP_MOTION_ITEM_STOP_TIME` | SOAP не прочитал конец режима остановки. Укажите дату и время UTC в `stop_motion.parameters[i].stop_time`. |
 | `1780_SOAP_NATIVE_1641_STOP_MOTION_PARAMETERS` | Массив stop parameters не соответствует count. |
 | `1781_SOAP_NATIVE_1711_GRAVITY_FORCE` | Некорректный флаг gravity_force. |
 | `1782_SOAP_NATIVE_1721_GRAVITY_ORDER` | Некорректный gravity_order. |

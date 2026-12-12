@@ -17,16 +17,17 @@ try {
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.locator('[data-project-id="'+submitted.job.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
-  const objects = page.getByRole('tab', { name: 'Объекты', exact: true });
-  await objects.click();
-  await page.locator('.object-list').getByRole('button', { name: 'sdk-program PipelineDefinition', exact: true }).click();
-  if (await objects.getAttribute('aria-selected') === 'true') await objects.click();
+  const branchURL = url + '/api/v1/projects/' + submitted.job.project_id + '/branches/work';
+  const before = await (await page.request.get(branchURL)).json();
+  expect(before.active_workflow).toBe('sdk-program');
+  expect(before.revision).toBe(submitted.job.revision);
+  await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
   for (const id of Object.keys(submitted.source_map)) {
     await expect(page.locator('.react-flow__node[data-id="' + id + '"]')).toHaveCount(1);
   }
   await page.locator('.react-flow__node[data-id="measure_a"]').click();
   await page.getByRole('button', { name: 'IDE', exact: true }).click();
-  await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();
+  await page.getByText('Принятый код вычислений', { exact: true }).click();
   const navigation = page.getByRole('navigation', { name: 'Шаги в исходнике' });
   await expect(navigation.getByRole('button', { name: 'measure_a', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const text = page.getByRole('textbox', { name: 'main.py', exact: true });
@@ -36,18 +37,21 @@ try {
   const seed = page.getByLabel('Seed реализации измерений', { exact: false });
   await expect(seed).toHaveValue('17');
   await seed.fill('29');
-  await page.getByLabel('Название графа', { exact: true }).fill('board-program-29');
   const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
   const response = await saving;
   if (!response.ok()) throw new Error(await response.text());
   const receipt = await response.json();
-  await expect(page.locator('.status-strip')).toContainText('Граф сохранён');
+  const after = await (await page.request.get(branchURL)).json();
+  expect(after.revision).toBe(receipt.revision);
+  expect(after.revision).not.toBe(before.revision);
+  expect(after.active_workflow).toBe(before.active_workflow);
+  expect(after.project.items[after.active_workflow].steps.measure_a.attributes.seed).toBe(29);
   if (errors.length) throw new Error(errors.join('\n'));
   await page.screenshot({ path: path.join(output, 'sdk-board.png') });
   await writeFile(path.join(output, 'sdk-board.json'), JSON.stringify({ status: 'PASS', browser: browser.version(),
     source_revision: submitted.job.revision, source_sha256: submitted.source_hash, revision: receipt.revision,
-    graph: 'board-program-29', node: 'measure_a', previous_seed: 17, seed: 29, errors }, null, 2));
+    graph: after.active_workflow, node: 'measure_a', previous_seed: 17, seed: 29, errors }, null, 2));
 } finally {
   await writeFile(path.join(output, 'sdk-board-page.txt'), await page.locator('body').innerText());
   await browser.close();

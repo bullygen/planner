@@ -17,8 +17,12 @@ from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 from planner import MissionPlanner
 from planner.domain import Goals, MissionProject
+from planner.physics.astrometry.ariadna_sampling import orbit_sampling_offsets
 from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
+
+DELAY_BLOCK_S = 0.2
+DELAY_SAMPLE_S = 0.1
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -452,7 +456,12 @@ def make_experiment():
     value["mounts"].append(
         {**deepcopy(value["mounts"][0]), "instrument_id": "second-receiver", "carrier_id": "second-body"}
     )
-    value["observations"][0]["instrument_ids"].append("second-receiver")
+    observation = value["observations"][0]
+    observation["instrument_ids"].append("second-receiver")
+    # Обе орбиты должны покрывать опорные узлы полинома до и после всей экспозиции.
+    duration = observation["duration_s"]
+    first, last = orbit_sampling_offsets(duration, DELAY_BLOCK_S, DELAY_SAMPLE_S)
+    observation["window_s"] = [-first, value["horizon_s"] - (last - duration)]
     value["objectives"] = [
         {
             "name": "observing_time",
@@ -513,8 +522,8 @@ def delay_polynomials(planner, execution, *, ephemeris_path=None, eop_path=None,
         "orbit_max_gap_s": 5.0,
         **({"file_refs": file_refs} if file_refs is not None else
            {"ephemeris_path": str(ephemeris_path), "eop_path": str(eop_path)}),
-        "block_s": 0.2,
-        "sample_s": 0.1,
+        "block_s": DELAY_BLOCK_S,
+        "sample_s": DELAY_SAMPLE_S,
         "degree": 3,
         "tropo": False,
     }

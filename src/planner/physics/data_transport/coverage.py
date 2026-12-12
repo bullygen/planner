@@ -45,7 +45,8 @@ def _validated(rows):
     return result
 
 
-def _union(intervals):
+def union(intervals):
+    """Объединить смежные и пересекающиеся интервалы."""
     result = []
     for start, end in sorted(intervals):
         if end <= start:
@@ -98,7 +99,7 @@ def received_intervals(rows, *, start_s, end_s, as_of_s):
                     row["received_end_s"] - row["received_start_s"]
                 ) * (row["end_s"] - row["start_s"])
             intervals.append([max(start_s, row["start_s"]), min(end_s, end)])
-        result = _intersection(result, _union(intervals))
+        result = _intersection(result, union(intervals))
         if not result:
             break
     return result

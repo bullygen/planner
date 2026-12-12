@@ -311,3 +311,49 @@ def test_explicit_l1_preference_on_a_prepared_world_preserves_its_observational_
     validate_program_origin(repeated)
     assert len(repeated.scenario.config['constraints']) == len(intent.scenario.config['constraints']) + 1
     assert proposal.provenance['system_program']['goal_identities'] == intent.provenance['system_program']['goal_identities']
+
+
+def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_budget():
+    from planner.presets.tracking import make_pair_experiment
+    planner, world = make_pair_experiment(rounds=3)
+    with planner:
+        intent = planner.prepare(world)
+        plan = planner.schedule(intent)
+    assert plan.status == 'FEASIBLE' and not plan.violations
+    assert len(plan.actions) == 12
+    assert plan.diagnostics['physical_checks'] <= intent.scenario.config['system_planning']['max_checks'] == 6
+
+
+def test_contacts_on_a_fractional_clock_keep_available_settling_time():
+    from types import SimpleNamespace
+    from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
+    receipt = {'target_id':'same','receiver':'network','station_id':'dish','request':{'duration_s':.8}}
+    scene = {'scenario':'antennaarray','profile':{'twin':'antenna'},'config':{'stations':[{'station_id':'dish','settle_s':.2}]}}
+    system = SimpleNamespace(horizon_s=50.,time_quantum_s=1.,config={'system_programs':{'network':{'intent':{'scenario':scene}}},
+        'system_transfers':{'first':receipt,'second':receipt}})
+    callbacks = []
+    install_contact_settling(SimpleNamespace(add_pair_suitability=lambda *args:callbacks.append(args[-1])),system,{'first':0,'second':1})
+    left = SimpleNamespace(start=8,end=9,omitted=False)
+    right = SimpleNamespace(start=9,end=10,omitted=False)
+    assert callbacks[0](left,right) == callbacks[0](right,left) == 1.
+    right.start = left.start
+    assert callbacks[0](left,right) == 0.
+
+
+def test_ground_station_first_turn_depends_on_possible_predecessors():
+    from planner.physics.antenna.antenna import DRIVE_TIME_TOLERANCE_S
+    from planner.plugins.experiment.antenna.system_transfers import station_limits
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+
+    native = demo_intent(scan_count=2)
+    first, second = native.goals.get_items()
+    second.kind, second.target_id = 'receive', 'moving-carrier'
+    mapping = {'sky': [first.name], 'contact': [second.name]}
+    twin = AntennaTwin()
+    mixed = list(station_limits(native, mapping, twin, []))
+    assert len(mixed) == len(native.scenario.config['stations'])
+    assert all(ready == settle - DRIVE_TIME_TOLERANCE_S for ready, settle, _ in mixed)
+    fixed_first = list(station_limits(native, mapping, twin, [('sky', 'contact')]))
+    assert all(ready > settle and set(uses) == {'sky', 'contact'} for ready, settle, uses in fixed_first)
+    twin.trajectories = {'moving-carrier': object()}
+    assert list(station_limits(native, mapping, twin, [])) == []

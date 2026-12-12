@@ -211,3 +211,55 @@ def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     with pytest.raises(PlannerError, match='GDS_STATE_INVALID'):
         callback.replay([(-1.1, 0., 2.)], 2.)
     assert len(model.calls) == 1
+
+
+def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch):
+    import gds
+
+    study = intent()
+    del study.scenario.config['transition']['duration_grid_s']
+    goals = study.goals.get_items()
+    goal = goals[0]
+    seen = []
+    class ProbeReached(Exception):
+        pass
+
+    def record(records, horizon_s, *args, **kwargs):
+        seen.append((records, horizon_s))
+        raise ProbeReached
+
+    request = gds.DurationRequest()
+    request.after, request.start_seconds, request.state = 0, 0., [1.]
+    for windows, deadline in ((goal.windows, 5.), ([], 18.)):
+        goal.windows = windows
+        report = {}
+        GdsScheduler(spacecraft_twin=ReplayFixture()).compile(study, _callback_report=report)
+        callbacks = report['spacecraft']
+        monkeypatch.setattr(callbacks, 'replay', record)
+        with pytest.raises(ProbeReached):
+            callbacks.transition(request)
+        assert seen[-1] == ([(-1, 0., deadline)], deadline)
+    # GDS has already placed the exposure. Only the time before it is available for the turn.
+    from types import SimpleNamespace
+    placed = SimpleNamespace(after=request.after, start_seconds=request.start_seconds, state=request.state,
+                             context=[0., 3., goal.duration_s], context_version="spacecraft-placement-v1")
+    with pytest.raises(ProbeReached):
+        callbacks.transition(placed)
+    assert seen[-1] == ([(-1, 0., 3.)], 3.)
+
+
+def test_native_search_retains_a_verified_placement_after_the_soap_budget():
+    study = intent()
+    second = study.goals.get('obs-1')
+    second.windows[0].end_s += 1.
+    observations = {}
+    problem, _ = GdsScheduler(spacecraft_twin=ReplayFixture()).compile(study, _callback_report=observations)
+    compiled = problem.compile()
+    assert compiled.domain_sizes == [1, 2]
+    assert compiled.evaluate_summary([0, 0]).feasible
+    callbacks = observations['spacecraft']
+    callbacks.budget = callbacks.native_evaluations
+    assert not compiled.evaluate_summary([0, 1]).feasible
+    assert compiled.evaluate_summary([0, 0]).feasible
+    assert callbacks.native_evaluations == callbacks.budget
+    assert 'TIMEOUT' in callbacks.unconfirmed_statuses

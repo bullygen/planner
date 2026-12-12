@@ -56,7 +56,7 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: new RegExp('^'+scenario) }).click();
   const project=await (await created).json();
   const data=await page.evaluate(async p=>(await fetch('/api/v1/projects/'+p.project_id+'/branches/'+p.branch_id)).json(),project);
-  await expect(page.getByLabel('Название графа')).toHaveValue(project.graph);
+  assert.equal(data.active_workflow,project.graph);
   await expect(page.locator('.world-canvas:visible')).toBeVisible();
   if (scenario==='S05') {
     const world=data.project.items[project.world].data;

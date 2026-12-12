@@ -1,31 +1,25 @@
 # Проверки planner и app
 
-`tests/planner` проверяет библиотеку: модели, физику, локальный MissionPlanner,
-операции, хранение, replay и установленных провайдеров. `tests/app` проверяет
-очередь, HTTP, права, deployment и интерфейс приложения.
+В `tests/planner` проверяют физику, модели, `MissionPlanner`, операции, хранение, воспроизведение расчётов и установленные расширения. В `tests/app` проверяют очередь, HTTP, права, установку и интерфейс приложения.
 
-У каждой группы свой pytest-конфиг и команда запуска:
+Подготовьте отдельную среду для каждого компонента. [Среда planner](../docs/planner/deployment/TESTING.md), [среда app](../docs/app/deployment/TESTING.md)
+
+Укажите путь к тесту или его идентификатор pytest. Каждый компонент использует свою конфигурацию pytest.
 
 ```bash
 python3 scripts/local_check.py -- build/checks/planner/venv/bin/python -I scripts/planner/check_tests.py -- -q tests/planner/runtime/test_msb_public_contract.py
 python3 scripts/local_check.py -- build/checks/app/venv/bin/python -I scripts/app/check_tests.py -- -q tests/app/server/test_queue_store.py
 ```
 
-Как подготовить окружения: [planner](../docs/planner/deployment/TESTING.md)
-и [app](../docs/app/deployment/TESTING.md).
+По умолчанию тесты импортируют установленные пакеты. `--mode source` подключает исходники проверяемого компонента. Для приложения всегда нужен установленный wheel planner. Каждая группа содержит собственные тестовые данные. Они не входят в пакет поставки. Явный путь ограничивает поиск тестов при специальных символах в имени каталога проекта.
 
-App использует установленный wheel planner. Его тесты не добавляют `src/planner`
-в import path и не импортируют тестовые модули библиотеки. Нужные входные
-фикстуры находятся внутри соответствующей группы; они не входят в runtime wheel.
+Для полного прогона используйте `check_batches.py` своего компонента. Выполните `collection`, `prepare`, затем `run` для каждого индекса и `report`. Прежние измерения времени помогают распределить тесты по группам. Итог текущего прогона подтверждают новые отчёты JUnit. Общие команды находятся в `scripts/checks`. `scripts/local_check.py` задаёт пределы ресурсов.
 
-Команды по умолчанию проверяют установленный пакет. `--mode source` явно
-включает исходники только проверяемого компонента; в режиме app библиотека
-всё равно остаётся установленной зависимостью. Обе группы запускаются
-раздельно, с явным каталогом или node IDs. Это также исключает неявный
-collection вне проекта из-за специальных символов в пути checkout.
+Проверьте конструктор и расширение IDE установленной в проекте версией Node.
 
-Для полного прогона используйте `check_batches.py` своего компонента:
-collection, prepare, run для каждого индекса и report. Исторические
-timings служат только разбиению; успех подтверждают новые JUnit-протоколы.
-Общий механизм находится в `scripts/checks`, ресурсный guard —
-в `scripts/local_check.py`. Ограничения guard не меняются.
+```bash
+python3 scripts/local_check.py -- python3 scripts/app/check_web.py test
+python3 scripts/local_check.py -- build/tools/node-v26.13.1-linux-x64/bin/node --test --test-concurrency=1 tests/app/web/workspace-*.test.cjs
+```
+
+Для проверки выбора научного файла запустите `tests/app/web/world-files.mjs` через Node под тем же ограничителем ресурсов. Передайте номер опыта, адрес сервера и путь к исходной таблице C04. В S03 Chromium меняет таблицу на карточке станции и читает сохранённый `world.py`. S01 проверяет палитру мира, S09 — совместную модель интерферометра.

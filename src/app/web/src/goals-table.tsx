@@ -1,4 +1,4 @@
-import {readableName, shownJson} from './presentation.ts';
+import {downloadText, readableName, shownJson} from './presentation.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Entity } from './api.ts';
 import type { WorldActions } from './world-tools.tsx';
@@ -30,9 +30,7 @@ export default function GoalsTable({ entity, close, actions }: { entity: Entity;
   function download() {
     const data = tab === 'goals' ? { source: entity.name, rows: matches.map(row => ({ section: row.section, value: row.value })) }
       : { source: entity.name, sources: sourceMatches };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = tab === 'goals' ? 'goals.json' : 'sources.json'; anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText(tab === 'goals' ? 'goals.json' : 'sources.json', JSON.stringify(data, null, 2), 'application/json');
   }
   return <dialog ref={dialog} className="goals-dialog" aria-labelledby="goals-title" onCancel={event => { event.preventDefault(); close(); }}>
     <header><div><h2 id="goals-title">Программа действий</h2><span>{readableName(entity.name,'Мир')}, заданий {rows.length}, источников {sources.length}</span></div>

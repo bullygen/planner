@@ -19,7 +19,7 @@ try{
   await button('Войти').click();await page.getByLabel('Найти проект').fill(source.project);
   const card=page.locator('[data-project-id="'+source.project+'"]');
   await page.getByLabel('Рабочая ветвь').fill(source.branch);await card.getByRole('button',{name:'Открыть рабочую ветвь'}).click();
-  await button('Календарь').click();const pane=page.getByRole('region',{name:'Календарь расписания'});
+  await button('Расписание').click();const pane=page.getByRole('region',{name:'Расписание',exact:true});
   await pane.getByRole('combobox',{name:/Задание ветви/}).selectOption(source.job_id);
   await expect(pane.locator('.aps-calendar-figure .barlayer').first()).toBeVisible();
   const response=await page.request.get(url+'/api/v1/projects/'+source.project+'/jobs/'+source.job_id+'/calendar');

@@ -26,14 +26,26 @@ def input_catalogue(service, project, actor, *, after, limit):
                 'can_upload': 'edit' in access['capabilities'] and '' in access['write_paths']}
 
 
+def registered_files(connection, project):
+    """List project names for the world editor after its full-project read check."""
+    choices = {}
+    rows = connection.execute(select(project_inputs.c.filename, project_inputs.c.reference).where(
+        project_inputs.c.project_id == project).order_by(project_inputs.c.filename, project_inputs.c.sha256))
+    for name, reference in rows:
+        ref = json.loads(reference)
+        choices[name] = ref if name not in choices or choices[name] == ref else None
+    return choices
+
+
 class InputUpload:
     def __init__(self, service, project, actor, sha256, size_bytes, media_type, filename):
         if (sha256 is not None and not re.fullmatch('[a-f0-9]{64}', sha256) or type(size_bytes) is not int or size_bytes < 0
                 or not re.fullmatch(r'[a-z0-9.+-]{1,64}/[a-z0-9.+-]{1,128}', media_type)):
             raise PlannerError('INPUT_INVALID', 'Нужны SHA-256, размер и MIME-тип файла')
-        if (not filename or len(filename) > 255 or filename in ('.', '..')
-                or '/' in filename or '\\' in filename or not filename.isprintable()):
-            raise PlannerError('INPUT_INVALID', 'Укажите имя входного файла без пути')
+        if (not isinstance(filename, str) or len(filename) > 255 or not filename.isprintable()
+                or '\\' in filename or any(part in ('', '.', '..') or re.match(r'^[a-zA-Z]:', part)
+                                           for part in filename.split('/'))):
+            raise PlannerError('INPUT_INVALID', 'Укажите относительное имя файла в проекте')
         self.service, self.project, self.actor = service, project, actor
         self.expected, self.size, self.media_type, self.filename = sha256, size_bytes, media_type, filename
         self.hash, self.received = hashlib.sha256(), 0
@@ -89,6 +101,13 @@ class InputUpload:
         ref = artifact_reference(checksum, self.size, role='project-input', media_type=self.media_type)
         with store.lock(self.project) as root, self.service.database.transaction(write=True) as connection:
             self._authorize(connection, lock=True)
+            registered = connection.execute(select(project_inputs.c.filename, project_inputs.c.reference).where(
+                project_inputs.c.project_id == self.project, project_inputs.c.sha256 == checksum)).mappings().one_or_none()
+            if registered is None:
+                collision = connection.execute(select(project_inputs.c.sha256).where(
+                    project_inputs.c.project_id == self.project, project_inputs.c.filename == self.filename).limit(1)).first()
+                if collision is not None:
+                    raise PlannerError('INPUT_INVALID', 'Это имя уже занято. Укажите другой путь в проекте')
             destination = safe_path(root, ref.relative_path)
             if destination.exists():
                 store.artifact_path(self.project, ref)
@@ -99,11 +118,12 @@ class InputUpload:
                 fsync_directory(destination.parent)
             else:
                 raise PlannerError('ARTIFACT_CHANGED', 'Ранее принятый артефакт недоступен')
-            exists = connection.execute(select(project_inputs.c.sha256).where(
-                project_inputs.c.project_id == self.project, project_inputs.c.sha256 == checksum)).first()
-            if exists is None:
+            if registered is None:
                 connection.execute(insert(project_inputs).values(project_id=self.project, sha256=checksum, filename=self.filename,
                     reference=json.dumps(ref.to_dict()), created_by=self.actor))
+            else:
+                self.filename = registered['filename']
+                return json.loads(registered['reference'])
         return ref.to_dict()
 
     def close(self):

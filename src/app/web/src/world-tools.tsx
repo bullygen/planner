@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import WorldFiles from './world-files.tsx';
+import ExperimentFields from './experiment-fields.tsx';
+import type {ApplyPhysical} from './world-source.tsx';
 import ContractForm from './contract-forms.tsx';
 import type { DomainContext } from './domain-fields.tsx';
 import type { Entity } from './api.ts';
@@ -12,8 +15,8 @@ import TwinConnectionHelp from './twin-connection-view.tsx';
 import PreparedOrigin from './prepared-origin.tsx';
 import SourceCollection from './source-collection.tsx';
 
-export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;
-  dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; select: (selection: WorldSelection) => void;
+export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
+  dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; applyPhysical: ApplyPhysical; select: (selection: WorldSelection) => void;
   addComponent: (kind: string, roles: string[], title: string) => void; showModel: (name: string) => void;
   save: () => Promise<void>; addWorkflow: () => void; copyModel: (entity: Entity) => void; removeComponent: (id: string) => void;
   prepareModel: (component:Component) => void; connect: (source: string, target: string, kind: string) => void };
@@ -64,6 +67,7 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
     </select>
     <button disabled={!actions.editable || !actions.context?.forms['input:experiment_system']} onClick={actions.start}>Создать мир</button>
     {actions.world && <>
+      <WorldFiles actions={actions}/>
       <p>{readableName(actions.world.name,'Новый состав')}, {actions.dirty ? 'черновик' : 'сохранено'}</p>
       <ConnectedModels actions={actions}/><div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
         onClick={() => actions.addComponent(item.kind, item.roles, item.title)}>+ {item.title}</button>)}</div>
@@ -123,6 +127,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
         {profile.model?.provider_label && <><dt>{profile.model.provider_label}</dt><dd>{profile.provider ?? 'Не задан'}</dd></>}
         <dt>Оценивание, infer</dt><dd>{profile.science ?? 'Не задано'}</dd></dl>
       {profile.estimate?.description && <p>{profile.estimate.description}</p>}
+      <WorldFiles actions={actions} owner={profile.input.name}/>
       <button disabled={!actions.editable} onClick={()=>profile.input===world ? actions.select({section:'system',id:'world'}) : actions.copyModel(profile.input)}>{profile.input===world ? 'Настройки совместной модели' : 'Изменить физический вход'}</button>
     </section>;
   }
@@ -150,10 +155,14 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   }
   if (selection.section === 'model') {
     const model = context.project.items?.[selection.id];
-    return <section className="panel-content"><h2>{readableName(selection.id,'Модель')}</h2><p>Сохранённый вход внешнего цифрового двойника.</p>
+    return <section className="panel-content"><h2>{readableName(selection.id,'Модель')}</h2><p>{actions.privatePreview?'Параметры из открытого файла IDE.':'Сохранённый вход внешнего цифрового двойника.'}</p>
       <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
       {typeof (model?.scenario as any)?.config?.description==='string' && <p>{(model?.scenario as any).config.description}</p>}
       <SurfaceInspector key={selection.id} model={model}/>
+      {model?.type==='ExperimentIntent' && <details><summary>Численные параметры модели</summary>
+        <ExperimentFields data={model} disabled onChange={()=>{}}/>
+      </details>}
+      <WorldFiles actions={actions} owner={selection.id}/>
       <PreparedOrigin context={context} name={selection.id} />
       <button disabled={!actions.editable || !model} onClick={() => actions.copyModel(model as Entity)}>Изменить модель</button>
       <p>Перетащите выход модели на вход физического объекта, затем выберите соответствующий объект модели. Один вход может описывать несколько объектов.</p>

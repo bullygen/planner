@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
+const extensionPath = require.resolve('../../../src/app/ide_extension/extension.cjs');
+const extensionRequire = require('node:module').createRequire(extensionPath);
 
 test('lost save response retries the old file and key after the local editor changes', async () => {
   const commands = new Map(), storage = new Map(), calls = [], errors = [];
@@ -30,9 +32,8 @@ test('lost save response retries the old file and key after the local editor cha
     get: key => storage.get(key), update: async (key, value) => { storage.set(key, value); },
   } };
   const module = { exports: {} };
-  vm.runInNewContext(readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), {
-    module, require: name => name === './presentation.cjs' ? require('../../../src/app/ide_extension/presentation.cjs') : name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
-      : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
+  vm.runInNewContext(readFileSync(extensionPath, 'utf8'), {
+    module, require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client } : extensionRequire(name),
   });
   module.exports.activate(context);
   await commands.get('aps.save')();

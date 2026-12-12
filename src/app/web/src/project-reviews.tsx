@@ -1,3 +1,4 @@
+import {readableName} from './presentation.ts';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -47,17 +48,17 @@ export default function ProjectReviews({ project, branch, revision, user, canPro
     {list.error ? <p role="alert">{String(list.error)}</p> : <>
       {!list.isPending && !rows.length && <p>Предложений нет.</p>}
       {rows.length > 0 && <label>Предложение<select aria-label="Предложение" value={selected} onChange={e => choose(e.target.value)}>
-        <option value="">Выберите предложение</option>{rows.map(r => <option value={r.id} key={r.id}>{r.title}, {r.source_branch}, {status[r.status]}</option>)}
+        <option value="">Выберите предложение</option>{rows.map(r => <option value={r.id} key={r.id}>{readableName(r.title, 'Предложение')}, {readableName(r.source_branch, 'Рабочая ветвь')}, {status[r.status]}</option>)}
       </select></label>}
       {list.hasNextPage && <button onClick={() => void list.fetchNextPage()}>Ещё предложения</button>}
-      {row && <><p>{status[row.status]}, из {row.source_branch} в main</p>
-        <small>Автор, {row.author_name ?? 'Участник проекта'}</small>
-        {row.reviewer && <small>Решение, {row.reviewer_name ?? 'Владелец проекта'}</small>}
+      {row && <><p>{status[row.status]}, из {readableName(row.source_branch, 'рабочей ветви')} в main</p>
+        <small>Автор, {readableName(row.author_name, 'Участник проекта')}</small>
+        {row.reviewer && <small>Решение, {readableName(row.reviewer_name, 'Владелец проекта')}</small>}
         {row.decision_note && <p>{row.decision_note}</p>}
         {row.status === 'OPEN' && <>
           {preview.error ? <p role="alert">{String(preview.error)}</p> : preview.data && <>
-            <p>Изменённые объекты, {preview.data.changed.join(', ')}</p>
-            {!!preview.data.conflicts.length && <p role="alert">Требуется согласование, {preview.data.conflicts.join(', ')}</p>}
+            <p>Изменённые объекты, {preview.data.changed.map(name=>readableName(name,'Объект проекта')).join(', ')}</p>
+            {!!preview.data.conflicts.length && <p role="alert">Требуется согласование, {preview.data.conflicts.map(name=>readableName(name,'Объект проекта')).join(', ')}</p>}
             <details><summary>Сравнить с исходным состоянием</summary>{difference(row.base_revision, row.source_revision)}</details>
             {preview.data.target !== row.base_revision && <details><summary>Сравнить с текущей main</summary>{difference(preview.data.target, row.source_revision)}</details>}
           </>}

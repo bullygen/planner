@@ -1,4 +1,4 @@
-import { when } from './presentation.ts';
+import { readableName, when } from './presentation.ts';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { projectUrl, request } from './api.ts';
@@ -30,15 +30,15 @@ export default function ArticleHistory({ project, path, head, canEdit, onRestore
       {history.isPending && <p role="status">Загрузка истории…</p>}
       {history.error && <p role="alert">{String(history.error)}</p>}
       <ul>{history.data?.versions.map(row => <li key={row.commit}>
-        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Сохранено ' + when(row.created_at) + ', ' + row.author} onClick={() => setCommit(row.commit)}>
+        <button data-commit={row.commit} aria-pressed={commit === row.commit} aria-label={'Сохранено ' + when(row.created_at) + ', ' + readableName(row.author, 'Участник проекта')} onClick={() => setCommit(row.commit)}>
           {when(row.created_at)}</button>
-        <small>{row.author}, {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
+        <small>{readableName(row.author, 'Участник проекта')}, {status[row.sync_status ?? ''] ?? 'Доставка не подтверждена'}</small>
       </li>)}</ul>
       {offset > 0 && <button onClick={() => selectPage(Math.max(0, offset - limit))}>К предыдущей странице</button>}
       {history.data?.next_offset != null && <button onClick={() => selectPage(history.data!.next_offset!)}>Ранее сохранённые изменения</button>}
       {commit && selected.data && !selected.error && <section>
         <label>Сохранённый текст Markdown<textarea readOnly value={selected.data.markdown} rows={7} /></label>
-        <small>Операция {selected.data.subject?.id ?? 'не указана'}</small>
+        <small>Операция {readableName(selected.data.subject?.id,'не указана')}</small>
         {canEdit && <button onClick={() => onRestore(selected.data!, anchor)}>Открыть этот текст в черновике</button>}
       </section>}
       {selected.error && <p role="alert">{String(selected.error)}</p>}

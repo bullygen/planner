@@ -41,17 +41,18 @@ def test_repair_uses_the_predicted_times_and_preserves_the_original_slots(monkey
                 'slot_offsets':[int(t/5) for t in starts], 'fallback':{'used':False}}})
         initial = proposal.to_dict()
         candidate_starts = []
-        repair = gds.min_conflicts
-        def verify_candidate(compiled, assignment, options):
+        repair = gds.solve_gds
+        def verify_candidate(compiled, options, assignment):
             seconds = [compiled.placement(i, choice).start * 5. for i, choice in enumerate(assignment)]
             candidate_starts.extend(seconds)
-            assert seconds[0] >= seconds[1] + actions[1].duration_s
-            return repair(compiled, assignment, options)
+            return repair(compiled, options, assignment)
         with monkeypatch.context() as patch:
-            patch.setattr(gds, 'min_conflicts', verify_candidate)
+            patch.setattr(gds, 'solve_gds', verify_candidate)
             result = GdsScheduler().repair(proposal, DynamicConstraintFeedback(name='test'))
         assert result.status == 'FEASIBLE'
-        assert (candidate_starts[1] == 60. if starts[1] == 60. else candidate_starts[1] < starts[1])
+        assert candidate_starts == starts
+        first, second = sorted(result.actions, key=lambda a: a.start_s)
+        assert first.get_end_s() <= second.start_s
         assert proposal.to_dict() == initial
         assert result.diagnostics['repair_receipt']['input_schedule_hash'] == schedule_hash(proposal)
 

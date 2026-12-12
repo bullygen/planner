@@ -1,7 +1,7 @@
-import { readableName, shownJson } from './presentation.ts';
+import { projectTitles, readableName, shownJson } from './presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Branch, Entity } from './api.ts';
+import type { Branch } from './api.ts';
 import { projectUrl, request } from './api.ts';
 import { keyForTitle, restoredTitle } from './project-intent.ts';
 
@@ -21,25 +21,22 @@ export function SoapTables({tables}: {tables: Branch['soap_tables']}) {
   </details>;
 }
 
-export function SnapshotSource({ endpoint, items }: { endpoint: (graph: string) => string; items: Record<string, Entity> }) {
-  const [graph, setGraph] = useState(''), [file, setFile] = useState('');
-  const url = graph ? endpoint(graph) : '';
-  const source = useQuery({ queryKey: ['snapshot-source', url], enabled: !!url, queryFn: () => request<Source>(url),
+export function SnapshotSource({ url }: { url: string }) {
+  const [open, setOpen] = useState(false), [file, setFile] = useState('');
+  const source = useQuery({ queryKey: ['snapshot-source', url], enabled: open, queryFn: () => request<Source>(url),
     staleTime: 0, gcTime: 0 });
-  const graphs = Object.entries(items).filter(([, row]) => row.type === 'PipelineDefinition');
-  if (!graphs.length) return null;
   const value = source.error ? undefined : source.data;
   const files = value?.files ?? (value ? { [value.source_path ?? 'workflow.py']: value.source_text } : {});
   const selected = file || value?.source_path || Object.keys(files)[0];
-  return <section><label>Исходный код графа<select aria-label="Исходный код графа" value={graph} onChange={e => { setGraph(e.target.value); setFile(''); }}>
-    <option value="">Выберите граф</option>{graphs.map(([id],i) => <option key={id} value={id}>{readableName(id,'Граф '+(i+1))}</option>)}</select></label>
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>Код вычислений</summary>
+    {open && source.isPending && <p role="status">Загрузка кода…</p>}
     {source.error && <p role="alert">{String(source.error)}</p>}
     {value && <><label>Файл<select value={selected} onChange={e => setFile(e.target.value)}>
       {Object.keys(files).map((name,i) => <option key={name} value={name}>{readableName(name,'Файл '+(i+1))}</option>)}</select></label>
       <pre>{snapshotText(selected, files[selected])}</pre>
 
       {value.manifest != null && <details><summary>aps-project.json</summary><pre>{shownJson(value.manifest)}</pre></details>}</>}
-  </section>;
+  </details>;
 }
 
 export function PublicationSettings({ project, revision }: { project: string; revision: string }) {
@@ -58,7 +55,7 @@ export function PublicationSettings({ project, revision }: { project: string; re
   if (state.error) return <p role="alert">{String(state.error)}</p>;
   return <section aria-label="Публикация проекта" data-revision={state.data?.revision}><h3>Публикация проекта</h3>
     <p>{state.data?.revision ? (state.data.revision === revision ? 'Выбранный снимок опубликован' : 'Опубликован другой снимок') : 'Приватный проект'}</p>
-    <p>Пользователи этой установки APS смогут открыть выбранный снимок и исходники его графов.</p>
+    <p>Пользователи этой установки APS смогут открыть выбранный снимок и код вычислений.</p>
     <button disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}>Опубликовать выбранный снимок</button>
     {state.data?.revision && <button disabled={busy} onClick={() => void change(null)}>Снять публикацию</button>}
     {error && <p role="alert">{error}</p>}
@@ -91,8 +88,8 @@ export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (p
       '/api/v1/public-projects?' + new URLSearchParams({ after: pageParam, search })), getNextPageParam: page => page.next_after });
   return <section aria-label="Публичные проекты"><h2>Публичные проекты</h2>
     {listing.error ? <p role="alert">{String(listing.error)}</p> : <>
-      <ul className="project-list">{listing.data?.pages.flatMap(p => p.projects).map(row => <li key={row.id}>
-        <div><strong>{readableName(row.title)}</strong></div>
+      <ul className="project-list">{projectTitles(listing.data?.pages.flatMap(p => p.projects) ?? []).map(row => <li key={row.id}>
+        <div><strong>{row.title}</strong></div>
         <button onClick={() => onOpen(row)}>Открыть публикацию</button></li>)}</ul>
       {listing.data && !listing.data.pages[0].projects.length && <p>{search ? 'По этому запросу публикаций нет.' : 'Опубликованных проектов нет.'}</p>}
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё публикации</button>}
@@ -105,13 +102,14 @@ export function PublishedProject({ info, user, onBack, onCopy }: { info: Publish
   const access = useQuery({ queryKey: ['published-access', info.id, info.revision],
     queryFn: () => request<{ scope_key: string }>(root + '/status'), refetchInterval: 4000, refetchIntervalInBackground: true, gcTime: 0 });
   const view = useQuery({ queryKey: ['published', info.id, info.revision, access.data?.scope_key], enabled: !!access.data && !access.error,
-    queryFn: () => request<{ project: Branch['project']; soap_tables?: Branch['soap_tables']; title: string; revision: string; full_read: boolean }>(root), gcTime: 0 });
+    queryFn: () => request<{ project: Branch['project']; soap_tables?: Branch['soap_tables']; title: string; revision: string;
+      full_read: boolean; active_workflow: string | null }>(root), gcTime: 0 });
   return <main className="projects project-history"><header><h1>Опубликованный проект</h1><button onClick={onBack}>К проектам</button></header>
     {access.error || view.error ? <p role="alert">{String(access.error ?? view.error)}</p> : view.data && <><h2>{view.data.title}</h2>
 
       <details><summary>Снимок конфигурации</summary><pre>{shownJson(view.data.project)}</pre></details>
       <SoapTables tables={view.data.soap_tables} />
-      {view.data.full_read && <SnapshotSource items={view.data.project.items ?? {}} endpoint={g => root + '?graph=' + encodeURIComponent(g)} />}
+      {view.data.full_read && view.data.active_workflow && <SnapshotSource url={root + '?graph=' + encodeURIComponent(view.data.active_workflow)} />}
       {view.data.full_read && <ForkForm project={info.id} revision={info.revision} user={user} onCopy={onCopy} />}
     </>}
   </main>;

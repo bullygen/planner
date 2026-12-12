@@ -1,10 +1,11 @@
-import {technicalField} from './presentation.ts';
+import {readableName, shownJson, technicalField} from './presentation.ts';
 import { Component, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Form from '@rjsf/core';
 import { createPrecompiledValidator } from '@rjsf/validator-ajv8';
 import type { FieldProps, RJSFSchema, WidgetProps } from '@rjsf/utils';
 import compiled from '../generated/validators.ts';
+import {FieldValue} from './authoring-library.tsx';
 import ExperimentFields from './experiment-fields.tsx';
 import { PassportFields } from './passport-fields.tsx';
 import { PhysicalObject } from './physical-form.tsx';
@@ -42,10 +43,14 @@ function EnumWidget({ id, value, required, disabled, readonly, onChange, schema 
   </select>;
 }
 
-function JsonField({ name, formData, disabled, readonly, onChange, fieldPathId }: FieldProps) {
+function JsonField({ name, schema, formData, disabled, readonly, onChange, fieldPathId }: FieldProps) {
   const [text, setText] = useState(JSON.stringify(formData, null, 2) ?? '');
   const [error, setError] = useState('');
   useEffect(() => { setText(JSON.stringify(formData, null, 2) ?? ''); }, [formData]);
+  if (formData && typeof formData === 'object' && shownJson(formData) !== JSON.stringify(formData, null, 2)) {
+    return <FieldValue field={readableName(schema.title ?? name, 'Параметры модели')} value={formData} disabled={disabled || readonly}
+      onChange={next => onChange(next, fieldPathId.path)} />;
+  }
   return <div><label htmlFor={fieldPathId.$id}>{name} (JSON)</label><textarea id={fieldPathId.$id} value={text} rows={2} disabled={disabled || readonly} onChange={event => {
     setText(event.target.value);
     try { onChange(event.target.value.trim() ? JSON.parse(event.target.value) : undefined, fieldPathId.path); setError(''); }
@@ -65,6 +70,9 @@ function JsonProperty({ value, disabled, onChange }: {
   const stored = JSON.stringify(value, null, 2) ?? '';
   const [draft, setDraft] = useState(stored);
   useEffect(() => setDraft(stored), [stored]);
+  if (value && typeof value === 'object' && shownJson(value) !== stored) {
+    return <FieldValue field="Параметры модели" value={value} disabled={disabled} onChange={onChange} />;
+  }
   return <textarea disabled={disabled} value={draft} rows={3} onChange={event => {
     const field = event.currentTarget;
     setDraft(field.value);
@@ -144,8 +152,8 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
     if (id==='type:ExperimentIntent' && data.scenario) return <section className="contract-form">
       <ExperimentFields {...{data,disabled,onChange}}/>
       {context && ['spacecraft','svlbi'].includes((data.scenario as any)?.scenario) && <PassportFields {...{context,data,disabled,onChange}}/>}
-      <details><summary>Все поля физического входа</summary>
-        <ProviderFields {...{descriptor,data,disabled,onChange,tagName,readOnlyFields}}/></details>
+      <FieldValue field="Все поля физического входа" value={data} disabled={disabled}
+        readOnlyFields={readOnlyFields} onChange={onChange}/>
       {onSubmit && <button type="button" disabled={disabled} onClick={()=>onSubmit(data)}>{submitLabel ?? 'Сохранить конфигурацию'}</button>}
     </section>;
     return <ProviderFields key={id} {...{ descriptor, data, disabled, onChange, onSubmit, submitLabel, tagName, readOnlyFields }} />;

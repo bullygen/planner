@@ -107,10 +107,27 @@ try {
       await expect(page.locator('.connection-check')).toContainText('COMPATIBLE');
     }
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
-    await expect(page.locator('.status-strip')).toContainText('Граф сохранён.');
+    async function saveCalculations() {
+      const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
+      const response = await saving;
+      assert.ok(response.ok(), await response.text());
+      await expect(page.locator('.status-strip')).toContainText('Вычисления сохранены');
+      return response;
+    }
+    const firstSave = await saveCalculations();
+    const branchURL = firstSave.url().replace(/\/configure$/, '');
+    async function readBranch(revision) {
+      const response = await context.request.get(branchURL, revision ? { params: { revision } } : {});
+      assert.ok(response.ok(), await response.text());
+      return response.json();
+    }
+    const first = await readBranch();
+    assert.equal(first.active_workflow, 'workflow');
+    assert.equal(first.revision, (await firstSave.json()).revision);
     if (['--source', '--workspace'].includes(mode)) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
+      await page.getByText('Принятый код вычислений', { exact: true }).click();
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveValue(/PipelineDefinition.from_dict/);
       await expect(page.getByLabel('workflow.py', { exact: true })).toHaveAttribute('readonly', '');
       await page.getByRole('navigation', { name: 'Шаги в исходнике' }).getByRole('button', { name: 'step_1', exact: true }).click();
@@ -118,6 +135,7 @@ try {
       const selectedSource = await page.getByLabel('workflow.py', { exact: true }).evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
       if (!selectedSource.includes('inspect') || !selectedSource.includes('data')) throw new Error('SourceMap did not select the operation span');
       if (mode === '--workspace') {
+        await page.getByText('Файлы и задания', { exact: true }).click();
         await page.locator('.workspace-controls > summary').click();
         await page.getByRole('button', { name: 'Создать или открыть рабочую область', exact: true }).click();
         await expect(page.getByRole('link', { name: 'Скачать рабочие файлы', exact: true })).toBeVisible();
@@ -125,22 +143,32 @@ try {
         if (!archive.ok() || archive.headers()['content-type'] !== 'application/zip') throw new Error('Workspace export failed');
         await page.getByRole('button', { name: 'Подключить редактор', exact: true }).click();
         await expect(page.getByLabel('Подключение редактора', { exact: true })).toHaveAttribute('type', 'password');
-        await expect(page.getByLabel('project_id', { exact: true })).toHaveValue(/^aps_/);
-        await expect(page.getByLabel('workspace_id', { exact: true })).toHaveValue(/^[a-f0-9]{32}$/);
+        const connection = JSON.parse(await page.getByLabel('Подключение редактора', { exact: true }).inputValue());
+        assert.equal(connection.project, first.project_id);
+        assert.ok(connection.workspace && connection.token);
         await page.screenshot({ path: path.join(output, 'workspace.png'), fullPage: true });
         await page.getByRole('button', { name: 'Скрыть данные подключения', exact: true }).click();
         await expect(page.locator('.workspace-connection')).toHaveCount(0);
       }
       await page.screenshot({ path: path.join(output, 'source.png'), fullPage: true });
       await page.getByRole('button', { name: 'Показать блок на доске', exact: true }).click();
-      await expect(page.getByLabel('Название графа')).toHaveValue('workflow');
       await expect(page.locator('.react-flow__node')).toHaveCount(2);
-      await page.getByRole('button', { name: 'Создать копию графа', exact: true }).click();
-      await expect(page.getByLabel('Название графа')).toHaveValue('workflow_copy');
-      const saving = page.waitForRequest(request => request.url().endsWith('/configure') && request.method() === 'POST');
-      await page.getByRole('button', { name: 'Сохранить граф', exact: true }).click();
-      if ((await saving).postDataJSON().source_origin !== 'workflow') throw new Error('Graph edit lost its source origin');
-      await expect(page.locator('.status-strip')).toContainText('Граф сохранён.');
+      const field = page.getByLabel('get (JSON)', { exact: true });
+      await field.fill('"name"');
+      const edit = await saveCalculations();
+      const second = await readBranch();
+      assert.equal(edit.request().postDataJSON().source_origin, first.active_workflow);
+      assert.equal(second.active_workflow, first.active_workflow);
+      assert.notEqual(second.revision, first.revision);
+      const originalSteps = first.project.items[first.active_workflow].steps;
+      assert.notDeepEqual(second.project.items[second.active_workflow].steps, originalSteps);
+      const original = await readBranch(first.revision);
+      assert.deepEqual(original.project.items[original.active_workflow].steps, originalSteps);
+      await field.fill('"data"');
+      await saveCalculations();
+      const restored = await readBranch();
+      assert.notEqual(restored.revision, second.revision);
+      assert.deepEqual(restored.project.items[restored.active_workflow].steps, originalSteps);
     }
     if (mode === '--submission') {
       await page.locator('.activity-tab[aria-label="Запуск"]').click();
@@ -265,23 +293,27 @@ try {
     await page.getByRole('button', { name: 'Скрыть панель: Выполнение', exact: true }).click();
     await expect(page.locator('.window-panel:visible')).toHaveCount(0);
     await page.screenshot({ path: path.join(output, 'graph-unobstructed.png'), fullPage: true });
-    // Reopen from a cached branch: a draft keeps the exact base revision and IDs.
-    await page.getByLabel('Название графа').fill('unsaved_graph_version');
+    // Keep an unsaved operation edit when the same project is opened again.
+    const accepted = await readBranch();
+    await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
+    const step = page.locator('.react-flow__node[data-id="step_1"]');
+    const field = page.getByLabel('get (JSON)', { exact: true });
+    const nodes = page.locator('.react-flow__node');
+    const ids = () => nodes.evaluateAll(elements => elements.map(el => el.getAttribute('data-id')).sort());
+    await step.click();
+    await expect(field).toHaveValue('"data"');
+    await field.fill('"name"');
+    const draftNodeIds = await ids();
     await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
     await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
-    await expect(page.getByLabel('Название графа')).toHaveValue('unsaved_graph_version');
-    await expect(page.locator('.react-flow__node')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
+    await expect(nodes).toHaveCount(2);
+    await step.click();
+    await expect(field).toHaveValue('"name"');
+    const restoredNodeIds = await ids();
+    assert.deepEqual(restoredNodeIds, draftNodeIds);
+    assert.equal((await readBranch()).revision, accepted.revision);
     if (mode === '--submission') {
-      const draftNodeIds = await page.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')).sort());
-      await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-      await page.locator('.object-list').getByRole('button', { name: 'workflow PipelineDefinition', exact: true }).click();
-      await expect(page.getByLabel('Название графа')).toHaveValue('workflow');
-      await page.locator('.graph-drafts > summary').click();
-      await page.getByRole('button', { name: 'Вернуть черновик unsaved_graph_version', exact: true }).click();
-      await expect(page.getByLabel('Название графа')).toHaveValue('unsaved_graph_version');
-      await expect(page.locator('.react-flow__node')).toHaveCount(2);
-      const restoredNodeIds = await page.locator('.react-flow__node').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')).sort());
-      if (JSON.stringify(restoredNodeIds) !== JSON.stringify(draftNodeIds)) throw new Error('Switching graphs changed draft node identities');
       const session = await (await context.request.get(url + '/api/session')).json();
       const grant = await context.request.put(url + '/api/v1/projects/' + project + '/members/route-other', {
         headers: { 'X-CSRF-Token': session.csrf_token }, data: { role: 'operator' },
@@ -300,12 +332,10 @@ try {
       screen.on('pageerror', error => problems.push('operator: ' + error));
       await screen.goto(url + '/workbench/');
       await screen.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
-      await screen.getByRole('tab', { name: 'Объекты', exact: true }).click();
-      await screen.locator('.object-list').getByRole('button', { name: 'workflow PipelineDefinition', exact: true }).click();
-      await screen.getByLabel('Объект', { exact: true }).selectOption('input');
-      await screen.getByRole('button', { name: 'Добавить вход', exact: true }).click();
-      await expect(screen.getByRole('button', { name: 'Сохранить граф', exact: true })).toBeDisabled();
-      await expect(screen.getByLabel('Название графа')).toBeDisabled();
+      await screen.getByRole('button', { name: 'Вычисления', exact: true }).click();
+      await screen.locator('.react-flow__node[data-id="step_1"]').click();
+      await expect(screen.getByLabel('get (JSON)', { exact: true })).toHaveValue('"data"');
+      await expect(screen.getByRole('button', { name: 'Сохранить вычисления', exact: true })).toBeDisabled();
       await screen.getByRole('button', { name: 'Запустить', exact: true }).click();
       await expect(screen.getByTestId('job-result')).toContainText('"value": 4', { timeout: 15000 });
       const branchAfter = await (await operator.request.get(branchAddress)).json();
@@ -318,7 +348,7 @@ try {
     }
     await writeFile(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
     await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', url, browser_version: browser.version(),
-      route: 'browser graph -> revision -> queue -> separate worker -> saved result',
+      route: 'The browser saves a revision and queues a job. A separate worker runs it and stores the result.',
       duration_ms: performance.now() - start, foreign_project_http: denied.status(), browser_errors: problems, requests,
       draft_restored: true,
       contract_forms: mode === '--forms',

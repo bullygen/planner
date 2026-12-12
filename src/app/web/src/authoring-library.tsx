@@ -18,13 +18,14 @@ const names:Record<string,string>={name:'Название',id:'Имя объек
   geometry_step_s:'Шаг геометрии, с',position_m:'Положение, м',quaternion_wxyz:'Кватернион крепления',
   receiver_id:'Приёмник',instrument_ids:'Приборы',carrier_id:'Носитель',instrument_id:'Прибор',target_id:'Цель',
   component_id:'Объект на доске',input_ref:'Имя физической модели',object_id:'Объект модели',seed:'Зерно генератора',
+  blocks:'Принятые блоки расписания',decisions:'Решения планировщика',initial_schedule:'Исходное расписание',
   config:'Настройки',parameters:'Параметры',goals:'Цели',items:'Записи',data:'Данные',scenario:'Модель',kind:'Тип',
   bandwidth:'Полоса пропускания',learning_rate:'Скорость обучения',epochs:'Эпохи обучения'};
 const hidden=new Set(['type','provenance','payload_refs','artifacts','data_schema','format_id','schema','isactive','parameter_registry_binding']);
 const label=(key:string)=>names[key]??readableName(key.replaceAll('_',' '),'Параметр');
 
-export function FieldValue({field,value,onChange,disabled=false,path=''}:
-  {field:string;value:any;onChange:(v:any)=>void;disabled?:boolean;path?:string}) {
+export function FieldValue({field,value,onChange,disabled=false,path='',readOnlyFields}:
+  {field:string;value:any;onChange:(v:any)=>void;disabled?:boolean;path?:string;readOnlyFields?:string[]}) {
   const [expanded,setExpanded]=useState(false);
   if(value?.type==='ArtifactRef')return <p>{field}, файл из библиотеки</p>;
   if(value!==null && typeof value==='object'){
@@ -32,7 +33,7 @@ export function FieldValue({field,value,onChange,disabled=false,path=''}:
     if(!rows.length)return null;
     return <details className="physical-values" onToggle={e=>setExpanded(e.currentTarget.open)}><summary>{field}</summary>{expanded && rows.map(([key,item])=>
       <FieldValue key={key} field={Array.isArray(value)?String(Number(key)+1):label(key)} value={item} path={path+'/'+key}
-        disabled={disabled} onChange={next=>{const copy=Array.isArray(value)?[...value]:{...value};copy[key]=next;onChange(copy);}}/>)}</details>;
+        disabled={disabled || readOnlyFields?.includes(key)} onChange={next=>{const copy=Array.isArray(value)?[...value]:{...value};copy[key]=next;onChange(copy);}}/>)}</details>;
   }
   if(value===null || typeof value==='string' && technicalField(value))return null;
   if(typeof value==='string' && readableName(value,'Сохранено')!==value.trim()) return <span>{field}, {readableName(value,'Сохранено')}</span>;

@@ -29,6 +29,18 @@ export async function findTechnicalLabels(page){
   const technical=/(?:sha-?(?:1|256|512)|fingerprint|manifest_digest|passport|\b(?:hash(?:es)?|versions?|revisions?)\b|х[еэ]ш|паспорт|(?:^|[^а-яё])(?:верси|ревизи)[а-яё]*)/i;
   const format=/\b(?:[a-z][a-z0-9_]*(?:-[a-z][a-z0-9_]*)*-\d+\.\d+(?:\.\d+)?|v\d+\.\d+(?:\.\d+)?)\b/i;
   const arrow=/[\u2190-\u21ff\u2794\u2798-\u27af\u27f0-\u27ff]|(?:^|\s)(?:->|<-)(?:$|\s)/;
-  return [...new Set([...lines,...text,...generated].filter(line=>
-    identity.test(line) || shortIdentity.test(line) || technical.test(line) || format.test(line) || arrow.test(line)))];
+  const jsonFields=await page.locator('textarea:visible').evaluateAll(elements=>elements.flatMap(field=>{
+    if(field.closest('.markdown-preview,.source-view,.reference-code') || !/^\s*[[{]/.test(field.value))return [];
+    const values=[];
+    try {JSON.parse(field.value,(key,value)=>{
+      if(key)values.push(key);
+      if(typeof value==='string' && !/token|password|credential|secret/i.test(key))values.push(value);
+      return value;
+    });} catch { /* Python and incomplete drafts are not JSON fields. */ }
+    return values;
+  }));
+  const jsonFindings=jsonFields.filter(value=>identity.test(value)||shortIdentity.test(value)||technical.test(value)||format.test(value)||arrow.test(value))
+    .map(value=>'Описание объекта, '+(value.length>60?'служебное значение':value));
+  return [...new Set([...jsonFindings,...[...lines,...text,...generated].filter(line=>
+    identity.test(line) || shortIdentity.test(line) || technical.test(line) || format.test(line) || arrow.test(line))])];
 }

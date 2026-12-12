@@ -280,7 +280,7 @@ class SolarEventScienceEngine:
     SCENARIOS = ('spacecraft',)
     IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
                             'schema': 'schemas/solar-event-observations-1.0.json',
-        'intervals': 'spacecraft_masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py'}
+        'intervals': 'spacecraft_masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py', 'interval_coverage': '../../../physics/data_transport/coverage.py'}
     IMPLEMENTATION_PACKAGES = ('scipy', 'numpy', 'jsonschema')
 
     def __init__(self, *, scenarios=None):

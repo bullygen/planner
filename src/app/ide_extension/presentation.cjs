@@ -19,7 +19,7 @@ function readableName(value, fallback = 'Сохранено') {
   return clean || fallback;
 }
 function technicalField(key) {
-  return /(?:sha(?:1|256|512)|digest|fingerprint|(?:^|_)hash(?:$|_)|(?:^|_)(?:commit|revision|version)(?:s?$|_id$)|passport(?:$|_)|^(?:format_id|schema_id|data_schema|published_versions|idempotency_key|job_id|workspace_id|request_key)$)/i.test(key);
+  return /(?:sha(?:1|256|512)|digest|fingerprint|(?:^|_)hash(?:$|_)|(?:^|_)(?:commit|revision|version)(?:s?$|_id$)|passport(?:$|_)|^(?:payload_refs|isactive|format_id|schema_id|data_schema|published_versions|version_policy|idempotency_key|job_id|workspace_id|request_key)$)/i.test(key);
 }
 function shownJson(value) {
   return JSON.stringify(value, (_key, item) => {

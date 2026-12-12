@@ -30,7 +30,14 @@ try{
   await page.getByLabel('Найти проект').fill(project_id);
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await button(page.locator('[data-project-id="'+project_id+'"]'),'Открыть рабочую ветвь').click();
+  const branchEndpoint='/api/v1/projects/'+project_id+'/branches/'+branch;
+  async function checkActive(){
+    await expect(button(page,'Вычисления')).toBeVisible();
+    const state=await (await page.request.get(url+branchEndpoint)).json();
+    expect(state.active_workflow).toBe(graph);
+  }
   async function externalGenerator(){
+    await checkActive();
     const base='/api/v1/projects/'+project_id+'/branches/'+branch;
     const source=await (await page.request.get(url+base+'/workflow?'+new URLSearchParams({object_name:graph}))).json();
     const manifest=source.manifest;
@@ -43,11 +50,11 @@ try{
   const editSeed = view==='edit-seed' || (view==='edit' && scenario==='S07');
   if(view==='generator-error'){
     await externalGenerator();
-    await inspectFailedPreparation(page,generator_error,{world,graph});
+    await inspectFailedPreparation(page,generator_error,{world});
     if(errors.length)throw Error(errors.join('\n'));
   }else if(view==='edit-collection'){
     await externalGenerator();
-    const receipt=await editPreparedWorld(page,generator_edit,{world,graph,branch,project_id});
+    const receipt=await editPreparedWorld(page,generator_edit,{world,branch,project_id});
     if(errors.length)throw Error(errors.join('\n'));
     await writeFile(path.join(path.dirname(fixture),'collection-preparation.json'),JSON.stringify(receipt));
   }else if(view==='copy-source'){
@@ -60,11 +67,7 @@ try{
     if(errors.length)throw Error(errors.join('\n'));
   }else if(view==='inspect-ide'){
     await button(page,'Вычисления').click();
-    const objects=page.getByRole('tab',{name:'Объекты',exact:true});
-    if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
-    await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
-    await expect(page.getByLabel('Название графа')).toHaveValue(graph);
-    await objects.click();
+    await checkActive();
     await page.locator('.canvas .react-flow__node[data-id="'+seed_node+'"]').click();
     await page.getByText('Все поля шага (JSON)',{exact:true}).click();
     const field=page.locator('#step-json');
@@ -87,10 +90,7 @@ try{
     const timedGoal=view==='repair-contact' ? 'send-receiver-scan-1' : view==='edit' ? ({S05:'deliver-recording',S04:'receiver-scan-1'})[scenario] : null;
     const editCutoff=view==='edit' && scenario==='S09';
     if(view==='world' || timedGoal || editCutoff){
-      await button(page,'Вычисления').click();
-      if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
-      await button(page.locator('.object-list'),graph+' PipelineDefinition').click();
-      await expect(page.getByLabel('Название графа')).toHaveValue(graph);
+      await checkActive();
       if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     }
     await button(page,'Мир и модели').click();
@@ -132,21 +132,7 @@ try{
       let edited, previousDuration, editedDuration, editedCutoff;
       if(editSeed){
         await button(page,'Вычисления').click();
-        if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
-        const openGraph=button(page.locator('.object-list'),graph+' PipelineDefinition');
-        await openGraph.click();
-        await expect(page.getByLabel('Название графа')).toHaveValue(graph);
-        let releaseBindings, refreshed;
-        if(view==='edit-seed'){
-          // An in-flight reopen of the same saved graph can finish while its JSON is being typed.
-          const hold=new Promise(resolve=>{releaseBindings=resolve});
-          const bindings='**/workflow-bindings?*';
-          await page.route(bindings, async route=>{const response=await route.fetch(); await hold; await route.fulfill({response});},{times:1});
-          const requested=page.waitForRequest(r=>r.url().includes('/workflow-bindings?'));
-          refreshed=page.waitForResponse(r=>r.url().includes('/workflow-bindings?'));
-          await openGraph.click();
-          await requested;
-        }
+        await checkActive();
         if(await objects.getAttribute('aria-selected')==='true')await objects.click();
         const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
         await flow.locator('.react-flow__node[data-id="measure"]').click();
@@ -155,11 +141,7 @@ try{
         (step.attributes ?? step).seed=43;
         const draft=JSON.stringify(step,null,2);
         await field.fill(draft);
-        if(releaseBindings){
-          releaseBindings(); await refreshed;
-          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-          await expect(field).toHaveValue(draft);
-        }
+        await expect(field).toHaveValue(draft);
         await button(page,'Применить поля').click();
       }else if(editCutoff){
         await canvas.locator('.react-flow__node[data-id="science-profile:'+world+'"]').click();
@@ -181,7 +163,7 @@ try{
         editedCutoff=(times[0]+times[1])/2;
         await cutoff.fill(String(editedCutoff));
         await button(page,'Сохранить мир').first().click();
-        await expect(page.getByText(/Новая версия мира привязана/)).toBeVisible();
+        await expect(page.getByText(/Мир подключён к черновику/)).toBeVisible();
         await button(page,'Вычисления').click();
         edited='as_of_s';
       }else if(timedGoal){
@@ -198,7 +180,7 @@ try{
         await duration.fill(String(editedDuration));
         await goals.getByRole('button',{name:'Закрыть таблицу целей'}).click();
         await button(page,'Сохранить мир').first().click();
-        await expect(page.getByText(/Новая версия мира привязана/)).toBeVisible();
+        await expect(page.getByText(/Мир подключён к черновику/)).toBeVisible();
         await button(page,'Вычисления').click();
         edited=timedGoal;
       }else{
@@ -208,11 +190,11 @@ try{
       edited=(await title.inputValue())+', новая версия';
       await title.fill(edited);
       await page.getByRole('button',{name:'Сохранить мир',exact:true}).first().click();
-      await expect(page.getByText(/Новая версия мира привязана/)).toBeVisible();
+      await expect(page.getByText(/Мир подключён к черновику/)).toBeVisible();
       await button(page,'Вычисления').click();
       }
       const saved=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
-      await button(page,'Сохранить граф').click();
+      await button(page,'Сохранить вычисления').click();
       const response=await saved;
       const reply=await response.json();
       if(!reply.revision)throw Error(JSON.stringify(reply));
@@ -221,7 +203,8 @@ try{
         if((submitted.attributes?.seed ?? submitted.seed)!==43)
           throw Error('Board submitted the wrong measurement parameters: '+JSON.stringify(submitted));
       }
-      const name=await page.getByLabel('Название графа').inputValue();
+      const name=response.request().postDataJSON().entity.name;
+      expect(name).toBe(graph);
       const endpoint='/api/v1/projects/'+project_id+'/branches/'+branch+'/workflow?'+new URLSearchParams({
         revision:reply.revision,object_name:name});
       const published=await (await page.request.get(url+endpoint)).json();
@@ -379,8 +362,8 @@ try{
     await capture('workflow');
     }
   }else{
-    await button(page,'Календарь').click();
-    const dialog=page.getByRole('region',{name:'Календарь расписания'});
+    await button(page,'Расписание').click();
+    const dialog=page.getByRole('region',{name:'Расписание',exact:true});
     await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job_id);
     if(step)await dialog.getByLabel('Выход расписания').selectOption(step);
     if(view==='delivery-refusal'){
@@ -632,7 +615,7 @@ try{
       }
       await expect.poll(()=>fig.evaluate(el=>el._fullLayout.xaxis.range)).toEqual([start,end]);
       await expect(dialog.getByText('Загрузка действий выбранного интервала…',{exact:true})).toHaveCount(0);
-      await dialog.getByRole('heading',{name:'Календарь расписания'}).hover();
+      await dialog.getByRole('heading',{name:'Расписание',exact:true}).hover();
       await expect(fig.locator('.hoverlayer .hovertext')).toHaveCount(0);
       await capture('downlink-slots');
       // Revisit the TX rectangle while it is already editable, then drag it in the local draft.

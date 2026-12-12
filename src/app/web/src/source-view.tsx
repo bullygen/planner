@@ -1,4 +1,4 @@
-import {readableName} from './presentation.ts';
+import {downloadText, readableName} from './presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
@@ -13,22 +13,21 @@ type Source = { source_text: string; source_hash: string; generated: boolean; re
   opaque_ranges: { start: number[]; end: number[] }[];
   source_map: Record<string, { start: number[]; end: number[]; source_hash: string }> };
 
-export default function SourceView({ project, branch, user, initialGraph, selected, onSelect, onContext }:
-  { project: string; branch: Branch; user: string; initialGraph?: string; selected: string | null; onSelect: (graph: string, node: string) => void; onContext: (selection: Record<string, unknown>) => void }) {
-  const graphs = Object.values(branch.project.items ?? {}).filter(item => item.type === 'PipelineDefinition');
-  const [graph, setGraph] = useState(initialGraph ?? graphs[0]?.name ?? '');
+export default function SourceView({ project, branch, user, saving, selected, onSelect, onContext }:
+  { project: string; branch: Branch; user: string; saving: boolean; selected: string | null; onSelect: (node: string) => void; onContext: (selection: Record<string, unknown>) => void }) {
+  const graph = branch.active_workflow ?? '';
   const [node, setNode] = useState<string | null>(selected);
   const [ideWorkspace, setIdeWorkspace] = useState<string | null>(null);
   const ideVisible = !!ideWorkspace;
   useEffect(() => { setIdeWorkspace(null); }, [project, branch.branch_id, user]);
-  const source = useQuery({ queryKey: ['workflow-source', project, branch.branch_id, branch.revision, graph, branch.access.read_paths], enabled: !!graph,
+  const source = useQuery({ queryKey: ['workflow-source', project, branch.branch_id, branch.revision, graph, branch.access.read_paths], enabled: !!graph && !saving,
     queryFn: () => request<Source>(branchUrl(project, branch.branch_id) + '/workflow?' + new URLSearchParams({ object_name: graph, revision: branch.revision })) });
   useEffect(() => {
     if (ideWorkspace) onContext({ view: 'code-server', workspace_id: ideWorkspace });
-    else if (source.data) onContext({ view: 'published_source', graph, file: source.data.source_path ?? 'workflow.py',
+    else if (!saving && source.data) onContext({ view: 'published_source', graph, file: source.data.source_path ?? 'workflow.py',
       sha256: source.data.source_hash, node: node ?? undefined, range: node ? source.data.source_map[node] : undefined });
     else onContext({});
-  }, [ideWorkspace, source.data, graph, node, onContext]);
+  }, [ideWorkspace, saving, source.data, graph, node, onContext]);
   const text = useRef<HTMLTextAreaElement>(null);
   const [sendingRange, setSendingRange] = useState(false), [rangeStatus, setRangeStatus] = useState('');
   const pendingRange = useRef<{ workspace: string; key: string; body: Record<string, unknown> } | null>(null);
@@ -67,25 +66,22 @@ export default function SourceView({ project, branch, user, initialGraph, select
   }, [source.data, node]);
   function download() {
     if (!source.data) return;
-    const url = URL.createObjectURL(new Blob([source.data.source_text], { type: 'text/x-python;charset=utf-8' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = source.data.source_path?.split('/').pop() ?? 'workflow.py'; anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText(source.data.source_path?.split('/').pop() ?? 'workflow.py', source.data.source_text, 'text/x-python;charset=utf-8');
   }
-  return <section className="source-view">
+  const waiting = saving && !ideVisible;
+  return <>{waiting && <p role="status">Сохранение проекта…</p>}
+  <section className="source-view" aria-busy={waiting} inert={waiting}>
     <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} onVisible={setIdeWorkspace} />
-    <details className="source-fallback" hidden={ideVisible}><summary>Просмотр принятой декларации графа</summary>
+    <details className="source-fallback" hidden={ideVisible}><summary>Принятый код вычислений</summary>
     <p>{source.data?.generated_from_snapshot ? 'Это декларация подготовленного снимка. Её правки не переписывают исходный пользовательский генератор.'
       : source.data?.scope === 'selected_function_region' ? `Граф связан с участком ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются как пользовательский код.`
       : 'Это частичная проекция PipelineDefinition. Полный проект редактируется в IDE.'}</p>
-    <header><label>Исходник графа<select value={graph} onChange={event => { setGraph(event.target.value); setNode(null); }}>
-      {graphs.map((value,i) => <option key={value.name} value={value.name}>{readableName(value.name,'Граф '+(i+1))}</option>)}</select></label>
-      <button disabled={!source.data} onClick={download}>Скачать {source.data?.source_path ?? 'workflow.py'}</button>
-      <span>Принятый код</span></header>
-    {!graphs.length && <p>Сохраните вычислительный граф, чтобы открыть его декларацию Python.</p>}
+    {graph ? <button disabled={!source.data} onClick={download}>Скачать {source.data?.source_path ?? 'workflow.py'}</button>
+      : <p>Сохраните вычисления, чтобы открыть их код Python.</p>}
     {source.error && <p role="alert">{String(source.error)}</p>}
     {source.data && <><nav aria-label="Шаги в исходнике">{Object.keys(source.data.source_map).map((id,i) =>
       <button key={id} aria-pressed={node === id} onClick={() => { setNode(id); text.current?.focus(); }}>{readableName(id,'Шаг '+(i+1))}</button>)}
-      <button disabled={!node || !source.data.source_map[node]} onClick={() => node && onSelect(graph, node)}>Показать блок на доске</button>
+      <button disabled={!node || !source.data.source_map[node]} onClick={() => node && onSelect(node)}>Показать блок на доске</button>
       <button disabled={sendingRange || !node || !source.data.source_map[node] || !branch.access.capabilities.includes('edit')}
         onClick={() => void shareRange()}>{pendingRange.current ? 'Повторить передачу участка' : 'Передать участок в IDE'}</button></nav>
       {rangeStatus && <p role="status">{rangeStatus}</p>}
@@ -94,5 +90,5 @@ export default function SourceView({ project, branch, user, initialGraph, select
       {!!source.data.opaque_ranges.length && <p>Соседний пользовательский код сохранён отдельно от проекции графа и при просмотре не выполняется.</p>}</>}
     </details>
     {!ideVisible && <details><summary>Файлы и задания</summary><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></details>}
-  </section>;
+  </section></>;
 }

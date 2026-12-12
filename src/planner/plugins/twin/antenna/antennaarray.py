@@ -12,6 +12,7 @@ from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import (
+    DRIVE_TIME_TOLERANCE_S,
     available,
     initial_drive_state,
     observing_available,
@@ -116,7 +117,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                     options={'direction_at':directions[pair]}
                 movement = (station_transition or transition)(station, state, source, scenario.epoch_utc, state["ready_s"], eop, **options)
                 ready = state["ready_s"] + movement["duration_s"]
-                if ready > action.start_s + 1e-6:
+                if ready > action.start_s + DRIVE_TIME_TOLERANCE_S:
                     raise PlannerError("SLEW_TOO_LONG", "Перенаведение не завершается до скана", required_start_s=ready)
                 if not available(station, state["ready_s"], action.get_end_s()):
                     raise PlannerError("STATION_UNAVAILABLE", "Станция недоступна на интервале")

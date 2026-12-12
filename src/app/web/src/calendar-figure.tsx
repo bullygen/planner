@@ -18,7 +18,8 @@ export type DensityBin = {start_s:number; end_s:number; actions:number};
 export type AxisTicks = {range:[number,number]; values:number[]; labels:string[]; note:string; offset:number; power:number};
 type Range = [number,number];
 type Group = {label:string; resource_id?:string; points:[number,number|null][]};
-type SeriesPage = {groups:Group[]; axis:AxisTicks|null; next_offset:number|null; partial?:boolean};
+type Series = {groups:Group[]; axis:AxisTicks|null; partial?:boolean};
+type SeriesPage = Series & {next_offset:number|null};
 type Curve = {field:Field; groups:Group[]; axis:AxisTicks|null};
 type EditableShape = Partial<Shape> & {editable:boolean};
 export type PickedActivity = Interval & {parent:string; actor:string; mode:string; basis:string; target:string; derived:boolean};
@@ -84,7 +85,9 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const hasClock=clockLabels.length>1 && new Set(clockLabels).size===clockLabels.length;
   const resourceRows = assigned.size + (p.density.length ? 1 : 0);
   const laneHeight = Math.max(86,32*resourceRows,Math.min(460,resourceRows*46)) + (rows.length-resourceRows)*32;
-  const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=24;
+  const legend = curves.some(curve=>curve.groups.length>1);
+  const legendBeside = legend && figureWidth >= 700;
+  const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=legendBeside ? 170 : 24;
   const ctx=document.createElement('canvas').getContext('2d')!;
   ctx.font='13px Inter, sans-serif';
   const selectedFields=curves.map(curve=>curve.field);
@@ -94,12 +97,15 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const heights=[laneHeight,...curves.map(()=>121)];
   const gaps=headings.map((lines,i)=>42+Math.max(0,lines.length-1)*18+(i===0?toolbarHeight:0));
   const innerHeight=heights.reduce((sum,n)=>sum+n,0)+gaps.reduce((sum,n)=>sum+n,0);
-  const legend = curves.some(curve=>curve.groups.length>1);
+  const bottomMargin=legend && !legendBeside ? 152 : 36;
+  const channelLegend={orientation:'v',x:legendBeside?1.02:0,y:legendBeside?1:0,xanchor:'left',
+    yanchor:legendBeside?'top':'bottom',yref:legendBeside?'paper':'container',maxheight:legendBeside?1:110,font:{size:11}} as const;
   const layout:Partial<Layout> = {
-    width:figureWidth, height:innerHeight+(legend?110:76), margin:{l:leftMargin,r:rightMargin,b:legend?68:36,t:40,pad:0},
+    width:figureWidth, height:innerHeight+bottomMargin+40, margin:{l:leftMargin,r:rightMargin,b:bottomMargin,t:40,pad:0},
     barmode:'overlay', bargap:.18, dragmode:'pan', hovermode:'closest', hoverdistance:14,
     font:{family:'Inter, sans-serif',size:12,color:'#273f4d'}, paper_bgcolor:'#fff', plot_bgcolor:'#f9fbfc',
-    showlegend:legend, legend:{orientation:'h',x:0,y:0,yanchor:'bottom',yref:'container',font:{size:11}}, shapes, annotations, uirevision:p.address+':'+p.step+':'+p.variant,
+    showlegend:legend, legend:channelLegend,
+    shapes, annotations, uirevision:p.address+':'+p.step+':'+p.variant,
   };
   const axes=layout as Partial<Layout> & Record<string,unknown>;
   let top=innerHeight;
@@ -415,7 +421,21 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
     {error && <p role="alert">{error}</p>}</div>;
 }
 
-const pageSize=8;
+async function loadChannels(url:string,field:Field,start:number,end:number,scope:ScanScope|null,signal:AbortSignal){
+  const params=new URLSearchParams({field:field.id,start_s:String(start),end_s:String(end),line_context:'true'});
+  if(field.constraint_goals && scope){params.set('constraint_goal',scope.goal);params.set('constraint_action',scope.id);}
+  const series:Series={groups:[],axis:null};
+  let offset=0;
+  for(;;){
+    signal.throwIfAborted();
+    params.set('group_offset',String(offset));
+    const page=await request<SeriesPage>(url+'&'+params);
+    series.groups.push(...page.groups);series.axis??=page.axis;series.partial||=page.partial;
+    if(page.next_offset==null)return series;
+    if(page.next_offset<=offset)throw new Error('Не удалось дочитать каналы выбранной величины.');
+    offset=page.next_offset;
+  }
+}
 export default function CalendarFigure(props:Props){
   const params=new URLSearchParams();
   if(props.step!==null)params.set('step',props.step);
@@ -431,34 +451,29 @@ export default function CalendarFigure(props:Props){
   });
   const [choosing,setChoosing]=useState(false),[expanded,setExpanded]=useState(false);
   const [opened,setOpened]=useState<string[]>([]);
-  const [pages,setPages]=useState<Record<string,number>>({});
   const fields=useQuery({queryKey:['calendar-fields',url],enabled:choosing || selected.includes(baselinePanel) || selected.includes(mapPanel) || selected.includes(orbitPanel) || (expanded && selected.some(id=>!id.startsWith('panel:'))),
     queryFn:()=>request<{fields:Field[];spatial?:string[];baseline_datasets?:string[]}>(url),staleTime:Infinity});
   const visibleFields=useMemo(()=>expanded ? selected.flatMap(id=>fields.data?.fields.filter(f=>f.id===id) ?? []) : [],
     [expanded,selected,fields.data]);
-  const requests=useMemo(()=>visibleFields.flatMap(field=>Array.from({length:pages[field.id] ?? 1},(_,i)=>({field,offset:i*pageSize}))),
-    [visibleFields,pages]);
-  const previousPages=useRef(new Map<string,SeriesPage>());
+  const previousSeries=useRef(new Map<string,Series>());
   const tag=(field:Field)=>field.constraint_goals && scope ? JSON.stringify(scope) : '';
-  const pageKeys=useMemo(()=>requests.map(({field,offset})=>JSON.stringify([url,field.id,offset,tag(field)])),[url,requests,scope]);
+  const fieldKeys=useMemo(()=>visibleFields.map(field=>JSON.stringify([url,field.id,tag(field)])),[url,visibleFields,scope]);
   const [a,b]=props.range;
-  const results=useQueries({queries:requests.map(({field,offset},i)=>({
-    queryKey:['calendar-plot-series',url,field.id,a,b,offset,tag(field)],staleTime:Infinity,
-    placeholderData:()=>previousPages.current.get(pageKeys[i]),
-    queryFn:()=>request<SeriesPage>(url+'&'+new URLSearchParams({field:field.id,start_s:String(a),end_s:String(b),group_offset:String(offset),line_context:'true',...(field.constraint_goals&&scope?{constraint_goal:scope.goal,constraint_action:scope.id}:{})})),
+  const results=useQueries({queries:visibleFields.map((field,i)=>({
+    queryKey:['calendar-plot-series',url,field.id,a,b,tag(field)],staleTime:Infinity,
+    placeholderData:()=>previousSeries.current.get(fieldKeys[i]),
+    queryFn:({signal}:{signal:AbortSignal})=>loadChannels(url,field,a,b,scope,signal),
   })),combine:rows=>rows.map(row=>({data:row.data,previous:row.isPlaceholderData,error:row.error?.message}))});
   useEffect(()=>{
-    const cache=previousPages.current;
-    for(const key of cache.keys())if(!pageKeys.includes(key))cache.delete(key);
+    const cache=previousSeries.current;
+    for(const key of cache.keys())if(!fieldKeys.includes(key))cache.delete(key);
     results.forEach((row,i)=>{
-      if(row.error)cache.delete(pageKeys[i]);
-      else if(row.data && !row.previous)cache.set(pageKeys[i],row.data);
+      if(row.error)cache.delete(fieldKeys[i]);
+      else if(row.data && !row.previous)cache.set(fieldKeys[i],row.data);
     });
-  },[results,pageKeys]);
-  const curves=useMemo(()=>visibleFields.map(field=>{
-    const matching=results.filter((_,i)=>requests[i].field.id===field.id);
-    return {field,axis:matching.find(row=>row.data?.axis)?.data?.axis ?? null,groups:matching.flatMap(row=>row.data?.groups ?? [])};
-  }),[visibleFields,requests,results]);
+  },[results,fieldKeys]);
+  const curves=useMemo(()=>visibleFields.map((field,i)=>({field,axis:results[i].data?.axis??null,
+    groups:results[i].data?.groups??[]})),[visibleFields,results]);
   function choose(ids:string[],scan:ScanScope|null){
     const order={selected:ids,scope:scan};setOrder(order);
     try{sessionStorage.setItem(storage,JSON.stringify(order));}catch{/* the active figure remains available */}
@@ -477,7 +492,7 @@ export default function CalendarFigure(props:Props){
   </div>{choosing && <ChartPicker fields={fields.data?.fields ?? []} selected={selected} scope={scope} scans={props.actions} loading={fields.isPending}
     network={props.networkAvailable} spatial={spatial} baselines={datasets.length>0} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
       setOpened(old=>old.filter(id=>ids.includes(id)));if(!ids.some(id=>!id.startsWith('panel:')))setExpanded(false);}}/>}</>;
-  return <section aria-label="Интерактивный календарь">
+  return <section aria-label="Интерактивное расписание">
     <Figure props={props} curves={curves} toolbar={toolbar}/>
     {opened.includes(baselinePanel) && !!datasets.length && <BaselineInspector key={url}
       url={url.replace('/series?','/baselines?')} datasets={datasets}/>}
@@ -486,12 +501,8 @@ export default function CalendarFigure(props:Props){
     {(opened.includes(mapPanel)||opened.includes(orbitPanel)) && <SpatialPanels url={url.replace('/series?','?')}
       map={opened.includes(mapPanel)} orbit={opened.includes(orbitPanel)} time={props.cursor??props.actions.find(a=>a.id===props.selected)?.start_s??props.range[0]}
       range={props.range} station={props.station} onStation={props.onStation} onTime={props.onPickTime} onScan={props.onScan}/>}
-    {requests.map(({field,offset},i)=>results[i].error ? <p key={field.id+offset} role="alert">{results[i].error}</p>
-      : results[i].data?.next_offset!=null && offset===(pages[field.id]??1)*pageSize-pageSize ?
-        <button key={field.id} onClick={()=>setPages({...pages,[field.id]:(pages[field.id]??1)+1})}>Ещё каналы ({cleanField(field.label)})</button> : null)}
-    {visibleFields.map((field,i)=>results.some((row,j)=>requests[j].field.id===field.id && row.data) && !curves[i].groups.length
-      ? <small key={field.id}>Нет отсчётов для {cleanField(field.label)}</small> : null)}
-    {visibleFields.filter(field=>results.some((row,i)=>requests[i].field.id===field.id && row.data?.partial))
-      .map(field=><small key={field.id}>Часть ряда «{cleanField(field.label)}»</small>)}
+    {visibleFields.map((field,i)=>results[i].error && <p key={field.id} role="alert">{results[i].error}</p>)}
+    {visibleFields.map((field,i)=>results[i].data && !curves[i].groups.length && <small key={field.id}>Нет отсчётов для {cleanField(field.label)}</small>)}
+    {visibleFields.map((field,i)=>results[i].data?.partial && <small key={field.id}>Часть ряда «{cleanField(field.label)}»</small>)}
   </section>;
 }

@@ -12,6 +12,7 @@ from planner.domain import (
     TwinRunResult,
 )
 from planner.domain.plans import schedule_hash
+from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.learned import LearnedScheduler
 from planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
 from planner.plugins.training.graph_transformer.inference import engine as inference
@@ -37,8 +38,7 @@ def install_loop(data, monkeypatch, *, science=True, always_fail=False):
             plan = super().plan(candidate)
             start = candidate.decisions.get('preferred_starts_s', {}).get('z', 0.)
             for index, action in enumerate(plan.actions): action.start_s = start + index
-            plan.checked_hash = schedule_hash(plan)
-            return plan
+            return check_schedule(plan)
 
         def repair(self, plan, feedback):
             data.loop.append(('repair', dict(feedback.realized_durations)))
@@ -48,8 +48,7 @@ def install_loop(data, monkeypatch, *, science=True, always_fail=False):
                     action.duration_s = feedback.realized_durations[action.name]
                     result.goals.get(action.goal_id).duration_s = action.duration_s
                 if index: action.start_s = result.actions[index-1].get_end_s()
-            result.checked_hash = schedule_hash(result)
-            return result
+            return check_schedule(result)
 
     monkeypatch.setattr(data.adapter, 'runtime_scheduler', lambda planner, scenario, twin=None: Solver(twin))
     monkeypatch.setattr(inference, 'decode_proposals', lambda planner, bundle, intent, graph, config:

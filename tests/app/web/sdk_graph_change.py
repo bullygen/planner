@@ -11,19 +11,18 @@ def main():
     config = json.load(sys.stdin)
     ca = ssl.create_default_context(cafile=config['ca'])
     with RemotePlanner(config['origin'], project_id=config['project'], token=config['token'], ssl_context=ca) as remote:
-        name, revision = 'from_project_ide', config['revision']
+        name, revision = config['object_name'], config['revision']
         original = remote.workflow('work', name, revision=revision)
         workspace = remote.open_workspace('work', revision, graph_name=name)
         assert workspace.workspace_id == config['workspace']
         files = workspace.state()
         assert workspace.read_file(original['source_path'])['text'] == original['source_text']
         graph = original['entity']
-        graph['name'] = 'graph_edit'
         graph['steps']['inspect_model']['attributes']['get'] = 'provenance'
         options = {'source_origin': name, 'request_key': 'sdk-to-ide'}
         accepted = remote.configure('work', revision, graph, **options)
         assert accepted == remote.configure('work', revision, graph, **options)
-        new = remote.workflow('work', 'graph_edit', revision=accepted['revision'])
+        new = remote.workflow('work', name, revision=accepted['revision'])
         assert new['scope'] == 'selected_function_region' and "get='provenance'" in new['source_text']
         assert workspace.state()['head_commit'] == files['head_commit']
         assert remote.workflow('work', name, revision=revision)['source_hash'] == original['source_hash']

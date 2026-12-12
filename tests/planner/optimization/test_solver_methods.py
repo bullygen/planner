@@ -32,3 +32,40 @@ def test_population_algorithms_are_not_l2_operations():
         for method in ('genetic','gde3'):
             with pytest.raises(ValueError):
                 contract.validate_literals({'solver_method':method})
+
+
+def test_global_repair_uses_the_supplied_placements_and_respects_local_or_explicit_search(monkeypatch):
+    import gds
+    from planner.domain import DynamicConstraintFeedback
+    from tests.planner.optimization.test_soft_preferences import plan
+
+    calls = []
+    network, local = gds.solve_gds, gds.min_conflicts
+
+    def solve(compiled, options, *assignment):
+        calls.append(('solve_gds', [list(row) for row in assignment]))
+        return network(compiled, options, *assignment)
+
+    def minimize(compiled, assignment, options):
+        calls.append(('min_conflicts', [list(assignment)]))
+        return local(compiled, assignment, options)
+
+    monkeypatch.setattr(gds, 'solve_gds', solve)
+    monkeypatch.setattr(gds, 'min_conflicts', minimize)
+    solver = GdsScheduler(physical_checks=False)
+    task = intent(2)
+    proposal = plan(task, [4., 4.])
+    feedback = DynamicConstraintFeedback(name='feedback')
+    for engine, candidate, scope, expected in (
+        (solver, proposal, {}, ('solve_gds', [[4, 4]])),
+        (solver, proposal, {'window_s': [0., 10.]}, ('min_conflicts', [[4, 4]])),
+        (solver.with_solver_method('min_conflicts'), proposal, {}, ('min_conflicts', [[4, 4]])),
+        (solver, plan(task, [4.]), {}, ('min_conflicts', [[4, -1]])),
+    ):
+        calls.clear()
+        result = engine.repair(candidate, feedback, **scope)
+        assert calls[0] == expected
+        assert result.status == 'FEASIBLE' and len(result.actions) == 2
+    calls.clear()
+    assert solver.plan(task).status == 'FEASIBLE'
+    assert calls == [('solve_gds', [])]

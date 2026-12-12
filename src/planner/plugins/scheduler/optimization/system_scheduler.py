@@ -7,6 +7,7 @@
 import math
 from copy import copy
 from dataclasses import dataclass
+from functools import cache
 from typing import ClassVar
 
 import gds
@@ -76,6 +77,22 @@ class PointingFailure:
         reason.begin = reason.end = -1
         reason.magnitude = 1. if self.earliest is None else self.earliest-start*self.quantum
         return reason
+
+
+@dataclass(frozen=True)
+class StationFailure:
+    """Keep the entire measured program except the clocks of independent terminal radio contacts."""
+
+    contacts: frozenset
+    boundary_s: float
+    quantum_s: float
+
+    def signature(self, placements):
+        entries = []
+        for placement in placements:
+            late_contact = placement.action in self.contacts and placement.start * self.quantum_s >= self.boundary_s
+            entries.append((placement.action, placement.omitted, None if late_contact else placement.start))
+        return tuple(sorted(entries))
 
 
 class SystemScheduler:
@@ -200,8 +217,12 @@ class SystemScheduler:
             for name in request['observation_ids']:
                 deadlines[name] = min(deadlines.get(name, scene.horizon_s), request['deadline_s'])
         from planner.plugins.scheduler.formulas import precedence_bounds
-        readiness = getattr(self.twin, 'earliest_observations', None)
-        starts = readiness(scene, precedences) if readiness else {}
+        preparation = getattr(self.twin, 'preparation_limits', None)
+        if preparation:
+            starts, station_groups = preparation(scene, precedences)
+        else:
+            readiness = getattr(self.twin, 'earliest_observations', None)
+            starts, station_groups = readiness(scene, precedences) if readiness else {}, None
         bounds = precedence_bounds(goals, precedences, scene.horizon_s, earliest=starts, deadlines=deadlines)
         windows_by_goal = {}
         for goal in goals:
@@ -272,7 +293,7 @@ class SystemScheduler:
         install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
         indices = {goal.name: index for index, goal in enumerate(goals)}
         from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
-        install_contact_settling(problem, scene, indices)
+        install_contact_settling(problem, scene, indices, station_groups)
         for rule in precedences:
             expression = rule["expression"]
             before, after = expression["before"], expression["after"]
@@ -289,9 +310,16 @@ class SystemScheduler:
                         for goal in record.get(field, {}) if goal in indices}
                        for name,record in scene.config.get('system_programs', {}).items()}
         failed_prefixes = {}
-        checks, hits, cache = 0, 0, {}
+        station_failures = {}
+        checks, hits, checked_assignments = 0, 0, {}
         last_feedback = []
         best = None
+
+        @cache
+        def terminal_contacts(receiver):
+            eligible = getattr(self.twin, 'terminal_radio_contacts', None)
+            names = eligible(scene, receiver) if eligible else ()
+            return frozenset(indices[g] for g in names if g in indices)
 
         def candidate(placements):
             actions = []
@@ -323,9 +351,14 @@ class SystemScheduler:
             if any(not goal.optional and index not in present for index, goal in enumerate(goals)):
                 return []
             key = tuple(sorted((p.action, p.start, p.omitted) for p in placements))
-            if key in cache:
+            if key in checked_assignments:
                 hits += 1
-                return cache[key]
+                return checked_assignments[key]
+            for scope, previous in station_failures.items():
+                reason = previous.get(scope.signature(placements))
+                if reason is not None:
+                    hits += 1
+                    return [reason]
             for failure in failed_prefixes:
                 reason = failure.conflict(placements)
                 if reason is not None:
@@ -373,7 +406,15 @@ class SystemScheduler:
                 )
                 item.begin = item.end = -1
                 result.append(item)
-            cache[key] = result
+                if error.code == '1213_SLEW_TOO_LONG' and error.severity == 'hard' and len(error.time_range) == 2:
+                    models = [tag[6:] for tag in error.causal_tags if tag.startswith('model:')]
+                    contacts = terminal_contacts(models[0]) if len(models) == 1 else frozenset()
+                    if contacts:
+                        other_ends = (p.start * quantum + goals[p.action].duration_s
+                                      for p in placements if not p.omitted and p.action not in contacts)
+                        scope = StationFailure(contacts, max(error.time_range[1], max(other_ends, default=0.)), quantum)
+                        station_failures.setdefault(scope, {})[scope.signature(placements)] = item
+            checked_assignments[key] = result
             return result
 
         problem.set_schedule_validator(validate, self.spec.implementation_digest)

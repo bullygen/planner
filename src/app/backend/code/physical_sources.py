@@ -12,6 +12,43 @@ from planner.world_source import render_world, read_world_source, refresh_world_
 IMPORT = "from planner.world_source import project_worlds\n"
 
 
+def preserve_json_numbers(original, edited, *, physical_models=False):
+    """Keep number types lost in browser JSON. Model quantities also keep their type after edits."""
+    model_quantities = physical_models or isinstance(original, dict) and (
+        original.get('type') == 'ExperimentIntent' or original.get('format_id') == 'experiment-system-1.0'
+    )
+    return _restore_numbers(original, edited, model_quantities)
+
+
+def _restore_numbers(original, edited, model_quantities):
+    if type(original) in (int, float) and type(edited) in (int, float):
+        if original == edited:
+            return original
+        if model_quantities and type(original) is float and type(edited) is int and abs(edited) <= 2**53:
+            return float(edited)
+        if type(original) is int and abs(original) > 2**53 - 1:
+            try:
+                if float(original) == edited:
+                    return original
+            except OverflowError:
+                pass
+        return edited
+    if isinstance(original, dict) and isinstance(edited, dict):
+        return {key: _restore_numbers(original[key], value, model_quantities) if key in original else value
+                for key, value in edited.items()}
+    if isinstance(original, list) and isinstance(edited, list):
+        for key in ('id', 'parameter_id'):
+            if not all(isinstance(row, dict) and isinstance(row.get(key), str) for row in original + edited):
+                continue
+            by_id = {row[key]: row for row in original}
+            if len(by_id) == len(original) and len({row[key] for row in edited}) == len(edited):
+                return [_restore_numbers(by_id[row[key]], row, model_quantities) if row[key] in by_id else row
+                        for row in edited]
+        if len(original) == len(edited):
+            return [_restore_numbers(a, b, model_quantities) for a, b in zip(original, edited)]
+    return edited
+
+
 def bind_builder(text, name, names):
     path_args = ", ".join(repr(stem + ".py") for stem in sorted(names))
     decorator = "@project_worlds(__file__, " + path_args + ")\n"
@@ -66,7 +103,7 @@ def bind_additional(files, worlds, other):
         files[path] = json.dumps(inputs, ensure_ascii=False, indent=2) + "\n"
 
 
-def attach(source, get, occupied=(), *, preserve_builder=True, partial=False):
+def attach(source, get, occupied=(), *, preserve_builder=True, partial=False, input_files=None):
     """Expand a legacy program at its accepted revision, without executing its builder."""
     if source.get("format_id") != "aps-project-source-2.0" or source["manifest"].get("physical_worlds"):
         return source
@@ -88,8 +125,11 @@ def attach(source, get, occupied=(), *, preserve_builder=True, partial=False):
         ):
             stem += "_world"
         worlds[alias] = stem
+        models = model_rows(entity, get)
+        from planner.world_files import selected_files
+        selected = selected_files(entity, models, input_files)
         result = render_world(
-            entity, model_rows(entity, get), explicit_models=True, input_file=stem + "_inputs.json", partial=partial
+            entity, models, explicit_models=True, input_file=stem + "_inputs.json", partial=partial, input_files=selected
         )
         files[stem + ".py"] = result["source_text"]
         files[stem + "_inputs.json"] = (
@@ -222,15 +262,94 @@ def updates(parsed, project):
         )
     if not entities:
         return parsed, {}
-    if project.get_item(parsed.entity["name"]) is not None:
-        desc["sections"]["program"]["graph_name"] = available(parsed.entity["name"])
     entry = symbol(desc["entrypoint"])[0]
     files[entry] = replace(files[entry], desc)
     return rebind(parse(desc, files), bindings), entities
 
 
-def refresh(parsed, before, bindings, get):
+def _selected_files(text):
+    if not isinstance(text, str) or 'input_file' not in text:
+        return set()
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, TypeError, RecursionError):
+        return set()
+    return {node.args[0].value for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == 'world.input_file'
+            and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)}
+
+
+def update_file_choices(sidecars, choices, *, remaining=None):
+    """Keep the registered file names available in Git alongside the chosen scientific inputs."""
+    from aps_app.workspaces.git import MAX_FILE
+
+    choices = dict(choices)
+    changes = {}
+    for path, (text, source) in sidecars.items():
+        try:
+            inputs = json.loads(text)
+        except (ValueError, TypeError):
+            continue  # Keep a private unfinished edit until validation.
+        if not isinstance(inputs, dict):
+            continue
+        selected = _selected_files(source)
+        if 'input_files' not in inputs and not selected:
+            continue
+        original = inputs.get('input_files', {})
+        if not isinstance(original, dict):
+            continue
+        pinned = dict(original)
+        for name in selected:
+            if name not in pinned and choices.get(name) is not None:
+                pinned[name] = choices[name]
+        # A published world keeps its choice when someone uploads a namesake.
+        available = {name: ref for name, ref in choices.items() if name not in pinned and ref not in pinned.values()}
+        previous = inputs.get('registered_files', {})
+        if pinned == original and available == previous:
+            continue
+        inputs['input_files'] = pinned
+        inputs['registered_files'] = available
+        encoded = json.dumps(inputs, ensure_ascii=False, indent=2) + '\n'
+        size = len(text.encode())
+        limit = MAX_FILE if remaining is None else min(MAX_FILE, size + remaining)
+        if len(encoded.encode()) > limit:
+            # The full project catalogue remains available on the server for the next named selection.
+            if pinned == original and not previous:
+                continue
+            inputs.pop('registered_files')
+            encoded = json.dumps(inputs, ensure_ascii=False, indent=2) + '\n'
+        changes[path] = encoded
+        if remaining is not None:
+            remaining -= len(encoded.encode()) - size
+    return changes
+
+
+def fork_file_choices(source, available):
+    """Keep automatically listed files in a copy only when that revision transfers their bytes."""
+    worlds = source.get('manifest', {}).get('physical_worlds', {})
+    changed = {}
+    for stem in worlds.values():
+        path = stem + '_inputs.json'
+        inputs = json.loads(source['files'][path])
+        catalogue = inputs.get('registered_files')
+        if 'input_files' not in inputs or not isinstance(catalogue, dict):
+            continue
+        kept = {name: ref for name, ref in catalogue.items() if isinstance(ref, dict) and ref.get('sha256') in available}
+        if kept != catalogue:
+            if kept:
+                inputs['registered_files'] = kept
+            else:
+                del inputs['registered_files']
+            changed[path] = json.dumps(inputs, ensure_ascii=False, indent=2) + '\n'
+    if changed:
+        files = {**source['files'], **changed}
+        return {**source, **parse(source['manifest'], files).document()}
+    return source
+
+
+def refresh(parsed, before, bindings, get, *, registered_files=None, partial=False):
     """Update changed board inputs in the files covered by ordinary three-way merging."""
+    from planner.world_files import selected_files
     if not parsed.manifest.get("physical_worlds"):
         return parsed
     files = dict(parsed.files)
@@ -242,7 +361,21 @@ def refresh(parsed, before, bindings, get):
     for alias in (worlds if shared else changed):
         stem=worlds[alias]
         entity=get(bindings[alias])
-        rendered[stem]=render_world(entity,model_rows(entity,get),explicit_models=True,input_file=stem+'_inputs.json')
+        filename = stem + '_inputs.json'
+        previous = json.loads(files[filename])
+        models=model_rows(entity,get)
+        choices = {**selected_files(entity, models, registered_files),
+                   **previous.get('registered_files', {}), **previous.get('input_files', {})}
+        rendered[stem] = render_world(entity, models, explicit_models=True,
+                                       input_file=filename, input_files=choices, partial=partial)
+        if previous.get('registered_files'):
+            side = rendered[stem]['physical_inputs']
+            # Keep independent alternatives separate from files that the model now selects.
+            used = _selected_files(rendered[stem]['source_text'])
+            side['input_files'] = {name: ref for name, ref in side['input_files'].items()
+                                   if name in used or name in previous.get('input_files', {})}
+            side['registered_files'] = {name: ref for name, ref in previous['registered_files'].items()
+                                        if name not in side['input_files']}
     compact={}
     if shared:
         from planner.world_templates import shared_telescope
@@ -400,9 +533,9 @@ def author_notes(text, program):
     return title, notes
 
 
-def canonical_program(source, get, *, board_snapshot=None, partial=False):
+def canonical_program(source, get, *, board_snapshot=None, partial=False, input_files=None):
     """Make the two editable surfaces of a new, shipped project its executable program."""
-    material = attach(source, get, preserve_builder=False, partial=partial)
+    material = attach(source, get, preserve_builder=False, partial=partial, input_files=input_files)
     if not material["manifest"].get("physical_worlds"):
         return source
     desc = deepcopy(material["manifest"])

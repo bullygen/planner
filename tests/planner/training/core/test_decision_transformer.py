@@ -9,15 +9,32 @@ dt=pytest.importorskip('aps_decision_transformer')
 
 
 def test_missing_training_input_names_the_required_packet_object(tmp_path):
-    from planner.domain import MissionProject
+    from planner.domain import BenchmarkRun, DatasetManifest, MissionProject
     from planner.errors import PlannerError
+    from planner.storage.local_project_store import ProjectStore
 
     packet = tmp_path / 'partial.json'
     packet.write_text(json.dumps(MissionProject(name='partial').to_dict()))
     source = Path(__file__).resolve().parents[4] / 'tutorials/scenarios/19_decision_transformer.py'
+    prepare = runpy.run_path(str(source))['make_project']
     with pytest.raises(PlannerError, match='training-trajectories') as error:
-        runpy.run_path(str(source))['make_project'](packet=packet, file_refs={})
+        prepare(packet=packet, file_refs={})
     assert error.value.code == '1803_INPUTS_REQUIRED'
+
+    store = ProjectStore(tmp_path)
+    for dataset_count, comparison_count in ((0, 0), (2, 0), (1, 0), (1, 2)):
+        name = f'incomplete-study-{dataset_count}-{comparison_count}'
+        project = store.create(name)
+        for index in range(dataset_count):
+            project.add_item(DatasetManifest(name=f'dataset-{index}', manifest={'dataset_id': str(index)}))
+        for index in range(comparison_count):
+            project.add_item(BenchmarkRun(name=f'comparison-{index}', model_hash='model', dataset_hash='0'))
+        store.save(name, project)
+        with pytest.raises(PlannerError, match='проект') as error:
+            prepare(source_root=tmp_path, source_project=name)
+        assert error.value.code == '1803_INPUTS_REQUIRED'
+        count = dataset_count if dataset_count != 1 else comparison_count
+        assert f'найдено {count}' in error.value.message and name in error.value.message
 
 
 def test_action_prediction_cannot_read_current_or_future_actions():

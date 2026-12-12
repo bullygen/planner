@@ -49,7 +49,8 @@ def test_training_receipts_preserve_soap_draws_seed_and_failed_rollout(tmp_path)
     assert len(captured) == recorder.count == recorder.twin_calls == len(receipts) == 4
     for sample, receipt, payload in zip(result['samples'], receipts, captured, strict=True):
         assert receipt['status'] == 'error' and receipt['simulation_success'] is None
-        assert receipt['error']['code'] == 'FIXTURE_NATIVE_BOUNDARY'
+        assert receipt['error']['code'] == '0000_EXTERNAL_ERROR'
+        assert '[FIXTURE_NATIVE_BOUNDARY]' in receipt['error']['message']
         assert receipt['provenance']['seed'] == sample['seed']
         assert receipt['context']['protocol_seed'] == config['seed']
         assert receipt['context']['parameter_sampling'] == sample['parameter_sampling']

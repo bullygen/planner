@@ -442,7 +442,7 @@ def main():
             assert plan['status']=='TIMEOUT' and diagnostics['stop_reason']=='physical_check_budget'
             failures = diagnostics['last_candidate_violations']
             reports = [v['observed'] for v in failures if v['code'] in
-                       ('SYSTEM_DELIVERY_LATE', '1381_SYSTEM_DELIVERY_NOT_DELIVERED') and v['observed'].get('products')]
+                       ('1796_SYSTEM_DELIVERY_LATE', '1381_SYSTEM_DELIVERY_NOT_DELIVERED') and v['observed'].get('products')]
             if reports:
                 assert any(p['status']=='NOT_DELIVERED' or p['status']=='LATE' and p['received_at_s']>r['deadline_s']
                            for r in reports for p in r['products'])

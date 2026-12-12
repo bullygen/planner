@@ -87,7 +87,7 @@ object_name, attributes=...)`, например для графа обучени
 подтверждения пока нет. Он не доказывает отсутствие ещё обрабатываемого
 запроса. Повтор отправки должен сохранять ключ и исходное тело.
 
-## Календарь опубликованного результата
+## Расписание опубликованного результата
 
 `job = remote.job(job_id)` выбирает ревизию запуска. Получите шаги L2 и точки фронта L1 через `job.calendar_outputs()`. Прочтите действия через `job.calendar(step=step, variant=variant, start_s=a, end_s=b)`. Границы страницы задаются в секундах от эпохи. Для прямого задания L2 значения step и variant необязательны. Передайте изменения в `remote.revise_calendar(branch, base_revision, job_id, name, changes, step=step)`. Для L1 добавьте variant. Запустите check или repair через `remote.submit`. Пересобранная программа с `kind="program"` принимает `run_task/evaluate_experiment_system`.
 

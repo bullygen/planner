@@ -258,7 +258,7 @@ export default function Calendar(props: Props) {
   const chosen=choices.find(row=>choiceKey(row)===selection) ?? choices.find(row=>row.variant===undefined);
   const runs=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
   return <div className="calendar-pane">
-    <header><h2 id="calendar-title">Календарь расписания</h2></header>
+    <header><h2 id="calendar-title">Расписание</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)}){allBranches && ', ' + readableName(r.branch_id, 'ветвь')}</option>)}</select></label>

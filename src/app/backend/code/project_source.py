@@ -414,7 +414,7 @@ def _expression(value, names):
     return expression(value)
 
 
-def board_program(entity, bindings, *, read_input=None):
+def board_program(entity, bindings, *, read_input=None, input_files=None):
     """Emit editable planner calls for a board-authored sequential program."""
     from planner.program_source import project_program
 
@@ -475,7 +475,7 @@ def board_program(entity, bindings, *, read_input=None):
         fail('Не удалось воспроизвести операции и порядок графа', '1298_SOURCE_ROUNDTRIP')
     if inputs and any(item.get('format_id') == 'experiment-system-1.0' for item in inputs.values()):
         from aps_app.code.physical_sources import canonical_program
-        source = canonical_program(parsed.document(), inputs.__getitem__, board_snapshot='physical_inputs.json')
+        source = canonical_program(parsed.document(), inputs.__getitem__, board_snapshot='physical_inputs.json', input_files=input_files)
         return parse(source['manifest'], source['files'])
     return parsed
 

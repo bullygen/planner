@@ -97,6 +97,8 @@ class ProjectSharing:
                 return {key: source[key] for key in ('source_text', 'source_hash', 'source_path', 'manifest',
                         'files', 'bundle_hash', 'source_map') if key in source} | {'revision': revision, 'object_name': graph}
             document = snapshot.to_dict()
+            full_read = '' in access['read_paths']
             return {**self._input_preview(project_id, row, access, document),
-                    'project_id': project_id, 'title': project.title, 'revision': revision, 'full_read': '' in access['read_paths'],
+                    'project_id': project_id, 'title': project.title, 'revision': revision, 'full_read': full_read,
+                    'active_workflow': self._active_workflow(connection, row, document) if full_read else None,
                     'project': project_view(document, access['read_paths'])}

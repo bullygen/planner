@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import { readJson } from './browser-read.mjs';
 
+const origin = process.argv[2] ?? 'http://127.0.0.1:8080';
 const browser = await chromium.launch({ args: ['--disable-dev-shm-usage'] });
 try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 960 } });
@@ -12,7 +14,7 @@ try {
     document.addEventListener('input', () => window.inputCounts.fields++, true);
   });
   const button = name => page.getByRole('button', { name, exact: true });
-  await page.goto('http://127.0.0.1:8080/workbench/');
+  await page.goto(origin+'/workbench/');
   await expect(page.getByRole('heading', { name: 'Вход в APS' })).toBeVisible();
   await button('Создать аккаунт').click();
   await page.getByLabel('Имя пользователя').fill('scenario-e2e-' + randomBytes(6).toString('hex'));
@@ -33,15 +35,11 @@ try {
     assert.ok(response.ok(), scenario + ' HTTP ' + response.status());
     const project = await response.json();
     await expect(button('Конструктор')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByLabel('Название графа')).toHaveValue(project.graph);
     await expect(page.locator('.world-canvas .react-flow__node[data-id^="component:"]').first()).toBeVisible();
-    const branch = await page.evaluate(async ({ project_id, branch_id }) => {
-      const result = await fetch('/api/v1/projects/' + project_id + '/branches/' + branch_id);
-      if (!result.ok) throw Error('HTTP ' + result.status);
-      return result.json();
-    }, project);
+    const branch = await readJson(page,'/api/v1/projects/' + project.project_id + '/branches/' + project.branch_id);
     assert.equal(branch.branch_id, 'work');
     assert.equal(branch.revision, project.revision);
+    assert.equal(branch.active_workflow, project.graph);
     assert.ok(branch.access.capabilities.includes('edit'));
     const world = branch.project.items[project.world].data;
     const steps = Object.keys(branch.project.items[project.graph].steps).length;

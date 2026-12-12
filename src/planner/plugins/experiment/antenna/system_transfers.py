@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from planner.domain import ObservationGoal
 from planner.errors import PlannerError
+from planner.physics.antenna.antenna import DRIVE_TIME_TOLERANCE_S
 from planner.runtime.system_timing import request_windows
 
 
@@ -80,26 +81,80 @@ def prepare_transfers(source, context, goals):
         )
 
 
-def install_contact_settling(problem, scenario, goal_indices):
-    """Expose the native antenna's settling lower bound to GDS in either contact order."""
-    from itertools import combinations
+def station_limits(native, mapping, driver, dependencies):
+    """Measure a necessary lower bound for the first action on each physical drive."""
+    from inspect import unwrap
+
+    from planner.physics.antenna.antenna import initial_drive_state
+    from planner.physics.astrometry.geometry import eop_values
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+
+    scene = native.scenario
+    if type(unwrap(driver)) is not AntennaTwin or driver.trajectories or 'antenna_execution' in scene.config:
+        return
+    sources = {row['source_id']: row for row in scene.config['sources']}
+    goals = {common: native.goals.items[names[0]] for common, names in mapping.items()}
+    for station in scene.config['stations']:
+        uses = {name: goal for name, goal in goals.items() if station['station_id'] in goal.resources}
+        if not uses or any(g.kind not in ('science_scan', 'calibration_scan', 'receive') for g in uses.values()):
+            continue
+        # A required predecessor on this same station precludes starting in the parked state.
+        following = {after for before, after in dependencies if before in uses}
+        targets = {g.target_id for name, g in uses.items() if name not in following}
+        settle = station['settle_s']
+        earliest = settle
+        if targets and targets <= sources.keys():
+            try:
+                earliest = min(driver.station_transition(
+                    station, initial_drive_state(station), sources[target], scene.epoch_utc, 0., eop_values(scene.config)
+                )['duration_s'] for target in sorted(targets))
+            except PlannerError:
+                # The full model reports an unconfirmed turn with the actual scheduled state.
+                pass
+        operations = {}
+        for name, goal in uses.items():
+            first = min((w.start_s for w in goal.windows), default=0.)
+            last = max((w.end_s for w in goal.windows), default=scene.horizon_s)
+            operations[name] = (goal.duration_s, (first, last))
+        yield max(0., earliest - DRIVE_TIME_TOLERANCE_S), settle, operations
+
+
+def contact_groups(scenario):
     records = scenario.config.get('system_programs', {})
     stations = {}
     for identity, link in scenario.config.get('system_transfers', {}).items():
-        stations.setdefault((link['receiver'], link['station_id']), []).append((identity, link))
+        request = link['request']
+        contacts = stations.setdefault((link['receiver'], link['station_id']), {})
+        contacts[identity] = (request.get('duration_s'), request.get('window_s', (0., scenario.horizon_s)))
     for (receiver, station_id), contacts in stations.items():
         scene = records[receiver]['intent']['scenario']
-        if scene['scenario'] != 'antennaarray' or scene['profile']['twin'] != 'antenna':
+        if scene['scenario'] == 'antennaarray' and scene['profile']['twin'] == 'antenna':
+            station = next(s for s in scene['config']['stations'] if s['station_id'] == station_id)
+            yield station['settle_s'], contacts
+
+
+def install_contact_settling(problem, scenario, goal_indices, station_groups=None):
+    """Require the physical settling time in either order of two uses of a station."""
+    from itertools import combinations
+
+    quantum = scenario.time_quantum_s
+    pairs = {}
+    for settle, operations in contact_groups(scenario) if station_groups is None else station_groups:
+        if settle <= DRIVE_TIME_TOLERANCE_S:
             continue
-        station = next(s for s in scene['config']['stations'] if s['station_id'] == station_id)
-        gap = math.ceil(station['settle_s'] / scenario.time_quantum_s)
-        if not gap:
-            continue
-        for (a, first), (b, second) in combinations(contacts, 2):
-            aw, bw = (contact['request'].get('window_s', (0., scenario.horizon_s)) for contact in (first, second))
-            if aw[1] + station['settle_s'] <= bw[0] or bw[1] + station['settle_s'] <= aw[0]:
+        present = sorted(operations.keys() & goal_indices.keys(), key=goal_indices.get)
+        for a, b in combinations(present, 2):
+            (duration_a, aw), (duration_b, bw) = operations[a], operations[b]
+            if aw[1] + settle <= bw[0] or bw[1] + settle <= aw[0]:
                 continue
-            def separated(left, right, slots=gap):
-                return float(left.omitted or right.omitted or left.end + slots <= right.start or right.end + slots <= left.start)
-            left, right = goal_indices[a], goal_indices[b]
-            problem.add_pair_suitability(left, right, separated)
+            pair = (goal_indices[a], goal_indices[b], duration_a, duration_b)
+            pairs[pair] = max(settle, pairs.get(pair, 0.))
+    for (a, b, duration_a, duration_b), settle in pairs.items():
+        def separated(left, right, da=duration_a, db=duration_b, gap=settle):
+            if left.omitted or right.omitted:
+                return 1.
+            left_end = left.end * quantum if da is None else left.start * quantum + da
+            right_end = right.end * quantum if db is None else right.start * quantum + db
+            return float(left_end + gap <= right.start * quantum + DRIVE_TIME_TOLERANCE_S or
+                         right_end + gap <= left.start * quantum + DRIVE_TIME_TOLERANCE_S)
+        problem.add_pair_suitability(a, b, separated)

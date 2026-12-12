@@ -5,6 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createHash } = require('node:crypto');
+const extensionPath = require.resolve('../../../src/app/ide_extension/extension.cjs');
+const extensionRequire = require('node:module').createRequire(extensionPath);
 
 test('preparation review preserves local drafts and adoption retries the original receipt', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aps-preparation-ide-'));
@@ -41,9 +43,8 @@ test('preparation review preserves local drafts and adoption retries the origina
       get: key => retained.get(key), update: async (key, value) => { retained.set(key, value); },
     } };
     const module = { exports: {} };
-    vm.runInNewContext(fs.readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), { module, Buffer,
-      require: name => name === './presentation.cjs' ? require('../../../src/app/ide_extension/presentation.cjs') : name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
-        : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
+    vm.runInNewContext(fs.readFileSync(extensionPath, 'utf8'), { module, Buffer,
+      require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client } : extensionRequire(name),
     });
     module.exports.activate(context);
     await commands.get('aps.previewPreparation')();

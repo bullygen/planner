@@ -130,3 +130,87 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     assert executed == world['data']
     parsed = read_world_source(source, world, models, physical_inputs=result['physical_inputs'])
     assert parsed['world']['data'] == executed
+
+
+def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
+    from pathlib import Path
+    from planner import World
+    from planner.errors import PlannerError
+    from planner.storage.local_project_store import artifact_reference
+    from planner.world_source import render_world, read_world_source
+
+    project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
+    model = project.get_item('spacecraft-demo').to_dict()
+    world = project.get_item('radiometer-world').to_dict()
+    first, second = [artifact_reference(digit * 64, 15, role='project-input', media_type='text/plain').to_dict()
+                     for digit in ('a', 'b')]
+    model['scenario']['config']['science']['delay_model'] = {'file_refs': {'eop':first}}
+    models = {model['name']: model}
+    files = {'morning/C04.cat':first, 'evening/C04.cat':second}
+    rendered = render_world(world, models, explicit_models=True, input_files=files)
+    code = rendered['source_text']
+    assert "'eop': world.input_file('morning/C04.cat')" in code
+    edited = code.replace("world.input_file('morning/C04.cat')", "world.input_file('evening/C04.cat')")
+    side = rendered['physical_inputs']
+    sketch = World.draft(inputs=side)
+    scratch = sketch.input_file('morning/C04.cat')
+    scratch['provenance']['note'] = 'private copy'
+    assert sketch.input_file('morning/C04.cat') == first
+    actual = read_world_source(edited, world, models, physical_inputs=side)['models'][model['name']]
+    original_science = model['scenario']['config']['science']
+    assert actual['scenario']['config']['science'] == {**original_science, 'delay_model':{'file_refs':{'eop':second}}}
+    (tmp_path/'world.py').write_text(edited)
+    (tmp_path/'physical_inputs.json').write_text(json.dumps(side))
+    assert run_path(str(tmp_path/'world.py'))['make_world']().project.get_item(model['name']).to_dict() == actual
+    for name in ('C04.cat', '../C04.cat', str(Path('/tmp')/'C04.cat')):
+        bad = code.replace("world.input_file('morning/C04.cat')", f'world.input_file({name!r})')
+        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+            read_world_source(bad, world, models, physical_inputs=side)
+        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+            World.draft(inputs=side).input_file(name)
+    # An already published Python file and its original positional input table stay executable.
+    legacy = edited.replace("world.input_file('evening/C04.cat')", 'world.saved(0)')
+    side['world_fields'] = [first]
+    del side['input_files']
+    (tmp_path/'world.py').write_text(legacy)
+    (tmp_path/'physical_inputs.json').write_text(json.dumps(side))
+    assert read_world_source(legacy,world,models,physical_inputs=side)['models'] == {}
+    assert run_path(str(tmp_path/'world.py'))['make_world']().project.get_item(model['name']).to_dict() == model
+
+
+def test_catalogue_proof_stays_with_its_measured_direction():
+    from copy import deepcopy
+    from planner import World
+    from planner.world_source import _model_fields
+
+    project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
+    model = project.get_item('spacecraft-demo').to_dict()
+    config = model['scenario']['config']
+    origin = {'source_sha256':'a' * 64, 'source_url':'https://example.org/catalogue.txt', 'line':1}
+    first = {**config['sources'][0], 'source_id':'A', 'provenance':origin}
+    second = {**first, 'source_id':'B', 'provenance':{**origin,'line':2,'source_sha256':'b'*64}}
+    config['sources'] = [first, second]
+    fields, _, header = _model_fields(model)
+    rows = fields['config']['sources']
+    assert all('source_sha256' not in row['provenance'] for row in rows)
+    def restored(sources):
+        chosen = deepcopy(fields)
+        chosen['config']['sources'] = sources
+        sketch = World.draft(inputs={'model_headers':{model['name']:header}})
+        sketch.model(**chosen)
+        return sketch.project.get_item(model['name']).scenario.config['sources']
+    assert restored(list(reversed(rows))) == [second, first]
+    added = {**rows[0], 'source_id':'new'}
+    assert restored([added, rows[1]]) == [added, second]
+    for edit in ({'ra_rad':0.0}, {'frame':'GCRS'}, {'provenance':{**rows[0]['provenance'],'line':3}}):
+        changed = {**rows[0], **edit}
+        assert restored([changed]) == [changed]
+    assert all('source_sha256' not in row['provenance'] for row in restored([rows[1], rows[1]]))
+    # A new calibration contract must remain explicit until its parameter binding can be checked.
+    calibration = {'validity_scope':'measured', 'rows':[{'parameter_id':'gain', 'status':'bound'}]}
+    config['parameter_registry_binding'] = calibration
+    explicit, _, _ = _model_fields(model)
+    assert explicit['config']['parameter_registry_binding'] == calibration
+    config['sources'].append(deepcopy(first))
+    ambiguous, _, _ = _model_fields(model)
+    assert ambiguous['config']['sources'][0] == ambiguous['config']['sources'][2] == first

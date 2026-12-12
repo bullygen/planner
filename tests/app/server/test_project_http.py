@@ -112,7 +112,10 @@ def test_project_owner_selects_accounts_and_stale_roster_edits_preserve_access(c
         first = owner.get(root + '/members').json()['users']
         assert len(first) == 1 and first[0]['username'] == 'lead'
         match, = owner.get(root + '/member-candidates', params={'search': 'EDIT'}).json()['users']
-        assert set(match) == {'id', 'username'} and match['username'] == 'editor'
+        assert set(match) == {'id', 'username', 'account_number'} and match['username'] == 'editor'
+        assert match['account_number'] > 0 and match['account_number'] != first[0]['account_number']
+        directory = owner.get(root + '/member-candidates').json()['users']
+        assert next(row for row in directory if row['id'] == match['id']) == match
         assert owner.get(root + '/member-candidates', params={'search': '%'}).json()['users'] == []
         url = root + '/members/' + match['id']
         actor = sessions['editor']
@@ -123,6 +126,7 @@ def test_project_owner_selects_accounts_and_stale_roster_edits_preserve_access(c
         assert actor.get(root + '/members').status_code == actor.get(root + '/member-candidates').status_code == 403
         assert owner.get(root + '/member-candidates', params={'search': 'editor'}).json()['users'] == []
         roster = owner.get(root + '/members').json()['users']
+        assert next(row['account_number'] for row in roster if row['id'] == match['id']) == match['account_number']
         old = next(row['etag'] for row in roster if row['id'] == match['id'])
         owner.put(url, json={**body, 'role': 'operator'}, headers={'If-Match': '"' + old + '"'}).raise_for_status()
         assert owner.delete(url, headers={'If-Match': '"' + old + '"'}).status_code == 412

@@ -17,8 +17,8 @@ try {
   await expect(page.locator('.project-list li')).toHaveCount(1);
   await page.getByLabel('Рабочая ветвь').fill(experiment.branch);
   await button('Открыть рабочую ветвь').click();
-  await button('Календарь').click();
-  const dialog=page.getByRole('region',{name:'Календарь расписания'});
+  await button('Расписание').click();
+  const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(experiment.job_id);
   const variants=dialog.getByLabel('Выход расписания',{exact:true});
   await expect(variants).toHaveValue('');
@@ -46,7 +46,7 @@ try {
   await button('Проверить в очереди').click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await button('Мир и модели').click();
-  await button('Календарь').click();
+  await button('Расписание').click();
   await expect(variants).toHaveValue(JSON.stringify([selected.step,selected.variant]));
   const second=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/jobs'));
   await button('Повторить неподтверждённое действие').click();

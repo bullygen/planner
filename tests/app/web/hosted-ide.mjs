@@ -6,19 +6,19 @@ import { mkdir, mkdtemp, readFile, writeFile, rename, rm, chmod, readdir, stat }
 import os from 'node:os';
 import path from 'node:path';
 import { chromium, expect, request } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import { readJson } from './browser-read.mjs';
 
 const [pythonArg, extensionsArg, destination, mode] = process.argv.slice(2);
 const prepared = mode === '--prepared';
 const editRegion = mode === '--eop' || mode === '--region-edit';
 const boardReceipt = editRegion ? JSON.parse(await readFile(path.join(process.argv[6], 'board-job.json'), 'utf8')) : null;
-const boardGraph = boardReceipt?.graph ?? 'eop-seed-43';
-const ideGraph = editRegion ? (process.argv[8] ?? 'eop-from-ide') : '';
 const reopenAt = process.argv.indexOf('--reopen-workspace');
 const resumeRegion = reopenAt !== -1;
 const applyOnly = process.argv.includes('--apply-only');
 const checkDraft = process.argv.includes('--check-draft');
 const generatorCase = mode === '--edit-generator' ? JSON.parse(await readFile(process.argv[6], 'utf8')) : null;
 const navigate = mode === '--navigate';
+const live = mode === '--live-preview';
 const sdkMerge = mode === '--sdk-merge';
 const sourceMerge = mode === '--source-merge' || sdkMerge;
 const projectV2 = mode === '--project-v2' || sourceMerge || navigate;
@@ -58,6 +58,7 @@ try {
     ...(prepared ? ['--prepared'] : []), ...(editRegion ? ['--existing-run', process.argv[6]] : []),
     ...(editRegion && process.argv[7] ? ['--fixture-data', process.argv[7]] : []),
     ...(resumeRegion ? ['--reopen-workspace', process.argv[reopenAt+1]] : []),
+    ...(live ? ['--live-scenario',process.argv[6]] : []),
     ...(navigate ? ['--accept-project'] : []), ...(projectV2 ? ['--project-v2'] : []), ...(sourceMerge ? ['--source-merge'] : [])]);
   let meta;
   for (let index = 0; index < 150; index++) {
@@ -76,6 +77,8 @@ try {
     'workbench.secondarySideBar.defaultVisibility': 'hidden', 'editor.autoSurround': 'never', 'editor.autoClosingQuotes': 'never',
     'chat.disableAIFeatures': true, 'chat.agent.enabled': false,
     'github.gitAuthentication': false,
+    ...(live ? {'git.enabled': false, 'npm.autoDetect': 'off', 'typescript.disableAutomaticTypeAcquisition': true} : {}),
+    ...(live && process.argv.includes('--manual-save') ? {'files.autoSave':'off'} : {}),
     'chat.instructionsFilesLocations': { '.github/instructions': false, '.claude/rules': false },
     'chat.promptFilesLocations': { '.github/prompts': false },
   }));
@@ -101,6 +104,11 @@ try {
   const record = JSON.parse(await readFile(meta.record, 'utf8')); record.state = 'READY';
   await writeFile(meta.record + '.new', JSON.stringify(record), { mode: 0o600 }); await rename(meta.record + '.new', meta.record);
   await mark('runtime_ready_ms');
+  if(live){
+    const {checkScenarioIDE}=await import('./scenario-ide.mjs');
+    await checkScenarioIDE(meta.url,process.argv[6],process.argv[7],path.join(output,'scenario.json'));
+  }else await historicalRoute();
+  async function historicalRoute(){
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage', '--disable-gpu', '--host-resolver-rules=MAP *.localhost 127.0.0.1'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
   page = await context.newPage(); page.setDefaultTimeout(12000);
@@ -113,9 +121,12 @@ try {
   if (editRegion || generatorCase) await page.getByLabel('Рабочая ветвь').fill(meta.branch);
   await page.locator('[data-project-id="'+meta.project_id+'"]')
     .getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Вычисления', exact: true })).toBeVisible();
+  const branchURL = '/api/v1/projects/' + meta.project_id + '/branches/' + meta.branch;
+  const {active_workflow: workflowName} = await readJson(page,branchURL);
+  assert.ok(workflowName);
   if (navigate) {
-    await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-    await page.locator('.object-list').getByRole('button', { name: 'from_project_ide PipelineDefinition', exact: true }).click();
+    await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
     const objects = page.getByRole('tab', { name: 'Объекты', exact: true });
     if (await objects.getAttribute('aria-selected') === 'true') await objects.click();
     await page.locator('.react-flow__node[data-id="plan"]').click();
@@ -123,7 +134,7 @@ try {
   await page.getByRole('button', { name: 'IDE', exact: true }).click();
   let requestedSelection;
   if (navigate) {
-    await page.getByText('Просмотр принятой декларации графа', { exact: true }).click();
+    await page.getByText('Принятый код вычислений', { exact: true }).click();
     await expect(page.locator('nav[aria-label="Шаги в исходнике"]').getByRole('button', { name: 'plan', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const share = page.waitForResponse(r => r.url().endsWith('/selection') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Передать участок в IDE', exact: true }).click();
@@ -174,15 +185,11 @@ try {
     await page.keyboard.press('Control+s');
     await expect.poll(async () => (await readFile(filepath,'utf8'))===expected).toBe(true);
   }
-  async function command(title, answer) {
+  async function command(title) {
     await expect(frame.locator('.statusbar')).not.toContainText('команда…');
     await page.keyboard.press('F1'); await frame.locator('.quick-input-widget .input').fill('>' + title);
     await expect(frame.locator('.quick-input-widget').getByText(title, { exact: true })).toBeVisible();
     await frame.locator('.quick-input-widget').getByText(title, { exact: true }).click();
-    if (answer !== undefined) {
-      await expect(frame.getByText(/Имя принятого графа для сравнения с личным кодом/)).toBeVisible();
-      await frame.locator('.quick-input-widget .input').fill(answer); await page.keyboard.press('Enter');
-    }
     if (title !== 'APS: Закрепить генератор объекта') await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
   }
   if (mode === '--scm') {
@@ -265,11 +272,12 @@ try {
   } else if (editRegion) {
     const base = '/api/v1/projects/' + meta.project_id;
     const sourceUrl = base + '/branches/' + meta.branch + '/workflow?';
+    assert.equal(workflowName,boardReceipt.graph);
     const board = await page.evaluate(async address => {
       const response = await fetch(address);
       if (!response.ok) throw Error('Missing board revision: ' + response.status);
       return response.json();
-    }, sourceUrl + new URLSearchParams({revision:meta.revision,object_name:boardGraph}));
+    }, sourceUrl + new URLSearchParams({revision:meta.revision,object_name:workflowName}));
     const original = board.source_text;
     assert.deepEqual(Object.keys(board.source_map).sort(), Object.keys(board.entity.steps).sort());
     const seedNode = boardReceipt.seed_node ?? 'measure';
@@ -285,7 +293,6 @@ try {
       await replaceInEditor('main.py', before, after);
       await command('APS: Сохранить файл на сервере');
       await workspaceSaved(meta.version+1);
-      await replaceInEditor('aps-project.json', boardGraph, ideGraph);
       await command('APS: Применить граф');
       await workspaceSaved(meta.version+2, 18000);
       await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:26000});
@@ -294,9 +301,10 @@ try {
       const response = await fetch(address);
       if (!response.ok) throw Error('Missing IDE revision: ' + response.status);
       return response.json();
-    }, sourceUrl + new URLSearchParams({object_name:ideGraph}));
-    const renamed = original.includes('PROJECT_CODE') ? original.replace(boardGraph, ideGraph) : original;
-    assert.equal(accepted.source_text === renamed.replace(before, after), true, 'Code outside the two edited values changed');
+    }, sourceUrl + new URLSearchParams({object_name:workflowName}));
+    assert.equal((await readJson(page,branchURL)).active_workflow,workflowName);
+    assert.notEqual(accepted.revision,meta.revision);
+    assert.equal(accepted.source_text === original.replace(before, after), true, 'Code outside the edited seed changed');
     if (!checkDraft) assert.equal((await readFile(path.join(meta.folder, 'main.py'), 'utf8')) === accepted.source_text,
       true, 'Open IDE and published Python disagree after applying the graph');
     const program = JSON.parse(await readFile(path.join(meta.folder, 'aps-project.json'), 'utf8')).sections.program;
@@ -310,7 +318,7 @@ try {
         if (!response.ok) throw Error(String(response.status));
         return response.json();
       }, address);
-      const run = (await get(workspace + '/jobs')).jobs.find(j => j.object_name === ideGraph && j.status === 'COMPLETE');
+      const run = (await get(workspace + '/jobs')).jobs.find(j => j.object_name === workflowName && j.status === 'COMPLETE');
       assert.ok(run, 'Expected a completed IDE calculation');
       const broken = after.replace('44)', ')');
       const current = (await get(workspace + '/file?path=main.py')).text;
@@ -343,14 +351,14 @@ try {
       let job;
       await expect.poll(async () => {
         const jobs = await page.evaluate(async address => (await (await fetch(address)).json()).jobs, base + '/workspaces/' + meta.workspace_id + '/jobs');
-        job = jobs.find(j => j.object_name === ideGraph);
+        job = jobs.find(j => j.object_name === workflowName);
         return job?.status;
       }, {timeout:22000, intervals:[500,1000,2000]}).toBe('QUEUED');
       await page.screenshot({ path: path.join(output, mode === '--eop' ? 'eop-ide.png' : 'region-ide.png') });
       if (errors.length) throw Error(errors.join('\n'));
       const options = JSON.parse(await readFile(path.join(meta.folder, 'run.json'), 'utf8'));
       await writeFile(path.join(output, 'ide-job.json'), JSON.stringify({ status: 'QUEUED', project_id: meta.project_id,
-        source_revision: meta.revision, revision: accepted.revision, job_id: job.id, branch: meta.branch, graph: ideGraph, seed: 44, seed_node: seedNode,
+        source_revision: meta.revision, revision: accepted.revision, job_id: job.id, branch: meta.branch, graph: workflowName, seed: 44, seed_node: seedNode,
         source_sha256: accepted.source_hash, source_map: accepted.source_map, graph_budget: options.graph?.budget,
         errors, times, isolated_container: false }, null, 2));
     }
@@ -476,7 +484,7 @@ try {
     const workflow = await readFile(path.join(meta.folder, projectV2 ? 'main.py' : 'workflow.py'), 'utf8');
     const edited = sourceMerge ? "# Личный комментарий вне графа\n" + workflow.replace("get='name'", "get='isactive'")
       : projectV2 ? workflow.replace('planner.simulate(plan)', 'planner.simulate(plan, seed=19)')
-      : workflow.replace("'name': 'instrument-workflow'", "'name': 'from_hosted_ide'").replace("'seed': 17", "'seed': 19");
+      : workflow.replace("'seed': 17", "'seed': 19");
     if (edited === workflow) throw new Error('No graph edit');
     await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
     if (sourceMerge) {
@@ -496,42 +504,36 @@ try {
       if (sdkMerge) {
         const result = spawnSync(python, ['-I', 'tests/app/web/sdk_graph_change.py'], { encoding: 'utf8', timeout: 12000,
           input: JSON.stringify({ origin: meta.api_loopback, ca: cert, project: meta.project_id,
-            workspace: meta.workspace_id, revision: meta.revision, token: inspectionToken }) });
+            workspace: meta.workspace_id, revision: meta.revision, object_name: workflowName, token: inspectionToken }) });
         if (result.status !== 0) throw new Error('SDK graph edit: ' + (result.stderr || String(result.error)).replaceAll(inspectionToken, '[redacted]'));
         await writeFile(path.join(output, 'sdk-edit.json'), JSON.stringify(JSON.parse(result.stdout), null, 2));
       } else {
-        const original = await (await api.get(base + '/branches/work/workflow?object_name=from_project_ide')).json();
-        const graph = structuredClone(original.entity); graph.name = 'graph_edit';
+        const original = await (await api.get(base + '/branches/work/workflow?' + new URLSearchParams({object_name:workflowName}))).json();
+        const graph = structuredClone(original.entity);
         graph.steps.inspect_model.attributes.get = 'provenance';
-        const changed = await api.post(base + '/branches/work/configure', { data: { base_revision: meta.revision, entity: graph, source_origin: 'from_project_ide' } });
+        const changed = await api.post(base + '/branches/work/configure', { data: { base_revision: meta.revision, entity: graph, source_origin: workflowName } });
         if (!changed.ok()) throw new Error('Could not publish graph edit: ' + await changed.text());
       }
-      await command('APS: Сравнить принятый граф с личным кодом', 'graph_edit');
+      await command('APS: Сравнить принятый граф с личным кодом');
       await expect(frame.locator('.merge-editor')).toBeVisible({ timeout: 15000 });
       await page.screenshot({ path: path.join(output, 'graph-code-conflict.png'), fullPage: true });
       await command('Merge Editor: Go to Next Unhandled Conflict');
       await command('Merge Editor: Toggle Current Conflict from Right');
       await command('Merge Editor: Complete Merge');
       await command('APS: Применить слияние графа и кода');
-      await workspaceSaved(5, 15000);
+      await workspaceSaved(meta.version+2, 15000);
       const merged = await (await api.get(workspace + '/file?path=main.py')).json();
       if (!merged.text.includes('# Личный комментарий вне графа') || !merged.text.includes("get='provenance'") || merged.text.includes("get='isactive'"))
         throw new Error('Resolved graph edit lost the local comment or selected the wrong operation');
-      await openFile('aps-project.json');
-      await frame.locator('.monaco-editor .overflow-guard').first().click({ position: { x: 180, y: 40 } });
-      await page.keyboard.press('Control+f');
-      await frame.getByRole('textbox', { name: 'Find', exact: true }).fill('graph_edit');
-      await expect(frame.locator('.find-widget .matchesCount')).toHaveText('1 of 1');
-      await page.keyboard.press('Escape'); await page.keyboard.insertText('merged_from_ide');
       await command('APS: Применить граф');
-      await workspaceSaved(7, 15000);
+      await workspaceSaved(meta.version+3, 15000);
       await page.screenshot({ path: path.join(output, 'graph-code-merged.png'), fullPage: true });
     } else {
       await command('APS: Применить граф');
-      await workspaceSaved(projectV2 ? 4 : 5, 20000);
+      await workspaceSaved(meta.version+(projectV2 ? 2 : 3), 20000);
     }
     if (projectV2) {
-      const response = await api.get(base + '/branches/work/workflow?object_name=' + (sourceMerge ? 'merged_from_ide' : 'from_project_ide'));
+      const response = await api.get(base + '/branches/work/workflow?' + new URLSearchParams({object_name:workflowName}));
       if (!response.ok()) throw new Error('No accepted project source: ' + response.status());
       const accepted = await response.json();
       if (accepted.format_id !== 'aps-project-source-2.0' || (!sourceMerge && accepted.source_text !== edited) || accepted.region !== 'simulation'
@@ -539,9 +541,11 @@ try {
           || Object.hasOwn(accepted.files, 'analysis.py')) throw new Error('The declared region or its owned files were not preserved');
       await writeFile(path.join(output, 'accepted-source.json'), JSON.stringify(accepted, null, 2));
     }
+    assert.equal((await readJson(page,branchURL)).active_workflow,workflowName);
     await command('APS: Запустить принятый граф на worker');
     await expect.poll(async () => (await (await api.get(workspace + '/jobs')).json()).jobs.length, { timeout: 15000 }).toBe(1);
     const jobs = (await (await api.get(workspace + '/jobs')).json()).jobs;
+    assert.equal(jobs[0].object_name,workflowName);
     await mark('queued_ms');
     await page.screenshot({ path: path.join(output, 'hosted-queued.png'), fullPage: true });
     await browser.close(); browser = null; await finish(ide); await mark('editor_closed_ms');
@@ -572,6 +576,7 @@ try {
       queue_survived_editor: true, isolation: 'TRUSTED_LOCAL_FIXTURE', certificate_trust: 'test CA ignored by browser; explicit CA for Node',
       scientific_acceptance: false, target_acceptance: false }, null, 2));
     }
+  }
   }
 } catch (error) {
   if (page && browser) {

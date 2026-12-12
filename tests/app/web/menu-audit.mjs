@@ -1,4 +1,5 @@
 import {findTechnicalLabels} from './menu-labels.mjs';
+import {readJson} from './browser-read.mjs';
 // Inspect the actual text and options shown in the selected scenario. Request values retain their identity.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
@@ -17,22 +18,32 @@ const labelsToFix=new Map();
 async function inspect(location) {
   // Code, an access token and a mathematical article have their own presentation. A menu label does not.
   // Opening a disclosure does not change the project. Test the options nested inside it as well.
-  const opened=await page.locator('details:not([open])').evaluateAll(rows=>{
-    const changed=[];
-    for(const element of rows) {
-      if(!element.getClientRects().length || element.closest('[hidden],.markdown-preview,.reference-code'))continue;
-      element.dataset.auditOpen='true';element.open=true;changed.push(element);
-    }
-    return changed.length;
-  });
+  let opened=0;
+  for (;;) {
+    const changed=await page.locator('details:not([open]):not([data-audit-open])').evaluateAll(rows=>{
+      let count=0;
+      for(const element of rows) {
+        if(!element.getClientRects().length || element.closest('[hidden],.markdown-preview,.reference-code'))continue;
+        element.dataset.auditOpen='true';element.open=true;count++;
+      }
+      return count;
+    });
+    if (!changed) break;
+    opened+=changed;
+    // FieldValue creates its children after the native toggle and the next React render.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  }
   for(const label of await findTechnicalLabels(page))labelsToFix.set(label,location);
+  const nested = await page.locator('details.physical-values[open] details.physical-values:not([open]) > summary:visible').count();
+  assert.equal(nested,0,location+', не осмотрены вложенные физические поля');
   if(opened)await page.locator('details[data-audit-open]').evaluateAll(rows=>rows.reverse().forEach(el=>{el.open=false;delete el.dataset.auditOpen;}));
   inspected.push(location);
 }
 try {
   await page.goto(root+'/workbench/');
   await btn('Создать аккаунт').click();
-  await page.getByLabel('Имя пользователя').fill('menus-'+Array.from(randomBytes(8),byte=>String.fromCharCode(103+byte%20)).join(''));
+  const suffix=id==='S02' ? randomBytes(8).toString('hex') : Array.from(randomBytes(8),byte=>String.fromCharCode(103+byte%20)).join('');
+  await page.getByLabel('Имя пользователя').fill('menus-'+suffix);
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('hex'));
   await btn('Зарегистрироваться').click();
   await expect(btn('Создать проект')).toBeVisible();
@@ -41,7 +52,11 @@ try {
   const prepared=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+id+'\\.')}).click();
   const response=await prepared;assert.ok(response.ok(),await response.text());const scenario=await response.json();
-  await expect(page.getByLabel('Название графа')).toHaveValue(scenario.graph);
+  await expect(btn('Вычисления')).toBeVisible();
+  const branch=await readJson(page,'/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id);
+  assert.equal(branch.active_workflow,scenario.graph);
+  await expect(page.getByRole('textbox',{name:'Название графа',exact:true})).toHaveCount(0);
+  for(const name of ['Новый граф','Создать копию графа','Сохранить граф'])await expect(btn(name)).toHaveCount(0);
   const world=page.locator('.world-canvas');
   await expect(world.locator('[data-id^="component:"]').first()).toBeVisible();
   await inspect('Мир');
@@ -64,6 +79,35 @@ try {
     if(await tab('Настройки').getAttribute('aria-selected')==='true')await tab('Настройки').click();
     await world.locator('.react-flow__node[data-id='+JSON.stringify(key)+']').click();
     await inspect('Свойства мира, '+(role||'состав'));
+    if(key.startsWith('model:')){
+      const inspector=page.locator('#edge-inspector');
+      const tables=inspector.getByText('Таблицы физической модели',{exact:true});
+      await tables.click();
+      await expect(inspector.getByRole('group',{name:'Выбор таблицы'}).or(inspector.getByText('Привязанных таблиц нет.',{exact:true}))).toBeVisible();
+      await inspect('Таблицы физической модели');
+      await tables.click();
+      await btn('Изменить модель').click();
+      const palette=page.locator('#edge-palette');
+      await expect(palette.getByLabel('Форма конфигурации')).toBeVisible();
+      const all=palette.getByText('Все поля физического входа',{exact:true});
+      if(await all.isVisible()){
+        await all.click();
+        const titles=await palette.locator('label:visible,summary:visible').evaluateAll(rows=>rows.map(row=>row.firstChild?.textContent?.trim()));
+        assert.deepEqual(titles.filter(title=>['payload_refs','provenance','isactive','type'].includes(title)),[]);
+        const values=await palette.locator('textarea:visible').evaluateAll(fields=>fields.map(field=>field.value));
+        assert.doesNotMatch(values.join('\n'),/sha256:|"(?:payload_refs|manifest_digest|data_schema|isactive)"\s*:|[a-f\d]{32,64}/i);
+        const download=palette.getByRole('button',{name:'Скачать описание модели для IDE',exact:true});
+        await expect(download).toBeVisible();
+        const received=page.waitForEvent('download');
+        await download.click();
+        const file=await received;
+        assert.equal(file.suggestedFilename(),'model.json');
+        assert.equal(await file.failure(),null);
+        assert.deepEqual(await palette.locator('textarea:visible').evaluateAll(fields=>fields.map(field=>field.value)),values);
+      }
+      await inspect('Изменить физическую модель');
+      if(await tab('Объекты').getAttribute('aria-selected')==='true')await tab('Объекты').click();
+    }
     const table=page.getByRole('dialog',{name:'Программа действий'});
     if(await table.isVisible()){
       await table.getByRole('tab',{name:'Источники'}).click();
@@ -86,7 +130,7 @@ try {
     }
     await tab(name).click();
   }
-  await btn('Python графа').click();
+  await btn('Python вычислений').click();
   const code=page.getByRole('region',{name:'Исходник черновика'});
   await expect(code).toContainText('planner.',{timeout:12000});
   await expect(code).not.toContainText('PROJECT_CODE');await expect(code).not.toContainText('INPUT_VERSIONS');
@@ -99,14 +143,13 @@ try {
     await palette.locator('[data-operation="inspect"]').click();
     await expect(code).toContainText('planner.inspect(');
     measurements.graphEditToVisiblePythonMs=Math.round(performance.now()-addedAt);
-    const draftCode=await code.innerText(),draftName=await page.getByLabel('Название графа').inputValue();
+    const draftCode=await code.innerText();
     await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();
     await btn('Конструктор').click();
-    await expect(code).toHaveText(draftCode);await expect(page.getByLabel('Название графа')).toHaveValue(draftName);
+    await expect(code).toHaveText(draftCode);
     inspected.push('Правка графа, IDE, возврат к черновику');
   }
-  await btn('Python графа').click();
-  const branch=await (await page.request.get(new URL('/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id,page.url()).href)).json();
+  await btn('Python вычислений').click();
   const operations=new Set();
   await page.locator('.canvas .react-flow__controls-fitview').click();
   for(const [key,row] of Object.entries(branch.project.items[scenario.graph].steps)){
@@ -117,14 +160,14 @@ try {
     if(row.operation==='train')await expect(page.getByRole('region',{name:'Входы обучения'})).toBeVisible();
     await inspect('Параметры операции '+row.operation);
   }
-  await btn('Календарь').click();
-  const calendar=page.getByRole('region',{name:'Календарь расписания'});
+  await btn('Расписание').click();
+  const calendar=page.getByRole('region',{name:'Расписание',exact:true});
   await expect(calendar).toBeVisible();
   await expect(page.locator('dialog:modal')).toHaveCount(0);
-  await expect(btn('Календарь')).toHaveAttribute('aria-pressed','true');
-  await inspect('Календарь');
+  await expect(btn('Расписание')).toHaveAttribute('aria-pressed','true');
+  await inspect('Расписание');
   await btn('Мир и модели').click();await expect(calendar).toBeHidden();
-  await btn('Календарь').click();await expect(calendar).toBeVisible();
+  await btn('Расписание').click();await expect(calendar).toBeVisible();
   await btn('Документация').click();await expect(page.locator('.knowledge')).toBeVisible();await inspect('Документация');
   for(const name of ['Объекты и приборы','Действия и время','Условия и ограничения','Данные и доставка','Научные оценки','Поиск и обучение']){
     await btn(name).click();
@@ -139,12 +182,20 @@ try {
   for(const name of ['История проекта','Участники и доступ','Входные файлы']){
     await project.getByRole('button',{name,exact:true}).click();
     await expect(btn('К проектам')).toBeVisible();
+    if(name==='Участники и доступ'){
+      const chooser=page.locator('.project-members').getByRole('button',{name:/^Выбрать /}).first();
+      await expect(chooser.or(page.getByText('Пользователей для добавления не найдено.',{exact:true}))).toBeVisible();
+      if(await chooser.isVisible()){
+        await chooser.click();
+        await expect(page.getByRole('region',{name:'Права участника'})).toBeVisible();
+      }
+    }
     if(name==='История проекта'){
       await page.getByLabel('Ветвь проекта').selectOption(scenario.branch_id);
-      const graph=page.getByLabel('Исходный код графа');
-      await graph.selectOption(scenario.graph);
-      const source=graph.locator('xpath=ancestor::section[1]');
-      const files=source.getByRole('combobox').nth(1);
+      const code=page.getByText('Код вычислений',{exact:true});
+      await code.click();
+      const source=code.locator('xpath=parent::details');
+      const files=source.getByLabel('Файл',{exact:true});
       await files.selectOption('world_inputs.json');
       const data=await source.locator('pre').first().innerText();
       assert.doesNotMatch(data,/"(?:[^"]*_)?(?:hash|sha256|version|revision|digest)"\s*:|[0-9a-f]{32,64}/i);

@@ -18,9 +18,10 @@ try{
   await page.getByLabel('Рабочая ветвь').fill(c.branch);await button('Открыть рабочую ветвь').click();
   await expect(button('Сменить проект')).toBeVisible({timeout:22000});
   if(phase==='submit'){
-    const objects=page.getByRole('tab',{name:'Объекты',exact:true});
-    await objects.click();await button(c.graph+' PipelineDefinition').click();
-    if(await objects.getAttribute('aria-selected')==='true')await objects.click();
+    const branchURL=url+'/api/v1/projects/'+c.project+'/branches/'+c.branch;
+    const before=await (await page.request.get(branchURL)).json();
+    expect(before.active_workflow).toBe(c.graph);
+    await button('Вычисления').click();
     for(const [step,method] of [['schedule','Жадный поиск'],['repair','Минимизация конфликтов']]){
       await page.locator('.react-flow__node[data-id="'+step+'"]').click();
       const select=page.locator('select[id$="solver_method"]:visible');
@@ -28,23 +29,23 @@ try{
       await expect(select.locator('option:checked')).toHaveText(method);
       if(step==='repair')await page.screenshot({path:path.join(out,'graph-solver.png')});
     }
-    const state=await page.request.get(url+'/api/v1/projects/'+c.project+'/branches/'+c.branch);
-    if(!state.ok()) throw Error(await state.text());
-    const items=(await state.json()).project.items;
-    let n=1;while(Object.hasOwn(items,'Выбор методов '+n)) n++;
-    const name='Выбор методов '+n;
-    await page.getByLabel('Название графа',{exact:true}).fill(name);
     const saved=page.waitForResponse(r=>r.url().endsWith('/configure')&&r.request().method()==='POST');
-    await button('Сохранить граф').click();const version=await saved;
+    await button('Сохранить вычисления').click();const version=await saved;
     if(!version.ok())throw Error(await version.text());
     const rev=(await version.json()).revision;
+    const after=await (await page.request.get(branchURL)).json();
+    expect(after.revision).toBe(rev);
+    expect(rev).not.toBe(before.revision);
+    expect(after.active_workflow).toBe(c.graph);
     const queued=page.waitForResponse(r=>r.url().endsWith('/jobs')&&r.request().method()==='POST');
     await button('Запустить').click();const reply=await queued;
     if(!reply.ok())throw Error(await reply.text());
-    await writeFile(path.join(out,'method-job.json'),JSON.stringify({...await reply.json(),rev,name},null,2));
+    const job=await reply.json();
+    expect(job.revision).toBe(rev);
+    await writeFile(path.join(out,'method-job.json'),JSON.stringify({...job,rev,name:after.active_workflow},null,2));
   }else{
     const job=JSON.parse(await readFile(path.join(out,'method-job.json'),'utf8'));
-    await button('Календарь').click();const pane=page.getByRole('region',{name:'Календарь расписания'});
+    await button('Расписание').click();const pane=page.getByRole('region',{name:'Расписание',exact:true});
     await pane.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
     await pane.getByLabel('Выход расписания').selectOption('schedule');
     const picker=await openSelection(pane);

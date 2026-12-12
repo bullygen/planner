@@ -49,7 +49,7 @@ def seed_workspace(app, args):
             'project': {'symbol': 'main.py:build_project', 'projection': 'snapshot'},
             'analysis': {'symbol': 'main.py:analyze_results', 'projection': 'opaque'},
             'program': {'symbol': 'main.py:run_experiment', 'projection': 'regions', 'region': 'simulation',
-                'graph_name': 'from_project_ide', 'planner_parameter': 'planner', 'project_parameter': 'project',
+                'graph_name': inputs['pipeline']['name'], 'planner_parameter': 'planner', 'project_parameter': 'project',
                 'inputs': {'system': {'entity': inputs['world']['name']}}}}})
     if args.source_merge:
         assert args.project_v2
@@ -59,7 +59,7 @@ def seed_workspace(app, args):
     if args.source_merge or args.accept_project:
         from aps_app.adapters.web.api import check_server_input_paths
         accepted = service.apply(project, actor, workspace['id'], version=2, base_revision=revision,
-            graph_name='from_project_ide', bindings={}, request_key='seed-region', source_guard=check_server_input_paths)
+            graph_name=inputs['pipeline']['name'], bindings={}, request_key='seed-region', source_guard=check_server_input_paths)
         assert accepted['status'] == 'accepted', accepted
         revision = accepted['revision']
     return project, revision, actor, workspace
@@ -99,6 +99,7 @@ def main():
     parser.add_argument('--reopen-workspace', type=Path, help='Resume an existing private editor after publication')
     parser.add_argument('--fixture-data', type=Path, help='Existing private APS data root for the supplied receipt')
     parser.add_argument('--source-merge', action='store_true')
+    parser.add_argument('--live-scenario', choices=('S02','S08'))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     records = args.output / 'routes'; records.mkdir(mode=0o700)
@@ -123,7 +124,13 @@ def main():
             if measured: print('workspace_end', request.url.path.rsplit('/', 1)[-1], response.status_code,
                                round(time.monotonic() - started, 3), flush=True)
             return response
-        if args.scenario_workspace:
+        if args.live_scenario:
+            actor = app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
+            saved = app.state.project_service.create(actor, scenario=args.live_scenario)
+            project, revision = saved['project_id'], saved['revision']
+            workspace = app.state.workspaces.create(project, saved['branch_id'], actor, revision=revision, graph_name=saved['graph'])
+            atomic_json(args.output / 'scenario.json', saved)
+        elif args.scenario_workspace:
             receipt = json.loads(args.scenario_workspace.read_text())
             project = receipt['project_id']
             actor = app.state.auth.resolve_user('route-owner')['user_id']

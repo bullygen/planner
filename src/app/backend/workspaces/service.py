@@ -78,6 +78,40 @@ class Workspaces(SourceMerges, PreparedInputs):
                          and self.repository(row['project_id'], row['id']).content(row['head_commit'], 'main.py') == EMPTY_PROGRAM)
         return {**row, 'files': files, 'runtime': runtime, 'empty_program': empty_program, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
 
+    @staticmethod
+    def _registered_files(connection, project, edits, repo=None, head=None):
+        from aps_app.code.physical_sources import update_file_choices
+        from aps_app.projects.uploads import registered_files
+
+        if not isinstance(edits, dict):
+            return {}
+        paths = repo.files(head) if repo is not None else edits
+        def content(path):
+            return edits[path] if path in edits else repo.content(head, path)
+        manifest_path = 'aps-project.json'
+        if manifest_path not in edits and manifest_path not in paths:
+            return {}
+        try:
+            desc = json.loads(content(manifest_path))
+        except (ValueError, TypeError):
+            return {}
+        worlds = desc.get('physical_worlds') if isinstance(desc, dict) else None
+        if not isinstance(worlds, dict):
+            return {}
+        sidecars = {}
+        for name in worlds.values():
+            if isinstance(name, str):
+                path = name + '_inputs.json'
+                source = name + '.py'
+                if (path in edits or path in paths) and (source in edits or source in paths):
+                    sidecars[path] = content(path), content(source)
+        if not sidecars:
+            return {}
+        from aps_app.workspaces.git import MAX_TREE
+        unchanged_bytes = sum(meta['bytes'] for path, meta in paths.items() if repo is not None and path not in edits)
+        edited_bytes = sum(len(text.encode()) for text in edits.values() if isinstance(text, str))
+        return update_file_choices(sidecars, registered_files(connection, project), remaining=MAX_TREE-unchanged_bytes-edited_bytes)
+
     def create(self, project, branch, actor, *, revision, graph_name, prepared_object=None):
         if any(not isinstance(value, str) or not value for value in (branch, revision)) or not isinstance(graph_name, str):
             raise PlannerError('INPUT_INVALID', 'Нужны ветвь, ревизия и имя принятого графа')
@@ -94,6 +128,13 @@ class Workspaces(SourceMerges, PreparedInputs):
                 row = dict(previous)
                 if graph_name and row['graph_name']:
                     row = self._upgrade_physics(connection, row, access)
+                    repository = self.repository(project, row['id'])
+                    choices = self._registered_files(connection, project, {}, repository, row['head_commit'])
+                    if choices:
+                        commit = repository.prepare_files(choices, base=row['head_commit'], actor=actor, request_id='input-files')
+                        updates = dict(head_commit=commit, version=row['version']+1, updated_at=time.time())
+                        connection.execute(update(workspaces).where(workspaces.c.id == row['id']).values(**updates))
+                        row.update(updates)
                 return self.describe(row)
             if current['head_revision'] != revision:
                 raise PlannerError('REVISION_CONFLICT', 'Ветка изменилась до создания рабочей области')
@@ -122,6 +163,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             else:
                 files = {'workflow.py' if graph_name else 'main.py': source['source_text']}
                 applied_hash = source['source_hash']
+            files.update(self._registered_files(connection, project, files))
             identifier, now = uuid.uuid4().hex, time.time()
             commit = self.repository(project, identifier).prepare_files(files,
                 base=None, actor=actor, request_id='initial')
@@ -167,8 +209,10 @@ class Workspaces(SourceMerges, PreparedInputs):
     def read(self, project, actor, workspace):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            current = self.projects._branch(connection, project, row['branch_id'])
-            return self.describe(row) | {'current_project_revision': current['head_revision']}
+            head = self.projects._branch(connection, project, row['branch_id'])['head_revision']
+            revision = self.projects._revision(connection, project, head)
+            active = self.projects._active_workflow(connection, revision, self.projects._snapshot(project, revision).to_dict())
+            return self.describe(row) | {'current_project_revision': head, 'active_workflow': active}
 
     def history(self, project, actor, workspace, *, revision=None, limit=25):
         with self.database.transaction() as connection:
@@ -251,13 +295,8 @@ class Workspaces(SourceMerges, PreparedInputs):
         from aps_app.workspaces.selection import source_range
         payload = {'kind': 'share_selection', 'version': version, 'base_revision': base_revision,
                    'path': path, 'sha256': sha256, 'range': selection_range}
-        record, _ = self._request(project, actor, workspace, request_key, payload)
-        if record['response']:
-            return json.loads(record['response'])
-        with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
-            row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            if (saved := self._saved_response(connection, record)) is not None:
-                return saved
+
+        def selection(connection, row, record):
             try:
                 self.version(row, version)
                 branch = self.projects._branch(connection, project, row['branch_id'])
@@ -275,6 +314,8 @@ class Workspaces(SourceMerges, PreparedInputs):
                     'code': error.code, 'message': error.message, 'request_id': record['id']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(selection_id=record['id']))
             return self._finish(connection, record, {'status': 'shared', 'selection': selected, 'request_id': record['id']})
+
+        return self._edit_request(project, actor, workspace, request_key, payload, selection)
 
     def _request(self, project, actor, workspace, key, payload, *, capability='edit', prepare=None):
         if not isinstance(key, str) or not re.fullmatch('[A-Za-z0-9_.:-]{1,80}', key):
@@ -308,6 +349,16 @@ class Workspaces(SourceMerges, PreparedInputs):
             workspace_requests.c.id == record['id'])).scalar_one()
         return json.loads(response) if response else None
 
+    def _edit_request(self, project, actor, workspace, key, payload, edit):
+        record, _ = self._request(project, actor, workspace, key, payload)
+        if record['response']:
+            return json.loads(record['response'])
+        with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
+            row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
+            # Another writer can finish the same request before this transaction obtains the lock.
+            saved = self._saved_response(connection, record)
+            return saved if saved is not None else edit(connection, row, record)
+
     def _finish_once(self, project, actor, workspace, record, response, *, capability='edit'):
         with self.database.transaction(write=True) as connection:
             self._access(connection, project, actor, workspace, capability=capability, lock=True)
@@ -332,20 +383,17 @@ class Workspaces(SourceMerges, PreparedInputs):
         return self._save_files(project,actor,workspace,version,request_key,payload,lambda *_:changes,message)
 
     def _save_files(self, project, actor, workspace, version, request_key, payload, prepare, message):
-        record, _ = self._request(project,actor,workspace,request_key,payload)
-        if record['response']:
-            return json.loads(record['response'])
-        with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
-            row = self._access(connection, project, actor, workspace, capability='edit', lock=True)
-            # Re-read the receipt after acquiring the shared publication lock.
-            if (saved := self._saved_response(connection, record)) is not None:
-                return saved
+
+        def save_files(connection, row, record):
             try:
                 self.version(row, version)
                 from aps_app.code.embedded import synchronized_changes
                 repository = self.repository(project,workspace)
                 changes = prepare(connection,row,repository)
                 synchronized = synchronized_changes(repository, row['head_commit'], changes)
+                extra = self._registered_files(connection, project, synchronized, repository, row['head_commit'])
+                if extra:
+                    synchronized = {**synchronized, **extra}
                 additional = [path for path, text in synchronized.items() if path not in changes or changes[path] != text]
                 commit = repository.prepare_files(synchronized, base=row['head_commit'], actor=actor, request_id=record['id'],
                                                                  **({'message': message} if message is not None else {}))
@@ -357,6 +405,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1,
                 'code_commit': commit, 'request_id': record['id'], **({'synchronized_files': additional} if additional else {})})
 
+        return self._edit_request(project, actor, workspace, request_key, payload, save_files)
+
     def draft(self, project, actor, workspace, request_id):
         with self.database.transaction() as connection:
             self._access(connection, project, actor, workspace)
@@ -367,16 +417,20 @@ class Workspaces(SourceMerges, PreparedInputs):
             return {'id': row['id'], 'status': row['status'], 'payload': json.loads(row['payload'])['client'],
                     'response': json.loads(row['response']) if row['response'] else None}
 
-    def projection(self, row, *, graph_name=None):
+    def projection(self, row, *, graph_name=None, edits=None):
         repository = self.repository(row['project_id'], row['id'])
-        if 'aps-project.json' in repository.files(row['head_commit']):
+        head = row['head_commit']
+        edits = edits or {}
+        def content(path):
+            return edits[path] if path in edits else repository.content(head, path)
+        if 'aps-project.json' in repository.files(head):
             from aps_app.code.project_source import manifest, parse as parse_project, source_paths
-            description = manifest(repository.content(row['head_commit'], 'aps-project.json'))
-            files = {path: repository.content(row['head_commit'], path) for path in source_paths(description)}
+            description = manifest(content('aps-project.json'))
+            files = {path: content(path) for path in source_paths(description)}
             from aps_app.code.embedded import check
-            check(description,files)
+            check(description, files)
             return parse_project(description, files, graph_name=graph_name)
-        return parse(repository.content(row['head_commit'], 'workflow.py'))
+        return parse(content('workflow.py'))
 
     def code_context(self, project, row, *, parsed=None):
         if parsed is None and 'aps-project.json' not in self.repository(row['project_id'], row['id']).files(row['head_commit']):
@@ -461,7 +515,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     edits = {path:text for path,text in parsed.files.items() if original.get(path)!=text}
                     edits.update({entry: canonical, MANIFEST: wire(parsed.manifest)})
                     commit = repository.prepare_files(edits, base=row['head_commit'], actor=actor,
-                                                      request_id=request_key, message='Версия графа ' + graph_name[:140])
+                                                      request_id=request_key, message='Изменение вычислений')
                     parsed = parse_project(parsed.manifest, {**parsed.files, entry: canonical})
                     row = {**row, 'head_commit': commit}
             except PlannerError as error:

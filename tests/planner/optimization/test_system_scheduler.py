@@ -117,28 +117,51 @@ def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(m
     assert next(a for a in result.actions if a.goal_id == 'joint-first').start_s >= 120.
 
 
-@pytest.mark.parametrize(('code', 'field'), [('1417_SYSTEM_POINTING_GAP', 'earliest_start_s'),
-                                         ('1213_SLEW_TOO_LONG', 'required_start_s')])
-def test_common_greedy_start_retries_a_measured_pointing_gap_without_restricting_the_domain(monkeypatch, code, field):
+def test_native_search_respects_two_measured_delays_and_keeps_unchecked_start_times(monkeypatch):
     from types import SimpleNamespace
     from planner.domain import Violation
 
     planner, system = coordinated_system()
     value = deepcopy(system.data)
-    for row in value['observations']:
-        row.pop('window_s')
+    observed = value['observations'][0]
+    observed['window_s'] = [0., 55.]
     intent, scheduler = scheduler_for(planner, system_product('new-session', value))
-    actual = []
-    observed_goal = value['observations'][0]['id']
+    goal = observed['id']
+    measured = []
+
     def recheck(trial, seed):
-        start = next(a.start_s for a in trial.actions if a.goal_id == observed_goal)
-        actual.append(start)
-        errors = [] if start >= 30. else [Violation(name='slew', code=code, message='slew',
-            observed={field:30.}, activity_ids=[observed_goal])]
+        start = next(a.start_s for a in trial.actions if a.goal_id == goal)
+        measured.append(start)
+        errors = []
+        for code, field, ready in [('1417_SYSTEM_POINTING_GAP', 'earliest_start_s', 20.),
+                                   ('1213_SLEW_TOO_LONG', 'required_start_s', 30.)]:
+            if start < ready:
+                errors.append(Violation(name=field, code=code, message='slew', observed={field:ready}, activity_ids=[goal]))
         return SimpleNamespace(success=not errors, feedback=SimpleNamespace(violations=errors))
-    monkeypatch.setattr(scheduler.twin, 'recheck_full_plan', recheck)
+
+    # This independent provider supplies a result for the evaluated schedule only.
+    scheduler = scheduler.with_twin(SimpleNamespace(recheck_full_plan=recheck))
     monkeypatch.setattr(scheduler, 'check', lambda trial: trial)
     result = scheduler.plan(intent)
-    assert actual[:2] == [0., 30.]
-    row = next(r for r in result.diagnostics['gds_search_view']['goals'] if r['goal'] == observed_goal)
-    assert row['values'][0]['start_s'] == 0.
+    assert min(measured) == 0. and max(measured) >= 30.
+    assert len(measured) <= value['planning']['max_checks']
+    assert next(a.start_s for a in result.actions if a.goal_id == goal) >= 30.
+    domain = next(r for r in result.diagnostics['gds_search_view']['goals'] if r['goal'] == goal)
+    assert {v['start_s'] for v in domain['values']} == set(range(0, 40, 5))
+
+
+def test_station_failure_depends_on_each_earlier_contact_and_every_spacecraft_observation():
+    from types import SimpleNamespace
+    from planner.plugins.scheduler.optimization.system_scheduler import StationFailure
+
+    scope = StationFailure(frozenset({1, 2}), boundary_s=20., quantum_s=2.)
+    def signature(scan=4, approach=8, terminal=10, omitted=False):
+        rows = [SimpleNamespace(action=i, start=t, omitted=i == 2 and omitted)
+                for i, t in enumerate((scan, approach, terminal))]
+        return scope.signature(rows)
+    observed = signature()
+    assert observed == signature(terminal=12)
+    assert observed != signature(approach=7)
+    assert observed != signature(scan=10)
+    assert observed != signature(terminal=9)
+    assert observed != signature(omitted=True)

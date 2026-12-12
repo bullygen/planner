@@ -60,11 +60,13 @@ class SpacecraftCallbacks:
         self.cache = {}
         self.transition_ready = {}
         self.transition_measurements = {}
+        self.latest_exposure_start_s = {}
         self._model_identity = None
         self._identity_observed = False
         self.duration_hints = {}
         self.violation_codes = set()
         self.unconfirmed_statuses = set()
+        self.budget_error = None
         self.native_evaluations = 0
         self.counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
         # Полный контекст проверяется один раз. Каждый causal prefix содержит
@@ -165,8 +167,10 @@ class SpacecraftCallbacks:
         if identity is not None and key in self.cache:
             return self.cache[key]
         if self.native_evaluations >= self.budget:
-            raise PlannerError("COMPUTE_BUDGET", "Исчерпан явный бюджет SOAP prefix replay; допустимость задачи не установлена",
-                               native_evaluations=self.native_evaluations)
+            self.budget_error = PlannerError("COMPUTE_BUDGET",
+                "Исчерпан явный бюджет SOAP prefix replay; допустимость задачи не установлена",
+                native_evaluations=self.native_evaluations)
+            raise self.budget_error
         actions = [a.clone() for a in self.prefix.actions] if self.prefix else []
         goals = self.prefix.goals.clone() if self.prefix else Goals(name="prefix-goals")
         if self.parallel:
@@ -406,12 +410,19 @@ class SpacecraftCallbacks:
         measured = not self.grid
         durations = self.grid
         if measured:
-            # Give SOAP the remaining horizon to finish the maneuver, then reserve
-            # only its measured execution time on the planning clock.
+            # A turn must leave room for the following exposure in its window.
+            # SOAP measures the maneuver and settling within that available time.
             quantum = self.scenario.time_quantum_s
-            envelope = quantum * math.floor((self.scenario.horizon_s - start) / quantum + 1e-8)
+            deadline = self.latest_exposure_start_s.get(goal.name, self.scenario.horizon_s)
+            # The proposed exposure already has a start in this GDS candidate.
+            # Reserve only the time available before it for the physical turn.
+            for index, placed_start, _ in self.records([1., *request.context]):
+                if index == request.after:
+                    deadline = min(deadline, placed_start)
+                    break
+            envelope = quantum * math.floor((deadline - start) / quantum + 1e-8)
             if envelope <= 0.:
-                answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, "Нет времени до конца сеанса"
+                answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, "Для перенаведения до действия нет времени"
                 return answer
             probe = self.replay([*records, (-request.after-1, start, envelope)], start+envelope, context, duration_only=True)
             row = self._duration_measurement(probe, goal)
@@ -464,10 +475,29 @@ def install_callbacks(problem, scenario, goals, twin=None, *, origin_s=0., prefi
     callbacks = SpacecraftCallbacks(scenario, goals, twin, origin_s=origin_s, prefix=prefix,
                                    revalidate_block_configuration=revalidate_block_configuration, planning_quantum_s=planning_quantum_s,
                                    constraint_goals=constraint_goals, parallel=parallel, forecast_end_s=forecast_end_s)
-    if parallel:
+    for goal in goals:
+        end = max((w.end_s for w in goal.windows), default=callbacks.forecast_end_s)
+        callbacks.latest_exposure_start_s[goal.name] = min(end, callbacks.forecast_end_s) - goal.duration_s
+    if parallel or not callbacks.grid and any(goal.parameters.get('target_quaternion_wxyz') is not None for goal in goals):
         from planner.plugins.scheduler.spacecraft.spacecraft_parallel import install_context
         install_context(problem, goals, origin_s=origin_s, quantum_s=problem.slot_seconds)
+
+    def bounded(provider):
+        def evaluate(request):
+            try:
+                return provider(request)
+            except PlannerError as error:
+                if error is not callbacks.budget_error:
+                    raise
+                callbacks.unconfirmed_statuses.add('TIMEOUT')
+                callbacks.violation_codes.add(error.code)
+                answer = gds.DurationResult()
+                answer.status, answer.diagnostic = gds.DurationStatus.TIMEOUT, str(error)
+                answer.end_state = request.state
+                return answer
+        return evaluate
+
     operation = operation_wrapper(callbacks.operation) if operation_wrapper else callbacks.operation
-    problem.set_duration_provider(operation, "spacecraft-prefix-v2")
-    problem.set_transition_provider(callbacks.transition, "spacecraft-prefix-v2", True)
+    problem.set_duration_provider(bounded(operation), "spacecraft-prefix-v2")
+    problem.set_transition_provider(bounded(callbacks.transition), "spacecraft-prefix-v2", True)
     return callbacks

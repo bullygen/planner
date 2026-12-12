@@ -4,6 +4,7 @@ const vscode = require('vscode');
 const { randomUUID } = require('node:crypto');
 const { readableName, shownJson } = require('./presentation.cjs');
 const { WorkspaceClient, connectionFromText } = require('./client.cjs');
+const { gitBlob, installPreview, replacement } = require('./live-preview.cjs');
 
 function activate(context) {
   let client, state, validation, busy = false;
@@ -96,8 +97,7 @@ function activate(context) {
       if (!Object.hasOwn(current.files, name)) throw new Error('Сначала сохраните ' + name + ' командой APS.');
       const metadata = current.files[name];
       const document = await projectDocument(name);
-      const raw = Buffer.from(document.getText());
-      const blob = require('node:crypto').createHash('sha1').update('blob ' + raw.length + '\0').update(raw).digest('hex');
+      const blob = gitBlob(document.getText());
       if (document.isDirty || blob !== metadata.git_blob) throw new Error('Файл ' + name + ' отличается от принятой серверной копии. Сохраните его командой APS.');
     }
     return current;
@@ -283,12 +283,13 @@ function activate(context) {
     output.appendLine('Выделение передано в APS: ' + receipt.selection.file);
     void vscode.window.showInformationMessage('Файл и диапазон доступны в панели «Агент».');
   });
+  function comparison(path, text) {
+    const uri = vscode.Uri.parse('aps-compare:/' + randomUUID() + '/' + path);
+    comparisons.set(uri.toString(), text);
+    return uri;
+  }
   const merging = require('./merge.cjs').createMergeWorkflow({ vscode, context, connected, saveProjection,
-    getState: () => state, setState: value => { state = value; validation = undefined; setStatus(); }, retained, retain, output,
-    comparison: (path, text) => {
-      const uri = vscode.Uri.parse('aps-compare:/' + randomUUID() + '/' + path);
-      comparisons.set(uri.toString(), text); return uri;
-    } });
+    getState: () => state, setState: value => { state = value; validation = undefined; setStatus(); }, retained, retain, output, comparison });
   register('aps.compareGraph', merging.compare);
   register('aps.mergeGraph', merging.apply);
   register('aps.refresh', async () => {
@@ -298,8 +299,7 @@ function activate(context) {
     const current = await client.read();
     const selected = current.project_manifest ? require('./project.cjs').projectFiles((await client.file(current.project_manifest)).text).files : ['workflow.py'];
     for (const path of selected) {
-      const remote = await client.file(path), uri = vscode.Uri.parse('aps-compare:/' + randomUUID() + '/' + path);
-      comparisons.set(uri.toString(), remote.text);
+      const remote = await client.file(path), uri = comparison(path, remote.text);
       await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.joinPath(folder().uri, path), 'APS: сравнить с файлом ' + path);
     }
     state = { ...current, base_revision: current.current_project_revision }; validation = undefined; setStatus();
@@ -316,6 +316,9 @@ function activate(context) {
     let pending = retained('aps.pendingApply');
     if (!pending) {
       await saveProjection(); validation = await client.validate(state, await bindings());
+      const current = await client.read();
+      if (current.active_workflow && current.active_workflow !== validation.entity.name)
+        throw new Error('Ветка уже содержит схему вычислений. Сравните с принятым кодом и сохраните прежнее имя программы.');
       pending = { state, graphName: validation.entity.name, bindings: validation.bindings ?? await bindings(), scope: validation.scope,
         source_hash: validation.projection_hash ?? validation.source_hash, key: randomUUID() };
       await retain('aps.pendingApply', pending);
@@ -507,6 +510,64 @@ function activate(context) {
   register('aps.disconnect', async () => {
     if (client) { try { await client.request('/disconnect', {}); } catch { /* Local deletion also works after expiration. */ } }
     await context.secrets.delete(key()); client = state = validation = undefined; setStatus();
+  });
+  installPreview(vscode, context, {
+    session: () => client && state ? { client, state } : undefined,
+    current: previous => state === previous,
+    busy: () => busy,
+    path: documentPath,
+    document: projectDocument,
+    compare: (path, local, text) => vscode.commands.executeCommand('vscode.diff', comparison(path, text), local, 'Изменение из конструктора, ' + path),
+    renew: connected,
+    async advance(details, overlays) {
+      if (busy) return;
+      busy = true;
+      setStatus();
+      try {
+        await connected();
+        const current = await client.read();
+        if (current.head_commit !== state.head_commit || current.base_revision !== state.base_revision) {
+          state = current;
+          validation = undefined;
+          return;
+        }
+        if (!details.accepted_graph || current.current_project_revision !== details.current_revision) return;
+        const preview = await client.mergePreview(current, details.accepted_graph, details.current_revision);
+        const entries = Object.entries(preview.files ?? {});
+        if (preview.status !== 'ready' || entries.some(([, file]) => file.deleted || file.conflict)) return;
+        const updates = [];
+        for (const [path] of entries.filter(([, file]) => file.changed)) {
+          const doc = await projectDocument(path), overlay = overlays.get(path), text = doc.getText();
+          const known = current.files[path]?.git_blob;
+          const untouched = !doc.isDirty && gitBlob(text) === known;
+          const projected = overlay && text === overlay.text && gitBlob(overlay.original) === known;
+          if (!untouched && !projected) {
+            void vscode.window.showInformationMessage('В ' + path + ' есть личная правка. Сравните её с принятым графом.');
+            return;
+          }
+          const file = await client.mergeFile(preview.request_id, path);
+          if (file.conflict || typeof file.merged !== 'string' || typeof file.local !== 'string' || gitBlob(file.local) !== known) return;
+          updates.push({ path, doc, version: doc.version, text: file.merged });
+        }
+        if (updates.some(item => item.doc.version !== item.version)) return;
+        const result = await client.mergeApply(preview.request_id, current.version, {});
+        if (result.status !== 'merged') return;
+        const fresh = await client.read();
+        if (fresh.head_commit !== result.code_commit) return;
+        const edits = new vscode.WorkspaceEdit();
+        const clean = updates.filter(item => item.doc.version === item.version);
+        for (const { doc, text } of clean) {
+          if (doc.getText() === text) continue;
+          const diff = replacement(doc.getText(), text);
+          edits.replace(doc.uri, new vscode.Range(doc.positionAt(diff.start), doc.positionAt(diff.end)), diff.text);
+        }
+        if (clean.length && await vscode.workspace.applyEdit(edits)) {
+          for (const { doc, text } of clean) if (doc.getText() === text && doc.isDirty) await doc.save();
+        }
+        state = fresh;
+        validation = undefined;
+      } finally { busy = false; setStatus(); }
+    },
   });
   context.subscriptions.push(output, status);
   context.subscriptions.push({ dispose: () => transport?.dispose?.() });

@@ -134,7 +134,7 @@ def planning_contracts():
                 result_formats=('pipeline-run-1.0',)),
         declare('snapshot', MissionProject, ScenarioSnapshot, {'scenario': OBJECT}, required=('scenario',)),
         declare('configure', MissionProject, tuple(configurable_types().values()),
-                {'entity': OBJECT, 'input_form': TEXT}, required=('entity',), side_effect_class='edit'),
+                {'entity': OBJECT, 'input_form': TEXT, 'workflow_revision': BOOLEAN}, required=('entity',), side_effect_class='edit'),
         declare('constraint_coverage', MissionProject, ConstraintCoverageReport,
                 {'object_name': {'type': ['string', 'null']}, 'offset': {'type': 'integer', 'minimum': 0},
                  'page_size': {'type': 'integer', 'minimum': 1}}, side_effect_class='read'),

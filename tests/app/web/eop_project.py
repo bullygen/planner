@@ -86,7 +86,8 @@ def submit(out, ephemeris, eop):
                     compute_budget={'cpu_count': 1, 'rss_bytes': 536870912, 'wall_time_s': 45, 'cpu_time_s': 45},
                     request_key='eop-run')
                 save(out / 'queued.json', job.to_dict() | {'branch': 'observations', 'workspace': ws.workspace_id,
-                     'source_hash': program['source_hash'], 'bundle_hash': program['bundle_hash'], 'nodes': list(program['source_map'])})
+                     'graph': program['entity']['name'], 'source_hash': program['source_hash'], 'bundle_hash': program['bundle_hash'],
+                     'nodes': list(program['source_map'])})
 
 
 def worker(out, filename='queued.json'):
@@ -179,10 +180,12 @@ def compare_board(out):
     from fixture_api import api_session, credential
     original, edited = read(out / 'queued.json'), read(out / 'board-job.json')
     project = original['project_id']
+    original_name = original.get('graph', 'eop-network')
     with api_session(out, '--resume') as (url, session), credential(session, project, ['read']) as token:
         with RemotePlanner(url, project_id=project, token=token, allow_insecure=True) as remote:
-            old = remote.workflow(original['branch'], 'eop-network', revision=original['revision'])
-            new = remote.workflow(edited['branch'], 'eop-seed-43', revision=edited['revision'])
+            assert edited['graph'] == original_name
+            old = remote.workflow(original['branch'], original_name, revision=original['revision'])
+            new = remote.workflow(edited['branch'], edited['graph'], revision=edited['revision'])
             assert new['source_text'] == old['source_text'].replace('planner.synthesize(execution, seed=42)', 'planner.synthesize(execution, seed=43)')
             handles = [remote.job(job['job_id']) for job in (original, edited)]
             values = {}

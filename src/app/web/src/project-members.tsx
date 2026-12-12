@@ -5,12 +5,18 @@ import { projectUrl, request } from './api.ts';
 import type { Access } from './api.ts';
 
 type Policy = Access & { role: string };
-type Account = { id: string; username: string | null };
+type Account = { id: string; username: string | null; account_number: number | null };
 type Member = Account & { policy: Policy; etag: string };
 type Page<T> = { users: T[]; next_offset: number | null; roles: Record<string, string[]> };
 const roleNames: Record<string, string> = { owner: 'Владелец', editor: 'Редактор', operator: 'Оператор', reader: 'Читатель' };
 const capabilities: Record<string, string> = { edit: 'Редактировать', fork: 'Создавать ветви', 'fork.project': 'Копировать в отдельный проект',
   run: 'Запускать задания', 'docs.edit': 'Править статьи' };
+
+function accountName(person: Account) {
+  const login = person.username ?? person.id;
+  const label = readableName(login, 'Участник');
+  return label !== login && person.account_number ? label + ' №' + person.account_number : label;
+}
 
 function PathFields({ label, paths, onChange }: { label: string; paths: string[]; onChange: (value: string[]) => void }) {
   const all = paths.length === 1 && paths[0] === '';
@@ -41,7 +47,7 @@ function EditMember({ person, existing, roles, root, onSaved }: {
       onSaved();
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
-  return <section aria-label="Права участника"><h2>{person.username ?? readableName(person.id,'Участник')}</h2>
+  return <section aria-label="Права участника"><h2>{accountName(person)}</h2>
     <label>Роль<select value={policy.role} onChange={e => { const role = e.target.value;
       setPolicy({ ...policy, role, capabilities: roles[role],
         write_paths: roles[role].includes('edit') ? policy.read_paths : [] }); }}>
@@ -77,13 +83,13 @@ export default function ProjectMembers({ project, title, onBack }: { project: st
   return <main className="projects project-members"><header><h1>{title}, Доступ</h1><button onClick={onBack}>К проектам</button></header>
     {roster.error || candidates.error ? <p role="alert">{String(roster.error ?? candidates.error)}</p> : <>
       <h2>Участники проекта</h2>
-      <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{row.username ?? readableName(row.id,'Участник')}, {roleNames[row.policy.role]}
-        {row.policy.role !== 'owner' && <button onClick={() => { setEditing(row); setPerson(row); setMessage(''); }}>Изменить права {row.username ?? readableName(row.id,'Участник')}</button>}
+      <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{accountName(row)}, {roleNames[row.policy.role]}
+        {row.policy.role !== 'owner' && <button onClick={() => { setEditing(row); setPerson(row); setMessage(''); }}>Изменить права {accountName(row)}</button>}
       </li>)}</ul>
       {roster.hasNextPage && <button onClick={() => void roster.fetchNextPage()}>Ещё участники</button>}
       <label>Поиск пользователей APS<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
       <ul>{candidates.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>
-        <button onClick={() => { setEditing(undefined); setPerson(row); setMessage(''); }}>Выбрать {row.username}</button></li>)}</ul>
+        <button onClick={() => { setEditing(undefined); setPerson(row); setMessage(''); }}>Выбрать {accountName(row)}</button></li>)}</ul>
       {candidates.data && !candidates.data.pages[0].users.length && <p>Пользователей для добавления не найдено.</p>}
       {candidates.hasNextPage && <button onClick={() => void candidates.fetchNextPage()}>Ещё пользователи</button>}
       {person && roster.data && <EditMember key={person.id + (editing?.etag ?? '')} root={root} person={person} existing={editing}

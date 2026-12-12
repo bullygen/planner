@@ -5,7 +5,8 @@ import json
 import math
 
 from planner.client.project_inputs import version_changes
-from planner.domain import ArtifactRef
+from planner.domain import ArtifactRef, BenchmarkRun, DatasetManifest
+from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
 from planner.storage.local_project_store import digest
 
@@ -57,6 +58,21 @@ class TrainingArchive:
     def __init__(self, store, project):
         self.store = store
         self.project = project
+
+    def dataset_and_comparison(self):
+        """Select the single dataset and its matching comparison in this study."""
+        items = self.project.get_items()
+        datasets = [item for item in items if isinstance(item, DatasetManifest)]
+        if len(datasets) != 1:
+            raise PlannerError('INPUTS_REQUIRED',
+                f'Укажите завершённый проект с одним набором обучающих данных. В «{self.project.name}» найдено {len(datasets)}.')
+        dataset = datasets[0]
+        comparisons = [item for item in items if isinstance(item, BenchmarkRun)
+                       and item.dataset_hash == dataset.manifest.get('dataset_id')]
+        if len(comparisons) != 1:
+            raise PlannerError('INPUTS_REQUIRED',
+                f'Укажите проект с одним завершённым сравнением для этого набора. В «{self.project.name}» найдено {len(comparisons)}.')
+        return dataset, comparisons[0]
 
     def _read(self, reference):
         return json.loads(self.store.read_artifact(self.project.name, ArtifactRef.from_dict(reference)))

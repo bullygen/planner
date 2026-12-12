@@ -8,7 +8,7 @@ from aps_app.db.schema import revisions
 from aps_app.projects.service import ProjectService
 from sqlalchemy import select
 
-from planner.domain import ArtifactRef, EngineProfile, PipelineDefinition
+from planner.domain import ArtifactRef, DataProduct, EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -24,6 +24,53 @@ def workspace(database, tmp_path):
 def graph(name='graph'):
     return PipelineDefinition(name=name, profile=EngineProfile(name='explicit'), steps={
         'stable': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
+
+
+def test_current_workflow_uses_revisions_instead_of_named_copies(workspace):
+    service, project, revision = workspace
+    original = graph()
+    first = service.configure(project, 'work', 'owner', base_revision=revision, entity=original)
+    assert first['status'] == 'accepted', first
+    proposal = service.propose(project, 'owner', branch='work', revision=first['revision'],
+                               title='Начальные вычисления', request_key='initial-workflow')
+    service.decide_review(project, 'owner', proposal['id'], action='accept', expected_target=revision)
+    service.fork(project, first['revision'], 'alternative', 'owner')
+    changed = graph()
+    changed['steps']['stable']['get'] = 'type'
+    second = service.configure(project, 'work', 'owner', base_revision=first['revision'],
+                               entity=changed, source_origin='graph')
+    assert second['status'] == 'accepted', second
+    latest = service.read(project, 'work', 'owner')
+    assert latest['active_workflow'] == 'graph'
+    assert latest['project']['items']['graph'] == changed
+    assert [item['name'] for item in latest['project']['items'].values() if item['type'] == 'PipelineDefinition'] == ['graph']
+    assert service.read(project, 'main', 'owner')['project']['items']['graph'] == original
+    service.fork(project, first['revision'], 'measurements', 'owner')
+    independent_input = DataProduct(name='measurement', format_id='test', data={'flux_jy': 1.25}).to_dict()
+    measurement = service.configure(project, 'measurements', 'owner', base_revision=first['revision'], entity=independent_input)
+    assert measurement['status'] == 'accepted', measurement
+    proposal = service.propose(project, 'owner', branch='measurements', revision=measurement['revision'],
+                               title='Ряд измерений', request_key='measurement')
+    service.decide_review(project, 'owner', proposal['id'], action='accept', expected_target=first['revision'])
+    proposal = service.propose(project, 'owner', branch='work', revision=second['revision'],
+                               title='Правка вычислений', request_key='changed-workflow')
+    accepted = service.decide_review(project, 'owner', proposal['id'], action='accept', expected_target=measurement['revision'])
+    assert service.read(project, 'main', 'owner', revision=first['revision'])['project']['items']['graph'] == original
+    merged = service.read(project, 'main', 'owner')
+    assert merged['active_workflow'] == 'graph'
+    assert merged['project']['items']['graph'] == changed
+    assert merged['project']['items']['measurement'] == independent_input
+    independent = graph()
+    independent['steps']['stable']['get'] = 'isactive'
+    parallel = service.configure(project, 'alternative', 'owner', base_revision=first['revision'],
+                                 entity=independent, source_origin='graph')
+    assert parallel['status'] == 'accepted', parallel
+    proposal = service.propose(project, 'owner', branch='alternative', revision=parallel['revision'],
+                               title='Параллельная правка', request_key='independent-workflow')
+    with pytest.raises(PlannerError, match='REVIEW_CONFLICT'):
+        service.decide_review(project, 'owner', proposal['id'], action='accept', expected_target=accepted['result_revision'])
+    service.set_member(project, 'owner', 'limited', role='editor', read_paths=['/items/metadata'], write_paths=[])
+    assert service.read(project, 'work', 'limited')['active_workflow'] is None
 
 
 def test_code_graph_code_revision_preserves_comments_and_source_origin(workspace):
@@ -43,6 +90,8 @@ def test_code_graph_code_revision_preserves_comments_and_source_origin(workspace
     assert copied['source_text'].endswith('raise RuntimeError("not executed")\n')
     assert set(copied['source_map']) == {'stable'}
     assert service.read_source(project, 'work', 'owner', object_name='graph')['source_text'] == text
+    assert service.read(project, 'work', 'owner')['active_workflow'] == 'copy'
+    assert service.read(project, 'work', 'owner', revision=result['revision'])['active_workflow'] == 'graph'
     assert service.read(project, 'main', 'owner')['revision'] == revision
     events = service.events(project, 'owner')['events']
     assert [event['payload']['source_hash'] for event in events if event['kind'] == 'graph.changed'] == [

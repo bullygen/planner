@@ -5,6 +5,8 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const vm = require('node:vm');
+const extensionPath = require.resolve('../../../src/app/ide_extension/extension.cjs');
+const extensionRequire = require('node:module').createRequire(extensionPath);
 const { projectFiles } = require('../../../src/app/ide_extension/project.cjs');
 
 function manifest() {
@@ -159,9 +161,8 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       get: key => storage.get(key), update: async (key, value) => { storage.set(key, value); },
     } };
     const module = { exports: {} };
-    vm.runInNewContext(readFileSync('src/app/ide_extension/extension.cjs', 'utf8'), {
-      module, Buffer, require: name => name === './presentation.cjs' ? require('../../../src/app/ide_extension/presentation.cjs') : name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client }
-        : name === './project.cjs' ? { projectFiles } : name === './merge.cjs' ? require('../../../src/app/ide_extension/merge.cjs') : require(name),
+    vm.runInNewContext(readFileSync(extensionPath, 'utf8'), {
+      module, Buffer, require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client } : extensionRequire(name),
     });
     module.exports.activate(context);
     await commands.get('aps.apply')();

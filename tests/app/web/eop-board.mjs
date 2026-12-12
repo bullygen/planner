@@ -1,12 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import { readJson } from './browser-read.mjs';
 
 const [url, directory, branch] = process.argv.slice(2);
 const initial = JSON.parse(await readFile(path.join(directory, 'queued.json'), 'utf8'));
-const graph = initial.graph ?? 'eop-network', revised = initial.board_graph ?? 'eop-seed-43';
+const graph = initial.graph ?? 'eop-network';
 const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, permissions: ['clipboard-read','clipboard-write'] });
 const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 page.setDefaultTimeout(9000);
@@ -21,16 +22,28 @@ try {
   await button('linux_p1550p2650.440t').click();
   const refs = JSON.parse(await readFile(path.join(directory, 'local-inputs.json'), 'utf8'));
   await expect(page.locator('[data-file-hash]')).toHaveAttribute('data-file-hash',refs.ephemeris.sha256);
-  await page.getByLabel('Научный файл').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Control exposure: 25 s\n') });
+  const notes = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Control exposure: 25 s\n') };
+  await page.getByLabel('Научный файл').setInputFiles(notes);
+  const filename=page.getByLabel('Имя файла в проекте');
+  await filename.fill('апрель/notes.txt');
   await button('Загрузить файл').click();
-  await expect(button('notes.txt')).toBeVisible();
+  await expect(button('апрель/notes.txt')).toBeVisible();
+  await button('Скопировать имя для Python').click();
+  await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('апрель/notes.txt');
+  await filename.fill('копия/notes.txt');
+  const uploaded=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/inputs'));
+  await button('Загрузить файл').click();
+  expect((await uploaded).ok()).toBe(true);
+  await expect(page.getByRole('heading',{name:'апрель/notes.txt',exact:true})).toBeVisible();
+  await expect(button('копия/notes.txt')).toHaveCount(0);
   await page.screenshot({ path: path.join(directory, 'pinned-inputs.png') });
   await button('К проектам').click();
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await card.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
+  await button('Вычисления').click();
+  const base = '/api/v1/projects/' + initial.project_id + '/branches/' + branch;
+  expect((await readJson(page,base)).active_workflow).toBe(graph);
   const palette = page.getByRole('tab', { name: 'Объекты', exact: true });
-  await palette.click();
-  await page.locator('.object-list').getByRole('button', { name: graph + ' PipelineDefinition', exact: true }).click();
   if (await palette.getAttribute('aria-selected') === 'true') await palette.click();
   for (const node of initial.nodes) await expect(page.locator('.react-flow__node[data-id="' + node + '"]')).toHaveCount(1);
   await page.locator('.react-flow__node[data-id="measure"]').click();
@@ -41,13 +54,19 @@ try {
   step.attributes.seed = 43;
   await input.fill(JSON.stringify(step, null, 2));
   await button('Применить поля').click();
-  await page.getByLabel('Название графа', { exact: true }).fill(revised);
   const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
-  await button('Сохранить граф').click();
+  await button('Сохранить вычисления').click();
   const saved = await saving;
   if (!saved.ok()) throw Error(await saved.text());
   const revision = (await saved.json()).revision;
-  await expect(page.locator('.status-strip')).toContainText('Граф сохранён');
+  await expect(page.locator('.status-strip')).toContainText('Вычисления сохранены');
+  expect(saved.request().postDataJSON().entity.name).toBe(graph);
+  expect(revision).not.toBe(initial.revision);
+  const current = await readJson(page,base), previous = await readJson(page,base,{revision:initial.revision});
+  expect(current.active_workflow).toBe(graph);
+  expect(previous.active_workflow).toBe(graph);
+  expect(current.project.items[graph].steps.measure.attributes.seed).toBe(43);
+  expect(previous.project.items[graph].steps.measure.attributes.seed).toBe(42);
   await page.getByRole('tab', { name: 'Запуск', exact: true }).click();
   for (const [label, value] of [['Память, MiB', '512'], ['Число CPU', '1'], ['Время задания, с', '45'], ['Процессорное время, с', '45']])
     await page.getByLabel(label, { exact: true }).fill(value);
@@ -58,7 +77,7 @@ try {
   const job = await response.json();
   if (job.revision !== revision || !job.job_id || errors.length) throw Error('Unverified browser submission ' + errors.join(','));
   await writeFile(path.join(directory, 'board-job.json'), JSON.stringify({ status: 'QUEUED', ...job, browser: browser.version(),
-    branch, graph: revised, source_revision: initial.revision, seed: 43, nodes: initial.nodes, errors }, null, 2));
+    branch, graph, source_revision: initial.revision, seed: 43, nodes: initial.nodes, errors }, null, 2));
   await page.screenshot({ path: path.join(directory, 'eop-board.png') });
 } finally {
   await writeFile(path.join(directory, 'eop-board.txt'), await page.locator('body').innerText());

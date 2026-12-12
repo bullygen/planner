@@ -21,8 +21,12 @@ from planner.ports.simulator import SimulationStatus, SimulatorRequest
 from tests.planner.spacecraft.soap.test_soap_execution_contract import payload
 
 
-@pytest.mark.parametrize('field', ['dump_speed', 'acc_speed'])
-@pytest.mark.parametrize('value', [None, True, '1', 0, -1., float('nan'), float('inf')])
+@pytest.mark.parametrize('field,value', [
+    ('dump_speed', None), ('dump_speed', True), ('dump_speed', '1'),
+    ('dump_speed', 0), ('dump_speed', -1.), ('dump_speed', float('nan')), ('dump_speed', float('inf')),
+    # SOAP can substitute dump_speed for a zero acc_speed. Both fields must reject zero.
+    ('acc_speed', 0),
+])
 def test_wheel_rates_require_explicit_positive_finite_json_numbers(field, value):
     source = payload()
     source['control_systems']['reaction_wheels']['parameters'][0][field] = value
@@ -41,7 +45,8 @@ def test_missing_hardware_parameter_is_rejected_before_install_or_execution(tmp_
     simulator = SoapSimulator(root=tmp_path/'soap', lifecycle=NS(status=lambda: {}, ensure_ready=forbidden), data_root=(tmp_path/'soap') / 'data')
     result = SoapAdapter(simulator).run(SimulatorRequest(simulator='soap', operation=operation, payload=source))
     assert result.status == SimulationStatus.INPUT_INVALID and not result.ok
-    assert any(issue.code == '1461_reaction_wheels.parameters' and field in issue.message for issue in result.issues)
+    assert any(issue.code == '1744_SOAP_NATIVE_1461_REACTION_WHEELS_PARAMETERS'
+               and issue.source_code == '1461_reaction_wheels.parameters' and field in issue.message for issue in result.issues)
     assert source == original
     prepared, _ = prepare_payload(source, source_dir=tmp_path, run_dir=tmp_path/'run', files_dir=tmp_path/'files')
     assert prepared['control_systems'] == source['control_systems']

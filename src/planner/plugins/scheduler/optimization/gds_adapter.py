@@ -569,7 +569,8 @@ class GdsScheduler:
             solved = solve('greedy', gds.greedy, compiled, options)
         elif method == 'min_conflicts':
             solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
-        elif initial and (method == 'solve_gds' or report.get('network_preferences') is not None):
+        elif initial and (method == 'solve_gds' or report.get('network_preferences') is not None
+                          or window is None and -1 not in initial):
             solved = solve('solve_gds', lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
         elif initial:
             solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
@@ -579,6 +580,9 @@ class GdsScheduler:
             solved = solve('solve_gds', gds.solve_gds, compiled, options)
         if grouped is None:
             search_result = solved
+        spacecraft = report.get('spacecraft')
+        if not solved.feasible and spacecraft is not None and spacecraft.budget_error is not None:
+            raise spacecraft.budget_error
         actions = [a.clone() for a in window.preserved if a.goal_id not in window.local_goals()] if window else []
         fixed = {item["goal_id"]: item for item in intent.scenario.config.get("locked_actions", [])}
         if window:
@@ -699,7 +703,7 @@ class GdsScheduler:
 
     @measured_search
     def repair(self, schedule, feedback, *, window_s=None, goal_ids=None, revalidate_block_configuration=False, quantum_s=None):
-        """Ручной план служит стартом min-conflicts; новые durations входят в goals."""
+        """Передать исходные размещения в GDS и учесть измеренные длительности."""
         past = schedule.scenario.config.get("past_until_s", 0)
         if window_s is not None and (not isinstance(window_s, (list, tuple)) or len(window_s) != 2):
             raise PlannerError("PLANNING_WINDOW_INVALID", "window_s содержит начало и конец в секундах")

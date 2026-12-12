@@ -46,7 +46,10 @@ export function projectObjects(branch: Branch, catalogue: ContextCatalogue, maxi
         ancestors.map(parent => ({ ...parent, relative: [...parent.relative, key] })));
     }
   }
-  for (const [key, item] of Object.entries(branch.project.items ?? {})) visit(item, {}, '/items/' + escape(key), [], true);
+  for (const [key, item] of Object.entries(branch.project.items ?? {})) {
+    if (item.type === 'PipelineDefinition' && branch.active_workflow !== undefined && key !== branch.active_workflow) continue;
+    visit(item, {}, '/items/' + escape(key), [], true);
+  }
   return { objects: result, truncated };
 }
 

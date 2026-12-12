@@ -334,6 +334,19 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   return { nodes, edges: visibleEdges };
 }
 
+export function replaceWorldInputs(world: World, names: ReadonlyMap<string,string>): World {
+  if (!names.size) return world;
+  const updated = structuredClone(world);
+  function replace(record: Record<string,unknown>) {
+    for (const [key, value] of Object.entries(record)) {
+      if (key === 'input_ref' && typeof value === 'string' && names.has(value)) record[key] = names.get(value);
+      else if (value && typeof value === 'object') replace(value as Record<string,unknown>);
+    }
+  }
+  replace(updated.data);
+  return updated;
+}
+
 export function attachModel(world: World, componentId: string, inputRef: string) {
   const result = structuredClone(world);
   result.data.model_bindings ??= [];

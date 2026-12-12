@@ -8,6 +8,7 @@ from sqlalchemy import and_, insert, literal, select, update
 
 from aps_app.db.schema import accounts, branches, reviews, revisions
 from aps_app.projects.access import encode, require
+from aps_app.projects.events import append_event
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
 from planner.domain.publications import KEY, validate_publications
@@ -74,6 +75,7 @@ class ProjectReviews:
         _, _, base_doc, base = read(record['base_revision'])
         source_row, _, source_doc, source = read(record['source_revision'])
         target_row, target_snapshot, target_doc, current = read(target)
+        workflow = self._active_workflow(connection, source_row, source_doc)
         if _header(source_doc) != _header(base_doc):
             raise PlannerError('REVIEW_CONFLICT', 'Метаданные корня требуют отдельного согласования')
         changed, additions, conflicts = [], [], []
@@ -86,7 +88,7 @@ class ProjectReviews:
             now = _version(*current, name)
             if now == new:
                 continue
-            if now == old and new is not None and name not in target_doc['items']:
+            if now == old and new is not None and (now is None or name == workflow):
                 additions.append(name)
             else:
                 conflicts.append(name)
@@ -182,18 +184,20 @@ class ProjectReviews:
             return _visible(connection.execute(select(reviews).where(reviews.c.id == identity)).mappings().one())
 
     def _merge_additions(self, connection, project, review, target, parent_id, additions, source_doc, source_row):
-        # Both sides contain already accepted immutable named configurations. Replay only
-        # the missing configure operations and retain the published code/origin sidecars.
+        # Replay the accepted configurations and retain their code/origin sidecars.
         before = target.to_dict()
+        active_workflow = self._active_workflow(connection, source_row, source_doc)
+        revised_workflow = active_workflow if active_workflow in additions and active_workflow in before['items'] else None
         import uuid
         path = self.store.project_path(project) / 'runs' / ('review-' + uuid.uuid4().hex) / 'journal.json'
         with MissionPlanner(target, plugins=self.plugins, artifact_store=self.store, journal_path=path) as planner:
             for name in additions:
                 proposal = source_doc['items'][name]
-                response = planner.configure(target, entity=proposal, raise_on_error=False)
+                response = planner.configure(target, entity=proposal, raise_on_error=False,
+                                             **({'workflow_revision': True} if name == revised_workflow else {}))
                 if not response.ok or digest(target.get_item(name)) != digest(proposal):
                     raise PlannerError('REVIEW_CONFLICT', 'Изменение требует новой версии конфигурации', objects=[name])
-        validate_publications(target, previous=before)
+        validate_publications(target, previous=before, revised_workflow=revised_workflow)
         def inherited(column):
             refs = json.loads(source_row[column])
             return {name: json.loads(self.store.read_artifact(project, ArtifactRef.from_dict(refs[name])))
@@ -204,6 +208,11 @@ class ProjectReviews:
             incoming = self._revision_inputs(project, source_row)
             if incoming and incoming.get('soap'):
                 inputs = incoming
-        return self._publish(connection, target, review['author'], parent_id=parent_id, journal_ref=journal,
-            source_documents=inherited('source_refs').values(), prepared_documents=inherited('prepared_refs'),
+        sources = inherited('source_refs')
+        revision = self._publish(connection, target, review['author'], parent_id=parent_id, journal_ref=journal,
+            source_documents=sources.values(), prepared_documents=inherited('prepared_refs'),
             model_inputs=inputs or {})
+        if active_workflow in sources:
+            append_event(connection, project, 'graph.changed', 'main', revision, entity_ref=encode(('items', active_workflow)),
+                         payload={'source_hash': sources[active_workflow]['source_hash']})
+        return revision

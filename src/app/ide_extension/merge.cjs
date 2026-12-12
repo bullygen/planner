@@ -42,8 +42,8 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
     if (!pending) {
       await saveProjection();
       const current = await client.read();
-      const graph = await vscode.window.showInputBox({ prompt: 'Имя принятого графа для сравнения с личным кодом', value: current.graph_name, ignoreFocusOut: true });
-      if (!graph) return;
+      const graph = current.active_workflow === undefined ? current.graph_name : current.active_workflow;
+      if (!graph) throw new Error('В ветви пока нет сохранённых вычислений.');
       pending = { state: getState(), graph, revision: current.current_project_revision, key: randomUUID() };
       await retain('aps.pendingMergePreview', pending);
     }

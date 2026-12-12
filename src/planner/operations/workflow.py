@@ -71,7 +71,8 @@ class Configure(PlannerOperation):
         if isinstance(entity, ExperimentIntent):
             from planner.domain.program_origin import validate_program_origin
             validate_program_origin(entity)
-        if not entity.name or entity.name in {item.name for item in obj.get_items()}:
+        workflow_revision = attributes.get('workflow_revision', False)
+        if not entity.name or (obj.get_item(entity.name) is not None and not workflow_revision):
             raise PlannerError("CONFIG_NAME_EXISTS", "Новая версия должна иметь новое непустое имя")
         # Произвольный JSON блока не удостоверяет его физическую проверку.
         if isinstance(entity, PlanNode):
@@ -82,7 +83,7 @@ class Configure(PlannerOperation):
                 raise PlannerError("PLAN_RECHECK_REQUIRED", "Проверенные блоки и контракты создаются из проверенного расписания")
             validate_node(entity)
         from planner.runtime.results import publish_named
-        return publish_named(self.planner, entity)
+        return publish_named(self.planner, entity, workflow_revision=workflow_revision)
 
 
 class Freeze(PlannerOperation):

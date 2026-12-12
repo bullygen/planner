@@ -8,22 +8,10 @@
 import math
 
 from planner.errors import PlannerError
+from planner.physics.data_transport.coverage import union
 
 KINDS = ('scan_failed', 'calibrator_unavailable', 'target_unavailable')
 CALIBRATIONS = ('calibration', 'calibration_scan')
-
-
-def union(intervals):
-    """Объединить пересечения и смежные интервалы без временной растровой сетки."""
-    result = []
-    for begin, end in sorted(intervals):
-        if end <= begin:
-            continue
-        if result and begin <= result[-1][1]:
-            result[-1][1] = max(result[-1][1], end)
-        else:
-            result.append([begin, end])
-    return result
 
 
 def duration(intervals):

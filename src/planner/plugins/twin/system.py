@@ -29,6 +29,7 @@ class SystemTwin:
 
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
+        'ground_drive_limits': '../experiment/antenna/system_transfers.py',
         'spacecraft_pointing': 'spacecraft/spacecraft_transition.py',
         'spacecraft_duration': '../scheduler/spacecraft/spacecraft_callbacks.py',
         'checker': '../scheduler/checker.py',
@@ -58,15 +59,60 @@ class SystemTwin:
         )
 
     def earliest_observations(self, scenario, precedences):
-        """Measure the first possible turn when no other operation can precede science."""
+        return self.preparation_limits(scenario, precedences)[0]
+
+    def terminal_radio_contacts(self, scene, receiver):
+        """Find terminal radio actions that preserve the station's earlier directions.
+
+        Native SOAP leaves these commands out of the body's maneuver sequence.
+        For a fixed simulation horizon they leave the spacecraft ephemeris unchanged.
+        The ground drive uses that ephemeris and only its preceding actions.
+        """
+        from inspect import unwrap
+        from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+        from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+
+        programs = model_programs(scene)
+        if receiver not in programs:
+            return set()
+        ground = programs[receiver][0].scenario
+        drive = unwrap(self.registry.resolve('twin', ground))
+        if type(drive) is not AntennaTwin or drive.trajectories or 'antenna_execution' in ground.config:
+            return set()
+        contacts = set()
+        for name, link in transfer_program(scene).items():
+            if link['receiver'] != receiver or link['sender'] not in programs:
+                continue
+            native, mapping = programs[link['sender']]
+            if native.scenario.scenario != 'spacecraft':
+                continue
+            twin = unwrap(self.registry.resolve('twin', native.scenario))
+            if type(twin) is not SoapTwin or not twin._owns_simulator:
+                continue
+            commands = [native.goals.items[local] for local in mapping[name]]
+            if commands and all(command.parameters.get('soap') == {'kind':'none'}
+                                and 'spacecraft' not in command.resources for command in commands):
+                contacts.add(name)
+        return contacts
+
+    def preparation_limits(self, scenario, precedences):
+        """Measure drive readiness and collect the operations that share a ground station."""
+        from planner.plugins.experiment.antenna.system_transfers import station_limits
         import gds
         from types import SimpleNamespace
         from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
         from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
 
         dependencies = [(rule['expression']['before'], rule['expression']['after']) for rule in precedences]
-        lower = {}
+        lower, station_groups = {}, []
         for native, mapping in model_programs(scenario).values():
+            if native.scenario.scenario == 'antennaarray':
+                driver = self.registry.resolve('twin', native.scenario)
+                for earliest, settle, operations in station_limits(native, mapping, driver, dependencies):
+                    station_groups.append((settle, operations))
+                    for name in operations:
+                        lower[name] = max(lower.get(name, 0.), earliest)
+                continue
             if native.scenario.scenario != 'spacecraft' or native.scenario.profile.twin != 'soap':
                 continue
             goals = native.goals.get_items()
@@ -89,7 +135,7 @@ class SystemTwin:
                 earliest = min(times)
                 for name in primary:
                     lower[name] = max(lower.get(name, 0.), earliest)
-        return lower
+        return lower, station_groups
 
     @measured_engine_adapter("l3_simulator_calls")
     def recheck_full_plan(self, schedule, seed=42):
