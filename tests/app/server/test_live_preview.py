@@ -104,7 +104,7 @@ def test_private_editor_preview_preserves_both_stores_and_orders_clients(live, m
     assert owner.get(ws+'/file', params={'path':'world.py'}).json()['text']==original
     assert owner.get(ws).json()['current_project_revision']==created['revision']
 
-    from aps_app.workspaces import live_preview
+    from aps_app.workspaces.editing import live_preview
     with monkeypatch.context() as clock:
         clock.setattr(live_preview, 'TTL', 0)
         assert send(8, {'world.py':edit}).json()['status'] == 'ready'

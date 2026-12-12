@@ -3,7 +3,7 @@
 import json
 from types import SimpleNamespace
 
-from aps_app.projects.calendar_series import carrier_titles, instrument_title, saved_rows, window_groups
+from aps_app.projects.calendar.series import carrier_titles, instrument_title, saved_rows, window_groups
 from planner.physics.astrometry import ARRAY_VISIBILITY_FORMAT
 from planner.storage.local_project_store import ProjectStore
 
@@ -23,7 +23,7 @@ def test_plot_labels_distinguish_identical_titles_and_shared_models():
 
 
 def test_rejected_visibility_pages_keep_scan_and_receipts_on_the_selected_baseline(monkeypatch):
-    from aps_app.projects import calendar_baselines as baselines
+    from aps_app.projects.calendar import baselines as baselines
     spec = {'instrument': 'feed', 'band': 'GP2', 'clock_std_s': 0.}
     science = {'participants': dict.fromkeys(('a','b','c'),spec), 'receiver_id': 'ground', 'as_of_s': 10}
     late = {'observation':'third','baseline':['a','b'],'reason':'recordings_not_available',
@@ -124,7 +124,7 @@ def test_recorded_gap_breaks_the_rendered_line_without_adding_a_value():
 
 
 def test_matplotlib_labels_distinguish_small_changes_at_a_large_baseline():
-    from aps_app.projects.calendar_axes import axis_ticks, clock_ticks
+    from aps_app.projects.calendar.axes import axis_ticks, clock_ticks
     for bounds in [(1e9+.001,1e9+.006),(-1e9-.006,-1e9-.001),(1e-12,7e-12),(2e8,8e8),(5,5)]:
         axis=axis_ticks(*bounds,pad=True,count=4)
         assert len(axis['labels'])==len(set(axis['labels']))>=2
@@ -140,7 +140,7 @@ def test_matplotlib_labels_distinguish_small_changes_at_a_large_baseline():
 
 
 def test_external_twin_fields_keep_sensor_identity_clock_units_and_discrete_states():
-    from aps_app.projects import calendar_channels as channels
+    from aps_app.projects.calendar import channels as channels
     rows=[{'time_s':t,'station_id':'A','entry_state':{'ready_s':t-1,'sensor':[
         {'id':sensor,'voltage':voltage,'mode':mode,'enabled':mode=='on'} for sensor,voltage in pair]}}
         for t,mode,pair in [(3.,'off',[('red',4.),('blue',5.)]),(6.,'on',[('blue',7.),('red',None)])]]
@@ -160,7 +160,7 @@ def test_external_twin_fields_keep_sensor_identity_clock_units_and_discrete_stat
 
 
 def test_rule_panel_does_not_send_neuron_payload():
-    from aps_app.projects.calendar_solver import inspector
+    from aps_app.projects.calendar.solver import inspector
     view={'schema':'gds-search-view-1','goals':[],'network':{'nodes':[1]},'weight_callback':{'calls':2}}
     plan=SimpleNamespace(diagnostics={'gds_search_view':view},scenario=SimpleNamespace(config={}),violations=[],provenance={})
     rules=inspector(plan,section='rules')
@@ -170,7 +170,7 @@ def test_rule_panel_does_not_send_neuron_payload():
 
 
 def test_external_terminal_state_uses_its_recorded_clock(tmp_path):
-    from aps_app.projects.calendar_channels import observations
+    from aps_app.projects.calendar.channels import observations
     store=ProjectStore(tmp_path/'store')
     store.create('terminal')
     file=tmp_path/'final.json'
@@ -183,7 +183,7 @@ def test_external_terminal_state_uses_its_recorded_clock(tmp_path):
 
 
 def test_constraint_scope_keeps_other_scans_in_solver_assignments():
-    from aps_app.projects.calendar_solver import inspector
+    from aps_app.projects.calendar.solver import inspector
     goals={k:SimpleNamespace(name=k,resources=['dish'],windows=[],duration_s=1.) for k in ('A','B')}
     view={'schema':'gds-search-view-1','goals':[{'goal':k,'values':[],'selected':-1} for k in goals]}
     trace={'series':[{'source':'placement_callback','constraint':'availability','goal':k,'points':[]} for k in goals]}
@@ -198,7 +198,7 @@ def test_constraint_scope_keeps_other_scans_in_solver_assignments():
 
 
 def test_scientific_exposure_uses_published_clock_and_units_without_changing_records():
-    from aps_app.projects.calendar_channels import measurement_rows, published_units
+    from aps_app.projects.calendar.channels import measurement_rows, published_units
     dataset=SimpleNamespace(arrays={'units':{'flux_jy':'Jy','start_s':'s'}})
     units=published_units(dataset)
     records=[{'start_s':25.,'flux_jy':1.8},{'time_s':48.,'start_s':40.,'flux_jy':2.0},
@@ -210,7 +210,7 @@ def test_scientific_exposure_uses_published_clock_and_units_without_changing_rec
 
 
 def test_calendar_ticks_and_action_starts_retain_utc_leap_seconds():
-    from aps_app.projects.calendar_axes import clock_ticks, utc_labels
+    from aps_app.projects.calendar.axes import clock_ticks, utc_labels
     epoch = '2016-12-31T23:59:60.250000000+00:00'
     ticks = clock_ticks(epoch, 0., 3.)
     assert .75 in ticks
@@ -225,7 +225,7 @@ def test_calendar_ticks_and_action_starts_retain_utc_leap_seconds():
 
 
 def test_discrete_exposures_preserve_station_and_band_and_break_between_scans():
-    from aps_app.projects.calendar_channels import sample_channel
+    from aps_app.projects.calendar.channels import sample_channel
     rows = [{'time_s': t + 1, 'start_s': t, 'end_s': t + 2, 'ground_station_id': station,
              'band': band, 'target_id': 'source', 'visibility_real': flux}
             for t in (0, 2, 20) for station, band, flux in [('A','GP3',1.), ('B','GP3',2.), ('A','GP4',3.)]]
@@ -237,7 +237,7 @@ def test_discrete_exposures_preserve_station_and_band_and_break_between_scans():
 
 
 def test_radiometer_channels_break_between_the_actual_usable_exposures():
-    from aps_app.projects.calendar_channels import discover, sample_channel
+    from aps_app.projects.calendar.channels import discover, sample_channel
     rows = [{'time_s':t, 'usable_intervals_s':[[t,t+2],[t+3,t+4]],
              'channel_flux_jy':[3.,5.], 'exposure_s':3.} for t in (10.,50.)]
     fields = {}
@@ -255,7 +255,7 @@ def test_radiometer_channels_break_between_the_actual_usable_exposures():
 
 
 def test_interval_integrated_signal_is_plotted_at_last_contributing_exposure_end():
-    from aps_app.projects.calendar_channels import discover, label, measurement_rows, sample_channel
+    from aps_app.projects.calendar.channels import discover, label, measurement_rows, sample_channel
     row={'intervals_s':[[2.,3.],[8.,9.]],'signal':4.,'received_at_s':14.}
     fields = {}
     observed = list(discover(measurement_rows([row],{'intervals_s':'s'}), '', 'Измерения', 'receiver',
@@ -275,7 +275,7 @@ def test_interval_integrated_signal_is_plotted_at_last_contributing_exposure_end
 
 
 def test_recorded_baseline_delays_have_gaps_between_scan_clocks():
-    from aps_app.projects.calendar_channels import measurement_rows,sample_channel
+    from aps_app.projects.calendar.channels import measurement_rows,sample_channel
     samples=[{'scan_id':'scan-'+str(t),'scan_start_s':t,'scan_end_s':t+4,'time_s':t+2,
               'station_a':'A','station_b':'B','observed_delay_s':1e-5} for t in (10.,80.)]
     rows=measurement_rows(samples,{'scan_start_s':'s','scan_end_s':'s'})
@@ -287,7 +287,7 @@ def test_recorded_baseline_delays_have_gaps_between_scan_clocks():
 
 def test_s09_visibility_offset_uses_the_precision_of_the_ticks():
     from math import ulp
-    from aps_app.projects.calendar_axes import axis_ticks, _offset_label
+    from aps_app.projects.calendar.axes import axis_ticks, _offset_label
 
     locations = [3.042902, 3.042904, 3.042906]
     axis = axis_ticks(3.042901, 3.0429065, locations=locations)

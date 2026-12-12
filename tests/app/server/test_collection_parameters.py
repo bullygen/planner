@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from aps_app.code.parameters import parse, patch, verify_snapshot
+from aps_app.projects.code.preparation.parameters import parse, patch, verify_snapshot
 from planner.domain.collection_overrides import record_fingerprint
 from planner.errors import PlannerError
 
@@ -105,7 +105,7 @@ def test_radiometer_generator_preserves_unselected_scans_and_publishes_their_bas
     from pathlib import Path
     import runpy
 
-    from aps_app.code.embedded import declaration
+    from aps_app.projects.code.embedded import declaration
     from planner.client.project_inputs import write_prepared_inputs
 
     tutorial = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/13_single_dish_program.py'

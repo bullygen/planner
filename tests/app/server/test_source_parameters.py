@@ -4,8 +4,8 @@ from copy import deepcopy
 
 import pytest
 
-from aps_app.code.parameters import parse, patch, public, verify_snapshot
-from aps_app.code.project_source import parse as parse_program
+from aps_app.projects.code.preparation.parameters import parse, patch, public, verify_snapshot
+from aps_app.projects.code.project_source import parse as parse_program
 from planner.errors import PlannerError
 
 
@@ -129,13 +129,13 @@ def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
     import gzip
     import json
     from pathlib import Path
-    from aps_app.code.embedded import declaration, replace
+    from aps_app.projects.code.embedded import declaration, replace
 
     program = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/13_single_dish_program.py'
     source = program.read_text()
     description = declaration(source)[3]
     _, fields = parse(description, {'main.py': source})
-    bundle = program.parents[2] / 'src/app/backend/scenario_inputs/S02.json.gz'
+    bundle = program.parents[2] / 'src/app/backend/projects/scenario_inputs/S02.json.gz'
     with gzip.open(bundle) as stream:
         products = json.load(stream)['project']['items']
     model, world = products['spacecraft-demo'], products['radiometer-world']
@@ -147,7 +147,7 @@ def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
 
 
 def test_project_program_reads_public_parameter_descriptors_without_running_the_file():
-    from aps_app.code.embedded import declaration
+    from aps_app.projects.code.embedded import declaration
 
     program = """raise RuntimeError('do not run this file')
 PROJECT_CODE = project_program('spectrum', inputs='world', generator='receiver', parameters={

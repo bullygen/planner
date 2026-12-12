@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from aps_app.auth.auth import IDE_SESSION_AUDIENCE, IDE_TICKET_AUDIENCE
+from aps_app.adapters.auth.auth import IDE_SESSION_AUDIENCE, IDE_TICKET_AUDIENCE
 from aps_app.db.database import Database, upgrade_schema
 from aps_app.db.schema import auth_tokens
 from aps_app.workspaces.service import Workspaces

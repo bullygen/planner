@@ -26,6 +26,6 @@ for statement in fn.body:
         else:params[arg.arg]=ast.literal_eval(arg.value)
     steps.append({'id':key,'op':obj.func.attr,'task':params.pop('task',None),'obj':nodes[obj.args[0].id],'params':params,'links':links})
     nodes[dest]=key
-items=json.loads(gzip.decompress(Path('src/app/backend/scenario_inputs',case+'.json.gz').read_bytes()))['project']['items']
+items=json.loads(gzip.decompress(Path('src/app/backend/projects/scenario_inputs',case+'.json.gz').read_bytes()))['project']['items']
 print(json.dumps({'ports':ports,'steps':steps,'worlds':{name:item['data'] for name,item in items.items() if item.get('format_id')=='experiment-system-1.0'},
                   'inputs':[name for name,item in items.items() if item.get('format_id')!='experiment-system-1.0']},ensure_ascii=False))

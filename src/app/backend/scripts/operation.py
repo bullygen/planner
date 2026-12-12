@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 
 from aps_app import __version__
-from aps_app.code.generator_inputs import verify
+from aps_app.projects.code.preparation.generator_inputs import verify
 from aps_app.jobs.offline.bundle import regular_path, verify_reference
 from aps_app.jobs.offline.isolation import script_context
 from aps_app.scripts.bundle import validate_declared_code

@@ -1,8 +1,8 @@
 """The board and a standalone program share the short planner declaration."""
 from copy import deepcopy
 
-from aps_app.code.embedded import declaration, replace
-from aps_app.code.project_source import parse
+from aps_app.projects.code.embedded import declaration, replace
+from aps_app.projects.code.project_source import parse
 
 
 def test_compact_program_uses_public_api_and_keeps_user_comments():
@@ -44,7 +44,7 @@ def test_project_program_does_not_evaluate_expressions():
 
 def test_graph_created_on_board_uses_public_python_calls_with_the_same_graph():
     from planner.domain import EngineProfile, PipelineDefinition
-    from aps_app.code.physical_sources import board_program
+    from aps_app.projects.code.physical_sources import board_program
     graph = PipelineDefinition(name='board', profile=EngineProfile(name='selected'), steps={
         'program': {'operation':'prepare','obj':'@world','attributes':{},'after':[]},
         'plan': {'operation':'schedule','obj':'@program','attributes':{},'after':['program']}}).to_dict()
@@ -60,15 +60,15 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
     import json
     import runpy
     from pathlib import Path
-    from aps_app.code.physical_sources import board_program
-    from aps_app.projects.scenarios import SCENARIOS
+    from aps_app.projects.code.physical_sources import board_program
+    from aps_app.projects.inputs.scenarios import SCENARIOS
     from planner.domain import MissionProject
 
     root = Path(__file__).resolve().parents[3]
     for scenario, (_, filename) in SCENARIOS.items():
         text = (root / 'tutorials/scenarios' / filename).read_text()
         source = parse(declaration(text)[3], {'main.py': text})
-        with gzip.open(root / 'src/app/backend/scenario_inputs' / (scenario + '.json.gz')) as stream:
+        with gzip.open(root / 'src/app/backend/projects/scenario_inputs' / (scenario + '.json.gz')) as stream:
             snapshot = json.load(stream)['project']
         rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
         assert parse(rendered.manifest, rendered.files).entity == source.entity, scenario

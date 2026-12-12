@@ -1,7 +1,7 @@
 import hashlib
 
 import pytest
-from aps_app.projects.uploads import InputUpload
+from aps_app.projects.inputs.uploads import InputUpload
 from planner.errors import PlannerError
 
 from .test_project_http import clients
@@ -72,7 +72,7 @@ def test_pending_uploads_reserve_quota_and_recheck_permission_at_finish(service)
     # Both files finish under the same logical name after both streams have received their bytes.
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
-    from aps_app.projects.uploads import input_catalogue
+    from aps_app.projects.inputs.uploads import input_catalogue
     finish = Barrier(2)
     def publish(payload):
         value = InputUpload(service, project, 'owner', None, len(payload), 'text/plain', 'night/C04.cat')
@@ -101,8 +101,8 @@ def test_pending_uploads_reserve_quota_and_recheck_permission_at_finish(service)
 
 def test_large_file_catalogue_keeps_selected_inputs_within_the_git_limit():
     import json
-    from aps_app.code.physical_sources import update_file_choices
-    from aps_app.workspaces.git import MAX_FILE
+    from aps_app.projects.code.physical_sources import update_file_choices
+    from aps_app.workspaces.source.git import MAX_FILE
     from planner.storage.local_project_store import artifact_reference
 
     entries = {f'survey/{number}.cat': artifact_reference(hashlib.sha256(str(number).encode()).hexdigest(), 100,

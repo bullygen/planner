@@ -6,8 +6,8 @@ from copy import deepcopy
 import pytest
 
 from aps_app.adapters.web.api import check_server_input_paths
-from aps_app.catalogue.manifest import export_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.projects.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from planner import MissionPlanner
 from planner.domain import DataProduct
 from planner.errors import PlannerError

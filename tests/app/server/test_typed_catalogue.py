@@ -3,7 +3,7 @@
 from typing import Annotated
 
 import pytest
-from aps_app.catalogue.connections import compatibility
+from aps_app.projects.catalogue.connections import compatibility
 from planner.catalogue import _schema, catalogue_manifest
 from msb_arch import NotNone, Positive, Range
 
@@ -59,7 +59,7 @@ def test_declared_port_compatibility(source, target, expected, field):
 def test_catalogue_http_checks_membership_and_does_not_import_foreign_provider(clients, monkeypatch):
     import importlib
 
-    from aps_app.catalogue.manifest import export_environment
+    from aps_app.projects.catalogue.manifest import export_environment
 
     from .test_environments import declared_planner, reseal
     _, users = clients

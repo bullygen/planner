@@ -12,7 +12,7 @@ from aps_app.launcher.entrypoint import wait_for_gate
 
 
 def open_project(volume, source):
-    from aps_app.workspaces.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
+    from aps_app.workspaces.source.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
     from planner.errors import PlannerError
     from planner.storage.local_project_store import atomic_json, atomic_write, safe_path
 

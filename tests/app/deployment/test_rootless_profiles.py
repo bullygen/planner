@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from aps_app.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.manifest import export_environment
 from aps_app.db.database import Database
 from aps_app.deploy import backup_secrets
 from aps_app.deploy.initialize import import_models, initialize

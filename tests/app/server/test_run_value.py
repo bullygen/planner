@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aps_app.projects.run_value import recorded_value
+from aps_app.projects.results.run_value import recorded_value
 from planner.errors import PlannerError
 
 

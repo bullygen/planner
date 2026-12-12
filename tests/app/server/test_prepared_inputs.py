@@ -3,9 +3,9 @@
 import pytest
 
 from aps_app.adapters.web.api import check_server_input_paths
-from aps_app.catalogue.manifest import export_environment
-from aps_app.catalogue.store import EnvironmentStore
-from aps_app.code.prepared import FORMAT, SCHEMA
+from aps_app.projects.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
+from aps_app.projects.code.preparation.outputs import FORMAT, SCHEMA
 from aps_app.jobs.offline.container_executor import ContainerExecutor
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.queue.store import SQLQueueStore
@@ -158,7 +158,17 @@ def test_changed_code_and_foreign_workspace_are_rejected(preparation):
     with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
         service.preparation_preview(project, 'other', ws['id'], version=ws['version'], base_revision=ws['base_revision'],
             job_id=job, output_name='project', request_key='other', source_guard=check_server_input_paths)
-    value = preview(service, project, ws, job)
+    from unittest.mock import patch
+    with patch.object(service.projects, '_snapshot', wraps=service.projects._snapshot) as snapshots:
+        value = preview(service, project, ws, job)
+        assert snapshots.call_count == 1  # The job and the workspace refer to the same immutable revision.
+    assert service.draft(project, 'owner', ws['id'], value['request_id'])['response'] == value
+    other = service.create(project, 'work', 'other', revision=ws['base_revision'], graph_name='')
+    for read in (service.draft, service.preparation_document):
+        with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
+            read(project, 'other', ws['id'], value['request_id'])
+        with pytest.raises(PlannerError, match='DRAFT_NOT_FOUND'):
+            read(project, 'other', other['id'], value['request_id'])
     service.save(project, 'owner', ws['id'], version=ws['version'], changes={'prepare.py': '# changed'}, request_key='later')
     assert adopt(service, project, ws, value)['code'] == '1645_WORKSPACE_CONFLICT'
     current = service.read(project, 'owner', ws['id'])

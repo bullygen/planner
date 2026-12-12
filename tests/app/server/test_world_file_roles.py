@@ -6,8 +6,8 @@ from runpy import run_path
 import pytest
 
 from aps_app.adapters.web.api import create_app
-from aps_app.code.physical_sources import rename_references
-from aps_app.projects.uploads import InputUpload
+from aps_app.projects.code.physical_sources import rename_references
+from aps_app.projects.inputs.uploads import InputUpload
 from aps_app.workspaces.service import Workspaces
 
 

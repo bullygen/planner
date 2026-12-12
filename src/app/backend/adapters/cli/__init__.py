@@ -191,14 +191,14 @@ def dispatch(args):
         output({'recovered': recover_orphans(jobs, pool_id=pool['id'] if pool else None)})
         return
     if args.command == "bootstrap-admin":
-        from aps_app.auth.auth import AuthStore
+        from aps_app.adapters.auth.auth import AuthStore
         password = args.password_file.read_text().rstrip("\n") if args.password_file else getpass.getpass("Пароль администратора (не менее 12 символов): ")
         AuthStore(args.data_root).create_user(args.username, password, "admin", bootstrap=True)
         output({"created": args.username})
         return
     if args.command == 'auth-migrate':
-        from aps_app.auth.auth import service_database
-        from aps_app.auth.migration import migrate_legacy
+        from aps_app.adapters.auth.auth import service_database
+        from aps_app.adapters.auth.migration import migrate_legacy
         database = service_database(args.data_root, migrate=args.apply)
         try:
             output(migrate_legacy(args.data_root, database, apply=args.apply, expected_digest=args.expected_digest))
@@ -207,7 +207,7 @@ def dispatch(args):
         return
     if args.command == 'environment-publish':
         from contextlib import closing
-        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.projects.catalogue.store import EnvironmentStore
         from aps_app.db.database import Database
         with closing(Database.for_root(args.data_root)) as database:
             result = EnvironmentStore(database).publish(args.identifier, json.loads(args.manifest.read_bytes()),
@@ -215,7 +215,7 @@ def dispatch(args):
         output(result)
         return
     if args.command == 'environment-export':
-        from aps_app.catalogue.manifest import export_environment
+        from aps_app.projects.catalogue.manifest import export_environment
         from planner import MissionPlanner
         from planner.domain import MissionProject
         from planner.storage.local_project_store import ProjectStore, atomic_json

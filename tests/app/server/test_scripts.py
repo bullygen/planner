@@ -5,8 +5,8 @@ import os
 from pathlib import Path
 
 import pytest
-from aps_app.catalogue.manifest import export_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.projects.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.jobs.offline.container_executor import ContainerExecutor
 from aps_app.jobs.offline.isolation import container_scope
 from aps_app.jobs.job_manager import JobManager

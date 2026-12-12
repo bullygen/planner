@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from sqlalchemy import select
 
-from aps_app.code.managed import generate
+from aps_app.projects.code.managed import generate
 from aps_app.db.schema import project_forks, projects
 from planner.errors import PlannerError
 from .test_projects import entity, service, workspace

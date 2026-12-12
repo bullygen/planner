@@ -13,7 +13,7 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     app.state.workspaces = service
     prefix = '/api/v1/projects/{project_id}/workspaces'
 
-    from aps_app.workspaces.live_preview import LivePreviews, CONTEXT
+    from aps_app.workspaces.editing.live_preview import LivePreviews, CONTEXT
     live = LivePreviews(service)
 
     def preview_actor(request, *, workspace_id=None, edit=False):

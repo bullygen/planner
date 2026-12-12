@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from aps_app.code.managed import generate
+from aps_app.projects.code.managed import generate
 from aps_app.db.schema import revisions
 from aps_app.projects.service import ProjectService
 from sqlalchemy import select

@@ -1,7 +1,7 @@
 """Existing results expose native decisions without historical preview overlays."""
 from types import SimpleNamespace
 
-from aps_app.projects.calendar_solver import inspector
+from aps_app.projects.calendar.solver import inspector
 
 
 def test_network_view_ignores_saved_weight_previews():

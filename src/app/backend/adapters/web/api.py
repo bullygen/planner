@@ -17,7 +17,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from aps_app.adapters.web.hosts import AllowedHostMiddleware, DockerWorkspaceOrigins, server_hosts
-from aps_app.auth.auth import server_auth
+from aps_app.adapters.auth.auth import server_auth
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from planner.storage.layout import default_root
@@ -232,17 +232,17 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             hosts = [*hosts, urlsplit(workspace_runtime.parent_origin).hostname]
     from aps_app.docs_sync.http import install_routes as install_document_routes
     install_document_routes(app, project_service, authorize, json_body)
-    from aps_app.catalogue.http import install_routes as install_catalogue_routes
+    from aps_app.projects.catalogue.http import install_routes as install_catalogue_routes
     install_catalogue_routes(app, project_service, authorize, json_body)
-    from aps_app.reference.http import install_routes as install_reference_routes
+    from aps_app.adapters.reference.http import install_routes as install_reference_routes
     install_reference_routes(app, project_service, authorize)
-    from aps_app.projects.context import install_routes as install_context_routes
+    from aps_app.projects.results.context import install_routes as install_context_routes
     install_context_routes(app, project_service, authorize)
-    from aps_app.mcp.server import install as install_mcp
+    from aps_app.adapters.mcp.server import install as install_mcp
     install_mcp(app, allowed_hosts=hosts,
         check_paths=partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
 
-    from aps_app.agents.http import install as install_agent_profiles
+    from aps_app.adapters.agents.http import install as install_agent_profiles
     install_agent_profiles(app, project_service, authorize, json_body)
 
     @app.post('/api/v1/tokens')
@@ -263,7 +263,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
 
     @app.put('/api/admin/environments/{environment_id}')
     async def publish_environment(environment_id: str, request: Request):
-        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.projects.catalogue.store import EnvironmentStore
         principal = authorize(request, 'admin', mutation=True)
         body = await json_body(request, 'manifest', 'expected_revision',
             optional=('label', 'enabled'), code='0380_ENVIRONMENT_INVALID')

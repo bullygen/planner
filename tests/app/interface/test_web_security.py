@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from aps_app.adapters.web.api import create_app
 from aps_app.jobs.worker import run_worker
 from planner.errors import PlannerError
-from aps_app.auth.auth import AuthStore
+from aps_app.adapters.auth.auth import AuthStore
 
 
 @pytest.fixture

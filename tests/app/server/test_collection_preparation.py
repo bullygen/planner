@@ -80,7 +80,7 @@ def test_generator_cannot_publish_an_unrelated_collection_as_override_output(pre
 
 
 def test_collection_base_cannot_publish_an_unreadable_artifact(preparation):
-    from aps_app.code.parameters import patch
+    from aps_app.projects.code.preparation.parameters import patch
     from planner.domain.collection_overrides import record_fingerprint
     service, project, _, produce = preparation
     private = service.projects.store.put_artifact(project, b'unpublished collection input')

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from aps_app.code.managed import source_hash
+from aps_app.projects.code.managed import source_hash
 from planner.errors import PlannerError
 from .test_workspaces import workspace
 

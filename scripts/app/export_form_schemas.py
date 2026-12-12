@@ -19,7 +19,7 @@ def main():
     import planner as core
     if Path(core.__file__).resolve() not in files or Path(core.__file__).resolve().is_relative_to(ROOT / 'src'):
         raise RuntimeError('Form metadata requires an installed planner wheel')
-    from aps_app.catalogue.forms import form_schemas
+    from aps_app.projects.catalogue.forms import form_schemas
     from planner.catalogue import catalogue_snapshot
     from aps_app.scripts.operation import application_plugin
 

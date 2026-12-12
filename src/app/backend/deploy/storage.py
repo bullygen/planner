@@ -44,7 +44,7 @@ def rebind_installed_tables(source, destination):
 def migrate(source, destination):
     """Call with local API, IDE and workers stopped. Repeat after interruption."""
     from sqlalchemy import select, update
-    from aps_app.auth.auth import AuthStore
+    from aps_app.adapters.auth.auth import AuthStore
     from aps_app.db.database import Database
     from aps_app.db.schema import auth_control, installation_settings, workspaces
     from aps_app.projects.git_storage import git_path

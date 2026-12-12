@@ -2,8 +2,8 @@
 
 from copy import deepcopy
 
-from aps_app.catalogue.manifest import export_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.projects.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.jobs.queue.resource_policy import policy_status, update_policy
 from aps_app.jobs.worker import run_worker
 

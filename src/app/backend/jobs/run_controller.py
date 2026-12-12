@@ -81,7 +81,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
     planner = job_planner(cleanup, project, store, directory, request, signals, restricted=revision_job, job_reader=jobs.get)
     fixed_environment = request.get('provenance', {}).get('environment')
     if fixed_environment is not None:
-        from aps_app.catalogue.manifest import verify_environment
+        from aps_app.projects.catalogue.manifest import verify_environment
         from planner.domain import ArtifactRef
         reference = ArtifactRef.from_dict(fixed_environment['manifest_ref'])
         environment = json.loads(store.read_artifact(job['project_id'], reference))

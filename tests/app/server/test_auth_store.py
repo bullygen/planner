@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from aps_app.auth.auth import AuthStore
+from aps_app.adapters.auth.auth import AuthStore
 from aps_app.db.schema import accounts, auth_sessions, auth_tokens
 from aps_app.projects.service import ProjectService
 from sqlalchemy import select
@@ -208,7 +208,7 @@ def test_concurrent_issue_and_membership_revoke_never_leave_a_live_token(auth):
 def test_bootstrap_cli_and_api_share_mounted_key(database, tmp_path, monkeypatch, capsys):
     from aps_app.adapters.cli import main
     from aps_app.adapters.web.api import create_app
-    from aps_app.auth import auth as auth_module
+    from aps_app.adapters.auth import auth as auth_module
     from fastapi.testclient import TestClient
 
     root = tmp_path / 'configured-data'

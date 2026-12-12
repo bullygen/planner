@@ -4,9 +4,9 @@ from copy import deepcopy
 
 import pytest
 
-from aps_app.code.project_source import manifest, parse
-from aps_app.code.parameters import parse as parameters, patch
-from aps_app.code.generators import selected, signature
+from aps_app.projects.code.project_source import manifest, parse
+from aps_app.projects.code.preparation.parameters import parse as parameters, patch
+from aps_app.projects.code.preparation.generators import selected, signature
 from planner.errors import PlannerError
 
 
@@ -81,7 +81,7 @@ def test_parameter_rename_preserves_ownership_and_other_generators():
 
 
 def test_graph_roundtrip_preserves_generator_ownership_without_changing_builders():
-    from aps_app.code.project_source import patch as patch_graph
+    from aps_app.projects.code.project_source import patch as patch_graph
     description, files = source()
     entity = deepcopy(parse(description, files).entity)
     entity['name'] = 'changed-graph'
@@ -117,7 +117,7 @@ def test_overlapping_fields_inside_the_same_generator_remain_invalid():
 
 def test_embedded_generator_invalidation_follows_preparation_code():
     from pathlib import Path
-    from aps_app.code.embedded import declaration,replace
+    from aps_app.projects.code.embedded import declaration,replace
     source=(Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py').read_text()
     original=declaration(source)[3]
     first=signature(original,{'main.py':source},'screen')

@@ -8,8 +8,8 @@ import time
 from contextlib import closing
 
 import pytest
-from aps_app.auth.auth import AuthStore
-from aps_app.auth.migration import migrate_legacy
+from aps_app.adapters.auth.auth import AuthStore
+from aps_app.adapters.auth.migration import migrate_legacy
 from aps_app.db.schema import accounts, revisions
 from aps_app.projects.service import ProjectService
 from argon2 import PasswordHasher, Type
@@ -101,7 +101,7 @@ def test_expected_source_and_nonempty_target_are_not_overwritten(database, legac
 
 
 def test_dry_run_does_not_create_destination_database(legacy, monkeypatch):
-    from aps_app.auth.auth import service_database
+    from aps_app.adapters.auth.auth import service_database
     root, path, _, _, _, _, _ = legacy
     monkeypatch.delenv('APS_DATABASE_URL', raising=False)
     target = service_database(root, migrate=False)
@@ -116,7 +116,7 @@ def test_dry_run_does_not_create_destination_database(legacy, monkeypatch):
 
 
 def test_lost_migration_receipt_is_reconciled_without_duplicate_accounts(database, legacy, monkeypatch):
-    from aps_app.auth import migration
+    from aps_app.adapters.auth import migration
     root, _, _, token, _, _, _ = legacy
     original = migration.atomic_json
     def fail(*args, **kwargs):
@@ -156,7 +156,7 @@ def test_ambiguous_legacy_subject_is_not_assigned_silently(database, legacy):
 
 
 def test_source_cannot_be_selected_as_target_before_schema_writes(legacy, monkeypatch):
-    from aps_app.auth.auth import service_database
+    from aps_app.adapters.auth.auth import service_database
     from aps_app.db.database import Database
     from aps_app.jobs.job_manager import JobManager
     from sqlalchemy import URL
@@ -177,7 +177,7 @@ def test_source_cannot_be_selected_as_target_before_schema_writes(legacy, monkey
 
 
 def test_migration_uses_runtime_secret_instead_of_unused_local_key(database, legacy, tmp_path, monkeypatch):
-    from aps_app.auth import auth as auth_module
+    from aps_app.adapters.auth import auth as auth_module
     root, _, key, token, _, _, _ = legacy
     secret = tmp_path / 'mounted-session-key'
     secret.write_bytes(key)

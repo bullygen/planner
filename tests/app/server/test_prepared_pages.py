@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from aps_app.code.prepared import document
+from aps_app.projects.code.preparation.outputs import document
 from planner.client.project_inputs import write_prepared_inputs
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError

@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from jsonschema import Draft202012Validator
 from referencing import Registry
 
-from aps_app.workspaces.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
+from aps_app.workspaces.source.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
 from planner.domain import ArtifactRef, DataProduct
 from planner.errors import PlannerError
 from planner.domain.content import json_bytes

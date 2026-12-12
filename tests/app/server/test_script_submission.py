@@ -1,8 +1,8 @@
 """Installed script publication/submission receipts retain the original code and revision."""
 
 import pytest
-from aps_app.catalogue.manifest import export_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.projects.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.queue.store import SQLQueueStore
 

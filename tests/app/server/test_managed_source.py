@@ -5,7 +5,7 @@ from copy import deepcopy
 from runpy import run_path
 
 import pytest
-from aps_app.code.managed import BEGIN, END, comments, generate, parse, patch, source_hash
+from aps_app.projects.code.managed import BEGIN, END, comments, generate, parse, patch, source_hash
 
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.errors import PlannerError

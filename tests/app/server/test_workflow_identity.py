@@ -38,14 +38,11 @@ def test_review_cannot_merge_two_first_workflows_with_different_names(workspace)
 def test_prepared_snapshots_can_introduce_only_the_first_workflow(workspace):
     service, project, revision = workspace
     preparation = Workspaces(service)
-    def states(snapshot):
-        changes, _ = preparation._prepared_changes(snapshot, [graph('first'), graph('extra')], lambda _: None)
+    def states(revision):
+        items = service.read(project, 'work', 'owner', revision=revision)['project']['items']
+        changes, _ = preparation._prepared_changes(items, [graph('first'), graph('extra')], lambda _: None)
         return [item['state'] for item in changes]
 
-    with service.database.transaction() as connection:
-        empty = service._snapshot(project, service._revision(connection, project, revision))
-    assert states(empty) == ['new', 'conflict']
+    assert states(revision) == ['new', 'conflict']
     accepted = service.configure(project, 'work', 'owner', base_revision=revision, entity=graph('first'))
-    with service.database.transaction() as connection:
-        existing = service._snapshot(project, service._revision(connection, project, accepted['revision']))
-    assert states(existing) == ['unchanged', 'conflict']
+    assert states(accepted['revision']) == ['unchanged', 'conflict']

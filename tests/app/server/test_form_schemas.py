@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from aps_app.catalogue.forms import browser_schema
+from aps_app.projects.catalogue.forms import browser_schema
 from jsonschema import Draft7Validator, Draft202012Validator
 
 

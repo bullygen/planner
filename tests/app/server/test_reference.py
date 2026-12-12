@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
-from aps_app.reference.book import ReferenceBook
+from aps_app.adapters.reference.book import ReferenceBook
 
 from planner.errors import PlannerError
 

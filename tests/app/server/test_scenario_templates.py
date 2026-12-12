@@ -31,7 +31,7 @@ def test_template_catalogue_and_private_editable_project(clients):
 
 
 def test_all_nine_inputs_match_the_accepted_python_graph():
-    from aps_app.projects.scenarios import catalogue, load
+    from aps_app.projects.inputs.scenarios import catalogue, load
     from planner.domain import DataProduct, ExperimentIntent, MissionProject
     from planner.domain.jobs import artifact_references
 
@@ -56,7 +56,7 @@ def test_all_nine_inputs_match_the_accepted_python_graph():
 
 
 def test_training_and_transfer_templates_use_the_full_session_horizon():
-    from aps_app.projects.scenarios import load
+    from aps_app.projects.inputs.scenarios import load
     from planner.client.project_inputs import version_data
     from planner.domain import ExperimentIntent
 
@@ -106,8 +106,8 @@ def test_submit_prepared_inputs_from_an_installed_scenario(clients, scenario):
 def test_packaged_generator_rejects_changed_source_and_indirect_model(clients, monkeypatch, legacy):
     from planner.errors import PlannerError
 
-    from aps_app.code import physical_sources
-    from aps_app.projects.bound_inputs import verify_bound_inputs
+    from aps_app.projects.code import physical_sources
+    from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
     if legacy:
         monkeypatch.setattr(physical_sources, 'canonical_program', lambda source, *args, **kwargs: source)
     app, sessions = clients

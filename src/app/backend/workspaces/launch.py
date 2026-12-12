@@ -12,7 +12,7 @@ from aps_app.launcher.entrypoint import GATE
 from aps_app.launcher.podman import PodmanDriver
 from aps_app.launcher.policy import LaunchPolicy
 from aps_app.launcher.protocol import attempt_identity
-from aps_app.workspaces.git import MAX_FILES, MAX_TREE
+from aps_app.workspaces.source.git import MAX_FILES, MAX_TREE
 from planner.errors import PlannerError
 from planner.storage.local_project_store import safe_path
 

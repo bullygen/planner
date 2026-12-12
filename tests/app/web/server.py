@@ -56,8 +56,8 @@ def main():
         app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
         app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')
     if args.script_environment and (not args.resume or args.resume_hosted and not (args.output / 'script-environment.json').exists()):
-        from aps_app.catalogue.manifest import export_environment
-        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.projects.catalogue.manifest import export_environment
+        from aps_app.projects.catalogue.store import EnvironmentStore
 
         from planner import MissionPlanner
         from planner.domain import MissionProject
@@ -76,8 +76,8 @@ def main():
     if args.run_options and not args.resume:
         from copy import deepcopy
 
-        from aps_app.catalogue.manifest import export_environment
-        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.projects.catalogue.manifest import export_environment
+        from aps_app.projects.catalogue.store import EnvironmentStore
         from aps_app.jobs.execution.environment import environment_digest
         from aps_app.jobs.queue.resource_policy import policy_status, update_policy
 

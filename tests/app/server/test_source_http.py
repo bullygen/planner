@@ -1,7 +1,7 @@
 """Direct code admission, path guard, common worker and pinned source provenance."""
 
 from aps_app.adapters.web.api import create_app
-from aps_app.code.managed import generate
+from aps_app.projects.code.managed import generate
 from aps_app.jobs.worker import run_worker
 from fastapi.testclient import TestClient
 
@@ -57,7 +57,7 @@ def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
             'source_origin': graph['name'], 'bindings': {'input': 'input'}})
         assert preview.status_code == 200, preview.text
         assert '# Keep my comment' in preview.json()['source_text']
-        from aps_app.code.managed import parse
+        from aps_app.projects.code.managed import parse
         assert parse(preview.json()['source_text']).entity['steps']['read']['get'] == 'name'
         assert client.get(url).json()['revision'] == revision
         conflict = client.post(url + '/workflow', json=body)

@@ -2,9 +2,9 @@
 
 import ast
 
-from aps_app.code.generator_inputs import verify
+from aps_app.projects.code.preparation.generator_inputs import verify
 from aps_app.scripts.spec import BUNDLE, FORMAT, load_bundle, reference, validate_spec
-from aps_app.workspaces.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
+from aps_app.workspaces.source.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 from planner.domain.content import json_bytes

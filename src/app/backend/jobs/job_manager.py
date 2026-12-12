@@ -151,7 +151,7 @@ class JobManager:
             versions = environment_digest(software_manifest(planner=planner), executor)
             environment = None
             if selected_environment is not None:
-                from aps_app.catalogue.manifest import verify_environment
+                from aps_app.projects.catalogue.manifest import verify_environment
                 selection, manifest = selected_environment
                 verify_environment(planner, manifest)
                 reference = self.store.put_artifact(project_id, json_bytes(manifest), role='compute-environment')

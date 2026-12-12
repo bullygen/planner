@@ -20,7 +20,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import ConnectionClosed
 
-from aps_app.auth.auth import IDE_SESSION_AUDIENCE, IDE_TICKET_AUDIENCE
+from aps_app.adapters.auth.auth import IDE_SESSION_AUDIENCE, IDE_TICKET_AUDIENCE
 from aps_app.workspaces.runtime import origin
 from planner.errors import PlannerError
 
@@ -332,7 +332,7 @@ class WorkspaceGateway:
 def create_gateway_app():
     """ASGI factory for a separate listener behind the workspace TLS origin."""
     from aps_app.adapters.web.hosts import server_hosts
-    from aps_app.auth.auth import server_auth
+    from aps_app.adapters.auth.auth import server_auth
     from aps_app.projects.service import ProjectService
     from aps_app.workspaces.runtime import WorkspaceRuntimeRegistry
     from aps_app.workspaces.service import Workspaces

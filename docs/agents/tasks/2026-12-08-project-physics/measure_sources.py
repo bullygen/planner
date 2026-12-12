@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import subprocess
 
-from aps_app.code.physical_sources import canonical_program
-from aps_app.projects.scenarios import SCENARIOS, load
+from aps_app.projects.code.physical_sources import canonical_program
+from aps_app.projects.inputs.scenarios import SCENARIOS, load
 
 
 def count(text):

@@ -2,7 +2,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 from aps_app.adapters.web.api import create_app
-from aps_app.agents.ollama import check_address, load_profiles
+from aps_app.adapters.agents.ollama import check_address, load_profiles
 from planner.errors import PlannerError
 from .ollama_fixture import ollama_fixture
 

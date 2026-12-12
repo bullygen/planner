@@ -101,7 +101,7 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
 
 
 def test_existing_workspace_adds_physics_without_losing_private_code(tmp_path,monkeypatch):
-    from aps_app.code import physical_sources
+    from aps_app.projects.code import physical_sources
     from aps_app.workspaces.service import Workspaces
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
@@ -262,7 +262,7 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
     assert ws.validate(project,'owner',workspace['id'],version=current['version'],base_revision=result['revision'],
                        bindings={},source_guard=check_server_input_paths)['bindings']==valid['bindings']
     from copy import deepcopy
-    from aps_app.code.physical_sources import rename_references
+    from aps_app.projects.code.physical_sources import rename_references
     model=deepcopy(objects[name]);model['name']='laboratory-telescope'
     model['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]=3.25
     saved=projects.configure(project,'work','owner',base_revision=result['revision'],entity=model,json_origin=name)
@@ -295,7 +295,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
     from runpy import run_path
     from planner.world_source import render_world, read_world_source
     from pathlib import Path
-    snapshot=json.loads(gzip.decompress((Path('src/app/backend/scenario_inputs')/(scenario+'.json.gz')).read_bytes()))
+    snapshot=json.loads(gzip.decompress((Path('src/app/backend/projects/scenario_inputs')/(scenario+'.json.gz')).read_bytes()))
     items=snapshot['project']['items']
     for world in (obj for obj in items.values() if obj.get('format_id')=='experiment-system-1.0'):
         models={row['input_ref']:items[row['input_ref']] for row in world['data']['model_bindings']}
@@ -461,7 +461,7 @@ def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp
 
 
 def test_shared_telescope_keeps_renamed_model_in_its_variant():
-    from aps_app.code.physical_sources import rename_inputs
+    from aps_app.projects.code.physical_sources import rename_inputs
     source="world.use('telescope.py', model_name='first', panel_position_m=[1, 3.5, 0])  # laboratory\n"
     assert rename_inputs(source,'world','world_copy',{'first':'second'})==source.replace("'first'","'second'")
 
@@ -475,7 +475,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     from runpy import run_path
     from astropy.time import Time
     from aps_app.adapters.web.api import check_server_input_paths
-    from aps_app.projects.uploads import InputUpload
+    from aps_app.projects.inputs.uploads import InputUpload
     from aps_app.workspaces.service import Workspaces
     from planner.plugins.science.astrometry.ariadna_inputs import input_paths
     from planner.presets.geodesy import c04_orientation

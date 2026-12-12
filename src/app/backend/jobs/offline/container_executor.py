@@ -66,7 +66,7 @@ class ContainerExecutor:
         environment = request.get('provenance', {}).get('environment', {})
         if not environment.get('manifest_digest'):
             raise PlannerError('LAUNCH_ENVIRONMENT_REQUIRED', 'Выберите утверждённое окружение с закреплённым образом')
-        from aps_app.catalogue.manifest import validate_environment
+        from aps_app.projects.catalogue.manifest import validate_environment
         manifest = read_json(store.project_path(job['project_id']), environment['manifest_ref']['relative_path'], max_bytes=16 * 1024**2)
         validate_environment(manifest)
         if (manifest['digest'] != environment['manifest_digest'] or not manifest['image_ref']

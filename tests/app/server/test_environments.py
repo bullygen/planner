@@ -4,8 +4,8 @@ import json
 from copy import deepcopy
 
 import pytest
-from aps_app.catalogue.manifest import export_environment, validate_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.projects.catalogue.manifest import export_environment, validate_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.jobs.execution.environment import environment_digest
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.queue.store import SQLQueueStore
@@ -23,7 +23,7 @@ from planner.storage.local_project_store import ProjectStore, digest
 
 
 def test_runtime_profile_and_job_fingerprint_use_their_own_soap_inputs(monkeypatch):
-    from aps_app.catalogue.manifest import verify_environment
+    from aps_app.projects.catalogue.manifest import verify_environment
     from planner.runtime.provenance import software_manifest
     from soap_adapter import provenance
     def installation(*args,**kwargs):
@@ -186,7 +186,7 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     registry.publish('local', manifest, expected_revision=3, enabled=False)
     retry = service.submit(project, 'work', 'owner', request_key='runtime-drift', **(args | {'environment': None}))
     assert retry['job_id'] == second and retry['reused']
-    from aps_app.catalogue import manifest as export_module
+    from aps_app.projects.catalogue import manifest as export_module
     from aps_app.jobs.run_controller import execute_job
     original = export_module.catalogue_manifest
     def drift(planner):

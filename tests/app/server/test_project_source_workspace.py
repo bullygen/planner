@@ -161,8 +161,8 @@ def test_project_region_runs_in_existing_worker_with_pinned_bundle(workspace, mo
 
 
 def test_single_file_project_exports_changed_input_and_reopens_in_git(workspace):
-    from aps_app.code.embedded import declaration
-    from aps_app.code.input_versions import read
+    from aps_app.projects.code.embedded import declaration
+    from aps_app.projects.code.preparation.input_versions import read
 
     service, project, ws = workspace
     files = sources()
@@ -222,7 +222,7 @@ def test_version_parameter_in_another_file_rebinds_only_its_owned_generator_outp
     accepted = json.loads(read('aps-project.json'))
     assert accepted['sections']['goals']['target']['entity']=='new-input'
     assert accepted['sections']['program']['inputs']['item']['entity']=='new-input'
-    from aps_app.code.embedded import declaration
+    from aps_app.projects.code.embedded import declaration
     assert declaration(read('main.py'))[3]==accepted
     assert "project.get_item('new-input')" in read('main.py') and "caption = 'input'  # free Python" in read('main.py')
     assert read('names.py')==changed
@@ -243,7 +243,7 @@ def test_lookup_edit_updates_embedded_and_sidecar_in_the_same_git_version(worksp
     assert result['status'] == 'saved'
     assert set(result['synchronized_files']) == {'main.py', 'aps-project.json'}
     assert service.save(project, 'owner', ws['id'], version=2, changes={'main.py':edited}, request_key='edit') == result
-    from aps_app.code.embedded import declaration
+    from aps_app.projects.code.embedded import declaration
     code = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
     sidecar = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
     assert declaration(code)[3] == sidecar
@@ -251,7 +251,7 @@ def test_lookup_edit_updates_embedded_and_sidecar_in_the_same_git_version(worksp
 
 
 def test_ide_first_publication_commits_corresponding_declaration(workspace):
-    from aps_app.code.embedded import declaration
+    from aps_app.projects.code.embedded import declaration
     service, project, _ = workspace
     base = service.projects.read(project, 'main', 'owner')['revision']
     branch = 'first-computation'

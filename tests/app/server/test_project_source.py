@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from aps_app.code.project_source import parse, patch
+from aps_app.projects.code.project_source import parse, patch
 
 from planner.errors import PlannerError
 
@@ -134,7 +134,7 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
     '11_svlbi_image_example.py', '13_single_dish_program.py', '14_ground_eop_session.py', '09_system_downlink.py', '15_space_space_visibility.py', '16_solar_monitor.py', '17_sunshade_geometry.py', '18_graph_schedule.py', '19_decision_transformer.py',
 ])
 def test_tutorial_source_board_source_roundtrip(filename):
-    from aps_app.code.embedded import check, declaration
+    from aps_app.projects.code.embedded import check, declaration
 
     source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios' / filename).read_text()
     description = declaration(source)[3]
@@ -155,8 +155,8 @@ def test_tutorial_source_board_source_roundtrip(filename):
 
 def test_changed_transmitter_drive_survives_copy_and_native_compilation():
     import runpy
-    from aps_app.code.embedded import declaration
-    from aps_app.code.input_versions import export, verify
+    from aps_app.projects.code.embedded import declaration
+    from aps_app.projects.code.preparation.input_versions import export, verify
     from planner import MissionPlanner
 
     path = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/09_system_downlink.py'
@@ -190,8 +190,8 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation():
 
 def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(tmp_path):
     import runpy
-    from aps_app.code import parameters
-    from aps_app.code.embedded import declaration
+    from aps_app.projects.code.preparation import parameters
+    from aps_app.projects.code.embedded import declaration
     path=Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py'
     source=path.read_text()
     bindings={'world':'screen-trial','telescope':'telescope-trial','reference':'screen-reference',
@@ -215,7 +215,7 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
 
 def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     import json
-    from aps_app.code.embedded import declaration, replace
+    from aps_app.projects.code.embedded import declaration, replace
 
     source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios/11_svlbi_image_example.py').read_text()
     manifest = declaration(source)[3]

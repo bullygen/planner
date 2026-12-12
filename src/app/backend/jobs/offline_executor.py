@@ -77,7 +77,7 @@ def execute_bundle(input_root, work_root):
                 raise PlannerError('VERSION_MISMATCH', 'Установленный runtime не соответствует закреплённому окружению')
             fixed_environment = request.get('provenance', {}).get('environment')
             if fixed_environment:
-                from aps_app.catalogue.manifest import verify_environment
+                from aps_app.projects.catalogue.manifest import verify_environment
                 environment = read_json(store.project_path(project.name), fixed_environment['manifest_ref']['relative_path'])
                 if (environment['digest'] != fixed_environment['manifest_digest']
                         or environment['catalog_digest'] != fixed_environment['catalog_digest']):

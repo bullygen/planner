@@ -46,7 +46,7 @@ def test_two_generators_keep_independent_parameters_and_rerun_only_the_changed_o
     ws = service.read(project, 'owner', ws['id'])
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_PREPARATION_REQUIRED'):
         validate(service, project, ws)
-    from aps_app.code.project_source import source_paths
+    from aps_app.projects.code.project_source import source_paths
     declaration = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
     files = {path: service.read_file(project, 'owner', ws['id'], path)['text'] for path in ['aps-project.json', *source_paths(declaration)]}
     prefix = files.pop('left.py').rsplit("\nPath(ctx['outputs']['project']).write_text", 1)[0]
@@ -106,7 +106,11 @@ def test_input_cannot_claim_another_generator_or_another_output(preparation):
     ]):
         description = deepcopy(original)
         description['sections']['program']['inputs']['left']['prepared'] = owner
-        service.save(project, 'owner', ws['id'], version=ws['version'], changes={'aps-project.json': json.dumps(description)}, request_key='wrong-' + str(index))
+        saved = service.save(project, 'owner', ws['id'], version=ws['version'],
+            changes={'aps-project.json': json.dumps(description)}, request_key='wrong-' + str(index))
+        assert service.draft(project, 'owner', ws['id'], saved['request_id'])['payload']['kind'] == 'save'
+        with pytest.raises(PlannerError, match='DRAFT_NOT_FOUND'):
+            service.preparation_document(project, 'owner', ws['id'], saved['request_id'])
         ws = service.read(project, 'owner', ws['id'])
         with pytest.raises(PlannerError, match=expected): validate(service, project, ws)
 

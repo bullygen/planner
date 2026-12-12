@@ -20,12 +20,12 @@ from planner.storage.local_project_store import ProjectStore, json_bytes
 
 
 def main():
-    from aps_app.projects.scenarios import SCENARIOS
+    from aps_app.projects.inputs.scenarios import SCENARIOS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', required=True, type=Path)
     parser.add_argument('--transfer-packet', type=Path,
                         help='Use the selected S07 training and validation corpus from a saved project JSON')
-    parser.add_argument('--output', type=Path, default=ROOT / 'src/app/backend/scenario_inputs')
+    parser.add_argument('--output', type=Path, default=ROOT / 'src/app/backend/projects/scenario_inputs')
     args = parser.parse_args()
     saved = ProjectStore(args.data_root).open('s06-graph-transformer')
     refs = saved.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']['file_refs']

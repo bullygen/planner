@@ -75,13 +75,13 @@ def install_routes(app, service, authorize, json_body, check_paths):
 
     @app.get('/api/v1/authoring-library/{collection}')
     def authoring_profiles(collection: str, request: Request):
-        from aps_app.projects.authoring_library import profiles
+        from aps_app.projects.inputs.authoring_library import profiles
         signed_in(request, capability='read')
         return profiles(collection)
 
     @app.get('/api/v1/scenarios')
     def scenarios(request: Request):
-        from aps_app.projects.scenarios import catalogue
+        from aps_app.projects.inputs.scenarios import catalogue
         signed_in(request, capability='read')
         return catalogue()
 
@@ -98,7 +98,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
 
     @app.get('/api/v1/projects/{project_id}/inputs')
     def inputs(project_id: str, request: Request, after: str = '', limit: int = 25):
-        from aps_app.projects.uploads import input_catalogue
+        from aps_app.projects.inputs.uploads import input_catalogue
         who = authorize(request, capability='read')
         page = input_catalogue(service, project_id, who['user_id'], after=after, limit=limit)
         if 'scopes' in who and 'edit' not in who['scopes']:
@@ -108,7 +108,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
     @app.put('/api/v1/projects/{project_id}/inputs/{sha256}')
     @app.post('/api/v1/projects/{project_id}/inputs')
     async def upload(project_id: str, size_bytes: int, request: Request, filename: str, sha256: str | None = None):
-        from aps_app.projects.uploads import InputUpload
+        from aps_app.projects.inputs.uploads import InputUpload
         actor = authorize(request, capability='edit', mutation=True)['user_id']
         if 'content-encoding' in request.headers or ('content-length' in request.headers and request.headers['content-length'] != str(size_bytes)):
             raise PlannerError('INPUT_INVALID', 'Передайте точные байты заявленного размера')
@@ -356,7 +356,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
 
     @app.get('/api/v1/projects/{project_id}/environments')
     def environments(project_id: str, request: Request):
-        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.projects.catalogue.store import EnvironmentStore
         principal = authorize(request, capability='read')
         with service.database.transaction() as connection:
             service._access(connection, project_id, principal['user_id'])
@@ -364,7 +364,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
 
     @app.get('/api/v1/projects/{project_id}/environments/{environment_id}/catalogue')
     def catalogue(project_id: str, environment_id: str, request: Request):
-        from aps_app.catalogue.store import EnvironmentStore
+        from aps_app.projects.catalogue.store import EnvironmentStore
         principal = authorize(request, capability='read')
         with service.database.transaction() as connection:
             service._access(connection, project_id, principal['user_id'])

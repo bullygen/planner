@@ -9,8 +9,8 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from aps_app.catalogue.manifest import export_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.projects.catalogue.manifest import export_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.db.schema import job_leases
 from aps_app.jobs.offline.bundle import verify_bundle
 from aps_app.jobs.offline.container_executor import ContainerExecutor, claim_file

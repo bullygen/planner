@@ -4,8 +4,9 @@ from copy import deepcopy
 
 import pytest
 
-from aps_app.code.preparation_source import check_bundle_sources, signature
-from aps_app.code.project_source import manifest, parse
+from aps_app.projects.code.preparation.source import signature
+from aps_app.projects.code.project_manifest import check_bundle_sources, manifest
+from aps_app.projects.code.project_source import parse
 from planner.errors import PlannerError
 from .test_source_parameters import source
 

@@ -11,9 +11,9 @@ import tempfile
 
 from sqlalchemy import select
 
-from aps_app.auth.auth import AuthStore
-from aps_app.catalogue.manifest import validate_environment
-from aps_app.catalogue.store import EnvironmentStore
+from aps_app.adapters.auth.auth import AuthStore
+from aps_app.projects.catalogue.manifest import validate_environment
+from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.db.database import Database
 from aps_app.db.schema import accounts
 from aps_app.jobs.queue.resources import ResourceStore
