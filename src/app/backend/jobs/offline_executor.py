@@ -11,10 +11,9 @@ from pathlib import Path
 
 from aps_app.jobs.bundle import input_references, materialize_inputs, read_json, verify_bundle
 from aps_app.jobs.environment import environment_digest, executor_manifest
-from aps_app.jobs.invocation import ControlInterceptor, JobInterrupted, invoke_request, job_subject, utc_now
-from aps_app.jobs.job_publication import ExternalEffectBoundary, request_identity
+from aps_app.jobs.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
+from aps_app.jobs.job_publication import request_identity
 from aps_app.jobs.run_artifacts import publish_run_evidence
-from planner import MissionPlanner
 from planner.domain import MissionProject, RunManifest
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
@@ -71,13 +70,8 @@ def execute_bundle(input_root, work_root):
             def progress(value):
                 atomic_json(directory / 'progress.json', value)
 
-            planner = MissionPlanner(project, plugins=plugins, artifact_store=store, run_directory=directory, model_inputs=request.get("provenance", {}).get("model_inputs"),
-                journal_path=directory / 'journal.json', control=control, progress=progress)
-            cleanup.callback(planner.close)
-            planner.add_interceptor(ControlInterceptor(control))
-            planner.add_interceptor(ExternalEffectBoundary(planner.operation_catalogue, directory, restricted=True))
-            planner.registry.bind_run_control(RunControl(check=control, progress=progress,
-                cancelled=lambda: (work_root / 'control.json').exists()))
+            signals = RunControl(check=control, progress=progress, cancelled=lambda: (work_root / 'control.json').exists())
+            planner = job_planner(cleanup, project, store, directory, request, signals, restricted=True, plugins=plugins)
             versions, executor = software_manifest(planner=planner), executor_manifest()
             if request['engine_digest'] != environment_digest(versions, executor):
                 raise PlannerError('VERSION_MISMATCH', 'Установленный runtime не соответствует закреплённому окружению')

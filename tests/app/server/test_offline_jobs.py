@@ -58,7 +58,21 @@ def test_private_execution_uses_only_declared_inputs_and_publishes_after_collect
     (store.root / 'system' / 'not-for-jobs').write_text('server credential')
     before = store.open(job['project_id']).fingerprint()
     import sqlalchemy.engine
+    from aps_app.jobs import offline_executor
+    invoke = offline_executor.invoke_request
+
+    def observe_control(planner, request):
+        signal = work / 'control.json'
+        atomic_json(signal, {'action': 'cancel'})
+        try:
+            assert planner.engine_context.cancelled()
+        finally:
+            signal.unlink()
+        assert not planner.engine_context.cancelled()
+        return invoke(planner, request)
+
     with monkeypatch.context() as patch:
+        patch.setattr(offline_executor, 'invoke_request', observe_control)
         patch.setattr(sqlalchemy.engine.Engine, 'connect', lambda *_: pytest.fail('executor connected to SQL'))
         result = execute_bundle(bundle, work)
     assert result['state'] == 'COMPLETE', result

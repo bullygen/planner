@@ -97,7 +97,7 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     """Реальный controller/очередь/store/HTTP, вычислительные плагины — doubles."""
     from fastapi.testclient import TestClient
     from aps_app.adapters.web.api import create_app
-    from aps_app.jobs import run_controller
+    from aps_app.jobs import invocation, run_controller
     from aps_app.jobs.job_manager import JobManager
     from planner.storage import ProjectStore
     store = ProjectStore(tmp_path); project = store.create('measured')
@@ -106,7 +106,7 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     from planner.domain import EngineSpec
     custom.engines['twin', 'soap'] = NS(spec=EngineSpec(name='soap', kind='twin', plugin_id='soap',
         plugin_version='fixture', implementation_digest='b'*64, scenarios=['spacecraft']), cancelled=None)
-    monkeypatch.setattr(run_controller, 'MissionPlanner', lambda project, **options: MissionPlanner(project, registry=custom, **options))
+    monkeypatch.setattr(invocation, 'MissionPlanner', lambda project, **options: MissionPlanner(project, registry=custom, **options))
     versions = lambda **kw: {'source_sha256': 'a'*64}
     # Admission and execution describe the same deliberately synthetic providers.
     monkeypatch.setattr(run_controller, 'software_manifest', versions)

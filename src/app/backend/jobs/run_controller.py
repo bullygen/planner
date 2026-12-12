@@ -6,10 +6,9 @@ import os
 import traceback
 from contextlib import ExitStack
 
-from aps_app.jobs.invocation import ControlInterceptor, JobInterrupted, invoke_request, job_subject, utc_now
+from aps_app.jobs.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.output_merge import merge_job_outputs
-from planner import MissionPlanner
 from planner.domain import MissionProject, RunManifest
 from planner.errors import PlannerError
 from planner.runtime.provenance import software_manifest
@@ -44,7 +43,6 @@ def _execute_job(store, jobs, job, directory, cleanup):
     from aps_app.jobs.execution_receipt import require_executor
     require_executor(request, 'connected')
     from aps_app.jobs.job_publication import (
-        ExternalEffectBoundary,
         reconcile_completion,
         request_identity,
         require_retry_safe,
@@ -77,9 +75,10 @@ def _execute_job(store, jobs, job, directory, cleanup):
         """Durable progress переживает перезапуск web процесса."""
         jobs.update(job_id, token, progress=value)
 
-    planner = MissionPlanner(project, artifact_store=store, run_directory=directory, model_inputs=request.get("provenance", {}).get("model_inputs"), job_reader=jobs.get,
-                             journal_path=directory / "journal.json", control=control, progress=progress)
-    cleanup.callback(planner.close)
+    from planner.ports.run_control import RunControl
+    signals = RunControl(check=control, progress=progress, cancelled=lambda: bool(jobs.get(job_id)["requested"]))
+    revision_job = request.get('provenance', {}).get('experiment_revision') is not None
+    planner = job_planner(cleanup, project, store, directory, request, signals, restricted=revision_job, job_reader=jobs.get)
     fixed_environment = request.get('provenance', {}).get('environment')
     if fixed_environment is not None:
         from aps_app.catalogue.manifest import verify_environment
@@ -90,12 +89,6 @@ def _execute_job(store, jobs, job, directory, cleanup):
                 or environment['catalog_digest'] != fixed_environment['catalog_digest']):
             raise PlannerError('ENVIRONMENT_MANIFEST_CHANGED', 'Manifest не соответствует закреплённому окружению')
         verify_environment(planner, environment)
-    planner.add_interceptor(ControlInterceptor(control))
-    planner.add_interceptor(ExternalEffectBoundary(planner.operation_catalogue, directory,
-        restricted=request.get('provenance', {}).get('experiment_revision') is not None))
-    from planner.ports.run_control import RunControl
-    planner.registry.bind_run_control(RunControl(check=control, progress=progress,
-        cancelled=lambda: bool(jobs.get(job_id)["requested"])))
     versions = software_manifest(planner=planner)
     from aps_app.jobs.environment import environment_digest, executor_manifest
     executor = executor_manifest() if request.get('provenance', {}).get('executor') is not None else None
@@ -121,7 +114,6 @@ def _execute_job(store, jobs, job, directory, cleanup):
                                            if request.get('provenance', {}).get('experiment_revision') is not None else {})},
                            started_at=previous["started_at"] if previous else utc_now(), versions=versions,
                            pipeline={"operation": job["operation"], "obj": job["object_name"], **job["attributes"]})
-    revision_job = request.get('provenance', {}).get('experiment_revision') is not None
     if revision_job:
         from planner.domain import ArtifactRef
         manifest.artifacts = [ArtifactRef.from_dict(item) for item in

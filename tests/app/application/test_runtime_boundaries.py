@@ -71,7 +71,7 @@ PLUGIN = ApplicationPlugin(name='laboratory-fixture', register_engines=register,
 def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_path, monkeypatch):
     from soap_adapter import provenance as soap_provenance
 
-    from aps_app.jobs import run_controller
+    from aps_app.jobs import invocation, run_controller
     from aps_app.jobs.job_manager import JobManager
     from planner.plugins import runtime_provenance
     from planner.storage.local_project_store import ProjectStore
@@ -83,7 +83,7 @@ def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_
     # Patch the imported alias too, restoring both names after the test. Otherwise
     # a first import during this test can retain forbidden in later worker tests.
     monkeypatch.setattr(runtime_provenance, 'soap_manifest', forbidden)
-    monkeypatch.setattr(run_controller, 'MissionPlanner', lambda *args, **kwargs: MissionPlanner(*args, plugins=(PLUGIN,), **kwargs))
+    monkeypatch.setattr(invocation, 'MissionPlanner', lambda *args, plugins=None, **kwargs: MissionPlanner(*args, plugins=(PLUGIN,), **kwargs))
     store = ProjectStore(tmp_path)
     project = store.create('laboratory')
     product = DataProduct(name='input', format_id='laboratory-readings-1.0')

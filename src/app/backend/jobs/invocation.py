@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from planner import MissionPlanner
 from planner.errors import PlannerError
 from planner.domain.content import digest
 
@@ -26,6 +27,19 @@ class ControlInterceptor:
     def __call__(self, request, call_next):
         self.callback()
         return call_next(request)
+
+
+def job_planner(cleanup, project, store, directory, request, control, *, restricted, plugins=None, job_reader=None):
+    """Give tasks and installed engines the same job controls and MSB journal."""
+    from aps_app.jobs.job_publication import ExternalEffectBoundary
+
+    planner = MissionPlanner(project, plugins=plugins, artifact_store=store, run_directory=directory,
+        model_inputs=request.get('provenance', {}).get('model_inputs'), job_reader=job_reader,
+        journal_path=directory / 'journal.json', control=control, progress=control.progress)
+    cleanup.callback(planner.close)
+    planner.add_interceptor(ControlInterceptor(control))
+    planner.add_interceptor(ExternalEffectBoundary(planner.operation_catalogue, directory, restricted=restricted))
+    return planner
 
 
 def invoke_request(planner, request):

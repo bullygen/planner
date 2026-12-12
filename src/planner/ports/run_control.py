@@ -11,3 +11,7 @@ class RunControl:
     check: Callable
     cancelled: Callable
     progress: Callable
+
+    def __call__(self):
+        """Keep the callback interface used by tasks that only check for interruption."""
+        return self.check()
