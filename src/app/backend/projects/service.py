@@ -440,6 +440,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             row = self._revision(connection, project_id, base_revision)
             project = self._snapshot(project_id, row)
             before = project.to_dict()
+            journal_path = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
+            planner = MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal_path)
+
+            def configure_physics(inputs):
+                from aps_app.code.physical_sources import configure_inputs
+                for name in inputs:
+                    require(access, 'edit', path=encode(('items', name)))
+                configure_inputs(planner, inputs)
+
             source_document = None
             try:
                 library_files = {}
@@ -450,12 +459,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     entity = preserve_json_numbers(original_input, entity)
                 physical = getattr(publication, 'physical_inputs', {})
                 if physical:
-                    from aps_app.code.physical_sources import configure_inputs
-                    for name in physical:
-                        require(access, 'edit', path=encode(('items',name)))
-                    journal = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
-                    with MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal) as author:
-                        configure_inputs(author, physical)
+                    configure_physics(physical)
                 if json_origin is not None:
                     require(access, 'read', path=encode(('items',json_origin)))
                     origin = before.get('items',{}).get(json_origin)
@@ -468,16 +472,13 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     entity = apply_screen_dimensions(original_input, entity)
                 old_world = before.get('items', {}).get(json_origin) if json_origin else None
                 if entity.get('format_id')=='experiment-system-1.0' and (old_world or library_profile is not None):
-                    from aps_app.code.physical_sources import align_board_models, configure_inputs
+                    from aps_app.code.physical_sources import align_board_models
                     def model_input(name):
                         require(access, 'read', path=encode(('items',name)))
                         return before['items'][name]
                     entity, native_inputs = align_board_models(old_world,entity,project,model_input)
                     if native_inputs:
-                        for name in native_inputs:
-                            require(access, 'edit', path=encode(('items',name)))
-                        with MissionPlanner(project, plugins=self.plugins, artifact_store=self.store) as author:
-                            configure_inputs(author,native_inputs)
+                        configure_physics(native_inputs)
 
                 parent = None
                 if code_edit:
@@ -514,22 +515,16 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if source_document is not None and parent is not None:
                     from aps_app.code.storage import inherit_source
                     inherit_source(source_document, parent, hidden, base_revision, origin, bindings)
-            except PlannerError as error:
-                return finish('invalid', error.code)
-            journal_path = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
-            revised_workflow = (entity['name'] if source_document is not None
-                                and before['items'].get(entity['name'], {}).get('type') == 'PipelineDefinition' else None)
-            planner = MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal_path)
-            try:
+                revised_workflow = (entity['name'] if source_document is not None
+                                    and before['items'].get(entity['name'], {}).get('type') == 'PipelineDefinition' else None)
                 if code_edit:
                     from planner.domain import PipelineDefinition
                     from planner.workflow import validate_pipeline
-                    try:
-                        validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings, execution_kind='trainer')
-                    except PlannerError as error:
-                        return finish('invalid', error.code)
+                    validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings, execution_kind='trainer')
                 response = planner.configure(project, entity=entity, raise_on_error=False,
                                              **({'workflow_revision': True} if revised_workflow else {}))
+            except PlannerError as error:
+                return finish('invalid', error.code)
             finally:
                 planner.close()
             if not response.ok:

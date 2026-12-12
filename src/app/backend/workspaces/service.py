@@ -455,21 +455,20 @@ class Workspaces(SourceMerges, PreparedInputs):
             revision = self.projects._revision(connection, project, base_revision)
             snapshot = self.projects._snapshot(project, revision)
             parsed = self.projection(row)
-            if hasattr(parsed, 'manifest') and parsed.manifest.get('physical_worlds'):
-                from aps_app.code.physical_sources import updates, configure_inputs
-                parsed, inputs = updates(parsed,snapshot)
-                with MissionPlanner(snapshot,plugins=self.projects.plugins,artifact_store=self.projects.store) as author:
-                    configure_inputs(author, inputs)
-            effective_bindings = parsed.bindings if hasattr(parsed, 'bindings') else bindings
-            if hasattr(parsed, 'bindings') and bindings and bindings != effective_bindings:
-                raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
-            if any(not isinstance(step, dict) or 'obj' not in step for step in parsed.entity['steps'].values()):
-                raise PlannerError('SOURCE_EXPLICIT_REFERENCE', 'У каждого шага нужен явный obj')
-            source_guard(parsed.entity)
-            if hasattr(parsed, 'manifest'):
-                from aps_app.projects.bound_inputs import verify_bound_inputs
-                verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings, connection=connection)
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
+                if hasattr(parsed, 'manifest') and parsed.manifest.get('physical_worlds'):
+                    from aps_app.code.physical_sources import updates, configure_inputs
+                    parsed, inputs = updates(parsed, snapshot)
+                    configure_inputs(planner, inputs)
+                effective_bindings = parsed.bindings if hasattr(parsed, 'bindings') else bindings
+                if hasattr(parsed, 'bindings') and bindings and bindings != effective_bindings:
+                    raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
+                if any(not isinstance(step, dict) or 'obj' not in step for step in parsed.entity['steps'].values()):
+                    raise PlannerError('SOURCE_EXPLICIT_REFERENCE', 'У каждого шага нужен явный obj')
+                source_guard(parsed.entity)
+                if hasattr(parsed, 'manifest'):
+                    from aps_app.projects.bound_inputs import verify_bound_inputs
+                    verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings, connection=connection)
                 validate_pipeline(planner, PipelineDefinition.from_dict(parsed.entity), bindings=effective_bindings, execution_kind='trainer')
             return {'status': 'valid', 'version': version, 'source_hash': source_hash(parsed.text),
                 'projection_hash': parsed.bundle_hash if hasattr(parsed, 'bundle_hash') else source_hash(parsed.text),

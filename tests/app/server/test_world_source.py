@@ -25,6 +25,23 @@ def test_world_preview_and_python_edit(tmp_path):
         assert client.get(url).json()['revision'] == revision
 
 
+def replay_revision(projects, project, revision):
+    """The published journal must reconstruct the whole revision from its parent."""
+    import json
+    from planner import MissionPlanner
+    from planner.domain import ArtifactRef
+
+    with projects.database.transaction() as connection:
+        row = projects._revision(connection, project, revision)
+        parent = projects._revision(connection, project, row['parent_id'])
+        original = projects._snapshot(project, parent)
+        target = projects._snapshot(project, row)
+    journal = json.loads(projects.store.read_artifact(project, ArtifactRef.from_dict(json.loads(row['journal_ref']))))
+    with MissionPlanner(original, plugins=projects.plugins, artifact_store=projects.store) as planner:
+        assert not planner.replay(journal).failed
+    assert original.to_dict() == target.to_dict()
+
+
 def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path, monkeypatch):
     import io
     import zipfile
@@ -50,6 +67,7 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     args=dict(version=saved['version'],base_revision=base,graph_name=checked['entity']['name'],bindings=checked['bindings'],request_key='physical-publish',source_guard=check_server_input_paths)
     applied=ws.apply(project,'owner',box['id'],**args)
     assert applied['status']=='accepted',applied
+    replay_revision(projects, project, applied['revision'])
     from runpy import run_path
     from zipfile import ZipFile
     export=tmp_path/'accepted-project'
@@ -120,6 +138,7 @@ def test_board_to_existing_ide_three_way_conflict(tmp_path):
     world['data']['observations'][0]['duration_s']=6  # Whole seconds arrive from a browser as a JSON integer.
     accepted=projects.configure(project,'work','owner',base_revision=base,entity=world,json_origin=created['world'])
     assert accepted['status']=='accepted',accepted
+    replay_revision(projects, project, accepted['revision'])
     saved_world=projects.read(project,'work','owner')['project']['items']['board-world']
     duration=saved_world['data']['observations'][0]['duration_s']
     assert type(duration) is float and duration==6.0
