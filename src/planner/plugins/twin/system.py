@@ -189,7 +189,7 @@ class SystemTwin:
             transition = local.scenario.config.get("transition")
             if (checked.status == "FEASIBLE" and local.scenario.scenario == "spacecraft"
                     and isinstance(transition, dict) and "duration_grid_s" not in transition):
-                from planner.plugins.twin.spacecraft.spacecraft_transition import complete_projected_pointing
+                from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import complete_projected_pointing
                 controls, error = complete_projected_pointing(local, self.registry.resolve("twin", local.scenario))
                 if error is not None:
                     checked.status, checked.checked_hash, checked.violations = "INFEASIBLE", None, [error]

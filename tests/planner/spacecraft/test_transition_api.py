@@ -316,7 +316,7 @@ def test_native_duration_is_measured_before_rounding_to_execution_slots(tmp_path
 
 
 def test_shared_schedule_materializes_measured_turns_without_moving_observations(tmp_path):
-    from planner.plugins.twin.spacecraft.spacecraft_transition import complete_projected_pointing
+    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import complete_projected_pointing
 
     value = source()
     del value.scenario.config["transition"]["duration_grid_s"]

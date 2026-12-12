@@ -15,7 +15,7 @@ import gds
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
+from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest
 from planner.plugins.scheduler.optimization.statistics import count_gds
@@ -387,15 +387,17 @@ class SpacecraftCallbacks:
         return None
 
     def transition(self, request):
+        placements = request.context if self.parallel or not self.grid else ()
+        return self._turn(request.after, self.origin_s + request.start_seconds, self.records(request.state), placements)
+
+    def _turn(self, after, start, records, placements):
         """Измерить время наведения в SOAP и проверить состояние в конце резерва."""
         self.counters["transition_provider_calls"] += 1
         count_gds(transition_provider_calls=1)
-        answer, goal = gds.DurationResult(), self.goals[request.after]
+        answer, goal = gds.DurationResult(), self.goals[after]
         if self._identity_observed:
             self.assert_model_unchanged()
-        records = self.records(request.state)
-        context = tuple(request.context) if self.parallel else ()
-        start = self.origin_s + request.start_seconds
+        context = tuple(placements) if self.parallel else ()
         answer.seconds, answer.end_state = 0., self.state(records)
         # Service/explicit slew не получают дополнительный автоматически созданный slew.
         if (goal.parameters.get("target_quaternion_wxyz") is None
@@ -405,15 +407,14 @@ class SpacecraftCallbacks:
         if start == 0 and not records and (self.prefix is None or not self.prefix.actions):
             initial = self.scenario.config["soap_payload"]["spacecraft"]
             state = {"quaternion_wxyz": initial["quaternion"], "angular_velocity_body_rad_s": initial["angular_velocity"]}
-            prior_success = True
         else:
             prior = self.replay(records, start, context)
-            state, prior_success = prior["final_state"], prior["success"]
-            if not prior_success:
+            state = prior["final_state"]
+            if not prior["success"]:
                 answer.status = self.duration_status(prior)
                 answer.certificate, answer.diagnostic = prior["certificate"], ", ".join(prior["violations"])
                 return answer
-        if prior_success and self.aligned(state, goal):
+        if self.aligned(state, goal):
             answer.status, answer.certificate = gds.DurationStatus.FEASIBLE, "actual-state-already-aligned"
             return answer
         measured = not self.grid
@@ -425,15 +426,15 @@ class SpacecraftCallbacks:
             deadline = self.latest_exposure_start_s.get(goal.name, self.scenario.horizon_s)
             # The proposed exposure already has a start in this GDS candidate.
             # Reserve only the time available before it for the physical turn.
-            for index, placed_start, _ in self._placements(request.context):
-                if index == request.after:
+            for index, placed_start, _ in self._placements(placements):
+                if index == after:
                     deadline = min(deadline, placed_start)
                     break
             envelope = quantum * math.floor((deadline - start) / quantum + 1e-8)
             if envelope <= 0.:
                 answer.status, answer.diagnostic = gds.DurationStatus.INFEASIBLE, "Для перенаведения до действия нет времени"
                 return answer
-            probe = self.replay([*records, (-request.after-1, start, envelope)], start+envelope, context, duration_only=True)
+            probe = self.replay([*records, (-after-1, start, envelope)], start+envelope, context, duration_only=True)
             row = self._duration_measurement(probe, goal)
             if row is None:
                 if probe["computation_status"] == "STRUCTURAL_INVALID":
@@ -456,7 +457,7 @@ class SpacecraftCallbacks:
         for duration in durations:
             if start + duration > self.scenario.horizon_s:
                 continue
-            candidate = [*records, (-request.after - 1, start, duration)]
+            candidate = [*records, (-after - 1, start, duration)]
             result = self.replay(candidate, start + duration, context, duration_only=measured)
             if self.duration_status(result) not in (gds.DurationStatus.FEASIBLE, gds.DurationStatus.INFEASIBLE):
                 answer.status = self.duration_status(result)
@@ -471,11 +472,62 @@ class SpacecraftCallbacks:
                     self.transition_measurements[result["certificate"]] = row
                 answer.seconds, answer.status = duration, gds.DurationStatus.FEASIBLE
                 answer.end_state, answer.certificate = self.state(candidate), result["certificate"]
-                self.transition_ready[(request.after, tuple(records), context)] = (start + duration, result["certificate"])
+                self.transition_ready[(after, tuple(records), context)] = (start + duration, result["certificate"])
                 return answer
         answer.status = gds.DurationStatus.INFEASIBLE
         answer.diagnostic = "SOAP не подтвердил наведение в выделенное время"
         return answer
+
+
+def complete_projected_pointing(local, twin):
+    """Measure turns in execution order while preserving the joint science and contact times."""
+    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
+    from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+
+    goals = local.goals.get_items()
+    indices = {g.name: i for i, g in enumerate(goals)}
+    actions = sorted(local.actions, key=lambda a: (a.start_s, a.name))
+    auxiliary_actions = [a for a in actions if auxiliary(a)]
+    callbacks = SpacecraftCallbacks(local.scenario, goals, twin, parallel=bool(auxiliary_actions))
+    records, turns = [], []
+    previous_end = 0.
+    for action in actions:
+        if auxiliary(action):
+            continue
+        index = indices[action.goal_id]
+        if action.parameters.get("target_quaternion_wxyz") is not None:
+            # A contact starting after this observing slot belongs to a later
+            # prefix. If the slot moves after feedback those contacts move too.
+            context = [value for a in auxiliary_actions if a.start_s < action.start_s
+                       for value in (indices[a.goal_id], a.start_s, a.duration_s)]
+            duration = callbacks._turn(index, previous_end, records, context)
+            if duration.status != gds.DurationStatus.FEASIBLE:
+                return [], Violation(name="projected-slew", code="1418_SYSTEM_POINTING_UNCONFIRMED",
+                    message=duration.diagnostic or "Двойник не подтвердил наведение по предшествующим действиям",
+                    activity_ids=[action.goal_id],
+                    severity="hard" if duration.status == gds.DurationStatus.INFEASIBLE else "unknown")
+            earliest = previous_end + duration.seconds
+            if earliest > action.start_s + 1e-8:
+                return [], Violation(name="projected-slew", code="1417_SYSTEM_POINTING_GAP",
+                    message="До экспозиции не хватает времени для измеренного поворота",
+                    activity_ids=[action.goal_id], observed={"available_s": action.start_s-previous_end,
+                        "required_s": duration.seconds, "earliest_start_s": earliest})
+            if duration.seconds:
+                turn = transition_action(goals[index], previous_end, duration.seconds, local.scenario.config)
+                measurement = dict(callbacks.transition_measurements[duration.certificate])
+                # The native execution archives its own run receipt. The plan retains the stable
+                # measurement and binary so repeated validation yields the same schedule identity.
+                measurement.pop("native_run_id")
+                turn.provenance["native_duration"] = measurement
+                turns.append(turn)
+                records.append((-index-1, previous_end, duration.seconds))
+        records.append((index, action.start_s, action.duration_s))
+        previous_end = action.get_end_s()
+    controls = turns + idle_hold_actions([*actions, *turns], local.scenario.config)
+    for control in controls:
+        local.goals.add(goal_for_transition(control))
+    local.actions = sorted([*actions, *controls], key=lambda a: (a.start_s, a.name))
+    return [control.to_dict() for control in controls], None
 
 
 def install_callbacks(problem, scenario, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,

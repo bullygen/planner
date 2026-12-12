@@ -2,7 +2,6 @@
 
 ACTUAL_DURATION сохраняется как сообщённый native срок. При неудаче это может
 быть требуемая длительность, а не время успешно исполненного перенаведения.
-Для общего расписания строится последовательность локальных команд двойника.
 """
 
 import json
@@ -133,60 +132,3 @@ def sampled_margins(result, *, start_s=0.):
     return {key: {"value": values.get(key), "unit": unit, "scope": "sampled",
                   "samples": samples.get(key, 0), "start_s": start_s, "end_s": result.schedule.scenario.horizon_s}
             for key, unit in units.items()}
-
-
-def complete_projected_pointing(local, twin):
-    """Measure turns in execution order while preserving the joint science and contact times."""
-    from types import SimpleNamespace
-    import gds
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import (
-        SpacecraftCallbacks, goal_for_transition, transition_action,
-    )
-    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
-    from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
-
-    goals = local.goals.get_items()
-    indices = {g.name: i for i, g in enumerate(goals)}
-    actions = sorted(local.actions, key=lambda a: (a.start_s, a.name))
-    auxiliary_actions = [a for a in actions if auxiliary(a)]
-    callbacks = SpacecraftCallbacks(local.scenario, goals, twin, parallel=bool(auxiliary_actions))
-    records, turns = [], []
-    previous_end = 0.
-    for action in actions:
-        if auxiliary(action):
-            continue
-        index = indices[action.goal_id]
-        if action.parameters.get("target_quaternion_wxyz") is not None:
-            # A contact starting after this observing slot belongs to a later
-            # prefix. If the slot moves after feedback those contacts move too.
-            context = [value for a in auxiliary_actions if a.start_s < action.start_s
-                       for value in (indices[a.goal_id], a.start_s, a.duration_s)]
-            duration = callbacks.transition(SimpleNamespace(after=index, start_seconds=previous_end,
-                                            state=callbacks.state(records), context=context))
-            if duration.status != gds.DurationStatus.FEASIBLE:
-                return [], Violation(name="projected-slew", code="1418_SYSTEM_POINTING_UNCONFIRMED",
-                    message=duration.diagnostic or "Двойник не подтвердил наведение по предшествующим действиям",
-                    activity_ids=[action.goal_id],
-                    severity="hard" if duration.status == gds.DurationStatus.INFEASIBLE else "unknown")
-            earliest = previous_end + duration.seconds
-            if earliest > action.start_s + 1e-8:
-                return [], Violation(name="projected-slew", code="1417_SYSTEM_POINTING_GAP",
-                    message="До экспозиции не хватает времени для измеренного поворота",
-                    activity_ids=[action.goal_id], observed={"available_s": action.start_s-previous_end,
-                        "required_s": duration.seconds, "earliest_start_s": earliest})
-            if duration.seconds:
-                turn = transition_action(goals[index], previous_end, duration.seconds, local.scenario.config)
-                measurement = dict(callbacks.transition_measurements[duration.certificate])
-                # The native execution archives its own run receipt. The plan retains the stable
-                # measurement and binary so repeated validation yields the same schedule identity.
-                measurement.pop("native_run_id")
-                turn.provenance["native_duration"] = measurement
-                turns.append(turn)
-                records.append((-index-1, previous_end, duration.seconds))
-        records.append((index, action.start_s, action.duration_s))
-        previous_end = action.get_end_s()
-    controls = turns + idle_hold_actions([*actions, *turns], local.scenario.config)
-    for control in controls:
-        local.goals.add(goal_for_transition(control))
-    local.actions = sorted([*actions, *controls], key=lambda a: (a.start_s, a.name))
-    return [control.to_dict() for control in controls], None
