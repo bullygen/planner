@@ -27,7 +27,7 @@ def reconcile_completion(store, jobs, job, *, request=None):
             or manifest.project_fingerprint != job['fingerprint']
             or manifest.provenance.get('job_request') != request_identity(request)):
         raise PlannerError('JOB_PUBLICATION_CONFLICT', 'Публикация не принадлежит этому запросу')
-    items = {item.name: item for item in current.get_items()}
+    items = current.get_all()
     for output in manifest.provenance.get('outputs', ()):
         item = items.get(output['name'])
         if item is None or item.fingerprint() != output['fingerprint']:

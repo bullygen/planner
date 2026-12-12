@@ -62,7 +62,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
     cleanup.callback(install_budget, None)
     project = MissionProject.from_dict(json.loads((directory / "input-project.json").read_text()))
     subject = job_subject(project, job['object_name'])
-    initial_names = {item.name for item in project.get_items()}
+    initial_names = set(project.get_all())
 
     def control():
         """Callback не блокирует GUI; используется в generational/ensemble boundaries."""

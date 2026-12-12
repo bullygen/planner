@@ -27,7 +27,7 @@ def _items(project):
         if not isinstance(items, dict):
             raise PlannerError('PUBLICATION_OWNER_INVALID', 'Нужен сохраняемый проект MSB')
         return items
-    return {item.name: item for item in project.get_items()}
+    return project.get_all()
 
 
 def _stored_index(items):
@@ -53,7 +53,7 @@ def _stored_index(items):
             raise ValueError('recursive metadata identity')
     except (TypeError, KeyError, ValueError) as error:
         raise PlannerError('PUBLICATION_INDEX_INVALID', 'Повреждён индекс опубликованных версий') from error
-    return deepcopy(entries)
+    return dict(entries)
 
 
 def publication_index(project):
@@ -111,7 +111,7 @@ def record_publication(project, entity):
     owned = _items(project).get(entity.name)
     # MSB containers may restore an equivalent entity during assignment. The
     # publication belongs to the project by its persisted value, not Python id.
-    if entity.name == 'metadata' or owned is None or digest(owned) != fingerprint:
+    if entity.name == 'metadata' or owned is None or (owned is not entity and digest(owned) != fingerprint):
         raise PlannerError('PUBLICATION_OWNER_INVALID', 'Публикуемый объект должен принадлежать проекту')
     if entity.name in entries and entries[entity.name] != fingerprint:
         raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Версия уже опубликована с другим содержимым', name=entity.name)

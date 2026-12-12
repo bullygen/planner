@@ -145,7 +145,7 @@ def request_operations(planner, operation, subject, attributes):
 
 def run_pipeline(planner, definition, *, bindings=None, execution_kind='worker'):
     """Run the existing MSB graph and retain successful, failed and skipped steps."""
-    from planner.runtime.results import keep_result
+    from planner.runtime.results import keep_result, matching_fingerprint
 
     bindings = deepcopy(bindings or {})
     validate_pipeline(planner, definition, bindings=bindings, execution_kind=execution_kind)
@@ -163,17 +163,17 @@ def run_pipeline(planner, definition, *, bindings=None, execution_kind='worker')
         if response.get('status'):
             output = run.of(name)
             if callable(getattr(output, 'to_dict', None)):
-                published = next((item for item in planner.project.get_items()
-                                  if item.name == output.name and item.fingerprint() == output.fingerprint()), None)
+                fingerprint = matching_fingerprint(planner.project, output)
                 row['output'] = ({'name': output.name, 'type': type(output).__name__,
-                                  'fingerprint': output.fingerprint()} if published is not None else
+                                  'fingerprint': fingerprint} if fingerprint is not None else
                                  {'value': output.to_dict()})
             else:
                 row['output'] = {'value': portable(output)}
         else:
             row.update(error=response.get('error'), error_type=response.get('error_type'))
         records[name] = row
+    snapshot = definition.to_dict()
     return keep_result(planner, DataProduct(name='pipeline-run', format_id=FORMAT,
         data={'status': 'FAILED' if run.failed else 'COMPLETE', 'steps': records},
-        provenance={'definition': definition.to_dict(), 'definition_hash': digest(definition.to_dict()),
+        provenance={'definition': snapshot, 'definition_hash': digest(snapshot),
                     'inputs': inputs}), namespace='pipeline')

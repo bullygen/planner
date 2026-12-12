@@ -30,6 +30,15 @@ def _published(planner, result, fingerprint):
     return result
 
 
+def matching_fingerprint(project, output):
+    """Use a project reference only if the stored and returned values agree."""
+    saved = project.get_all().get(output.name)
+    if saved is not None:
+        fingerprint = saved.fingerprint()
+        if saved is output or fingerprint == output.fingerprint():
+            return fingerprint
+
+
 def keep_result(planner, entity, *, namespace):
     """Вынести большие поля и сохранить одну версию идентичного результата."""
     from planner.storage.payloads import staged_externalize
@@ -37,7 +46,7 @@ def keep_result(planner, entity, *, namespace):
         raise PlannerError('OPERATION_RESULT_INVALID', 'Публикация требует сохраняемый объект MSB')
     validate_publications(planner.project)
     # Publishing a version of an existing object must not rename its source.
-    if any(entity is item for item in planner.project.get_items()):
+    if planner.project.get_all().get(entity.name) is entity:
         entity = entity.clone()
     stage = (staged_externalize(entity, planner.artifact_store, planner.project.name,
                                threshold_bytes=planner.payload_threshold_bytes)
@@ -51,7 +60,7 @@ def keep_result(planner, entity, *, namespace):
         validate_publication(planner, entity)
         if entity.fingerprint() != fingerprint:
             raise PlannerError('OPERATION_RESULT_CHANGED', 'Проверяющий код изменил результат')
-        existing = {item.name: item for item in planner.project.get_items()}.get(stored.name)
+        existing = planner.project.get_all().get(stored.name)
         if existing is not None and existing.to_dict() != stored.to_dict():
             raise PlannerError('RESULT_COLLISION', 'Опубликованное имя занято другим содержимым')
         publish()

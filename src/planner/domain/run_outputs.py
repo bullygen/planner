@@ -142,7 +142,7 @@ def configure_recorded_schedule(planner, data):
             expected.get('step') is not None and not isinstance(expected['step'], str)):
         raise PlannerError('CALENDAR_SOURCE_INVALID', 'Нужна ссылка на задание и выход')
     project = planner.project
-    if not any(item.name == expected['job'] for item in project.get_items()) and planner.artifact_store is not None:
+    if expected['job'] not in project.get_all() and planner.artifact_store is not None:
         project = planner.artifact_store.open(project.name)
     publications = validate_publications(project)
     if expected['job'] not in publications:

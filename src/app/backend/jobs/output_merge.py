@@ -10,7 +10,7 @@ def merge_job_outputs(current, source, manifest, *, initial_names, revision_job,
         # Keep later edits to the project. A job can return a previously published input.
         published = {name: value for name, value in published.items()
                      if name not in initial_names or name == result_name}
-    existing = {item.name: item for item in current.get_items()}
+    existing = current.get_all()
     for item in source.get_items():
         if item.name in initial_names and not (revision_job and item.name in published):
             continue

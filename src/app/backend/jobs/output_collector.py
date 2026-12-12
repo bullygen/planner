@@ -73,8 +73,8 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
             or environment_digest(manifest.versions, manifest.provenance.get('executor')) != request['engine_digest']):
         _reject('RunManifest не соответствует закреплённому запросу')
     validate_publications(source, previous=initial)
-    initial_names = {item.name for item in initial.get_items()}
-    items = {item.name: item for item in source.get_items()}
+    initial_names = set(initial.get_all())
+    items = source.get_all()
     if job['id'] in items:
         _reject('Исполнитель не должен создавать RunManifest вместо координатора')
     outputs = {name: item for name, item in items.items() if name not in initial_names}

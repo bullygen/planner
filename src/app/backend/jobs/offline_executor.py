@@ -54,7 +54,7 @@ def execute_bundle(input_root, work_root):
             if project.name != request['project_id'] or project.fingerprint() != request['project_fingerprint']:
                 raise PlannerError('JOB_INPUT_CHANGED', 'Снимок не соответствует запросу')
             store = materialize_inputs(work_root / 'data', input_root, request, project)
-            initial_names = {item.name for item in project.get_items()}
+            initial_names = set(project.get_all())
             limits = resolve_limits(request['attributes'].get('compute_budget'), snapshot=True)
             budget = RuntimeBudget(directory, limits)
             install_budget(budget)

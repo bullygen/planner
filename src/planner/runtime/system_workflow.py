@@ -56,7 +56,7 @@ def snapshot_workflow(planner, system):
     name = system.get('workflow_ref')
     if not name:
         return None
-    items = {item.name: item for item in planner.project.get_items()}
+    items = planner.project.get_all()
     if name not in items:
         raise PlannerError('SYSTEM_WORKFLOW_MISSING', 'Сохранённая последовательность отсутствует', name=name)
     definition = planner.materialize(items[name])
@@ -81,7 +81,7 @@ def read_workflow(planner, bound):
 
 def process_result(planner, bound_product, evaluation):
     """Обработать сохранённое исполнение; сохранить оценки L1 и ссылки на результаты."""
-    from planner.runtime.results import keep_result
+    from planner.runtime.results import keep_result, matching_fingerprint
     from planner.plugins.experiment.system_bindings import read_bound_system
     bound = read_bound_system(planner.materialize(bound_product), require_complete=True)
     definition = read_workflow(planner, bound)
@@ -104,8 +104,7 @@ def process_result(planner, bound_product, evaluation):
                 from planner.domain import DataProduct
                 output = keep_result(planner, DataProduct(name='workflow-' + name,
                     format_id='workflow-value-1.0', data={'value': output}), namespace='system_workflow')
-            elif not any(item.name == output.name and item.fingerprint() == output.fingerprint()
-                         for item in planner.project.get_items()):
+            elif matching_fingerprint(planner.project, output) is None:
                 output = keep_result(planner, output, namespace='system_workflow')
             stamp['outputs'][name] = {'name': output.name, 'type': type(output).__name__,
                                      'placeholder': output.provenance.get('workflow_placeholder') is True}
