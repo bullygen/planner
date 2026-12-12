@@ -31,7 +31,7 @@ include = ["planner*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-planner = ["data/*.json"]
+planner = ["error_codes.json", "sources.lock.json", "build-source.json"]
 "planner.plugins" = ["*.schema.json"]
 "planner.plugins.experiment" = ["*.schema.json"]
 "planner.plugins.scheduler" = ["*.schema.json"]

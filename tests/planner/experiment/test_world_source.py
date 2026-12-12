@@ -142,7 +142,9 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
 
 def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
     from pathlib import Path
+    from unittest.mock import patch
     from planner import World
+    from planner.domain.world.files import select_file
     from planner.errors import PlannerError
     from planner.storage.local_project_store import artifact_reference
     from planner.world_source import render_world, read_world_source
@@ -167,6 +169,12 @@ def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
     actual = read_world_source(edited, world, models, physical_inputs=side)['models'][model['name']]
     original_science = model['scenario']['config']['science']
     assert actual['scenario']['config']['science'] == {**original_science, 'delay_model':{'file_refs':{'eop':second}}}
+    with patch.object(World, 'draft', side_effect=AssertionError('Selecting one table must not build a world')):
+        selection = select_file(world, models, owner=model['name'], role='eop',
+                                name='evening/C04.cat', registered_files=files)
+    assert selection == {'world': world, 'models': {model['name']: actual}}
+    assert original_science['delay_model']['file_refs']['eop'] == first
+    assert selection['models'][model['name']]['scenario']['config']['science']['delay_model']['file_refs']['eop'] is not second
     (tmp_path/'world.py').write_text(edited)
     (tmp_path/'physical_inputs.json').write_text(json.dumps(side))
     assert run_path(str(tmp_path/'world.py'))['make_world']().project.get_item(model['name']).to_dict() == actual

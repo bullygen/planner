@@ -621,7 +621,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         return generate(entity).document()
 
     def preview_world(self, project_id, branch_id, actor, *, revision, entity, source_text=None, previous_source=None, file_selection=None):
-        from planner.world_files import file_roles, select_file, selected_files
+        from planner.domain.world.files import file_roles, select_file, selected_files
         from planner.world_source import read_world_source, refresh_world_source, render_world
         if file_selection is not None and (not isinstance(file_selection,dict)
                 or file_selection and (set(file_selection) != {'owner','role','name'}

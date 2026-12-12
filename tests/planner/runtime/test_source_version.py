@@ -77,15 +77,15 @@ def test_unversioned_folder_does_not_inherit_parent_git_or_invalid_argument(tmp_
 def test_runtime_uses_packaged_receipt_not_environment(tmp_path, monkeypatch):
     from planner.runtime import source_version
     package = tmp_path/'installed/planner'
-    (package/'data').mkdir(parents=True)
+    package.mkdir(parents=True)
     value = {'schema': 'aps-build-source-1.0', 'origin': 'build_argument', 'git_commit': 'a'*40, 'git_dirty': None}
-    (package/'data/build-source.json').write_text(json.dumps(value))
+    (package/'build-source.json').write_text(json.dumps(value))
     monkeypatch.setattr(source_version, '__file__', str(package/'runtime/source_version.py'))
     monkeypatch.setattr(source_version, 'files', lambda _: package)
     monkeypatch.setenv('APS_BUILD_GIT_COMMIT', 'b'*40)
     assert source_version.source_version() == value
     value['git_commit'] = 'not-a-commit'
-    (package/'data/build-source.json').write_text(json.dumps(value))
+    (package/'build-source.json').write_text(json.dumps(value))
     with pytest.raises(ValueError, match='SOURCE_VERSION_INVALID'):
         source_version.source_version()
 

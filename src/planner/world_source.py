@@ -8,9 +8,9 @@ import re
 
 from planner.errors import PlannerError
 from planner.domain import MissionProject
-from planner import world_program, world_measurements, world_templates
+from planner.domain.world import measurements, program, templates as world_templates
 from planner.authoring import WorldSketch
-from planner.world_measurements import apply_screen_dimensions as apply_screen_dimensions
+from planner.domain.world.measurements import apply_screen_dimensions as apply_screen_dimensions
 from planner.plugins.experiment.experiment_system import system_product
 
 
@@ -179,11 +179,11 @@ def _model_fields(item, *, legacy=False):
     kind = scenario.pop('scenario')
     configuration = scenario.pop('config')
     if not legacy:
-        records = {name: row.pop(key) for name, row, key in world_measurements.configuration_records(configuration) if key in row}
+        records = {name: row.pop(key) for name, row, key in measurements.configuration_records(configuration) if key in row}
         if records:
             headers['configuration'] = records
     original_screen=headers.get('model',{}).get('provenance',{}).get('screen')
-    screen=world_measurements.screen(original_screen, configuration, authored=False)
+    screen=measurements.screen(original_screen, configuration, authored=False)
     if screen:
         fields['sunshade']=screen
         for key in screen:
@@ -226,13 +226,13 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
         return left + '\n' + ',\n'.join(' ' * nested + part for part in parts) + ',\n' + ' ' * indent + right
 
     if shared and isinstance(value,dict) and 'registry_id' in value:
-        measured = world_measurements.calibration_source(value, shared.calibrations, indent)
+        measured = measurements.calibration_source(value, shared.calibrations, indent)
         if measured is not None:
             return measured
     if shared and key=='constraints' and isinstance(value,list) and value:
-        pairs = world_program.precedence_records(value, shared.precedence)
+        pairs = program.precedence_records(value, shared.precedence)
         if pairs is not None:
-            fields = world_program.sequence_fields(value)
+            fields = program.sequence_fields(value)
             if fields is not None:
                 args = [f'{field}={float(item.value)!r} * u.s' if field=='minimum_gap'
                         else f'{field}={_expression(item,stored,nested,shared,field)}'
@@ -360,7 +360,7 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
                     del fields[key]
             body.append(_call('model', fields, stored, shared))
             native_goals = [({'goal_key':key, **goal} if key!=goal['name'] else goal) for key,goal in goals.items()]
-            for method, fields in world_program.goal_series(native_goals):
+            for method, fields in program.goal_series(native_goals):
                 body.append(_call(method, {**({'model_name':model_name} if len(models)>1 else {}), **fields}, stored, shared))
         shared.owner = entity['name']
     placements = _placements(data,models) if explicit_models else None
@@ -369,16 +369,16 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
     for key, value in data.items():
         if key == 'schema_version' or key in clock or placements and key in ('components','mounts','model_bindings'):
             continue
-        if explicit_models and key=='constraints' and value and world_program.precedence_records(value,shared.precedence):
+        if explicit_models and key=='constraints' and value and program.precedence_records(value,shared.precedence):
             body.append(_call('settings', {'constraints':value}, stored, shared))
             continue
         if key in rows and isinstance(value, list) and all(isinstance(row, dict) for row in value):
             if explicit_models and key=='observations':
-                records = world_program.observations(value, models)
+                records = program.observations(value, models)
             elif explicit_models and key=='transfers':
-                records = world_program.request_series(value, method='transfer')
+                records = program.request_series(value, method='transfer')
             elif explicit_models and key=='model_bindings':
-                records = world_program.model_bindings(value)
+                records = program.model_bindings(value)
             else:
                 records = ((rows[key], row) for row in value)
             body.extend(_call(method, {k:v for k,v in fields.items() if k!='model_name' or len(models)!=1 or method!='observe_goals'}, stored, shared) for method,fields in records)

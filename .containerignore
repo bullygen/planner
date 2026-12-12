@@ -23,7 +23,7 @@ docs/app/sources/project
 *.tar.gz
 *.key
 .env
-src/planner/data/build-source.json
+src/planner/build-source.json
 
 external/astrometry/interferometer_delay_model
 **/node_modules

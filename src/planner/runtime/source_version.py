@@ -29,7 +29,7 @@ def source_version():
         except (OSError, subprocess.SubprocessError) as error:
             raise PlannerError('SOURCE_VERSION_UNAVAILABLE', 'Не удалось определить версию текущего checkout') from error
     else:
-        resource = files('planner').joinpath('data/build-source.json')
+        resource = files('planner').joinpath('build-source.json')
         value = (json.loads(resource.read_text()) if resource.is_file() else
                  {'schema': 'aps-build-source-1.0', 'origin': 'unversioned', 'git_commit': None, 'git_dirty': None})
     if not isinstance(value, dict):

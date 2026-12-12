@@ -64,7 +64,7 @@ def software_manifest(*, data_root=None, registry=None, planner=None, include_pr
     versions = dependency_versions()
     checkout_lock = Path(__file__).resolve().parents[3] / "external" / "dependency_manifests" / "sources.lock.json"
     source_lock = (json.loads(checkout_lock.read_text()) if checkout_lock.is_file()
-                   else json.loads(files("planner").joinpath("data/sources.lock.json").read_text()))
+                   else json.loads(files("planner").joinpath("sources.lock.json").read_text()))
     from inspect import signature
     from planner.runtime.registry import registry_scope
     with registry_scope(registry) as active:

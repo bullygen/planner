@@ -30,7 +30,7 @@ def check(*, models=False, expected_revision=None):
     if list((package / 'plugins/experiment').rglob('*-plan-result-*.schema.json')):
         raise RuntimeError('Experiment-specific result schema in planner')
     source = source_version()
-    if package / 'data/build-source.json' not in files:
+    if package / 'build-source.json' not in files:
         raise RuntimeError('Missing library build provenance')
     if expected_revision is not None and source['git_commit'] != expected_revision:
         raise RuntimeError('planner revision differs from the requested library revision')
@@ -58,7 +58,7 @@ def check(*, models=False, expected_revision=None):
         assert gds.API_VERSION == 2 and all(gds.capabilities().get(key, 0) >= value for key, value in required.items())
         assert all(callable(getattr(gds.CompiledProblem, name, None))
                    for name in ('evaluate_summary', 'domain_columns', 'placement', 'cache_memory'))
-        lock = json.loads((package / 'data/sources.lock.json').read_text())
+        lock = json.loads((package / 'sources.lock.json').read_text())
         assert gds_version == lock['repositories']['gds']['package_version']
         from planner.plugins.builtin import application_plugin
         builtin = application_plugin()

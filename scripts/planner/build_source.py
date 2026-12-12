@@ -51,7 +51,7 @@ def build_source_metadata(root, *, declared_commit=None):
         # чистота checkout внутри самого builder здесь не наблюдается.
         value.update(origin='build_argument', git_commit=declared)
     else:
-        saved = root / 'src/planner/data/build-source.json'
+        saved = root / 'src/planner/build-source.json'
         if saved.is_file():
             previous = json.loads(saved.read_text())
             if (previous.get('schema') == value['schema'] and previous.get('source_tree_sha256') == tree_hash
@@ -63,7 +63,7 @@ def build_source_metadata(root, *, declared_commit=None):
 def write_build_source(root):
     """Сохранить детерминированный паспорт, который попадёт в wheel/sdist."""
     value = build_source_metadata(root)
-    destination = Path(root) / 'src/planner/data/build-source.json'
+    destination = Path(root) / 'src/planner/build-source.json'
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + '\n')
     return value

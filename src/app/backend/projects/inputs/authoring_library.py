@@ -29,7 +29,7 @@ def profiles(collection):
     if collection not in SCENARIOS:
         raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
     _, snapshot, program = load(collection)
-    from planner.world_program import observations
+    from planner.domain.world.program import observations
 
     result = []
     items = snapshot["project"]["items"]

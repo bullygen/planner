@@ -39,7 +39,7 @@ __pycache__/
 /src/app/backend/web_assets/
 /src/app/backend/reference_data/
 /test-results/
-/src/planner/data/sources.lock.json
-/src/planner/data/build-source.json
+/src/planner/sources.lock.json
+/src/planner/build-source.json
 .pytest_cache/
 .ruff_cache/

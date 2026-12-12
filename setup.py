@@ -40,9 +40,7 @@ class BuildMetadata(egg_info):
 
 # Одна редактируемая декларация в external; её копия входит в установленный wheel,
 # чтобы проверка версий работала и без исходного checkout приложения.
-package_data = ROOT / "src" / "planner" / "data"
-package_data.mkdir(exist_ok=True)
-shutil.copyfile(ROOT / MANIFESTS / "sources.lock.json", package_data / "sources.lock.json")
+shutil.copyfile(ROOT / MANIFESTS / "sources.lock.json", ROOT / "src/planner/sources.lock.json")
 runpy.run_path(str(ROOT / "scripts/planner/build_source.py"))["write_build_source"](ROOT)
 
 setup(ext_modules=[Pybind11Extension("planner.plugins.twin.spacecraft._resource_core", ['src/planner/plugins/twin/spacecraft/native/resource_core.cpp'], cxx_std=17)],

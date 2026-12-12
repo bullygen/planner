@@ -8,7 +8,7 @@ from importlib.resources import files
 
 @cache
 def _catalogue() -> dict[str, str]:
-    entries = json.loads(files("planner").joinpath("data/error_codes.json").read_text(encoding="utf-8"))
+    entries = json.loads(files("planner").joinpath("error_codes.json").read_text(encoding="utf-8"))
     return {entry[5:]: entry for entry in entries}
 
 

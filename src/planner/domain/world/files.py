@@ -1,7 +1,6 @@
 """Named scientific files used by a world and its bound models."""
 from copy import deepcopy
 
-from planner import World
 from planner.errors import PlannerError
 
 
@@ -50,9 +49,17 @@ def selected_files(world, models, catalogue):
             for row in file_roles(world, models, registered_files=catalogue) if row['filename'] is not None}
 
 
+def input_file(catalogue, name):
+    """Return a private copy of a registered file reference."""
+    ref = catalogue.get(name) if isinstance(name, str) else None
+    if not isinstance(ref, dict) or ref.get('type') != 'ArtifactRef':
+        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите полное имя, которое однозначно выбирает файл проекта', file=name)
+    return deepcopy(ref)
+
+
 def select_file(world, models, *, owner, role, name, registered_files):
     """Replace one table by a registered file. Return the world and only changed model inputs."""
-    selected = World.draft(inputs={'registered_files': registered_files}).input_file(name)
+    selected = input_file(registered_files, name)
     changed_world = deepcopy(world)
     changed_models = {owner: deepcopy(models[owner])} if owner in models else {}
     for table_owner, refs in _tables(changed_world, changed_models):

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from planner.domain import ExperimentIntent, MissionProject, ObservationGoal
+from planner.domain.world.files import input_file
 
 from planner.errors import PlannerError
 from planner.plugins.experiment.composition import compose_experiment
@@ -205,7 +206,7 @@ class WorldSketch:
 
     def use(self, name, **parameters):
         """Configure this world with a shared instrument file and its physical parameter values."""
-        from planner import world_templates
+        from planner.domain.world import templates as world_templates
         world_templates.use(self,self._directory,name,parameters)
 
     def model(self, **fields):
@@ -213,7 +214,7 @@ class WorldSketch:
         fields = deepcopy(fields)
         name = fields['name']
         if 'kind' in fields and 'type' not in fields:
-            from planner import world_measurements
+            from planner.domain.world import measurements
             header = self._model_headers.get(name, {})
             profile = {'type':'EngineProfile', 'name':name, **header.get('profile', {}), **fields.pop('engines')}
             groups = {'type':'Goals', 'name':'goals', **header.get('collection', {}), 'items':{}}
@@ -223,13 +224,13 @@ class WorldSketch:
                 snapshot[key] = fields.pop(key) if key in fields else self.definition[key]
             records = header.get('configuration', {})
             if records:
-                for record, row, key in world_measurements.configuration_records(snapshot['config']):
+                for record, row, key in measurements.configuration_records(snapshot['config']):
                     if record in records:
                         row.setdefault(key, deepcopy(records[record]))
             snapshot['seed'] = fields.pop('scenario_seed', fields.get('seed', 42))
             fields = {'type':'ExperimentIntent', **header.get('model',{}), **fields, 'scenario':snapshot, 'goals':groups}
             if 'sunshade' in fields:
-                screen = world_measurements.screen(fields.pop('sunshade'),snapshot['config'],authored=True)
+                screen = measurements.screen(fields.pop('sunshade'),snapshot['config'],authored=True)
                 if screen is None:
                     raise PlannerError('WORLD_SOURCE_INVALID','Укажите размеры секций экрана и правую грань')
                 origin=deepcopy(fields.get('provenance',{}))
@@ -281,8 +282,8 @@ class WorldSketch:
 
     def calibration(self, *, name, values, **fields):
         """Use physical quantities and limits with the source record of each instrument parameter."""
-        from planner import world_measurements
-        return world_measurements.calibration(self._calibrations,name,values,**fields)
+        from planner.domain.world import measurements
+        return measurements.calibration(self._calibrations,name,values,**fields)
 
     def precedence(self, *, before, after, minimum_gap=None, maximum_gap=None, **fields):
         """Require one action to precede another and optionally set the interval between them."""
@@ -296,8 +297,8 @@ class WorldSketch:
         return {**row,'expression':expression}
 
     def sequence(self, **fields):
-        from planner import world_program
-        sequence = world_program.sequence(**fields)
+        from planner.domain.world import program
+        sequence = program.sequence(**fields)
         for index,row in enumerate(sequence):
             edge = row['expression']
             header = self._precedence.get(edge['before'],{}).get(edge['after'])
@@ -334,10 +335,7 @@ class WorldSketch:
 
     def input_file(self, name):
         """Select a registered measurement file by its project name, without opening a host path."""
-        ref = self._input_files.get(name) if isinstance(name, str) else None
-        if not isinstance(ref, dict) or ref.get('type') != 'ArtifactRef':
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите полное имя, которое однозначно выбирает файл проекта', file=name)
-        return deepcopy(ref)
+        return input_file(self._input_files, name)
 
     def saved(self, index):
         """Read a field stored with the original input models."""

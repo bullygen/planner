@@ -52,7 +52,7 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
         issue = soap_issue(native_issue.to_dict()).to_dict()
         assert (issue['code'], issue['source_code']) == (public, raw)
 
-    catalogue = json.loads(files('planner').joinpath('data/error_codes.json').read_text())
+    catalogue = json.loads(files('planner').joinpath('error_codes.json').read_text())
     assert len({key[:4] for key in catalogue}) == len({key[5:] for key in catalogue}) == len(catalogue)
     reference = (Path(__file__).resolve().parents[3] / 'docs/planner/architecture/ERRORS.md').read_text()
     documented = re.findall(r'^\| `([0-9]{4}_[A-Z0-9_]+)` \| (.+?) \|$', reference, re.MULTILINE)
@@ -65,7 +65,7 @@ def test_current_diagnostic_emitters_use_registered_names():
     root = Path(__file__).resolve().parents[3]
     directories = ('src/planner', 'src/app/backend', 'external/spacecraft/soap_adapter/src',
                    'external/learning/decision_transformer', 'tutorials')
-    catalogue = json.loads(files('planner').joinpath('data/error_codes.json').read_text())
+    catalogue = json.loads(files('planner').joinpath('error_codes.json').read_text())
     registered = {*catalogue, *(key[5:] for key in catalogue)}
     missing = []
     for directory in directories:
