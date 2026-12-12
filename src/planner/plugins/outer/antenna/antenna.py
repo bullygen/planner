@@ -6,11 +6,9 @@
 """
 
 import math
-from copy import deepcopy
 
-from planner.domain import MissionAllocation
-from planner.domain.mission import allocation_hash
 from planner.errors import PlannerError
+from planner.plugins.outer.windows import assign_window, containing_window, window_allocation
 
 
 def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_windows=10000):
@@ -39,31 +37,26 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
                     "end_s": min((i + 1) * window_duration_s, scenario.horizon_s),
                     "quantum_s": quantum, "goal_ids": []} for i in range(count)]
         for goal in goals.values():
-            if not goal.windows and len(windows) == 1:
-                eligible = windows
+            if goal.windows:
+                window = containing_window(windows, min(t.start_s for t in goal.windows),
+                                           max(t.end_s for t in goal.windows))
             else:
-                eligible = [w for w in windows if goal.windows and all(
-                    w["start_s"] <= interval.start_s and interval.end_s <= w["end_s"] for interval in goal.windows)]
-            if len(eligible) != 1:
+                window = windows[0] if count == 1 else None
+            if window is None:
                 raise PlannerError("ANTENNA_WINDOW_ASSIGNMENT_REQUIRED", "Задайте доступность цели в одном окне или назначьте её окну в списке windows", goal_id=goal.name)
-            eligible[0]["goal_ids"].append(goal.name)
+            window["goal_ids"].append(goal.name)
     if not isinstance(windows, list) or not windows or len(windows) > max_windows:
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Список окон пуст или превышает max_windows")
-    previous, seen, assigned, ordered = 0., set(), set(), []
-    for raw in windows:
+    assignments, remaining, previous = {}, set(goals), 0.
+    for window in windows:
         try:
-            window = deepcopy(raw)
-            start, end, step = (window[key] for key in ("start_s", "end_s", "quantum_s"))
-            wid, ids = window["window_id"], window["goal_ids"]
-            if (not all(aligned(v) for v in (start, end, step)) or step < quantum
-                    or start != previous or not start < end <= scenario.horizon_s
-                    or any(abs(v / step - round(v / step)) > 1e-8 for v in (start, end))
-                    or not isinstance(wid, str) or not wid or wid in seen
-                    or not isinstance(ids, list) or any(not isinstance(g, str) for g in ids)
-                    or len(ids) != len(set(ids)) or set(ids) - goals.keys() or set(ids) & assigned):
+            end = assign_window(window, scenario, previous, assignments, remaining)
+            start, step = window["start_s"], window["quantum_s"]
+            if start != previous or not all(aligned(v) for v in (start, end, step)):
                 raise ValueError("window")
         except (TypeError, KeyError, ValueError) as error:
             raise PlannerError("ANTENNA_WINDOWS_INVALID", "Окна должны покрывать горизонт по порядку, без повторов целей и с совместимой сеткой") from error
+        ids = window["goal_ids"]
         for gid in ids:
             goal = goals[gid]
             if end - start < goal.duration_s or goal.windows and not any(
@@ -71,15 +64,10 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
                 raise PlannerError("ANTENNA_WINDOWS_INVALID", "Цель не помещается в назначенное окно", goal_id=gid)
         cells = len(ids) * round((end - start) / step)
         if cells > scenario.config.get("max_gds_grid_cells", 2_000_000):
-            raise PlannerError("COMPUTE_BUDGET", "Окно превышает max_gds_grid_cells", window_id=wid, grid_cells=cells)
-        previous = end; seen.add(wid); assigned.update(ids); ordered.append(window)
-    if previous != scenario.horizon_s or assigned != goals.keys():
+            raise PlannerError("COMPUTE_BUDGET", "Окно превышает max_gds_grid_cells", window_id=window["window_id"], grid_cells=cells)
+        previous = end
+    if previous != scenario.horizon_s or remaining:
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Нужно назначить все цели и покрыть конец горизонта")
-    allocation = MissionAllocation(name=f"antenna-windows-{intent.name}", intent=intent.clone(), windows=ordered,
-        assignments={w["window_id"]: list(w["goal_ids"]) for w in ordered}, status="ALLOCATED",
+    return window_allocation(intent, windows, assignments, name=f"antenna-windows-{intent.name}",
         configuration={"allocator": "antenna_windows", "window_duration_s": window_duration_s,
-                       "max_windows": max_windows, "assignment": "explicit" if window_duration_s is None else "time_intent"},
-        summary={"scenario": "antennaarray", "window_count": len(ordered),
-                 "full_horizon_s": scenario.horizon_s, "physical_execution_confirmed": False})
-    allocation.summary["allocation_hash"] = allocation_hash(allocation)
-    return allocation
+                       "max_windows": max_windows, "assignment": "explicit" if window_duration_s is None else "time_intent"})
