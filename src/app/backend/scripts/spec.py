@@ -1,9 +1,7 @@
 """Portable script declarations. Validation reads metadata and never executes Python."""
 
-import ast
 import json
 import re
-from copy import deepcopy
 from pathlib import PurePosixPath
 
 from jsonschema import Draft202012Validator
@@ -88,11 +86,12 @@ def validate_inputs(value):
         reference(ref)
 
 
-def validate_spec(subject, context):
+def validate_spec(subject, context) -> DataProduct:
+    """Return the materialized declaration. Callers must treat it as read-only."""
     if not isinstance(subject, DataProduct) or subject.format_id != FORMAT:
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Нужен DataProduct с объявлением скрипта')
     logical = context.materialize(subject) if context is not None else subject
-    value = deepcopy(logical.data)
+    value = logical.data
     if not isinstance(value, dict) or set(value) != {'code_ref', 'entrypoint', 'argv', 'environment', 'inputs', 'outputs', 'seed', 'network', 'disk_bytes', 'log_bytes'}:
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Неполное объявление скрипта')
     reference(value['code_ref'])
@@ -127,7 +126,7 @@ def validate_spec(subject, context):
     if sum(row['max_bytes'] for row in outputs.values()) + value['log_bytes'] > value['disk_bytes']:
         raise PlannerError('SCRIPT_POLICY_INVALID', 'Объявленные выходы/логи превышают disk budget')
     json_bytes(value)
-    return value
+    return logical
 
 
 def load_bundle(store, project, code_ref):
@@ -146,36 +145,6 @@ def load_bundle(store, project, code_ref):
         raise PlannerError('SCRIPT_BUNDLE_LIMIT', 'Дерево кода превышает 8 MiB')
     file_tree(value['files'])
     return value
-
-
-def validate_program(subject, attributes, context):
-    value = validate_spec(subject, context)
-    if context is None or context.artifact_store is None:
-        raise PlannerError('SCRIPT_INPUT_REQUIRED', 'Проверка требует разрешённый ProjectStore')
-    store, project = context.artifact_store, context.project.name
-    bundle = load_bundle(store, project, value['code_ref'])
-    if value['entrypoint'] not in bundle['files']:
-        raise PlannerError('SCRIPT_ENTRYPOINT_INVALID', 'Entry point отсутствует в code bundle')
-    for ref in [*bundle['files'].values(), *value['inputs'].values()]:
-        store.artifact_path(project, reference(ref))
-    try:
-        text = store.read_artifact(project, reference(bundle['files'][value['entrypoint']])).decode('utf-8')
-        ast.parse(text)
-    except (UnicodeError, SyntaxError, RecursionError, ValueError) as error:
-        raise PlannerError('SCRIPT_SYNTAX', 'Entry point содержит некорректный Python/UTF-8') from error
-    from aps_app.code.generator_inputs import verify
-    verify(store, project, value, bundle=bundle)
-
-
-def requirements(subject, attributes, context):
-    value = validate_spec(subject, context)
-    result = {'disk_bytes': value['disk_bytes'], 'disk_policy': 'monitored'}
-    if context is not None and context.artifact_store is not None:
-        from aps_app.code.generator_inputs import verify
-        execution = verify(context.artifact_store, context.project.name, value)
-        if execution is not None:
-            result['environment_digest'] = execution['runtime_digest']
-    return result
 
 
 def validate_json_output(value, schema):

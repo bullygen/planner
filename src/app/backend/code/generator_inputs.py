@@ -35,7 +35,9 @@ def verify(store, project, spec, *, bundle=None):
     if 'data_files' in generator or 'execution' in generator:
         check_bundle_sources(description, bundle)
     execution = generator.get('execution')
-    if execution is not None and any(digest(execution[key]) != digest(spec[key]) for key in FIELDS):
-        changed = [key for key in FIELDS if digest(execution[key]) != digest(spec[key])]
+    if execution is None:
+        return None
+    changed = [key for key in FIELDS if digest(execution[key]) != digest(spec[key])]
+    if changed:
         raise PlannerError('SOURCE_GENERATOR_EXECUTION_MISMATCH', 'Параметры RunScript не совпадают с объявлением генератора', fields=changed)
     return execution

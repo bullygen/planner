@@ -8,7 +8,7 @@ from planner.errors import PlannerError
 
 
 def validate_result(result, subject, attributes, context):
-    spec = validate_spec(subject, context)
+    spec = validate_spec(subject, context).data
     logical = context.materialize(result)
     expected = {'exit_code': 0, 'code_ref': spec['code_ref'], 'entrypoint': spec['entrypoint'],
                 'seed': spec['seed'], 'outputs': list(spec['outputs']), 'network': 'none'}

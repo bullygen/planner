@@ -10,6 +10,7 @@ import time
 from dataclasses import replace
 
 from aps_app import __version__
+from aps_app.code.generator_inputs import verify
 from aps_app.jobs.bundle import regular_path, verify_reference
 from aps_app.jobs.isolation import script_context
 from aps_app.scripts.bundle import validate_declared_code
@@ -18,7 +19,6 @@ from aps_app.scripts.spec import (
     RESULT,
     load_bundle,
     reference,
-    requirements,
     validate_json_output,
     validate_spec,
 )
@@ -28,6 +28,19 @@ from planner.operations.contracts import planning_contracts
 from planner.operations.workflow import PlannerOperation
 from planner.runtime.extensions import ApplicationPlugin
 from planner.storage.local_project_store import atomic_json
+
+
+def requirements(subject, attributes, context):
+    return script_requirements(validate_spec(subject, context).data, context)
+
+
+def script_requirements(value, context, *, bundle=None):
+    result = {'disk_bytes': value['disk_bytes'], 'disk_policy': 'monitored'}
+    if context is not None and context.artifact_store is not None:
+        execution = verify(context.artifact_store, context.project.name, value, bundle=bundle)
+        if execution is not None:
+            result['environment_digest'] = execution['runtime_digest']
+    return result
 
 
 def stop(process):
@@ -44,13 +57,13 @@ class RunScript(PlannerOperation):
 
     def _run_script_dataproduct(self, obj, attributes):
         runtime = script_context()
-        value = validate_spec(obj, self.planner)
+        value = validate_spec(obj, self.planner).data
+        manifest = load_bundle(self.planner.artifact_store, self.planner.project.name, value['code_ref'])
         from aps_app.jobs.execution_receipt import require_environment
         environment = runtime['request'].get('provenance', {}).get('environment') or {}
-        require_environment(requirements(obj, attributes, self.planner),
+        require_environment(script_requirements(value, self.planner, bundle=manifest),
             environment.get('manifest_digest'))
         inputs_root = runtime['container']['input_root']
-        manifest = load_bundle(self.planner.artifact_store, self.planner.project.name, value['code_ref'])
         for name, raw in manifest['files'].items():
             from planner.storage.local_project_store import file_digest
             path = regular_path(inputs_root / 'code', name)

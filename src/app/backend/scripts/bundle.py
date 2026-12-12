@@ -1,6 +1,9 @@
 """Freeze ordinary user files as existing CAS references and a DataProduct."""
 
-from aps_app.scripts.spec import BUNDLE, FORMAT, load_bundle, reference, validate_program
+import ast
+
+from aps_app.code.generator_inputs import verify
+from aps_app.scripts.spec import BUNDLE, FORMAT, load_bundle, reference, validate_spec
 from aps_app.workspaces.git import MAX_FILE, MAX_FILES, MAX_TREE, file_path
 from planner.domain import DataProduct
 from planner.errors import PlannerError
@@ -39,11 +42,24 @@ def declaration(store, project, *, name, files, entrypoint, inputs, outputs, see
 
 
 def validate_declared_code(subject, attributes, context):
-    validate_program(subject, attributes, context)
-    value = context.materialize(subject)
-    manifest = load_bundle(context.artifact_store, context.project.name, value.data['code_ref'])
-    expected = {'code/' + path: ref for path, ref in manifest['files'].items()}
-    actual = {path: reference(ref.to_dict()).to_dict() for path, ref in value.artifacts.items()}
+    script = validate_spec(subject, context)
+    value = script.data
+    if context is None or context.artifact_store is None:
+        raise PlannerError('SCRIPT_INPUT_REQUIRED', 'Проверка требует разрешённый ProjectStore')
+    store, project = context.artifact_store, context.project.name
+    bundle = load_bundle(store, project, value['code_ref'])
+    if value['entrypoint'] not in bundle['files']:
+        raise PlannerError('SCRIPT_ENTRYPOINT_INVALID', 'Entry point отсутствует в code bundle')
+    for ref in [*bundle['files'].values(), *value['inputs'].values()]:
+        store.artifact_path(project, reference(ref))
+    try:
+        text = store.read_artifact(project, reference(bundle['files'][value['entrypoint']])).decode('utf-8')
+        ast.parse(text)
+    except (UnicodeError, SyntaxError, RecursionError, ValueError) as error:
+        raise PlannerError('SCRIPT_SYNTAX', 'Entry point содержит некорректный Python/UTF-8') from error
+    verify(store, project, value, bundle=bundle)
+    expected = {'code/' + path: ref for path, ref in bundle['files'].items()}
+    actual = {path: reference(ref.to_dict()).to_dict() for path, ref in script.artifacts.items()}
     if actual != expected:
         raise PlannerError('SCRIPT_BUNDLE_INVALID', 'Каждый файл code bundle должен быть явным входным ArtifactRef')
 
