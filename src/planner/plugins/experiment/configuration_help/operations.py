@@ -61,8 +61,9 @@ def entries():
         rows += op(name, {"": (description, None)})
     rows += op("snapshot", {"scenario": ("JSON объекта ScenarioSnapshot: сценарий, эпоха, горизонт, сетка, EngineProfile и физическая конфигурация.", None)})
     rows += op("configure", {
-        "entity": ("JSON с type и новым name. Разрешённые типы публикуются в configuration_types catalogue; прежний объект не перезаписывается.", None),
-        "input_form": ("Необязательное имя установленной формы из input_forms catalogue. Её схема и предметная проверка применяются до сохранения входа; имя формы не выбирает исполняемый Python-код.", None),
+        "entity": ("Объект JSON с полями type и name. Выберите тип из configuration_types. Для нового объекта укажите свободное имя.", None),
+        "input_form": ("Имя формы из input_forms. Перед сохранением APS проверит структуру и значения полей по правилам формы.", None),
+        "workflow_revision": ("Укажите true, чтобы сохранить правку существующей схемы вычислений под тем же именем в новом снимке проекта.", None),
     })
     rows += op("instantiate_routine", {
         "": ("Добавить цель из сохранённой процедуры в новый снимок ExperimentIntent. Проверяет схему и установленный сценарный обработчик; не моделирует исполнение.", None),
