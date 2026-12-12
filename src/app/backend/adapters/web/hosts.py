@@ -1,11 +1,14 @@
 """Проверка конкретных HTTP Host, включая IPv6; независима от сценария прибора."""
 
 import ipaddress
+import os
 import re
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers, URL
 from starlette.responses import JSONResponse, RedirectResponse
+
+from planner.errors import PlannerError
 
 
 def host_name(value):
@@ -34,6 +37,18 @@ def allowed_host_names(values):
     if not isinstance(values, (list, tuple)) or not values:
         raise ValueError('allowed_hosts должен быть непустым списком имён/IP')
     return frozenset(host_name(value) for value in values)
+
+
+def server_hosts(allowed_hosts=None, authentication_mode=None):
+    """Validate server settings before either HTTP listener accepts traffic."""
+    hosts = (os.environ.get("MISSION_PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
+             if allowed_hosts is None else allowed_hosts)
+    allowed_host_names(hosts)
+    mode = authentication_mode if authentication_mode is not None else os.environ.get('MISSION_PLANNER_AUTH_MODE', 'password')
+    # Older installs may still supply 'none'. Every profile now uses accounts.
+    if mode not in ('password', 'none'):
+        raise PlannerError('AUTH_MODE_INVALID', 'Для доступа требуется режим password')
+    return hosts
 
 
 def request_host(value):

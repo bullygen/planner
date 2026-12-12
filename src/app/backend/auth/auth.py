@@ -43,6 +43,14 @@ def service_database(data_root, *, migrate=True):
     return Database.for_root(data_root, migrate=migrate)
 
 
+def server_auth(data_root, *, database=None, auth_store=None):
+    auth = auth_store or AuthStore(data_root, database=database)
+    bootstrap = Path("/run/secrets/bootstrap_admin_password")
+    if bootstrap.is_file() and all(user['role'] == 'member' for user in auth.users()):
+        auth.create_user("admin", bootstrap.read_text().rstrip("\n"), "admin", bootstrap=True)
+    return auth
+
+
 def load_session_key(root, *, key=None, create=True):
     """API, bootstrap and migration select the same configured key."""
     key_file = Path(root) / 'session.key'

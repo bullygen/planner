@@ -51,6 +51,7 @@ class ProxyResponse(StreamingResponse):
 class WorkspaceGateway:
     def __init__(self, workspaces, auth, registry):
         self.workspaces, self.auth, self.registry = workspaces, auth, registry
+        self.workspaces.runtime_registry = registry
         self.connections = {}
 
     def _endpoint(self, request):
@@ -330,9 +331,20 @@ class WorkspaceGateway:
 
 def create_gateway_app():
     """ASGI factory for a separate listener behind the workspace TLS origin."""
-    from aps_app.adapters.web.api import create_app
-    application = create_app()
-    gateway = application.state.workspace_gateway
-    if gateway is None:
+    from aps_app.adapters.web.hosts import server_hosts
+    from aps_app.auth.auth import server_auth
+    from aps_app.projects.service import ProjectService
+    from aps_app.workspaces.runtime import WorkspaceRuntimeRegistry
+    from aps_app.workspaces.service import Workspaces
+    from planner.storage.layout import default_root
+    from planner.storage.local_project_store import ProjectStore
+
+    server_hosts()
+    config = os.environ.get('APS_WORKSPACE_GATEWAY_CONFIG')
+    if not config:
         raise RuntimeError('Set APS_WORKSPACE_GATEWAY_CONFIG for the IDE listener')
-    return gateway
+    registry = WorkspaceRuntimeRegistry.from_file(config)
+    root = default_root()
+    auth = server_auth(root)
+    projects = ProjectService(auth.database, ProjectStore(root), plugins=())
+    return WorkspaceGateway(Workspaces(projects), auth, registry)

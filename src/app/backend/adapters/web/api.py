@@ -16,8 +16,8 @@ from msb_arch import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from aps_app.adapters.web.hosts import AllowedHostMiddleware, DockerWorkspaceOrigins, allowed_host_names
-from aps_app.auth.auth import AuthStore
+from aps_app.adapters.web.hosts import AllowedHostMiddleware, DockerWorkspaceOrigins, server_hosts
+from aps_app.auth.auth import server_auth
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from planner.storage.layout import default_root
@@ -102,13 +102,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     data_root = Path(data_root) if data_root is not None else default_root()
     insecure = os.environ.get("ALLOW_INSECURE_LAN", "false").lower() == "true" if allow_insecure_lan is None else allow_insecure_lan
     session_cookie = 'planner_session' if insecure else '__Host-planner_session'
-    hosts = (os.environ.get("MISSION_PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
-             if allowed_hosts is None else allowed_hosts)
-    allowed_host_names(hosts)
-    mode = authentication_mode if authentication_mode is not None else os.environ.get('MISSION_PLANNER_AUTH_MODE', 'password')
-    # Older installs may still supply 'none'. Every profile now uses accounts.
-    if mode not in ('password', 'none'):
-        raise PlannerError('AUTH_MODE_INVALID', 'Для доступа требуется режим password')
+    hosts = server_hosts(allowed_hosts, authentication_mode)
     from functools import lru_cache, partial
 
     from planner.runtime.extensions import installed_plugins, validate_plugins, web_descriptors
@@ -120,10 +114,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                         for view in plugin.web_extensions for name, path in view.assets.items()}
     store, jobs = ProjectStore(data_root), None
     jobs = JobManager(store, plugins=extensions)
-    auth = auth_store or AuthStore(data_root, database=jobs.queue.database)
-    bootstrap = Path("/run/secrets/bootstrap_admin_password")
-    if bootstrap.is_file() and all(user['role'] == 'member' for user in auth.users()):
-        auth.create_user("admin", bootstrap.read_text().rstrip("\n"), "admin", bootstrap=True)
+    auth = server_auth(data_root, database=jobs.queue.database, auth_store=auth_store)
     app = FastAPI(title="Научные эксперименты", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store, app.state.jobs, app.state.auth = store, jobs, auth
     from aps_app.projects.service import ProjectService
@@ -235,7 +226,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     app.state.workspace_gateway = None
     if workspace_runtime is not None:
         from aps_app.workspaces.gateway import WorkspaceGateway
-        app.state.workspaces.runtime_registry = workspace_runtime
         app.state.workspace_gateway = WorkspaceGateway(app.state.workspaces, auth, workspace_runtime)
         if workspace_runtime.docker_host:
             hosts = [*hosts, urlsplit(workspace_runtime.parent_origin).hostname]
