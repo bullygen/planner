@@ -23,6 +23,8 @@ from pymoo.core.problem import Problem
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 from pymoo.util.ref_dirs import get_reference_directions
 
+from planner.plugins.outer import decision_handlers as default_handlers
+from planner.plugins.outer.optimization.goal_parameters import assign_path
 from planner.runtime.provenance import software_manifest, evaluation_input_manifest
 from planner.runtime.implementation import engine_spec, implementation_manifest
 from planner.domain import PlanEvaluation
@@ -43,18 +45,6 @@ def search_parameters_schema():
         'generations': {'type': 'integer', 'minimum': 1, 'default': 10, 'title': 'Число поколений'},
         'population': {'type': 'integer', 'minimum': 4, 'default': 24, 'title': 'Вариантов в поколении'}},
         'additionalProperties': False}
-
-
-def assign_path(container, path, value):
-    """Изменить существующее поле JSON по списку ключей, без eval и создания ключей."""
-    if not path:
-        raise PlannerError("DECISION_INVALID", "Пустой путь decision variable")
-    target = container
-    for part in path[:-1]:
-        target = target[part]
-    if isinstance(target, dict) and path[-1] not in target:
-        raise PlannerError("DECISION_INVALID", "Параметр отсутствует в схеме")
-    target[path[-1]] = value
 
 
 def set_start_preference(intent, goal_id, value):
@@ -94,10 +84,7 @@ class DecisionCodec:
         self.intent, self.variables = intent, deepcopy(variables)
         if not variables:
             raise PlannerError("DECISION_INVALID", "Нужна хотя бы одна переменная")
-        if handlers is None:
-            from planner.plugins.builtin import decision_handlers
-            handlers = decision_handlers()
-        self.handlers = dict(handlers)
+        self.handlers = default_handlers() if handlers is None else dict(handlers)
         if (set(self.handlers) & {'block_start', 'preferred_start', 'duration', 'config', 'decision'}
                 or any(not isinstance(name, str) or not name or not callable(getattr(handler, 'apply', None))
                        or not callable(getattr(handler, 'repaired', None))
@@ -285,16 +272,14 @@ class OuterOptimizer:
     """Многоцелевой поиск имеет только независимые физические/science objectives."""
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi', 'system-design')
-    IMPLEMENTATION_FILES = {'block_decisions': '../../../domain/block_decisions.py',
+    IMPLEMENTATION_FILES = {'goal_parameters': 'goal_parameters.py', 'decision_handlers': '../__init__.py',
+                            'block_decisions': '../../../domain/block_decisions.py',
                             'block_moves': '../../../domain/plans.py', 'hierarchy': '../../../domain/hierarchy.py',
                             'block_model': '../../../domain/models.py'}
 
     def __init__(self, *, version_provider=None, decision_handlers=None):
         self.version_provider = version_provider or software_manifest
-        if decision_handlers is None:
-            from planner.plugins.builtin import decision_handlers as installed_handlers
-            decision_handlers = installed_handlers()
-        self.decision_handlers = dict(decision_handlers)
+        self.decision_handlers = default_handlers() if decision_handlers is None else dict(decision_handlers)
         self.spec = engine_spec(type(self), "outer", "nsga", title='Генетический поиск', nsga2=True, nsga3=True, extrema=True, sensitivity=True,
                                 block_start_decisions=True, optimizer_modes={
                                     'pareto': search_parameters_schema(),

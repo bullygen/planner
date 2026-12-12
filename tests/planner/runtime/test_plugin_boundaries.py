@@ -99,8 +99,8 @@ def test_evaluate_saves_deterministic_decision_comparison():
     assert first.provenance['decision_changes'] == second.provenance['decision_changes']
 
 
-def test_scheduler_description_does_not_load_registry():
-    """Read the real GDS capabilities in a process without a project or plugin discovery."""
+def test_engine_descriptions_do_not_load_builtin_registration():
+    """Read GDS and L1 capabilities without registering all other engines."""
     import subprocess
     import sys
     import planner
@@ -113,6 +113,9 @@ spec = GdsScheduler().spec
 assert spec.plugin_id == 'gds' and spec.implementation_digest
 assert 'planner.runtime.registry' not in sys.modules
 assert 'planner.runtime.provenance' not in sys.modules
+from planner.plugins.outer.optimization.nsga import OuterOptimizer
+optimizer = OuterOptimizer()
+assert optimizer.spec.plugin_id == 'nsga' and 'roll' in optimizer.decision_handlers
 assert 'planner.plugins.builtin' not in sys.modules
 """
     subprocess.run([sys.executable, "-I", "-c", script, str(Path(planner.__file__).parents[1])], check=True)

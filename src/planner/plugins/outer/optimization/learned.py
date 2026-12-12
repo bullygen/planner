@@ -48,7 +48,8 @@ def validate_learned_configuration(configuration, *, require_screening=False, er
 class LearnedOuterOptimizer:
     """Sparse graph L1 vector predictions направляют NSGA offspring preselection."""
 
-    IMPLEMENTATION_FILES = {'model_contract': '../../training/graph_transformer/model/contracts.py',
+    IMPLEMENTATION_FILES = {**OuterOptimizer.IMPLEMENTATION_FILES,
+                            'model_contract': '../../training/graph_transformer/model/contracts.py',
                             'inference': '../../training/graph_transformer/inference/engine.py', 'search': 'nsga.py',
                             'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
                             'selection': 'learned_selection.py',

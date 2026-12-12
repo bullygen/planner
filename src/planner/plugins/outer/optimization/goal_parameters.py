@@ -22,6 +22,16 @@ def read(parameters, path):
     return parameters
 
 
+def assign_path(container, path, value):
+    """Изменить существующее поле JSON по списку ключей, без eval и создания ключей."""
+    if not path:
+        raise PlannerError("DECISION_INVALID", "Пустой путь decision variable")
+    target = read(container, path[:-1])
+    if isinstance(target, dict) and path[-1] not in target:
+        raise PlannerError("DECISION_INVALID", "Параметр отсутствует в схеме")
+    target[path[-1]] = value
+
+
 class GoalParameter:
     """A numeric parameter, or an index into explicit alternatives, for selected goals."""
 
@@ -55,7 +65,6 @@ class GoalParameter:
                 raise PlannerError('LOCKED_PLAN', 'Нельзя изменять параметры защищённых действий')
 
     def apply(self, intent, spec, value):
-        from planner.plugins.outer.optimization.nsga import assign_path
         if spec['kind'] == 'goal_choice' and (int(value) != value or not 0 <= int(value) < len(spec['choices'])):
             raise PlannerError('DECISION_INVALID', 'Индекс выбора находится вне choices')
         chosen = spec['choices'][int(value)] if spec['kind'] == 'goal_choice' else value
