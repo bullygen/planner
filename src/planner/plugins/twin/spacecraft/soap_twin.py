@@ -23,7 +23,7 @@ from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
 from planner.plugins.twin.spacecraft.soap_adapter.adapter import propagation_request
 from soap_adapter.outputs import iter_table_rows, parse_timestamp
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import content_hash, engine_spec, implementation_manifest
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError, error_code
@@ -265,7 +265,6 @@ class SoapTwin:
         """Установка этого twin, включая явно переданный simulator; без запуска SOAP."""
         from soap_adapter.provenance import soap_installation_root, soap_manifest
         from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, recorded_inputs
-        from planner.runtime.registry import implementation_manifest
         simulator = self._simulator
         result = {"simulator": implementation_manifest(type(simulator) if simulator is not None else SoapSimulator)}
         if simulator is not None:
@@ -296,8 +295,6 @@ class SoapTwin:
 
     def transition_cache_identity(self, scenario):
         """Полная идентичность физического oracle, включая actual binary/Files/libs."""
-        from planner.runtime.provenance import content_hash
-        from planner.runtime.registry import implementation_manifest
         from soap_adapter.provenance import installation_assets
         backend = self.simulator
         from soap_adapter.cache import CachedSoapSimulator

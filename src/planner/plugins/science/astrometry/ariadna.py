@@ -37,7 +37,7 @@ def file_identity(path):
         raise PlannerError('DELAY_MODEL_INPUT_INVALID', 'Недоступен файл внешней модели', path=str(path)) from error
     if not path.is_file() or not path.stat().st_size:
         raise PlannerError('DELAY_MODEL_INPUT_INVALID', 'Требуется непустой файл', path=str(path))
-    from planner.runtime.provenance import content_hash
+    from planner.runtime.implementation import content_hash
     digest = content_hash(path)
     return {'path': str(path), 'sha256': digest, 'size_bytes': path.stat().st_size}
 

@@ -10,7 +10,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
 from planner.plugins.science.astrometry.array_visibility import FORMAT, configuration, station_scales
 from planner.ports.runtime_budget import check_budget
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 
 
 class ArrayFluxEngine:

@@ -168,7 +168,7 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
         """Только SOAP: фактический input и паспорт всегда в CAS, raw по политике."""
         from pathlib import Path
 
-        from planner.runtime.provenance import content_hash
+        from planner.runtime.implementation import content_hash
         from planner.errors import PlannerError
         from planner.domain.simulation import native_result_view
         result = native_result_view(execution.provenance.get('soap_result'))

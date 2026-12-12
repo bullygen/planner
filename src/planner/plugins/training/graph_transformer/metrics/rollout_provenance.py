@@ -6,7 +6,7 @@
 
 import json
 
-from planner.runtime.registry import implementation_manifest
+from planner.runtime.implementation import implementation_manifest
 from planner.errors import PlannerError
 
 PROVENANCE_ERRORS = frozenset({'0953_PROVENANCE_INPUT_CHANGED', '0373_ENGINE_PROVENANCE_INVALID',

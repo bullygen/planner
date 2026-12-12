@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from planner.runtime import provenance
+from planner.runtime import implementation, provenance
 from soap_adapter.provenance import soap_manifest
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry, engine_spec, implementation_manifest
@@ -105,14 +105,14 @@ def test_same_input_hits_but_changed_dependency_misses(tmp_path, monkeypatch, is
 def test_cached_hash_streams_and_refreshes_same_size_file(tmp_path, monkeypatch):
     path = tmp_path / "native.so"
     path.write_bytes(b"a" * 2048)
-    original = provenance.file_digest
+    original = implementation.file_digest
     reads = []
 
     def record(path):
         reads.append(path)
         return original(path)
 
-    monkeypatch.setattr(provenance, "file_digest", record)
+    monkeypatch.setattr(implementation, "file_digest", record)
     monkeypatch.setattr(Path, "read_bytes", lambda _: pytest.fail("Whole-file allocation is forbidden"))
     initial = provenance.content_hash(path)
     assert provenance.content_hash(path) == initial and len(reads) == 1
@@ -125,14 +125,14 @@ def test_cached_hash_streams_and_refreshes_same_size_file(tmp_path, monkeypatch)
 def test_concurrent_change_rejected(tmp_path, monkeypatch):
     path = tmp_path / "racing.dat"
     path.write_bytes(b"initial")
-    original = provenance.file_digest
+    original = implementation.file_digest
 
     def mutate(path):
         value = original(path)
         path.write_bytes(b"replacement")
         return value
 
-    monkeypatch.setattr(provenance, "file_digest", mutate)
+    monkeypatch.setattr(implementation, "file_digest", mutate)
     with pytest.raises(PlannerError, match="PROVENANCE_INPUT_CHANGED"):
         provenance.content_hash(path)
 

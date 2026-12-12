@@ -28,7 +28,7 @@ class PreparedTeacher:
 
 def prepare_teacher(planner, intent, *, seed, restart=0, physical_checks=False):
     """Выбрать teacher плагином, сохранив исходный intent и его физическую задачу."""
-    from planner.runtime.registry import implementation_manifest
+    from planner.runtime.implementation import implementation_manifest
     from planner.plugins.training.graph_transformer.data.production import physical_identity
     if type(seed) is not int or type(restart) is not int or restart < 0 or type(physical_checks) is not bool:
         raise PlannerError('TEACHER_CONFIG_INVALID', 'Нужны целые seed/restart и явный boolean physical_checks')

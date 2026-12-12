@@ -18,7 +18,7 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates, unit_direction
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, measured_search
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec, implementation_manifest
 
 
 class GdsScheduler:
@@ -130,7 +130,6 @@ class GdsScheduler:
         """Код внешнего связующего модуля участвует в происхождении оценок."""
         if self.dynamics_adapter is None:
             return {'dynamics_adapter': None}
-        from planner.runtime.registry import implementation_manifest
         result = {'implementation': implementation_manifest(type(self.dynamics_adapter))}
         provider = getattr(self.dynamics_adapter, 'provenance_inputs', None)
         if callable(provider):

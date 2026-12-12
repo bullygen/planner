@@ -10,7 +10,7 @@ from copy import deepcopy
 
 import numpy as np
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.errors import PlannerError, error_name
 from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate

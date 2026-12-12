@@ -7,7 +7,7 @@
 from copy import deepcopy
 from typing import ClassVar
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.errors import error_code
 from planner.domain.dynamics import checked_twin_result

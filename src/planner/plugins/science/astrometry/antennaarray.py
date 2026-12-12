@@ -19,7 +19,7 @@ import erfa
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve, cholesky, solve_triangular
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError

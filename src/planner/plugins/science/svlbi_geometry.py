@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError

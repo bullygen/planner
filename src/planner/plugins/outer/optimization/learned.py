@@ -8,7 +8,7 @@ Production требует отдельного L1 benchmark на тех же п�
 import math
 
 from planner.runtime.provenance import software_manifest
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import OuterOptimizer, validate_budgets
 from planner.plugins.training.graph_transformer.environment.runtime import supported_scenarios

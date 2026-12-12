@@ -24,7 +24,7 @@ from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 from pymoo.util.ref_dirs import get_reference_directions
 
 from planner.runtime.provenance import software_manifest, evaluation_input_manifest
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec, implementation_manifest
 from planner.domain import PlanEvaluation
 from planner.domain.objectives import checked_evaluation, objective_units
 from planner.errors import PlannerError
@@ -303,7 +303,6 @@ class OuterOptimizer:
 
     def provenance_inputs(self):
         """Код и явные настройки подключённых преобразований входят в cache key."""
-        from planner.runtime.registry import implementation_manifest
         return {'decision_handlers': {name: {
             'handler': type(handler).__module__ + '.' + type(handler).__qualname__,
             'implementation': implementation_manifest(type(handler)),

@@ -63,7 +63,7 @@ def planning_fields(intent, *, goal_order=None, copy_values=True):
 
 def model_passports(planner, intent, adapter):
     """Выбранные L2/L3 и код проекции; паспорта не утверждают исполнение модели."""
-    from planner.runtime.registry import implementation_manifest
+    from planner.runtime.implementation import implementation_manifest
     adapter_record = {'version': adapter.VERSION, 'implementation': implementation_manifest(type(adapter)),
                       'inputs': adapter.provenance_inputs() if hasattr(adapter, 'provenance_inputs') else {}}
     models = {}

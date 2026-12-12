@@ -7,7 +7,7 @@ Logical identities depend on acquisition, not the downlink/recovery schedule.
 
 from copy import deepcopy
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
 from planner.plugins.science.data_transport.delivery_metrics import validate_delivery_data

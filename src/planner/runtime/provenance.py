@@ -2,7 +2,6 @@
 
 import json
 import platform
-from functools import lru_cache
 from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
@@ -10,30 +9,8 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from planner.errors import PlannerError
-from planner.storage.local_project_store import digest, file_digest
-
-
-def _stamp(path):
-    """ctime обнаруживает перезапись даже при восстановленном mtime."""
-    state = path.stat()
-    return state.st_dev, state.st_ino, state.st_size, state.st_mtime_ns, state.st_ctime_ns
-
-
-@lru_cache(maxsize=2048)
-def _file_hash(path, stamp):
-    """Хранить только digest; большой native/ephemeris файл читается потоком."""
-    return file_digest(path)
-
-
-def content_hash(path):
-    """Повторное чтение нужно только после изменения файла; гонка запрещает cache hit."""
-    path = Path(path).resolve()
-    before = _stamp(path)
-    value = _file_hash(path, before)
-    if _stamp(path) != before:
-        raise PlannerError("PROVENANCE_INPUT_CHANGED", "Файл изменился во время чтения версии", path=str(path))
-    return value
+from planner.domain.content import digest
+from planner.runtime.implementation import content_hash, implementation_manifest
 
 
 def dependency_versions(root='asc-mission-planner'):
@@ -101,7 +78,6 @@ def software_manifest(*, data_root=None, registry=None, planner=None, include_pr
             if not include_project_inputs and 'include_project_inputs' in parameters:
                 options['include_project_inputs'] = False
             inputs[plugin.name] = callback(data_root=data_root, **options)
-    from planner.runtime.registry import implementation_manifest
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
         'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
         'operations': {descriptor.id: implementation_manifest(implementation)

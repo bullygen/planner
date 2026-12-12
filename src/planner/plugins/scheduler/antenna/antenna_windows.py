@@ -1,6 +1,6 @@
 """L2 antennaarray: последовательные GDS окна с полным replay приводов L3."""
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.outer.antenna.antenna import allocate_antenna
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin

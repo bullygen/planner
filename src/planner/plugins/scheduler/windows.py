@@ -1,6 +1,6 @@
 """L2: локальные GDS окна с неизменной эпохой и полным пересчётом выбранного L3."""
 
-from planner.runtime.registry import engine_spec
+from planner.runtime.implementation import engine_spec
 from planner.domain import BlockContract, PlanNode
 from planner.domain.hierarchy import configuration_hash, node_hash, validate_node
 from planner.domain.plans import require_checked
