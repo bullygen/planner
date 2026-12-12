@@ -31,18 +31,44 @@ test('switching a declared variant retains shared input and removes explicitly f
   assert.deepEqual(source, { kind: 'hard', name: 'same-id' });
 });
 
+test('condition choices track additions and removals in both observations and transfers', () => {
+  const data = {observations: [{id: 'observe'}], transfers: [{id: 'send'}]};
+  const rule = {'x-options-from': {paths: [['data', 'observations'], ['data', 'transfers']], value: 'id'}};
+  const options = () => fields.choices({data}, rule).map(item => item.value);
+  assert.deepEqual(options(), ['observe', 'send']);
+  data.observations.pop();
+  assert.deepEqual(options(), ['send']);
+  data.transfers.pop();
+  assert.deepEqual(options(), []);
+  data.observations.push({id: 'new'});
+  assert.deepEqual(options(), ['new']);
+});
+
 test('module choices use declared scenario support and preserve independent physical inputs', () => {
-  const root = { type: 'ExperimentIntent', name: 'own', scenario: { scenario: 'ground', profile: { scheduler: 'old' }, config: { physical: { measured: 42 } } } };
+  const root = {type: 'ExperimentIntent', name: 'own', scenario: {
+    scenario: 'ground', profile: {scheduler: 'old', twin: 'antenna', observation: 'obs', science: 'science'},
+    config: {physical: {measured: 42}},
+  }};
+  const original = structuredClone(root);
   const catalogue = { input_forms: {}, system_inputs: {}, engines: [
     { kind: 'scheduler', plugin_id: 'allowed', scenarios: ['ground'] },
     { kind: 'scheduler', plugin_id: 'foreign-domain', scenarios: ['space'] },
+    { kind: 'training', plugin_id: 'external-ppo', scenarios: ['ground'] },
   ] };
   assert.deepEqual(moduleContract.choices(root, catalogue, 'scheduler').map(item => item.plugin_id), ['allowed']);
   const updated = moduleContract.select(root, catalogue, 'scheduler', 'allowed');
   assert.deepEqual(updated.scenario.config.physical, { measured: 42 });
-  assert.equal(root.scenario.profile.scheduler, 'old');
+  assert.equal(updated.scenario.profile.scheduler, 'allowed');
+  assert.throws(() => moduleContract.select(root, catalogue, 'scheduler', ''));
   assert.throws(() => moduleContract.select(root, catalogue, 'scheduler', 'foreign-domain'));
   assert.deepEqual(moduleContract.choices({ type: 'ScienceEvaluation' }, catalogue, 'scheduler'), []);
+  const training = moduleContract.select(root, catalogue, 'training', 'external-ppo');
+  assert.equal(training.scenario.config.training_module, 'external-ppo');
+  assert.deepEqual(training.scenario.profile, original.scenario.profile);
+  assert.equal(moduleContract.select(training, catalogue, 'training', '').scenario.config.training_module, undefined);
+  const off = moduleContract.select(root, catalogue, 'observation', '');
+  assert.deepEqual(off.scenario.profile, {...original.scenario.profile, observation: '', science: ''});
+  assert.deepEqual(root, original);
 });
 
 test('saved references offer only the requested object type and installed engine role', () => {
