@@ -9,7 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
+from email import message_from_bytes
 from pathlib import Path
+from zipfile import ZipFile
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 MANIFESTS = REPOSITORY / "external" / "dependency_manifests"
@@ -78,6 +81,29 @@ def verify_assets(runtime, *, data_root=None, group=None):
     return verify(runtime, data_root=data_root, manifest=MANIFESTS / "soap-assets.lock.json", group=group)
 
 
+def verify_model_wheel(wheel: Path, package: str) -> str:
+    """Сверить фактическую сборку с точными версиями planner[models] и установки."""
+    project = tomllib.loads((REPOSITORY / 'pyproject.toml').read_text())['project']
+    models = project['optional-dependencies']['models']
+    locked = (MANIFESTS / 'requirements.lock').read_text().splitlines()
+    with ZipFile(wheel) as archive:
+        entries = [p for p in archive.namelist() if p.endswith('.dist-info/METADATA')]
+        if len(entries) != 1:
+            raise RuntimeError(f'{package}: требуется один файл METADATA в {wheel.name}')
+        metadata = message_from_bytes(archive.read(entries[0]))
+    version = metadata.get('Version', '')
+    expected = package.replace('-', '_') + '-' + version
+    if (metadata.get_all('Name') != [package] or not version or metadata.get_all('Version') != [version]
+            or not wheel.name.startswith(expected + '-')
+            or entries[0] != expected + '.dist-info/METADATA'):
+        raise RuntimeError(f'{package}: {wheel.name} не соответствует METADATA ({metadata["Name"]} {version})')
+    for source, requirements in [('planner[models]', models), ('requirements.lock', locked)]:
+        pins = [line for line in requirements if line.startswith(package + '==')]
+        if pins != [f'{package}=={version}']:
+            raise RuntimeError(f'{package}: версия {version} в {wheel.name} не соответствует {source} {pins}')
+    return version
+
+
 def build_gds_wheel(lock):
     """Собрать публичный Python пакет из чистого закреплённого checkout GDS."""
     configuration = lock["repositories"]["gds"]
@@ -87,7 +113,6 @@ def build_gds_wheel(lock):
     build_directory = REPOSITORY / "build/dependencies/optimization" / ("gds-" + configuration["commit"]) / "cmake"
     destination = REPOSITORY / "build/wheels"
     destination.mkdir(parents=True, exist_ok=True)
-    configuration = lock["repositories"]["gds"]
     with tempfile.TemporaryDirectory(prefix="gds-wheel-", dir=destination) as produced:
         subprocess.run([sys.executable, "-m", "pip", "wheel", "--verbose", "--no-deps", "--no-build-isolation",
                         "--config-settings=build-dir=" + str(build_directory),
@@ -96,6 +121,8 @@ def build_gds_wheel(lock):
         wheels = list(Path(produced).glob("asc_gds-" + configuration["package_version"] + "-*.whl"))
         if not wheels:
             raise RuntimeError("Сборка не создала wheel закреплённой версии GDS")
+        for path in wheels:
+            verify_model_wheel(path, configuration["package"])
         receipts = [{"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                      "source": configuration, "build": {"parallel_jobs": os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "1")}} for path in wheels]
         for path in wheels:
@@ -106,18 +133,22 @@ def build_gds_wheel(lock):
 
 def build_soap_adapter_wheel():
     """Собрать самостоятельный Python API без C++ сборки и научных данных."""
-    reference = REPOSITORY / 'external/spacecraft/soap_adapter/src/soap_adapter/data/source.json'
+    source = REPOSITORY / 'external/spacecraft/soap_adapter'
+    reference = source / 'src/soap_adapter/data/source.json'
     locked = {key: value for key, value in read_lock()['repositories']['soap'].items() if key != 'path'}
     if json.loads(reference.read_text()) != locked:
         raise RuntimeError('Версия SOAP в самостоятельном модуле отличается от source lock')
     destination = REPOSITORY / 'build/wheels'
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='soap-adapter-wheel-', dir=destination) as produced:
+        staged = shutil.copytree(source, Path(produced) / source.name,
+                                 ignore=shutil.ignore_patterns('build', 'dist', '*.egg-info', '__pycache__', '*.pyc'))
         subprocess.run([sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation',
-                        '--wheel-dir', produced, str(REPOSITORY / 'external/spacecraft/soap_adapter')], check=True)
+                        '--wheel-dir', produced, str(staged)], check=True)
         wheels = list(Path(produced).glob('asc_soap_adapter-*.whl'))
         if len(wheels) != 1:
             raise RuntimeError('Сборка должна создать ровно один wheel адаптера SOAP')
+        verify_model_wheel(wheels[0], 'asc-soap-adapter')
         wheel = wheels[0].replace(destination / wheels[0].name)
     receipt = {'file': wheel.name, 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest()}
     (destination / 'soap-adapter-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')

@@ -80,19 +80,20 @@ def fake_build(tmp_path, monkeypatch):
         if 'scripts/app/build_consumer.py' in args:
             directory = Path(args[args.index('--output') + 1]) / 'wheels'
             (directory / 'aps_app-fixture.whl').write_bytes(b'literal application wheel')
-        if '--wheel-dir' in args and Path(args[-1]).name in ('soap_adapter', 'decision_transformer'):
+        if '--wheel-dir' in args and Path(args[-1]).name == 'decision_transformer':
             directory = Path(args[args.index('--wheel-dir') + 1])
-            name = 'asc_soap_adapter' if Path(args[-1]).name == 'soap_adapter' else 'asc_aps_decision_transformer'
-            (directory / f'{name}-fixture.whl').write_bytes(b'literal provider wheel')
+            (directory / 'asc_aps_decision_transformer-fixture.whl').write_bytes(b'literal provider wheel')
         if 'scripts/app/check_runtime.py' in args:
             return json.dumps({'status': 'passed', 'scientific_jobs_started': 0,
                                'planner_source': {'git_commit': 'a' * 40}})
         if args[:2] == ['git', 'rev-parse']:
             return 'a' * 40 + '\n'
-        if 'ariadna-wheel' in args:
-            path = root / 'build/wheels/asc_ariadna_runtime-fixture.whl'
-            path.write_bytes(b'current ARIADNA wheel')
-            path.with_name('ariadna-receipt.json').write_text(json.dumps({
+        if 'ariadna-wheel' in args or 'soap-adapter-wheel' in args:
+            prefix, receipt = (('asc_ariadna_runtime', 'ariadna') if 'ariadna-wheel' in args
+                               else ('asc_soap_adapter', 'soap-adapter'))
+            path = root / f'build/wheels/{prefix}-fixture.whl'
+            path.write_bytes(b'current provider wheel')
+            path.with_name(receipt + '-receipt.json').write_text(json.dumps({
                 'file': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}))
         if 'scripts/planner/dependencies.py' in args and 'soap' in args:
             return json.dumps({'state': 'AWAITING_INPUTS' if '--prepare-only' in args else 'READY',
@@ -133,6 +134,8 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
                      if str(root / 'external/dependency_manifests/requirements-container-build.lock') in a)
     build = next(i for i, a in enumerate(args) if 'scripts/planner/dependencies.py' in a and 'wheel' in a)
     assert toolchain < build
+    assert any(a[1:] == ['scripts/planner/dependencies.py', 'soap-adapter-wheel'] for a in args)
+    assert len(list((active / 'wheels').glob('asc_soap_adapter-*.whl'))) == 1
     assert Path(calls[build][1]['PATH'].split(os.pathsep)[0]) == active / 'venv/bin'
     native = [a for a in args if 'scripts/planner/dependencies.py' in a and 'soap' in a]
     assert bool(native) == soap
@@ -145,7 +148,7 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
         assert receipt['soap_status']['state'] == 'AWAITING_INPUTS'
 
 
-@pytest.mark.parametrize('failed_step', ['wheel', 'scripts/app/check_runtime.py', 'soap', 'dpkg-query'])
+@pytest.mark.parametrize('failed_step', ['wheel', 'soap-adapter-wheel', 'scripts/app/check_runtime.py', 'soap', 'dpkg-query'])
 def test_install_failure_does_not_activate_partial_environment(fake_build, failed_step):
     root, state, old, _, failure = fake_build
     failure.append(failed_step)
@@ -306,10 +309,18 @@ def test_update_provider_excludes_removed_module(fake_build, monkeypatch, folder
     stale.parent.mkdir(parents=True)
     stale.write_text('from_old_revision = True')
     target = root / 'installed-provider'
+    if wheel_prefix == 'asc_soap_adapter':
+        for name in ('scripts/planner/dependencies.py', 'pyproject.toml', 'external/dependency_manifests/sources.lock.json',
+                     'external/dependency_manifests/requirements.lock', folder + '/src/soap_adapter/data/source.json'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(__file__).resolve().parents[3] / name, root / name)
     original = installer.command
 
     def real_provider(argv, **kwargs):
         args = list(map(str, argv))
+        if 'soap-adapter-wheel' in args and wheel_prefix == 'asc_soap_adapter':
+            subprocess.run([sys.executable, *args[1:]], cwd=root, env=dict(os.environ, PIP_NO_INDEX='1'), check=True)
+            return
         if ('pip' in args and ('install' in args or 'wheel' in args)
                 and (Path(args[-1]).name == package.name or Path(args[-1]).name.startswith(wheel_prefix + '-'))):
             env = dict(os.environ, PIP_NO_INDEX='1', PIP_NO_DEPS='1', PIP_TARGET=str(target))

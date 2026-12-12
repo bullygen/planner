@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import uuid
 
@@ -100,7 +99,9 @@ def install(state, data, *, soap=True, build_jobs=2, science=False):
 
     for item in gds_receipts:
         copy_built_wheel(item, 'asc_gds')
-    build_provider_wheel(REPOSITORY / 'external/spacecraft/soap_adapter', 'asc_soap_adapter')
+    run(python, 'scripts/planner/dependencies.py', 'soap-adapter-wheel')
+    adapter = json.loads((REPOSITORY / 'build/wheels/soap-adapter-receipt.json').read_text())
+    copy_built_wheel(adapter, 'asc_soap_adapter')
     pypi = release / 'requirements-pypi.lock'
     pypi.write_text('\n'.join(line for line in (manifests / 'requirements.lock').read_text().splitlines()
                                if not line.startswith(('asc-gds==', 'asc-soap-adapter=='))) + '\n')

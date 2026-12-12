@@ -168,8 +168,11 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     result = service.read_job(project, job, 'owner', result=True)
     assert result['manifest']['provenance']['environment']['revision'] == 1
     assert result['result']['data']['steps']['read']['output']['value'] == {'value': 5}
+    from importlib.metadata import version
+    adapter = 'asc-soap-adapter'
+    assert result['manifest']['versions']['packages'][adapter] == version(adapter)
     incompatible = deepcopy(manifest)
-    incompatible['software']['packages']['different-package'] = '1.0'
+    incompatible['software']['packages'][adapter] = '999.0'
     registry.publish('different', reseal(incompatible))
     with pytest.raises(PlannerError, match='ENVIRONMENT_MISMATCH'):
         service.submit(project, 'work', 'owner', request_key='wrong-runtime',

@@ -6,6 +6,7 @@ from importlib import metadata
 import json
 from pathlib import Path
 import subprocess
+import sys
 from zipfile import ZipFile
 
 from packaging.requirements import Requirement
@@ -13,6 +14,8 @@ from packaging.utils import canonicalize_name
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from scripts.planner.dependencies import verify_model_wheel
 
 
 def fingerprint(path):
@@ -71,6 +74,10 @@ def main():
     )
     args = parser.parse_args()
     wheels = sorted((args.delivery / "wheels").glob("*.whl"))
+    for wheel in wheels:
+        name = canonicalize_name(wheel.name.split("-", 1)[0])
+        if name in {"asc-soap-adapter", "asc-gds"}:
+            verify_model_wheel(wheel, name)
     (app,) = [p for p in wheels if p.name.startswith("aps_app-")]
     (core,) = [p for p in wheels if p.name.startswith("asc_mission_planner-")]
     with ZipFile(app) as archive:

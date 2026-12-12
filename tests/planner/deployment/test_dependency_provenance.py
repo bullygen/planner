@@ -1,8 +1,40 @@
 """Numerical library changes, markers, missing extras and dependency cycles."""
 
 from email.message import Message
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
 
 from planner.runtime import provenance
+from scripts.planner import dependencies
+
+
+@pytest.mark.parametrize('package', ['asc-soap-adapter', 'asc-gds'])
+def test_build_rejects_mismatched_metadata_before_publishing(tmp_path, monkeypatch, package):
+    lock = dependencies.read_lock()
+    version = next(line.split('==')[1] for line in (dependencies.MANIFESTS / 'requirements.lock').read_text().splitlines()
+                   if line.startswith(package + '=='))
+    name = package.replace('-', '_') + '-' + version
+    (tmp_path / 'pyproject.toml').write_bytes((dependencies.REPOSITORY / 'pyproject.toml').read_bytes())
+    adapter = Path('external/spacecraft/soap_adapter/src/soap_adapter/data/source.json')
+    (tmp_path / adapter).parent.mkdir(parents=True)
+    (tmp_path / adapter).write_bytes((dependencies.REPOSITORY / adapter).read_bytes())
+    monkeypatch.setattr(dependencies, 'REPOSITORY', tmp_path)
+    monkeypatch.setattr(dependencies, 'source_state', lambda *_: {'state': 'locked'})
+
+    def build(args, **kwargs):
+        destination = Path(args[args.index('--wheel-dir') + 1])
+        with ZipFile(destination / f'{name}-py3-none-any.whl', 'w') as archive:
+            archive.writestr(f'{name}.dist-info/METADATA', f'Name: {package}\nVersion: 999.0\n')
+
+    monkeypatch.setattr(dependencies.subprocess, 'run', build)
+    with pytest.raises(RuntimeError, match=package):
+        if package == 'asc-gds':
+            dependencies.build_gds_wheel(lock)
+        else:
+            dependencies.build_soap_adapter_wheel()
+    assert not list((tmp_path / 'build/wheels').iterdir())
 
 
 def test_declared_dependency_closure_captures_numerics_without_unrelated_packages(monkeypatch):

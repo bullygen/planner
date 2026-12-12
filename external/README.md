@@ -24,7 +24,7 @@ python3 scripts/local_check.py -- python3 scripts/planner/dependencies.py sync
 
 При смене выпуска обновите коммит, а для SOAP также тег. Соберите нужные пакеты, выполните тесты и сравните выход нативной модели с эталоном. Сохраните сведения об исходниках и результат сравнения.
 
-Соберите [пакет asc-gds](../docs/planner/external_modules/GDS.md) из закреплённых исходников. Версию указывает [requirements.lock](dependency_manifests/requirements.lock).
+Соберите [пакет asc-gds](../docs/planner/external_modules/GDS.md) из закреплённых исходников. Для GDS и адаптера SOAP укажите одинаковые версии каждого пакета в [planner, группа models](../pyproject.toml) и [requirements.lock](dependency_manifests/requirements.lock). Сборка и [проверка поставки](../scripts/app/check_supply_chain.py) сверяют с ними имя и метаданные wheel. Установщик контейнера проверяет контрольную сумму каждого собранного архива GDS и адаптера SOAP перед копированием.
 
 Для сборки независимого пакета `asc-soap-adapter` выполните из корня APS команду ниже. Готовый wheel появится в `build/wheels`.
 
