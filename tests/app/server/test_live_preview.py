@@ -112,13 +112,11 @@ def test_private_editor_preview_preserves_both_stores_and_orders_clients(live, m
         assert expired['status'] == 'clear' and 'files' not in expired
     root = '/api/v1/projects/' + project
     branch = root + '/branches/' + created['branch_id']
-    renamed = deepcopy(result['graph'])
-    renamed['name'] = 'another-observation'
-    revised = owner.post(branch + '/configure', json={'base_revision':created['revision'], 'entity':renamed,
-                         'source_origin':created['graph'], 'bindings':result['bindings']})
+    note = {'type':'DataProduct', 'name':'observation-note', 'format_id':'json', 'data':{'observer':'colleague'}}
+    revised = owner.post(branch + '/configure', json={'base_revision':created['revision'], 'entity':note})
     assert revised.status_code == 200, revised.text
     stale = owner.get(url, params=ask)
-    assert stale.status_code == 409 and stale.json()['details']['accepted_graph'] == renamed['name']
+    assert stale.status_code == 409 and stale.json()['details']['accepted_graph'] == created['graph']
     assert stale.json()['details']['current_revision'] == revised.json()['revision']
 
 
