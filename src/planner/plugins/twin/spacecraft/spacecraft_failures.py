@@ -17,7 +17,7 @@ from planner.plugins.twin.spacecraft.spacecraft_hardware import (
 )
 from planner.plugins.twin.spacecraft.spacecraft_links import STATION_FAULT
 from planner.plugins.twin.spacecraft.spacecraft_links import compile_station_events
-from planner.domain.propulsion import DUMP_FAILURE_KIND as DUMP_FAULT, compile_events as compile_dumps
+from planner.physics.spacecraft.propulsion import DUMP_FAILURE_KIND as DUMP_FAULT, compile_events as compile_dumps
 from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND as PARAMETER_FAULT
 from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import sampling_override
 

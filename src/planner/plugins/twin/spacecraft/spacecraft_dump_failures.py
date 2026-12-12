@@ -3,9 +3,11 @@
 import math
 
 from planner.domain import DynamicConstraintFeedback
-from planner.domain.propulsion import DUMP_FAILURE_KIND as KIND
-from planner.domain.propulsion import compile_events as compile_events
-from planner.domain.propulsion import stabilization_after_dump, stabilization_policies
+from planner.physics.spacecraft.propulsion import DUMP_FAILURE_KIND
+from planner.physics.spacecraft.propulsion import compile_events as compile_events
+from planner.physics.spacecraft.propulsion import stabilization_after_dump, stabilization_policies
+
+KIND = DUMP_FAILURE_KIND
 
 
 def repair_feedback(schedule):

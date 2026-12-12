@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from planner.domain import Violation
-from planner.domain.propulsion import propulsion_actions, stabilization_after_dump, stabilization_policies
+from planner.physics.spacecraft.propulsion import propulsion_actions, stabilization_after_dump, stabilization_policies
 
 
 def dump_feedback(schedule, telemetry):

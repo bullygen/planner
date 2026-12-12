@@ -9,13 +9,13 @@ import math
 from copy import deepcopy
 
 from planner.domain import Goals, ObservationGoal, Violation
-from planner.domain.propulsion import PROPULSION_KINDS as KINDS
-from planner.domain.propulsion import compile_events
-from planner.domain.propulsion import propulsion_actions as propulsion_actions
-from planner.domain.propulsion import stabilization_after_dump as stabilization_after_dump
+from planner.physics.spacecraft.propulsion import PROPULSION_KINDS, compile_events
+from planner.physics.spacecraft.propulsion import propulsion_actions as propulsion_actions
+from planner.physics.spacecraft.propulsion import stabilization_after_dump as stabilization_after_dump
 from planner.errors import PlannerError
 
 
+KINDS = PROPULSION_KINDS
 LINK_FIELDS = ("stabilization_goal_id", "dump_goal_id", "stabilization_policy", "delta_v_measure",
                "max_residual_wheel_momentum_nms", "max_angular_rate_rad_s", "soap",
                "target_quaternion_wxyz", "pointing_tolerance_rad", "requires_pointing",
