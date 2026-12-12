@@ -15,7 +15,8 @@ from planner.domain import TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.physics.astrometry.calibration import (
     CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector, calibration_time,
-    measurement_offsets, saved_catalogue, validate_calibration_requirements,
+    calibration_sources as calibration_sources, measurement_windows,
+    saved_catalogue, validate_calibration_requirements,
 )
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 
@@ -38,15 +39,6 @@ def calibration_request(goal):
     return request
 
 
-def _catalogue(scenario):
-    return saved_catalogue(scenario, "calibration")
-
-
-def calibration_sources(scenario):
-    """Канонические координаты калибраторов без изменения физического snapshot."""
-    return _catalogue(scenario).data["sources"] if scenario.scenario == "spacecraft" and scenario.config.get("calibration") else []
-
-
 def calibration_constraints(goals):
     """Производные L2 precedence, без записи новых ограничений в физический config."""
     rules = []
@@ -64,8 +56,11 @@ def calibration_constraints(goals):
 
 def calibration_options(scenario, science_goal):
     """Качество каталога и точные окна возраста измерений; видимость проверяет L3."""
-    request = calibration_request(science_goal)
-    catalogue = _catalogue(scenario)
+    return _options(scenario, science_goal, calibration_request(science_goal))
+
+
+def _options(scenario, science_goal, request):
+    catalogue = saved_catalogue(scenario, "calibration")
     source = next((s for s in scenario.config["sources"] if s["source_id"] == science_goal.target_id), None)
     if source is None:
         raise PlannerError("SOURCE_UNAVAILABLE", "Нет научного источника в каталоге")
@@ -95,15 +90,8 @@ def calibration_options(scenario, science_goal):
                 raise ValueError("windows/duration")
         except (KeyError, TypeError, ValueError) as error:
             raise PlannerError("CALIBRATION_CONTRACT_INVALID", "Проверьте длительность и границы интервалов калибратора", source_id=sid) from error
-        windows = [(a, min(b, scenario.horizon_s)) for a, b in windows if min(b, scenario.horizon_s) - a >= duration]
-        # Требуем измерения, пригодные на всём интервале калибровки, включая конец.
-        for band in request["bands"]:
-            measurement = calibrator["measurements"].get(band)
-            if not measurement:
-                windows = []
-                break
-            begin, end = measurement_offsets(measurement, request["max_measurement_age_days"], epoch)
-            windows = [(max(a, begin), min(b, end)) for a, b in windows if min(b, end) - max(a, begin) >= duration]
+        windows = [(a, min(b, scenario.horizon_s)) for a, b in windows]
+        windows = measurement_windows(windows, calibrator, request, epoch, duration)
         if not windows:
             rejected.append({"source_id": sid, "reasons": ["measurement_time_or_band"]})
             continue
@@ -154,7 +142,7 @@ def calibration_violations(schedule, *, allow_pending=False):
                 if allow_pending:
                     continue
                 raise PlannerError("CALIBRATION_MISSING", "Калибровочное действие отсутствует")
-            options, _ = calibration_options(schedule.scenario, goal)
+            options, _ = _options(schedule.scenario, goal, request)
             expected = next((o["goal"] for o in options if o["source"]["source_id"] == calibration.target_id), None)
             if (expected is None or calibration.kind != "calibration" or calibration.duration_s < expected.duration_s
                     or calibration.parameters != expected.parameters or set(calibration.resources) != set(expected.resources)

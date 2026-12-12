@@ -125,7 +125,7 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
     by_goal = {a.goal_id: a for a in executed}
     scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
     science, eop = config["science"], eop_values(config)
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import resolved_sources
+    from planner.physics.astrometry.calibration import resolved_sources
     sources = resolved_sources(scenario)
     for source in sources.values():
         source_coordinates(source)
@@ -258,6 +258,7 @@ class VisibilityObservationEngine:
                             "ground_array_contract": 'astrometry/ground_array.py',
                             'ariadna_inputs': 'astrometry/ariadna_inputs.py', 'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
                             'receiver_modes': '../twin/spacecraft/receiver_modes.py',
+                            'calibration_catalogue': '../../physics/astrometry/calibration.py',
                             'calibration_contract': '../scheduler/spacecraft/interferometry_calibration.py',
                             "station_availability": '../twin/spacecraft/spacecraft_links.py',
                             "ground_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py'}

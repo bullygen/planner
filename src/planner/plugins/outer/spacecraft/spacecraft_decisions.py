@@ -42,6 +42,7 @@ class SpacecraftRoll:
     IMPLEMENTATION_FILES = {'roll': '../../scheduler/spacecraft/spacecraft_roll.py',
         'orientation': '../../../physics/spacecraft/orientation.py', 'pointing': '../../twin/spacecraft/spacecraft_instrument.py',
         'sky_field': '../../../physics/spacecraft/sky_field.py',
+        'calibration_catalogue': '../../../physics/astrometry/calibration.py',
         'single_dish_calibration': '../../scheduler/spacecraft/spacecraft_calibration.py',
         'svlbi_calibration': '../../scheduler/spacecraft/interferometry_calibration.py'}
 

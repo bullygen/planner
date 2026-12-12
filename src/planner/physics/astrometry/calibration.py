@@ -160,6 +160,18 @@ def measurement_offsets(measurement, max_age_days, epoch):
     return max(offsets), min(offsets) + max_age_days * 86400.
 
 
+def measurement_windows(windows, calibrator, request, epoch, duration):
+    """Keep intervals that cover the full exposure in all requested bands."""
+    # Требуем измерения, пригодные на всём интервале калибровки, включая конец.
+    for band in request["bands"]:
+        measurement = calibrator["measurements"].get(band)
+        if not measurement:
+            return []
+        begin, end = measurement_offsets(measurement, request["max_measurement_age_days"], epoch)
+        windows = [(max(a, begin), min(b, end)) for a, b in windows]
+    return [(a, b) for a, b in windows if b - a >= duration]
+
+
 def _measurement_dates(measurement, max_age_days):
     """Все независимые даты качества и опорных измерений модели потока."""
     if type(max_age_days) not in (int, float) or not 0 <= max_age_days < math.inf:
@@ -216,6 +228,30 @@ def saved_catalogue(scenario, section):
     catalogue = require_catalogue(scenario.config.get(section, {}).get("catalogue"))
     validate_catalogue_frequencies(catalogue, scenario.config.get('receiver_bands'))
     return catalogue
+
+
+def calibration_sources(scenario):
+    """Канонические координаты калибраторов без изменения физического snapshot."""
+    return saved_catalogue(scenario, "calibration").data["sources"] if scenario.scenario == "spacecraft" and scenario.config.get("calibration") else []
+
+
+def svlbi_sources(scenario):
+    """Общие для L2/L4 координаты; физический snapshot сценария не изменяется."""
+    sources = {s["source_id"]: s for s in scenario.config["sources"]}
+    calibrators = None
+    if scenario.scenario == "svlbi" and scenario.config.get("svlbi_calibration"):
+        calibrators = saved_catalogue(scenario, "svlbi_calibration").data["sources"]
+        for source in calibrators:
+            previous = sources.get(source["source_id"])
+            if previous and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
+                raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом сценария")
+            sources[source["source_id"]] = source
+    return sources, calibrators
+
+
+def resolved_sources(scenario):
+    """Return all sources by ID for an interferometry observation."""
+    return svlbi_sources(scenario)[0]
 
 
 def validate_catalogue_frequencies(catalogue, receiver_bands):

@@ -112,6 +112,7 @@ def data_assessment(execution, dataset):
 
 def compile_events(scenario, failures, *, schedule=None):
     """Разрешить ID до запуска twin, сохранив общий MSB тип Action/Goal."""
+    calibrators = targets = None
     for event in failures:
         validate_event(event)
         if event['type'] == 'scan_failed':
@@ -129,15 +130,19 @@ def compile_events(scenario, failures, *, schedule=None):
         else:
             if not scenario.config.get('past_until_s', 0.) <= event['start_s'] < event['end_s'] <= scenario.horizon_s:
                 raise PlannerError('OBSERVATION_FAULT_INVALID', 'Интервал недоступности должен лежать в будущем горизонте')
-            calibrator_only = event['type'] == 'calibrator_unavailable'
-            known = set() if calibrator_only else {s['source_id'] for s in scenario.config.get('sources', [])}
-            from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
-            known.update(s['source_id'] for s in calibration_sources(scenario))
-            if scenario.config.get('svlbi_calibration'):
-                from planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue
-                known.update(s['source_id'] for s in catalogue(scenario).data['sources'])
-            if schedule is not None:
-                known.update(a.target_id for a in schedule.actions if not calibrator_only or a.kind in CALIBRATIONS)
+            if calibrators is None:
+                from planner.physics.astrometry.calibration import calibration_sources, saved_catalogue
+                calibrators = {s['source_id'] for s in calibration_sources(scenario)}
+                if scenario.config.get('svlbi_calibration'):
+                    catalogue = saved_catalogue(scenario, 'svlbi_calibration')
+                    calibrators.update(s['source_id'] for s in catalogue.data['sources'])
+                if schedule is not None:
+                    calibrators.update(a.target_id for a in schedule.actions if a.kind in CALIBRATIONS)
+            if event['type'] == 'target_unavailable' and targets is None:
+                targets = calibrators.union(s['source_id'] for s in scenario.config.get('sources', []))
+                if schedule is not None:
+                    targets.update(a.target_id for a in schedule.actions)
+            known = calibrators if event['type'] == 'calibrator_unavailable' else targets
             if set(event['source_ids']) - known:
                 raise PlannerError('OBSERVATION_FAULT_INVALID', 'Неизвестный источник в маске данных')
     return failures

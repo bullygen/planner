@@ -16,7 +16,8 @@ from planner.physics.antenna.antenna import visibility
 from planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
 from planner.physics.astrometry.calibration import (
     CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector, calibration_time,
-    measurement_offsets, saved_catalogue, validate_calibration_requirements,
+    resolved_sources as resolved_sources, svlbi_sources, measurement_windows,
+    saved_catalogue, validate_calibration_requirements,
 )
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.astrometry.geometry import unit_direction
@@ -43,18 +44,6 @@ def receiver_contract(contract, mode=None):
 def catalogue(scenario):
     """Читать сохранённую версию; сетевых запросов внутри планирования нет."""
     return saved_catalogue(scenario, "svlbi_calibration")
-
-
-def resolved_sources(scenario):
-    """Общие для L2/L4 координаты; физический snapshot сценария не изменяется."""
-    sources = {s["source_id"]: s for s in scenario.config["sources"]}
-    if scenario.scenario == "svlbi" and scenario.config.get("svlbi_calibration"):
-        for source in catalogue(scenario).data["sources"]:
-            previous = sources.get(source["source_id"])
-            if previous and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
-                raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом сценария")
-            sources[source["source_id"]] = source
-    return sources
 
 
 def calibration_request(goal, scenario):
@@ -86,8 +75,11 @@ def calibration_request(goal, scenario):
 def calibration_options(scenario, goals, original):
     """Калибровка выбранных наблюдений; обслуживание добавляется только по явной ссылке."""
     request = calibration_request(original, scenario)
-    sources = resolved_sources(scenario)
-    by_goal = {g.name: g for g in goals.get_items()}
+    return _options(scenario, {g.name: g for g in goals.get_items()}, original, request, svlbi_sources(scenario))
+
+
+def _options(scenario, by_goal, original, request, catalogue_data):
+    sources, calibrators = catalogue_data
     try:
         identifiers = original.parameters["calibrates_goal_ids"]
         if (not isinstance(identifiers, list) or not identifiers
@@ -105,7 +97,9 @@ def calibration_options(scenario, goals, original):
     config = scenario.config["svlbi_calibration"]
     epoch = calibration_time(scenario.epoch_utc)
     options, rejected = [], []
-    for source in catalogue(scenario).data["sources"]:
+    if calibrators is None:
+        calibrators = catalogue(scenario).data["sources"]
+    for source in calibrators:
         sid = source["source_id"]
         if request.get("source_id", sid) != sid or request["role"] not in source["roles"] or not source.get("enabled", True):
             rejected.append({"source_id": sid, "reasons": ["role_or_disabled_or_fixed_source"]})
@@ -131,14 +125,7 @@ def calibration_options(scenario, goals, original):
             raise PlannerError("SVLBI_CALIBRATION_CONTRACT_INVALID", "Заполните явный контракт скана калибратора", source_id=sid) from error
         original_windows = original.windows or [TimeWindow(name="horizon", start_s=0., end_s=scenario.horizon_s)]
         windows = [(max(a, w.start_s), min(b, w.end_s, scenario.horizon_s)) for a, b in windows for w in original_windows]
-        for band in request["bands"]:
-            measurement = source["measurements"].get(band)
-            if measurement is None:
-                windows = []
-                break
-            begin, end = measurement_offsets(measurement, request["max_measurement_age_days"], epoch)
-            windows = [(max(a, begin), min(b, end)) for a, b in windows]
-        windows = sorted(set((a, b) for a, b in windows if b - a >= duration))
+        windows = sorted(set(measurement_windows(windows, source, request, epoch, duration)))
         if not windows:
             rejected.append({"source_id": sid, "reasons": ["measurement_time_or_band_or_window"]})
             continue
@@ -204,6 +191,7 @@ Prefix без будущей calibration не объявляет её выпол
         # видимость станции для science/calibration — observation_geometry.
         # L2 и полный visibility L4 используют значение по умолчанию False.
         return errors
+    catalogue_data = None
     for action in schedule.actions:
         if action.kind != "calibration_scan":
             continue
@@ -217,7 +205,11 @@ Prefix без будущей calibration не объявляет её выпол
                 # Префикс нужен для физической пробы, а не для допуска научных
                 # данных. Полный план и L4 проверяют все связи без этого флага.
                 continue
-            options, _ = calibration_options(scenario, schedule.goals, goal)
+            request = calibration_request(goal, scenario)
+            if catalogue_data is None:
+                catalogue_data = svlbi_sources(scenario)
+            sources, _ = catalogue_data
+            options, _ = _options(scenario, goals, goal, request, catalogue_data)
             expected = next((o for o in options if o["source"]["source_id"] == action.target_id), None)
             service_id = goal.parameters.get("service_goal_id")
             support = by_goal.get(service_id)
@@ -228,8 +220,6 @@ Prefix без будущей calibration не объявляет её выпол
                     or action.duration_s != expected["goal"].duration_s
                     or expected["goal"].windows and not any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s for w in expected["goal"].windows)):
                 raise PlannerError("SVLBI_CALIBRATION_QUALITY_INVALID", "Калибратор, измерения или контракт не подходят этому скану")
-            sources = resolved_sources(scenario)
-            request = calibration_request(goal, scenario)
             stations = {s["station_id"]: s for s in scenario.config["stations"]}
             intervals = [action, *[by_goal[g] for g in action.parameters["calibrates_goal_ids"]]]
             for sid in request["required_station_ids"]:

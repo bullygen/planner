@@ -21,6 +21,7 @@ class SingleDishObservationEngine:
 
     SCENARIOS = ("spacecraft",)
     IMPLEMENTATION_FILES = {'observation_masks': 'spacecraft_masks.py', 'program_completion': 'spacecraft_programs.py',
+                            'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             'interval_coverage': '../../../physics/data_transport/coverage.py',
                             'program_labels': '../../scheduler/spacecraft/spacecraft_programs.py'}
     observation_assessment = staticmethod(masks.data_assessment)

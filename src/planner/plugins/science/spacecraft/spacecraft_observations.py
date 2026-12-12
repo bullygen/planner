@@ -29,7 +29,7 @@ def observation_context(entity):
     goals = (schedule or intent).goals.get_items()
     sources = {source['source_id']: source for source in scene.config.get('sources', [])}
     if any(goal.kind == 'calibration' for goal in goals):
-        from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
+        from planner.physics.astrometry.calibration import calibration_sources
         for source in calibration_sources(scene):
             previous = sources.get(source['source_id'])
             if previous is not None and any(previous.get(field) != source.get(field) for field in ('frame', 'ra_rad', 'dec_rad')):

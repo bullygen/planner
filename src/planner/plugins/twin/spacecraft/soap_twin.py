@@ -117,6 +117,7 @@ class SoapTwin:
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
                             "wheel_inputs": 'spacecraft_wheels.py', "transmitter_axes": 'transmitter_axes.py',
                             "orientation": '../../../physics/spacecraft/orientation.py', "instrument": 'spacecraft_instrument.py',
+                            'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             "ground_drive": '../antenna/ground_drive.py', "antenna_trace": '../antenna/antennaarray.py',
                             "antenna_kinematics": '../../../physics/antenna/antenna.py', "antenna_axis_motion": '../../../physics/antenna/antenna_motion.py',
                             "sky_field": '../../../physics/spacecraft/sky_field.py',

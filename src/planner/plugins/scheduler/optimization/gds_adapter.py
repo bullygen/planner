@@ -64,6 +64,7 @@ class GdsScheduler:
                             "spacecraft_parallel": '../spacecraft/spacecraft_parallel.py',
                             "downlink_streams": '../../twin/spacecraft/spacecraft_downlink.py',
                             "downlink_goals": '../spacecraft/spacecraft_downlink.py',
+                            'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             "spacecraft_calibration": '../spacecraft/spacecraft_calibration.py',
                             "svlbi_calibration": '../spacecraft/interferometry_calibration.py',
                             "svlbi_sequence": '../spacecraft/observation_sequence.py',
@@ -242,10 +243,11 @@ class GdsScheduler:
                 # Callback и final decode должны исполнять один и тот же frozen
                 # payload, даже когда требуемая экспозиция исходной цели короче.
                 goal.parameters = deepcopy(saved["parameters"])
-        sources = {s["source_id"]: s for s in source_rows}
         if scenario.scenario == "svlbi":
-            from planner.plugins.scheduler.spacecraft.interferometry_calibration import resolved_sources
+            from planner.physics.astrometry.calibration import resolved_sources
             sources = resolved_sources(scenario)
+        else:
+            sources = {s["source_id"]: s for s in source_rows}
         constraints = list(config.get("constraints", [])) + nested_precedences
         if _execution_order and window is None:
             declared = intent.provenance.get('system_program', {}).get('goal_declaration_order', ())

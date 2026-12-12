@@ -48,7 +48,7 @@ def ground_drive_trace(schedule, driver):
         if (any(key not in station for key in mechanical) or station.get('drive_mount') != 'AZEL'
                 or sid in delays and delays[sid].get('mount') != 'AZEL'):
             raise PlannerError('GROUND_DRIVE_INVALID','Для этой кинематики нужны механические входы и монтировка Az–El',station=sid)
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import resolved_sources
+    from planner.physics.astrometry.calibration import resolved_sources
     native = ScenarioSnapshot(name='ground-drives',scenario='antennaarray',epoch_utc=scene.epoch_utc,
         horizon_s=scene.horizon_s,time_quantum_s=scene.time_quantum_s,frame=scene.frame,seed=scene.seed,
         sandbox=scene.sandbox,profile=EngineProfile(name='ground-drives',twin='antenna'),
