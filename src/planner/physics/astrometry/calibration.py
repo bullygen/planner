@@ -5,10 +5,18 @@ from copy import deepcopy
 import numpy as np
 from astropy.time import TimeDelta
 
+from planner.domain.data import require_table
 from planner.errors import PlannerError
+from planner.physics.astrometry import CALIBRATION
+from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.astrometry.geometry import source_coordinates
 from planner.physics.astrometry.geometry import unit_direction
 from planner.physics.astrometry.time import utc_time
+
+
+CALIBRATION_ROLES = {"flux", "phase", "bandpass", "instrumental"}
+QUALITY_FIELDS = ("bands", "max_separation_deg", "minimum_flux_jy", "minimum_compactness",
+                  "max_fractional_variability", "max_measurement_age_days")
 
 
 class CalibrationSourceSelector:
@@ -66,10 +74,8 @@ transition_probe(source) должен вернуть success, duration_s и cert
 Выбор оптимален только среди рассмотренных допустимых калибраторов при этом
 входном состоянии; после изменения prefix сертификат нужно получить заново.
 """
-        from planner.plugins.science.data_products import require_product, CALIBRATION
-
-        catalogue = require_product(catalogue, CALIBRATION)
-        if role not in {"flux", "phase", "bandpass", "instrumental"}:
+        catalogue = require_catalogue(catalogue)
+        if role not in CALIBRATION_ROLES:
             raise PlannerError("CALIBRATION_CATALOGUE_INVALID", "Нужны каталог калибраторов и допустимая роль")
         sources = {s["source_id"]: s for s in catalogue.data["sources"]}
         accepted = [s for s in catalogue.data["sources"] if role in s["roles"]]
@@ -107,6 +113,11 @@ def measurement_evidence(measurement):
     свежей датой другого показателя. support_epochs_utc хранит даты измерений,
     поддерживающих оценку, если они известны отдельно от даты самой оценки.
     """
+    return deepcopy(_checked_evidence(measurement)[0])
+
+
+def _checked_evidence(measurement):
+    dates = []
     try:
         entries = measurement.get("quantity_evidence")
         if entries is None:
@@ -117,13 +128,13 @@ def measurement_evidence(measurement):
         for entry in entries.values():
             if not isinstance(entry["evidence_ref"], str) or not entry["evidence_ref"].strip():
                 raise ValueError("evidence_ref")
-            calibration_time(entry["epoch_utc"])
+            dates.append(calibration_time(entry["epoch_utc"]))
             support = entry.get("support_epochs_utc", [])
             if not isinstance(support, list):
                 raise ValueError("support epochs")
             for instant in support:
-                calibration_time(instant)
-        return deepcopy(entries)
+                dates.append(calibration_time(instant))
+        return entries, dates
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError("CALIBRATION_EVIDENCE_INVALID", "Нужны даты UTC и источники всех характеристик калибратора") from error
 
@@ -153,8 +164,7 @@ def _measurement_dates(measurement, max_age_days):
     """Все независимые даты качества и опорных измерений модели потока."""
     if type(max_age_days) not in (int, float) or not 0 <= max_age_days < math.inf:
         raise PlannerError("CALIBRATION_EVIDENCE_INVALID", "Возраст измерений должен быть конечным и неотрицательным")
-    return [calibration_time(instant) for entry in measurement_evidence(measurement).values()
-            for instant in [entry["epoch_utc"], *entry.get("support_epochs_utc", [])]]
+    return _checked_evidence(measurement)[1]
 
 
 def validate_calibration_requirements(*, bands, max_separation_deg, minimum_flux_jy,
@@ -171,3 +181,54 @@ def validate_calibration_requirements(*, bands, max_separation_deg, minimum_flux
         valid = False
     if not valid:
         raise PlannerError("CALIBRATION_REQUIREMENTS_INVALID", "Задайте конечные пороги качества и покрытие диапазонов калибратора")
+
+
+def _calibration_valid(product):
+    try:
+        ids = [s["source_id"] for s in product.data["sources"]]
+        if len(ids) != len(set(ids)) or any(not isinstance(v, str) or not v for v in ids):
+            return False
+        for source in product.data["sources"]:
+            if (source["frame"] != "ICRF" or not 0 <= source["ra_rad"] < 2 * math.pi
+                    or not -math.pi / 2 <= source["dec_rad"] <= math.pi / 2
+                    or not 0 <= source["priority"] < math.inf or not source["roles"]
+                    or not set(source["roles"]) <= CALIBRATION_ROLES
+                    or not source["measurements"] or type(source.get("enabled", True)) is not bool):
+                return False
+            for measurement in source["measurements"].values():
+                _checked_evidence(measurement)
+                if (not measurement["epoch_utc"] or not measurement["evidence_ref"]
+                        or not 0 <= measurement["flux_jy"] < math.inf
+                        or not 0 <= measurement["compact_fraction"] <= 1
+                        or not 0 <= measurement["fractional_variability"] < math.inf):
+                    return False
+        return True
+    except (KeyError, TypeError, ValueError, PlannerError):
+        return False
+
+
+def require_catalogue(value):
+    return require_table(value, CALIBRATION, "sources", validate=_calibration_valid)
+
+
+def saved_catalogue(scenario, section):
+    """Read the recorded catalogue and check any measured frequencies against the receiver."""
+    catalogue = require_catalogue(scenario.config.get(section, {}).get("catalogue"))
+    validate_catalogue_frequencies(catalogue, scenario.config.get('receiver_bands'))
+    return catalogue
+
+
+def validate_catalogue_frequencies(catalogue, receiver_bands):
+    """Известные частоты требуют RF контракта; остальным калибровкам он не навязан.
+
+    Смена RF границ не делает старую измеренную частоту совместимой с приёмником.
+    Если частота не задана, принадлежность измерения каталожной группе не
+    превращается в выдуманную частоту и не требует модели радиоприёмника.
+    """
+    for source in catalogue.data['sources']:
+        for band, measurement in source['measurements'].items():
+            records = [measurement.get('flux_estimate', {}),
+                       measurement.get('quantity_evidence', {}).get('flux_jy', {})]
+            for record in records:
+                if 'frequency_hz' in record:
+                    validate_frequency(receiver_bands, band, record['frequency_hz'])

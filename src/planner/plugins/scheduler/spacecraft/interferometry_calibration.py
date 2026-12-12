@@ -14,16 +14,13 @@ from planner.domain import TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import visibility
 from planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
-from planner.physics.astrometry.calibration import CalibrationSourceSelector
-from planner.physics.astrometry.calibration import calibration_time
-from planner.physics.astrometry.calibration import measurement_offsets
-from planner.physics.astrometry.calibration import validate_calibration_requirements
+from planner.physics.astrometry.calibration import (
+    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector, calibration_time,
+    measurement_offsets, saved_catalogue, validate_calibration_requirements,
+)
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.astrometry.geometry import unit_direction
 from planner.physics.spacecraft.orientation import attitude_for_target
-
-QUALITY_FIELDS = ("bands", "max_separation_deg", "minimum_flux_jy", "minimum_compactness",
-                  "max_fractional_variability", "max_measurement_age_days")
 
 
 def receiver_contract(contract, mode=None):
@@ -45,12 +42,7 @@ def receiver_contract(contract, mode=None):
 
 def catalogue(scenario):
     """Читать сохранённую версию; сетевых запросов внутри планирования нет."""
-    raw = scenario.config.get("svlbi_calibration", {}).get("catalogue")
-    from planner.plugins.science.data_products import require_product, CALIBRATION
-    from planner.plugins.science.astrometry.calibration_updates import validate_catalogue_frequencies
-    result = require_product(raw, CALIBRATION)
-    validate_catalogue_frequencies(result, scenario.config.get('receiver_bands'))
-    return result
+    return saved_catalogue(scenario, "svlbi_calibration")
 
 
 def resolved_sources(scenario):
@@ -71,7 +63,7 @@ def calibration_request(goal, scenario):
     try:
         stations = request["required_station_ids"]
         known = {s["station_id"] for s in scenario.config["stations"]}
-        if (request["role"] not in {"flux", "phase", "bandpass", "instrumental"}
+        if (request["role"] not in CALIBRATION_ROLES
                 or not isinstance(stations, list) or not stations
                 or any(not isinstance(s, str) or not s for s in stations)
                 or len(set(stations)) != len(stations) or set(stations) - known

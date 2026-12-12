@@ -6,6 +6,7 @@ from jsonschema import Draft202012Validator
 from msb_arch import NonEmpty, NotNone, invariant
 from referencing import Registry
 
+from planner.errors import PlannerError
 from planner.domain.models import ArtifactRef, Entity, ExperimentIntent
 
 
@@ -52,3 +53,18 @@ class CandidateSearchResult(Entity):
     """Дополнительные входы модели, необходимые для воспроизведения поиска."""
     candidates: list[dict] = []
     """Варианты, которые потребитель может преобразовать в задачи планирования."""
+
+
+def table_schema(*fields):
+    return {"type": "object", "required": list(fields), "additionalProperties": False,
+            "properties": {field: {"type": "array", "items": {"type": "object"}} for field in fields}}
+
+
+def require_table(value, format_id, *fields, validate):
+    """Check the stored format and table shape before calling its physical validator."""
+    product = DataProduct.from_dict(value) if isinstance(value, dict) else value
+    if not isinstance(product, DataProduct) or product.format_id != format_id:
+        raise PlannerError("DATA_FORMAT_MISMATCH", "Нужны данные требуемого формата", expected=format_id)
+    if not Draft202012Validator(table_schema(*fields)).is_valid(product.data) or not validate(product):
+        raise PlannerError("DATA_CONTENT_INVALID", "Данные не проходят проверку физического формата", format_id=format_id)
+    return product

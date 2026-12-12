@@ -15,7 +15,7 @@ from planner.plugins.science.data_products import require_product, CALIBRATION, 
 from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from planner.errors import PlannerError
-from planner.physics.astrometry.calibration import calibration_time
+from planner.physics.astrometry.calibration import calibration_time, validate_catalogue_frequencies
 from planner.physics.astrometry.calibration import measurement_evidence
 from planner.storage.local_project_store import digest
 
@@ -106,19 +106,3 @@ def with_calibration_catalogue(intent, catalogue):
     }
     result.name = "intent-calibration-" + digest(result.to_dict())[:20]
     return result
-
-
-def validate_catalogue_frequencies(catalogue, receiver_bands):
-    """Известные частоты требуют RF контракта; остальным калибровкам он не навязан.
-
-    Смена RF границ не делает старую измеренную частоту совместимой с приёмником.
-    Если частота не задана, принадлежность измерения каталожной группе не
-    превращается в выдуманную частоту и не требует модели радиоприёмника.
-    """
-    for source in catalogue.data['sources']:
-        for band, measurement in source['measurements'].items():
-            records = [measurement.get('flux_estimate', {}),
-                       measurement.get('quantity_evidence', {}).get('flux_jy', {})]
-            for record in records:
-                if 'frequency_hz' in record:
-                    validate_frequency(receiver_bands, band, record['frequency_hz'])

@@ -5,45 +5,14 @@
 """
 
 import hashlib
-import math
 from copy import deepcopy
 
-from planner.domain.data import DataProduct
+from planner.domain.data import DataProduct, require_table, table_schema as _schema
+from planner.physics.astrometry import CALIBRATION
 from planner.errors import PlannerError
 
 ICRF3 = "icrf3-sources-1.0"
-CALIBRATION = "calibration-catalogue-1.0"
 FLUX = "alma-flux-1.0"
-
-
-def _schema(*fields):
-    return {"type": "object", "required": list(fields), "additionalProperties": False,
-            "properties": {field: {"type": "array", "items": {"type": "object"}} for field in fields}}
-
-
-def _calibration_valid(product):
-    from planner.physics.astrometry.calibration import measurement_evidence
-    try:
-        ids = [s["source_id"] for s in product.data["sources"]]
-        if len(ids) != len(set(ids)) or any(not isinstance(v, str) or not v for v in ids):
-            return False
-        for source in product.data["sources"]:
-            if (source["frame"] != "ICRF" or not 0 <= source["ra_rad"] < 2 * math.pi
-                    or not -math.pi / 2 <= source["dec_rad"] <= math.pi / 2
-                    or not 0 <= source["priority"] < math.inf or not source["roles"]
-                    or not set(source["roles"]) <= {"flux", "phase", "bandpass", "instrumental"}
-                    or not source["measurements"] or type(source.get("enabled", True)) is not bool):
-                return False
-            for measurement in source["measurements"].values():
-                measurement_evidence(measurement)
-                if (not measurement["epoch_utc"] or not measurement["evidence_ref"]
-                        or not 0 <= measurement["flux_jy"] < math.inf
-                        or not 0 <= measurement["compact_fraction"] <= 1
-                        or not 0 <= measurement["fractional_variability"] < math.inf):
-                    return False
-        return True
-    except (KeyError, TypeError, ValueError, PlannerError):
-        return False
 
 
 def _flux_valid(product):
@@ -57,18 +26,14 @@ def _flux_valid(product):
 
 def require_product(value, format_id):
     """Проверить формат и физические входы, в том числе после JSON roundtrip."""
-    product = DataProduct.from_dict(value) if isinstance(value, dict) else value
-    if not isinstance(product, DataProduct) or product.format_id != format_id:
-        raise PlannerError("DATA_FORMAT_MISMATCH", "Нужны данные требуемого формата", expected=format_id)
-    fields = {ICRF3: ("sources",), CALIBRATION: ("sources",), FLUX: ("requests", "responses", "estimates")}[format_id]
-    from jsonschema import Draft202012Validator
-    valid = Draft202012Validator(_schema(*fields)).is_valid(product.data)
-    valid = valid and (format_id != CALIBRATION or _calibration_valid(product))
-    valid = valid and (format_id != FLUX or _flux_valid(product))
-    valid = valid and (format_id != ICRF3 or "source" in product.artifacts)
-    if not valid:
-        raise PlannerError("DATA_CONTENT_INVALID", "Данные не проходят проверку физического формата", format_id=format_id)
-    return product
+    if format_id == CALIBRATION:
+        from planner.physics.astrometry.calibration import require_catalogue
+        return require_catalogue(value)
+    if format_id == FLUX:
+        return require_table(value, FLUX, "requests", "responses", "estimates", validate=_flux_valid)
+    if format_id == ICRF3:
+        return require_table(value, ICRF3, "sources", validate=lambda product: "source" in product.artifacts)
+    raise PlannerError("DATA_FORMAT_MISMATCH", "Нужны данные требуемого формата", expected=format_id)
 
 
 def antenna_catalogue(*, name, artifact, sources=None, provenance=None):

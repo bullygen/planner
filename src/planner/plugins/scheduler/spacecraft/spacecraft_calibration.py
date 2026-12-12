@@ -13,21 +13,18 @@ from astropy.time import TimeDelta
 
 from planner.domain import TimeWindow, Violation
 from planner.errors import PlannerError
-from planner.physics.astrometry.calibration import CalibrationSourceSelector
-from planner.physics.astrometry.calibration import calibration_time
-from planner.physics.astrometry.calibration import measurement_offsets
-from planner.physics.astrometry.calibration import validate_calibration_requirements
+from planner.physics.astrometry.calibration import (
+    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector, calibration_time,
+    measurement_offsets, saved_catalogue, validate_calibration_requirements,
+)
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
-
-QUALITY_FIELDS = ("bands", "max_separation_deg", "minimum_flux_jy", "minimum_compactness",
-                  "max_fractional_variability", "max_measurement_age_days")
 
 
 def calibration_request(goal):
     """Научные пороги и допустимый разрыв задаются пользователем, без скрытых defaults."""
     request = goal.parameters.get("calibration_request", {})
     try:
-        if (request["role"] not in {"flux", "phase", "bandpass", "instrumental"}
+        if (request["role"] not in CALIBRATION_ROLES
                 or request["position"] not in {"before", "after"}
                 or any(isinstance(request[k], bool) or not math.isfinite(request[k])
                        for k in ("min_gap_s", "max_gap_s"))
@@ -42,12 +39,7 @@ def calibration_request(goal):
 
 
 def _catalogue(scenario):
-    raw = scenario.config.get("calibration", {}).get("catalogue")
-    from planner.plugins.science.data_products import require_product, CALIBRATION
-    from planner.plugins.science.astrometry.calibration_updates import validate_catalogue_frequencies
-    result = require_product(raw, CALIBRATION)
-    validate_catalogue_frequencies(result, scenario.config.get('receiver_bands'))
-    return result
+    return saved_catalogue(scenario, "calibration")
 
 
 def calibration_sources(scenario):
