@@ -272,5 +272,3 @@ def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
     json.dumps(result, allow_nan=False)
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
-
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency

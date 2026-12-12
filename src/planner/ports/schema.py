@@ -26,7 +26,18 @@ def validate_record(value, validator, *, code, invalid_json, invalid_schema, all
         raise PlannerError(code, invalid_json) from error
     errors = validator.iter_errors(value)
     if all_paths:
-        paths = [list(error.absolute_path) for error in errors]
+        paths = []
+        reported = set()
+        for error in errors:
+            path = list(error.absolute_path)
+            if error.validator != 'required':
+                paths.append(path)
+                continue
+            # jsonschema reports the parent once per missing key. Read each rule once per object.
+            rule = (tuple(path), tuple(error.absolute_schema_path))
+            if rule not in reported:
+                paths.extend([*path, key] for key in error.validator_value if key not in error.instance)
+                reported.add(rule)
         if paths:
             raise PlannerError(code, invalid_schema, paths=paths)
     else:

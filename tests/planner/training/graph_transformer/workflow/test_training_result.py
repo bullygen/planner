@@ -5,53 +5,15 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from planner.domain import BenchmarkRun, DatasetManifest
-from planner.plugins.training.core.storage import by_role, publish_json, read_json
-from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
+from planner.domain import DatasetManifest
+from planner.errors import PlannerError
+from planner.plugins.training.core.storage import by_role, read_json
 from planner.plugins.training.graph_transformer.workflow.results import (
     begin_training_context,
     training_hardware,
     training_result,
     validate_training_result,
 )
-from tests.planner.training.graph_transformer.model.test_model_contract import registry_fixture
-
-
-@pytest.fixture
-def result_fixture(registry_fixture, monkeypatch):
-    from planner.runtime import provenance
-    planner, make_run = registry_fixture
-    run = make_run()
-    contract = read_json(planner, by_role(run, 'model-contract'))
-    versions = contract['versions']
-    monkeypatch.setattr(provenance, 'software_manifest', lambda **kwargs: versions)
-    from planner.plugins.training.graph_transformer.evaluation import approval
-    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: versions)
-    run.metrics = {'history': [
-        {'stage': 'gds_imitation_pretrain', 'epoch': epoch, 'train': {'loss': loss, 'label_counts': {'policy': 1} if epoch else {}}, 'validation': {'loss': loss + .1}}
-        for epoch, loss in [(0, 2.), (1, 1.), (2, 3.)]],
-        'parameters': contract['parameter_count'], 'wall_s': 0.5, 'best': {'gds_imitation_pretrain': {'epoch': 1, 'loss': 1.1}}}
-    resume = planner.artifact_store.put_artifact(planner.project.name, b'opaque resume fixture', role='training-resume')
-    run.artifacts += [resume, publish_json(planner, 'training-metrics', run.metrics)]
-    context = begin_training_context(planner, NS(name='fixture-dataset'), run.config, versions, {'device': 'fixture_cpu'})
-    context['run_metadata']['started_at'] = '2026-01-01T00:00:00Z'
-    context['run_metadata']['finished_at'] = '2026-01-01T00:00:01Z'
-    run.provenance = {'training_result_context': context}
-    planner.project.add_item(run)
-    run = planner.project.get_item(run.name)
-    def benchmark(role, *, passed=True, fresh=True, summary=True):
-        from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import admission_evidence
-        evidence = admission_evidence(role, model_hash=contract['weights_sha256'],
-            dataset_hash=contract['training_dataset_id'], versions=versions if fresh else {'older': True}, passed=passed)
-        metrics = evidence['metrics']
-        reference = publish_json(planner, 'fixture-benchmark-results', evidence)
-        references = [reference] + ([publish_summary(planner, evidence, reference)] if summary else [])
-        value = BenchmarkRun(name='benchmark-' + role, metrics=metrics, configuration=evidence['configuration'],
-            model_hash=evidence['model_hash'], dataset_hash=evidence['dataset_hash'], artifacts=references,
-            records=[{'must_not_load': True}], provenance={'results_ref': reference.to_dict()})
-        planner.project.add_item(value)
-        return planner.project.get_item(value.name)
-    return planner, run, benchmark
 
 
 def test_canonical_report_uses_selected_epoch_and_marks_unmeasured_splits(result_fixture, monkeypatch):
@@ -204,15 +166,27 @@ def test_cuda_hardware_metadata_uses_selected_device_only():
     assert value['cuda'] == {'index': 3, 'name': 'fixture GPU', 'total_memory_bytes': 123, 'compute_capability': [8, 0]}
 
 
-@pytest.mark.parametrize('field', ['schema_version', 'training_run_id', 'project_id', 'pipeline_id', 'dataset_id',
-    'model_contract', 'training_config', 'checkpoints', 'metrics', 'benchmark', 'simulator_provenance',
-    'artifacts', 'run_metadata', 'promotion_recommendation'])
-def test_result_requires_every_specification_field(result_fixture, field):
+def test_result_requires_every_specification_field(result_fixture):
+    required = {
+        'schema_version', 'training_run_id', 'project_id', 'pipeline_id', 'dataset_id', 'model_contract',
+        'training_config', 'checkpoints', 'metrics', 'benchmark', 'simulator_provenance', 'artifacts',
+        'run_metadata', 'promotion_recommendation', 'recommendation_reasons',
+    }
+    with pytest.raises(PlannerError, match='1554_TRAINING_RESULT_INVALID') as error:
+        validate_training_result({})
+    assert sorted(error.value.details['paths']) == [[key] for key in sorted(required)]
     planner, run, _ = result_fixture
     value = training_result(planner, run)
-    del value[field]
-    with pytest.raises(Exception, match='TRAINING_RESULT_INVALID'):
+    # Change only the checkpoint list, leaving the same references in artifacts intact.
+    value['checkpoints'] = deepcopy(value['checkpoints'])
+    del value['checkpoints'][0]['role']
+    del value['checkpoints'][1]['role']
+    value['run_metadata']['seeds'] = ['invalid']
+    with pytest.raises(PlannerError, match='1554_TRAINING_RESULT_INVALID') as error:
         validate_training_result(value)
+    assert sorted(error.value.details['paths']) == [
+        ['checkpoints', 0, 'role'], ['checkpoints', 1, 'role'], ['run_metadata', 'seeds', 0],
+    ]
 
 
 @pytest.mark.parametrize('change', ['id', 'seed', 'commit', 'weights', 'date', 'order', 'recommendation', 'nonfinite'])

@@ -8,7 +8,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.optimization import learned, nsga
 from planner.plugins.training.graph_transformer.evaluation import outer_benchmark
 from planner.plugins.training.graph_transformer.inference import engine as inference
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import DEFINITIONS, configuration
+from tests.fixtures.benchmark import DEFINITIONS, configuration
 from tests.planner.training.graph_transformer.inference.test_training_outer_fallback import outer_fixture
 
 
@@ -138,5 +138,4 @@ def test_generic_selector_also_requires_integral_pool_size(outer_fixture, value)
     assert not data.directory.exists() and not data.algorithms
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture  # noqa: F401 - pytest fixture dependency

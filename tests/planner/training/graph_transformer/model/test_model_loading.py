@@ -31,7 +31,7 @@ def checkpoint(tmp_path):
         path = tmp_path / "weights.pt"
         torch.save({"model": saved}, path)
         weights = store.put_artifact_file(planner.project.name, path, role="model-weights")
-        from tests.planner.training.graph_transformer.model.test_model_contract import complete_contract
+        from tests.fixtures.training import complete_contract
         contract = complete_contract(weights_sha256=weights.sha256, architecture=architecture,
                                      parameter_count=sum(value.numel() for value in model.parameters()))
         if contract_change:

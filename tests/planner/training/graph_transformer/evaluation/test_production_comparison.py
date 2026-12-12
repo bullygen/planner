@@ -26,7 +26,7 @@ def planner_fixture(tmp_path):
 
 
 def register_previous(planner, name="prior", role="l1", dataset="d"):
-    from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import admission_evidence, save_benchmark
+    from tests.fixtures.benchmark import admission_evidence, save_benchmark
     evidence = admission_evidence(role, model_hash=name + '-weights', dataset_hash=dataset, versions={'code': 'old'})
     benchmark = save_benchmark(planner, evidence)
     previous = ModelRegistryEntry(name=name, state="PRODUCTION", contract={"weights_sha256": evidence["model_hash"],

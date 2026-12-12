@@ -27,7 +27,6 @@ from planner.plugins.training.graph_transformer.workflow.project import SaveTrai
 from planner.plugins.training.graph_transformer.workflow.project_files import DIRECTORIES, SaveTrainingFiles
 
 from planner.storage.local_project_store import ProjectStore, file_digest
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
 @pytest.fixture

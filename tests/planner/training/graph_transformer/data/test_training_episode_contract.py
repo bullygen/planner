@@ -24,7 +24,6 @@ from planner.plugins.training.graph_transformer.data.episodes import episode_rec
 from planner.plugins.training.graph_transformer.data.episodes import pack_masks, unpack_masks
 
 from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
 @pytest.fixture

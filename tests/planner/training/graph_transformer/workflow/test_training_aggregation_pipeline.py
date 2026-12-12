@@ -103,5 +103,4 @@ def test_public_dataset_and_aggregation_preserve_holdout_and_physical_outcomes(r
     assert {row['split'] for row in prefixes[-6:]} == {'train'}
     assert len(index(planner, merged, 'ranking-index')) == merged.manifest['ranking_pair_count']
 
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
 from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

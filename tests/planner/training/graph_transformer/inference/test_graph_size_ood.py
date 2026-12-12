@@ -10,10 +10,8 @@ from planner.plugins.training.graph_transformer.inference.graph_size_ood import 
     empty_ranges,
     validate_ranges,
 )
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture
-from tests.planner.training.graph_transformer.model.test_model_contract import registry_fixture
 
 
 def graph(*, nodes=3, edges=4, goals=2, scenario='laboratory'):
@@ -105,7 +103,7 @@ def test_model_contract_copies_validation_reference_without_aliasing():
         build_model_contract,
         validate_model_contract,
     )
-    from tests.planner.training.graph_transformer.model.test_model_contract import contract_inputs
+    from tests.fixtures.training import contract_inputs
     manifest, _, arguments = contract_inputs()
     manifest['validation_graph_size'] = ranges()
     contract = build_model_contract(manifest, **arguments)

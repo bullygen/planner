@@ -9,7 +9,6 @@ import pytest
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.data import episodes
 from planner.plugins.training.graph_transformer.data import rollouts as evaluation
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
 
 from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain

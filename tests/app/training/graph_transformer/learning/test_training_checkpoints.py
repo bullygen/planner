@@ -12,7 +12,6 @@ import pytest
 import torch
 from planner.plugins.training.graph_transformer.learning import trainer as learning
 from tests.app.fixtures.training import smoke_training_configuration
-from tests.app.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
 @pytest.fixture

@@ -152,7 +152,7 @@ def test_sources_survive_manifest_model_and_cannot_merge_different_producers(rea
         build_model_contract,
         validate_model_contract,
     )
-    from tests.planner.training.graph_transformer.model.test_model_contract import contract_inputs
+    from tests.fixtures.training import contract_inputs
     first, second = {}, {}
     episode, _ = ready_episode.make(ready_episode.labels)
     add_sources(first, episode)
@@ -195,7 +195,7 @@ def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(read
     from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
     from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
     from planner.storage.local_project_store import digest
-    from tests.planner.training.graph_transformer.model.test_model_contract import contract_inputs
+    from tests.fixtures.training import contract_inputs
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)
     simulated = data.planner.simulate_training(data.selected)
@@ -219,5 +219,4 @@ def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(read
         validate_dataset_manifest(bad)
     assert data.calls == [('twin', 42), ('twin', 43)]
 
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
 from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

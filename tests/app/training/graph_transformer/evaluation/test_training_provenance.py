@@ -8,23 +8,8 @@ import json
 
 import pytest
 
-from planner.domain import DatasetManifest
 from planner.plugins.training.core.storage import by_role, read_json
-from tests.app.training.graph_transformer.evaluation.benchmark_fixtures import register_with_literal_benchmark
-from tests.app.training.graph_transformer.model.test_model_contract import registry_fixture
-
-
-@pytest.fixture
-def recorded_training(registry_fixture, monkeypatch):
-    """MSB вызывает тот же Train handler, но не optimizer или научные модели."""
-    from planner.plugins.training.graph_transformer.learning import trainer as learning
-    planner, make_run = registry_fixture
-    run = make_run()
-    dataset = DatasetManifest(name='fixture-dataset', manifest=run.dataset_manifest,
-                              artifacts=[by_role(run, 'dataset-manifest')])
-    planner.project.add_item(dataset)
-    monkeypatch.setattr(learning, 'train_model', lambda *args: run.clone())
-    return planner, planner.project.get_item(dataset.name), run
+from tests.fixtures.benchmark import register_with_literal_benchmark
 
 
 @pytest.fixture

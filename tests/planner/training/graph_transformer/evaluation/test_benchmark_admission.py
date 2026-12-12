@@ -17,7 +17,7 @@ from planner.plugins.training.graph_transformer.evaluation.production_comparison
     regression_metrics,
 )
 from planner.storage.local_project_store import ProjectStore
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import admission_evidence, ranking, save_benchmark
+from tests.fixtures.benchmark import admission_evidence, ranking, save_benchmark
 
 
 @pytest.mark.parametrize('role', ['l1', 'l2'])

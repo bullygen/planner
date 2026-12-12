@@ -136,7 +136,3 @@ def manifest_factory(tmp_path, monkeypatch):
         teacher = TeacherPlans(name=prefix, instances_ref=instance_ref, artifacts=[plan_ref], configuration={'fixture': True})
         return planner.build_dataset(teacher, max_pairs_per_instance=0), teacher
     return planner, make
-
-__test__ = False
-
-from tests.app.training.graph_transformer.model.test_model_contract import registry_fixture  # noqa: F401 - pytest fixture dependency

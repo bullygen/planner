@@ -7,7 +7,7 @@ import pytest
 
 from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.evaluation import outer_benchmark as outer
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import DEFINITIONS, FRONT, admission_evidence, configuration, ranking, records, save_benchmark
+from tests.fixtures.benchmark import DEFINITIONS, FRONT, admission_evidence, configuration, ranking, records, save_benchmark
 
 
 def test_hypervolume_uses_min_max_signs_and_fixed_units():

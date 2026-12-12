@@ -37,7 +37,7 @@ from planner.plugins.training.graph_transformer.model.graph import (
     build_graph,
     prefix_state,
 )
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain, manifest_factory
+from tests.fixtures.dataset import FixtureTrainingDomain
 
 
 class LaboratoryDomain(FixtureTrainingDomain):

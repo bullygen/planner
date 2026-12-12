@@ -11,7 +11,7 @@ from planner.plugins.training.graph_transformer.evaluation.benchmark_gates impor
     validate_gate_evidence,
 )
 from planner.plugins.training.graph_transformer.inference import engine as inference
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import admission_evidence, ranking
+from tests.fixtures.benchmark import admission_evidence, ranking
 
 
 @pytest.mark.parametrize('value', [None, True, '0.9', 0., -.1, 1.1, float('nan'), float('inf')])

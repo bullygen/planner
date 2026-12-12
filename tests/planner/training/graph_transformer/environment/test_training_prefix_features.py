@@ -12,7 +12,7 @@ from planner.plugins.training.graph_transformer.environment.adapters import (
     SpacecraftTrainingDomain,
 )
 from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES, prefix_state
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain
+from tests.fixtures.dataset import FixtureTrainingDomain
 
 
 def values(adapter, *, scenario='laboratory', config=None, prefix=(), telemetry=()):

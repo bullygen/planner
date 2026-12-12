@@ -188,7 +188,7 @@ def test_science_origin_survives_public_dataset_and_model_contract(ready_evaluat
     from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
     from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
     from planner.storage.local_project_store import digest
-    from tests.planner.training.graph_transformer.model.test_model_contract import contract_inputs
+    from tests.fixtures.training import contract_inputs
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)
     evaluated = data.planner.run_science_generator(data.planner.simulate_training(data.selected))
@@ -237,5 +237,3 @@ def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(re
     second = {}; add_sources(second, other)
     with pytest.raises(PlannerError, match='LABEL_SOURCE_CONFLICT'):
         merge_sources(first, second)
-
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

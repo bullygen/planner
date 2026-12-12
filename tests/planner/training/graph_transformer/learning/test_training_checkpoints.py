@@ -18,7 +18,6 @@ from planner.plugins.training.core.storage import by_role, read_json
 from planner.plugins.training.graph_transformer.learning import checkpoints, optimization
 from planner.plugins.training.graph_transformer.learning import trainer as learning
 from tests.planner.fixtures.training import smoke_training_configuration
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
 def literal_state(epoch, plan, losses):

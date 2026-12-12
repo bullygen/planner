@@ -175,7 +175,7 @@ def test_native_counter_is_explicit_and_integral(runtime_fixture, value):
 
 def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fixture, tmp_path):
     from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import run_method
-    from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import configuration
+    from tests.fixtures.benchmark import configuration
     data = runtime_fixture
     data.planner.registry.engines['twin', 'fixture-twin'].simulate_nominal = lambda *args: None
     original = deepcopy(data.intent.to_dict())
@@ -209,7 +209,7 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
         run_previous,
     )
-    from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import configuration, ranking
+    from tests.fixtures.benchmark import configuration, ranking
     data = runtime_fixture
     rows = []
     for name, split in [('a', 'test'), ('b', 'test'), ('ood', 'ood_test')]:
@@ -250,5 +250,3 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     assert record['previous']['baseline_engine']['plugin_id'] == 'laboratory-baseline'
     assert record['previous']['full_native_calls'] == record['previous']['twin_calls'] == 1
     assert all(name != 'soap' for kind, name in data.planner.registry.engines)
-
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

@@ -249,7 +249,6 @@ def test_aggregation_uses_same_registered_teacher_and_preserves_metadata(teacher
     assert output.configuration['dataset_aggregation'] == config
     assert not list(data.planner.run_directory.glob('active-selection-*.sqlite*'))
 
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency
 
 
 def test_perturbations_of_physical_teacher_use_the_selected_twin(teacher_fixture, monkeypatch):

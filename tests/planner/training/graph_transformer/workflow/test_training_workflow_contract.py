@@ -161,8 +161,8 @@ def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkey
     from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
     from planner.plugins.training.graph_transformer.workflow import results
     from planner.plugins.training.graph_transformer.workflow.pipelines import training_pipeline
-    from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import benchmark_for_training
-    from tests.planner.training.graph_transformer.model.test_model_contract import contract_inputs
+    from tests.fixtures.benchmark import benchmark_for_training
+    from tests.fixtures.training import contract_inputs
     planner, source, calls = workflow
     manifest, config, arguments = contract_inputs()
     weights = planner.artifact_store.put_artifact(planner.project.name, b'opaque workflow fixture', role='model-weights')

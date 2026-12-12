@@ -16,7 +16,6 @@ from planner.plugins.training.core.storage import (
 
 from planner.plugins.training.graph_transformer.data.partitions import partition_index, require_training_splits, training_rows
 from planner.plugins.training.graph_transformer.data.production import physical_identity
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
 def input_record(planner, identity, family, split, *, physical='fixture'):

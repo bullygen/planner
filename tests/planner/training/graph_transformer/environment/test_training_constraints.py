@@ -358,5 +358,3 @@ def test_measured_dynamic_feedback_reaches_external_repair_before_final_validati
     result = planner.evaluate(data.intent, repair_limit=1)
     assert result.feasible and result.objectives == {'score': 7.}
     assert calls == ['L3', 'feedback', 'L3', 'L4']
-
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

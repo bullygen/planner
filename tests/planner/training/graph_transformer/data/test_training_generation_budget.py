@@ -66,5 +66,3 @@ def test_invalid_family_layout_and_budgets_fail_explicitly(damage):
     if damage == 'missing_seed': del config['families'][-1]['seed']
     with pytest.raises(PlannerError, match='TRAINING_'):
         generation_size(config)
-
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

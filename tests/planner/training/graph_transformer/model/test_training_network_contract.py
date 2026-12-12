@@ -175,5 +175,3 @@ def test_beam_search_uses_model_and_external_masks_with_strict_small_budget(inpu
         assert {tuple(action.goal_id for action in proposal['actions']) for proposal in proposals} == {ids, ids[::-1]}
         assert all(proposal['log_probability'] == pytest.approx(-math.log(2.)) for proposal in proposals)
     assert all(parameter.grad is None for parameter in model.parameters())
-
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory  # noqa: F401 - pytest fixture dependency

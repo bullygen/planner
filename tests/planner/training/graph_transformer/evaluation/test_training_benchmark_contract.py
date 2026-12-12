@@ -14,7 +14,7 @@ from planner.plugins.training.graph_transformer.evaluation.production_comparison
 from planner.plugins.training.graph_transformer.inference import engine as inference
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import admission_evidence, configuration, ranking
+from tests.fixtures.benchmark import admission_evidence, configuration, ranking
 
 
 @pytest.mark.parametrize('search', [None, {}, {'fallback': None, 'ood': None},
@@ -91,7 +91,6 @@ def test_public_benchmark_keeps_pre_model_rejection_and_resumes_records(runtime_
     assert not repeated.metrics['passed']
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency
 
 
 def test_l3_exception_preserves_l2_and_leaves_measurements_unknown(runtime_fixture):

@@ -18,7 +18,7 @@ from planner.plugins.training.graph_transformer.metrics.rollout_records import (
 )
 from planner.plugins.twin.uncertainty import assess_ensemble
 from planner.storage.payloads import hydrate
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import FixtureTrainingDomain, manifest_factory
+from tests.fixtures.dataset import FixtureTrainingDomain
 
 
 def recorder_for(planner, registry, plan):

@@ -191,5 +191,3 @@ def test_public_learned_l1_l2_loop_archives_actual_evaluation_not_prediction(out
     assert all(abs(float(value)) != 999. for algorithm in data.algorithms for record in algorithm.told for value in record['F'].flat)
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
-
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency

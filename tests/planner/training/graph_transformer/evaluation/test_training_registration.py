@@ -8,8 +8,7 @@ from planner.plugins.training.graph_transformer.model.model_artifacts import (
     candidate_from_training,
     resolve_candidate,
 )
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import benchmark_for_training
-from tests.planner.training.graph_transformer.model.test_model_contract import registry_fixture
+from tests.fixtures.benchmark import benchmark_for_training
 
 
 def test_preparing_candidate_checks_artifacts_without_registration(registry_fixture):

@@ -259,7 +259,7 @@ def test_optimizer_and_benchmark_share_requested_archive_preferences(outer_fixtu
 def test_public_archive_preferences_require_matching_production_benchmark(outer_protocol, monkeypatch, matching):
     from planner.plugins.outer.optimization.learned import outer_search_contract
     from planner.plugins.training.graph_transformer.evaluation import approval
-    from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import DEFINITIONS, admission_evidence, save_benchmark
+    from tests.fixtures.benchmark import DEFINITIONS, admission_evidence, save_benchmark
     data = outer_protocol
     data.intent.scenario.config['objectives'] = [dict(name=name, source='science', metric=name, **spec)
                                                 for name, spec in DEFINITIONS.items()]
@@ -307,5 +307,3 @@ def test_msb_rejects_other_intent_and_conflicting_argument_sources(outer_protoco
     assert not data.loads and not data.events
 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency
-
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import manifest_factory  # noqa: F401 - pytest fixture dependency

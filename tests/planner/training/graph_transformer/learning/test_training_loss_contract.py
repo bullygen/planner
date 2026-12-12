@@ -9,7 +9,6 @@ import torch
 
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.learning import trainer as learning
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 
 
 def policy_output(monkeypatch):

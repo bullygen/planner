@@ -14,10 +14,9 @@ from planner.plugins.training.graph_transformer.metrics.label_sources import (
     merge_sources,
     trained_usage,
 )
-from tests.planner.training.graph_transformer.data.test_dataset_manifest import manifest_factory
 from tests.planner.training.graph_transformer.data.test_training_episode_contract import ready_episode
-from tests.planner.training.graph_transformer.evaluation.benchmark_fixtures import register_with_literal_benchmark
-from tests.planner.training.graph_transformer.model.test_model_contract import complete_contract, contract_inputs, registry_fixture
+from tests.fixtures.benchmark import register_with_literal_benchmark
+from tests.fixtures.training import complete_contract, contract_inputs
 
 
 def science_episode(data, fidelity):
