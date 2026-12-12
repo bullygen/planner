@@ -646,7 +646,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             else:
                 return patch(source['source_text'], entity).document()
         if bindings and contains(access['read_paths'], ''):
-            from aps_app.code.project_source import board_program
+            from aps_app.code.physical_sources import board_program
             require(access, 'read', path='')
             try:
                 return board_program(entity, bindings, read_input=None if preview else read_input, input_files=None if preview else file_names()).document()

@@ -5,7 +5,7 @@ from copy import deepcopy
 import json
 
 from aps_app.code.embedded import replace
-from aps_app.code.project_source import parse, rebind, symbol
+from aps_app.code.project_source import generate_program, parse, rebind, symbol
 from planner.errors import PlannerError
 from planner.world_source import render_world, read_world_source, refresh_world_source
 
@@ -533,11 +533,35 @@ def author_notes(text, program):
     return title, notes
 
 
-def canonical_program(source, get, *, board_snapshot=None, partial=False, input_files=None):
-    """Make the two editable surfaces of a new, shipped project its executable program."""
-    material = attach(source, get, preserve_builder=False, partial=partial, input_files=input_files)
+def board_program(entity, bindings, *, read_input=None, input_files=None):
+    """Build the complete input set for a new program drawn on the board."""
+    inputs = {}
+    if read_input:
+        pending = list(bindings.values())
+        while pending:
+            name = pending.pop()
+            if name in inputs:
+                continue
+            item = read_input(name)
+            inputs[name] = item
+            if item.get('format_id') == 'experiment-system-1.0':
+                pending.extend(binding['input_ref'] for binding in item['data'].get('model_bindings', []))
+    parsed = generate_program(entity, bindings, inputs)
+    if any(item.get('format_id') == 'experiment-system-1.0' for item in inputs.values()):
+        return with_worlds(parsed, inputs.__getitem__, board_snapshot='physical_inputs.json', input_files=input_files)
+    return parsed
+
+
+def canonical_program(source, get):
+    """Expand a packaged tutorial into editable project files."""
+    return with_worlds(parse(source["manifest"], source["files"]), get).document()
+
+
+def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=None):
+    """Keep the original calculation and validate the final Python files together."""
+    material = attach(parsed.document(), get, preserve_builder=False, partial=partial, input_files=input_files)
     if not material["manifest"].get("physical_worlds"):
-        return source
+        return parsed
     desc = deepcopy(material["manifest"])
     files = dict(material["files"])
     if board_snapshot is not None:
@@ -548,7 +572,6 @@ def canonical_program(source, get, *, board_snapshot=None, partial=False, input_
     program = desc["sections"]["program"]
     path, function = symbol(program["symbol"])
     # The program itself, including comments and free analysis inside it, remains verbatim.
-    parsed = parse(source["manifest"], source["files"])
     body = parsed.modules[path].code_for_node(parsed.function).strip("\n")
     desc["sections"] = {name: desc["sections"][name] for name in ("project", "program")}
     desc["sections"]["project"].pop("versions",None)
@@ -587,10 +610,10 @@ def canonical_program(source, get, *, board_snapshot=None, partial=False, input_
             for generator in desc.get('generators',{}).values():
                 generator['files'].append('telescope.py')
     if board_snapshot is None:
-        title, notes = author_notes(source["files"][path], function)
+        title, notes = author_notes(parsed.files[path], function)
         if title:
             files[path] = title + "\n\n" + files[path]
         if notes:
             physical = desc["physical_worlds"].get("world", next(iter(desc["physical_worlds"].values()))) + ".py"
             files[physical] = "\n".join(notes) + "\n\n" + files[physical]
-    return parse(desc, files).document()
+    return parse(desc, files)

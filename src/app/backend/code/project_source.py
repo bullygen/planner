@@ -293,7 +293,7 @@ def _expression(value, names):
     return expression(value)
 
 
-def board_program(entity, bindings, *, read_input=None, input_files=None):
+def generate_program(entity, bindings, inputs):
     """Emit editable planner calls for a board-authored sequential program."""
     from planner.program_source import project_program
 
@@ -336,26 +336,11 @@ def board_program(entity, bindings, *, read_input=None, input_files=None):
     lines.extend(['    # aps:end calculation', '    return ' + result, '', 'def main():',
                   '    project = make_project()', '    with MissionPlanner(project) as planner:',
                   '        return run_experiment(planner, project)', '', 'if __name__ == "__main__":', '    main()', ''])
-    inputs = {}
-    if read_input:
-        pending = list(bindings.values())
-        while pending:
-            name = pending.pop()
-            if name in inputs:
-                continue
-            item = read_input(name)
-            inputs[name] = item
-            if item.get('format_id') == 'experiment-system-1.0':
-                pending.extend(binding['input_ref'] for binding in item['data'].get('model_bindings', []))
     parsed = parse(desc, {'main.py': '\n'.join(lines),
                          'physical_inputs.json': json.dumps({'type': 'MissionProject', 'name': 'experiment', 'items': inputs},
                                                           ensure_ascii=False, allow_nan=False, separators=(',', ':'))})
     if parsed.entity != desired:
         fail('Не удалось воспроизвести операции и порядок графа', '1298_SOURCE_ROUNDTRIP')
-    if inputs and any(item.get('format_id') == 'experiment-system-1.0' for item in inputs.values()):
-        from aps_app.code.physical_sources import canonical_program
-        source = canonical_program(parsed.document(), inputs.__getitem__, board_snapshot='physical_inputs.json', input_files=input_files)
-        return parse(source['manifest'], source['files'])
     return parsed
 
 

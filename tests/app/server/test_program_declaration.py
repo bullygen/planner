@@ -44,7 +44,7 @@ def test_project_program_does_not_evaluate_expressions():
 
 def test_graph_created_on_board_uses_public_python_calls_with_the_same_graph():
     from planner.domain import EngineProfile, PipelineDefinition
-    from aps_app.code.project_source import board_program
+    from aps_app.code.physical_sources import board_program
     graph = PipelineDefinition(name='board', profile=EngineProfile(name='selected'), steps={
         'program': {'operation':'prepare','obj':'@world','attributes':{},'after':[]},
         'plan': {'operation':'schedule','obj':'@program','attributes':{},'after':['program']}}).to_dict()
@@ -60,7 +60,7 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
     import json
     import runpy
     from pathlib import Path
-    from aps_app.code.project_source import board_program
+    from aps_app.code.physical_sources import board_program
     from aps_app.projects.scenarios import SCENARIOS
     from planner.domain import MissionProject
 

@@ -4,8 +4,8 @@ import json
 from copy import deepcopy
 
 from aps_app.code.managed import generate, parse as parse_literal, source_hash
-from aps_app.code.physical_sources import canonical_program
-from aps_app.code.project_source import board_program, parse
+from aps_app.code.physical_sources import board_program, with_worlds
+from aps_app.code.project_source import ProjectSource, parse
 from planner.errors import PlannerError
 from planner.world_source import render_world, read_world_source, refresh_world_source
 
@@ -31,9 +31,7 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
             models[name] = item
     try:
         # Drawn objects can have no model yet. The builder reads their physical declarations individually.
-        program = (
-            board_program(graph, resolved).document() if graph.get("steps") else generate(graph).document()
-        )
+        program = board_program(graph, resolved) if graph.get("steps") else generate(graph)
     except PlannerError as error:
         if error.code not in {
             "1287_SOURCE_ORDER_UNSUPPORTED",
@@ -42,7 +40,7 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
             "0947_PROJECT_SOURCE_INVALID",
         }:
             raise
-        program = generate(graph).document()
+        program = generate(graph)
     context = {
         "revision": revision,
         "world_header": {key: value for key, value in world.items() if key != "data"},
@@ -53,7 +51,7 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
         "world_positions": world_positions,
     }
     result = {}
-    if program["format_id"] == "aps-project-source-2.0":
+    if isinstance(program, ProjectSource):
         # One world on the drawing board can be incomplete. Other ports can already refer to accepted worlds.
         # Do not expand an unselected port into a second draft or require an unpublished entity.
         def available(name):
@@ -65,11 +63,11 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
                 return sketch
             return get(name)
 
-        program = canonical_program(program, available, board_snapshot="physical_inputs.json", partial=True)
-        result.update(program["files"])
-        context["manifest"] = program["manifest"]
+        program = with_worlds(program, available, board_snapshot="physical_inputs.json", partial=True)
+        result.update(program.files)
+        context["manifest"] = program.manifest
     else:
-        result["main.py"] = program["source_text"]
+        result["main.py"] = program.text
     main_stem = next(
         (
             stem
