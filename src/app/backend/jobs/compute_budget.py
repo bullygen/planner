@@ -6,6 +6,7 @@ import time
 
 import psutil
 
+from aps_app.jobs import resource_policy
 from planner.errors import PlannerError
 from planner.runtime.compute_budget import DEFAULT_LIMITS, RuntimeBudget, default_limits, validate_limits
 
@@ -18,23 +19,25 @@ def resolve_limits(request=None, *, data_root=None, kind="worker", snapshot=Fals
         raise PlannerError("COMPUTE_BUDGET_INVALID", "Неизвестная роль вычислительной службы")
     request = {} if request is None else request
     validate_limits(request)
+    ceilings = {}
     if snapshot:
         if set(request) != set(DEFAULT_LIMITS):
             raise PlannerError("COMPUTE_BUDGET_INVALID", "Сохранённый бюджет должен содержать все поля; восстановление из новых defaults запрещено")
         resolved = dict(request)
+        if data_root is not None:
+            ceilings = resource_policy.resource_ceilings()[kind]
     else:
         if data_root is not None:
-            from aps_app.jobs.resource_policy import policy_status
-            server = policy_status(data_root)["policies"][kind]
+            status = resource_policy.policy_status(data_root)
+            server = status["policies"][kind]
+            ceilings = status["ceilings"][kind]
         else:
             server = default_limits()
         if any(value > server[key] for key, value in request.items()):
             raise PlannerError("COMPUTE_BUDGET_INVALID", "Запрошенный бюджет превышает серверный предел")
         resolved = server | request
-    if data_root is not None:
-        from aps_app.jobs.resource_policy import resource_ceilings
-        if any(resolved[key] > limit for key, limit in resource_ceilings()[kind].items()):
-            raise PlannerError("RESOURCE_CAPACITY_EXCEEDED", "Бюджет задания превышает текущие серверные RAM/CPU", role=kind)
+    if any(resolved[key] > limit for key, limit in ceilings.items()):
+        raise PlannerError("RESOURCE_CAPACITY_EXCEEDED", "Бюджет задания превышает текущие серверные RAM/CPU", role=kind)
     return resolved
 
 
