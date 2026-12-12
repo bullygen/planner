@@ -8,28 +8,17 @@ No import graph inference or execution of user Python happens here.
 import json
 
 from aps_app.code.managed import source_hash
-from aps_app.code.project_source import manifest, parse, source_paths
+from aps_app.code.project_manifest import check_bundle_sources, declared_paths, manifest, symbol
+from aps_app.code.project_source import parse
 from aps_app.scripts.spec import load_bundle
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
 from planner.domain.content import digest
 
 
-def check_bundle_sources(description, bundle):
-    declared = set(source_paths(description))
-    missing = sorted(declared - set(bundle['files']))
-    explicit_data = any('data_files' in row or 'execution' in row for row in description.get('generators', {}).values())
-    untracked = sorted(path for path in bundle['files'] if path not in declared and path != 'aps-project.json'
-                       and (path.endswith('.py') or explicit_data))
-    if untracked or missing:
-        raise PlannerError('SOURCE_PREPARATION_DEPENDENCY',
-            'Объявленные исходники проекта должны совпадать с Python-файлами задания подготовки',
-            undeclared=untracked, missing=missing)
-
-
 def signature(description, files):
     description = manifest(description)
-    selected = {path: files[path] for path in source_paths(description)}
+    selected = {path: files[path] for path in declared_paths(description)}
     program = description['sections']['program']
     mode = 'whole_files'
     # Unsupported programs may still prepare snapshots, but cannot claim that
@@ -40,7 +29,6 @@ def signature(description, files):
         pass
     else:
         from aps_app.code.embedded import declaration
-        from aps_app.code.project_source import symbol
         from libcst.metadata import MetadataWrapper, PositionProvider
         entry = symbol(description['entrypoint'])[0]
         ranges = {parsed.path: [(*parsed.bounds, '# aps:execution-region\n')]}
@@ -63,7 +51,6 @@ def signature(description, files):
     if worlds:
         # The input generator runs its independent baseline; the interactive program loads the authored worlds.
         from aps_app.code.physical_sources import original_builder
-        from aps_app.code.project_source import symbol
         project_path = symbol(description['sections']['project']['symbol'])[0]
         selected[project_path] = original_builder(selected[project_path],worlds.values())
         for stem in worlds.values():
@@ -98,7 +85,7 @@ def verify_bound_sources(service, project, revision, description, files, binding
             return service.store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
         original = manifest(code('aps-project.json'))
         check_bundle_sources(original, bundle)
-        previous = signature(original, {path: code(path) for path in source_paths(original)})
+        previous = signature(original, {path: code(path) for path in declared_paths(original)})
         current = current or signature(description, files)
         if current != previous:
             changed = sorted(path for path in set(current['files']) | set(previous['files'])

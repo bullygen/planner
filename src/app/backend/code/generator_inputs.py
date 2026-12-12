@@ -1,19 +1,11 @@
 """Bind generator data and environment to the existing RunScript contract."""
 
-import re
-
-from aps_app.scripts.spec import load_bundle, reference, validate_inputs
+from aps_app.code.project_manifest import FIELDS, check_bundle_sources, manifest, validate_execution as validate
+from aps_app.scripts.spec import load_bundle, reference
 from planner.errors import PlannerError
 from planner.domain.content import digest
 
-FIELDS = ('argv', 'environment', 'inputs', 'seed')
-
-
-def validate(value):
-    if (not isinstance(value, dict) or set(value) != {*FIELDS, 'runtime_digest'}
-            or not isinstance(value['runtime_digest'], str) or not re.fullmatch('[0-9a-f]{64}', value['runtime_digest'])):
-        raise PlannerError('SOURCE_GENERATOR_EXECUTION_INVALID', 'execution задаёт argv/environment/inputs/seed и digest утверждённого runtime')
-    validate_inputs(value)
+__all__ = ["FIELDS", "actual", "validate", "verify"]
 
 
 def actual(spec, runtime_digest):
@@ -22,8 +14,6 @@ def actual(spec, runtime_digest):
 
 def verify(store, project, spec, *, bundle=None):
     """Read only pinned metadata; never import or execute the user's generator."""
-    from aps_app.code.project_source import manifest
-    from aps_app.code.preparation_source import check_bundle_sources
     bundle = bundle or load_bundle(store, project, spec['code_ref'])
     if 'aps-project.json' not in bundle['files']:
         return None

@@ -1,76 +1,8 @@
 """Declared ownership of prepared inputs; execution remains an ordinary RunScript."""
 
-import re
-
-from aps_app.workspaces.git import file_path
+from aps_app.code.project_manifest import check_bundle_sources, declared_paths, generator_error as fail, manifest, symbol
 from planner.errors import PlannerError
 from planner.domain.content import digest
-
-
-def fail(message, **details):
-    raise PlannerError('SOURCE_GENERATOR_INVALID', message, **details)
-
-
-def validate(description):
-    from aps_app.code.project_source import IDENTITY, symbol
-    if 'generators' not in description:
-        if any('prepared' in row for row in description['sections']['program']['inputs'].values()):
-            fail('prepared требует объявления generators')
-        return None
-    generators = description['generators']
-    if not isinstance(generators, dict) or not 1 <= len(generators) <= 32:
-        fail('generators — словарь от 1 до 32 групп исходников')
-    parameters = description.get('parameters', {})
-    if not isinstance(parameters, dict):
-        fail('parameters должен быть словарём')
-    owners, entrypoints = {}, set()
-    for identity, row in generators.items():
-        if (not isinstance(identity, str) or not re.fullmatch(IDENTITY, identity) or not isinstance(row, dict)
-                or not {'entrypoint', 'files', 'parameters'} <= set(row)
-                or set(row) - {'entrypoint', 'files', 'parameters', 'data_files', 'execution'}):
-            fail('Генератор задаёт ID, entrypoint, files и parameters')
-        entrypoint = file_path(row['entrypoint'])
-        if not entrypoint.endswith('.py') or entrypoint in entrypoints:
-            fail('Каждому генератору нужна отдельная Python-точка входа')
-        entrypoints.add(entrypoint)
-        paths = row['files']
-        if not isinstance(paths, list) or not 1 <= len(paths) <= 64:
-            fail('files — список от 1 до 64 Python-файлов')
-        for path in paths:
-            file_path(path)
-            if not path.endswith('.py'): fail('В files генератора допускаются Python-файлы')
-        if len(set(paths)) != len(paths) or entrypoint not in paths:
-            fail('files должен включать entrypoint без повторов')
-        data_files = row.get('data_files', [])
-        if not isinstance(data_files, list) or len(data_files) > 64:
-            fail('data_files — список не более 64 небольших текстовых файлов')
-        for path in data_files:
-            file_path(path)
-            if path.endswith('.py') or path == 'aps-project.json':
-                fail('Python объявляется в files, manifest не является файлом данных')
-        if len(set(data_files)) != len(data_files):
-            fail('В data_files повторяется файл')
-        if 'execution' in row:
-            from aps_app.code.generator_inputs import validate
-            validate(row['execution'])
-        ids = row['parameters']
-        if (not isinstance(ids, list) or len(ids) > 64 or any(not isinstance(key, str) or key not in parameters for key in ids)
-                or len(set(ids)) != len(ids)):
-            fail('parameters генератора перечисляет существующие ID без повторов')
-        for key in ids:
-            if not isinstance(parameters[key], dict) or symbol(parameters[key].get('symbol'))[0] not in paths:
-                fail('Файл параметра должен входить в files его генератора', parameter=key)
-            owners.setdefault(key, set()).add(identity)
-    if set(owners) != set(parameters):
-        fail('Все параметры должны иметь объявленного генератора')
-    for row in description['sections']['program']['inputs'].values():
-        if 'prepared' not in row: continue
-        prepared = row['prepared']
-        if (not isinstance(prepared, dict) or set(prepared) != {'generator', 'binding'}
-                or not isinstance(prepared['generator'], str) or prepared['generator'] not in generators
-                or not isinstance(prepared['binding'], str) or not prepared['binding']):
-            fail('prepared связывает вход с generator и логическим binding его выхода')
-    return owners
 
 
 def selected(description, entrypoint):
@@ -93,7 +25,6 @@ def parameter_ids(description, identity):
 def signature(description, files, identity):
     from aps_app.code.embedded import declaration
     from aps_app.code.preparation_source import signature as preparation_signature
-    from aps_app.code.project_source import symbol
     row = description['generators'][identity]
     paths = [*row['files'], *row.get('data_files', [])]
     prepared = preparation_signature(description, files)
@@ -122,8 +53,6 @@ def matches_generator(description, files, original, original_files, identity):
 def verify(service, project, revision, snapshot, description, files, bindings, *, connection):
     import json
     from aps_app.code.parameters import parse, public, verify_snapshot
-    from aps_app.code.project_source import manifest, source_paths
-    from aps_app.code.preparation_source import check_bundle_sources
     from aps_app.scripts.spec import load_bundle
     from planner.domain import ArtifactRef
     references = json.loads(revision['prepared_refs'])
@@ -171,6 +100,6 @@ def verify(service, project, revision, snapshot, description, files, bindings, *
         verify_snapshot(current, list(snapshot.to_dict()['items'].values()), origin['bindings'], collections=load_bases(service.store, project, origin))
         if any(digest(row['value']) != digest(origin['parameters'][key]['value']) for key, row in current.items()):
             raise PlannerError('SOURCE_PARAMETER_MISMATCH', 'Параметры генератора изменены; нужен новый снимок', generator=identity)
-        old_files = {path: code(path) for path in source_paths(original)}
+        old_files = {path: code(path) for path in declared_paths(original)}
         if not matches_generator(description, files, original, old_files, identity):
             raise PlannerError('SOURCE_PREPARATION_STALE', 'Код генератора изменился; подготовьте новый снимок', generator=identity, object_name=name)

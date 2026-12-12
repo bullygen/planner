@@ -15,129 +15,17 @@ import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
 from aps_app.code.managed import Budget, comments, expression, literal, orphaned_comments, source_hash
-from aps_app.workspaces.git import file_path, text_file
+from aps_app.code.project_manifest import (
+    FORMAT as FORMAT, IDENTITY, MANIFEST as MANIFEST, declared_paths, fail, identifier,
+    manifest, source_paths as source_paths, symbol,
+)
+from aps_app.workspaces.git import text_file
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
 from planner.workflow import arguments
 from planner.domain.content import digest
 
-FORMAT = 'aps-project-code-2.0'
 SOURCE_FORMAT = 'aps-project-source-2.0'
-MANIFEST = 'aps-project.json'
-IDENTITY = r'[A-Za-z_][A-Za-z0-9_.:-]{0,127}'
-
-
-def fail(message, code='0947_PROJECT_SOURCE_INVALID'):
-    raise PlannerError(code, message)
-
-
-def identifier(value):
-    if not isinstance(value, str) or not value.isidentifier() or keyword.iskeyword(value):
-        fail('Нужен явный идентификатор Python')
-    return value
-
-
-def symbol(value):
-    if not isinstance(value, str) or value.count(':') != 1:
-        fail('Символ задаётся как file.py:function')
-    path, name = value.split(':')
-    file_path(path); identifier(name)
-    if not path.endswith('.py'):
-        fail('Символ должен находиться в Python-файле')
-    return path, name
-
-
-def manifest(value):
-    if isinstance(value, str):
-        try:
-            def unique(pairs):
-                result = {}
-                for key, item in pairs:
-                    if key in result: fail('В manifest повторяется ключ')
-                    result[key] = item
-                return result
-            value = json.loads(text_file(value), object_pairs_hook=unique)
-        except (ValueError, TypeError, RecursionError):
-            fail('Некорректный JSON manifest')
-    if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators', 'data_files', 'physical_worlds'}
-            or not {'format_id', 'entrypoint', 'sections'} <= set(value) or value['format_id'] != FORMAT):
-        fail('Нужен aps-project-code-2.0 manifest')
-    symbol(value['entrypoint'])
-    sections = value['sections']
-    if not isinstance(sections, dict) or 'program' not in sections or set(sections) - {'inputs', 'world', 'goals', 'project', 'program', 'analysis'}:
-        fail('Нужны объявленные роли проекта и program')
-    for role, row in sections.items():
-        if not isinstance(row, dict) or 'symbol' not in row:
-            fail('Роль должна указывать конкретную функцию')
-        symbol(row['symbol'])
-        if role == 'program':
-            if set(row) - {'symbol', 'projection', 'planner_parameter', 'project_parameter', 'inputs', 'region', 'graph_name', 'profile', 'graph_metadata'}:
-                fail('Неизвестные поля роли program')
-            if row.get('projection') != 'regions': fail('Программа использует явные regions')
-            planner, project = identifier(row.get('planner_parameter')), identifier(row.get('project_parameter'))
-            if planner == project: fail('Параметры planner/project должны различаться')
-            if not isinstance(row.get('inputs'), dict): fail('Нужны явные привязки inputs')
-            for alias, binding in row['inputs'].items():
-                identifier(alias)
-                if (alias in {planner, project} or not isinstance(binding, dict) or set(binding) - {'entity', 'prepared'}
-                        or not isinstance(binding.get('entity'), str) or not binding['entity']):
-                    fail('Вход связывает имя Python с именем объекта проекта')
-            if 'region' in row and (not isinstance(row['region'], str) or not re.fullmatch(IDENTITY, row['region'])):
-                fail('Некорректный ID region')
-            extra = row.get('graph_metadata', {})
-            if not isinstance(extra, dict) or set(extra) - {'isactive', 'provenance', 'payload_refs'}:
-                fail('Неизвестные metadata графа')
-        else:
-            allowed = {'symbol', 'projection'} | ({'target'} if role == 'goals' else set())
-            if role == 'project' and 'versions' in row:
-                identifier(row['versions'])
-                allowed.add('versions')
-            if set(row) - allowed or row.get('projection') not in {'snapshot', 'collection', 'opaque'}:
-                fail('Эта роль остаётся snapshot, collection или opaque')
-            if row.get('projection') == 'collection':
-                target = row.get('target')
-                if (not isinstance(target, dict) or set(target) != {'entity', 'path', 'id_field'}
-                        or any(not isinstance(target[key], str) or not target[key] for key in target)
-                        or not target['path'].startswith('/')):
-                    fail('Для коллекции нужны entity/path/id_field')
-    from aps_app.code.generators import validate as validate_generators
-    owners = validate_generators(value)
-    if 'parameters' in value:
-        from aps_app.code.parameters import validate
-        validate(value['parameters'], owners=owners)
-    worlds = value.get('physical_worlds', {})
-    if not isinstance(worlds, dict) or set(worlds) - set(sections['program']['inputs']) or any(not isinstance(stem,str) for stem in worlds.values()) or len(set(worlds.values())) != len(worlds):
-        fail('Каждый файл мира должен соответствовать отдельному входу графа')
-    for stem in worlds.values():
-        identifier(stem)
-        if stem.startswith('_') or stem == 'main':
-            fail('Укажите отдельный модуль мира')
-    dependencies = value.get('dependencies', [])
-    if not isinstance(dependencies, list) or len(dependencies) > 64:
-        fail('dependencies — список не более 64 Python-файлов')
-    for path in dependencies:
-        file_path(path)
-        if not path.endswith('.py'):
-            fail('Исходные dependencies должны быть Python-файлами; данные закрепляются как ArtifactRef')
-    if len(set(dependencies)) != len(dependencies):
-        fail('В dependencies повторяется файл')
-    data_files = value.get('data_files', [])
-    if not isinstance(data_files, list) or len(data_files) > 64:
-        fail('Укажите список файлов входных данных')
-    for path in data_files:
-        file_path(path)
-        if not path.endswith('.json') or path == 'aps-project.json':
-            fail('Входные данные проекта хранятся в отдельном JSON-файле')
-    if len(set(data_files)) != len(data_files):
-        fail('В списке входов повторяется файл')
-    return deepcopy(value)
-
-
-def source_paths(value):
-    value = manifest(value)
-    return sorted({*(name+suffix for name in value.get('physical_worlds', {}).values() for suffix in ('.py', '_inputs.json')), symbol(value['entrypoint'])[0], *(symbol(row['symbol'])[0] for row in value['sections'].values()),
-                   *(symbol(row['symbol'])[0] for row in value.get('parameters', {}).values()), *value.get('dependencies', []), *value.get('data_files', []),
-                   *(path for row in value.get('generators', {}).values() for path in [*row['files'], *row.get('data_files', [])])})
 
 
 def module(text):
@@ -259,7 +147,7 @@ class ProjectSource:
 
 def parse(value, files, *, graph_name=None):
     description = manifest(value)
-    paths = source_paths(description)
+    paths = declared_paths(description)
     if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
     selected = {path: text_file(files[path]) for path in paths}
     if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', '1277_SOURCE_LIMIT')

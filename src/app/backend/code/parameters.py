@@ -1,57 +1,19 @@
 """Explicit literal parameters and their declared snapshot fields, never Python execution."""
 
-from copy import deepcopy
 import json
-import re
 
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
 from aps_app.code.managed import orphaned_comments, literal, patch_literal, source_hash
+from aps_app.code.project_manifest import parameter_error as fail, manifest, symbol
 from planner.errors import PlannerError
-from planner.program_source import resolve_parameter_target, valid_parameter_path_part
+from planner.program_source import resolve_parameter_target
 from planner.domain.content import digest
 
 
-def fail(message, **details):
-    raise PlannerError('SOURCE_PARAMETER_INVALID', message, **details)
-
-
-def validate(value, *, owners=None):
-    from aps_app.code.project_source import IDENTITY, symbol
-    if not isinstance(value, dict) or len(value) > 64:
-        fail('parameters — словарь не более 64 объявленных параметров')
-    targets = []
-    for identity, row in value.items():
-        if not isinstance(identity, str) or not re.fullmatch(IDENTITY, identity) or not isinstance(row, dict) or set(row) - {'symbol', 'title', 'unit', 'targets', 'overrides'}:
-            fail('Нужны стабильный ID и объявление параметра')
-        symbol(row.get('symbol'))
-        if any(key in row and (not isinstance(row[key], str) or len(row[key]) > 200) for key in ('title', 'unit')):
-            fail('Заголовок и единица — короткие строки')
-        if not isinstance(row.get('targets', []), list):
-            fail('targets должен быть списком')
-        selected = row.get('targets', [])
-        if 'overrides' in row:
-            spec = row['overrides']
-            if (selected or not isinstance(spec, dict) or set(spec) != {'binding', 'path', 'id_field'}
-                    or not isinstance(spec['id_field'], str) or not spec['id_field']):
-                fail('Переопределение коллекции задаёт binding/path/id_field отдельно от targets')
-            selected = [{'binding': spec['binding'], 'path': spec['path']}]
-        for target in selected:
-            if (not isinstance(target, dict) or set(target) != {'binding', 'path'} or not isinstance(target['binding'], str)
-                    or not target['binding'] or not isinstance(target['path'], list) or not 1 <= len(target['path']) <= 64
-                    or any(not valid_parameter_path_part(item) for item in target['path'])):
-                fail('Нужны логический binding и путь поля')
-            path = (target['binding'], *target['path'])
-            scopes = owners[identity] if owners is not None else {None}
-            if any(scopes & old_scopes and (path[:len(old)] == old or old[:len(path)] == path) for old_scopes, old in targets):
-                fail('Параметры не могут владеть пересекающимися полями снимка')
-            targets.append((scopes, path))
-    return deepcopy(value)
-
-
 def parse(description, files, *, selected=None):
-    from aps_app.code.project_source import manifest, module, function, symbol, writes
+    from aps_app.code.project_source import module, function, writes
     description = manifest(description)
     modules, result = {}, {}
     for identity, spec in description.get('parameters', {}).items():
@@ -144,7 +106,7 @@ def verify_bound_inputs(service, project, revision, snapshot, description, files
 
 
 def patch(description, files, values, bindings):
-    from aps_app.code.project_source import symbol, parse as parse_program, rewrite_inputs
+    from aps_app.code.project_source import parse as parse_program, rewrite_inputs
     from aps_app.scripts.spec import validate_json_output
     validate_json_output(values, {'type': 'object'})
     description, entries = parse(description, files)
