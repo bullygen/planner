@@ -14,30 +14,18 @@ from dataclasses import dataclass
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
-from aps_app.code.managed import Budget, comments, expression, literal, orphaned_comments, source_hash
+from aps_app.code.embedded import module, replace
+from aps_app.code.managed import comments, expression, literal, orphaned_comments, patch_literal, source_hash
 from aps_app.code.project_manifest import (
     FORMAT as FORMAT, IDENTITY, MANIFEST as MANIFEST, declared_paths, fail, identifier,
     manifest, source_paths as source_paths, symbol,
 )
 from aps_app.workspaces.git import text_file
 from planner.domain import EngineProfile, PipelineDefinition
-from planner.errors import PlannerError
 from planner.workflow import arguments
 from planner.domain.content import digest
 
 SOURCE_FORMAT = 'aps-project-source-2.0'
-
-
-def module(text):
-    text_file(text)
-    try:
-        result = cst.parse_module(text)
-        result.visit(Budget())
-        return result
-    except PlannerError:
-        raise
-    except (cst.ParserSyntaxError, cst.CSTValidationError, RecursionError, ValueError):
-        fail('Python содержит синтаксическую ошибку', '1299_SOURCE_SYNTAX')
 
 
 def function(mod, name):
@@ -379,7 +367,6 @@ def rebind(parsed, bindings):
         fail('Для каждого входа требуется имя объекта', '1252_SOURCE_BINDINGS_INVALID')
     desc = deepcopy(parsed.manifest)
     files = dict(parsed.files)
-    from aps_app.code.embedded import replace
 
     rewrite_inputs(parsed, bindings, desc, files)
     target = desc['sections'].get('goals', {}).get('target')
@@ -394,7 +381,6 @@ def rebind(parsed, bindings):
 
 def rewrite_inputs(parsed, bindings, desc, files):
     """Update the caller's working copies from the input calls identified by parse()."""
-    from aps_app.code.managed import patch_literal
 
     class Rename(cst.CSTTransformer):
         def leave_Call(self, original, updated):
@@ -508,7 +494,6 @@ def patch(value, files, entity, *, bindings=None):
     for key in ('isactive', 'provenance', 'payload_refs'):
         if desired.get(key) != parsed.entity.get(key):
             program.setdefault('graph_metadata', {})[key] = desired[key]
-    from aps_app.code.embedded import replace
     entry=symbol(changed_manifest['entrypoint'])[0]
     changed_files[entry]=replace(changed_files[entry],changed_manifest)
     result = parse(changed_manifest, changed_files)

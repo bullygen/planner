@@ -4,7 +4,7 @@ import json
 from difflib import SequenceMatcher
 
 from aps_app.code import managed, project_source
-from aps_app.code.embedded import synchronized_changes
+from aps_app.workspaces.source_sync import synchronized_changes
 from aps_app.code.physical_sources import model_rows, preserve_json_numbers, refresh
 from aps_app.workspaces.git import MAX_FILES, MAX_TREE, text_file
 from planner.errors import PlannerError

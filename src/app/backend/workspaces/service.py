@@ -387,7 +387,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         def save_files(connection, row, record):
             try:
                 self.version(row, version)
-                from aps_app.code.embedded import synchronized_changes
+                from aps_app.workspaces.source_sync import synchronized_changes
                 repository = self.repository(project,workspace)
                 changes = prepare(connection,row,repository)
                 synchronized = synchronized_changes(repository, row['head_commit'], changes)
