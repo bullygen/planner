@@ -9,7 +9,6 @@ from datetime import datetime
 from planner.runtime.system_inputs import (
     adapter_identity,
     describe_system_input,
-    selected_adapter,
     validated_description,
 )
 from planner.domain import DataProduct
@@ -95,7 +94,7 @@ def bind_system(planner, product):
     станций. Неполные назначения возвращаются явно, без допуска к исполнению.
     """
     system = read_system(planner.materialize(product))
-    items = {item.name: item for item in planner.project.get_items()}
+    items = planner.project.get_all()
     plugins = planner.registry.application_plugins()
     selected = {}
     for binding in system.get('model_bindings', []):
@@ -155,8 +154,13 @@ def restore_bound_input(planner, product, input_ref):
     вход содержит собственную прежнюю программу; это ещё не компиляция общей
     программы system.observations/transfers и не команда её исполнения.
     """
-    from planner.runtime.system_inputs import adapters
     value = read_bound_system(planner.materialize(product))
+    return restore_model(planner, value, input_ref)[0]
+
+
+def restore_model(planner, value, input_ref):
+    """Restore one model from the private snapshot returned by read_bound_system."""
+    from planner.runtime.system_inputs import adapters
     if input_ref not in value['inputs']:
         raise PlannerError('SYSTEM_BINDING_INPUT_MISSING', 'Вход не входит в сохранённую привязку')
     record, plugins = value['inputs'][input_ref], planner.registry.application_plugins()
@@ -165,8 +169,7 @@ def restore_bound_input(planner, product, input_ref):
     if adapter is None or adapter_identity(adapter) != description['implementation']:
         raise PlannerError('SYSTEM_BINDING_VERSION_MISMATCH', 'Описатель входа изменился; подготовьте новую привязку')
     source = adapter.input_type.from_dict(deepcopy(record['snapshot']))
-    selected_adapter(plugins, source, adapter.name)
     actual = describe_system_input(plugins, source, adapter_id=adapter.name)
     if actual != description:
         raise PlannerError('SYSTEM_BINDING_DESCRIPTION_CHANGED', 'Объекты закреплённого входа описываются иначе')
-    return source
+    return source, adapter

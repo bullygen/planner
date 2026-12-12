@@ -1,6 +1,5 @@
 """Поиск и выбор исходного опыта через общие операции MSB в Python и HTTP."""
 
-import json
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -9,10 +8,10 @@ from typing import ClassVar
 from planner.runtime.optimization import run_optimizer
 from planner.domain import DataProduct, ExperimentIntent, OptimizationResult, PipelineDefinition
 from planner.errors import PlannerError
-from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product
+from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product, system_schema
 from planner.plugins.experiment.system_bindings import BINDINGS_FORMAT, bind_system
 from planner.plugins.experiment.system_design import DESIGN_KEY
-from planner.plugins.experiment.system_search import SystemDesignEvaluator
+from planner.plugins.experiment.system_search import SystemDesignEvaluator, checked_candidate
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import digest, safe_path
@@ -46,7 +45,7 @@ class OptimizeExperimentSystem(ScenarioTask):
         bound = (
             bind_system(self.planner, obj)
             if obj.format_id == SYSTEM_FORMAT
-            else self.planner.materialize(obj)
+            else obj
         )
         engine_name = attributes.get("engine", "nsga")
         # Увеличение числа поколений использует прежний штатный checkpoint.
@@ -111,7 +110,7 @@ class OptimizeExperimentSystem(ScenarioTask):
             "variables": evaluator.variables,
             "binding_hash": bound.provenance["binding_hash"],
             "identity": evaluator.identity,
-            "descriptions": design_descriptions(self.planner, bound, evaluator.variables),
+            "descriptions": design_descriptions(self.planner, evaluator.snapshots, evaluator.variables, system_schema()),
             "objectives": criteria,
         }
         return self.keep(
@@ -158,19 +157,7 @@ def design_candidate(planner, result, index=0, *, objective=None):
         raw = safe_path(
             Path(planner.run_directory), f"system-design/{key}/candidates/{sha}.json"
         ).read_bytes()
-    payload = json.loads(raw)
-    evaluation = payload["evaluation"]
-    if (
-        digest(payload) != point["candidate_sha256"]
-        or not evaluation["feasible"]
-        or evaluation["schedule"]["name"] != point["schedule"]
-        or evaluation["objectives"] != point["objectives"]
-        or evaluation["objective_units"] != point["objective_units"]
-    ):
-        raise PlannerError(
-            "SYSTEM_DESIGN_RESULT_CHANGED", "Сохранённый вариант не соответствует точке поиска"
-        )
-    return payload
+    return checked_candidate(raw, point, point["candidate_sha256"])
 
 
 class SelectExperimentDesign(ScenarioTask):
@@ -186,12 +173,10 @@ class SelectExperimentDesign(ScenarioTask):
         if set(attributes) - {"index", "objective"}:
             raise PlannerError("SYSTEM_DESIGN_INVALID", "Допустимы номер варианта и критерий для extrema")
         payload = design_candidate(self.planner, obj, **attributes)
-        from planner.domain import DataProduct
-        from planner.plugins.experiment.system_bindings import restore_bound_input
+        from planner.plugins.experiment.system_bindings import read_bound_system, restore_model
 
         bound = DataProduct.from_dict(payload["bindings"])
         from planner.runtime.system_workflow import read_workflow
-        from planner.plugins.experiment.system_bindings import read_bound_system
         bound_data = read_bound_system(bound, require_complete=True)
         workflow = read_workflow(self.planner, bound_data)
         if workflow is not None:
@@ -200,7 +185,7 @@ class SelectExperimentDesign(ScenarioTask):
         renames = {}
         prepared = []
         for name in payload["inputs"]:
-            source = restore_bound_input(self.planner, bound, name)
+            source, _ = restore_model(self.planner, bound_data, name)
             source.provenance["system_design_input"] = {
                 "input_ref": name,
                 "candidate_id": payload["evaluation"]["provenance"][DESIGN_KEY]["candidate_id"],

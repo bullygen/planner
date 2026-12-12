@@ -79,11 +79,9 @@ def read_workflow(planner, bound):
     return definition
 
 
-def process_result(planner, bound_product, evaluation):
+def process_result(planner, bound, evaluation):
     """Обработать сохранённое исполнение; сохранить оценки L1 и ссылки на результаты."""
     from planner.runtime.results import keep_result, matching_fingerprint
-    from planner.plugins.experiment.system_bindings import read_bound_system
-    bound = read_bound_system(planner.materialize(bound_product), require_complete=True)
     definition = read_workflow(planner, bound)
     if definition is None:
         return evaluation

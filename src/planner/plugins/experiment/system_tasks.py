@@ -137,7 +137,8 @@ class EvaluateExperimentSystem(ScenarioTask):
         intent = self.planner.run_task(bound, task='compile_experiment_system')
         evaluation = self.planner.evaluate(intent, repair_limit=limit)
         from planner.runtime.system_workflow import process_result
-        return process_result(self.planner, bound, evaluation)
+        data = read_bound_system(self.planner.materialize(bound), require_complete=True)
+        return process_result(self.planner, data, evaluation)
 
 
 TASKS = (InspectExperimentSystem, InspectSystemInput, BindExperimentSystem, InspectSystemBindings,

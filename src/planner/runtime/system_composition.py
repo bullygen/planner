@@ -16,13 +16,12 @@ from planner.storage.local_project_store import digest
 from planner.runtime.system_timing import request_windows
 
 
-def compile_composed_system(planner, materialized, bound):
+def compile_composed_system(planner, bound, binding_hash, prepare):
     """Подготовить локальные программы, но искать времена только одним общим L2.
 
     Поддерживаются атомарные наблюдения с независимой физикой исполнителей.
     Отдельные научные L4 не выдаются за совместную обработку их измерений.
     """
-    from planner.runtime.system_programs import prepare_model_program
     from planner.runtime.system_requirements import (
         native_requirements, observation_optional, observation_parameters, project_requirements,
     )
@@ -72,7 +71,7 @@ def compile_composed_system(planner, materialized, bound):
         if 'constraints' in system:
             present = {row['id'] for row in [*local_system['observations'], *local_system['transfers']]}
             local_system['constraints'] = project_requirements(system, present)
-        native = prepare_model_program(planner, materialized, bound, name, local_system)
+        native = prepare(name, local_system)
         sandbox = sandbox or native.scenario.sandbox
         if native.scenario.profile.observation or native.scenario.profile.science:
             raise PlannerError(
@@ -188,7 +187,7 @@ def compile_composed_system(planner, materialized, bound):
     stamp = {
         "system_name": bound["system_name"],
         "system_hash": bound["system_hash"],
-        "binding_hash": materialized.provenance["binding_hash"],
+        "binding_hash": binding_hash,
         "observation_goals": {row["id"]: [row["id"]] for row in system["observations"]},
         "transfer_goals": {row['id']: [row['id']] for row in system['transfers']},
         "support_goals": list(support_goals),

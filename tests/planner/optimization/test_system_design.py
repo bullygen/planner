@@ -361,13 +361,19 @@ def test_child_design_keeps_native_workspace_and_pinned_model_inputs(tmp_path,mo
     planner.engine_context.simulator_work_directory = tmp_path/'job'
     planner.engine_context.model_inputs = {'soap':{'test':{'sha256':'a'*64}}}
     import planner.plugins.experiment.system_search as module
-    class Captured(Exception): pass
-    def capture(project,**options):
-        assert options['run_directory'].parent==tmp_path
-        assert options['simulator_work_directory']==tmp_path/'job'
-        assert options['model_inputs']==planner.engine_context.model_inputs
+    original = module.MissionPlanner
+    children = []
+
+    def capture(project, **options):
+        assert options['run_directory'].parent == tmp_path
+        assert options['simulator_work_directory'] == tmp_path / 'job'
+        assert options['model_inputs'] == planner.engine_context.model_inputs
         assert options['model_inputs'] is not planner.engine_context.model_inputs
-        raise Captured()
-    monkeypatch.setattr(module,'MissionPlanner',capture)
-    with pytest.raises(Captured):
-        search(search.intent)
+        child = original(project, **options)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(module, 'MissionPlanner', capture)
+    search(search.intent)
+    assert len(children) == 1 and children[0].engine_context.cancelled()
+    assert not planner.engine_context.cancelled()

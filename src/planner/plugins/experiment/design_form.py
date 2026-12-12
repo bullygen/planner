@@ -199,21 +199,18 @@ def checked_design_settings(planner, product, settings):
     return bound
 
 
-def design_descriptions(planner, bound, variables):
+def design_descriptions(planner, snapshots, variables, system_schema):
     """Единицы берутся из объявленной формы или параметров модуля; неизвестные не выводятся из имени."""
     from planner.runtime.input_forms import forms
-    from planner.plugins.experiment.experiment_system import system_schema
-    from planner.plugins.experiment.system_bindings import read_bound_system
 
     available = forms(planner.registry.application_plugins())
-    inputs = read_bound_system(planner.materialize(bound))["inputs"]
 
     def describe(target):
         path = target["path"]
         if target.get("input_ref") is None:
-            schema = system_schema()
+            schema = system_schema
         else:
-            source = inputs[target["input_ref"]]["snapshot"]
+            source = snapshots[target["input_ref"]]
             form = available.get(source.get("provenance", {}).get("input_form"))
             schema = form.schema if form else {}
             if "module_parameters" in path:

@@ -2,12 +2,12 @@
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 
 from planner.runtime.implementation import _function_identity
-from planner.runtime.system_inputs import selected_adapter
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_bindings import read_bound_system, restore_bound_input
+from planner.plugins.experiment.system_bindings import read_bound_system, restore_model
 from planner.storage.local_project_store import digest
 
 
@@ -97,32 +97,30 @@ def compile_system_program(planner, product):
         raise PlannerError('SYSTEM_JOINT_SCIENCE_REQUIRED', 'Совместный профиль требует исполнения нескольких физических входов')
     from planner.runtime.system_workflow import read_workflow, validate_workflow
     workflow = read_workflow(planner, bound)
+    binding_hash = materialized.provenance['binding_hash']
+    prepare = partial(prepare_model_program, planner, binding_hash, bound)
     if len(bound['stateful_inputs']) > 1:
         from planner.runtime.system_composition import compile_composed_system
-        program = compile_composed_system(planner, materialized, bound)
-        if workflow is not None:
-            validate_workflow(planner, workflow, scenario=program.scenario)
-        return program
-    program = prepare_model_program(planner, materialized, bound, bound['stateful_inputs'][0], system)
-    if system.get('planning'):
-        raise PlannerError('SYSTEM_SEARCH_SETTINGS',
-            'Настройки общего поиска предназначены нескольким моделям; для одной задайте параметры её планировщика во входе')
-    if system.get('objectives'):
-        from planner.domain.objectives import objective_units
-        program.scenario.config['objectives'] = deepcopy(system['objectives'])
-        objective_units(program.scenario)
-    if 'seed' in system:
-        program.seed = program.scenario.seed = system['seed']
+        program = compile_composed_system(planner, bound, binding_hash, prepare)
+    else:
+        program = prepare(bound['stateful_inputs'][0], system)
+        if system.get('planning'):
+            raise PlannerError('SYSTEM_SEARCH_SETTINGS',
+                'Настройки общего поиска предназначены нескольким моделям; для одной задайте параметры её планировщика во входе')
+        if system.get('objectives'):
+            from planner.domain.objectives import objective_units
+            program.scenario.config['objectives'] = deepcopy(system['objectives'])
+            objective_units(program.scenario)
+        if 'seed' in system:
+            program.seed = program.scenario.seed = system['seed']
     if workflow is not None:
         validate_workflow(planner, workflow, scenario=program.scenario)
     return program
 
 
-def prepare_model_program(planner, materialized, bound, input_ref, system):
+def prepare_model_program(planner, binding_hash, bound, input_ref, system):
     """Подготовить локальную часть общей программы, сохраняя контракт входа."""
-    source = restore_bound_input(planner, materialized, input_ref)
-    adapter = selected_adapter(planner.registry.application_plugins(), source,
-                               bound['inputs'][input_ref]['description']['adapter'])
+    source, adapter = restore_model(planner, bound, input_ref)
     if adapter.prepare is None:
         raise PlannerError('SYSTEM_PROGRAM_UNAVAILABLE', 'Описатель входа не предоставляет подготовку общей программы')
     before = digest(source.to_dict())
@@ -144,18 +142,19 @@ def prepare_model_program(planner, materialized, bound, input_ref, system):
             datetime.fromisoformat(system['epoch_utc']), system['horizon_s']):
         raise PlannerError('SYSTEM_PROGRAM_CLOCK_MISMATCH', 'Программа должна использовать общую эпоху и горизонт')
     stamp = {'system_name': bound['system_name'], 'system_hash': bound['system_hash'],
-             'binding_hash': materialized.provenance['binding_hash'], 'input_ref': input_ref,
+             'binding_hash': binding_hash, 'input_ref': input_ref,
              'compiler': adapter.name, 'implementation': _function_identity(adapter.prepare),
              'observation_goals': deepcopy(result['observation_goals']),
              'transfer_goals': deepcopy(result['transfer_goals']), 'support_goals': list(result['support_goals'])}
     intent = intent.clone()
     intent.name = system['system_id'] + '-program'
     from planner.runtime.system_timing import apply_program_timing
-    apply_program_timing(intent, system, {**result['observation_goals'], **result['transfer_goals']})
+    mapped = {**result['observation_goals'], **result['transfer_goals']}
+    apply_program_timing(intent, system, mapped)
     from planner.runtime.system_requirements import apply_requirements
-    apply_requirements(intent, system, {**result['observation_goals'], **result['transfer_goals']})
+    apply_requirements(intent, system, mapped)
     from planner.runtime.system_state import bind_state_conditions
-    bind_state_conditions(planner, intent, context, {**result['observation_goals'], **result['transfer_goals']})
+    bind_state_conditions(planner, intent, context, mapped)
     state_conditions = [deepcopy(item) for goal in intent.goals.get_items()
                         for item in goal.provenance.get('system_state_conditions', [])]
     if state_conditions:

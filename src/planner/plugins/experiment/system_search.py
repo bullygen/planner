@@ -25,7 +25,7 @@ from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.system_bindings import (
     bind_system,
     read_bound_system,
-    restore_bound_input,
+    restore_model,
 )
 from planner.plugins.experiment.system_design import (
     DESIGN_KEY,
@@ -55,7 +55,7 @@ class SystemDesignEvaluator:
         self.system = data["system"]
         from planner.runtime.system_workflow import read_workflow
         self.workflow = read_workflow(planner, data)
-        self.sources = {name: restore_bound_input(planner, self.bound, name) for name in data["inputs"]}
+        self.sources = {name: restore_model(planner, data, name)[0] for name in data["inputs"]}
         self.snapshots = {name: source.to_dict() for name, source in self.sources.items()}
         self.variables = normalize_variables(self.system, self.snapshots, variables)
         baseline = compile_system_program(planner, self.bound)
@@ -205,7 +205,10 @@ class SystemDesignEvaluator:
             project.add_item(program)
             result = child.evaluate(program, repair_limit=self.repair_limit)
             from planner.runtime.system_workflow import process_result
-            result = child.materialize(process_result(child, bound, result)).clone()
+            data = read_bound_system(child.materialize(bound), require_complete=True)
+            result = child.materialize(process_result(child, data, result)).clone()
+        finally:
+            child.close()
         result.provenance[DESIGN_KEY] = {
             "identity": self.identity,
             "candidate_id": candidate_id,
@@ -233,16 +236,16 @@ class SystemDesignEvaluator:
             raise PlannerError("SYSTEM_DESIGN_UNEVALUATED", "L1 вернул вариант без выполненной оценки")
         sha = json.loads(path.read_text())["sha256"]
         source = self.directory / "candidates" / (sha + ".json")
-        payload = json.loads(source.read_text())
-        evaluation = payload["evaluation"]
-        if (
-            digest(payload) != sha
-            or not evaluation["feasible"]
+        return source, checked_candidate(source.read_bytes(), point, sha), sha
+
+
+def checked_candidate(raw, point, sha):
+    """Проверить сохранённую оценку перед публикацией или выбором варианта."""
+    payload = json.loads(raw)
+    evaluation = payload["evaluation"]
+    if (digest(payload) != sha or not evaluation["feasible"]
             or evaluation["schedule"]["name"] != point["schedule"]
             or evaluation["objectives"] != point["objectives"]
-            or evaluation["objective_units"] != point["objective_units"]
-        ):
-            raise PlannerError(
-                "SYSTEM_DESIGN_RESULT_CHANGED", "Точка не совпадает с сохранённой физической оценкой"
-            )
-        return source, payload, sha
+            or evaluation["objective_units"] != point["objective_units"]):
+        raise PlannerError("SYSTEM_DESIGN_RESULT_CHANGED", "Точка не совпадает с сохранённой физической оценкой")
+    return payload
