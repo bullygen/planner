@@ -118,10 +118,25 @@ def test_changed_parameters_do_not_reuse_checkpoint(tmp_path):
         planner.train(intent, parameters={'steps': 4}, resume=True)
 
 
-def test_corrupted_weights_rejected_before_predict(tmp_path):
+def test_corrupted_weights_rejected_before_predict(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
     planner, intent, _ = setup(tmp_path)
     model = planner.train(intent)
     reference = next(ref for ref in model.artifacts if ref.role.startswith('external-state:'))
+    copyfile = shutil.copyfile
+
+    def corrupt_copy(source, destination, **kwargs):
+        path = Path(copyfile(source, destination, **kwargs))
+        if path.name == 'weights.json':
+            path.write_bytes(path.read_bytes().replace(b'20.0', b'21.0'))
+        return path
+
+    with monkeypatch.context() as staging:
+        staging.setattr(shutil, 'copyfile', corrupt_copy)
+        with pytest.raises(HandlerError, match='EXTERNAL_MODEL_CORRUPTED'):
+            planner.propose(intent, model_entry=model, sandbox=True)
+
     safe_path(planner.artifact_store.project_path(planner.project.name), reference.relative_path).write_text('{}')
     with pytest.raises(HandlerError, match='EXTERNAL_MODEL_CORRUPTED'):
         planner.propose(intent, model_entry=model, sandbox=True)
