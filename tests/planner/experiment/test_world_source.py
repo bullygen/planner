@@ -28,6 +28,14 @@ def test_world_program_can_be_run_and_edited(tmp_path):
     assert parsed['models'][model.name] == executed.project.get_item(model.name).to_dict()
     assert world['data']['observations'][0]['duration_s'] == 4
 
+    # Continue editing the same receiver after adding a goal in the IDE.
+    from astropy import units as u
+    receiver = executed.receiver('radiometer')
+    executed.goal(name='later', kind='point', target_id='synthetic-point', resources=['radiometer'], exposure=5000*u.ms)
+    receiver.sefd = 2*u.kJy
+    assert executed.receiver('radiometer').sefd.to_value(u.Jy) == pytest.approx(2000)
+    assert executed.project.get_item(model.name).goals['later'].duration_s == 5
+
 
 def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     from planner.world_source import render_world, read_world_source

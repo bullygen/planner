@@ -1,6 +1,10 @@
 """Build the observing world from the physical inputs selected by the author."""
 from copy import deepcopy
 from dataclasses import dataclass
+import json
+from pathlib import Path
+
+from planner.domain import ExperimentIntent, MissionProject, ObservationGoal
 
 from planner.errors import PlannerError
 from planner.plugins.experiment.composition import compose_experiment
@@ -78,7 +82,6 @@ class World:
     @staticmethod
     def draft(name=None, *, inputs=None):
         """Start a world whose physical bindings or observing requests can still be incomplete."""
-        from planner.world_source import WorldSketch
         return WorldSketch(name, inputs=inputs)
 
     @staticmethod
@@ -176,6 +179,259 @@ class World:
         return self.compose(self.name, system_id=self.title, epoch_utc=scene.epoch_utc, horizon_s=scene.horizon_s,
             components=self._components.values(), model_bindings=self._bindings, mounts=self._mounts, observations=rows, **options)
 
+
+class WorldSketch:
+    """Place objects and tasks first. Call build() when the physical fields are complete."""
+
+    collections = ('components', 'mounts', 'connections', 'observations', 'transfers')
+
+    def __init__(self, name=None, *, inputs=None):
+        from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT
+        self._directory = Path(inputs).parent if isinstance(inputs, (str, Path)) else None
+        if isinstance(inputs, (str, Path)):
+            inputs = json.loads(Path(inputs).read_text(encoding='utf-8'))
+        inputs = inputs or {}
+        self.name = name if name is not None else inputs.get('world_name', '')
+        self.project = (MissionProject.from_dict({'name': 'experiment', 'items': deepcopy(inputs['items'])})
+                        if inputs.get('items') else MissionProject(name='experiment'))
+        self._saved = inputs.get('world_fields', [])
+        self._input_files = {**inputs.get('registered_files', {}), **inputs.get('input_files', {})}
+        self.additional = inputs.get('project_inputs', {})
+        self._world_metadata = inputs.get('world_metadata', {})
+        self._model_headers = inputs.get('model_headers', {})
+        self._calibrations = inputs.get('calibrations', {})
+        self._precedence = inputs.get('precedence', {})
+        self.definition = {'schema_version': SYSTEM_FORMAT, **{key: [] for key in self.collections}}
+
+    def use(self, name, **parameters):
+        """Configure this world with a shared instrument file and its physical parameter values."""
+        from planner import world_templates
+        world_templates.use(self,self._directory,name,parameters)
+
+    def model(self, **fields):
+        """Declare a native model before adding its observing goals."""
+        fields = deepcopy(fields)
+        name = fields['name']
+        if 'kind' in fields and 'type' not in fields:
+            from planner import world_measurements
+            header = self._model_headers.get(name, {})
+            profile = {'type':'EngineProfile', 'name':name, **header.get('profile', {}), **fields.pop('engines')}
+            groups = {'type':'Goals', 'name':'goals', **header.get('collection', {}), 'items':{}}
+            snapshot = {'type':'ScenarioSnapshot', 'name':name, **header.get('scenario',{}),
+                        'scenario':fields.pop('kind'), 'profile':profile}
+            for key in ('epoch_utc','frame','time_scale','horizon_s','time_quantum_s','sandbox','config'):
+                snapshot[key] = fields.pop(key) if key in fields else self.definition[key]
+            records = header.get('configuration', {})
+            if records:
+                for record, row, key in world_measurements.configuration_records(snapshot['config']):
+                    if record in records:
+                        row.setdefault(key, deepcopy(records[record]))
+            snapshot['seed'] = fields.pop('scenario_seed', fields.get('seed', 42))
+            fields = {'type':'ExperimentIntent', **header.get('model',{}), **fields, 'scenario':snapshot, 'goals':groups}
+            if 'sunshade' in fields:
+                screen = world_measurements.screen(fields.pop('sunshade'),snapshot['config'],authored=True)
+                if screen is None:
+                    raise PlannerError('WORLD_SOURCE_INVALID','Укажите размеры секций экрана и правую грань')
+                origin=deepcopy(fields.get('provenance',{}))
+                origin['screen']={**origin.get('screen',{}),**screen}
+                fields['provenance']=origin
+        if fields.get('type') == 'ExperimentIntent':
+            model = ExperimentIntent.from_dict(fields)
+        else:
+            model = MissionProject.from_dict({'name': 'experiment', 'items': {name: fields}}).get_item(name)
+        self.project.set_item(name, model)
+
+    def _model_name(self, name):
+        if name is not None:
+            return name
+        names = [item.name for item in self.project.get_all().values() if isinstance(item, ExperimentIntent)]
+        if len(names)!=1:
+            raise PlannerError('WORLD_SOURCE_INVALID','Выберите модель по имени')
+        return names[0]
+
+    def goal(self, *, model_name=None, goal_key=None, exposure=None, **fields):
+        """Place one observing goal in the declared physical model."""
+        model_name = self._model_name(model_name)
+        model = self.project.get_item(model_name)
+        if not isinstance(model, ExperimentIntent):
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Сначала объявите модель для цели')
+        if exposure is not None:
+            fields['duration_s'] = World.exposure_seconds(exposure)
+        key = goal_key if goal_key is not None else fields['name']
+        header = self._model_headers.get(model_name,{}).get('goals',{}).get(key,{})
+        model.goals.set_item(key, ObservationGoal.from_dict({**header, **fields}))
+
+    def goal_series(self, *, model_name=None, goals, **settings):
+        """Set up a series of scans with common instrument settings and individual overrides."""
+        for row in goals:
+            fields = {**settings, **row}
+            if 'parameters' in settings:
+                fields['parameters'] = {**settings['parameters'], **row.get('parameters',{})}
+            if 'duration_s' in row:
+                fields.pop('exposure',None)
+            self.goal(model_name=model_name, **fields)
+
+    def observe_goals(self, *, model_name=None, goals, **fields):
+        """Observe the targets for their declared exposure with the selected instruments."""
+        model_name = self._model_name(model_name)
+        targets = self.project.get_item(model_name).goals.get_all()
+        for identity in goals:
+            goal = targets[identity]
+            self.observe(id=identity, target_id=goal.target_id, duration_s=goal.duration_s, **fields)
+
+    def calibration(self, *, name, values, **fields):
+        """Use physical quantities and limits with the source record of each instrument parameter."""
+        from planner import world_measurements
+        return world_measurements.calibration(self._calibrations,name,values,**fields)
+
+    def precedence(self, *, before, after, minimum_gap=None, maximum_gap=None, **fields):
+        """Require one action to precede another and optionally set the interval between them."""
+        reference = self._precedence.get(before,{}).get(after,{'name':'before-'+after,'kind':'hard','approval_state':'draft'})
+        row = {**reference, **fields}
+        expression = {'kind':'precedence','before':before,'after':after}
+        if minimum_gap is not None:
+            expression['min_gap_s'] = World.exposure_seconds(minimum_gap)
+        if maximum_gap is not None:
+            expression['max_gap_s'] = World.exposure_seconds(maximum_gap)
+        return {**row,'expression':expression}
+
+    def sequence(self, **fields):
+        from planner import world_program
+        sequence = world_program.sequence(**fields)
+        for index,row in enumerate(sequence):
+            edge = row['expression']
+            header = self._precedence.get(edge['before'],{}).get(edge['after'])
+            if header is not None:
+                sequence[index] = {**header,'expression':edge}
+        return sequence
+
+    @staticmethod
+    def frequency_edges(*, first, spacing, count):
+        """Uniform channel edges. The native spectral input stores frequencies in Hz."""
+        from astropy import units as u
+        if type(count) is not int or not 1 <= count <= 16384:
+            raise PlannerError('SPECTRUM_INPUT', 'Укажите количество границ спектральных каналов')
+        begin, step = float(first.to_value(u.Hz)), float(spacing.to_value(u.Hz))
+        return [begin + index * step for index in range(count)]
+
+    @staticmethod
+    def channel_response(*, channels, weights, overrides=None):
+        """Slide the stated spectral weights over adjacent input channels.
+
+        An override maps an output/input channel pair, counted from zero, to a different gain.
+        """
+        if (type(channels) is not int or not isinstance(weights, list) or not weights
+                or len(weights) > channels or channels * (channels - len(weights) + 1) > 65536):
+            raise PlannerError('SPECTRUM_INPUT', 'Укажите число каналов и коэффициенты спектрального отклика')
+        result = [[0.0] * channels for _ in range(channels - len(weights) + 1)]
+        for index, row in enumerate(result):
+            row[index:index+len(weights)] = weights
+        for (out_index, in_index), coefficient in (overrides or {}).items():
+            if not (0 <= out_index < len(result) and 0 <= in_index < channels):
+                raise PlannerError('SPECTRUM_INPUT', 'Выберите существующие входной и выходной каналы')
+            result[out_index][in_index] = coefficient
+        return result
+
+    def input_file(self, name):
+        """Select a registered measurement file by its project name, without opening a host path."""
+        ref = self._input_files.get(name) if isinstance(name, str) else None
+        if not isinstance(ref, dict) or ref.get('type') != 'ArtifactRef':
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите полное имя, которое однозначно выбирает файл проекта', file=name)
+        return deepcopy(ref)
+
+    def saved(self, index):
+        """Read a field stored with the original input models."""
+        return deepcopy(self._saved[index])
+
+    def settings(self, **fields):
+        self.definition.update(fields)
+
+    def component(self, **fields):
+        self.definition['components'].append(fields)
+
+    def place(self, *, model_name=None, station=None, source=None, instrument=None, on=None, name=None, title=None):
+        """Place one native component using the same station, target and mount operations as World."""
+        if not hasattr(self,'_design'):
+            self._design = World(self.name, title=self.definition.get('system_id',self.name), model=None)
+            self._placed = {}
+        model_name = self._model_name(model_name)
+        native = self.project.get_item(model_name)
+        if native is None or sum(v is not None for v in (station,source,instrument))>1:
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите один объект существующей модели')
+        design = self._design
+        options = {k:v for k,v in (('name',name),('title',title)) if v is not None}
+        if instrument is not None:
+            carrier = self._placed[on]
+            if carrier.model.name!=model_name:
+                raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Выберите прибор модели носителя')
+            component = design.mount(instrument, on=carrier, **options)
+            self.mount(**design._mounts[-1])
+        elif source is not None:
+            component = design.source(source, model=native, **options)
+        elif station is not None:
+            component = design.station(station, model=native, **options)
+        else:
+            component = design.spacecraft(model=native, **options)
+        self._placed[component.name] = component
+        self.component(**design._components[component.name])
+        self.bind(**design._bindings[-1])
+
+    def bind(self, **fields):
+        """Bind one component or a mapping of component names to objects in the same model."""
+        bindings = self.definition.setdefault('model_bindings', [])
+        if fields.keys() == {'input_ref', 'objects'} and isinstance(fields['objects'], dict):
+            bindings.extend({'component_id': component, 'input_ref': fields['input_ref'], 'object_id': native}
+                            for component, native in fields['objects'].items())
+        else:
+            bindings.append(fields)
+
+    def mount(self, **fields):
+        self.definition['mounts'].append(fields)
+
+    def connect(self, **fields):
+        self.definition['connections'].append(fields)
+
+    def observe(self, *, exposure=None, **fields):
+        if exposure is not None:
+            fields['duration_s'] = World.exposure_seconds(exposure)
+        self.definition['observations'].append(fields)
+
+    def observe_series(self, *, requests, exposure=None, **settings):
+        """Use the declared targets and instruments for each request in a scan series."""
+        for request in requests:
+            row = {**settings, **request}
+            self.observe(exposure=None if 'duration_s' in row else exposure, **row)
+
+    def transfer_series(self, *, requests, **settings):
+        """Send a sequence of measurement products with shared transfer settings."""
+        for request in requests:
+            self.transfer(**{**settings, **request})
+
+    def transfer(self, **fields):
+        self.definition['transfers'].append(fields)
+
+    def condition(self, **fields):
+        self.definition.setdefault('state_conditions', []).append(fields)
+
+    def constraint(self, **fields):
+        self.definition.setdefault('constraints', []).append(fields)
+
+    def receiver(self, name):
+        """Use the receiver on the physical input selected by its component binding."""
+        binding, = [b for b in self.definition.get('model_bindings', []) if b.get('component_id') == name
+                    and str(b.get('object_id', '')).startswith('instrument:')]
+        native = binding['object_id'].split(':', 1)[1]
+        model = self.project.get_item(binding['input_ref'])
+        if model is None:
+            raise PlannerError('SYSTEM_INSTRUMENT_INVALID', f'Требуется исходная модель для прибора «{name}»')
+        return MountedReceiver(name, native, model, self, 'instrument')
+
+    def build(self):
+        product = World.compose(self.name, **{k:v for k,v in self.definition.items() if k!='schema_version'})
+        if self._world_metadata:
+            from planner.domain import DataProduct
+            return DataProduct.from_dict({**product.to_dict(), **self._world_metadata, 'name':self.name, 'data':product.data})
+        return product
 
 
 def point_receiver(world, model, receiver, *, quaternion_wxyz, title, measurement):

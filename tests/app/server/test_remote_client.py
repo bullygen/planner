@@ -110,6 +110,13 @@ def test_sdk_reports_uncertain_transport_and_rejects_nested_queue_or_redirect(ap
     assert len(called) == 1 and 'unrelated.invalid' not in called[0]
     assert issued['token'] not in str(failure.value)
 
+    with client(api, lambda _: httpx.Response(200, json={'id': 'other', 'revision': revision})) as remote:
+        with pytest.raises(RemoteError, match='REMOTE_REVISION_MISMATCH'):
+            remote.job('requested')
+    with client(api, lambda _: httpx.Response(200, json={'project_id': api[2], 'branch_id': 'work'})) as remote:
+        with pytest.raises(RemoteError, match='REMOTE_RESPONSE_INVALID'):
+            remote.open_workspace('work', revision)
+
 
 def test_receipts_recover_after_all_mutation_replies_are_lost(api):
     app, _, project, revision, _, forward = api

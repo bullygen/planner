@@ -19,10 +19,16 @@ class RemoteError(PlannerError):
     """A transport or server refusal; never a successful scientific result."""
 
 
-def _identifier(value):
+def _identifier(value, *, response=False):
     if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', value):
+        if response:
+            raise RemoteError('REMOTE_RESPONSE_INVALID', 'Сервер не указал корректный идентификатор')
         raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен идентификатор проекта, ветви или задания')
     return value
+
+
+def _request_key(key):
+    return uuid.uuid4().hex if key is None else key
 
 
 def _outside_job():
@@ -100,7 +106,7 @@ class JobHandle:
         try:
             return self.client._request('POST', '/jobs/' + _identifier(self.job_id) + '/control',
                 body={'action': action, 'expected_version': version},
-                request_key=uuid.uuid4().hex if request_key is None else request_key)
+                request_key=_request_key(request_key))
         except RemoteError as error:
             if error.code in {'1008_REMOTE_UNAVAILABLE', '1006_REMOTE_RESPONSE_INVALID'}:
                 error.details.update(job_id=self.job_id, action=action, expected_version=version)
@@ -303,11 +309,11 @@ class RemotePlanner:
     def copy_project(self, revision, title, *, request_key=None):
         """Create an independent private project from a permitted revision of this source."""
         return self._request('POST', '/forks', body={'revision': revision, 'title': title},
-                             request_key=uuid.uuid4().hex if request_key is None else request_key)
+                             request_key=_request_key(request_key))
 
     def propose(self, branch, revision, title, *, request_key=None):
         return self._request('POST', '/reviews', body={'branch': branch, 'revision': revision, 'title': title},
-                             request_key=uuid.uuid4().hex if request_key is None else request_key)
+                             request_key=_request_key(request_key))
 
     def reviews(self, *, offset=0, limit=25):
         return self._request('GET', '/reviews', params={'offset': offset, 'limit': limit})
@@ -336,20 +342,19 @@ class RemotePlanner:
         return value
 
     def open_workspace(self, branch_id, revision, *, graph_name='', prepared_object=None):
-        from planner.client.workspace import WorkspaceHandle
         value = self._request('POST', '/workspaces', body={'branch_id': _identifier(branch_id), 'revision': revision,
             'graph_name': graph_name, **({'prepared_object': prepared_object} if prepared_object is not None else {})})
         if value.get('project_id') != self.project_id or value.get('branch_id') != branch_id:
             raise RemoteError('REMOTE_WORKSPACE_MISMATCH', 'Получена рабочая область другого проекта или ветви')
-        return WorkspaceHandle(self, _identifier(value['id']), branch_id)
+        return WorkspaceHandle(self, _identifier(value.get('id'), response=True), branch_id)
 
     def _submit_job(self, path, body, request_key):
         _outside_job()
-        key = uuid.uuid4().hex if request_key is None else request_key
+        key = _request_key(request_key)
         receipt = self._request('POST', path, body=body, request_key=key)
         if 'revision' in body and receipt.get('revision') != body['revision']:
             raise RemoteError('REMOTE_REVISION_MISMATCH', 'Задание относится к другой ревизии', request_key=key)
-        return JobHandle(self, _identifier(receipt['job_id']), _identifier(receipt['revision']), key)
+        return self._job_handle(receipt, key)
 
     def submit(self, branch_id, revision, operation, object_name, *, attributes=None, request_key=None, environment=None):
         if attributes is not None and not isinstance(attributes, dict):
@@ -376,12 +381,97 @@ class RemotePlanner:
 
     def job(self, job_id):
         state = self._request('GET', '/jobs/' + _identifier(job_id))
-        return JobHandle(self, job_id, state['revision'])
+        if state.get('id') != job_id:
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Сервер вернул другое задание')
+        return JobHandle(self, job_id, _identifier(state.get('revision'), response=True))
+
+    def _job_handle(self, receipt, key):
+        return JobHandle(self, _identifier(receipt.get('job_id'), response=True),
+                         _identifier(receipt.get('revision'), response=True), key)
 
     def recover_submission(self, request_key):
         """Find an accepted request without resubmitting or reconstructing its old inputs."""
         value = self._request('GET', '/submissions', params={'request_key': request_key})
-        return JobHandle(self, _identifier(value['job_id']), value['revision'], request_key)
+        return self._job_handle(value, request_key)
 
     def events(self, *, after=0, limit=100):
         return self._request('GET', '/events', params={'after': after, 'limit': limit})
+
+
+@dataclass(frozen=True)
+class WorkspaceHandle:
+    """Address a personal workspace. File versions and project revisions are supplied explicitly."""
+
+    client: RemotePlanner = field(repr=False, compare=False)
+    workspace_id: str
+    branch_id: str
+
+    @property
+    def _base(self):
+        return '/workspaces/' + _identifier(self.workspace_id)
+
+    def _write(self, path, body, key):
+        return self.client._request('POST', self._base + path, body=body,
+                                    request_key=_request_key(key))
+
+    def state(self):
+        state = self.client._request('GET', self._base)
+        if (state.get('id'), state.get('project_id'), state.get('branch_id')) != (
+                self.workspace_id, self.client.project_id, self.branch_id):
+            raise RemoteError('REMOTE_WORKSPACE_MISMATCH', 'Ответ не принадлежит выбранной рабочей области')
+        return state
+
+    def read_file(self, path):
+        return self.client._request('GET', self._base + '/file', params={'path': path})
+
+    def save_files(self, version, changes, *, request_key=None):
+        """Publish one private Git edit. A null file value deletes that path."""
+        return self._write('/files', {'version': version, 'changes': changes}, request_key)
+
+    def draft(self, request_id):
+        return self.client._request('GET', self._base + '/drafts/' + _identifier(request_id))
+
+    def validate(self, version, base_revision, *, bindings=None):
+        return self.client._request('POST', self._base + '/validate', body={
+            'version': version, 'base_revision': base_revision, 'bindings': {} if bindings is None else bindings})
+
+    def apply_workflow(self, version, base_revision, graph_name, *, bindings=None, request_key=None):
+        return self._write('/apply', {'version': version, 'base_revision': base_revision, 'graph_name': graph_name,
+                                      'bindings': {} if bindings is None else bindings}, request_key)
+
+    def preview_merge(self, version, target_revision, target_graph, *, request_key=None):
+        return self._write('/merges', {'version': version, 'target_revision': target_revision,
+                                      'target_graph': target_graph}, request_key)
+
+    def merge_file(self, merge_id, path):
+        return self.client._request('GET', self._base + '/merges/' + _identifier(merge_id) + '/file',
+                                    params={'path': path})
+
+    def apply_merge(self, version, merge_id, resolutions, *, request_key=None):
+        return self._write('/merges/' + _identifier(merge_id) + '/apply',
+                           {'version': version, 'resolutions': resolutions}, request_key)
+
+    def apply_script(self, version, base_revision, name, configuration, *, request_key=None):
+        """Freeze explicitly listed files and the RunScript contract without executing them."""
+        return self._write('/scripts', {'version': version, 'base_revision': base_revision, 'name': name,
+                                        'configuration': configuration}, request_key)
+
+    def generator(self, base_revision, object_name):
+        return self.client._request('GET', self._base + '/generator',
+                                    params={'base_revision': base_revision, 'object_name': object_name})
+
+    def preview_preparation(self, version, base_revision, job_id, output_name, *, request_key=None):
+        return self._write('/preparations', {'version': version, 'base_revision': base_revision,
+                                            'job_id': job_id, 'output_name': output_name}, request_key)
+
+    def accept_preparation(self, version, preview_id, *, request_key=None):
+        return self._write('/preparations/' + _identifier(preview_id) + '/apply', {'version': version}, request_key)
+
+    def submit_pipeline(self, version, *, bindings=None, compute_budget=None, environment=None, request_key=None):
+        """Enqueue the accepted workspace graph; the coordinator pins the revision and code."""
+        return self.client._submit_job(self._base + '/jobs', {'version': version, 'bindings': {} if bindings is None else bindings,
+                                      'budget': compute_budget, 'environment': environment}, request_key)
+
+    def submit_script(self, version, script_request, *, compute_budget=None, environment, request_key=None):
+        return self.client._submit_job(self._base + '/scripts/jobs', {'version': version, 'script_request': script_request,
+                                             'budget': compute_budget, 'environment': environment}, request_key)

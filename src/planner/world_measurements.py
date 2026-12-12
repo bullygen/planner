@@ -1,6 +1,9 @@
 """Show calibration values, limits and assumptions in Python and retain named provenance."""
 
+from collections import Counter
 from copy import deepcopy
+import json
+from math import isfinite
 
 from astropy import units as u
 
@@ -157,3 +160,98 @@ def calibration_source(registry, material, indent):
         lines.append(tab + f"assumptions={notes!r},")
     lines.append(" " * indent + ")")
     return "\n".join(lines)
+
+
+def _screen_faces(config):
+    return config.get('soap_payload', {}).get('geometry', {}).get('polygons', {}).get('parameters', [])
+
+
+def screen(state, configuration, *, authored):
+    """Use each screen section's dimensions for its geometric area unless the face has its own area."""
+    if not isinstance(state, dict) or not {'width_m', 'height_m', 'right_polygon_index'} <= state.keys():
+        return None
+    faces = _screen_faces(configuration)
+    right = state['right_polygon_index']
+    if type(right) is not int or not 0 < right < len(faces) or any(not isinstance(faces[i], dict) for i in (0, right)):
+        return None
+    dimensions = {}
+    for key in ('width_m', 'height_m'):
+        value = state[key]
+        if isinstance(value, u.Quantity):
+            value = float(value.to_value(u.m))
+        if type(value) not in (int, float) or not isfinite(value) or value <= 0:
+            return None
+        dimensions[key] = value
+    area = dimensions['width_m'] * dimensions['height_m']
+    for i in (0, right):
+        face = faces[i]
+        if authored:
+            face.setdefault('area', area)
+        elif face.get('area') == area:
+            del face['area']
+    physical = ('right_polygon_index', 'mass_model', 'shadow_model', 'thermal_qualification')
+    return {**dimensions, **{key: state[key] for key in physical if key in state}}
+
+
+def apply_screen_dimensions(original, edited):
+    """Keep separately measured face areas when the instrument's section dimensions change on the board."""
+    before = original.get('provenance', {}).get('screen')
+    after = edited.get('provenance', {}).get('screen')
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return edited
+    keys = ('width_m', 'height_m')
+    if not all(key in before for key in keys) or all(before[key] == after.get(key) for key in keys):
+        return edited
+    old_config = original.get('scenario', {}).get('config', {})
+    old_faces = _screen_faces(old_config)
+    old = screen(before, deepcopy(old_config), authored=False)
+    if old is None:
+        return edited
+    result = deepcopy(edited)
+    config = result['scenario']['config']
+    faces = _screen_faces(config)
+    area = old['width_m'] * old['height_m']
+    for index in (0, old['right_polygon_index']):
+        if index < len(faces) and old_faces[index].get('area') == area and faces[index].get('area') == area:
+            del faces[index]['area']
+    if screen(after, config, authored=True) is None:
+        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите положительные размеры секции экрана и правую грань')
+    return result
+
+
+def configuration_records(config):
+    """Associate transport fields with the selected model, named instrument or exact catalogue entry."""
+    binding = config.get('parameter_registry_binding')
+    if binding is None or (isinstance(binding, dict) and binding.get('validity_scope') == 'structural'
+                           and isinstance(binding.get('rows'), list) and binding['rows']
+                           and all(isinstance(row, dict) and row.get('status') == 'not_bound' for row in binding['rows'])):
+        yield 'registry_binding', config, 'parameter_registry_binding'
+    science = config.get('science')
+    if isinstance(science, dict) and isinstance(science.get('radiometer'), dict):
+        yield 'radiometer', science['radiometer'], 'schema_version'
+    instruments = config.get('system_instruments')
+    for name, instrument in instruments.items() if isinstance(instruments, dict) else ():
+        fields = instrument
+        for key in ('measurement_model', 'science_config', 'solar'):
+            fields = fields.get(key) if isinstance(fields, dict) else None
+        if isinstance(fields, dict):
+            yield 'solar/' + name, fields, 'schema_version'
+            context = fields.get('context')
+            if isinstance(context, dict) and context.get('instrument_id') == name:
+                yield 'solar_context/' + name, context, 'schema_version'
+    sources = config.get('sources')
+    if not isinstance(sources, list):
+        return
+    counts = Counter(row['source_id'] for row in sources if isinstance(row, dict) and isinstance(row.get('source_id'), str))
+    for row in sources:
+        if not isinstance(row, dict) or not isinstance(row.get('source_id'), str) or counts[row['source_id']] != 1:
+            continue
+        origin = row.get('provenance')
+        if not isinstance(origin, dict) or not isinstance(origin.get('source_url'), str) or type(origin.get('line')) is not int:
+            continue
+        # A catalogue checksum can vouch for a direction only while the author keeps that direction.
+        fields = ('source_id', 'frame', 'ra_rad', 'dec_rad')
+        if not all(key in row for key in fields):
+            continue
+        identity = [*(row[key] for key in fields), origin['source_url'], origin['line']]
+        yield 'direction/' + json.dumps(identity, ensure_ascii=False), origin, 'source_sha256'
