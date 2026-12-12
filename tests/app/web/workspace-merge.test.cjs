@@ -71,7 +71,7 @@ test('clean comparison writes reviewed source into the IDE only after the server
     assert.equal(await fs.readFile(path.join(f.folder, 'main.py'), 'utf8'), f.merged);
     assert.equal(f.editorCalls.length, 1);
     assert.equal(f.values.get('aps.pendingMergeApply'), undefined);
-    assert.ok(f.logs.some(line => line.includes('соответствуют принятому графу')));
+    assert.ok(f.logs.includes('Слияние сохранено. Файлы соответствуют принятому коду вычислений.'));
   } finally { await f.close(); }
 });
 

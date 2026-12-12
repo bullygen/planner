@@ -23,6 +23,13 @@ const sdkMerge = mode === '--sdk-merge';
 const sourceMerge = mode === '--source-merge' || sdkMerge;
 const projectV2 = mode === '--project-v2' || sourceMerge || navigate;
 const queueOnly = process.argv.includes('--queue-only');
+const previousCommandTitles = new Map([
+  ['APS: Сравнить принятый и личный код вычислений', ['APS: Сравнить принятый граф с личным кодом', 'APS: Сравнить принятый']],
+  ['APS: Применить объединённый код вычислений', ['APS: Применить слияние графа и кода', 'APS: Применить']],
+  ['APS: Проверить вычисления', ['APS: Проверить граф', 'APS: Проверить']],
+  ['APS: Применить вычисления', ['APS: Применить граф', 'APS: Применить']],
+  ['APS: Запустить принятые вычисления', ['APS: Запустить принятый граф на worker', 'APS: Запустить принят']],
+]);
 if (!pythonArg || !extensionsArg || !destination) throw new Error('usage: hosted-ide.mjs INSTALLED_PYTHON INSTALLED_EXTENSIONS FRESH_OUTPUT');
 const python = path.resolve(pythonArg), output = path.resolve(destination);
 await mkdir(output, { recursive: true });
@@ -187,10 +194,15 @@ try {
   }
   async function command(title) {
     await expect(frame.locator('.statusbar')).not.toContainText('команда…');
-    await page.keyboard.press('F1'); await frame.locator('.quick-input-widget .input').fill('>' + title);
-    await expect(frame.locator('.quick-input-widget').getByText(title, { exact: true })).toBeVisible();
-    await frame.locator('.quick-input-widget').getByText(title, { exact: true }).click();
-    if (title !== 'APS: Закрепить генератор объекта') await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
+    const palette = frame.locator('.quick-input-widget');
+    const [previous, query] = previousCommandTitles.get(title) ?? [undefined, title];
+    const current = palette.getByText(title, { exact: true });
+    const choice = previous ? current.or(palette.getByText(previous, { exact: true })) : current;
+    await page.keyboard.press('F1');
+    await palette.locator('.input').fill('>' + query);
+    await expect(choice).toBeVisible();
+    await choice.click();
+    if (title !== 'APS: Закрепить генератор объекта') await expect(palette).not.toBeVisible();
   }
   if (mode === '--scm') {
     const base = '/api/v1/projects/' + meta.project_id + '/workspaces/' + meta.workspace_id;
@@ -293,7 +305,7 @@ try {
       await replaceInEditor('main.py', before, after);
       await command('APS: Сохранить файл на сервере');
       await workspaceSaved(meta.version+1);
-      await command('APS: Применить граф');
+      await command('APS: Применить вычисления');
       await workspaceSaved(meta.version+2, 18000);
       await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:26000});
     }
@@ -328,7 +340,7 @@ try {
         assert.equal(current, accepted.source_text.replace(after,broken));
         await openFile('main.py');
       }
-      await command('APS: Проверить граф');
+      await command('APS: Проверить вычисления');
       await expect(frame.getByText(/Python содержит синтаксическую ошибку/).first()).toBeVisible({timeout:15000});
       const draft = await get(workspace);
       assert.equal((await get(workspace + '/file?path=main.py')).text, accepted.source_text.replace(after,broken));
@@ -347,7 +359,7 @@ try {
       await page.keyboard.press('Control+g');
       await frame.locator('.quick-input-widget .input').fill(':' + accepted.source_map[seedNode].start[0]);
       await page.keyboard.press('Enter');
-      await command('APS: Запустить принятый граф на worker');
+      await command('APS: Запустить принятые вычисления');
       let job;
       await expect.poll(async () => {
         const jobs = await page.evaluate(async address => (await (await fetch(address)).json()).jobs, base + '/workspaces/' + meta.workspace_id + '/jobs');
@@ -514,22 +526,22 @@ try {
         const changed = await api.post(base + '/branches/work/configure', { data: { base_revision: meta.revision, entity: graph, source_origin: workflowName } });
         if (!changed.ok()) throw new Error('Could not publish graph edit: ' + await changed.text());
       }
-      await command('APS: Сравнить принятый граф с личным кодом');
+      await command('APS: Сравнить принятый и личный код вычислений');
       await expect(frame.locator('.merge-editor')).toBeVisible({ timeout: 15000 });
       await page.screenshot({ path: path.join(output, 'graph-code-conflict.png'), fullPage: true });
       await command('Merge Editor: Go to Next Unhandled Conflict');
       await command('Merge Editor: Toggle Current Conflict from Right');
       await command('Merge Editor: Complete Merge');
-      await command('APS: Применить слияние графа и кода');
+      await command('APS: Применить объединённый код вычислений');
       await workspaceSaved(meta.version+2, 15000);
       const merged = await (await api.get(workspace + '/file?path=main.py')).json();
       if (!merged.text.includes('# Личный комментарий вне графа') || !merged.text.includes("get='provenance'") || merged.text.includes("get='isactive'"))
         throw new Error('Resolved graph edit lost the local comment or selected the wrong operation');
-      await command('APS: Применить граф');
+      await command('APS: Применить вычисления');
       await workspaceSaved(meta.version+3, 15000);
       await page.screenshot({ path: path.join(output, 'graph-code-merged.png'), fullPage: true });
     } else {
-      await command('APS: Применить граф');
+      await command('APS: Применить вычисления');
       await workspaceSaved(meta.version+(projectV2 ? 2 : 3), 20000);
     }
     if (projectV2) {
@@ -542,7 +554,7 @@ try {
       await writeFile(path.join(output, 'accepted-source.json'), JSON.stringify(accepted, null, 2));
     }
     assert.equal((await readJson(page,branchURL)).active_workflow,workflowName);
-    await command('APS: Запустить принятый граф на worker');
+    await command('APS: Запустить принятые вычисления');
     await expect.poll(async () => (await (await api.get(workspace + '/jobs')).json()).jobs.length, { timeout: 15000 }).toBe(1);
     const jobs = (await (await api.get(workspace + '/jobs')).json()).jobs;
     assert.equal(jobs[0].object_name,workflowName);

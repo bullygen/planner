@@ -53,7 +53,7 @@
       },
       {
         "command": "aps.pull",
-        "title": "APS: Открыть серверный исходник графа"
+        "title": "APS: Открыть серверный код вычислений"
       },
       {
         "command": "aps.save",
@@ -65,23 +65,23 @@
       },
       {
         "command": "aps.compareGraph",
-        "title": "APS: Сравнить принятый граф с личным кодом"
+        "title": "APS: Сравнить принятый и личный код вычислений"
       },
       {
         "command": "aps.mergeGraph",
-        "title": "APS: Применить слияние графа и кода"
+        "title": "APS: Применить объединённый код вычислений"
       },
       {
         "command": "aps.validate",
-        "title": "APS: Проверить граф"
+        "title": "APS: Проверить вычисления"
       },
       {
         "command": "aps.apply",
-        "title": "APS: Применить граф"
+        "title": "APS: Применить вычисления"
       },
       {
         "command": "aps.runGraph",
-        "title": "APS: Запустить принятый граф на worker"
+        "title": "APS: Запустить принятые вычисления"
       },
       {
         "command": "aps.result",

@@ -159,23 +159,25 @@ try {
   await expect(page.locator('.tabs-container')).toContainText(fileName);
   const editor = page.locator('.monaco-editor .view-lines').first();
   await editor.click({ position: { x: 120, y: 20 } }); await page.keyboard.press('Control+a');
-  const edited = '# Edited in code-server\n' + (mode === 'script' ? source.text.replace('* 2', '* 3') : source.text.replace("'name': 'graph'", "'name': 'from_ide'"));
+  const edited = '# Edited in code-server\n' + (mode === 'script' ? source.text.replace('* 2', '* 3') : source.text.replace("'read':", "'measurement':"));
   await page.keyboard.insertText(edited); await page.keyboard.press('Control+s');
   await expect.poll(() => readFile(path.join(folder, fileName), 'utf8')).toBe(edited);
-  await command(mode === 'script' ? 'APS: Применить программу' : 'APS: Применить граф');
+  await command(mode === 'script' ? 'APS: Применить программу' : /^APS: Применить (?:вычисления|граф)$/);
   if (mode === 'script') {
     await expect(page.locator('.quick-input-widget')).toContainText('Название программы', { timeout: 15000 });
     await page.locator('.quick-input-widget .input').fill('from_ide');
     await page.keyboard.press('Enter');
   }
-  await expect.poll(async () => (await (await api.get(projectPath + '/branches/work')).json()).project.items.from_ide?.type,
-    { timeout: 15000 }).toBe(mode === 'script' ? 'DataProduct' : 'PipelineDefinition');
+  await expect.poll(async () => {
+    const branch = await (await api.get(projectPath + '/branches/work')).json();
+    return mode === 'script' ? branch.project.items.from_ide?.type : branch.project.items.graph?.steps?.measurement?.operation;
+  }, { timeout: 15000 }).toBe(mode === 'script' ? 'DataProduct' : 'inspect');
   // The HTTP commit can precede receipt delivery to the extension. Wait for
   // its acknowledged state before issuing the next interactive command.
   await expect.poll(async () => (await (await api.get(wsPath)).json()).version).toBe(mode === 'script' ? 4 : 3);
   await expect(page.locator('.statusbar')).toContainText('APS: work');
   await mark('applied_ms');
-  await command(mode === 'script' ? 'APS: Запустить принятую программу' : 'APS: Запустить принятый граф на worker');
+  await command(mode === 'script' ? 'APS: Запустить принятую программу' : /^APS: Запустить (?:принятые вычисления|принятый граф на worker)$/);
   await expect.poll(async () => (await (await api.get(wsPath + '/jobs')).json()).jobs.length, { timeout: 20000 }).toBe(1);
   await mark('queued_ms');
   const jobs = (await (await api.get(wsPath + '/jobs')).json()).jobs;
@@ -192,7 +194,7 @@ try {
   const result = await api.get(wsPath + '/jobs/' + jobs[0].id + '?result=true');
   if (!result.ok()) throw new Error(await result.text());
   const saved = await result.json();
-  if (mode === 'graph' && saved.result.data.steps.read.output.value.value !== 7) throw new Error('Wrong worker result');
+  if (mode === 'graph' && saved.result.data.steps.measurement.output.value.value !== 7) throw new Error('Wrong worker result');
   if (mode === 'script') {
     const checked = JSON.parse(await readFile(path.join(output, 'script-worker.json'), 'utf8'));
     if (checked.output.value !== 24 || checked.starts !== 1) throw new Error('Wrong script output');

@@ -63,7 +63,7 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
         await vscode.commands.executeCommand('_open.mergeEditor', {
           base: comparison(path, file.base),
           input1: { uri: comparison(path, file.local), title: 'Личный код' },
-          input2: { uri: comparison(path, file.incoming), title: 'Принятый граф' }, output: target,
+          input2: { uri: comparison(path, file.incoming), title: 'Принятый код вычислений' }, output: target,
         });
       } else if (status.conflict || status.changed || file.local !== file.incoming) {
         const previous = status.changed || status.conflict ? file.local : file.incoming;
@@ -74,7 +74,7 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
     await retain('aps.sourceMerge', { preview, staged });
     await retain('aps.pendingMergePreview', undefined);
     output.appendLine(preview.status === 'conflicted' ? 'Конфликты открыты в редакторе. Разрешите их в файлах результата, затем примените слияние.'
-      : 'Сравнение готово. Проверьте изменения и выполните «Применить слияние графа и кода».');
+      : 'Сравнение готово. Проверьте изменения и выполните «APS: Применить объединённый код вычислений».');
     output.show(true);
   }
   async function apply() {
@@ -82,7 +82,7 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
     let pending = retained('aps.pendingMergeApply');
     if (!pending) {
       const selected = retained('aps.sourceMerge');
-      if (!selected) throw new Error('Сначала сравните принятый граф с личным кодом.');
+      if (!selected) throw new Error('Сначала выполните «APS: Сравнить принятый и личный код вычислений».');
       const resolutions = {}, files = {};
       for (const [path, stage] of Object.entries(selected.staged)) {
         const source = await client.mergeFile(selected.preview.request_id, path), current = await local(path);
@@ -151,8 +151,8 @@ function createMergeWorkflow({ vscode, context, connected, saveProjection, getSt
         throw new Error('Локальный результат изменился при сохранении. Серверный снимок сохранён, проверьте различия.');
     }
     await retain('aps.pendingMergeApply', undefined); await retain('aps.sourceMerge', undefined);
-    output.appendLine(result.requires_apply ? 'Слияние сохранено в личном Git и файлах IDE. Проверьте код и примените граф перед запуском.'
-      : 'Слияние сохранено. Файлы соответствуют принятому графу ' + result.graph_name + '.');
+    output.appendLine(result.requires_apply ? 'Слияние сохранено в личном Git и файлах IDE. Проверьте код и примените вычисления перед запуском.'
+      : 'Слияние сохранено. Файлы соответствуют принятому коду вычислений.');
     if (result.validation_code) output.appendLine('Черновик требует исправления: ' + result.validation_code);
     output.show(true);
   }

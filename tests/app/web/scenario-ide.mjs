@@ -101,9 +101,9 @@ try {
     await editor.keyboard.insertText(newValue);
     return started();
   }
-  async function command(name){
+  async function command(name,search=name){
     await expect(frame.locator('.statusbar')).not.toContainText('команда…');
-    await editor.keyboard.press('F1');await frame.locator('.quick-input-widget .input').fill('>'+name);
+    await editor.keyboard.press('F1');await frame.locator('.quick-input-widget .input').fill('>'+search);
     const selectedAt=performance.now();
     await frame.locator('.quick-input-widget').getByText(name,{exact:true}).click();
     return selectedAt;
@@ -330,7 +330,7 @@ try {
       const change=JSON.parse(event.data);
       if(change.branch_id===saved.branch_id && change.payload.previous_graph===saved.graph)publishedEventAt??=performance.now();
     });
-    const appliedAt=await command('APS: Применить граф');
+    const appliedAt=await command(/^APS: Применить (?:вычисления|граф)$/,'APS: Применить');
     await expect.poll(async()=>(await readJson(board,base)).revision,{timeout:local?15000:23000,intervals:[50]}).not.toBe(accepted);
     const changed=await readJson(board,base);
     expect(changed.active_workflow).toBe(saved.graph);

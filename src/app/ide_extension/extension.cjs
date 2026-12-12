@@ -307,8 +307,8 @@ function activate(context) {
   });
   register('aps.validate', async () => {
     await saveProjection(); validation = await client.validate(state, await bindings());
-    output.appendLine('Граф проверен, ' + validation.entity.name);
-    if (validation.opaque_ranges.length) output.appendLine('Соседний Python остаётся кодом; команда запускает только управляемый граф.');
+    output.appendLine('Вычисления проверены.');
+    if (validation.opaque_ranges.length) output.appendLine('Запуск выполнит только выбранный участок программы.');
     output.show(true);
   });
   register('aps.apply', async () => {
@@ -339,8 +339,8 @@ function activate(context) {
     validation = undefined;
     await retain('aps.pendingApply', undefined);
     setStatus(); output.appendLine('Изменения сохранены'); output.show(true);
-    if (drafts.length) throw new Error('Граф применён. Сравните локальные правки с принятыми файлами: ' + drafts.join(', '));
-    if (pending.scope === 'selected_function_region') output.appendLine('Запуск графа выполнит только выбранный участок. Функции подготовки мира, целей и анализа сохранены; они не выполняются этой командой.');
+    if (drafts.length) throw new Error('Вычисления приняты. Сравните локальные правки в файлах ' + drafts.join(', ') + ' с принятыми файлами.');
+    if (pending.scope === 'selected_function_region') output.appendLine('Запуск выполнит только выбранный участок. Функции подготовки мира, целей и анализа остаются в исходнике.');
   });
   register('aps.runGraph', async () => {
     await connected();
@@ -350,7 +350,7 @@ function activate(context) {
       const current = await filesMatch(validation.source_files ?? ['workflow.py']);
       if (current.version !== state.version || current.head_commit !== validation.code_commit ||
           (validation.projection_hash ?? validation.source_hash) !== current.applied_source_hash)
-        throw new Error('Сначала сохраните и примените изменённый граф.');
+        throw new Error('Сначала сохраните файл и примените вычисления.');
       const { graph = {} } = await configuration('run.json', true);
       if (!graph || typeof graph !== 'object' || Array.isArray(graph) ||
           Object.keys(graph).some(key => !['budget', 'environment'].includes(key)))
@@ -496,12 +496,12 @@ function activate(context) {
     await connected();
     if (!validation) validation = await client.validate(state, await bindings());
     const blocks = Object.keys(validation.source_map).map((id,i)=>({label:readableName(id,'Блок '+(i+1)),id}));
-    const id = (await vscode.window.showQuickPick(blocks, { placeHolder: 'Блок графа' }))?.id;
+    const id = (await vscode.window.showQuickPick(blocks, { placeHolder: 'Блок вычислений' }))?.id;
     if (!id) return;
     const uri = vscode.Uri.joinPath(folder().uri, validation.source_map[id].path ?? validation.source_path ?? 'workflow.py');
     const document = await vscode.workspace.openTextDocument(uri);
     const text = document.getText(), hash = require('node:crypto').createHash('sha256').update(text).digest('hex');
-    if (hash !== validation.source_hash) throw new Error('SourceMap устарел: проверьте текущий граф.');
+    if (hash !== validation.source_hash) throw new Error('Исходник блока изменился. Повторите проверку вычислений.');
     const span = validation.source_map[id], lines = text.split('\n');
     const position = ([line, column]) => new vscode.Position(line - 1, Array.from(lines[line - 1]).slice(0, column).join('').length);
     const selection = new vscode.Selection(position(span.start), position(span.end));
@@ -542,7 +542,7 @@ function activate(context) {
           const untouched = !doc.isDirty && gitBlob(text) === known;
           const projected = overlay && text === overlay.text && gitBlob(overlay.original) === known;
           if (!untouched && !projected) {
-            void vscode.window.showInformationMessage('В ' + path + ' есть личная правка. Сравните её с принятым графом.');
+            void vscode.window.showInformationMessage('В ' + path + ' есть личная правка. Сравните её с принятым кодом вычислений.');
             return;
           }
           const file = await client.mergeFile(preview.request_id, path);
