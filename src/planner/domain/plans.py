@@ -33,15 +33,16 @@ def require_checked(schedule: ScheduleCandidate):
     if schedule.status != "FEASIBLE" or schedule.checked_hash != schedule_hash(schedule):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Расписание нужно повторно проверить на ограничения")
     from planner.domain.preferences import soft_preferences
-    if (soft_preferences(schedule.scenario, schedule.goals.get_items(), schedule.blocks)
+    goals = schedule.goals.get_all().values()
+    if (soft_preferences(schedule.scenario, goals, schedule.blocks)
             and schedule.diagnostics.get('soft_constraints', {}).get('schema_version') != 'soft-preferences-1.0'):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Для soft constraints отсутствует отчёт текущего контракта; повторите проверку")
     from planner.domain.formula_constraints import snapshot_formulas, block_formulas
-    if ((snapshot_formulas(schedule.scenario, schedule.goals.get_items()) or block_formulas(schedule.scenario, schedule.blocks))
+    if ((snapshot_formulas(schedule.scenario, goals) or block_formulas(schedule.scenario, schedule.blocks))
             and schedule.diagnostics.get('formula_constraints', {}).get('schema_version') != 'hard-formulas-1.0'):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Обязательные формулы нужно проверить по текущему контракту")
     from planner.domain.precedence import snapshot_precedences, block_precedences
-    if ((snapshot_precedences(schedule.scenario, schedule.goals.get_items()) or block_precedences(schedule.scenario, schedule.blocks))
+    if ((snapshot_precedences(schedule.scenario, goals) or block_precedences(schedule.scenario, schedule.blocks))
             and schedule.diagnostics.get('precedence_constraints', {}).get('schema_version') != 'hard-precedence-1.0'):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Предшествование нужно проверить по текущему контракту SI-секунд")
 

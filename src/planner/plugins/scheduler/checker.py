@@ -21,10 +21,12 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     result = schedule.clone()
     from planner.domain.routines import routine_allowed, validate_routine_bindings
     validate_routine_bindings(result)
-    for key in ("dynamic_feedback", "feedback_schedule_hash", "momentum_dumps", "antenna_trace_hash", "dynamic_twin"):
+    for key in ("dynamic_feedback", "feedback_schedule_hash", "momentum_dumps", "antenna_trace_hash", "dynamic_twin",
+                "precedence_constraints", "formula_constraints", "soft_constraints"):
         result.diagnostics.pop(key, None)
     errors = []
     scenario = result.scenario
+    goals = result.goals.get_all()
     from planner.domain.concurrent_resources import ConcurrentResources
     resource_policy = ConcurrentResources(scenario.config)
     if resource_policy.explicit and scenario.scenario in {'spacecraft', 'svlbi'}:
@@ -33,18 +35,12 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     if scenario.scenario == 'spacecraft':
         from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
         try:
-            validate_predicate_bindings(scenario, result.goals.get_items(), result.blocks)
+            validate_predicate_bindings(scenario, goals.values(), result.blocks)
         except PlannerError as error:
             errors.append(Violation(name='observation-predicate', code=error.code, message=str(error)))
     if any(r.get('expression', {}).get('kind') == 'antenna_visit' for r in scenario.config.get('constraints', [])):
         from planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
         errors.extend(schedule_visit_violations(result))
-    if scenario.scenario == "antennaarray":
-        from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
-        execution_checkpoint(scenario)
-    goals = {g.name: g for g in result.goals.get_items()}
-    seen, activities = set(), {}
-    fixed_names = {a["name"] for a in scenario.config.get("locked_actions", [])}
 
     def fail(code, message, action=None):
         """Стабильный structured violation для UI и последующей итерации."""
@@ -52,14 +48,19 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
                                 activity_ids=[action.name] if action else []))
 
     if scenario.scenario == "antennaarray":
+        from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
         checkpoint = execution_checkpoint(scenario)
         if checkpoint and checkpoint["resume_s"] > scenario.horizon_s:
             fail("0063_ANTENNA_RECOVERY_OUTSIDE_HORIZON", "Управляемое торможение заканчивается за горизонтом плана")
 
+    by_name, activities = {}, {}
+    locked = scenario.config.get("locked_actions", [])
+    fixed_names = {a["name"] for a in locked}
     for action in result.actions:
-        if action.name in seen:
+        if action.name in by_name:
             fail("0005_ACTION_DUPLICATE", "Повторное имя действия", action)
-        seen.add(action.name)
+        else:
+            by_name[action.name] = action
         if action.start_s < scenario.config.get("past_until_s", 0) and action.name not in fixed_names:
             fail("0646_LOCKED_PLAN", "Новое действие попало в зафиксированное прошлое", action)
         pending = False
@@ -110,7 +111,6 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         except PlannerError as error:
             fail(error.code, str(error))
     precedence_count = 0
-    result.diagnostics.pop('precedence_constraints', None)
     for constraint in scenario.config.get("constraints", []):
         if not scenario.sandbox and constraint.get("approval_state") != "released":
             fail("0229_CONSTRAINT_UNRELEASED", "Production допускает только утверждённые ограничения")
@@ -135,15 +135,15 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         else:
             fail("0230_CONSTRAINT_UNSUPPORTED", "Checker не поддерживает тип ограничения")
     from planner.domain.formula_constraints import snapshot_formulas, block_formulas, formula_satisfied
-    result.diagnostics.pop('formula_constraints', None)
     try:
         nested_formulas = block_formulas(scenario, result.blocks)  # preflight области/единиц/released
-        formulas = snapshot_formulas(scenario, result.goals.get_items())
-        by_goal = {action.goal_id: action for action in result.actions}
+        formulas = snapshot_formulas(scenario, goals.values())
         for rule in formulas:
             for key in rule.goal_ids:
-                action = by_goal.get(key)
-                if action is not None and not formula_satisfied(rule, start_s=action.start_s,
+                if key not in activities:
+                    continue
+                action = activities[key][-1]
+                if not formula_satisfied(rule, start_s=action.start_s,
                         duration_s=action.duration_s, parameters=action.parameters):
                     fail("0240_CUSTOM_CONSTRAINT", "Нарушено заданное выражение: " + rule.reference, action)
         if formulas or nested_formulas:
@@ -154,19 +154,18 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
             raise
         fail(error.code, str(error))
     from planner.domain.preferences import soft_preferences, preference_report
-    result.diagnostics.pop("soft_constraints", None)
     try:
-        preferences = soft_preferences(scenario, result.goals.get_items(), result.blocks)
+        preferences = soft_preferences(scenario, goals.values(), result.blocks)
         if preferences:
             result.diagnostics["soft_constraints"] = preference_report(preferences, result.actions)
     except PlannerError as error:
         if error.code in ('0212_COMPUTE_BUDGET_EXHAUSTED', '0196_CANCELLED'):
             raise
         fail(error.code, str(error))
-    locked = scenario.config.get("locked_actions", [])
     for saved in locked:
-        actual = next((a for a in result.actions if a.name == saved["name"]), None)
-        if actual is None or any(actual.to_dict().get(k) != v for k, v in saved.items() if k not in ("type", "provenance")):
+        action = by_name.get(saved["name"])
+        actual = action.to_dict() if action is not None else None
+        if actual is None or any(actual.get(k) != v for k, v in saved.items() if k not in ("type", "provenance")):
             fail("0646_LOCKED_PLAN", "Изменён зафиксированный блок")
     from planner.domain.hierarchy import block_violations
     from planner.domain.precedence import block_precedences
@@ -221,7 +220,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")
     if revalidate_block_configuration:
         result.diagnostics["block_contract_reuse"] = False
-        if dynamics and not errors:
+        if dynamics and not errors and result.blocks:
             from planner.domain.hierarchy import configuration_hash, node_hash
             from planner.storage.local_project_store import digest
             unsealed = result.clone()
