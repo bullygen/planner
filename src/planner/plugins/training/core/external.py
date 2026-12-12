@@ -290,9 +290,8 @@ class FunctionTrainer(FunctionEngine):
                         or candidate.scenario.to_dict() != source.scenario.to_dict()
                         or [g.to_dict() for g in candidate.goals.get_items()] != [g.to_dict() for g in source.goals.get_items()]):
                     raise PlannerError('EXTERNAL_CANDIDATE_INVALID', 'План должен сохранять исходные цели и физические входы')
-                from planner.runtime.scheduling import planning_engine, run_scheduler
-                result = run_scheduler(planning_engine(planner, source.scenario), 'check', candidate,
-                    twin=planner.registry.resolve('twin', source.scenario))
+                from planner.runtime.scheduling import check_candidate
+                result = check_candidate(planner.registry, candidate, inputs={})
             # evaluate may have published this value already. Attribution of
             # the selected model belongs to a new version, not to that result.
             result = result.clone()

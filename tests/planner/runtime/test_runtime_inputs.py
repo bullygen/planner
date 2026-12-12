@@ -76,3 +76,16 @@ def test_check_pins_additional_inputs_and_simulate_reuses_them():
         planner.simulate(checked)
     refreshed = planner.check(checked)
     assert planner.simulate(refreshed).final_state == {"value": 4.0}
+
+
+def test_check_validates_the_scheduler_bound_to_the_actual_inputs(monkeypatch):
+    planner, plan = setup()
+    scheduler = planner.registry.resolve('scheduler', plan.scenario)
+    bind = type(scheduler).with_twin
+
+    def broken_binding(self, twin):
+        return scheduler if twin.runtime_inputs else bind(self, twin)
+
+    monkeypatch.setattr(type(scheduler), 'with_twin', broken_binding)
+    with pytest.raises(HandlerError, match='SCHEDULER_BINDING_INVALID'):
+        planner.check(plan, inputs={'environment': 'environment'})

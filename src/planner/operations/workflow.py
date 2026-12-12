@@ -111,8 +111,8 @@ class Schedule(PlannerOperation):
         obj, rejected = prepare_block_candidate(obj)
         if rejected is not None:
             return self.keep(rejected)
-        from planner.runtime.scheduling import planning_engine, run_scheduler, solver_for_request
-        engine = solver_for_request(planning_engine(self.planner, obj.scenario), attributes)
+        from planner.runtime.scheduling import planning_engine, run_scheduler
+        engine = planning_engine(self.planner, obj.scenario, method=attributes.get('solver_method'))
         return self.keep(run_scheduler(engine, 'plan', obj))
 
 
@@ -123,21 +123,11 @@ class Check(PlannerOperation):
     def _check_schedulecandidate(self, obj, attributes):
         """Полный пересчёт состояния по временной оси, включая downstream после правки."""
         obj = self.planner.materialize(obj)
-        from planner.runtime.scheduling import planning_engine, run_scheduler
-        engine = planning_engine(self.planner, obj.scenario)
-        twin = None if engine.spec.capabilities.get('physical_checks') is False else self.engine('twin', obj.scenario)
-        from planner.runtime.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
-        inputs=resolve_inputs(self.planner,schedule_inputs(obj,attributes.get('inputs')))
-        if inputs and twin is None:
-            raise PlannerError('RUNTIME_INPUTS_UNSUPPORTED','Дополнительные входы требуют физической проверки выбранной моделью')
-        twin,identities=bind_inputs(twin,inputs)
-        if inputs:
-            engine=engine.with_twin(twin)
-        result=run_scheduler(engine, 'check', obj, twin=twin,
+        from planner.runtime.scheduling import check_candidate
+        from planner.runtime.runtime_inputs import resolve_inputs, schedule_inputs
+        inputs = resolve_inputs(self.planner, schedule_inputs(obj, attributes.get('inputs')))
+        result = check_candidate(self.planner.registry, obj, inputs,
             revalidate_block_configuration=attributes.get("revalidate_block_configuration", False))
-        check_inputs(inputs,identities)
-        if inputs:
-            result.diagnostics['runtime_inputs']=input_provenance(inputs,identities)
         if 'calendar_overlay' in obj.provenance:
             from copy import deepcopy
             result.provenance['calendar_overlay'] = deepcopy(obj.provenance['calendar_overlay'])
@@ -169,8 +159,8 @@ class Repair(PlannerOperation):
                 feedback = DynamicConstraintFeedback(name="manual", violations=obj.violations)
         elif isinstance(feedback, dict):
             feedback = DynamicConstraintFeedback.from_dict(feedback)
-        from planner.runtime.scheduling import planning_engine, run_scheduler, solver_for_request
-        engine = solver_for_request(planning_engine(self.planner, obj.scenario), attributes)
+        from planner.runtime.scheduling import planning_engine, run_scheduler
+        engine = planning_engine(self.planner, obj.scenario, method=attributes.get('solver_method'))
         options = {}
         if "window_s" in attributes:
             if not engine.spec.capabilities.get("local_window", False):

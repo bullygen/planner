@@ -31,15 +31,6 @@ def scheduler_contract(engine):
             raise PlannerError('SCHEDULER_CONTRACT_INVALID', 'Метод не принимает общий интерфейс', method=name) from error
 
 
-def solver_for_request(engine, attributes):
-    method = attributes.get('solver_method')
-    if method is None or method == 'auto':
-        return engine
-    if method not in engine.spec.capabilities.get('solver_methods', ()):
-        raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Этот планировщик не предоставляет выбранный алгоритм', method=method)
-    return engine.with_solver_method(method)
-
-
 def run_scheduler(engine, operation, source, *args, **options):
     """Вызывать L2 на копии и проверять ответ до включения в проект.
 
@@ -57,23 +48,38 @@ def run_scheduler(engine, operation, source, *args, **options):
         revalidate_block_configuration=options.get('revalidate_block_configuration', False))
 
 
-def planning_engine(planner, scenario):
-    """Связать отдельный экземпляр L2 с выбранным L3, не менять общий реестр."""
-    return selected_scheduler(planner.registry, scenario)
+def planning_engine(planner, scenario, *, method=None):
+    """Use the same method selection for an initial schedule and a repair."""
+    engine = selected_scheduler(planner.registry, scenario)
+    if method is None or method == 'auto':
+        return engine
+    if method not in engine.spec.capabilities.get('solver_methods', ()):
+        raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Этот планировщик не предоставляет выбранный алгоритм', method=method)
+    return engine.with_solver_method(method)
 
 
 def selected_scheduler(registry, scenario):
-    """Та же связь L2–L3 для операций и восстановительных расчётов с реестром."""
+    return _scheduler_binding(registry, scenario)[0]
+
+
+def _scheduler_binding(registry, scenario, *, inputs=None):
+    """Bind L2 once. A check also needs the selected L3 and the input identities."""
+    from planner.runtime.runtime_inputs import bind_inputs
+
     engine = registry.resolve('scheduler', scenario)
-    if engine.spec.capabilities.get('physical_checks') is False:
-        return engine
+    physical = engine.spec.capabilities.get('physical_checks')
+    if physical is False:
+        if inputs:
+            raise PlannerError('RUNTIME_INPUTS_UNSUPPORTED', 'Дополнительные входы требуют физической проверки выбранной моделью')
+        return engine, None, {}
     binder = getattr(engine, 'with_twin', None)
     if not callable(binder):
-        if engine.spec.capabilities.get('physical_checks'):
+        if physical or inputs:
             raise PlannerError('SCHEDULER_BINDING_REQUIRED',
                                'Физический планировщик должен принимать выбранный L3 через with_twin')
-        return engine
-    twin = registry.resolve('twin', scenario)
+        twin = registry.resolve('twin', scenario) if inputs is not None else None
+        return engine, twin, {}
+    twin, identities = bind_inputs(registry.resolve('twin', scenario), inputs)
     bound = binder(twin)
     spec = getattr(bound, 'spec', None)
     if (bound is engine or not isinstance(spec, EngineSpec)
@@ -81,4 +87,16 @@ def selected_scheduler(registry, scenario):
             or scenario.scenario not in spec.scenarios):
         raise PlannerError('SCHEDULER_BINDING_INVALID',
                            'with_twin должен вернуть отдельный экземпляр того же планировщика')
-    return bound
+    return bound, twin, identities
+
+
+def check_candidate(registry, candidate, inputs, **options):
+    """Check user and external proposals with the very model bound to the scheduler."""
+    from planner.runtime.runtime_inputs import check_inputs, input_provenance
+
+    engine, twin, identities = _scheduler_binding(registry, candidate.scenario, inputs=inputs)
+    result = run_scheduler(engine, 'check', candidate, twin=twin, **options)
+    check_inputs(inputs, identities)
+    if inputs:
+        result.diagnostics['runtime_inputs'] = input_provenance(inputs, identities)
+    return result
