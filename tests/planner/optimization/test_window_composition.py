@@ -26,7 +26,7 @@ def test_arbitrary_domain_and_duration_keep_user_window_assignments():
 
 @pytest.mark.parametrize('station_count', [1, 2, 3])
 def test_window_engine_executes_an_antenna_program_through_public_api(station_count):
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     from planner import MissionPlanner
     from planner.domain import MissionProject
 

@@ -13,7 +13,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.spacecraft.mission import allocate_mission
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.mission import refine_next_window
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
 from planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
 

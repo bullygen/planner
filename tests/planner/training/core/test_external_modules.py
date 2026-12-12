@@ -12,7 +12,7 @@ from planner import MissionPlanner
 from planner.domain import TrainingRun
 from planner.errors import PlannerError
 from planner.integration import Module, notebook_plugins
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore, safe_path
 
 

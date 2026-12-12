@@ -10,14 +10,15 @@ from planner.errors import PlannerError
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
-from tests.planner.fixtures.interferometry import catalogue_demo_intent
+from tests.fixtures.interferometry import catalogue_demo_intent
 from tests.planner.interferometry.test_svlbi_windows import TwinFixture
 
 
 from planner.domain import TimeWindow, Action, ScheduleCandidate
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.spacecraft.receiver_modes import configure_receiver_mode
-from tests.planner.fixtures.interferometry import demo_intent, demo_resources
+from tests.fixtures.interferometry import demo_intent
+from tests.fixtures.spacecraft import demo_resources
 
 
 def warm_start(candidate, gap=None):

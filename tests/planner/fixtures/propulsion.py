@@ -21,8 +21,8 @@ def demo_intent(*, stabilization_s=70.):
     """
     import numpy as np
     from planner.domain import TimeWindow
-    from tests.planner.fixtures.spacecraft import demo_intent as spacecraft_demo
-    from tests.planner.fixtures.interferometry import demo_resources
+    from tests.fixtures.spacecraft import demo_intent as spacecraft_demo
+    from tests.fixtures.spacecraft import demo_resources
     source = spacecraft_demo(exposure_s=3., scan_count=1)
     source.name = "dump-stabilization-demo"
     source.scenario.horizon_s = 140.

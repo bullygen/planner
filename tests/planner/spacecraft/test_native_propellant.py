@@ -5,7 +5,7 @@ import pytest
 from planner.domain import Action, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 
 
 def propulsion_plan():

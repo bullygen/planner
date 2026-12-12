@@ -82,7 +82,7 @@ def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
     monkeypatch.setattr(sequence, "sequence_violations", lambda *_, **__: [])
     monkeypatch.setattr(sequence, "execution_dependencies", lambda *_: ([], {}))
     monkeypatch.setattr(calibration, "resolved_sources", lambda _: {"fixture": source(frame="ITRS")})
-    from tests.planner.fixtures.interferometry import demo_intent
+    from tests.fixtures.interferometry import demo_intent
     scenario = demo_intent(scan_count=1).scenario
     scenario.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
     from planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult

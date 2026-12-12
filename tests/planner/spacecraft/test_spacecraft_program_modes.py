@@ -7,7 +7,7 @@ from planner.domain import TimeWindow
 from planner.errors import PlannerError
 from planner.physics.spacecraft.orientation import attitude_for_target
 from planner.plugins.outer.spacecraft.mission import validate_calendar
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 from tests.planner.spacecraft.test_spacecraft_mission import ORIENTATION
 from tests.planner.spacecraft.test_spacecraft_mission import contract

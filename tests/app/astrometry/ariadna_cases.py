@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def scientific_intent(scan_count=1):

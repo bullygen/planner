@@ -6,7 +6,7 @@ from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.composition import compose_experiment
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
 

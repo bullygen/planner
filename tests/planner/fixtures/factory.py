@@ -3,7 +3,7 @@ from functools import partial
 
 
 def demo(scenario="antennaarray", *, seed=42, **options):
-    from tests.planner.fixtures import antenna, spacecraft, interferometry, training
+    from tests.fixtures import antenna, spacecraft, interferometry, training_inputs as training
     module = {"antennaarray": antenna, "spacecraft": spacecraft, "svlbi": interferometry, "training": training}[scenario]
     return module.demo_intent(seed=seed, **options)
 

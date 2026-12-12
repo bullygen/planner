@@ -12,7 +12,7 @@ from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.window import PlanningWindow
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def rule(kind='suitability', **fields):

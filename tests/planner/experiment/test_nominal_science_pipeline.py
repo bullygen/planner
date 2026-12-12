@@ -7,7 +7,7 @@ from planner.domain import MissionProject, SyntheticDataset
 from planner.errors import PlannerError
 from planner.plugins.science.workflow import WorkflowScienceEngine
 from planner.plugins.science_channels import read_channel_result
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore
 
 

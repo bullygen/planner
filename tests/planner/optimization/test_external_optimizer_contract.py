@@ -8,7 +8,7 @@ from planner.runtime.registry import default_registry, engine_spec
 from planner.domain import MissionProject, OptimizationResult
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import DecisionCodec
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 class ParameterOptimizer:

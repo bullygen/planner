@@ -38,7 +38,7 @@ def test_resolved_optimizer_defaults_preserve_original_python_request(recorded_t
     from planner.plugins.training.graph_transformer.learning.optimization import (
         optimization_configuration,
     )
-    from tests.planner.fixtures.training import smoke_training_configuration
+    from tests.fixtures.training_inputs import smoke_training_configuration
     planner, dataset, template = recorded_training
     requested = smoke_training_configuration()
     for key in ('batch_size', 'optimizer', 'loss_weights'):
@@ -64,7 +64,7 @@ def test_editable_optimizer_configuration_survives_msb_save_and_bundle(recorded_
     from planner.plugins.training.graph_transformer.learning.optimization import (
         optimization_configuration,
     )
-    from tests.planner.fixtures.training import smoke_training_configuration
+    from tests.fixtures.training_inputs import smoke_training_configuration
     from planner.storage.local_project_store import digest
     planner, dataset, template = recorded_training
     requested = {**smoke_training_configuration(), 'batch_size': 3, 'optimizer': optimizer,

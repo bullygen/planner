@@ -2,7 +2,7 @@
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def prepared():

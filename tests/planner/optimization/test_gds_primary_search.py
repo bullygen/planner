@@ -2,7 +2,7 @@
 import gds
 import pytest
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 @pytest.mark.parametrize('domain', ['antenna', 'system'])

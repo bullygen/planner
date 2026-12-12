@@ -12,7 +12,7 @@ from planner.domain.plans import (advance_horizon, edit_schedule, freeze_selecti
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 @pytest.fixture

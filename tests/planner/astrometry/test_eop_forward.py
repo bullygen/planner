@@ -56,7 +56,7 @@ def test_arbitrary_clock_truth_is_not_replaced_with_a_local_model():
 
 def test_no_delay_configuration_means_no_scientific_generator():
     from types import SimpleNamespace
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
     with pytest.raises(PlannerError, match='DELAY_MODEL_REQUIRED'):
         EopObservationEngine().generate(SimpleNamespace(schedule=SimpleNamespace(scenario=intent.scenario)))

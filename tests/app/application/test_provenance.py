@@ -6,7 +6,7 @@ import pytest
 
 from planner.runtime import provenance
 from planner import MissionPlanner
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 from planner.storage.local_project_store import ProjectStore, atomic_json
 

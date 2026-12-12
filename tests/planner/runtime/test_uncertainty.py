@@ -18,7 +18,7 @@ from planner.errors import PlannerError
 from planner.physics.statistics.statistics import binomial_interval
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.uncertainty import assess_ensemble
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 @pytest.fixture

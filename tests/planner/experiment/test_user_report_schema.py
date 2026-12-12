@@ -5,7 +5,7 @@ import pytest
 
 from planner import MissionPlanner
 from planner.domain import MissionProject, DataProduct
-from tests.planner.fixtures.saved_evaluations import antenna_evaluation, svlbi_evaluation
+from tests.fixtures.saved_evaluations import antenna_evaluation, svlbi_evaluation
 
 
 @pytest.mark.parametrize('file,builder,source', [

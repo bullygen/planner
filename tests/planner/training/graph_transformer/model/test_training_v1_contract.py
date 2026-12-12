@@ -11,7 +11,7 @@ from planner.plugins.training.graph_transformer.data import production as datase
 from planner.plugins.training.graph_transformer.inference import engine as inference
 from planner.plugins.training.graph_transformer.learning import optimization
 from planner.plugins.training.graph_transformer.learning import trainer as learning
-from tests.planner.fixtures.training import smoke_training_configuration
+from tests.fixtures.training_inputs import smoke_training_configuration
 from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
 
 

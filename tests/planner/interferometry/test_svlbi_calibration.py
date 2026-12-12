@@ -13,7 +13,7 @@ from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.svlbi_calibration import calibration_targets
 from planner.plugins.science.svlbi import VisibilityObservationEngine
-from tests.planner.fixtures.interferometry import catalogue_demo_intent
+from tests.fixtures.interferometry import catalogue_demo_intent
 from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
 
 

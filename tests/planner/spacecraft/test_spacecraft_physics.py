@@ -12,7 +12,7 @@ from planner.physics.spacecraft.orientation import virk_geometry
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 
 
 def test_failed_downlink_does_not_free_storage_and_initial_critical_persists():

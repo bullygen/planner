@@ -4,7 +4,7 @@ import pytest
 
 from aps_app.jobs.job_manager import JobManager
 from planner.errors import PlannerError
-from tests.app.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.storage.local_project_store import ProjectStore
 
 

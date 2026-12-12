@@ -3,7 +3,7 @@
 import numpy as np
 
 from planner.domain import SyntheticDataset
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def correlated_data():

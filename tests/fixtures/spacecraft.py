@@ -2,14 +2,35 @@
 
 import math
 
-
 import numpy as np
 
-from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-
 from planner.domain import Goals, ObservationGoal, TimeWindow
-
 from planner.errors import PlannerError
+from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+from tests.fixtures.power_inputs import reference_solar_array
+
+
+def demo_resources(horizon_s):
+    """Учебные коэффициенты отдельно от неутверждённой аппаратной схемы SSD/formatter."""
+    return {
+        "provenance": {"kind": "synthetic_fixture", "flight_validated": False},
+        "battery": {"initial_charge_ah": 60., "capacity_ah": 70., "reserve_ah": 20., "critical_ah": 10.,
+                    "bus_voltage_v": 28., "charge_efficiency": .95, "discharge_efficiency": .95},
+        "storage": {"capacity_bytes": [52.8e12] * 7, "initial_used_bytes": [0.] * 7,
+                    "mapping": {"GP2": [0], "GP3": [1, 2], "GP4": [3, 4], "GP5": [5, 6]},
+                    "mapping_status": "unconfirmed_scenario_input", "capacity_unit": "decimal_TB"},
+        "formatter": {"idle_power_w": 40., "component_unit_power_w": {"SSD": 11., "FPGA": 80., "ADC": 5., "processor_power": 40.},
+                      "component_counts_by_mode": {}},
+        # Панели следят за Солнцем без затенения; КПД доставки 1 — учебный вход.
+        "solar_array": reference_solar_array(bus_efficiency=1.),
+        "base_power_w": [{"start_s": 0., "end_s": horizon_s, "value": 700.}],
+        "thermal": {"initial_temperature_k": 290., "heat_capacity_j_k": 2e5, "emissivity": .8,
+                    "radiator_area_m2": 5., "sink_temperature_k": 3., "external_heat_w": 100.,
+                    "electrical_heat_fraction": 1., "min_temperature_k": 200., "max_temperature_k": 330.,
+                    "tolerance_k": 1e-6, "max_step_s": 10.},
+        "initial_propellant_kg": 100., "propellant_reserve_kg": 10., "cryocooler_available": True,
+        "integration_step_s": 5.,
+    }
 
 
 def demo_intent(*, seed=42, exposure_s=1200., scan_count=2):
@@ -28,7 +49,6 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
     from planner.physics.astrometry.geometry import times
     from planner.physics.spacecraft.orientation import attitude_for_target
     from planner.physics.spacecraft.orientation import normalized
-    from tests.app.fixtures.interferometry import demo_resources
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
@@ -57,7 +77,7 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
     payload["simulation"]["output_step"] = 1.
     horizon = float(scan_count * (exposure_s + 2) + 2)
     payload["simulation"]["interval"] = horizon
-    from tests.app.fixtures.receiver_inputs import receiver_bands
+    from tests.fixtures.receiver_inputs import receiver_bands
     config = {"description": "SOAP integration sandbox; не flight acceptance и не годовая программа",
               "receiver_bands": receiver_bands(),
               "sources": [{"source_id": "synthetic-point", "ra_rad": math.atan2(direction[1], direction[0]) % (2 * math.pi),

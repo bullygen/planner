@@ -8,7 +8,7 @@ from planner.domain import Action, MissionProject
 from planner.errors import PlannerError
 from planner.integration import Module, notebook_plugins, plugin
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def action(intent, start):

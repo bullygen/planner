@@ -25,7 +25,7 @@ def test_repair_uses_the_predicted_times_and_preserves_the_original_slots(monkey
     from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate
     from planner.domain.plans import schedule_hash
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
 
     intent = demo_intent(scan_count=2)
     for goal in intent.goals.get_items():

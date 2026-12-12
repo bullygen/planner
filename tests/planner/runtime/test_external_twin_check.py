@@ -82,7 +82,7 @@ def test_conflicting_twin_arguments_are_rejected():
 
 
 def test_selected_antenna_twin_is_not_replaced_by_builtin_physics(monkeypatch):
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
     goal = intent.goals.get_items()[0]
     action = Action(name='scan', goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,

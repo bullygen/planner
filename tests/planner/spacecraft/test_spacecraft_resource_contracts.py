@@ -12,8 +12,8 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterCompon
 from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 from planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from tests.planner.fixtures.power_inputs import reference_solar_array
-from tests.planner.fixtures.interferometry import demo_resources
+from tests.fixtures.power_inputs import reference_solar_array
+from tests.fixtures.spacecraft import demo_resources
 
 
 def schedule():

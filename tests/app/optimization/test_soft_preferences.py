@@ -3,7 +3,7 @@
 import gds
 
 from planner.domain import Action, ScheduleCandidate, TimeWindow
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def intent(count=1):

@@ -16,11 +16,11 @@ from planner.physics.astrometry.geometry import unit_direction
 
 from planner.physics.spacecraft.orientation import attitude_for_target
 
-from tests.planner.fixtures.interferometry import demo_intent
+from tests.fixtures.interferometry import demo_intent
 
-from tests.planner.fixtures.interferometry import demo_resources
+from tests.fixtures.spacecraft import demo_resources
 
-from tests.planner.fixtures.scan_sequences import scan_batch
+from tests.fixtures.scan_sequences import scan_batch
 
 def multiday_demo_intent(orbit_receipt, *, shared_bus_capacity_bps, seed=42):
     """Три science/service/calibration/downlink окна и явное удержание между ними.

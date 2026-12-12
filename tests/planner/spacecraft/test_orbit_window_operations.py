@@ -9,7 +9,7 @@ from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import artifact_or
 from planner import MissionPlanner
 from planner.runtime.registry import default_registry
 from planner.domain import ExperimentIntent, PlanEvaluation, ScheduleCandidate, ScienceEvaluation
-from tests.planner.fixtures.interferometry import demo_intent
+from tests.fixtures.interferometry import demo_intent
 from planner.storage.local_project_store import ProjectStore
 from tests.planner.spacecraft.test_orbit_files import orbit_fixture
 

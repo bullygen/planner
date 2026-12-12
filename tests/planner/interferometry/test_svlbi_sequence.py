@@ -11,7 +11,7 @@ from planner.domain.plans import insert_block
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.svlbi import VisibilityObservationEngine
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from tests.planner.fixtures.interferometry import demo_intent
+from tests.fixtures.interferometry import demo_intent
 from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
 
 

@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 import pytest
 import torch
 from planner.plugins.training.graph_transformer.learning import trainer as learning
-from tests.app.fixtures.training import smoke_training_configuration
+from tests.fixtures.training_inputs import smoke_training_configuration
 
 
 @pytest.fixture

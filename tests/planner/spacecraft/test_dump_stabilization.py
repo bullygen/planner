@@ -5,7 +5,7 @@ import pytest
 from planner.domain import Action, ScheduleCandidate, TimeWindow
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 from planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
 

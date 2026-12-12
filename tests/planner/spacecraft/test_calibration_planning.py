@@ -14,7 +14,7 @@ from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibrat
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 
 
 def program(*, optional=False):

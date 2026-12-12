@@ -20,7 +20,7 @@ from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.uncertainty import assess_ensemble, exposure_seconds, fault_variant, _validate_configuration
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def fixture(monkeypatch=None, *, science=False):

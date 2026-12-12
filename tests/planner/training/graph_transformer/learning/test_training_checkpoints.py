@@ -17,7 +17,7 @@ from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, read_json
 from planner.plugins.training.graph_transformer.learning import checkpoints, optimization
 from planner.plugins.training.graph_transformer.learning import trainer as learning
-from tests.planner.fixtures.training import smoke_training_configuration
+from tests.fixtures.training_inputs import smoke_training_configuration
 
 
 def literal_state(epoch, plan, losses):

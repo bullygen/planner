@@ -7,7 +7,7 @@ import pytest
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
-from tests.planner.fixtures.interferometry import catalogue_demo_intent, demo_intent
+from tests.fixtures.interferometry import catalogue_demo_intent, demo_intent
 from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_request
 from planner.plugins.science.astrometry.ground_array import station_available, validate_ground_array
 from tests.planner.interferometry.test_svlbi_sequence import execution

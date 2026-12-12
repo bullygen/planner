@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from planner.errors import PlannerError
-from tests.planner.fixtures.receiver_inputs import receiver_bands
+from tests.fixtures.receiver_inputs import receiver_bands
 from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from planner.plugins.science.svlbi import VisibilityObservationEngine
@@ -31,7 +31,7 @@ def test_non_spectral_calibration_does_not_require_radio_receiver_model(inputs):
 
 
 def test_explicit_receiver_inputs_are_independent_and_remain_editable():
-    from tests.planner.fixtures.interferometry import demo_intent
+    from tests.fixtures.interferometry import demo_intent
     intent = demo_intent(scan_count=3)
     config = intent.scenario.config['receiver_bands']
     assert config == receiver_bands()
@@ -146,8 +146,8 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
 
 @pytest.mark.parametrize('scenario_name', ['spacecraft', 'svlbi'])
 def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, scenario_name):
-    from tests.planner.fixtures.spacecraft import demo_intent as sd
-    from tests.planner.fixtures.interferometry import demo_intent as vlbi
+    from tests.fixtures.spacecraft import demo_intent as sd
+    from tests.fixtures.interferometry import demo_intent as vlbi
     from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
     from planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue as vlbi_catalogue
     catalogue, snapshot = inputs

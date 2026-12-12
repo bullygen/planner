@@ -122,7 +122,7 @@ def test_local_repair_preserves_locked_command_and_replays_original_initial_stat
 
 def test_new_kinematics_cannot_silently_use_antenna_callbacks(module):
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
     with pytest.raises(PlannerError, match='SCHEDULER_TWIN_INCOMPATIBLE'):
         GdsScheduler().with_twin(module.MujocoTwin()).plan(intent)

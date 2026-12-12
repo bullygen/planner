@@ -15,7 +15,7 @@ from planner.plugins.twin.spacecraft.spacecraft_failures import failure_catalogu
 from planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.twin.fault_dispatch import selected_model
-from tests.planner.fixtures.power_inputs import reference_solar_array
+from tests.fixtures.power_inputs import reference_solar_array
 from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
 
 

@@ -2,7 +2,7 @@
 
 from planner import MissionPlanner
 from planner.plugins.science_channels import read_channel_result
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore
 
 

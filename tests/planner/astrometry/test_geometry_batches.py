@@ -17,7 +17,7 @@ from planner.physics.spacecraft.orientation import orientation_margins_batch
 from planner.physics.spacecraft.orientation import virk_geometry
 from planner.physics.spacecraft.orientation import virk_geometry_batch
 from planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 
 
 @pytest.mark.parametrize("epoch", ["2014-08-23T08:29:43Z", "2016-12-31T23:59:59Z", "2031-03-12T11:00:00Z"])

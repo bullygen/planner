@@ -11,7 +11,7 @@ from planner.domain import DynamicConstraintFeedback, ExperimentIntent, MissionP
 from planner.domain.plans import schedule_hash
 
 from planner.ports.execution_measurements import measured_engine_method
-from tests.app.fixtures.saved_evaluations import antenna_evaluation as fixture
+from tests.fixtures.saved_evaluations import antenna_evaluation as fixture
 
 
 class Scheduler:

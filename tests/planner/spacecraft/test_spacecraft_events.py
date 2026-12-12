@@ -14,7 +14,7 @@ from planner.domain.plans import freeze_selection, insert_block, require_checked
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_target_event
 from planner.plugins.scheduler.spacecraft.spacecraft_events import repair_target_event
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal

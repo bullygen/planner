@@ -25,7 +25,7 @@ from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationE
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from planner.plugins.twin.spacecraft.soap_twin import action_sequence
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.science.spacecraft.catalogue_inputs import generate_catalogue
 from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal

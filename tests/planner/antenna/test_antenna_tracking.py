@@ -48,7 +48,7 @@ def test_synchronization_refuses_too_short_duration():
 
 def test_acquisition_converges_from_both_sides_for_rotating_earth_source():
     """Регрессия цикла около допуска: реальная ERFA-геометрия, не заглушка движения."""
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     from planner.physics.antenna.antenna_motion import AxisMotion
     scene = demo_intent(scan_count=1).scenario
     dish = scene.config['stations'][0]

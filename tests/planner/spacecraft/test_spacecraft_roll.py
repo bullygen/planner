@@ -14,7 +14,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import DecisionCodec
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 
 
 def variable(*names):

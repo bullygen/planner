@@ -5,7 +5,7 @@ import numpy as np
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.outer.optimization.nsga import OuterOptimizer
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def test_offspring_screening_replays_only_actual_scientific_evaluations(tmp_path):

@@ -5,7 +5,7 @@ import pytest
 
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.worker import run_worker
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore
 
 

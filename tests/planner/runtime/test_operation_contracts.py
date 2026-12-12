@@ -211,7 +211,7 @@ def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     from planner import MissionPlanner
     from planner.runtime.operation_catalogue import OperationBoundary, OperationCatalogue
     from planner.operations.contracts import planning_contracts
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
 
     intent = demo_intent(scan_count=1)
     project = MissionProject(name='contract-control')

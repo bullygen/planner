@@ -14,7 +14,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import DecisionCodec
 from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent
 from planner.plugins.scheduler.antenna.antenna_candidates import propose_scan_intents
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore
 
 DATA = Path(__file__).parent.joinpath("fixtures/icrf3/sx-three-sources.txt").read_bytes()

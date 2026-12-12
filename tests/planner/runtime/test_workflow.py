@@ -111,7 +111,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
 
 def test_outer_checkpoint_replays_without_domain_execution(tmp_path):
     """JSON checkpoint продолжает тот же NSGA-II; кэш запрещает повторный expensive evaluation."""
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=2)
     intent.scenario.config['objectives'] = [intent.scenario.config['objectives'][0],
         {'name': 'elevation_margin', 'source': 'telemetry', 'metric': 'elevation_margin_deg',

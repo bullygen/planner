@@ -129,7 +129,7 @@ def test_browser_job_edit_recheck_plots_and_portable_bundle(server, tmp_path):
     login(client)
     assert client.post("/api/projects", json={"id": "science"}).status_code == 200
     fingerprint = client.get("/api/projects/science").json()["fingerprint"]
-    from tests.app.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     response = client.post("/api/projects/science/operations/configure", json={"fingerprint": fingerprint,
         "attributes": {"entity": demo_intent(scan_count=2).to_dict()}})
     assert response.status_code == 200, response.text
@@ -196,7 +196,7 @@ def test_paths_upload_trash_optimistic_concurrency(server):
 def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server):
     """Web summary видит externalized trace, основной project JSON остаётся компактным."""
     from planner import MissionPlanner
-    from tests.app.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
 
     app, client = server
     assert client.get("/api/projects/lazy/objects/result/telemetry").status_code == 401

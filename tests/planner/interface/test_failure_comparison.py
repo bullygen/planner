@@ -108,7 +108,7 @@ def test_real_mc_aggregation_and_recovery_publish_compact_comparison_without_phy
 
 def test_public_task_matches_exact_plan_and_rejects_wrong_ensemble_without_new_operation():
     from planner import MissionPlanner
-    from tests.planner.fixtures.saved_evaluations import spacecraft_evaluation as fixture
+    from tests.fixtures.saved_evaluations import spacecraft_evaluation as fixture
     evaluation=fixture(); identity=schedule_hash(evaluation.schedule)
     mc=EnsembleResult(name='mc',schedule_hash=identity,summary={'failure_comparison':snapshot(identity)})
     project=MissionProject(name='view');project.add_item(evaluation);project.add_item(mc)

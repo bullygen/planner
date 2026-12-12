@@ -2,7 +2,7 @@
 from copy import deepcopy
 from tests.app.astrometry.ariadna_cases import scientific_intent
 from planner.domain import Action, ScheduleCandidate, TwinRunResult, DynamicConstraintFeedback
-from tests.app.fixtures.interferometry import demo_intent
+from tests.fixtures.interferometry import demo_intent
 
 
 def scientific_execution(station_count=1, scan_count=1):

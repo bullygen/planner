@@ -17,7 +17,7 @@ from planner.physics.astrometry.calibration import calibration_time
 from planner.physics.astrometry.calibration import measurement_evidence
 from planner.physics.astrometry.calibration import measurement_interval
 from planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
-from tests.planner.fixtures.receiver_inputs import receiver_bands
+from tests.fixtures.receiver_inputs import receiver_bands
 
 REQUEST = {"source_name": "J0854+2006", "date_utc": "2015-06-01", "frequency_hz": 233e9}
 ASSIGNMENT = {"estimate_index": 0, "source_id": "local-oj287", "band": "GP4"}
@@ -112,8 +112,8 @@ def test_partial_component_evidence_is_not_silently_filled(inputs):
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, scenario_name):
     from planner import MissionPlanner
-    from tests.planner.fixtures.spacecraft import demo_intent as spacecraft_intent
-    from tests.planner.fixtures.interferometry import demo_intent as svlbi_intent
+    from tests.fixtures.spacecraft import demo_intent as spacecraft_intent
+    from tests.fixtures.interferometry import demo_intent as svlbi_intent
 
     catalogue, snapshot = inputs
     intent = (spacecraft_intent if scenario_name == "spacecraft" else svlbi_intent)()
@@ -134,7 +134,7 @@ def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, s
 
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_both_window_builders_honor_independent_stale_compactness(scenario_name):
-    from tests.planner.fixtures.interferometry import catalogue_demo_intent
+    from tests.fixtures.interferometry import catalogue_demo_intent
     from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options as vlbi_options
     from tests.planner.spacecraft.test_calibration_planning import program
     from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options as sd_options

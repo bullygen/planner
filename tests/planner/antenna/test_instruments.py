@@ -15,7 +15,7 @@ from planner.plugins.experiment.antenna.system_inputs import describe_antenna_in
 from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.experiment.system_bindings import bind_system
 from planner.runtime.system_programs import compile_system_program
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def instrument_system(*, models=None, unavailable=()):

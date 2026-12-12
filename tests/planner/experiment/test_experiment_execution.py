@@ -8,7 +8,7 @@ from tests.planner.experiment.test_experiment_protocol import definition
 
 from planner.runtime.compute_budget import RuntimeBudget, resolve_limits
 from planner.errors import PlannerError
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def protocol_definition():

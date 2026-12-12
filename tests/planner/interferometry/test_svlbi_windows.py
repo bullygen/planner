@@ -13,7 +13,8 @@ from planner.plugins.outer.windows import allocate_windows
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.mission import refine_next_window
 from planner.plugins.scheduler.windows import WindowScheduler
-from tests.planner.fixtures.interferometry import catalogue_demo_intent, demo_resources
+from tests.fixtures.interferometry import catalogue_demo_intent
+from tests.fixtures.spacecraft import demo_resources
 
 
 class TwinFixture:

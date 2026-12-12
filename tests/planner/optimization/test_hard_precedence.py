@@ -216,7 +216,7 @@ def test_gds_keeps_service_adjacent_to_its_scan_with_an_independent_calibrator()
 
 def test_new_catalogue_uses_checked_antenna_motion_before_the_first_exposure(monkeypatch):
     import gds
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
 
     value = demo_intent(scan_count=2)
     for goal in value.goals.get_items():
@@ -238,7 +238,7 @@ def test_new_catalogue_uses_checked_antenna_motion_before_the_first_exposure(mon
 
 def test_selected_antenna_twin_supplies_station_slew_durations(monkeypatch):
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
 
     twin = AntennaTwin()
     recorded = []

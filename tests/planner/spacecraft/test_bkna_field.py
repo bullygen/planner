@@ -14,7 +14,7 @@ from planner.errors import PlannerError
 from planner.physics.spacecraft.sky_field import field_axis_body
 from planner.plugins.outer.optimization.nsga import DecisionCodec
 from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 from tests.planner.spacecraft.test_spacecraft_mission import contract
 from tests.planner.spacecraft.test_spacecraft_mission import action_for

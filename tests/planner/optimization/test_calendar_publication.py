@@ -8,7 +8,7 @@ from planner.domain import Action, MissionProject, RunManifest, ScheduleCandidat
 from planner.domain.publications import record_publication, validate_publications
 from planner.domain.run_outputs import selected_plan
 from msb_arch.errors import HandlerError
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def test_recorded_plan_revision_checks_source_and_replays_on_an_independent_snapshot():

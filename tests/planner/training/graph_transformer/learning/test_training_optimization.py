@@ -13,7 +13,7 @@ import torch
 from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.learning import optimization
 from planner.plugins.training.graph_transformer.learning import trainer as learning
-from tests.planner.fixtures.training import smoke_training_configuration
+from tests.fixtures.training_inputs import smoke_training_configuration
 from planner.storage.local_project_store import digest
 
 

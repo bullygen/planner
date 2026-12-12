@@ -2,7 +2,7 @@
 
 from planner import MissionPlanner
 from planner.domain import MissionProject
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.plugins.experiment.composition import compose_experiment
 
 

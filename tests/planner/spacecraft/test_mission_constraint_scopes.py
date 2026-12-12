@@ -7,7 +7,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.spacecraft.mission import allocate_mission
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.mission import refine_next_window
-from tests.planner.fixtures.spacecraft import demo_intent
+from tests.fixtures.spacecraft import demo_intent
 from tests.planner.spacecraft.test_mission_campaigns import TwinFixture
 from tests.planner.spacecraft.test_mission_campaigns import window
 

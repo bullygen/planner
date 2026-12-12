@@ -11,7 +11,7 @@ from planner.runtime.registry import EngineRegistry, engine_spec, implementation
 from planner.domain import MissionProject, PlanEvaluation, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import EvaluationCache
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
 
 

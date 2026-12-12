@@ -9,7 +9,7 @@ from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.run_controller import execute_job
 from aps_app.adapters.web.api import create_app
 from planner.integration import Module, plugin
-from tests.app.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore
 
 

@@ -159,7 +159,7 @@ def test_materialized_transition_is_filtered_before_twin_protocol_call():
 @pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
 def test_prefix_projection_in_both_soap_scenarios_without_running_soap(scenario):
     from tests.planner.spacecraft.test_spacecraft_scheduler import intent as spacecraft_intent
-    from tests.planner.fixtures.interferometry import catalogue_demo_intent
+    from tests.fixtures.interferometry import catalogue_demo_intent
     from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
     from planner.domain import DynamicConstraintFeedback, TwinRunResult
     value = spacecraft_intent() if scenario == 'spacecraft' else catalogue_demo_intent()

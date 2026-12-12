@@ -40,7 +40,7 @@ def dataset_workflow(tmp_path_factory):
 
 def planning_intent():
     """A real antenna model with an engineering objective; no L4 is required by this test."""
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=2)
     intent.scenario.config['gds'] = {'iterations': 12, 'restarts': 1, 'repair_steps': 12}
     intent.scenario.config['objectives'] = [{'name': 'elevation_margin', 'source': 'telemetry',
@@ -109,7 +109,7 @@ def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
     from planner.plugins.training.graph_transformer.workflow.aggregation import (
         validate_aggregation_inputs,
     )
-    from tests.planner.fixtures.antenna import demo_intent
+    from tests.fixtures.antenna import demo_intent
     store = ProjectStore(tmp_path)
     planner = MissionPlanner(store.create("solver-leakage"), artifact_store=store, run_directory=tmp_path / "run")
     source = demo_intent(scan_count=2)

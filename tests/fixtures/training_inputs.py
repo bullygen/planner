@@ -4,7 +4,7 @@ from planner.domain import ScenarioGeneratorConfig
 
 def demo_intent(*, seed=42):
     """Каждый split имеет отдельное семейство; стандартный путь использует критерии расписания."""
-    from tests.planner.fixtures.antenna import demo_intent as antenna_input
+    from tests.fixtures.antenna import demo_intent as antenna_input
     families = [{"family_id": split + "-antenna", "split": split, "instances": 1,
                  "seed": seed + index, "intent": antenna_input(seed=seed + index, scan_count=2 + index).to_dict(),
                  "objective_names": ["scheduled_time"]}

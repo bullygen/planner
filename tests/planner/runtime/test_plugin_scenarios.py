@@ -8,7 +8,7 @@ import pytest
 
 from planner.runtime.registry import default_registry
 from planner.errors import PlannerError
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def test_shared_registry_keeps_learned_engines_bound_to_each_project():
@@ -45,7 +45,7 @@ def test_registry_rejects_cross_scenario_science_and_twin():
 @pytest.mark.parametrize("scheduler", ["gds", "antenna_windows"])
 def test_antenna_workflow_never_imports_spacecraft_resources(scheduler):
     """Проверка отдельным процессом исключает влияние уже импортированных тестами modules."""
-    script = "\nimport sys\nfrom planner import MissionPlanner\nfrom planner.domain import MissionProject\nfrom tests.planner.fixtures.antenna import demo_intent\nproject = MissionProject(name='isolation')\nintent = demo_intent(scan_count=4)\nintent.scenario.profile.scheduler = sys.argv[1]\nintent.scenario.config['antenna_windows'] = {'window_duration_s': 120.}\nproject.add_item(intent)\nassert MissionPlanner(project).evaluate(intent).feasible\nassert 'planner.plugins.twin.spacecraft.spacecraft_resources' not in sys.modules\nassert 'planner.plugins.twin.spacecraft._resource_core' not in sys.modules\nassert 'ariadna' not in sys.modules\n"
+    script = "\nimport sys\nfrom planner import MissionPlanner\nfrom planner.domain import MissionProject\nfrom tests.fixtures.antenna import demo_intent\nproject = MissionProject(name='isolation')\nintent = demo_intent(scan_count=4)\nintent.scenario.profile.scheduler = sys.argv[1]\nintent.scenario.config['antenna_windows'] = {'window_duration_s': 120.}\nproject.add_item(intent)\nassert MissionPlanner(project).evaluate(intent).feasible\nassert 'planner.plugins.twin.spacecraft.spacecraft_resources' not in sys.modules\nassert 'planner.plugins.twin.spacecraft._resource_core' not in sys.modules\nassert 'ariadna' not in sys.modules\n"
     from pathlib import Path
     import planner
     environment = dict(os.environ, PYTHONPATH=os.pathsep.join((str(Path(planner.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1]))))

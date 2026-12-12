@@ -10,7 +10,7 @@ from planner.domain import Action, MissionProject, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.operations.workflow import configured_science, objective_values
 from planner.plugins.scheduler.planning_metrics import schedule_metrics
-from tests.planner.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent
 
 
 def schedule():
