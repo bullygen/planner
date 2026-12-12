@@ -188,20 +188,21 @@ class GdsScheduler:
             if self._selected_twin is None and scenario.profile.twin not in ('', 'antenna'):
                 raise PlannerError('SCHEDULER_BINDING_REQUIRED', 'Сначала свяжите L2 с выбранным цифровым двойником')
         from planner.plugins.scheduler.spacecraft.preference_contract import validate as validate_preferences
-        validate_preferences(scenario, intent.goals.get_items())
+        source_goals = intent.goals.get_items()
+        validate_preferences(scenario, source_goals)
         from planner.plugins.scheduler.spacecraft.spacecraft_programs import validate as validate_programs
-        validate_programs(scenario, intent.goals.get_items())
+        validate_programs(scenario, source_goals)
         from planner.domain.routines import validate_routine_bindings
         validate_routine_bindings(intent)
         if scenario.scenario == 'spacecraft':
             from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
-            validate_predicate_bindings(scenario, intent.goals.get_items(), intent.blocks)
+            validate_predicate_bindings(scenario, source_goals, intent.blocks)
         from planner.domain.preferences import soft_preferences
-        preferences = soft_preferences(scenario, intent.goals.get_items(), intent.blocks)
+        preferences = soft_preferences(scenario, source_goals, intent.blocks)
         from planner.domain.formula_constraints import block_formulas, snapshot_formulas
-        formulas = snapshot_formulas(scenario, intent.goals.get_items()) + block_formulas(scenario, intent.blocks)
+        formulas = snapshot_formulas(scenario, source_goals) + block_formulas(scenario, intent.blocks)
         from planner.domain.precedence import block_precedences, snapshot_precedences, validate_precedence
-        snapshot_precedences(scenario, intent.goals.get_items())
+        snapshot_precedences(scenario, source_goals)
         nested_precedences = block_precedences(scenario, intent.blocks)
         # Проверить физический каталог до создания native сетки/состояния GDS.
         astronomical = scenario.scenario in {'antennaarray', 'spacecraft', 'svlbi'}
@@ -222,7 +223,7 @@ class GdsScheduler:
         trace = SuitabilityTrace(horizon, origin, quantum) if _callback_report is not None else None
         if trace is not None:
             _callback_report['suitability_trace'] = trace
-        goals = [goal.clone() for goal in intent.goals.get_items() if selected_goals is None or goal.name in selected_goals]
+        goals = [goal.clone() for goal in source_goals if selected_goals is None or goal.name in selected_goals]
         cells = horizon * len(goals)
         if cells > config.get("max_gds_grid_cells", 2_000_000):
             raise PlannerError("COMPUTE_BUDGET", "Сетка GDS превышает бюджет; уменьшите горизонт или планируйте отдельные блоки", cells=cells)
@@ -233,7 +234,8 @@ class GdsScheduler:
         resource.sequence = True
         fixed = {item["goal_id"]: item for item in config.get("locked_actions", [])}
         forced_omit = set(intent.decisions.get("omit_goal_ids", []))
-        if forced_omit - {g.name for g in intent.goals.get_items()}:
+        all_ids = intent.goals.get_all().keys()
+        if forced_omit - all_ids:
             raise PlannerError("GOAL_UNKNOWN", "omit_goal_ids содержит неизвестную цель")
         if window:
             fixed.update({a.goal_id: a.to_dict() for a in window.preserved if a.goal_id in selected_goals})
@@ -279,7 +281,7 @@ class GdsScheduler:
                 raise PlannerError('TWIN_REQUIRED', 'Внешний динамический адаптер требует выбранный L3')
             dynamics_context = self.dynamics_adapter.prepare(scenario, goals, twin=self.spacecraft_twin,
                 origin_s=origin, planning_quantum_s=quantum, prefix=prefix,
-                forecast_end_s=end, constraint_goals=intent.goals.get_items())
+                forecast_end_s=end, constraint_goals=source_goals)
             state = getattr(dynamics_context, 'initial_state', None)
             name = getattr(dynamics_context, 'resource_name', None)
             if (not callable(getattr(dynamics_context, 'install', None)) or
@@ -344,6 +346,7 @@ class GdsScheduler:
                             deadlines[goal.name] = scenario.horizon_s - right + goal.duration_s
         bounds = (precedence_bounds(goals, constraints, scenario.horizon_s, earliest=earliest, deadlines=deadlines)
                   if not window and (constraints or earliest or deadlines) else {})
+        limits = window.boundary_limits_for(g.name for g in goals if g.name not in fixed) if window else {}
         for goal_index, goal in enumerate(goals):
             action = gds.Action()
             action.name, action.priority = goal.name, goal.priority
@@ -369,7 +372,7 @@ class GdsScheduler:
             else:
                 from planner.domain import TimeWindow
                 windows = goal.windows or [TimeWindow(name="horizon", start_s=0., end_s=scenario.horizon_s)]
-                lower, upper = window.boundary_limits(goal.name) if window else (0., end)
+                lower, upper = limits.get(goal.name, (0., end))
                 if goal.name in bounds:
                     first, last = bounds[goal.name]
                     lower, upper = max(lower, first), min(upper, last + goal.duration_s)
@@ -411,7 +414,6 @@ class GdsScheduler:
         from planner.plugins.scheduler.preferences import install_preferences
         install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window, trace=trace)
         ids = {goal.name: i for i, goal in enumerate(goals)}
-        all_ids = {goal.name for goal in intent.goals.get_items()}
         for constraint in constraints:
             if constraint.get("kind") == "soft":
                 continue
@@ -461,7 +463,7 @@ class GdsScheduler:
                 callback_scenario.config["locked_actions"] = list(fixed.values())
             callbacks = install_callbacks(problem, callback_scenario, goals, self.spacecraft_twin, origin_s=origin, prefix=prefix,
                               revalidate_block_configuration=revalidate_block_configuration, planning_quantum_s=quantum,
-                              operation_wrapper=wrapper, constraint_goals=intent.goals.get_items(),
+                              operation_wrapper=wrapper, constraint_goals=source_goals,
                               parallel=bool(auxiliaries), forecast_end_s=end)
             physical_callbacks = callbacks
             if _callback_report is not None:
@@ -587,10 +589,15 @@ class GdsScheduler:
         spacecraft = report.get('spacecraft')
         if not solved.feasible and spacecraft is not None and spacecraft.budget_error is not None:
             raise spacecraft.budget_error
-        actions = [a.clone() for a in window.preserved if a.goal_id not in window.local_goals()] if window else []
+        actions = []
         fixed = {item["goal_id"]: item for item in intent.scenario.config.get("locked_actions", [])}
         if window:
-            fixed.update({a.goal_id: a.to_dict() for a in window.preserved if a.goal_id in window.local_goals()})
+            local = window.local_goals()
+            for action in window.preserved:
+                if action.goal_id in local:
+                    fixed[action.goal_id] = action.to_dict()
+                else:
+                    actions.append(action.clone())
         member_ids = {placement.goal_map[source.goal_id]: (placement.action_map[source.name], placement.name)
                       for placement in intent.blocks
                       for source in flatten_node(placement.node)}

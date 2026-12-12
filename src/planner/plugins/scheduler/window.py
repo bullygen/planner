@@ -82,13 +82,14 @@ class PlanningWindow:
             from planner.domain.precedence import snapshot_precedences
             # Сначала подтвердить IDs/контракт полного источника: ошибочное
             # правило нельзя спрятать удалением будущих целей из prefix.
-            soft_preferences(self.source.scenario, self.source.goals.get_items(), self.source.blocks)
-            snapshot_formulas(self.source.scenario, self.source.goals.get_items())
-            snapshot_precedences(self.source.scenario, self.source.goals.get_items())
+            source_goals = self.source.goals.get_items()
+            soft_preferences(self.source.scenario, source_goals, self.source.blocks)
+            snapshot_formulas(self.source.scenario, source_goals)
+            snapshot_precedences(self.source.scenario, source_goals)
             present = {action.goal_id for action in actions}
             if scenario.scenario == 'spacecraft':
                 from planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
-                retain_predicate_context(scenario, self.source.goals.get_items())
+                retain_predicate_context(scenario, source_goals)
             scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], present)
         names = {a.name for a in actions}
         scenario.config["locked_actions"] = [a for a in scenario.config.get("locked_actions", []) if a["name"] in names]
@@ -97,7 +98,13 @@ class PlanningWindow:
 
     def boundary_limits(self, goal_id):
         """Предшествование через границу окна превращается в точные временные границы."""
-        lower, upper = self.start_s, self.end_s
+        return self.boundary_limits_for([goal_id])[goal_id]
+
+    def boundary_limits_for(self, goal_ids):
+        """Apply each crossing constraint once, using the original goal durations."""
+        limits = {name: (self.start_s, self.end_s) for name in goal_ids}
+        if not limits:
+            return limits
         local_ids = self.local_goals()
         outside = {a.goal_id: a for a in self.preserved if a.goal_id not in local_ids}
         constraints = list(self.source.scenario.config.get("constraints", []))
@@ -111,12 +118,16 @@ class PlanningWindow:
             if constraint.get("kind") == "soft" or rule.get("kind") != "precedence":
                 continue
             before, after, gap = rule["before"], rule["after"], rule.get("min_gap_s", 0.)
-            if after == goal_id and before not in local_ids:
+            if after in limits and before not in local_ids:
+                lower, upper = limits[after]
                 lower = max(lower, outside[before].get_end_s() + gap) if before in outside else math.inf
                 if before in outside and "max_gap_s" in rule:
-                    upper = min(upper, outside[before].get_end_s() + rule["max_gap_s"] + self.source.goals.get(goal_id).duration_s)
-            if before == goal_id and after in outside:
+                    upper = min(upper, outside[before].get_end_s() + rule["max_gap_s"] + self.source.goals.get(after).duration_s)
+                limits[after] = lower, upper
+            if before in limits and after in outside:
+                lower, upper = limits[before]
                 upper = min(upper, outside[after].start_s - gap)
                 if "max_gap_s" in rule:
-                    lower = max(lower, outside[after].start_s - rule["max_gap_s"] - self.source.goals.get(goal_id).duration_s)
-        return lower, upper
+                    lower = max(lower, outside[after].start_s - rule["max_gap_s"] - self.source.goals.get(before).duration_s)
+                limits[before] = lower, upper
+        return limits

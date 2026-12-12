@@ -20,7 +20,8 @@ def install_visit_validator(problem, scenario, goals, *, origin_s=0., quantum_s=
     from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
     fixed = completed_history_actions(scenario) if scenario.scenario == 'antennaarray' else []
     if window:
-        fixed.extend(a for a in window.preserved if a.goal_id not in window.local_goals())
+        local = window.local_goals()
+        fixed.extend(a for a in window.preserved if a.goal_id not in local)
     fixed_visits = tuple(visits_from_actions(fixed))
     selected = {g.target_id for g in goals if g.kind == 'science_scan'} | {v.source_id for v in fixed_visits}
     rules = compile_visit_rules(scenario, selected_source_ids=selected)
