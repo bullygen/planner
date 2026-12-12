@@ -52,8 +52,7 @@ class WindowScheduler:
     SCENARIOS = GdsScheduler.SCENARIOS
 
     def __init__(self, spacecraft_twin=None):
-        from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-        self.twin = spacecraft_twin or SoapTwin()
+        self.twin = spacecraft_twin
         self.local = GdsScheduler(spacecraft_twin=self.twin)
         self.spec = engine_spec(type(self), "scheduler", "windowed_gds", repair=True,
             local_window=True, local_quantum=True, block_configuration_revalidation=True,

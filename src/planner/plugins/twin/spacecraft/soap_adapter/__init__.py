@@ -1,6 +1,14 @@
-"""L3 planner boundary to the independently installable soap_adapter package."""
-
-from soap_adapter import SoapAction, SoapSimulator, SoapUnavailableError
-from planner.plugins.twin.spacecraft.soap_adapter.adapter import SoapAdapter
+"""Keep orbit preparation independent of the installed SOAP simulator."""
 
 __all__ = ['SoapAdapter', 'SoapAction', 'SoapSimulator', 'SoapUnavailableError']
+
+
+def __getattr__(name):
+    if name not in __all__:
+        raise AttributeError(name)
+    from planner.runtime.dependencies import require_module
+    native = require_module('soap_adapter', extra='models', package='asc-soap-adapter')
+    if name == 'SoapAdapter':
+        from .adapter import SoapAdapter
+        return SoapAdapter
+    return getattr(native, name)

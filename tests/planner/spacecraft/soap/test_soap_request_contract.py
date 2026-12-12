@@ -57,6 +57,9 @@ def test_constructing_adapter_does_not_initialize_installation(tmp_path):
     root = tmp_path / 'absent-runtime'
     adapter = SoapAdapter(root=root, data_root=(root) / 'data')
     assert adapter._simulator is None and not root.exists()
+    with pytest.raises(PlannerError, match='1838_SOAP_RUNTIME_UNAVAILABLE') as failure:
+        adapter.ensure_ready()
+    assert 'исполняем' in failure.value.message
 
 
 def test_generic_request_retains_opaque_physics_and_is_independent():

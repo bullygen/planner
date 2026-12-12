@@ -47,7 +47,6 @@ class SpacecraftCallbacks:
 
     def __init__(self, scenario, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
                  constraint_goals=None, parallel=False, forecast_end_s=None):
-        from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
         self.scenario, self.goals = scenario, goals
         self.constraint_goals = goals if constraint_goals is None else constraint_goals
         from planner.plugins.scheduler.spacecraft.preference_contract import validate
@@ -56,7 +55,10 @@ class SpacecraftCallbacks:
         self.parallel = parallel
         self.forecast_end_s = scenario.horizon_s if forecast_end_s is None else forecast_end_s
         self.revalidate_block_configuration = revalidate_block_configuration
-        self.twin = twin or SoapTwin()
+        if twin is None:
+            from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+            twin = SoapTwin()
+        self.twin = twin
         self.cache = {}
         self.transition_ready = {}
         self.transition_measurements = {}

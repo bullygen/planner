@@ -68,7 +68,7 @@ class LifecycleTests(unittest.TestCase):
             saved['active'].pop('source_policy')
             lifecycle.status_path.write_text(json.dumps(saved))
             self.assertEqual(lifecycle.status()['state'], 'SOURCE_MISMATCH')
-            with self.assertRaises(SoapUnavailableError):
+            with self.assertRaisesRegex(SoapUnavailableError, 'активной сборке'):
                 lifecycle.ensure_ready(check_updates=False)
 
     def test_only_stable_semantic_github_releases_are_candidates(self) -> None:

@@ -102,6 +102,14 @@ class SoapTwin:
     """Сочетание SOAP attitude/wheels и независимых ресурсных балансов."""
 
     SCENARIOS = ('spacecraft', 'svlbi')
+    candidate_checks = staticmethod(candidate_sequences)
+
+    def independent_radio_contacts(self, commands):
+        """Only native radio commands outside the maneuver sequence preserve the orbit."""
+        return type(self) is SoapTwin and self._owns_simulator and all(
+            command.parameters.get('soap') == {'kind': 'none'} and 'spacecraft' not in command.resources
+            for command in commands
+        )
 
     def exposure_actions(self, schedule):
         """Исполнение целей наблюдений; пригодность измерений определяет только L4."""

@@ -24,12 +24,10 @@ from planner.storage.local_project_store import ProjectStore, digest
 
 def test_runtime_profile_and_job_fingerprint_use_their_own_soap_inputs(monkeypatch):
     from aps_app.catalogue.manifest import verify_environment
-    from planner.plugins import runtime_provenance
     from planner.runtime.provenance import software_manifest
     from soap_adapter import provenance
     def installation(*args,**kwargs):
         return {'actual_binary_sha256':'a'*64,'actual_assets_sha256':{'station.dat':'b'*64}}
-    monkeypatch.setattr(runtime_provenance,'soap_manifest',installation)
     monkeypatch.setattr(provenance,'soap_manifest',installation)
     with MissionPlanner(MissionProject(name='empty-input'),model_inputs={'soap':{}}) as empty, \
             MissionPlanner(MissionProject(name='with-input'),model_inputs={'soap':{'station.dat':{'sha256':'c'*64}}}) as science:

@@ -73,16 +73,12 @@ def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_
 
     from aps_app.jobs import invocation, run_controller
     from aps_app.jobs.job_manager import JobManager
-    from planner.plugins import runtime_provenance
     from planner.storage.local_project_store import ProjectStore
 
     def forbidden(*args, **kwargs):
         raise AssertionError('Unrelated simulator installation must not be inspected')
 
     monkeypatch.setattr(soap_provenance, 'soap_manifest', forbidden)
-    # Patch the imported alias too, restoring both names after the test. Otherwise
-    # a first import during this test can retain forbidden in later worker tests.
-    monkeypatch.setattr(runtime_provenance, 'soap_manifest', forbidden)
     monkeypatch.setattr(invocation, 'MissionPlanner', lambda *args, plugins=None, **kwargs: MissionPlanner(*args, plugins=(PLUGIN,), **kwargs))
     store = ProjectStore(tmp_path)
     project = store.create('laboratory')

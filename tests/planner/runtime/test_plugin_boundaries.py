@@ -134,3 +134,51 @@ def test_plugin_tree_has_computation_levels_training_and_experiments():
     assert (root / 'training' / 'core' / '__init__.py').is_file()
     for domain in ('antenna', 'spacecraft'):
         assert (root / 'training' / 'graph_transformer' / 'environment' / domain / '__init__.py').is_file()
+
+
+@pytest.mark.parametrize('missing', ['soap_adapter', 'gds', 'pymoo,astropy_healpix,skimage'])
+def test_builtin_engines_do_not_require_unrelated_model_packages(missing):
+    """Start a clean interpreter so already imported providers cannot mask a dependency."""
+    import subprocess
+    import sys
+    import planner
+
+    script = """
+import sys
+sys.path[:0] = [sys.argv[1], '.']
+missing = sys.argv[2].split(',')
+for name in missing:
+    sys.modules[name] = None
+from planner import MissionPlanner
+from planner.domain import MissionProject
+from planner.errors import PlannerError
+from planner.runtime.provenance import software_manifest
+from tests.fixtures.antenna import demo_intent
+
+with MissionPlanner(MissionProject(name='ground')) as planner:
+    registry = planner.registry
+    assert registry.get('twin', 'antenna').spec.plugin_id == 'antenna'
+    info = planner.get_catalogue()['providers']['aps.builtin']
+    assert info['status'] == 'partial' and set(info['missing_modules']) == set(missing)
+    snapshot = software_manifest(planner=planner)
+    if 'soap_adapter' in missing:
+        assert snapshot['plugin_inputs']['aps.builtin']['soap_active'] is None
+        with registry.get('twin', 'system').candidate_checks():
+            assert sys.modules['soap_adapter'] is None
+        try:
+            registry.get('twin', 'soap')
+        except PlannerError as error:
+            assert error.code == '0376_ENGINE_UNAVAILABLE' and 'asc-soap-adapter' in str(error)
+        else:
+            raise AssertionError('The absent SOAP adapter was registered')
+    else:
+        assert registry.get('twin', 'soap').spec.plugin_id == 'soap'
+    if 'gds' in missing:
+        assert ('scheduler', 'gds') not in registry.engines
+    else:
+        schedule = planner.schedule(demo_intent(scan_count=1))
+        assert schedule.status == 'FEASIBLE'
+        result = planner.simulate(schedule)
+        assert result.success and len(result.executed_actions) == 1
+"""
+    subprocess.run([sys.executable, '-I', '-c', script, str(Path(planner.__file__).parents[1]), missing], check=True)

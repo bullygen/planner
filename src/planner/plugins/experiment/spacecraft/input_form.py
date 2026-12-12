@@ -36,6 +36,8 @@ def prepare_spacecraft_input(data):
 
 def validate_spacecraft_input(data):
     """Проверить контракт адаптера и существующие проверки подсистем без запуска SOAP."""
+    from planner.runtime.dependencies import require_module
+    require_module("soap_adapter", extra="models", package="asc-soap-adapter")
     from soap_adapter.payload import validate_payload
 
     from planner.physics.astrometry.geometry import eop_values, source_coordinates

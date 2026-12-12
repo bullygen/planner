@@ -502,7 +502,9 @@ class SoapLifecycle:
             if not check_updates and active:
                 return current
             if not check_updates:
-                raise SoapUnavailableError("SOAP не установлен; выполните явную установку из external/dependency_manifests/sources.lock.json через scripts/dependencies.py soap")
+                raise SoapUnavailableError(
+                    "SOAP не готов к запуску. Проверьте исполняемый файл и сведения об активной сборке."
+                )
             try:
                 release = self.release_source.latest_stable()
                 now = _utc_now()

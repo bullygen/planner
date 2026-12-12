@@ -227,12 +227,11 @@ def _momentum_margin(constraint, before, after, margins, scenario):
 def check_transition(request, *, twin=None):
     """Исполнить один bounded candidate через тот же replay, который вызывает GDS."""
     intent, prefix, goal, start, duration, constraint = _prepare(request)
-    from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     scenario = intent.scenario.clone()
     scenario.config = dict(scenario.config, soap_timeout_s=request["options"]["timeout_seconds"])
     goals = intent.goals.get_items()
     index = next(i for i, item in enumerate(goals) if item.name == goal.name)
-    callbacks = SpacecraftCallbacks(scenario, goals, twin=twin or SoapTwin(), prefix=prefix,
+    callbacks = SpacecraftCallbacks(scenario, goals, twin=twin, prefix=prefix,
                                     constraint_goals=goals)
     report = {"schema_version": RESULT_FORMAT, "request_id": request["request_id"],
               "request_hash": digest(request), "status": "UNKNOWN", "feasible": False,

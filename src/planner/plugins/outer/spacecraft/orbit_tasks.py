@@ -4,7 +4,6 @@ import math
 from typing import ClassVar
 
 import numpy as np
-from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
 from planner.domain import CandidateSearchResult, ExperimentIntent, OptimizationResult
 from planner.errors import PlannerError
@@ -80,6 +79,8 @@ class CompareOrbitWindows(ScenarioTask):
         if (not specs or len({s["name"] for s in specs}) != len(specs)
                 or any(s["direction"] not in {"min", "max"} for s in specs)):
             raise PlannerError("OBJECTIVE_INVALID", "Задайте отдельные цели и направления min/max")
+        from planner.runtime.dependencies import require_module
+        sorting = require_module('pymoo.util.nds.non_dominated_sorting', extra='models')
         identity = digest({"search": obj.to_dict(), "parameters": attributes})
         cache = EvaluationCache(self.planner.run_directory / "orbit-windows" / identity,
                                 versions=self.planner.engine_context.software_manifest(),
@@ -114,7 +115,7 @@ class CompareOrbitWindows(ScenarioTask):
         if feasible:
             scores = np.array([[row["objectives"][s["name"]] * (1 if s["direction"] == "min" else -1)
                                 for s in specs] for row in feasible])
-            front = [feasible[i] for i in NonDominatedSorting().do(scores, only_non_dominated_front=True)]
+            front = [feasible[i] for i in sorting.NonDominatedSorting().do(scores, only_non_dominated_front=True)]
         return self.keep(OptimizationResult(name="orbit-comparison", mode="pareto", results={
             "front": front, "records": records, "feasible_count": len(feasible), "evaluation_count": len(records),
             "engine": "L2-L4 explicit orbit window comparison", "identity": identity, "objectives": specs,

@@ -11,7 +11,6 @@ import numpy as np
 from scipy.linalg import cholesky, solve_triangular
 from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import lsq_linear
-from skimage.metrics import normalized_root_mse, structural_similarity
 
 from planner.runtime.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
@@ -411,6 +410,7 @@ class VisibilityScienceEngine:
         data_range = float(truth.max() - truth.min())
         window = min(7, min(truth.shape))
         window -= 1 - window % 2
+        from skimage.metrics import normalized_root_mse, structural_similarity
         ssim = float(structural_similarity(truth, reconstructed, data_range=data_range, win_size=window)) if data_range > 0 else None
         # Dirty image/beam — adjoint при диагональных thermal weights, явно diagnostic.
         diagonal_weights = 1 / np.diag(covariance)[:len(operator)]

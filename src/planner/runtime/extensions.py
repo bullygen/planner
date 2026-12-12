@@ -59,14 +59,8 @@ def plot_view(entity, kind, plugins=None):
 
 def installed_plugins():
     """Read both entry-point generations; reject conflicting provider identities."""
-    from planner import __version__
-    from planner.runtime.dependencies import builtin_availability
-    readiness = builtin_availability()
-    if readiness['status'] == 'available':
-        from planner.plugins.builtin import application_plugin
-        providers = [application_plugin()]
-    else:
-        providers = [ApplicationPlugin(name='aps.builtin', version=__version__, availability=readiness)]
+    from planner.plugins.builtin import application_plugin
+    providers = [application_plugin()]
     seen = {'aps.builtin': (providers[0].version, 'builtin')}
     for group in ('planner.plugins', 'mission_planner.plugins'):
         for point in sorted(entry_points(group=group), key=lambda item: (item.name, item.value)):

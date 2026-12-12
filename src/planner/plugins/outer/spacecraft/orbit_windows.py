@@ -11,7 +11,6 @@ from pathlib import Path
 
 from astropy.time import TimeDelta
 
-from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
 from planner.domain import CandidateSearchResult
 from planner.errors import PlannerError
 from planner.physics.spacecraft.orbits import OrbitTable
@@ -91,6 +90,7 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
     temporary_root = store.project_path(project_id) / "tmp"
     temporary_root.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="orbit-", dir=temporary_root) as directory:
+        from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
         prepared = prepare_orbit_file(orbit, Path(directory), epoch_utc=epoch_utc,
             horizon_s=search.intent.scenario.horizon_s, step_s=soap_step_s, max_rows=max_rows)
         artifact = store.put_artifact_file(project_id, prepared["path"], role="svlbi-prepared-orbit", media_type="text/plain")

@@ -58,10 +58,10 @@ class SystemTwin:
             planning_prefix=False,
         )
 
-    @staticmethod
-    def candidate_checks():
-        from planner.plugins.twin.spacecraft.soap_twin import candidate_sequences
-        return candidate_sequences()
+    def candidate_checks(self):
+        from contextlib import nullcontext
+        twin = self.registry.engines.get(('twin', 'soap'))
+        return getattr(twin, 'candidate_checks', nullcontext)()
 
     def earliest_observations(self, scenario, precedences):
         return self.preparation_limits(scenario, precedences)[0]
@@ -75,7 +75,6 @@ class SystemTwin:
         """
         from inspect import unwrap
         from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-        from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
         programs = model_programs(scene)
         if receiver not in programs:
@@ -92,11 +91,10 @@ class SystemTwin:
             if native.scenario.scenario != 'spacecraft':
                 continue
             twin = unwrap(self.registry.resolve('twin', native.scenario))
-            if type(twin) is not SoapTwin or not twin._owns_simulator:
-                continue
-            commands = [native.goals.items[local] for local in mapping[name]]
-            if commands and all(command.parameters.get('soap') == {'kind':'none'}
-                                and 'spacecraft' not in command.resources for command in commands):
+            independent = getattr(twin, 'independent_radio_contacts', None)
+            if callable(independent) and mapping[name] and independent(
+                [native.goals.items[local] for local in mapping[name]]
+            ):
                 contacts.add(name)
         return contacts
 

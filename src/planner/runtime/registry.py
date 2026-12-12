@@ -223,7 +223,11 @@ class EngineRegistry:
         except KeyError as error:
             unavailable = {plugin.name: plugin.availability for plugin in self.application_plugins()
                            if plugin.availability.get('status') != 'available'}
-            raise PlannerError("ENGINE_UNAVAILABLE", "Движок не установлен", kind=kind,
+            key = f'{kind}:{plugin_id}'
+            package = next((p['unavailable_engines'][key] for p in unavailable.values()
+                            if key in p.get('unavailable_engines', {})), None)
+            message = f'Для выбранной модели установите {package}' if package else 'Движок не установлен'
+            raise PlannerError("ENGINE_UNAVAILABLE", message, kind=kind,
                                plugin_id=plugin_id, unavailable_providers=unavailable) from error
 
     def describe(self) -> list[dict]:
