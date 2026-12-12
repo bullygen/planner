@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from planner.domain import Goals, ScheduleCandidate
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.spacecraft_controls import generated_control
+from planner.plugins.scheduler.spacecraft.spacecraft_controls import control_target, generated_control
 
 
 @dataclass
@@ -54,8 +54,7 @@ class PlanningWindow:
         for action in schedule.actions:
             if action.goal_id in selected:
                 continue
-            target = action.parameters.get("transition_to", action.parameters.get("hold_for"))
-            if not action.locked and generated_control(action) and target in selected:
+            if not action.locked and generated_control(action) and control_target(action) in selected:
                 if action.start_s < start_s:
                     raise PlannerError("PLANNING_WINDOW_CUTS_TRANSITION", "Включите предшествующее перенаведение или удержание в окно поиска")
                 continue

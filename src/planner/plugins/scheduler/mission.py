@@ -17,6 +17,7 @@ from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.domain.mission import allocation_hash
 from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.spacecraft.spacecraft_controls import control_target
 
 
 def _control_constraints(previous):
@@ -24,7 +25,7 @@ def _control_constraints(previous):
     if previous is None:
         return []
     rules = [deepcopy(c) for c in previous.scenario.config.get("constraints", []) if c.get("generated_momentum_dump")]
-    goals = {g.name: g for g in previous.goals.get_items()}
+    goals = previous.goals.get_all()
     for rule in rules:
         expression = rule.get("expression", {})
         dump, stabilize = goals.get(expression.get("before")), goals.get(expression.get("after"))
@@ -47,6 +48,7 @@ def _fixed_prefix(allocation, end_s, previous):
     for action in actions:
         action.locked = True
     names = {b.name for b in blocks}
+    action_names = {a.name for a in actions}
     for placement in intent.blocks:
         if placement.name in names:
             continue
@@ -57,10 +59,11 @@ def _fixed_prefix(allocation, end_s, previous):
         if stop > end_s or placement.start_s < past or placement.node.mode not in ("FROZEN", "REFERENCE"):
             raise PlannerError("MISSION_FIXED_BLOCK_INVALID", "Блок пересекает границу уточнения, прошлое или не зафиксирован")
         for action in template_actions_at_placement(placement, scenario=intent.scenario):
-            if action.name in {a.name for a in actions} or action.goal_id in {g.name for g in goals.get_items()}:
+            if action.name in action_names or goals.has_item(action.goal_id):
                 raise PlannerError("MISSION_FIXED_BLOCK_INVALID", "Повторное действие или цель фиксированного блока")
+            action_names.add(action.name)
             actions.append(action)
-            goals.add(intent.goals.get(action.goal_id).clone())
+            goals.add(intent.goals.get(action.goal_id))
         blocks.append(placement.clone()); names.add(placement.name)
     return actions, goals, blocks, past
 
@@ -95,23 +98,23 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     from planner.domain.precedence import snapshot_precedences
     # Проверить полную область до удаления будущих целей. Управления предыдущего
     # окна имеют свои производные правила, поэтому входят в общий набор ID.
-    full_goals = {g.name: g for g in allocation.intent.goals.get_items()}
+    source_goals = allocation.intent.goals.get_items()
+    context_goals = source_goals
     if previous is not None:
-        full_goals.update({g.name: g for g in previous.goals.get_items() if g.name not in full_goals})
-    context_goals = list(full_goals.values())
+        context_goals = source_goals + [g for g in previous.goals.get_items() if not allocation.intent.goals.has_item(g.name)]
     snapshot_formulas(expected_scenario, context_goals)
     snapshot_precedences(expected_scenario, context_goals)
     soft_preferences(expected_scenario, context_goals)
     if expected_scenario.scenario == 'spacecraft':
         from planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
         from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
-        validate_predicate_bindings(allocation.intent.scenario, allocation.intent.goals.get_items(), allocation.intent.blocks)
-        retain_predicate_context(expected_scenario, allocation.intent.goals.get_items())
+        validate_predicate_bindings(allocation.intent.scenario, source_goals, allocation.intent.blocks)
+        retain_predicate_context(expected_scenario, source_goals)
     if previous is not None:
         previous_context = expected_scenario.clone()
         if 'constraints' in previous_context.config:
             previous_context.config['constraints'] = project_snapshot_constraints(
-                previous_context.config['constraints'], {g.name for g in previous.goals.get_items()})
+                previous_context.config['constraints'], previous.goals.get_all().keys())
         require_checked(previous)
         if (previous.diagnostics.get("check_level") != "dynamics" or previous.scenario.horizon_s > window["start_s"]
                 or configuration_hash(previous.scenario) != configuration_hash(previous_context)):
@@ -120,7 +123,6 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
         raise PlannerError("MISSION_PROGRESS_INVALID", "Программа с прошлым требует сохранённого проверенного prefix")
     actions, goals, blocks, past = _fixed_prefix(allocation, window["end_s"], previous)
     selected = allocation.assignments[window["window_id"]]
-    group_goals = {g for group in allocation.groups for g in group["goal_ids"]}
     group_for_goal = {g: group for group in allocation.groups for g in group["goal_ids"]}
     for goal_id in selected:
         goal = allocation.intent.goals.get(goal_id).clone()
@@ -134,17 +136,17 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
                         for i, (a, b) in enumerate(intersections) if b - a >= goal.duration_s]
         if not goal.windows:
             raise PlannerError("MISSION_ALLOCATION_INVALID", "Назначенная цель не помещается в окно")
-        if goal_id in group_goals:
+        if goal_id in group_for_goal:
             goal.optional = False  # выбранная неделимая группа проверяется полностью
             if goal.kind == "spectral_survey":
                 group_id = group_for_goal[goal_id]["group_id"]
                 if goal.parameters.get("survey_id", group_id) != group_id:
                     raise PlannerError("SURVEY_GROUP_INVALID", "survey_id цели расходится с группой программы")
                 goal.parameters["survey_id"] = group_id
-        goals.add(goal)
+        goals.add(goal, copy_items=False)
     scenario = expected_scenario
     if 'constraints' in scenario.config:
-        scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], {g.name for g in goals.get_items()})
+        scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], goals.get_all().keys())
     scenario.horizon_s = window["end_s"]
     scenario.config.update(past_until_s=past, locked_actions=[a.to_dict() for a in actions if a.locked])
     candidate = ScheduleCandidate(name=f"campaign-{window['window_id']}", scenario=scenario, actions=actions,
@@ -165,28 +167,34 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     # Это контекст одного вызова L2, а не переменная L1 или требование к
     # последующему ручному repair с другими границами.
     attempt.repaired_decisions.pop("refinement_scope", None)
+    selected_ids = set(selected)
     if attempt.status == "FEASIBLE":
         for group in allocation.groups:
             members = set(group["goal_ids"])
-            if not members <= set(selected):
+            if not members <= selected_ids:
                 continue
-            actions = [a for a in attempt.actions if a.goal_id in members or a.parameters.get("transition_to") in members]
+            actions = [a for a in attempt.actions if a.goal_id in members or control_target(a) in members]
             if not actions:
                 continue
             begin, end = min(a.start_s for a in actions), max(a.get_end_s() for a in actions)
             member_names = {a.name for a in actions}
-            interleaved = any(a.name not in member_names and a.start_s < end and begin < a.get_end_s() for a in attempt.actions)
-            if (end - begin < group["minimum_span_s"] - 1e-8
-                    or end - begin > group.get("maximum_span_s", window["end_s"] - window["start_s"]) + 1e-8 or interleaved):
-                attempt.violations.append(Violation(name=f"group-{group['group_id']}", code="0688_MISSION_GROUP_NOT_CONFIRMED",
-                    message="Группа не достигла заданной длительности либо прерывается внешним действием",
-                    activity_ids=sorted(member_names), observed=end - begin,
-                    limit={"minimum_span_s": group["minimum_span_s"], "maximum_span_s": group.get("maximum_span_s")}))
-                attempt.status, attempt.checked_hash = "INFEASIBLE", None
+            span = end - begin
+            if span < group["minimum_span_s"] - 1e-8:
+                reason = "Длительность группы меньше заданного минимума"
+            elif span > group.get("maximum_span_s", window["end_s"] - window["start_s"]) + 1e-8:
+                reason = "Длительность группы превышает заданный максимум"
+            elif any(a.name not in member_names and a.start_s < end and begin < a.get_end_s() for a in attempt.actions):
+                reason = "Постороннее действие прерывает группу"
+            else:
+                continue
+            attempt.violations.append(Violation(name=f"group-{group['group_id']}", code="0688_MISSION_GROUP_NOT_CONFIRMED",
+                message=reason, activity_ids=sorted(member_names), observed=span,
+                limit={"minimum_span_s": group["minimum_span_s"], "maximum_span_s": group.get("maximum_span_s")}))
+            attempt.status, attempt.checked_hash = "INFEASIBLE", None
     entry = {"window_id": window["window_id"], "status": attempt.status, "attempted_until_s": attempt.scenario.horizon_s,
              "validated_until_s": attempt.scenario.horizon_s if attempt.status == "FEASIBLE" else previous.scenario.horizon_s if previous else 0.,
              "planning_quantum_s": window["quantum_s"], "gds_grid_cells": attempt.diagnostics.get("gds_grid_cells", 0),
-             "assigned_goal_ids": list(selected), "scheduled_goal_ids": [a.goal_id for a in attempt.actions if a.goal_id in selected],
+             "assigned_goal_ids": list(selected), "scheduled_goal_ids": [a.goal_id for a in attempt.actions if a.goal_id in selected_ids],
              "violations": [v.to_dict() for v in attempt.violations]}
     for key in ("svlbi_calibration_selection", "svlbi_calibration_evidence", "momentum_search", "native_prefix_evaluations"):
         if key in attempt.diagnostics:

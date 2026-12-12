@@ -8,6 +8,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.windows import allocate_windows
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.mission import refine_next_window
+from planner.plugins.scheduler.spacecraft.spacecraft_controls import control_target
 
 
 def session_hierarchy(schedule, windows):
@@ -24,9 +25,7 @@ def session_hierarchy(schedule, windows):
         node = PlanNode(name="window-" + window["window_id"], level="block", mode="FROZEN", offset_s=window["start_s"])
         groups = {}
         for action in actions:
-            target = action.parameters.get("transition_to", action.parameters.get("hold_for", action.goal_id))
-            key = target
-            groups.setdefault(key, []).append(action)
+            groups.setdefault(control_target(action) or action.goal_id, []).append(action)
         for key, members in groups.items():
             origin = min(a.start_s for a in members)
             batch = PlanNode(name=node.name + ":" + key, level="routine", mode="FROZEN", offset_s=origin - window["start_s"])

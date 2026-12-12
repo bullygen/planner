@@ -214,5 +214,18 @@ def test_group_span_is_checked_after_real_gds_ordering():
     result = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
     assert result.status == "REPAIR_REQUIRED" and result.schedule is None
     assert result.last_attempt.checked_hash is None
-    assert "0688_MISSION_GROUP_NOT_CONFIRMED" in {v.code for v in result.last_attempt.violations}
+    error, = result.last_attempt.violations
+    assert error.code == "0688_MISSION_GROUP_NOT_CONFIRMED" and error.observed == 8.
+    assert "превышает" in error.message
     assert result.history[-1]["validated_until_s"] == 0.
+
+    # Удержания 0–2 и 5–7 с принадлежат группе. Второе не прерывает наблюдение.
+    intent.scenario.config["transition"]["idle_hold_parameters"] = {"additional_power_w": 1.}
+    allocation = allocate_mission(intent, [window("group", 0., 12.)], groups=[{
+        "group_id": "two-points", "goal_ids": list(intent.goals.get_all()),
+        "minimum_span_s": 10., "maximum_span_s": 10.}])
+    result = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
+    assert result.status == "REFINED"
+    require_checked(result.schedule)
+    assert [(a.start_s, a.get_end_s()) for a in result.schedule.actions
+            if a.kind == "attitude_hold"] == [(0., 2.), (5., 7.)]

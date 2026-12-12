@@ -16,6 +16,11 @@ def generated_control(item):
     return item.parameters.get('generated_transition') or item.parameters.get('generated_idle_hold')
 
 
+def control_target(action):
+    """Цель, для которой выполняется перенаведение или удержание."""
+    return action.parameters.get('transition_to', action.parameters.get('hold_for'))
+
+
 def prepare_controls(intent, window=None):
     """Перед новым поиском удалить свободные автопереходы старого решения.
 
