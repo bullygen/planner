@@ -264,15 +264,13 @@ def objective_values(schedule, science, twin, robustness=None, *, observation=No
                     planning = planning_metric_values(schedule, plugins)
                 value, unit = planning.get(key, (None, None))
         elif source == "execution":
-            from planner.plugins.twin.uncertainty import exposure_seconds
-            value = {"completed_exposure_s": sum(a.duration_s for a in twin.executed_actions),
-                     "completed_actions": len(twin.executed_actions)}.get(key)
             if key == "completed_exposure_s":
-                value = exposure_seconds(schedule, observation, twin.executed_actions)
-            unit = {"completed_exposure_s": "s", "completed_actions": "1"}.get(key)
-            if key not in ("completed_exposure_s", "completed_actions"):
-                value = twin.metrics.get(key)
-                unit = twin.metric_units.get(key)
+                from planner.plugins.twin.uncertainty import exposure_seconds
+                value, unit = exposure_seconds(schedule, observation, twin.executed_actions), "s"
+            elif key == "completed_actions":
+                value, unit = len(twin.executed_actions), "1"
+            else:
+                value, unit = twin.metrics.get(key), twin.metric_units.get(key)
         elif source == "robustness":
             value = (robustness or {}).get(key)
             unit = (robustness or {}).get("metric_units", {}).get(key)
@@ -306,6 +304,10 @@ def configured_science(registry, scenario):
     только L2/L3; научная экспозиция требует явного контракта генератора наблюдений.
     """
     objective_units(scenario)
+    return _science_engines(registry, scenario)
+
+
+def _science_engines(registry, scenario):
     profile = scenario.profile
     if bool(profile.observation) != bool(profile.science):
         raise PlannerError('SCIENCE_PROFILE_INCOMPLETE', 'Для L4 нужны observation и science вместе')
@@ -318,6 +320,31 @@ def configured_science(registry, scenario):
                 and not callable(getattr(observation, 'exposure_actions', None))):
             raise PlannerError('EXPOSURE_CONTRACT_MISSING', 'Экспозиция требует явного выбора научных действий')
     return observation, science
+
+
+def _score_execution(planner, scenario, plan, execution, science, engines, units):
+    """Оценить исполненный план по целям опыта, включая доступность научной метрики."""
+    observation_engine, science_engine = engines
+    check = getattr(science_engine, 'evaluation_status', None)
+    status = check(scenario, science) if check else {}
+    if status.get('feasibility_reason'):
+        return PlanEvaluation(name="science-objective-unavailable", schedule=plan, feasible=False,
+            twin=execution, science=science, provenance=status)
+    robustness = {}
+    assessment = scenario.config.get("robustness")
+    if assessment:
+        robustness = planner.assess(plan, **assessment).summary
+    objectives = objective_values(plan, science, planner.materialize(execution), robustness,
+                                  observation=observation_engine, plugins=planner.registry.application_plugins())
+    intervals = {}
+    if robustness.get("success_interval"):
+        for spec in plan.scenario.config.get("objectives", []):
+            if spec["source"] == "robustness" and spec["metric"] == "success_probability":
+                intervals[spec["name"]] = [convert_value(value, robustness["metric_units"]["success_interval"],
+                    spec["unit"], field="success_interval") for value in robustness["success_interval"]]
+    return PlanEvaluation(name="evaluation", schedule=plan, feasible=True, twin=execution,
+                          science=science, robustness=robustness, objectives=objectives,
+                          objective_units=units, objective_uncertainty=intervals)
 
 
 class Evaluate(PlannerOperation):
@@ -333,7 +360,8 @@ class Evaluate(PlannerOperation):
             return self.keep(result)
 
         units = objective_units(obj.scenario)
-        observation_engine, science_engine = configured_science(self.planner.registry, obj.scenario)
+        engines = _science_engines(self.planner.registry, obj.scenario)
+        _, science_engine = engines
         limit = attributes.get('repair_limit', 3)
         if type(limit) is not int or not 0 <= limit <= 100:
             raise PlannerError('REPAIR_LIMIT_INVALID', 'Бюджет repair должен быть целым в [0,100]')
@@ -359,26 +387,33 @@ class Evaluate(PlannerOperation):
                 "science": {"operation": "infer", "obj": "@data"},
             })
             science = run.output
-        status = (getattr(science_engine, 'evaluation_status', lambda scenario, result: {})(obj.scenario, science)
-                  if science_engine is not None else {})
-        if status.get('feasibility_reason'):
-            return keep_evaluation(PlanEvaluation(name="science-objective-unavailable", schedule=plan, feasible=False,
-                twin=execution, science=science, provenance=status))
-        robustness = {}
-        assessment = obj.scenario.config.get("robustness")
-        if assessment:
-            robustness = self.planner.assess(plan, **assessment).summary
-        objectives = objective_values(plan, science, self.planner.materialize(execution), robustness,
-                                      observation=observation_engine, plugins=self.planner.registry.application_plugins())
-        intervals = {}
-        if robustness.get("success_interval"):
-            for spec in plan.scenario.config.get("objectives", []):
-                if spec["source"] == "robustness" and spec["metric"] == "success_probability":
-                    intervals[spec["name"]] = [convert_value(value, robustness["metric_units"]["success_interval"],
-                        spec["unit"], field="success_interval") for value in robustness["success_interval"]]
-        return keep_evaluation(PlanEvaluation(name="evaluation", schedule=plan, feasible=True, twin=execution,
-                                        science=science, robustness=robustness, objectives=objectives,
-                                        objective_units=units, objective_uncertainty=intervals))
+        result = _score_execution(self.planner, obj.scenario, plan, execution, science, engines, units)
+        return keep_evaluation(result)
+
+
+def optimize_repaired_plans(task, intent, options, repair, *, directory):
+    """Проверить каждый вариант один раз без повторного планирования прошлого."""
+    planner = task.planner
+    engines = configured_science(planner.registry, intent.scenario)
+    _, science_engine = engines
+
+    def evaluate(candidate):
+        plan = repair(candidate)
+        execution = planner.simulate(plan, seed=candidate.seed) if plan.status == "FEASIBLE" else None
+        if execution is None or not execution.success:
+            return task.keep(PlanEvaluation(name="event-infeasible", schedule=plan, feasible=False, twin=execution))
+        science = None
+        if science_engine is not None:
+            data = planner.synthesize(execution, seed=candidate.seed)
+            science = planner.infer(data)
+        units = objective_units(plan.scenario)
+        return task.keep(_score_execution(planner, candidate.scenario, plan, execution, science, engines, units))
+
+    result = task.engine("outer", intent.scenario).optimize(intent, options["variables"], evaluate,
+        planner.run_directory / directory, mode="pareto",
+        generations=options.get("generations", 10), population=options.get("population", 24),
+        control=planner.control, progress=planner.progress)
+    return task.keep(OptimizationResult(name="event-pareto", mode="pareto", results=result))
 
 
 class Optimize(PlannerOperation):

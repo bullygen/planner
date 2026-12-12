@@ -79,7 +79,6 @@ def test_source_disable_is_future_interval_and_checksum_rejects_mutation(monkeyp
 def test_tiny_gds_repairs_from_stopped_state_and_allows_next_event_during_braking(monkeypatch):
     """Одна цель, 8 временных слотов, линейная геометрия; реальные ephemeris не вызываются."""
     import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
-    from planner.physics.antenna import antenna
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch, long_slew_threshold_deg=3., long_slew_count=7)
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
@@ -186,8 +185,9 @@ def test_local_pareto_uses_modified_future_and_l4_routing(monkeypatch, tmp_path)
     parent = checked_plan(monkeypatch)
     parent.scenario.config['sources'] = [{'source_id': key, 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.} for key in ('fixed', 'alternate')]
     parent.scenario.config['gds'] = {'iterations': 30, 'restarts': 1, 'repair_steps': 20, 'seed': 42}
+    arrival = 'time_to_eop_information_threshold_s'
     parent.scenario.config['objectives'] = [
-        {'name': 'fixture_a', 'source': 'science', 'metric': 'fixture_a', 'direction': 'min', 'unit': '1'},
+        {'name': 'arrival', 'source': 'science', 'metric': arrival, 'direction': 'min', 'unit': 'min'},
         {'name': 'fixture_b', 'source': 'science', 'metric': 'fixture_b', 'direction': 'max', 'unit': '1'}]
     parent = check_schedule(parent, dynamics=True)
     draft, receipt = prepare_antenna_event(parent, outage())
@@ -201,13 +201,22 @@ def test_local_pareto_uses_modified_future_and_l4_routing(monkeypatch, tmp_path)
         return SyntheticDataset(name='routing-data', scenario=execution.schedule.scenario,
                                 schedule_hash=schedule_hash(execution.schedule), fidelity='test-double')
     monkeypatch.setattr(planner, 'synthesize', synthesize)
-    monkeypatch.setattr(planner, 'infer', lambda data: ScienceEvaluation(name='routing-science',
-                       metrics={'fixture_a': 1., 'fixture_b': 2.}, metric_units={'fixture_a': '1', 'fixture_b': '1'}, fidelity='test-double'))
+    def infer(data):
+        reached = seen[-1] == ['alternate']
+        return ScienceEvaluation(name='routing-science', fidelity='test-double',
+            metrics={arrival: 15., 'fixture_b': 2.} if reached else {'fixture_b': 2.},
+            metric_units={arrival: 's', 'fixture_b': '1'},
+            provenance={'eop_information_status': 'reached' if reached else 'not_reached'})
+    monkeypatch.setattr(planner, 'infer', infer)
     def optimize(intent, variables, evaluate, directory, **kwargs):
         assert kwargs['mode'] == 'pareto'
-        candidate = DecisionCodec(intent, variables).decode([1.])
-        value = evaluate(candidate)
-        assert value.feasible and value.objectives == {'fixture_a': 1., 'fixture_b': 2.}
+        codec = DecisionCodec(intent, variables)
+        missed = evaluate(codec.decode([0.]))
+        assert missed.twin.success and not missed.feasible and not missed.objectives
+        assert missed.provenance['feasibility_reason'] == '0390_EOP_INFORMATION_THRESHOLD_NOT_REACHED'
+        value = evaluate(codec.decode([1.]))
+        assert value.feasible and value.objectives == {'arrival': .25, 'fixture_b': 2.}
+        assert value.objective_units == {'arrival': 'min', 'fixture_b': '1'}
         assert value.schedule.actions[0].target_id == 'alternate'
         assert execution_checkpoint(value.schedule.scenario)['sha256'] == checkpoint_hash
         return {'evaluations': [value.name]}
@@ -215,4 +224,4 @@ def test_local_pareto_uses_modified_future_and_l4_routing(monkeypatch, tmp_path)
     monkeypatch.setattr(operation, 'engine', lambda kind, scenario: SimpleNamespace(optimize=optimize) if kind == 'outer' else engine(kind, scenario))
     result = operation._pareto(draft, receipt, GdsScheduler(), {'variables': [
         {'kind': 'source_choice', 'goal_id': 'scan', 'type': 'int', 'bounds': [0, 1], 'choices': ['fixed', 'alternate']}]})
-    assert result.mode == 'pareto' and seen == [['alternate']]
+    assert result.mode == 'pareto' and seen == [['fixed'], ['alternate']]

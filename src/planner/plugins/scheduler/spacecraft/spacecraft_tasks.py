@@ -14,10 +14,9 @@ from planner.domain import (
     PlanNode,
     ScheduleCandidate,
 )
-from planner.domain.objectives import objective_units
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.operations.workflow import objective_values
+from planner.operations.workflow import optimize_repaired_plans
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_target_event, repair_target_event
@@ -75,39 +74,18 @@ class AddTargetOfOpportunity(ScenarioTask):
                                   blocks=[b.clone() for b in draft.blocks],
                                   decisions=dict(draft.repaired_decisions, event_parent_schedule_hash=schedule_hash(draft),
                                                  event_hash=receipt["event_hash"]), seed=draft.scenario.seed)
-        from planner.operations.workflow import configured_science
-        observation, scientific = configured_science(self.planner.registry, intent.scenario)
 
         varied_goals = {variable['goal_id'] for variable in variables}
 
-        def evaluate(candidate):
+        def repair(candidate):
             local = draft.clone()
             # Reopen only the future observations whose timing the scientist chose to vary.
             local.actions = [a for a in local.actions if a.goal_id not in varied_goals or a.locked or a.block_id]
             local.repaired_decisions = candidate.decisions
             local.scenario = candidate.scenario
-            checked = self.keep(repair_target_event(local, receipt, scheduler))
-            if checked.status != "FEASIBLE":
-                return self.keep(PlanEvaluation(name="event-infeasible", schedule=checked, feasible=False))
-            execution = self.planner.simulate(checked, seed=candidate.seed)
-            if not execution.success:
-                return self.keep(PlanEvaluation(name="event-infeasible", schedule=checked, feasible=False, twin=execution))
-            science = (self.planner.infer(self.planner.synthesize(execution, seed=candidate.seed))
-                       if scientific is not None else None)
-            robustness = {}
-            if candidate.scenario.config.get("robustness"):
-                robustness = self.planner.assess(checked, **candidate.scenario.config["robustness"]).summary
-            values = objective_values(checked, science, self.planner.materialize(execution), robustness,
-                                      observation=observation)
-            return self.keep(PlanEvaluation(name="event-evaluation", schedule=checked, feasible=True,
-                                            twin=execution, science=science, robustness=robustness, objectives=values,
-                                            objective_units=objective_units(checked.scenario)))
+            return self.keep(repair_target_event(local, receipt, scheduler))
 
-        result = self.engine("outer", draft.scenario).optimize(intent, variables, evaluate,
-            self.planner.run_directory / "event-neighborhood", mode="pareto",
-            generations=options.get("generations", 10), population=options.get("population", 24),
-            control=self.planner.control, progress=self.planner.progress)
-        return self.keep(OptimizationResult(name="event-pareto", mode="pareto", results=result))
+        return optimize_repaired_plans(self, intent, options, repair, directory="event-neighborhood")
 
 
 class PlanSurvey(ScenarioTask):

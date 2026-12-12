@@ -10,9 +10,9 @@ from planner.domain import (
     PlanEvaluation,
     ScheduleCandidate,
 )
-from planner.domain.objectives import objective_units
 from planner.errors import PlannerError
 from planner.physics.astrometry.icrf3 import ICRF3_SX_URL, parse_icrf3_sx
+from planner.operations.workflow import optimize_repaired_plans
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent, propose_scan_intents
@@ -136,9 +136,7 @@ class ApplyAntennaEvent(ScenarioTask):
         return self.keep(result)
 
     def _pareto(self, draft, receipt, scheduler, options):
-        """Локальный L1 меняет будущие scans; каждый вариант проходит L2/L3/L4."""
-        from planner.domain import ExperimentIntent, OptimizationResult, PlanEvaluation
-        from planner.operations.workflow import objective_values
+        """L1 меняет будущие наблюдения. При наличии пары движков L4 оцениваем научные цели."""
         from planner.plugins.scheduler.antenna.antenna_events import repair_antenna_event
         if self.planner.run_directory is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Pareto требует каталог durable run")
@@ -159,39 +157,22 @@ class ApplyAntennaEvent(ScenarioTask):
                                   blocks=[block.clone() for block in draft.blocks], decisions=draft.repaired_decisions,
                                   seed=draft.scenario.seed)
 
-        def evaluate(candidate):
+        def repair(candidate):
             local = draft.clone()
             local.goals, local.repaired_decisions = candidate.goals.clone(), candidate.decisions
             # Старые свободные placements — лишь начальное приближение GDS.
             # Фактические source/resources/duration декодируются из новых goals.
             try:
-                checked = repair_antenna_event(local, receipt, scheduler, window_s=receipt["window_s"], goal_ids=receipt["goal_ids"])
+                return repair_antenna_event(local, receipt, scheduler, window_s=receipt["window_s"], goal_ids=receipt["goal_ids"])
             except PlannerError as error:
                 if error.code != "0478_GOAL_WINDOW_EMPTY":
                     raise
                 from planner.domain import Violation
                 local.set({"status": "INFEASIBLE", "checked_hash": None,
                            "violations": [Violation(name="event-window", code=error.code, message=error.message)]})
-                return self.keep(PlanEvaluation(name="antenna-event-infeasible", schedule=local, feasible=False))
-            if checked.status != "FEASIBLE":
-                return self.keep(PlanEvaluation(name="antenna-event-infeasible", schedule=checked, feasible=False))
-            execution = self.planner.simulate(checked, seed=candidate.seed)
-            if not execution.success:
-                return self.keep(PlanEvaluation(name="antenna-event-infeasible", schedule=checked, feasible=False, twin=execution))
-            data = self.planner.synthesize(execution, seed=candidate.seed)
-            science = self.planner.infer(data)
-            robustness = self.planner.assess(checked, **candidate.scenario.config["robustness"]).summary if candidate.scenario.config.get("robustness") else {}
-            values = objective_values(checked, science, self.planner.materialize(execution), robustness,
-                                      observation=self.engine("observation", checked.scenario))
-            return self.keep(PlanEvaluation(name="antenna-event-evaluation", schedule=checked, feasible=True,
-                                            twin=execution, science=science, robustness=robustness, objectives=values,
-                                            objective_units=objective_units(checked.scenario)))
+                return local
 
-        result = self.engine("outer", draft.scenario).optimize(intent, variables, evaluate,
-            self.planner.run_directory / "antenna-event-pareto", mode="pareto",
-            generations=options.get("generations", 10), population=options.get("population", 24),
-            control=self.planner.control, progress=self.planner.progress)
-        return self.keep(OptimizationResult(name="antenna-event-pareto", mode="pareto", results=result))
+        return optimize_repaired_plans(self, intent, options, repair, directory="antenna-event-pareto")
 
 
 TASKS = (ImportIcrf3, GenerateAntennaCandidates, AllocateAntennaWindows, ApplyAntennaEvent)
