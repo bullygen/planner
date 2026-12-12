@@ -163,7 +163,7 @@ def parse(value, files, *, graph_name=None):
     markers = Markers(); fn.visit(markers)
     depth = positions[fn.body.body[0]].start.column
     if any(column != depth for _, _, column in markers.values): fail('Метки должны быть непосредственно в теле выбранной функции')
-    regions, opened = {}, None
+    regions, node_markers, opened = {}, {}, None
     for marker, line, _ in markers.values:
         begin = re.fullmatch('# aps:region (' + IDENTITY + ') v2', marker)
         end = re.fullmatch('# aps:end (' + IDENTITY + ')', marker)
@@ -173,7 +173,10 @@ def parse(value, files, *, graph_name=None):
         elif end:
             if opened is None or end[1] != opened[0]: fail('Граница region не совпала')
             regions[opened[0]] = (opened[1], line); opened = None
-        elif not re.fullmatch('# aps:node (' + IDENTITY + ')', marker): fail('Неизвестная метка проекта')
+        elif match := re.fullmatch('# aps:node (' + IDENTITY + ')', marker):
+            node_markers[line] = match[1]
+        else:
+            fail('Неизвестная метка проекта')
     if opened or not regions: fail('Нужен завершённый region v2')
     region = program.get('region')
     if region is None and len(regions) == 1: region = next(iter(regions))
@@ -203,13 +206,13 @@ def parse(value, files, *, graph_name=None):
             fail('Вход переопределён вне управляемой привязки: ' + alias)
         lookups[assignments[0].value] = alias
     steps, definitions, source_map = [], {}, {}
-    node_markers = [(marker.removeprefix('# aps:node '), line) for marker, line, _ in markers.values if marker.startswith('# aps:node ') and start < line < end]
+    file_hash = source_hash(text)
     previous_line, previous_id = start, None
     for statement in statements:
         position = positions[statement]
-        candidates = [(identity, line) for identity, line in node_markers if previous_line < line < position.start.line]
+        candidates = [node_markers[line] for line in range(previous_line + 1, position.start.line) if line in node_markers]
         if len(candidates) != 1: fail('Перед каждой командой нужен один stable node ID')
-        identity = candidates[0][0]
+        identity = candidates[0]
         if identity in definitions or identity in program['inputs']: fail('Идентификатор узла повторяется')
         if not isinstance(statement, cst.SimpleStatementLine) or len(statement.body) != 1 or not isinstance(statement.body[0], cst.Assign): fail('В region разрешены только присваивания результатов MissionPlanner')
         assignment = statement.body[0]
@@ -244,9 +247,9 @@ def parse(value, files, *, graph_name=None):
         refs[variable] = identity
         steps.append(Step(identity, variable, statement, call))
         source_map[identity] = {'path': path, 'start': [position.start.line, position.start.column],
-            'end': [position.end.line, position.end.column], 'source_hash': source_hash(text)}
+            'end': [position.end.line, position.end.column], 'source_hash': file_hash}
         previous_line, previous_id = position.end.line, identity
-    if any(line > previous_line for _, line in node_markers): fail('Метка node не относится к команде')
+    if any(previous_line < line < end for line in node_markers): fail('Метка node не относится к команде')
     name = graph_name or program.get('graph_name') or region
     description['sections']['program']['graph_name'] = name
     description['sections']['program']['region'] = region
