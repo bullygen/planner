@@ -4,39 +4,32 @@ import argparse
 from copy import deepcopy
 import json
 import os
-import time
 import uuid
 from pathlib import Path
 
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.worker import run_worker
+from aps_app.jobs.worker import wait_for_job
 from planner.storage.layout import default_root
 from planner.errors import PlannerError
-from planner.storage.local_project_store import ProjectStore, atomic_json, digest
+from planner.storage import ProjectStore, atomic_json, digest, read_item
 
 
-def execute_operation(store, project_id, operation, object_name, attributes):
+def execute_operation(store, project_id, operation, object_name, attributes, *, materialize=False):
     """Локальный worker забирает только созданный здесь job, не чужую очередь."""
     jobs = JobManager(store)
     project = store.open(project_id)
     job = jobs.enqueue(project_id, operation, object_name, attributes, "scenario-python", project.fingerprint())
-    kind = job['execution_kind']
-    while (state := jobs.get(job["id"]))["status"] in ("QUEUED", "RUNNING"):
-        if state["status"] == "QUEUED":
-            run_worker(store.root, kind=kind, once=True, job_id=job["id"])
-        else:
-            time.sleep(.2)
-    state = jobs.get(job["id"])
+    state = wait_for_job(jobs, job)
     if state["status"] != "COMPLETE":
         raise PlannerError("SCENARIO_RUN_FAILED", state.get("error") or state["status"], job_id=job["id"])
-    return store.open(project_id).get_item(state["result_name"]), job["id"]
+    return read_item(store, project_id, state['result_name'], materialize=materialize), job['id']
 
 
 def run(scenario, *, data_root, project_id, source, operation=None, attributes=None,
         definition=None, compute_budget=None, plugins=None):
     """Run a user-authored graph; scenario is a label, never a Python executor ID."""
     from planner import MissionPlanner
-    from planner.workflow import pipeline_operation, validate_pipeline
+    from planner.workflow import pipeline_operation
     from planner.domain import EngineProfile, MissionProject, PipelineDefinition
 
     if definition is not None and (operation is not None or attributes):
@@ -53,28 +46,25 @@ def run(scenario, *, data_root, project_id, source, operation=None, attributes=N
     # Admission happens against an in-memory project, before any directory/job exists.
     project = MissionProject(name=project_id)
     project.add_item(source)
-    planner = MissionPlanner(project, plugins=plugins)
-    bindings = {'input': source.name}
-    validate_pipeline(planner, definition, bindings=bindings, execution_kind='trainer')
-    route = pipeline_operation(planner.operation_catalogue,definition.steps)
     project.add_item(definition)
-    request = {'bindings': bindings}
+    request = {'bindings': {'input': source.name}}
     if compute_budget is not None:
         request['compute_budget'] = compute_budget
-    planner.validate_request(route, definition, request)
+    with MissionPlanner(project, plugins=plugins) as planner:
+        route = pipeline_operation(planner.operation_catalogue, definition.steps)
+        planner.validate_request(route, definition, request)
     store = ProjectStore(data_root)
     if not store.project_path(project_id).exists():
         store.create(project_id)
     def insert(target):
         for item in (source, definition):
-            if item.name not in {value.name for value in target.get_items()}:
+            if target.get_item(item.name) is None:
                 target.add_item(item)
     store.mutate(project_id, insert)
-    result, job = execute_operation(store, project_id, route, definition.name, request)
-    materialized = MissionPlanner(store.open(project_id), artifact_store=store, plugins=plugins).materialize(result)
+    result, job = execute_operation(store, project_id, route, definition.name, request, materialize=True)
     receipt = {'scenario': scenario, 'input_name': source.name, 'pipeline_name': definition.name,
-               'jobs': [job], 'result_name': result.name, 'status': materialized.data['status'],
-               'results': materialized.data['steps'], 'project_path': str(store.project_path(project_id))}
+               'jobs': [job], 'result_name': result.name, 'status': result.data['status'],
+               'results': result.data['steps'], 'project_path': str(store.project_path(project_id))}
     path = store.project_path(project_id) / 'runs' / ('pipeline-' + uuid.uuid4().hex + '.json')
     receipt['receipt_path'] = str(path)
     atomic_json(path, receipt)

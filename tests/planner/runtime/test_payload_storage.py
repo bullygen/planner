@@ -5,7 +5,7 @@ import pytest
 from tests.planner.astrometry.ariadna_cases import scientific_intent
 
 from planner import MissionPlanner
-from planner.storage.local_project_store import ProjectStore
+from planner.storage import ProjectStore, read_item
 
 
 def test_large_results_are_refs_and_rehydrate_after_reopen(tmp_path):
@@ -29,6 +29,8 @@ def test_large_results_are_refs_and_rehydrate_after_reopen(tmp_path):
     reopened = store.open("lazy")
     rehydrated = MissionPlanner(reopened, artifact_store=store).materialize(reopened.get_item(result.name))
     assert rehydrated.to_dict() == materialized.to_dict()
+    assert read_item(store, "lazy", result.name).to_dict() == result.to_dict()
+    assert read_item(store, "lazy", result.name, materialize=True).to_dict() == materialized.to_dict()
     assert store.verify("lazy")["ok"]
 
 

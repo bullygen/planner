@@ -84,12 +84,16 @@ def test_http_and_cli_use_the_same_dry_run_without_creating_jobs(tmp_path, monke
 
     from aps_app.adapters.cli import main
     from aps_app.adapters.web.api import create_app
+    from dataclasses import replace
     store, project, jobs = setup(tmp_path, monkeypatch)
+    contexts = []
+    plugin = replace(PLUGIN, configure_planner=lambda p: contexts.append(p.engine_context))
+    monkeypatch.setattr('planner.runtime.extensions.installed_plugins', lambda: (plugin,))
     main(['--data-root', str(store.root), 'run', project.name, Double.OPERATION, 'input', '--dry-run'])
     cli = json.loads(capsys.readouterr().out)
     assert cli['valid'] and cli['attributes'] == {'factor': 2}
     assert jobs.list() == []
-    app = create_app(store.root, plugins=(PLUGIN,), allow_insecure_lan=True, allowed_hosts=['testserver'])
+    app = create_app(store.root, plugins=(plugin,), allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-long-enough', 'admin', bootstrap=True)
     with TestClient(app) as client:
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-long-enough'})
@@ -101,6 +105,7 @@ def test_http_and_cli_use_the_same_dry_run_without_creating_jobs(tmp_path, monke
         response = client.post(url, json={**request, 'dry_run': True})
         assert response.status_code == 200, response.text
         assert response.json() == cli and jobs.list() == []
+        assert contexts and all(context.cancelled() for context in contexts)
         rejected = client.post(url, json={**request, 'attributes': {'unknown': 5}})
         assert rejected.status_code == 400, rejected.text
         assert rejected.json()['code'] == '0797_OPERATION_PARAMETERS_INVALID' and jobs.list() == []

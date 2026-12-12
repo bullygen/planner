@@ -210,14 +210,13 @@ def test_waiting_helpers_dispatch_by_saved_kind(setup, monkeypatch, entrypoint, 
         assert kind == 'trainer' and once and data_root == store.root
         claimed = jobs.claim(kind=kind, job_id=job_id)
         jobs.update(job_id, claimed['token'], status='COMPLETE', result_name='input')
+    monkeypatch.setattr(worker, 'run_worker', finish)
     if entrypoint == 'cli':
         path = store.root / 'arguments.json'
         path.write_text(json.dumps({'task': LabTrainerCopy.TASK}))
-        monkeypatch.setattr(worker, 'run_worker', finish)
         cli.main(['--data-root', str(store.root), 'run', project.name, 'run_task', 'input', '--attributes', str(path), '--wait'])
         assert json.loads(capsys.readouterr().out)['execution_kind'] == 'trainer'
     else:
-        monkeypatch.setattr(scenario_runner, 'run_worker', finish)
         result, _ = scenario_runner.execute_operation(store, project.name, 'run_task', 'input', {'task': LabTrainerCopy.TASK})
         assert result.name == 'input'
     assert calls == ['trainer']

@@ -34,11 +34,18 @@ def test_cli_uses_same_arguments_for_any_domain_without_factory_registration(tmp
 
 
 def test_invalid_graph_never_creates_project(tmp_path):
-    with pytest.raises(PlannerError, match='OPERATION_UNAVAILABLE'):
-        scenario_runner.run('user-experiment', data_root=tmp_path / 'absent', project_id='lab',
-            source=DataProduct(name='source', format_id='lab-1.0', data={}),
-            definition=graph({'bad': {'operation': 'not_installed', 'obj': '@input'}}), plugins=())
-    assert not (tmp_path / 'absent').exists()
+    from planner.integration import ApplicationPlugin
+    contexts = []
+    plugin = ApplicationPlugin(name='laboratory', configure_planner=lambda p: contexts.append(p.engine_context))
+    for step, code in [({'operation': 'not_installed'}, 'OPERATION_UNAVAILABLE'),
+                       ({'operation': 'inspect', 'obj': '@absent'}, 'PIPELINE_REFERENCE'),
+                       ({}, 'OPERATION_REQUEST_INVALID'), (123, 'PIPELINE_INVALID')]:
+        with pytest.raises(PlannerError, match=code):
+            scenario_runner.run('user-experiment', data_root=tmp_path / 'absent', project_id='lab',
+                source=DataProduct(name='source', format_id='lab-1.0', data={}),
+                definition=graph({'bad': step}), plugins=(plugin,))
+        assert not (tmp_path / 'absent').exists()
+        assert contexts[-1].cancelled()
 
 
 def test_saved_graph_runs_in_separate_worker_and_survives_reopen(tmp_path):

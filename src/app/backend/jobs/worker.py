@@ -227,6 +227,16 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
         publish_receipt(store, current, jobs.get(current['id']), directory, usage, requirements=requirements)
 
 
+def wait_for_job(jobs, job):
+    """Run only the submitted job in its assigned queue, or wait for its current worker."""
+    while (state := jobs.get(job['id']))['status'] in {'QUEUED', 'RUNNING'}:
+        if state['status'] == 'QUEUED':
+            run_worker(jobs.store.root, kind=job['execution_kind'], once=True, job_id=job['id'])
+        else:
+            time.sleep(.2)
+    return state
+
+
 def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='connected', pool_id=None, launcher_config=None):
     """Worker не делает fork живого MSB graph; child заново открывает immutable snapshot."""
     store, stopping = ProjectStore(data_root), False

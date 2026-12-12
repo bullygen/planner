@@ -147,8 +147,8 @@ def assemble_operations(plugins, implementations, *, operation_guard=None):
                 description=implementation.__doc__ or descriptor.description)
         descriptors.append(descriptor)
     catalogue = OperationCatalogue(descriptors, operation_guard=operation_guard)
-    if operation_guard is not None and owners:
-        # Keep access checks on nested steps when a plugin replaces the standard validator.
+    if owners:
+        # Keep validation of nested steps when a plugin replaces the standard validator.
         from planner.workflow import PIPELINE_OPERATIONS
         for name in owners & PIPELINE_OPERATIONS:
             check = standards[name].request_validator

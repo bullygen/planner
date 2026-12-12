@@ -193,7 +193,7 @@ def test_paths_upload_trash_optimistic_concurrency(server):
     assert client.post("/api/projects/files/operations/configure", json=body).status_code == 409
 
 
-def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server):
+def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server, monkeypatch):
     """Web summary видит externalized trace, основной project JSON остаётся компактным."""
     from planner import MissionPlanner
     from tests.fixtures.antenna import demo_intent
@@ -209,7 +209,16 @@ def test_telemetry_inspector_hydrates_blobs_only_after_authorization(server):
     login(client)
     url = f"/api/projects/lazy/objects/{result.name}"
     assert client.get("/api/projects/missing/objects/result/telemetry").status_code == 404
-    report = client.get(url + "/telemetry").json()
+    with monkeypatch.context() as patch:
+        created = []
+        initialize = MissionPlanner.__init__
+        def capture(self, *args, **kwargs):
+            created.append(self)
+            initialize(self, *args, **kwargs)
+        patch.setattr(MissionPlanner, '__init__', capture)
+        report = client.get(url + "/telemetry").json()
+        assert client.get(url, params={'materialize': True}).json()['twin']['telemetry']
+        assert not created
     assert report["twin_success"] and report["fields"]
     elevation = next(f for f in report["fields"] if f["field"] == "elevation_margin_deg")
     assert sum(g["samples"] for g in elevation["groups"]) == 12

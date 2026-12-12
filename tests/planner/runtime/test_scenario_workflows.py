@@ -118,6 +118,9 @@ def test_public_workflow_inspection_keeps_the_declared_queue_and_nested_operatio
     def check(contract):
         if contract.operation == Scale.OPERATION:
             raise PlannerError('PROJECT_FORBIDDEN', 'Insufficient permission')
+    with MissionPlanner(planner.project, plugins=(plugin,)) as local:
+        with pytest.raises(PlannerError, match='PIPELINE_REFERENCE'):
+            local.validate_request(command, definition, {})
     with MissionPlanner(planner.project, plugins=(plugin,), operation_guard=check) as restricted:
         with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
             restricted.validate_request(command, definition, {'bindings': {'input': 'input'}})

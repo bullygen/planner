@@ -23,7 +23,8 @@ from planner import MissionPlanner
 from planner.storage.layout import default_root
 from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.storage.local_project_store import ProjectStore, safe_path
+from planner.storage import ProjectStore, read_item
+from planner.storage.local_project_store import safe_path
 
 MAX_JSON_BYTES = 4 * 1024**2
 MAX_UPLOAD_BYTES = 32 * 1024**2
@@ -357,27 +358,23 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         """Viewer читает общий MSB отчёт; telemetry и модели не материализуются."""
         authorize(request)
         project = store.open(project_id)
-        result = operation_value(planner_factory(project).constraint_coverage(project,
-            object_name=object_name, offset=offset, page_size=page_size, raise_on_error=False))
+        with planner_factory(project) as planner:
+            result = operation_value(planner.constraint_coverage(project, object_name=object_name,
+                                     offset=offset, page_size=page_size, raise_on_error=False))
         return result.to_dict()
 
     @app.get("/api/projects/{project_id}/objects/{object_name}")
     def inspect_object(project_id: str, object_name: str, request: Request, materialize: bool = False):
         """Большие массивы читаются только по явному запросу инспектора."""
         authorize(request)
-        project = store.open(project_id)
-        entity = project.get_item(object_name)
-        if materialize:
-            entity = planner_factory(project, artifact_store=store).materialize(entity)
-        return entity.to_dict()
+        return read_item(store, project_id, object_name, materialize=materialize).to_dict()
 
     @app.get("/api/projects/{project_id}/objects/{object_name}/telemetry")
     def inspect_telemetry(project_id: str, object_name: str, request: Request):
         """Ленивый каталог величин и причин отказа без передачи полного trace в браузер."""
         authorize(request)
         from planner.runtime.telemetry import telemetry_summary
-        project = store.open(project_id)
-        entity = planner_factory(project, artifact_store=store).materialize(project.get_item(object_name))
+        entity = read_item(store, project_id, object_name, materialize=True)
         return telemetry_summary(entity, plugins=extensions)
 
     @app.get("/api/projects/{project_id}/objects/{object_name}/tasks/{task_name}")
@@ -385,15 +382,15 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         """Общая read-only поверхность: доступен только объявленный просмотр результата."""
         authorize(request)
         project = store.open(project_id)
-        planner = planner_factory(project, artifact_store=store)
-        task = planner.registry.task(task_name)
-        if not task.READ_ONLY:
-            raise PlannerError('TASK_NOT_READ_ONLY', 'Вычислительный шаг выполняется через очередь')
-        arguments = dict(request.query_params)
-        if set(arguments) & {'task', 'obj', 'operation', 'method', 'raise_on_error'}:
-            raise PlannerError('TASK_ARGUMENT_INVALID', 'Параметры представления не могут менять маршрут операции')
-        result = operation_value(planner.run_task(project.get_item(object_name),
-            task=task_name, raise_on_error=False, **arguments))
+        with planner_factory(project, artifact_store=store) as planner:
+            task = planner.registry.task(task_name)
+            if not task.READ_ONLY:
+                raise PlannerError('TASK_NOT_READ_ONLY', 'Вычислительный шаг выполняется через очередь')
+            arguments = dict(request.query_params)
+            if set(arguments) & {'task', 'obj', 'operation', 'method', 'raise_on_error'}:
+                raise PlannerError('TASK_ARGUMENT_INVALID', 'Параметры представления не могут менять маршрут операции')
+            result = operation_value(planner.run_task(project.get_item(object_name),
+                task=task_name, raise_on_error=False, **arguments))
         return JSONResponse(result.to_dict() if hasattr(result, 'to_dict') else result,
             headers={'Content-Disposition': 'attachment; filename="result.json"'})
 
@@ -480,8 +477,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         """Учебные fixtures явно маркированы, не заменяют отсутствующие flight inputs."""
         user = authorize(request, "planner", mutation=True)
         body = await json_body(request)
-        registry = planner_factory(MissionProject(name="examples")).registry
-        intent = registry.make_example(body.get("scenario"), seed=body.get("seed", 42), options=body.get("options", {}))
+        with planner_factory(MissionProject(name="examples")) as planner:
+            intent = planner.registry.make_example(body.get("scenario"), seed=body.get("seed", 42), options=body.get("options", {}))
         def insert(project):
             project.add_item(intent)
             return intent.to_dict()
@@ -520,13 +517,14 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             if not isinstance(obj, ModelRegistryEntry):
                 check_server_input_paths(obj.to_dict(), allowed_files=input_files, file_keys=input_file_keys)
         if body.get('dry_run'):
-            if body.get('fingerprint', project_input.fingerprint()) != project_input.fingerprint():
+            fingerprint = project_input.fingerprint()
+            if body.get('fingerprint', fingerprint) != fingerprint:
                 raise PlannerError('REVISION_CONFLICT', 'Исходный проект уже изменён')
-            planner = planner_factory(project_input, artifact_store=store)
-            normalized = await run_in_threadpool(planner.validate_request, operation, obj, attributes,
-                                                 contract_version=body.get('contract_version'))
+            with planner_factory(project_input, artifact_store=store) as planner:
+                normalized = await run_in_threadpool(planner.validate_request, operation, obj, attributes,
+                                                     contract_version=body.get('contract_version'))
             return {'valid': True, 'operation': descriptor.id, 'attributes': normalized,
-                    'contract_version': descriptor.contract_version, 'fingerprint': project_input.fingerprint()}
+                    'contract_version': descriptor.contract_version, 'fingerprint': fingerprint}
         if body.get('contract_version', descriptor.contract_version) != descriptor.contract_version:
             raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Несовместимая версия операции')
         if operation in jobs.HEAVY_OPERATIONS:
@@ -538,12 +536,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         if descriptor.execution_kind != 'interactive':
             raise PlannerError("OPERATION_FORBIDDEN", "Операция требует другую среду исполнения")
         def apply(project):
-            planner = planner_factory(project, artifact_store=store,
-                                     journal_path=store.project_path(project_id) / "runs" / f"manual-{uuid.uuid4().hex}" / "journal.json")
-            obj = project if target in (None, project.name) else project.get_item(target)
-            result = operation_value(getattr(planner, operation)(obj, raise_on_error=False, **attributes))
             from planner.ports.operation import portable
-            return portable(result)
+            journal = store.project_path(project_id) / "runs" / f"manual-{uuid.uuid4().hex}" / "journal.json"
+            with planner_factory(project, artifact_store=store, journal_path=journal) as planner:
+                obj = project if target in (None, project.name) else project.get_item(target)
+                result = operation_value(getattr(planner, operation)(obj, raise_on_error=False, **attributes))
+                return portable(result)
         result = await run_in_threadpool(store.mutate, project_id, apply, body["fingerprint"])
         auth.audit(user["username"], operation, project_id)
         return {"result": result, "fingerprint": store.open(project_id).fingerprint()}

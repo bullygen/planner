@@ -64,6 +64,13 @@ def check_cycles(graph, code, message):
         raise PlannerError(code, message) from error
 
 
+def _step_contract(catalogue, name, step):
+    if not isinstance(step, dict) or 'method' in step or 'name' in step:
+        raise PlannerError('PIPELINE_INVALID', 'Шаг задаёт operation, obj, after и параметры', step=name)
+    parameters = arguments(step)
+    return parameters, catalogue.resolve(step.get('operation'), parameters)
+
+
 def validate_pipeline(planner, definition, *, bindings=None, execution_kind='worker',
                       allowed_operations=None):
     """Check the complete graph before the first model or publication is invoked.
@@ -94,10 +101,7 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
     descriptors = {}
     previous = next(reversed(bindings), None)
     for name, step in steps.items():
-        if not isinstance(step, dict) or 'method' in step or 'name' in step:
-            raise PlannerError('PIPELINE_INVALID', 'Шаг задаёт operation, obj, after и параметры', step=name)
-        parameters = arguments(step)
-        descriptor = planner.operation_catalogue.resolve(step.get('operation'), parameters)
+        parameters, descriptor = _step_contract(planner.operation_catalogue, name, step)
         if (descriptor.operation in PIPELINE_OPERATIONS
                 or descriptor.capabilities.get('standalone_job')
                 or descriptor.side_effect_class in {'external', 'edit'}
@@ -126,9 +130,13 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
 
 def pipeline_operation(catalogue, steps):
     """Select the existing queue operation from the installed contracts of the steps."""
-    trainer = any(catalogue.resolve(step['operation'], arguments(step)).execution_kind == 'trainer'
-                  for step in steps.values())
-    return 'run_training_pipeline' if trainer else 'run_pipeline'
+    if not isinstance(steps, dict) or not steps:
+        raise PlannerError('PIPELINE_INVALID', 'Нужны шаги программы')
+    for name, step in steps.items():
+        _, descriptor = _step_contract(catalogue, name, step)
+        if descriptor.execution_kind == 'trainer':
+            return 'run_training_pipeline'
+    return 'run_pipeline'
 
 
 def request_operations(planner, operation, subject, attributes):

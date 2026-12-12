@@ -5,7 +5,6 @@ import getpass
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 from planner.storage.layout import default_root
@@ -220,13 +219,10 @@ def dispatch(args):
         from planner import MissionPlanner
         from planner.domain import MissionProject
         from planner.storage.local_project_store import ProjectStore, atomic_json
-        planner = MissionPlanner(MissionProject(name='environment-catalogue'), artifact_store=ProjectStore(args.data_root))
-        try:
+        with MissionPlanner(MissionProject(name='environment-catalogue'), artifact_store=ProjectStore(args.data_root)) as planner:
             manifest = export_environment(planner=planner, image_ref=args.image_ref, allow_checkout=args.allow_checkout)
             atomic_json(args.output, manifest)
             output({'output': str(args.output), 'digest': manifest['digest'], 'delivery': manifest['delivery']})
-        finally:
-            planner.close()
         return
     from aps_app.jobs.job_manager import JobManager
     from planner import MissionPlanner
@@ -234,39 +230,33 @@ def dispatch(args):
     from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(args.data_root)
     if args.command == "catalogue":
-        output(MissionPlanner(MissionProject(name="catalogue")).get_catalogue())
+        with MissionPlanner(MissionProject(name="catalogue")) as planner:
+            output(planner.get_catalogue())
     elif args.command == "projects":
         output(store.list_projects())
     elif args.command == "create":
         output(store.create(args.project_id, args.title))
     elif args.command == "demo":
-        intent = MissionPlanner(MissionProject(name="examples")).registry.make_example(
-            args.scenario, seed=args.seed, options=json.loads(args.options))
+        with MissionPlanner(MissionProject(name="examples")) as planner:
+            intent = planner.registry.make_example(args.scenario, seed=args.seed, options=json.loads(args.options))
         store.mutate(args.project_id, lambda project: project.add_item(intent))
         output(intent)
     elif args.command == "run":
         attributes = json.loads(args.attributes.read_text()) if args.attributes else {}
         project = store.open(args.project_id)
         if args.dry_run:
-            planner = MissionPlanner(project, artifact_store=store)
-            subject = project if args.object_name == project.name else project.get_item(args.object_name)
-            normalized = planner.validate_request(args.operation, subject, attributes)
-            descriptor = planner.operation_catalogue.resolve(args.operation, normalized)
+            with MissionPlanner(project, artifact_store=store) as planner:
+                subject = project if args.object_name == project.name else project.get_item(args.object_name)
+                normalized = planner.validate_request(args.operation, subject, attributes)
+                descriptor = planner.operation_catalogue.resolve(args.operation, normalized)
             output({'valid': True, 'operation': descriptor.id, 'attributes': normalized,
                     'contract_version': descriptor.contract_version, 'fingerprint': project.fingerprint()})
             return
         jobs = JobManager(store)
         job = jobs.enqueue(args.project_id, args.operation, args.object_name, attributes, "local-cli", project.fingerprint())
         if args.wait:
-            from aps_app.jobs.worker import run_worker
-            kind = job['execution_kind']
-            # Очередь может содержать другие задачи; дождаться именно своего id.
-            while jobs.get(job["id"])["status"] in {"QUEUED", "RUNNING"}:
-                if jobs.get(job["id"])["status"] == "QUEUED":
-                    run_worker(args.data_root, kind=kind, once=True, job_id=job["id"])
-                else:
-                    time.sleep(.25)
-            job = jobs.get(job["id"])
+            from aps_app.jobs.worker import wait_for_job
+            job = wait_for_job(jobs, job)
         output({key: value for key, value in job.items() if key != "token"})
         if args.wait and job["status"] != "COMPLETE":
             raise SystemExit(1)
