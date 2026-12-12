@@ -1,4 +1,4 @@
-"""Record the actual checkout and static imports before the APS package split.
+"""Record the checkout, installed entry points and static imports.
 
 Run through scripts/local_check.py. This reads Python syntax, never imports
 project modules or executes user programs. Evidence belongs in build/verification.
@@ -30,9 +30,10 @@ def imports(path):
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     relative = path.relative_to(ROOT)
     parts = relative.with_suffix('').parts
-    module = ('.'.join(parts[3:]) if parts[:3] == ('src', 'app', 'backend') else
-              '.'.join(parts[1:]) if parts[0] == 'src' else None)
-    package = (module or "").removesuffix(".__init__") if path.name == "__init__.py" else (module or "").rpartition(".")[0]
+    if parts[:3] == ('src', 'app', 'backend'):
+        parts = ('src', 'aps_app', *parts[3:])
+    module = '.'.join(parts[1:]).removesuffix('.__init__') if parts[0] == 'src' else None
+    package = module if path.name == "__init__.py" else (module or "").rpartition(".")[0]
     rows = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -76,9 +77,11 @@ def main():
         "branch": command("git", "branch", "--show-current")["stdout"].strip(),
         "python": sys.version, "executable": sys.executable, "platform": platform.platform(),
         "tools": tools, "distributions": versions,
-        "entry_points": [{"group": ep.group, "name": ep.name, "value": ep.value}
+        "entry_points": [{"group": ep.group, "name": ep.name, "value": ep.value,
+                          "distribution": dist.name, "version": dist.version}
                          for dist in importlib.metadata.distributions() for ep in dist.entry_points
-                         if "mission_planner" in ep.value or "planner" in ep.group],
+                         if ep.value.startswith(("aps_app.", "planner."))
+                         or "mission_planner" in ep.value or "planner" in ep.group],
         "files": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in files if path.relative_to(ROOT).parts[0] in {"src", "tests", "tutorials", "scripts"}
                   or path.name in {"pyproject.toml", "setup.py", "AGENTS.md"}},
