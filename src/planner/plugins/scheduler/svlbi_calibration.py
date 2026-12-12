@@ -18,7 +18,7 @@ def calibration_targets(intent, window=None):
         return []
     fixed = {a["goal_id"] for a in intent.scenario.config.get("locked_actions", [])}
     targets = []
-    for goal in intent.goals.get_items():
+    for goal in intent.goals.get_all().values():
         if goal.kind != "calibration_scan" or not (goal.parameters.get("calibration_request")
                 or intent.scenario.config.get("svlbi_calibration") or not intent.scenario.sandbox):
             continue
@@ -31,9 +31,8 @@ def calibration_targets(intent, window=None):
     return targets
 
 
-def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_configuration=False):
+def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_configuration=False, targets=None):
     """Явная политика min slew_s среди подтверждённых вариантов, без proxy угла."""
-    from planner.plugins.scheduler.window import PlanningWindow
 
     config = intent.scenario.config.get("svlbi_calibration", {})
     if config.get("selection_order") != ["slew_s"]:
@@ -41,7 +40,8 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
     budget = config.get("max_combinations")
     if type(budget) is not int or not 1 <= budget <= 10000:
         raise PlannerError("COMPUTE_BUDGET", "Задайте max_combinations в [1,10000]")
-    targets = calibration_targets(intent, window)
+    if targets is None:
+        targets = calibration_targets(intent, window)
     choices, excluded = [], {}
     for goal in targets:
         options, excluded[goal.name] = calibration_options(intent.scenario, intent.goals, goal)
@@ -62,12 +62,7 @@ def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_config
                 current.parameters, current.windows = replacement.parameters, replacement.windows
             selected[original.name] = option["source"]["source_id"]
             evidence[original.name] = option["quality"]
-        local = window
-        if window:
-            source = window.source.clone()
-            source.scenario, source.goals = bound.scenario.clone(), bound.goals.clone()
-            local = PlanningWindow.prepare(source, window.start_s, window.end_s,
-                goal_ids=sorted(window.selected), quantum_s=window.quantum_s)
+        local = window.for_candidate(bound) if window else None
         try:
             result = scheduler.plan(bound, window=local, revalidate_block_configuration=revalidate_block_configuration,
                                     _calibration_choices_bound=True)

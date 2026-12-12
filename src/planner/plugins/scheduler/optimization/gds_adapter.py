@@ -506,12 +506,14 @@ class GdsScheduler:
         if needed:
             if not self.physical_checks:
                 raise PlannerError("CALIBRATION_PHYSICS_REQUIRED", "Выбор калибратора требует физической проверки L3")
-            return plan_calibrations(self, intent, window=window, revalidate_block_configuration=revalidate_block_configuration)
+            return plan_calibrations(self, intent, targets=needed, window=window,
+                                     revalidate_block_configuration=revalidate_block_configuration)
         if intent.scenario.config.get("momentum_management") is not None and not _momentum_choices_bound:
             from planner.plugins.scheduler.spacecraft.momentum import plan_momentum
+            # Разгрузка и стабилизация не добавляют наблюдений для калибровки.
             return plan_momentum(self, intent, window=window,
                 revalidate_block_configuration=revalidate_block_configuration,
-                calibration_choices_bound=_calibration_choices_bound)
+                calibration_choices_bound=True)
         origin = window.start_s if window else 0.
         report = {}
         problem, goals = self.compile(intent, window=window, revalidate_block_configuration=revalidate_block_configuration,

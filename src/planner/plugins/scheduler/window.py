@@ -64,6 +64,15 @@ class PlanningWindow:
                 raise PlannerError("PLANNING_WINDOW_INVALID", "Фиксированное действие внутри окна не лежит на выбранной сетке")
         return cls(float(start_s), float(end_s), selected, preserved, schedule.clone(), float(quantum))
 
+    def for_candidate(self, intent, *, added=(), removed=()):
+        """Перепроверить окно после замены целей, сохранив время и сетку исходного плана."""
+        source = self.source.clone()
+        source.scenario, source.goals = intent.scenario.clone(), intent.goals.clone()
+        if removed:
+            source.actions = [a for a in source.actions if a.goal_id not in removed]
+        selected = self.selected.difference(removed).union(added)
+        return self.prepare(source, self.start_s, self.end_s, sorted(selected), quantum_s=self.quantum_s)
+
     def local_goals(self):
         """Выбранные цели и неподвижные действия внутри окна как hard domains GDS."""
         return self.selected | {a.goal_id for a in self.preserved if self.start_s <= a.start_s < self.end_s}

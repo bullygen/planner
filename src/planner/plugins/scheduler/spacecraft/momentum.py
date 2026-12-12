@@ -8,7 +8,7 @@
 import itertools
 import math
 
-from planner.domain import Goals, ScheduleCandidate, TimeWindow, Violation
+from planner.domain import ScheduleCandidate, TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 from planner.plugins.scheduler.spacecraft.propulsion_actions import stabilization_after_dump
@@ -72,35 +72,20 @@ def mutable_intent(intent, window):
         fixed.update(a.goal_id for a in intent.initial_schedule.actions
                      if a.locked or a.start_s < intent.scenario.config.get("past_until_s", 0.))
     removed = set()
-    by_id = {goal.name: goal for goal in result.goals.get_items()}
-    for goal in by_id.values():
+    for goal in result.goals.get_all().values():
         if goal.kind != "momentum_dump" or not goal.parameters.get("generated_momentum_dump"):
             continue
         pair = {goal.name, goal.parameters.get("stabilization_goal_id")}
         if not pair & fixed and (window is None or pair <= window.selected):
             removed.update(pair)
-    result.goals = Goals(name=intent.goals.name)
-    for goal in by_id.values():
-        if goal.name not in removed:
-            result.goals.add(goal.clone())
+    for name in removed.intersection(result.goals.get_all()):
+        result.goals.remove(name)
     result.scenario.config["constraints"] = [c for c in result.scenario.config.get("constraints", [])
         if not (c.get("generated_momentum_dump") and
                 {c.get("expression", {}).get("before"), c.get("expression", {}).get("after")} & removed)]
     if result.initial_schedule:
         result.initial_schedule.actions = [a for a in result.initial_schedule.actions if a.goal_id not in removed]
     return result, removed
-
-
-def local_window(window, bound, removed, added):
-    """Добавить новые цели в переменную часть, сохраняя абсолютный prefix и suffix."""
-    if window is None:
-        return None
-    from planner.plugins.scheduler.window import PlanningWindow
-    source = window.source.clone()
-    source.scenario, source.goals = bound.scenario.clone(), bound.goals.clone()
-    source.actions = [a for a in source.actions if a.goal_id not in removed]
-    return PlanningWindow.prepare(source, window.start_s, window.end_s,
-        goal_ids=sorted((window.selected - removed) | set(added)), quantum_s=window.quantum_s)
 
 
 def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configuration=False, calibration_choices_bound=False):
@@ -115,7 +100,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
     quantum = window.quantum_s if window else intent.scenario.time_quantum_s
     config, forced, initial = configuration(intent, quantum, window=window)
     base, removed = mutable_intent(intent, window)
-    fixed_goals = {g.name for g in base.goals.get_items()
+    fixed_goals = {g.name for g in base.goals.get_all().values()
                    if g.kind == "momentum_dump" and g.parameters.get("generated_momentum_dump")}
     known_actions = ([*intent.initial_schedule.actions] if intent.initial_schedule else [])
     if window:
@@ -147,7 +132,8 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
         entry = {"start_indices": list(indices), "dump_durations_s": list(dump_durations), "duration_update": update}
         attempts.append(entry)
         try:
-            result = scheduler.plan(bound, window=local_window(window, bound, removed, added),
+            local = window.for_candidate(bound, removed=removed, added=added) if window else None
+            result = scheduler.plan(bound, window=local,
                 revalidate_block_configuration=revalidate_block_configuration,
                 _calibration_choices_bound=calibration_choices_bound, _momentum_choices_bound=True)
         except PlannerError as error:
@@ -205,8 +191,8 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
                     goals.get(name + ":dump").parameters.update(
                         target_quaternion_wxyz=list(config["template"]["target_quaternion_wxyz"]),
                         pointing_tolerance_rad=config["template"]["pointing_tolerance_rad"], hold_before_dump=True)
-                    for goal in goals.get_items():
-                        if goal.name in {g.name for g in bound.goals.get_items()}:
+                    for goal in goals.get_all().values():
+                        if bound.goals.has_item(goal.name):
                             raise PlannerError("CONTROL_ACTION_ID_CONFLICT", "Имя автоматической разгрузки уже занято")
                         goal.parameters.update(generated_momentum_dump=True, momentum_start_index=index)
                         bound.goals.add(goal); added.append(goal.name)

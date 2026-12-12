@@ -183,7 +183,7 @@ def test_executed_calibration_with_lost_data_is_distinct_from_unexecuted():
     assert calibration.name in {a.name for a in execution.executed_actions}
 
 
-def test_catalogue_age_and_quality_are_enforced_before_physical_calls():
+def test_catalogue_age_and_calibration_links_are_checked_before_physical_calls():
     intent = program()
     contract = intent.scenario.config["calibration"]["contracts"]["cal"]
     contract["windows_s"] = [[24., 34.]]
@@ -192,6 +192,12 @@ def test_catalogue_age_and_quality_are_enforced_before_physical_calls():
     result = GdsScheduler(twin).plan(intent)
     assert result.status != "FEASIBLE" and not twin.calls
     assert result.diagnostics["calibration_selection"]["excluded"]["point-0"][0]["reasons"] == ["measurement_time_or_band"]
+    for optional, reference in ((False, "missing"), (True, "missing"), (True, ["point-0"])):
+        broken = program(optional=optional)
+        broken.goals.get("point-0").parameters["calibration_goal_id"] = reference
+        with pytest.raises(PlannerError, match="0181_CALIBRATION_ID_CONFLICT"):
+            GdsScheduler(twin).plan(broken)
+        assert not twin.calls
 
 
 def test_local_repair_keeps_the_other_member_and_respects_maximum_gap():
