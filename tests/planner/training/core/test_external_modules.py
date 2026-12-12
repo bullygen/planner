@@ -176,8 +176,14 @@ def mutate_source(source, context):
     return train(source, context)
 
 
-def test_mutation_not_published_as_checkpoint(tmp_path):
-    planner, intent, _ = setup(tmp_path, run=mutate_source)
+def mutate_parameters(source, context):
+    context.parameters['steps'] = 2
+    return train(source, context)
+
+
+@pytest.mark.parametrize('run', [mutate_source, mutate_parameters])
+def test_mutation_not_published_as_checkpoint(tmp_path, run):
+    planner, intent, _ = setup(tmp_path, run=run)
     before = intent.to_dict()
     with pytest.raises(HandlerError, match='EXTERNAL_SOURCE_CHANGED'):
         planner.train(intent)

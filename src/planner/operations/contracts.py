@@ -71,8 +71,8 @@ def _engines(*kinds):
                     raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Выбранный L2 не поддерживает этот алгоритм')
             schema = engine.spec.capabilities.get('parameters_schema')
             if schema is not None:
-                from planner.runtime.functional_modules import _parameters
-                _parameters(schema, scenario.config.get('module_parameters', {}).get(engine.spec.plugin_id, {}))
+                from planner.runtime.function_context import _parameters, module_settings
+                _parameters(schema, module_settings(scenario, engine.spec.plugin_id, {}))
     return validate
 
 

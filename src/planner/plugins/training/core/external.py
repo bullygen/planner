@@ -12,7 +12,7 @@ from copy import copy, deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from planner.runtime.functional_modules import Context, FunctionEngine, _parameters
+from planner.runtime.function_context import Context, FunctionEngine, _parameters, module_settings
 from planner.domain import ArtifactRef, DataProduct, ExperimentIntent, ModelRegistryEntry, ScheduleCandidate, TrainingRun
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, publish_json, read_json, require_storage
@@ -121,6 +121,7 @@ class TrainingContext(Context):
         self.files, self.metadata, self.steps = {}, {}, 0
         self._checkpoint_path, self._last = checkpoint_path, None
         self._source = source.to_dict()
+        self._parameters = digest(self.parameters)
         self._identity = request
         self.training_data = training_data.clone() if training_data is not None else None
         self._data_hash = training_data.fingerprint() if training_data is not None else None
@@ -144,13 +145,18 @@ class TrainingContext(Context):
         self.check()
         return result
 
+    def check_training_inputs(self):
+        if self.source.to_dict() != self._source:
+            raise PlannerError('EXTERNAL_SOURCE_CHANGED', 'Функция обучения изменила исходную задачу')
+        if digest(self.parameters) != self._parameters:
+            raise PlannerError('EXTERNAL_SOURCE_CHANGED', 'Функция обучения изменила параметры модуля')
+        if self._data_hash is not None and self.training_data.fingerprint() != self._data_hash:
+            raise PlannerError('EXTERNAL_SOURCE_CHANGED','Функция обучения изменила закреплённый датасет')
+
     def _record(self, files, metadata, steps, state):
         if self.operation != 'train':
             raise PlannerError('EXTERNAL_MODEL_READ_ONLY', 'При применении веса не публикуются')
-        if self.source.to_dict() != self._source:
-            raise PlannerError('EXTERNAL_SOURCE_CHANGED', 'Функция обучения изменила исходную задачу')
-        if self._data_hash is not None and self.training_data.fingerprint()!=self._data_hash:
-            raise PlannerError('EXTERNAL_SOURCE_CHANGED','Функция обучения изменила закреплённый датасет')
+        self.check_training_inputs()
         if type(steps) is not int or steps < self.steps or not isinstance(metadata, dict) or not files:
             raise PlannerError('EXTERNAL_MODEL_INVALID', 'Нужны файлы, metadata и неубывающее число шагов')
         try:
@@ -216,11 +222,8 @@ class FunctionTrainer(FunctionEngine):
         engine = self._bound(planner, source)
         if type(resume) is not bool:
             raise PlannerError('EXTERNAL_RESUME_INVALID', 'resume должен быть bool')
-        defaults = source.scenario.config.get('module_parameters', {}).get(self.module.name, {})
-        supplied = {} if parameters is None else parameters
-        if not isinstance(defaults, dict) or not isinstance(supplied, dict):
-            raise PlannerError('MODULE_PARAMETERS_INVALID', 'Параметры модуля должны быть JSON объектом')
-        values = _parameters(self.module.parameters, {**defaults, **supplied})
+        settings = module_settings(source.scenario, self.module.name, {} if parameters is None else parameters)
+        values = _parameters(self.module.parameters, settings)
         inputs = {}
         if isinstance(training_data,str):
             training_data = planner.project.get_item(training_data)
@@ -259,8 +262,7 @@ class FunctionTrainer(FunctionEngine):
                 context.check()
                 result = self.module.run(context.source, context)
                 context.check()
-                if context.source.to_dict() != source.to_dict():
-                    raise PlannerError('EXTERNAL_SOURCE_CHANGED', 'Функция обучения изменила исходную задачу')
+                context.check_training_inputs()
                 if not isinstance(result, TrainingRun) or result.to_dict() != context._last or result.state != 'COMPLETE':
                     raise PlannerError('EXTERNAL_MODEL_INVALID', 'Верните результат context.model(...)')
                 verified_model(planner, result, engine)

@@ -170,9 +170,14 @@ def test_l1_function_gets_cache_counters_and_units(tmp_path):
 def test_module_parameters_are_validated_before_call():
     definition = Module('one-function', 'L2', solve, ('antennaarray',), parameters=PARAMETERS)
     planner, intent = planner_for([definition])
-    intent.scenario.config['module_parameters'] = {definition.name: {'start_s': -1}}
-    response = planner.schedule(intent, raise_on_error=False)
-    assert not response.ok and '0728_MODULE_PARAMETERS_INVALID' in response.error
+    for settings in ({definition.name: {'start_s': -1}}, {definition.name: None}, []):
+        intent.scenario.config['module_parameters'] = settings
+        before = intent.to_dict()
+        with pytest.raises(PlannerError, match='MODULE_PARAMETERS_INVALID'):
+            definition.use(intent)
+        assert intent.to_dict() == before
+        response = planner.schedule(intent, raise_on_error=False)
+        assert not response.ok and '0728_MODULE_PARAMETERS_INVALID' in response.error
 
 
 def test_initial_locked_actions_are_exposed_and_preserved():

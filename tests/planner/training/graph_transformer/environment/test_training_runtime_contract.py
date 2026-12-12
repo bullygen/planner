@@ -144,7 +144,7 @@ def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_oper
     assert data.planner.journal.entries[-1]['operation'] == 'propose'
 
 
-@pytest.mark.parametrize('damage', ['missing_factory', 'wrong_kind', 'wrong_scenario', 'missing_repair', 'learned_recursion'])
+@pytest.mark.parametrize('damage', ['missing_factory', 'wrong_kind', 'wrong_scenario', 'missing_repair', 'learned_recursion', 'wrapped_learned'])
 def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
     from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = runtime_fixture
@@ -155,7 +155,10 @@ def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
         if damage == 'wrong_kind': engine.spec.kind = 'twin'
         elif damage == 'wrong_scenario': engine.spec.scenarios = ['another']
         elif damage == 'missing_repair': engine.repair = None
-        else: engine = LearnedScheduler(data.planner)
+        else:
+            engine = LearnedScheduler(data.planner)
+            if damage == 'wrapped_learned':
+                engine = NS(spec=engine.spec, plan=engine.plan, check=engine.check, repair=engine.repair)
         data.adapter.runtime_scheduler = lambda *args, **kwargs: engine
     with pytest.raises(PlannerError, match='TRAINING_RUNTIME_'):
         runtime.runtime_scheduler(data.planner, data.intent.scenario)
