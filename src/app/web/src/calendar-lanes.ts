@@ -1,3 +1,5 @@
+import {distinctTitles, readableName} from './presentation.ts';
+
 // Intervals are half-open. Adjacent actions may share a lane, intersecting drafts need separate lanes.
 type Interval = {start_s:number;duration_s:number};
 type Action = Interval & {id:string;resources:string[];mode?:string;motion?:boolean};
@@ -86,8 +88,18 @@ export const activityStyles:Record<string,{label:string;short:string;color:strin
 export function activityStyle(mode:string){
   if(Object.hasOwn(activityStyles,mode))return activityStyles[mode];
   const hue=Array.from(mode).reduce((n,c)=>(31*n+c.codePointAt(0)!)>>>0,0)%360;
-  return {label:mode,short:mode,color:'hsl('+hue+', 42%, 39%)'};
+  const label=readableName(mode,'Операция');
+  return {label,short:label,color:'hsl('+hue+', 42%, 39%)'};
 }
+export function actionTitles(actions: (Interval & {id:string;activities?:Activity[]})[], edits:Record<string,Interval>) {
+  return distinctTitles(actions.map(({id,activities,start_s}) => {
+    const mode = activities?.length === 1 && driveModes.has(activities[0].mode) ? activities[0].mode : null;
+    const time = (edits[id]?.start_s ?? start_s).toLocaleString('ru-RU',{maximumFractionDigits:6});
+    const title = mode ? time+' с, '+activityStyle(mode).label : readableName(id,time+' с, действие');
+    return {id,title};
+  }), 'Действие');
+}
+
 export const basisLabels:Record<string,string> = {
   declared_mode:'Операция объявлена моделью', plan:'Программа L2', executed_action:'Действие подтверждено L3',
   geometric_track:'Запланировано, модель привода станции не подключена',

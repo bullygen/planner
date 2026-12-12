@@ -9,7 +9,7 @@ import { solverField } from '../generated/validators.ts';
 import { readableName, when, shownJson, solverTitles } from './presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, Interval, PickedActivity } from './calendar-figure.tsx';
-import {activityStyle,basisLabels,type DriveInterval} from './calendar-lanes.ts';
+import {activityStyle,actionTitles,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
 import BenchmarkResult from './benchmark-result.tsx';
@@ -176,7 +176,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     </div>
     {query.isPlaceholderData && <small role="status">Загрузка действий выбранного интервала…</small>}
     {activity && <p className="selected-activity" role="status" aria-label="Выбранная операция">
-      <strong>{plan.resource_labels?.[activity.actor] ?? activity.actor}, {activityStyle(activity.mode).label}</strong>
+      <strong>{readableName(plan.resource_labels?.[activity.actor] ?? activity.actor,'Участник')}, {activityStyle(activity.mode).label}</strong>
       {', '+activity.target+', '+activity.start_s.toLocaleString('ru-RU',{maximumFractionDigits:2})+'–'+(activity.start_s+activity.duration_s).toLocaleString('ru-RU',{maximumFractionDigits:2})+' с, '+(basisLabels[activity.basis] ?? activity.basis)}</p>}
     <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation} onScan={(key,t)=>{
         select(key);setCursor(t);if(!plan.actions.some(a=>a.id===key))visit([t,t+(visible[1]-visible[0])]);
@@ -197,7 +197,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {action?.activities && <ul aria-label="Операции участников">{action.activities.map(part=>
       <li key={part.actor}><strong>{readableName(plan.resource_labels?.[part.actor] ?? part.actor,'Участник')}</strong>, {activityStyle(part.mode).label}, {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul>}
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
-      {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
+      {actionTitles(plan.actions,draft.edits).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
       <label>Начало, с<input type="number" step="any" value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>Длительность, с<input type="number" step="any" value={duration} onChange={e => setDuration(e.target.value)} /></label>
       <button disabled={!canEdit || action.locked} onClick={() => edit(id, { start_s:number(start), duration_s:number(duration) })}>{action.locked ? 'Закреплено' : 'Применить к черновику'}</button>

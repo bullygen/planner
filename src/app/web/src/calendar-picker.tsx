@@ -9,8 +9,8 @@ export const cleanField=(s:string)=>readableName(s).replaceAll(' / ', ', ').repl
 export function plotSource(field:PlotField, fields:PlotField[]) {
   const ambiguous=fields.some(other=>other.id!==field.id && other.label===field.label && other.source!==field.source
     && other.participant_title===field.participant_title);
-  if(ambiguous)return field.participant_title ? field.participant_title+', '+field.source : field.source;
-  return field.participant_title ?? '';
+  const participant=readableName(field.participant_title,'');
+  return [participant,ambiguous && readableName(field.source,'Источник')].filter(Boolean).join(', ');
 }
 function groupFor(f:PlotField){
   if(f.id===mapPanel||f.id===orbitPanel)return 'География и орбиты';
@@ -32,7 +32,7 @@ function ChoiceRows({rows,draft,toggle,search}:{rows:PlotField[];draft:Set<strin
   }
   function option(f:PlotField,short:boolean){
     const parts=f.label.split(' / ');
-    const shown=short && parts.length>1?parts.slice(1).join(', '):cleanField(f.label);
+    const shown=cleanField(short && parts.length>1 ? parts.slice(1).join(' / ') : f.label);
     const source=plotSource(f, rows);
     return <label key={f.id}><input type="checkbox" value={f.id} checked={draft.has(f.id)} onChange={()=>toggle(f.id)}
       aria-label={[cleanField(f.label)+(f.unit?' ('+f.unit+')':''),source].filter(Boolean).join(', ')}/><span>{shown}{f.unit && f.unit!=='1'?' ('+f.unit+')':''}

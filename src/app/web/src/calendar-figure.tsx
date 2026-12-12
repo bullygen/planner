@@ -69,13 +69,13 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     const original = originalTimes.get(move.action_id);
     return original?.start_s === edit.start_s && original.duration_s === edit.duration_s;
   }).map((move,i)=>({
-    ...move,id:'drive:'+i,resources:[move.actor],motion:true,
+    ...move,target:readableName(move.target,'Цель'),id:'drive:'+i,resources:[move.actor],motion:true,
   }));
   // Synthetic layout keys are private to the figure. Action IDs in clicks stay those from MSB.
   const layoutRows = [...scheduled.flatMap(({parts,interval})=>
     parts.map(part=>({id:part.key, resources:[part.actor], mode:part.mode, start_s:interval.start_s,duration_s:interval.duration_s}))), ...drives];
   const {rows,assigned,motionRows,contactLabels}=calendarLanes(layoutRows,{},!!p.density.length);
-  const resourceLabel=(id:string)=>p.resourceLabels[id] ?? readableName(id,'Ресурс');
+  const resourceLabel=(id:string)=>readableName(p.resourceLabels[id] ?? id,'Ресурс');
   const data:Data[] = [], shapes:EditableShape[] = [], annotations:Partial<Annotations>[] = [];
   const editable = new Map<number,{id:string; interval:Interval; row:number; activity:PickedActivity}>();
   const xSuffix = (i:number) => i===0 ? '' : String(i+1);
@@ -154,13 +154,14 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const bars:{id:string;kind:string; y:number; start:number; duration:number; title:string; draft:boolean}[]=[];
   const activityInfo:PickedActivity[]=[];
   for(const {action,interval,parts} of scheduled){
+    const target=readableName(action.target_label ?? action.target ?? action.goal,'Цель');
     for(const part of parts){
       const resource=part.actor,y=assigned.get(resource)!.get(part.key)!;
-      const title=escape([resourceLabel(resource),activityStyle(part.mode).label,action.target_label ?? readableName(action.target ?? action.goal),
+      const title=escape([resourceLabel(resource),activityStyle(part.mode).label,target,
         basisLabels[p.edits[action.id]?'draft':part.basis] ?? part.basis,
         interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(', '));
       const activity={start_s:interval.start_s,duration_s:interval.duration_s,parent:action.id,actor:resource,mode:part.mode,basis:p.edits[action.id]?'draft':part.basis,
-        target:action.target_label ?? action.target ?? action.goal,derived:false};
+        target,derived:false};
       activityInfo.push(activity);
       bars.push({id:action.id,kind:part.mode,y,start:interval.start_s,duration:interval.duration_s,title,draft:!!p.edits[action.id]});
       if(p.editable && !action.locked && p.selected===action.id){
