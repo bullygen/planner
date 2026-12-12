@@ -43,11 +43,13 @@ def test_loading_a_neighboring_tutorial_is_rejected(tmp_path, source):
 
 
 def test_public_library_imports_and_own_launch_command_are_allowed(tmp_path):
-    example(tmp_path, 'spacecraft/01_example.py',
-            '"""python tutorials/spacecraft/01_example.py"""\n'
-            'from importlib.resources import files\n'
-            'from planner.domain import MissionProject\n')
+    path = example(tmp_path, 'spacecraft/01_example.py',
+                   '"""Выполните python tutorials/spacecraft/01_example.py."""\n'
+                   'from importlib.resources import files\n'
+                   'from planner.domain import MissionProject\n')
     assert rules.tutorial_issues(tmp_path) == []
+    path.write_text(path.read_text().replace('01_example.py', '04_example.py'))
+    assert any('tutorials/spacecraft/04_example.py' in error for error in rules.tutorial_issues(tmp_path))
 
 
 def test_index_distinguishes_equal_basenames_and_preserves_owner_navigation(tmp_path, monkeypatch):

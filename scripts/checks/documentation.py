@@ -104,20 +104,6 @@ TITLES = {
 }
 
 
-def source_file(module, root=ROOT):
-    """Найти собственный Python-модуль без его импорта."""
-    roots = {'planner': root / 'src',
-             'soap_adapter': root / 'external/spacecraft/soap_adapter/src'}
-    base = roots.get(module.split('.')[0])
-    if base is None:
-        return None
-    path = base.joinpath(*module.split('.')).with_suffix('.py')
-    if path.is_file():
-        return path
-    path = path.with_suffix('') / '__init__.py'
-    return path if path.is_file() else None
-
-
 def tutorial_issues(root=ROOT):
     """Нумерация локальна папке; учебный файл не загружает соседние примеры."""
     files = sorted(path for path in (root / 'tutorials').rglob('*.py') if path.name != '__init__.py')
@@ -134,6 +120,9 @@ def tutorial_issues(root=ROOT):
         except SyntaxError as error:
             errors.append(f'Синтаксис примера {relative}: {error.msg}')
             continue
+        for script in re.findall(r'\btutorials/[\w./-]+\.py\b', ast.get_docstring(tree) or ''):
+            if script != path.relative_to(root).as_posix():
+                errors.append(f'Исправьте путь запуска в {relative}. Указан {script}')
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 if node.level or node.module == 'runpy' or (node.module or '').split('.')[0] == 'tutorials':
@@ -153,7 +142,7 @@ def tutorial_issues(root=ROOT):
 
 
 def tutorial_index(root=ROOT):
-    """Построить указатель по реальным файлам, импортам и аргументам примеров."""
+    """Построить указатель по файлам и аргументам командной строки."""
     docs = root / 'docs/planner'
     lines = ['# Python-примеры и точки входа', '',
         'Таблицы связывают исходный пример с модулями, которые он использует.',
@@ -218,26 +207,11 @@ def tutorial_index(root=ROOT):
                 raise ValueError('Добавьте понятное название примера: ' + str(path.relative_to(root)))
             title = TITLES[tutorial_key]
             title = path.name.split('_', 1)[0] + '. ' + title.replace('|', '/')
-            references, arguments = [], []
+            arguments = []
             for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and node.module and not node.level:
-                    module_path = source_file(node.module, root)
-                    if module_path is not None:
-                        for name in node.names:
-                            if name.name != '*' and not name.name.startswith('_'):
-                                references.append((node.module, name.name, module_path))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'add_argument':
                     arguments += [arg.value for arg in node.args if isinstance(arg, ast.Constant) and
                                   isinstance(arg.value, str) and arg.value.startswith('--')]
-            references.sort(key=lambda row: (row[0] == 'planner.plugins.parameters',
-                not ('.scenarios.' in row[0] or '.physics.' in row[0] or '.plugins.' in row[0]), row[0], row[1]))
-            refs = []
-            for module, name, target in references:
-                value = f'[{name}]({os.path.relpath(target, docs)})'
-                if value not in refs:
-                    refs.append(value)
-                if len(refs) == 2:
-                    break
             options = ', '.join('`' + value + '`' for value in list(dict.fromkeys(arguments))[:4]) or 'См. функции в файле'
             if len(set(arguments)) > 4:
                 options += ', другие — в файле'
