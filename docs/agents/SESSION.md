@@ -6,6 +6,7 @@
 
 ## Последние задачи
 
+- [Исследование новых задач APS](tasks/2026-12-12-ricing/task.md) для [общего плана](tasks/2026-12-08-project-physics/plan.md).
 - [Физические исходники проекта, конструктор и диагностика](tasks/2026-12-08-project-physics/task.md), [план и проверки](tasks/2026-12-08-project-physics/plan.md).
 - [Python API для девяти опытов](tasks/2026-12-08-python-api/task.md).
 
