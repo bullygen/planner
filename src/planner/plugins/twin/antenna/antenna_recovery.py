@@ -96,7 +96,8 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
 
     nominal_evidence = {}
     nominal = observe(schedule, nominal_evidence)
-    scheduler = registry.resolve('scheduler', schedule.scenario)
+    from planner.runtime.scheduling import scheduler_binding
+    scheduler, twin, _ = scheduler_binding(registry, schedule.scenario)
     rows, total_probability = [], math.fsum(case['probability'] for case in configuration['cases'])
     for index, case in enumerate(configuration['cases']):
         if control:
@@ -110,15 +111,9 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
             draft, receipt = prepare_antenna_event(schedule, case['event'], release_future_locks=case.get('release_future_locks', False))
             from planner.physics.antenna.antenna_network import network_availability
             row['network_availability'] = network_availability(draft.scenario, begin_s=receipt['at_s'], include_intervals=False)
-            quantum = schedule.scenario.time_quantum_s
-            window = case.get('window_s', [math.ceil(receipt['resume_s']/quantum)*quantum,
-                                         math.floor(schedule.scenario.horizon_s/quantum)*quantum])
             row.update(at_s=receipt['at_s'], control_recovery_s=receipt['resume_s']-receipt['at_s'])
-            if window[0] >= window[1] and 'window_s' not in case:
-                from planner.plugins.scheduler.checker import check_schedule
-                repaired = check_schedule(draft, dynamics=True, revalidate_block_configuration=True)
-            else:
-                repaired = repair_antenna_event(draft, receipt, scheduler, window_s=window, goal_ids=case.get('goal_ids'))
+            repaired = repair_antenna_event(draft, receipt, scheduler, twin=twin,
+                                             window_s=case.get('window_s'), goal_ids=case.get('goal_ids'))
             row['replanning_wall_s'] = perf_counter()-started
             row.update(repair_status=repaired.status, repair_success=repaired.status == 'FEASIBLE',
                        violations=[v.code for v in repaired.violations], gds_counters=repaired.diagnostics.get('gds_counters'),

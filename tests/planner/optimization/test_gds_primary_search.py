@@ -315,18 +315,19 @@ def test_explicit_l1_preference_on_a_prepared_world_preserves_its_observational_
 
 def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_budget(monkeypatch):
     from planner.presets.tracking import make_pair_experiment
-    from planner.plugins.twin.spacecraft.soap_adapter.adapter import SoapAdapter
+    from soap_adapter.adapter import SoapAdapter
+    from soap_adapter.simulator import SoapSimulator
     from soap_adapter.cache import CachedSoapSimulator
 
     # A repeated candidate may reuse native output. The accepted plan needs a fresh run.
-    run = SoapAdapter.run
+    propagate = SoapAdapter.propagate
     backends = []
 
     def observe(adapter, *args, **kwargs):
         backends.append(adapter.simulator)
-        return run(adapter, *args, **kwargs)
+        return propagate(adapter, *args, **kwargs)
 
-    monkeypatch.setattr(SoapAdapter, 'run', observe)
+    monkeypatch.setattr(SoapAdapter, 'propagate', observe)
     planner, world = make_pair_experiment(rounds=3)
     with planner:
         intent = planner.prepare(world)
@@ -334,7 +335,7 @@ def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_bud
     assert plan.status == 'FEASIBLE' and not plan.violations
     assert len(plan.actions) == 12
     assert any(isinstance(item, CachedSoapSimulator) and item.hits for item in backends)
-    assert not isinstance(backends[-1], CachedSoapSimulator)
+    assert isinstance(backends[-1], SoapSimulator) and not isinstance(backends[-1], CachedSoapSimulator)
     assert plan.diagnostics['physical_checks'] <= intent.scenario.config['system_planning']['max_checks'] == 6
 
 

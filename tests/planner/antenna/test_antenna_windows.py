@@ -19,11 +19,21 @@ def program():
     return intent
 
 
-def test_automatic_windows_have_small_matrices_and_unchanged_epoch():
+def test_automatic_windows_have_small_matrices_and_unchanged_epoch(monkeypatch):
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    init = AntennaTwin.__init__
+    models = []
+
+    def track(model):
+        models.append(model)
+        init(model)
+
+    monkeypatch.setattr(AntennaTwin, '__init__', track)
     intent = program()
     original = intent.to_dict()
     plan = AntennaWindowScheduler().plan(intent)
     require_checked(plan)
+    assert len(models) == 1
     assert plan.scenario.epoch_utc == intent.scenario.epoch_utc
     assert plan.scenario.horizon_s == 420. and len(plan.actions) == 3
     assert plan.diagnostics["antenna_windows"]["status"] == "REFINED"
@@ -32,12 +42,22 @@ def test_automatic_windows_have_small_matrices_and_unchanged_epoch():
     assert all(a.locked for a in plan.actions) and intent.to_dict() == original
 
 
-def test_public_resume_preserves_last_confirmed_prefix_on_future_outage():
+def test_public_resume_preserves_last_confirmed_prefix_on_future_outage(monkeypatch):
     intent = program()
     intent.scenario.config["stations"][0]["unavailable"] = [[240., 420.]]
     planner = MissionPlanner(MissionProject(name="windows-test"))
+    selected = planner.registry.resolve('twin', intent.scenario)
+    simulate = selected.simulate_nominal
+    horizons = []
+
+    def replay(plan, seed):
+        horizons.append(plan.scenario.horizon_s)
+        return simulate(plan, seed)
+
+    monkeypatch.setattr(selected, 'simulate_nominal', replay)
     allocation = planner.run_task(intent, window_duration_s=120., task='allocate_antenna_windows')
     first = planner.run_task(allocation, task='refine_mission')
+    assert 120. in horizons
     first_record = first.schedule.actions[0].to_dict()
     second = planner.run_task(MissionProgress.from_dict(first.to_dict()), task='refine_mission')
     assert second.processed_window_ids == ["antenna-0000", "antenna-0001"]

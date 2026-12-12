@@ -94,6 +94,9 @@ def test_selected_antenna_twin_is_not_replaced_by_builtin_physics(monkeypatch):
         pytest.fail('Должен вызываться выбранный исполнитель, а не встроенная физика')
     monkeypatch.setattr('planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
     twin = ContractTwin()
+    plan.scenario.profile.twin = twin.spec.plugin_id
+    missing = check_schedule(plan, dynamics=True)
+    assert missing.status == 'INFEASIBLE' and [v.code for v in missing.violations] == ['1599_TWIN_REQUIRED']
     result = check_schedule(plan, dynamics=True, twin=twin)
     assert result.status == 'FEASIBLE' and len(twin.calls) == 1
     assert 'antenna_trace_hash' not in result.diagnostics  # У буквального ответа другой формат.

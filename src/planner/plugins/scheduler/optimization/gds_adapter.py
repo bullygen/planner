@@ -126,6 +126,10 @@ class GdsScheduler:
         bound.spacecraft_twin = bound._selected_twin = twin
         return bound
 
+    def twin_for(self, scenario):
+        """Старый аргумент spacecraft_twin действует только для КА."""
+        return self.spacecraft_twin if scenario.scenario in ('spacecraft', 'svlbi') else self._selected_twin
+
     def provenance_inputs(self):
         """Код внешнего связующего модуля участвует в происхождении оценок."""
         if self.dynamics_adapter is None:
@@ -183,9 +187,9 @@ class GdsScheduler:
             if self._selected_twin is not None and type(model) is not AntennaTwin:
                 raise PlannerError('SCHEDULER_TWIN_INCOMPATIBLE',
                                    'Встроенные антенные callbacks требуют своей физики; выберите совместимый L2 для нового двойника')
-            antenna_twin = self._selected_twin if self._selected_twin is not None else AntennaTwin()
             if self._selected_twin is None and scenario.profile.twin not in ('', 'antenna'):
                 raise PlannerError('SCHEDULER_BINDING_REQUIRED', 'Сначала свяжите L2 с выбранным цифровым двойником')
+            antenna_twin = self._selected_twin if self._selected_twin is not None else AntennaTwin()
         from planner.plugins.scheduler.spacecraft.preference_contract import validate as validate_preferences
         source_goals = intent.goals.get_items()
         validate_preferences(scenario, source_goals)
@@ -442,9 +446,7 @@ class GdsScheduler:
             visibility_trace = SuitabilityTrace(horizon,origin,quantum) if _callback_report is not None else None
             if visibility_trace is not None:
                 _callback_report['visibility_trace']=visibility_trace
-            from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-            if window is None and (antenna_twin is None or
-                    type(antenna_twin) is AntennaTwin and not antenna_twin.trajectories):
+            if window is None and type(antenna_twin) is AntennaTwin and not antenna_twin.trajectories:
                 from planner.plugins.scheduler.antenna.axis_limits import install_axis_limits
                 from planner.physics.astrometry.geometry import eop_values
                 install_axis_limits(problem, goals, stations, sources, epoch=scenario.epoch_utc,
@@ -453,6 +455,7 @@ class GdsScheduler:
             counters = install_callbacks(problem, scenario, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper,
                                          visibility_trace=visibility_trace, twin=antenna_twin)
             if _callback_report is not None:
+                _callback_report["antenna_twin"] = antenna_twin
                 _callback_report["counters"] = counters
         elif self.physical_checks and scenario.scenario in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import install_callbacks
@@ -683,8 +686,8 @@ class GdsScheduler:
             guard = getattr(report['external_dynamics'], 'assert_model_unchanged', None)
             if callable(guard):
                 guard()
-        checked = check_schedule(candidate, dynamics=self.physical_checks, twin=self._selected_twin,
-                                 spacecraft_twin=self.spacecraft_twin if self._selected_twin is None else None,
+        checked = check_schedule(candidate, dynamics=self.physical_checks,
+                                 twin=report.get("antenna_twin", self.twin_for(candidate.scenario)),
                                  revalidate_block_configuration=revalidate_block_configuration)
         if "spacecraft" in report:
             probes = report["spacecraft"]

@@ -56,8 +56,8 @@ class SpacecraftCallbacks:
         self.forecast_end_s = scenario.horizon_s if forecast_end_s is None else forecast_end_s
         self.revalidate_block_configuration = revalidate_block_configuration
         if twin is None:
-            from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-            twin = SoapTwin()
+            from planner.plugins.twin import spacecraft_twin
+            twin = spacecraft_twin()
         self.twin = twin
         self.cache = {}
         self.transition_ready = {}

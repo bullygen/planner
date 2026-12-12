@@ -263,6 +263,22 @@ def test_battery_limit_belongs_to_both_spacecraft_scenarios(kind):
         spacecraft_resource_trace(plan)
 
 
+def test_battery_charge_and_reserve_crossing_between_samples():
+    plan = schedule()
+    config = plan.scenario.config['resources']
+    config['solar_generation_w'][0]['value'] = 0.
+    # При 280 Вт и 28 В ток равен 10 А. Через 3 с заряд достигнет резерва.
+    config['battery']['initial_charge_ah'] = 20. + 30. / 3600.
+    violations, trace, final = spacecraft_resource_trace(plan)
+    assert [row['time_s'] for row in trace] == [2., 4., 6.]
+    assert [row['battery_charge_ah'] for row in trace] == pytest.approx(
+        [20. + 10. * (3. - t) / 3600. for t in (2., 4., 6.)], abs=1e-12)
+    assert final['battery_charge_ah'] == trace[-1]['battery_charge_ah']
+    assert [v.code for v in violations] == ['0118_BATTERY_RESERVE'] * 2
+    assert violations[0].time_range == pytest.approx([3., 4.], abs=1e-10)
+    assert violations[1].time_range == [4., 6.]
+
+
 def test_component_inventory_is_explicit_and_aggregate_table_is_preserved():
     model = FormatterComponentPowerModel({"component_counts_by_mode": {"GP2+GP3": {"SSD": 2, "ADC": 1}},
         "component_unit_power_w": {"SSD": 11., "ADC": 5.}, "authoritative_mode_power_w": {"GP2+GP4+GP5": 3000.}})

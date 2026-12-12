@@ -36,7 +36,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
         WorkflowObservationEngine,
         WorkflowScienceEngine,
     )
-    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.twin import antenna_twin, spacecraft_twin
     from planner.plugins.twin.system import SystemTwin
     from planner.ports.execution_context import EngineFactory
 
@@ -44,12 +44,9 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
         instance = create(registry.context)
         registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id, create), _instance=instance)
 
-    add(lambda ctx: AntennaTwin())
+    add(antenna_twin)
     if 'soap_adapter' not in missing:
-        from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-        add(lambda ctx: SoapTwin(ground_twin=ctx.registry.get('twin', 'antenna'), artifact_store=ctx.artifact_store,
-                                 project_id=ctx.project_id, run_directory=ctx.simulator_work_directory,
-                                 pinned_inputs=ctx.model_inputs.get("soap")))
+        add(spacecraft_twin)
     if 'astropy_healpix' not in missing:
         from planner.plugins.science.astrometry.antennaarray import EopObservationEngine, FisherScienceEngine
         add(lambda ctx: EopObservationEngine(artifact_store=ctx.artifact_store, project_id=ctx.project_id))

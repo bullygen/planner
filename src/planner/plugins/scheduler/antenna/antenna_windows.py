@@ -1,10 +1,7 @@
 """L2 antennaarray: последовательные GDS окна с полным replay приводов L3."""
 
-from planner.runtime.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.outer.antenna.antenna import allocate_antenna
-from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.windows import WindowScheduler
 
 
@@ -12,13 +9,7 @@ class AntennaWindowScheduler(WindowScheduler):
     """Полная программа антенной сети; модель ресурсов spacecraft не вызывается."""
 
     SCENARIOS = ("antennaarray",)
-
-    def __init__(self):
-        self.local = GdsScheduler()
-        self.twin = AntennaTwin()
-        self.spec = engine_spec(type(self), "scheduler", "antenna_windows", repair=True,
-            local_window=True, local_quantum=True, block_configuration_revalidation=True,
-            physical_checks=True, external_durations=True, hierarchical_session=True)
+    PLUGIN_ID = "antenna_windows"
 
     def plan(self, intent):
         """Завершить все заданные окна; проверенный prefix не равен полной задаче."""

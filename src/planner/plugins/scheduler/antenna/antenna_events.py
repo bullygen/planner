@@ -172,21 +172,29 @@ def prepare_antenna_event(schedule, event, *, release_future_locks=False):
     return draft, receipt
 
 
-def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None):
+def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None, twin=None):
     """Перепланировать выбранное будущее, сохраняя физический checkpoint и историю."""
     checkpoint = execution_checkpoint(draft.scenario)
     if checkpoint is None or checkpoint["sha256"] != receipt["checkpoint_hash"]:
         raise PlannerError("ANTENNA_HISTORY_MODIFIED", "Repair получил другой checkpoint")
-    if (not isinstance(window_s, (list, tuple)) or len(window_s) != 2
+    quantum = draft.scenario.time_quantum_s
+    finished = False
+    if window_s is None:
+        window_s = [math.ceil(receipt["resume_s"] / quantum) * quantum,
+                    math.floor(draft.scenario.horizon_s / quantum) * quantum]
+        finished = window_s[0] >= window_s[1]
+    elif (not isinstance(window_s, (list, tuple)) or len(window_s) != 2
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in window_s)
             or not receipt["resume_s"] <= window_s[0] < window_s[1] <= draft.scenario.horizon_s
-            or any(abs(value / draft.scenario.time_quantum_s - round(value / draft.scenario.time_quantum_s)) > 1e-8 for value in window_s)):
+            or any(abs(value / quantum - round(value / quantum)) > 1e-8 for value in window_s)):
         raise PlannerError("ANTENNA_EVENT_WINDOW_INVALID", "Окно repair должно начинаться после окончания управляемого торможения", resume_s=receipt["resume_s"])
-    selected = list(goal_ids) if goal_ids is not None else [goal.name for goal in draft.goals.get_items()
-        if goal.name not in {a.goal_id for a in draft.actions if a.locked or not window_s[0] <= a.start_s < window_s[1]}]
-    for goal_id in receipt["interrupted_goal_ids"]:
-        if goal_id not in selected:
-            selected.append(goal_id)
+    selected = []
+    if not finished:
+        fixed = {a.goal_id for a in draft.actions if a.locked or not window_s[0] <= a.start_s < window_s[1]}
+        selected = list(goal_ids) if goal_ids is not None else [g.name for g in draft.goals.get_items() if g.name not in fixed]
+        for goal_id in receipt["interrupted_goal_ids"]:
+            if goal_id not in selected:
+                selected.append(goal_id)
     if selected:
         caps = scheduler.spec.capabilities
         if not caps.get("local_window") or not caps.get("block_configuration_revalidation") or not caps.get("physical_checks"):
@@ -195,7 +203,7 @@ def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None):
                                   goal_ids=selected, revalidate_block_configuration=True)
     else:
         from planner.plugins.scheduler.checker import check_schedule
-        result = check_schedule(draft, dynamics=True, revalidate_block_configuration=True)
+        result = check_schedule(draft, dynamics=True, twin=twin, revalidate_block_configuration=True)
     if execution_checkpoint(result.scenario)["sha256"] != checkpoint["sha256"]:
         raise PlannerError("ANTENNA_HISTORY_MODIFIED", "Планировщик изменил зафиксированную историю")
     if result.status == "FEASIBLE":
@@ -204,5 +212,5 @@ def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None):
             raise PlannerError("PLAN_RECHECK_REQUIRED", "Событийное продолжение не прошло физическую проверку")
     result.parent_ref = receipt["parent_schedule"]
     result.diagnostics["antenna_event"] = dict(receipt, window_s=list(window_s), goal_ids=selected,
-                                               outcome="repaired" if result.status == "FEASIBLE" else "unconfirmed")
+                                               outcome=("complete" if finished else "repaired") if result.status == "FEASIBLE" else "unconfirmed")
     return result

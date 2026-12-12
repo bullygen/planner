@@ -104,23 +104,15 @@ class ApplyAntennaEvent(ScenarioTask):
 
     def run_schedulecandidate(self, obj, attributes):
         """event обязателен; window_s, goal_ids, release_future_locks и pareto — явные настройки."""
-        from planner.plugins.scheduler.checker import check_schedule
+        from planner.runtime.scheduling import scheduler_binding
         from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event, repair_antenna_event
         draft, receipt = prepare_antenna_event(self.planner.materialize(obj), attributes["event"],
                                                release_future_locks=attributes.get("release_future_locks", False))
-        # L2 и перебор L1 используют checkpoint/ArtifactRef, не копии всей
-        # исполненной истории. L3/L4 материализуют её по запросу.
-        draft = self.keep(draft)
-        quantum = draft.scenario.time_quantum_s
-        window = attributes.get("window_s", [math.ceil(receipt["resume_s"] / quantum) * quantum,
-                                              math.floor(draft.scenario.horizon_s / quantum) * quantum])
-        scheduler = self.engine("scheduler", draft.scenario)
-        if "window_s" not in attributes and window[0] >= window[1]:
-            result = check_schedule(draft, dynamics=True)
-            result.diagnostics["antenna_event"] = dict(receipt, window_s=window, goal_ids=[],
-                                                       outcome="complete" if result.status == "FEASIBLE" else "unconfirmed")
-        else:
-            result = repair_antenna_event(draft, receipt, scheduler, window_s=window, goal_ids=attributes.get("goal_ids"))
+        # Сохранить компактный черновик, передать L3 полную историю выполненных сканов.
+        self.keep(draft)
+        scheduler, twin, _ = scheduler_binding(self.planner.registry, draft.scenario)
+        result = repair_antenna_event(draft, receipt, scheduler, twin=twin,
+                                      window_s=attributes.get('window_s'), goal_ids=attributes.get('goal_ids'))
         receipt = result.diagnostics["antenna_event"]
         options = attributes.get("pareto")
         receipt["pareto_status"] = "not_requested"

@@ -163,7 +163,7 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
         choices = allocation.intent.decisions.get("dump_start_indices", [])
         if any(type(i) is int and 0 <= i < len(grid) and window["start_s"] <= grid[i] < window["end_s"] for i in choices):
             raise PlannerError("MISSION_ALLOCATION_INVALID", "Запрос разгрузки требует планируемых целей в окне; пустое окно выполняет только проверку")
-        attempt = check_schedule(candidate, dynamics=True, spacecraft_twin=twin, revalidate_block_configuration=True)
+        attempt = check_schedule(candidate, dynamics=True, twin=twin, revalidate_block_configuration=True)
     # Это контекст одного вызова L2, а не переменная L1 или требование к
     # последующему ручному repair с другими границами.
     attempt.repaired_decisions.pop("refinement_scope", None)

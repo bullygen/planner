@@ -59,10 +59,10 @@ def planning_engine(planner, scenario, *, method=None):
 
 
 def selected_scheduler(registry, scenario):
-    return _scheduler_binding(registry, scenario)[0]
+    return scheduler_binding(registry, scenario)[0]
 
 
-def _scheduler_binding(registry, scenario, *, inputs=None):
+def scheduler_binding(registry, scenario, *, inputs=None):
     """Bind L2 once. A check also needs the selected L3 and the input identities."""
     from planner.runtime.runtime_inputs import bind_inputs
 
@@ -94,7 +94,7 @@ def check_candidate(registry, candidate, inputs, **options):
     """Check user and external proposals with the very model bound to the scheduler."""
     from planner.runtime.runtime_inputs import check_inputs, input_provenance
 
-    engine, twin, identities = _scheduler_binding(registry, candidate.scenario, inputs=inputs)
+    engine, twin, identities = scheduler_binding(registry, candidate.scenario, inputs=inputs)
     result = run_scheduler(engine, 'check', candidate, twin=twin, **options)
     check_inputs(inputs, identities)
     if inputs:

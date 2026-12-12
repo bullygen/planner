@@ -8,6 +8,7 @@
 import math
 import time
 from collections import defaultdict
+from functools import wraps
 
 import numpy as np
 
@@ -33,7 +34,7 @@ from planner.plugins.training.graph_transformer.metrics.execution_metrics import
 
 
 class CountingTwin:
-    """Считать реальные SOAP prefix/full calls, включая финальные проверки GDS."""
+    """Считать полные вызовы L3 при поиске и итоговой проверке расписания."""
 
     def __init__(self, twin):
         self.twin, self.calls = twin, 0
@@ -44,11 +45,15 @@ class CountingTwin:
         return self.twin
 
     def __getattr__(self, name):
-        return getattr(object.__getattribute__(self, 'twin'), name)
+        value = getattr(object.__getattribute__(self, 'twin'), name)
+        if name not in ('simulate_nominal', 'recheck_full_plan') or not callable(value):
+            return value
 
-    def simulate_nominal(self, *args, **kwargs):
-        self.calls += 1
-        return self.twin.simulate_nominal(*args, **kwargs)
+        @wraps(value)
+        def counted(*args, **kwargs):
+            self.calls += 1
+            return value(*args, **kwargs)
+        return counted
 
     def provenance_inputs(self):
         """Измерительная обёртка сохраняет зависимости исходного twin, без calls."""

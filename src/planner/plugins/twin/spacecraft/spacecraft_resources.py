@@ -194,10 +194,6 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         from planner.plugins.parameters import ParameterRegistry
         raw_registry = ParameterRegistry.from_dict(raw_registry)
     charge = float(battery["initial_charge_ah"])
-    if not 0 <= battery["critical_ah"] <= battery["reserve_ah"] <= battery["capacity_ah"] < math.inf:
-        raise PlannerError("BATTERY_INVALID", "Нужны 0 ≤ critical ≤ reserve ≤ capacity < ∞ Ah")
-    if not 0 <= charge <= battery["capacity_ah"]:
-        raise PlannerError("BATTERY_INVALID", "Начальный заряд вне физического диапазона")
     capacities = np.array(storage["capacity_bytes"], dtype=float)
     used = np.array(storage["initial_used_bytes"], dtype=float)
     count = len(capacities)

@@ -169,6 +169,14 @@ def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runti
     outcome = evaluate_plan(data.planner, result.schedule, 42, counted)
     assert outcome['objectives'] == result.objectives and outcome['robustness_ref']
     assert counted.calls == 2 and calls[-1] is counted
+    # SOAP provides a separate final rollout. Measure it and preserve the cache bypass.
+    fresh = []
+    def recheck(plan, seed):
+        fresh.append(seed)
+        return original_twin.simulate_nominal(plan, seed)
+    monkeypatch.setattr(original_twin, 'recheck_full_plan', recheck, raising=False)
+    assert check_schedule(result.schedule, dynamics=True, twin=counted).status == 'FEASIBLE'
+    assert fresh == [result.schedule.scenario.seed] and counted.calls == 3
     assert data.planner.registry.resolve('twin', data.intent.scenario) is original_twin
 
 

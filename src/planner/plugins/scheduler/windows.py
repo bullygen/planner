@@ -50,19 +50,23 @@ class WindowScheduler:
     """Одни временные окна для всех доменов GDS; L3 выбирает профиль пользователя."""
 
     SCENARIOS = GdsScheduler.SCENARIOS
+    PLUGIN_ID = "windowed_gds"
 
     def __init__(self, spacecraft_twin=None):
-        self.twin = spacecraft_twin
-        self.local = GdsScheduler(spacecraft_twin=self.twin)
-        self.spec = engine_spec(type(self), "scheduler", "windowed_gds", repair=True,
+        self.local = GdsScheduler(spacecraft_twin=spacecraft_twin)
+        self.spec = engine_spec(type(self), "scheduler", self.PLUGIN_ID, repair=True,
             local_window=True, local_quantum=True, block_configuration_revalidation=True,
             physical_checks=True, external_durations=True, hierarchical_session=True)
+
+    @property
+    def twin(self):
+        return self.local.spacecraft_twin
 
     def with_twin(self, twin):
         """Окна и полный физический пересчёт используют выбранный L3."""
         from copy import copy
         bound = copy(self)
-        bound.twin, bound.local = twin, self.local.with_twin(twin)
+        bound.local = self.local.with_twin(twin)
         return bound
 
     def check(self, schedule, *, twin, revalidate_block_configuration=False, dynamics=True):
@@ -75,14 +79,18 @@ class WindowScheduler:
         allocation = allocate_windows(intent, intent.scenario.config.get("session_windows"))
         result, status = self._refine_windows(intent, allocation, 'session_windows',
             'full-prefix-replay; original epoch and initial state')
-        if status == "REFINED":
+        if status == "REFINED" and result.actions:
             result.diagnostics["session_hierarchy"] = session_hierarchy(result, allocation.windows).to_dict()
         return result
 
     def _refine_windows(self, intent, allocation, field, state_mode):
+        from planner.plugins.twin import checking_twin
+        selected = self.local.twin_for(intent.scenario)
         progress = None
-        while progress is None or progress.status == "PARTIAL":
-            progress = refine_next_window(allocation, self.local, self.twin, progress=progress)
+        with checking_twin(intent.scenario, selected) as twin:
+            local = self.local if twin is selected else self.local.with_twin(twin)
+            while progress is None or progress.status == "PARTIAL":
+                progress = refine_next_window(allocation, local, twin, progress=progress)
         result = progress.schedule if progress.status == "REFINED" else progress.last_attempt
         result.diagnostics[field] = {"status": progress.status, "history": progress.history,
             "full_horizon_s": intent.scenario.horizon_s, "validated_until_s": progress.provenance["validated_until_s"],
@@ -97,6 +105,6 @@ class WindowScheduler:
             raise PlannerError("REPAIR_WINDOW_REQUIRED", "Выберите окно и действия для локального исправления")
         result = self.local.repair(schedule, feedback, window_s=window_s, goal_ids=goal_ids,
             revalidate_block_configuration=revalidate_block_configuration, quantum_s=quantum_s)
-        if result.status == "FEASIBLE":
+        if result.status == "FEASIBLE" and result.actions:
             result.diagnostics["session_hierarchy"] = session_hierarchy(result, result.scenario.config["session_windows"]).to_dict()
         return result

@@ -49,3 +49,16 @@ def test_window_engine_executes_an_antenna_program_through_public_api(station_co
     assert plan.diagnostics['session_windows']['status'] == 'REFINED'
     execution = planner.simulate(plan)
     assert execution.success and {a.goal_id for a in execution.executed_actions} == {'scan-0', 'scan-1'}
+
+
+def test_empty_station_window_never_uses_the_spacecraft_default():
+    from planner.plugins.scheduler.windows import WindowScheduler
+    from tests.fixtures.antenna import demo_intent
+
+    intent = demo_intent(scan_count=1)
+    intent.goals = Goals(name='idle')
+    intent.scenario.config['session_windows'] = [
+        dict(window_id='idle', start_s=0., end_s=intent.scenario.horizon_s, quantum_s=5., goal_ids=[])]
+    plan = WindowScheduler(spacecraft_twin=object()).plan(intent)
+    assert plan.status == 'FEASIBLE' and plan.diagnostics['dynamic_twin']['plugin_id'] == 'antenna'
+    assert not plan.actions and 'session_hierarchy' not in plan.diagnostics

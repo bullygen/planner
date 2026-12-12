@@ -185,38 +185,13 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         errors.extend(sequence_violations(result, allow_pending=allow_pending_calibration))
         from planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
         errors.extend(propulsion_sequence_violations(result, allow_pending=allow_pending_controls))
-    if dynamics and selected_twin is None and scenario.scenario == "antennaarray" and not errors:
-        from planner.plugins.twin.antenna.antennaarray import antenna_trace
-        extra, trace, _, _ = antenna_trace(result)
-        errors.extend(extra)
-        result.state_trace = trace
-        if not extra:
-            from planner.storage.local_project_store import digest
-            result.diagnostics["antenna_trace_hash"] = digest(trace)
-    elif dynamics and not errors:
-        if selected_twin is None and scenario.scenario in ('spacecraft', 'svlbi'):
-            from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-            selected_twin = SoapTwin()
-        if selected_twin is None:
-            fail('1599_TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
-        else:
-            _check_selected_twin(result, selected_twin, errors, fail)
-    if dynamics and not errors and result.blocks:
-        from planner.domain.hierarchy import block_trace_violations
-        reader = getattr(selected_twin, 'state_samples', None) if selected_twin is not None else None
-        if callable(reader):
-            samples = reader(scenario, result.state_trace)
-        elif scenario.scenario == 'antennaarray':
-            from planner.physics.telemetry.telemetry_samples import antenna_state_samples
-            samples = antenna_state_samples(scenario, result.state_trace)
-        elif scenario.scenario in {'spacecraft', 'svlbi'}:
-            from planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
-            samples = spacecraft_state_samples(scenario, result.state_trace)
-        else:
-            samples = None
-            fail('1602_TWIN_STATE_READER_REQUIRED', 'Для проверки состояний блоков нужен state_samples выбранного двойника')
-        if samples is not None:
-            errors.extend(block_trace_violations(result, samples))
+    if dynamics and not errors:
+        from planner.plugins.twin import checking_twin
+        with checking_twin(scenario, selected_twin) as model:
+            if model is None:
+                fail('1599_TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
+            else:
+                _check_selected_twin(result, model, errors, fail)
     result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")
     if revalidate_block_configuration:
         result.diagnostics["block_contract_reuse"] = False
@@ -268,4 +243,23 @@ def _check_selected_twin(result, selected_twin, errors, fail):
         result.diagnostics['momentum_dumps'] = twin_result.final_state.get('momentum_dumps', [])
     if getattr(spec, 'capabilities', {}).get('state_trace_format') == 'antenna-drive-1.0' and not errors:
         from planner.storage.local_project_store import digest
+        # Для L4 двойник возвращает весь сеанс. Состояние после остановки задаёт checkpoint.
+        if checkpoint := scenario.config.get('antenna_execution'):
+            result.state_trace = [row for row in result.state_trace if row['time_s'] >= checkpoint['resume_s']]
         result.diagnostics['antenna_trace_hash'] = digest(result.state_trace)
+    if not errors and result.blocks:
+        from planner.domain.hierarchy import block_trace_violations
+        reader = getattr(selected_twin, 'state_samples', None)
+        if callable(reader):
+            samples = reader(scenario, result.state_trace)
+        elif scenario.scenario == 'antennaarray':
+            from planner.physics.telemetry.telemetry_samples import antenna_state_samples
+            samples = antenna_state_samples(scenario, result.state_trace)
+        elif scenario.scenario in {'spacecraft', 'svlbi'}:
+            from planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
+            samples = spacecraft_state_samples(scenario, result.state_trace)
+        else:
+            samples = None
+            fail('1602_TWIN_STATE_READER_REQUIRED', 'Для проверки состояний блоков нужен state_samples выбранного двойника')
+        if samples is not None:
+            errors.extend(block_trace_violations(result, samples))

@@ -45,11 +45,18 @@ def test_completed_scan_moves_to_history_and_l4_still_sees_it(monkeypatch):
     parent = checked_plan(monkeypatch)
     draft, _ = prepare_antenna_event(parent, outage(at=15, end=18))
     assert len(completed_history_actions(draft.scenario)) == 1 and not draft.actions and not draft.goals.get_items()
-    checked = check_schedule(draft, dynamics=True)
-    assert checked.status == 'FEASIBLE'
+    from planner.plugins.training.graph_transformer.evaluation.benchmark import CountingTwin
+    model = CountingTwin(AntennaTwin())
+    checked = check_schedule(draft, dynamics=True, twin=model)
+    assert checked.status == 'FEASIBLE' and model.calls == 1
     execution = AntennaTwin().simulate_nominal(checked)
     assert [a.to_dict() for a in execution.executed_actions] == [a.to_dict() for a in parent.actions]
     assert execution.telemetry == parent.state_trace
+    assert not checked.state_trace
+    second, _ = prepare_antenna_event(checked, outage(at=18, end=19))
+    assert execution_checkpoint(second.scenario)['snapshot']['states']['A']['az_velocity_deg_s'] == 0.
+    replay = AntennaTwin().simulate_nominal(check_schedule(second, dynamics=True))
+    assert replay.telemetry == parent.state_trace and len(replay.executed_actions) == 1
     assert EopObservationEngine().exposure_actions(checked) == ['scan']
 
 
@@ -160,6 +167,18 @@ def test_history_blob_keeps_checked_identity_and_reopens_without_inline_history(
     reopened = store.open('history')
     restored = hydrate(reopened.get_item(light.name), store, 'history')
     assert restored.to_dict() == original
+    with MissionPlanner(reopened, artifact_store=store, payload_threshold_bytes=1) as planner:
+        selected = planner.registry.resolve('twin', parent.scenario)
+        calls = []
+        simulate = selected.simulate_nominal
+
+        def replay(plan, seed):
+            calls.append(len(completed_history_actions(plan.scenario)))
+            return simulate(plan, seed)
+
+        monkeypatch.setattr(selected, 'simulate_nominal', replay)
+        continued = planner.run_task(parent, task='apply_antenna_event', event=outage(at=15, end=18))
+        assert continued.status == 'FEASIBLE' and calls == [1]
     execution = MissionPlanner(reopened, artifact_store=store).simulate(reopened.get_item(light.name))
     materialized = MissionPlanner(reopened, artifact_store=store).materialize(execution)
     assert len(materialized.executed_actions) == 1
