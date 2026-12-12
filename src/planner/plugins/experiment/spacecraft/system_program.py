@@ -8,6 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from planner.domain import Goals
 from planner.errors import PlannerError
+from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
 from planner.runtime.system_timing import request_windows
 from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
@@ -40,6 +41,11 @@ CONFIGURATION_FIELDS = {
 def instrument_definitions(intent):
     """Прочитать явно заданные приборы; корпус не становится прибором автоматически."""
     instruments = intent.scenario.config.get("system_instruments", {})
+    validate_instruments(instruments)
+    return deepcopy(instruments)
+
+
+def validate_instruments(instruments):
     if not isinstance(instruments, dict):
         raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Нужен словарь объявленных приборов")
     for name, item in instruments.items():
@@ -57,22 +63,7 @@ def instrument_definitions(intent):
         if item.get("measurement_model") is not None:
             from planner.plugins.science.instruments import validate_measurement_model
             validate_measurement_model(item["measurement_model"])
-        mount = item["mount"]
-        if not isinstance(mount, dict) or set(mount) != {"position_m", "quaternion_wxyz"}:
-            raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Задайте положение и поворот прибора")
-        for field, length in (("position_m", 3), ("quaternion_wxyz", 4)):
-            values = mount[field]
-            if (
-                not isinstance(values, list)
-                or len(values) != length
-                or any(type(value) not in (int, float) or not math.isfinite(value) for value in values)
-            ):
-                raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Размещение требует конечных векторов SI")
-        if not math.isclose(math.hypot(*mount["quaternion_wxyz"]), 1.0, abs_tol=1e-8, rel_tol=0.0):
-            raise PlannerError(
-                "SYSTEM_INSTRUMENT_INVALID", "Поворот прибора задаётся единичным кватернионом wxyz"
-            )
-    return deepcopy(instruments)
+        validate_mount(item["mount"])
 
 
 def attach_observing_instrument(
@@ -84,22 +75,16 @@ def attach_observing_instrument(
     сверяется с общей постановкой, оптическая ось прибора — его локальная X,
     опорная ось для задания крена — локальная Z.
     """
-    result = intent.clone()
-    values = instrument_definitions(result)
-    if not isinstance(instrument_id, str) or not instrument_id.strip():
-        raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Нужно непустое имя прибора")
-    if instrument_id in values:
-        raise PlannerError("SYSTEM_INSTRUMENT_DUPLICATE", "Прибор с таким ID уже объявлен")
-    values[instrument_id] = {
+    item = {
         "title": title,
-        "mount": {"position_m": deepcopy(position_m), "quaternion_wxyz": deepcopy(quaternion_wxyz)},
-        "observation_contract": deepcopy(observation_contract),
-        **({"measurement_model":deepcopy(measurement_model)} if measurement_model is not None else {}),
-        **({"pointing_frame":pointing_frame} if pointing_frame!="primary" else {}),
+        "mount": {"position_m": position_m, "quaternion_wxyz": quaternion_wxyz},
+        "observation_contract": observation_contract,
     }
-    result.scenario.config["system_instruments"] = values
-    instrument_definitions(result)
-    return result
+    if measurement_model is not None:
+        item["measurement_model"] = measurement_model
+    if pointing_frame != "primary":
+        item["pointing_frame"] = pointing_frame
+    return add_instrument(intent, instrument_id, item, validate_instruments)
 
 
 def _mounted_orientation(source, item, mount):

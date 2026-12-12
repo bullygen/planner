@@ -35,6 +35,28 @@ def test_instrument_uses_body_state_and_new_program_replaces_old_goals():
     assert source.goals.get_items()[0].name == "point-0" and source.to_dict() == before
 
 
+def test_point_receiver_keeps_world_and_selected_body_in_sync():
+    from planner.authoring import point_receiver
+
+    planner, first, system = spacecraft_pair_system()
+    with planner:
+        second = planner.project.get_item("second-spacecraft")
+        original = first.to_dict(), deepcopy(system.data["mounts"][0])
+        rotation = [0., 0., 1., 0.]
+        point_receiver(system, second, "receiver", title="Второй", measurement=None,
+                       quaternion_wxyz=iter(rotation))
+        detector = second.scenario.config["system_instruments"]["receiver"]
+        world_rotation = system.data["mounts"][1]["quaternion_wxyz"]
+        assert world_rotation == detector["mount"]["quaternion_wxyz"] == rotation
+        assert world_rotation is not detector["mount"]["quaternion_wxyz"]
+        assert original == (first.to_dict(), system.data["mounts"][0])
+        saved = system.to_dict(), second.to_dict()
+        with pytest.raises(PlannerError, match="1403_SYSTEM_INSTRUMENT_INVALID"):
+            point_receiver(system.data, second, "receiver", title="Ошибка", measurement=None,
+                           quaternion_wxyz=[0., 0., 0., 0.])
+        assert (system.to_dict(), second.to_dict()) == saved
+
+
 def test_common_scheduler_reserves_each_instrument_and_its_body():
     planner, source, system = spacecraft_pair_system()
     program = compile_system_program(planner, bind_system(planner, system))

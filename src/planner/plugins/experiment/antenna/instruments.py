@@ -10,6 +10,7 @@ from copy import deepcopy
 
 from planner.domain import ExperimentIntent, ScenarioSnapshot
 from planner.errors import PlannerError
+from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
 
 
 def instrument_definitions(source):
@@ -17,6 +18,11 @@ def instrument_definitions(source):
     if not isinstance(scene, ScenarioSnapshot):
         raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужен физический вход или его ScenarioSnapshot')
     values = scene.config.get('system_instruments', {})
+    _validate_instruments(scene, values)
+    return deepcopy(values)
+
+
+def _validate_instruments(scene, values):
     if not isinstance(values, dict):
         raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужен словарь объявленных приборов')
     stations = {station['station_id'] for station in scene.config['stations']}
@@ -26,16 +32,7 @@ def instrument_definitions(source):
                 or not isinstance(item['title'], str) or not item['title'].strip()
                 or not isinstance(item['carrier_id'], str) or item['carrier_id'] not in stations):
             raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужны ID, название и существующий носитель прибора')
-        mount = item['mount']
-        if not isinstance(mount, dict) or set(mount) != {'position_m', 'quaternion_wxyz'}:
-            raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Задайте положение и поворот прибора')
-        for field, length in (('position_m', 3), ('quaternion_wxyz', 4)):
-            numbers = mount[field]
-            if (not isinstance(numbers, list) or len(numbers) != length
-                    or any(type(value) not in (int, float) or not math.isfinite(value) for value in numbers)):
-                raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Размещение требует конечных векторов SI')
-        if not math.isclose(math.hypot(*mount['quaternion_wxyz']), 1., abs_tol=1e-8, rel_tol=0.):
-            raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Кватернион wxyz должен быть единичным')
+        validate_mount(item['mount'])
         contract = item['observation_contract']
         if (not isinstance(contract, dict) or set(contract) - {'recorder'} != {'available', 'unavailable', 'exclusive_resources'}
                 or contract['available'] is not None and type(contract['available']) is not bool
@@ -56,7 +53,6 @@ def instrument_definitions(source):
         if model is not None:
             from planner.plugins.science.instruments import validate_measurement_model
             validate_measurement_model(model)
-    return deepcopy(values)
 
 
 def attach_observing_instrument(intent, *, instrument_id, title, carrier_id, position_m,
@@ -66,18 +62,10 @@ def attach_observing_instrument(intent, *, instrument_id, title, carrier_id, pos
 None explicitly means that a measurement model has not been supplied. The
 source's global observation profile is never substituted for this instrument.
 """
-    result = intent.clone()
-    values = instrument_definitions(result)
-    if not isinstance(instrument_id, str) or not instrument_id.strip():
-        raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужно непустое имя прибора')
-    if instrument_id in values:
-        raise PlannerError('SYSTEM_INSTRUMENT_DUPLICATE', 'Прибор уже объявлен')
-    values[instrument_id] = {'title': title, 'carrier_id': carrier_id,
-        'mount': {'position_m': deepcopy(position_m), 'quaternion_wxyz': deepcopy(quaternion_wxyz)},
-        'observation_contract': deepcopy(observation_contract), 'measurement_model': deepcopy(measurement_model)}
-    result.scenario.config['system_instruments'] = values
-    instrument_definitions(result)
-    return result
+    item = {'title': title, 'carrier_id': carrier_id,
+            'mount': {'position_m': position_m, 'quaternion_wxyz': quaternion_wxyz},
+            'observation_contract': observation_contract, 'measurement_model': measurement_model}
+    return add_instrument(intent, instrument_id, item, lambda values: _validate_instruments(intent.scenario, values))
 
 
 def check_mount(item, mount=None):

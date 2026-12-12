@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from planner.errors import PlannerError
 from planner.plugins.experiment.composition import compose_experiment
-from planner.plugins.parameters import FORMAT as PARAMETER_REGISTRY_FORMAT
+from planner.plugins.parameters import FORMAT as PARAMETER_REGISTRY_FORMAT  # noqa: F401 - exported for the app catalogue
 
 
 @dataclass(frozen=True)
@@ -184,20 +184,20 @@ def point_receiver(world, model, receiver, *, quaternion_wxyz, title, measuremen
     The world can be a new system definition under construction or a native world product.
     The input model identifies the carrier when multiple spacecraft have the same instrument.
     """
-    from planner.plugins.experiment.spacecraft.system_program import instrument_definitions
+    from planner.plugins.experiment.spacecraft.system_program import validate_instruments
 
     definition = world.data if hasattr(world, 'data') else world
     binding, = [b for b in definition['model_bindings']
                 if b['input_ref'] == model.name and b['object_id'] == 'instrument:' + receiver]
     component, = [row for row in definition['components'] if row['id'] == binding['component_id']]
     mounting, = [row for row in definition['mounts'] if row['instrument_id'] == binding['component_id']]
-    proposed = model.clone()
-    detector = proposed.scenario.config['system_instruments'][receiver]
+    instruments = model.scenario.config['system_instruments']
+    detector = deepcopy(instruments[receiver])
     detector.update(title=title, pointing_frame='mounted', measurement_model=deepcopy(measurement))
     detector['mount']['quaternion_wxyz'] = list(quaternion_wxyz)
-    instrument_definitions(proposed)
-    model.scenario.config['system_instruments'][receiver] = detector
-    mounting['quaternion_wxyz'] = list(quaternion_wxyz)
+    validate_instruments({**instruments, receiver: detector})
+    instruments[receiver] = detector
+    mounting['quaternion_wxyz'] = detector['mount']['quaternion_wxyz'].copy()
     component['title'] = title
 
 
