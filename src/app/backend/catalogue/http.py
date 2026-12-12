@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from aps_app.catalogue.connections import compatibility
 from aps_app.catalogue.forms import form_schemas
-from planner.catalogue import catalogue_manifest
+from planner.catalogue import catalogue_snapshot
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.db.schema import resource_pools
 from aps_app.jobs.resource_policy import policy_status
@@ -24,8 +24,7 @@ def install_routes(app, projects, authorize, json_body):
     @lru_cache(maxsize=1)
     def local_catalogue():
         with MissionPlanner(MissionProject(name='interface-catalogue'), plugins=projects.plugins) as planner:
-            catalogue = catalogue_manifest(planner)
-            public = planner.get_catalogue()
+            catalogue, public = catalogue_snapshot(planner)
             return {'catalogue': catalogue, 'catalog_digest': digest(catalogue),
                 'input_forms': public['input_forms'], 'configuration_types': public['configuration_types'],
                 'system_inputs': public['system_inputs'],

@@ -40,6 +40,22 @@ def test_extension_adds_task_without_new_msb_operation_or_builtin_engines():
         validate_plugins((plugin, ApplicationPlugin(name='duplicate', tasks=(ReadFixture,))))
 
 
+def test_catalogue_and_dispatch_share_the_registered_task_schema(monkeypatch):
+    plugin = ApplicationPlugin(name='test.lab', tasks=(ReadFixture,))
+    with MissionPlanner(MissionProject(name='lab'), plugins=(plugin,)) as planner:
+        monkeypatch.setattr(ReadFixture, 'PARAMETERS_SCHEMA', object_schema({'value': {'type': 'string'}}))
+        view = planner.get_catalogue()
+        task = view['tasks']['fixture_read']['parameters_schema']
+        contract = view['public_operations']['fixture_read']['parameters_schema']
+        assert task == contract and task['properties']['value']['type'] == 'integer'
+        task['properties'].clear()
+        assert 'value' in contract['properties']
+        assert planner.run_task(planner.project, task='fixture_read', value=17)['value'] == 17
+    with MissionPlanner(MissionProject(name='updated'), plugins=(plugin,)) as current:
+        assert current.run_task(current.project, task='fixture_read', value='new')['value'] == 'new'
+        assert not current.run_task(current.project, task='fixture_read', value=17, raise_on_error=False).ok
+
+
 def test_new_instrument_id_roundtrips_and_unsupported_engine_is_rejected():
     planner, intent = setup()
     snapshot = intent.scenario.clone()

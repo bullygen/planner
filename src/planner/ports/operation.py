@@ -9,6 +9,7 @@ import json
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import PurePath
 
 from jsonschema import Draft202012Validator, SchemaError
@@ -44,6 +45,12 @@ def _finite_json(value):
     except (TypeError, ValueError, OverflowError) as error:
         raise PlannerError('OPERATION_DATA_INVALID', 'Нужны конечные JSON-данные') from error
     return result
+
+
+@lru_cache(maxsize=256)
+def _check_declaration(serialized):
+    """Reuse only the meta-schema check of an identical installed declaration."""
+    Draft202012Validator.check_schema(json.loads(serialized))
 
 
 def object_schema(properties=None, *, required=(), error_code=None):
@@ -193,7 +200,7 @@ class OperationDescriptor:
                 raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Подсказка порта не может менять типы или форматы контракта')
         try:
             for schema in (self.parameters_schema, self.result_schema, *self.parameter_variants.values()):
-                Draft202012Validator.check_schema(schema)
+                _check_declaration(json.dumps(schema, allow_nan=False))
         except SchemaError as error:
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Некорректная JSON Schema') from error
         object.__setattr__(self, 'operation', self.operation or ('run_task' if self.task is not None else self.id))

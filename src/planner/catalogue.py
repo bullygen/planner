@@ -67,32 +67,35 @@ def _schema(annotation):
 
 def catalogue_manifest(planner):
     """Introspect only declared types/operations; importing a random class cannot publish it."""
+    return catalogue_snapshot(planner)[0]
+
+
+def catalogue_snapshot(planner):
+    """Build the portable manifest and editor metadata from the same registered contracts."""
     from planner.domain import DOMAIN_TYPES
-    contracts = planner.operation_catalogue.describe()
-    declared = set(DOMAIN_TYPES)
-    for row in contracts.values():
-        descriptor = planner.operation_catalogue.descriptor(row['id'])
-        declared.update((*descriptor.input_types, *descriptor.result_types, *descriptor.publication_types))
+    with planner.registry.plugin_snapshot() as plugins:
+        public = planner.get_catalogue()
+    contracts = public['public_operations']
+    declared = set(DOMAIN_TYPES) | planner.operation_catalogue.declared_types()
     pending = list(declared)
+    annotations = {}
     while pending:
         cls = pending.pop()
-        if not isinstance(cls, type):
-            continue
-        for annotation in typing.get_type_hints(cls).values():
-            stack = [annotation]
-            while stack:
-                item = stack.pop()
-                if isinstance(item, type) and callable(getattr(item, 'to_dict', None)) and item not in declared:
-                    declared.add(item)
-                    pending.append(item)
-                stack.extend(typing.get_args(item))
-    public = planner.get_catalogue()
+        annotations[cls] = typing.get_type_hints(cls, include_extras=True)
+        stack = list(annotations[cls].values())
+        while stack:
+            item = stack.pop()
+            if isinstance(item, type) and callable(getattr(item, 'to_dict', None)) and item not in declared:
+                declared.add(item)
+                pending.append(item)
+            args = typing.get_args(item)
+            stack.extend(args[:1] if typing.get_origin(item) is typing.Annotated else args)
     configurable = set(public['configuration_types'])
     type_rows = {}
     for cls in sorted(declared, key=lambda item: (item.__name__, item.__module__)):
         if cls.__name__ in type_rows and type_rows[cls.__name__]['module'] != cls.__module__:
             raise PlannerError('CATALOGUE_TYPE_CONFLICT', 'Два публичных типа имеют одинаковый MSB ID', type_id=cls.__name__)
-        hints = typing.get_type_hints(cls, include_extras=True)
+        hints = annotations[cls]
         properties = {name: _schema(annotation) for name, annotation in hints.items() if not name.startswith('_')}
         required, defaults = [], {}
         for name, annotation in hints.items():
@@ -119,7 +122,7 @@ def catalogue_manifest(planner):
             'validation': 'MSB/provider', 'units': None, 'frame': None, 'time_scale': None}
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
         'status': plugin.availability.get('status', 'installed')}
-        for plugin in planner.registry.application_plugins()}
+        for plugin in plugins}
     operations = {}
     for identifier, contract in contracts.items():
         hints = contract.get('presentation', {})
@@ -136,7 +139,7 @@ def catalogue_manifest(planner):
             'render_hints': hints.get('render_hints', ['json'])}
     engines = [{key: row[key] for key in ('kind', 'plugin_id', 'plugin_version', 'implementation_digest',
                                          'contract_version', 'capabilities', 'scenarios')}
-               for row in planner.registry.describe()]
+               for row in public['engines']]
     # Canonical JSON removes Python tuples without changing the wire contract.
     return json.loads(json_bytes({'operations': operations, 'types': type_rows, 'providers': providers,
-                                  'engines': engines, 'field_help': public['configuration_help']}))
+                                  'engines': engines, 'field_help': public['configuration_help']})), public

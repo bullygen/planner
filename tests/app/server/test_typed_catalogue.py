@@ -13,12 +13,14 @@ from planner.domain import MissionProject
 from .test_project_http import clients as clients  # noqa: PLC0414
 
 
-def test_constraints_and_model_defaults_are_exported_without_executing_models():
+def test_constraints_and_model_defaults_are_exported_without_executing_models(monkeypatch):
     assert _schema(Annotated[float, NotNone(), Positive()]) == {'type': 'number', 'exclusiveMinimum': 0}
     assert _schema(Annotated[int, Range(2, 7)]) == {'type': 'integer', 'minimum': 2, 'maximum': 7}
     assert _schema(Annotated[float | None, NotNone()]) == {'anyOf': [{'type': 'number'}]}
     assert _schema(tuple[float, float]) == {'type': 'array', 'items': [{'type': 'number'}, {'type': 'number'}], 'minItems': 2, 'maxItems': 2}
     with MissionPlanner(MissionProject(name='schema-export')) as planner:
+        public = planner.get_catalogue()
+        monkeypatch.setitem(public['field_descriptions']['TimeWindow'], 'start_s', 'private edit')
         catalogue = catalogue_manifest(planner)
     window = catalogue['types']['TimeWindow']
     assert window['presentation_schema']['required'] == ['end_s', 'start_s']
@@ -64,7 +66,16 @@ def test_catalogue_http_checks_membership_and_does_not_import_foreign_provider(c
     owner = users['owner']
     project = owner.post('/api/v1/projects', json={'title': 'Typed catalogue'}).json()['project_id']
     url = '/api/v1/projects/' + project
+    reads = []
+    original_catalogue = MissionPlanner.get_catalogue
+
+    def read(planner):
+        reads.append(planner.project.name)
+        return original_catalogue(planner)
+
+    monkeypatch.setattr(MissionPlanner, 'get_catalogue', read)
     response = owner.get(url + '/runtime-catalogue')
+    assert len(reads) == 1
     assert response.status_code == 200, response.text
     value = response.json()
     assert value['catalogue']['types']['DataProduct']['presentation_schema']['required'] == ['format_id']

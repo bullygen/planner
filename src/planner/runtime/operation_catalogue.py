@@ -57,6 +57,10 @@ class OperationCatalogue:
 
     def normalize(self, operation, subject, attributes, *, context=None, contract_version=None):
         """Independently normalize a caller or restored worker request, without execution."""
+        return self.prepare(operation, subject, attributes, context=context, contract_version=contract_version)[1]
+
+    def prepare(self, operation, subject, attributes, *, context=None, contract_version=None):
+        """Keep one private copy of the contract for admission and result validation."""
         descriptor = self.resolve(operation, attributes)
         parameters = {key: value for key, value in attributes.items()
                       if key != 'compute_budget' and not (operation == 'run_task' and key == 'task')}
@@ -68,7 +72,14 @@ class OperationCatalogue:
             from planner.runtime.compute_budget import validate_limits
             validate_limits(attributes['compute_budget'])
             normalized['compute_budget'] = deepcopy(attributes['compute_budget'])
-        return normalized
+        return descriptor, normalized
+
+    def operation_names(self):
+        return {name for name, _ in self._routes}
+
+    def declared_types(self):
+        return {kind for item in self._descriptors.values()
+                for kind in (*item.input_types, *item.result_types, *item.publication_types)}
 
     def describe(self):
         """Return independent JSON metadata for the constructor, CLI, HTTP and docs."""
@@ -158,9 +169,8 @@ class OperationBoundary:
             attributes = request.get('attributes') or {}
             if request.get('method') is not None:
                 attributes = {**attributes, 'method': request['method']}
-            normalized = self.catalogue.normalize(request.get('operation'), source, attributes,
+            descriptor, normalized = self.catalogue.prepare(request.get('operation'), source, attributes,
                 context=self.manipulator, contract_version=request.get('contract_version'))
-            descriptor = self.catalogue.resolve(request['operation'], normalized)
             parameters = {key: value for key, value in normalized.items()
                           if key != 'compute_budget' and not (descriptor.task is not None and key == 'task')}
             publications = {}

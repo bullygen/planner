@@ -111,17 +111,15 @@ class EngineRegistry:
                     return task
         raise PlannerError('TASK_UNAVAILABLE', 'Шаг сценария не установлен', task=name)
 
-    def describe_tasks(self):
-        """Compatibility view of the common operation descriptors, with no second schema source."""
-        result = {}
-        for plugin in self.application_plugins():
-            for task in plugin.tasks:
-                descriptor = task.operation_descriptor(plugin.name, plugin.version)
-                result[task.TASK] = {**descriptor.describe(), 'description': descriptor.description,
-                    'read_only': descriptor.side_effect_class == 'read',
-                    'input_formats': {name.lower(): formats for name, formats in descriptor.input_format_variants.items()},
-                    'inputs': [kind.__name__.lower() for kind in descriptor.input_types]}
-        return result
+    def describe_tasks(self, contracts=None):
+        """Show the task contracts bound to this planner, or inspect a standalone registry."""
+        from copy import deepcopy
+        rows = (task.operation_descriptor(plugin.name, plugin.version).describe()
+                for plugin in self.application_plugins() for task in plugin.tasks) if contracts is None else (
+                    deepcopy(row) for row in contracts.values() if row['task'] is not None)
+        return {row['task']: {**row, 'read_only': row['side_effect_class'] == 'read',
+                'input_formats': {key.lower(): formats for key, formats in row['input_format_variants'].items()},
+                'inputs': [name.lower() for name in row['input_types']]} for row in rows}
 
     def example_templates(self):
         """Имена предоставляют установленные модели; ядро не перечисляет приборы."""

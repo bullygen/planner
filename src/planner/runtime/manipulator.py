@@ -87,9 +87,10 @@ class MissionPlanner(Manipulator):
         try:
             self.registry = (default_registry(plugins=plugins, context=self.engine_context) if registry is None
                              else registry.for_context(self.engine_context))
-            self.routines = default_routine_registry(self.registry.application_plugins()) if routine_registry is None else routine_registry
+            plugins = self.registry.application_plugins()
+            self.routines = default_routine_registry(plugins) if routine_registry is None else routine_registry
             self.engine_context.routines = self.routines
-            for plugin in self.registry.application_plugins():
+            for plugin in plugins:
                 if plugin.configure_planner is not None:
                     plugin.configure_planner(self)
             self.metrics = RequestMetrics()
@@ -104,8 +105,8 @@ class MissionPlanner(Manipulator):
                                                              self.operation_implementations())
             for operation in implementations:
                 self.register_operation(operation(self))
-            published = {item['operation'] for item in catalogue.describe().values()}
-            if set(self.get_supported_operations()) != published:
+            supported = self.get_supported_operations()
+            if set(supported) != catalogue.operation_names():
                 from planner.errors import PlannerError
                 raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Каждая MSB-операция должна иметь описание в общем каталоге')
             self.operation_catalogue = catalogue
@@ -118,7 +119,7 @@ class MissionPlanner(Manipulator):
                     from planner.errors import PlannerError
                     raise PlannerError('ENGINE_CONTEXT_CLOSED', 'Исполнитель этого контекста больше не существует')
                 return getattr(target, operation)(obj, **attributes)
-            self.engine_context.bind_operations(invoke, self.get_supported_operations())
+            self.engine_context.bind_operations(invoke, supported)
         except BaseException:
             self.engine_context.close()
             raise
@@ -217,17 +218,18 @@ class MissionPlanner(Manipulator):
                   for cls in DOMAIN_TYPES}
         descriptions = {cls.__name__: cls.__doc__ for cls in DOMAIN_TYPES}
         with self.registry.plugin_snapshot() as plugins:
+            contracts = self.operation_catalogue.describe()
             return {"model": self.describe_model(), "operations": self.describe_operations(),
                     "providers": {plugin.name: {"version": plugin.version, **deepcopy(plugin.availability)}
                                   for plugin in plugins},
-                    "public_operations": self.operation_catalogue.describe(),
-                    "tasks": self.registry.describe_tasks(),
+                    "public_operations": contracts,
+                    "tasks": self.registry.describe_tasks(contracts),
                     "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
                     "input_forms": self.registry.describe_input_forms(),
                     "system_inputs": self.registry.describe_system_inputs(),
                     "scenario_labels": self.registry.scenario_labels(),
                     "data_views": deepcopy({key: value for plugin in plugins for key, value in plugin.data_views.items()}),
-                    "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": model_field_descriptions(),
+                    "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": deepcopy(model_field_descriptions()),
                     "configuration_help": configuration_help(plugins),
                     "configuration_types": list(configurable_types()),
                     "operation_defaults": self.registry.operation_defaults(),

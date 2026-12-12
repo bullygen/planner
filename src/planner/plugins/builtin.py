@@ -201,11 +201,9 @@ def application_plugin():
 
 def configuration_entries(tasks=None):
     """Описания сценарных аргументов относятся к шагам, а не к новым MSB операциям."""
-    from copy import deepcopy
-
     from planner.plugins.experiment.configuration_help import _entries
     tasks = {task.TASK for task in (application_plugin().tasks if tasks is None else tasks)}
-    entries = deepcopy(_entries())
+    entries = _entries()
     for row in entries:
         if row['owner'].startswith('operation:') and row['owner'][10:] in tasks:
             row['owner'] = 'task:' + row['owner'][10:]

@@ -20,7 +20,7 @@ def main():
     if Path(core.__file__).resolve() not in files or Path(core.__file__).resolve().is_relative_to(ROOT / 'src'):
         raise RuntimeError('Form metadata requires an installed planner wheel')
     from aps_app.catalogue.forms import form_schemas
-    from aps_app.catalogue.manifest import catalogue_manifest
+    from planner.catalogue import catalogue_snapshot
     from aps_app.scripts.operation import application_plugin
 
     from planner import MissionPlanner
@@ -30,7 +30,8 @@ def main():
     if not any(plugin.name == 'aps.scripts' for plugin in plugins):
         plugins.append(application_plugin())
     with MissionPlanner(MissionProject(name='build-form-metadata'), plugins=plugins) as planner:
-        forms = form_schemas(planner.get_catalogue(), catalogue_manifest(planner))
+        catalogue, public = catalogue_snapshot(planner)
+        forms = form_schemas(public, catalogue)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({'planner_version': version, 'forms': forms}, ensure_ascii=False) + '\n')
     print(json.dumps({'forms': len(forms), 'planner': core.__file__}))

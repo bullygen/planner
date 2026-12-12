@@ -6,10 +6,7 @@
 или индекс. Наличие записи не делает параметр обязательным для другого сценария.
 """
 
-from functools import lru_cache
 
-
-@lru_cache(maxsize=1)
 def _entries():
     """Только встроенные декларации; нет импорта Torch, SOAP или кода проекта."""
     from planner.plugins.experiment.antenna import configuration_help as antenna

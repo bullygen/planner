@@ -92,6 +92,28 @@ def test_catalogue_is_serializable_and_cannot_mutate_the_declared_schema():
     assert view['schema_id'] == 'laboratory/laboratory.measure/1.0'
 
 
+def test_only_unchanged_schema_declarations_can_reuse_a_check(monkeypatch):
+    from jsonschema import Draft202012Validator
+
+    checked = []
+    original = Draft202012Validator.check_schema
+
+    def observe(schema):
+        if 'instrument_serial' in schema.get('properties', {}):
+            checked.append(schema)
+        original(schema)
+
+    monkeypatch.setattr(Draft202012Validator, 'check_schema', observe)
+    schema = object_schema({'instrument_serial': {'type': 'string'}})
+    for version in ('1', '2'):
+        descriptor(provider_version=version, parameters_schema=schema)
+    assert len(checked) == 1
+    schema['properties']['instrument_serial']['type'] = 'bad-type'
+    with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
+        descriptor(parameters_schema=schema)
+    assert len(checked) == 2
+
+
 def test_same_verb_can_declare_different_input_contracts():
     contract = descriptor(input_types=(DataProduct, TimeWindow), input_formats=(),
                           parameter_variants={'TimeWindow': object_schema({'count': {'type': 'integer'}},
@@ -136,7 +158,7 @@ def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
         catalogue.normalize('run_task', source(), {**request, 'unexpected': 1})
 
 
-def test_msb_facade_pipeline_journal_and_dry_run_share_validation():
+def test_msb_facade_pipeline_journal_and_dry_run_share_validation(monkeypatch):
     from msb_arch import Manipulator, RequestJournal, Super
 
     from planner.runtime.operation_catalogue import (
@@ -165,9 +187,13 @@ def test_msb_facade_pipeline_journal_and_dry_run_share_validation():
     journal = RequestJournal(fingerprints=True)
     manipulator.add_interceptor(journal)
     manipulator.add_interceptor(OperationBoundary(manipulator, catalogue))
+    from unittest.mock import Mock
+    lookup = Mock(wraps=catalogue.resolve)
+    monkeypatch.setattr(catalogue, 'resolve', lookup)
     accepted = catalogue.normalize('measure', obj, {'duration': 2., 'unit': 's'})
-    assert not calls
+    assert not calls and lookup.call_count == 1
     result = manipulator.measure(obj, **accepted)
+    assert lookup.call_count == 2
     assert result.data == {'value': 2., 'unit': 's'} and calls == [accepted]
     invalid = manipulator.measure(obj, duration=2., unit='ms', raise_on_error=False)
     assert not invalid.ok and invalid.error_type == 'PlannerError'
