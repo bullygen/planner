@@ -4,19 +4,14 @@ import { useQueries } from '@tanstack/react-query';
 import { getDefaultRegistry } from '@rjsf/core';
 import type { FieldProps } from '@rjsf/utils';
 import { ADDITIONAL_PROPERTY_FLAG } from '@rjsf/utils';
-import ContractForm from './contract-forms.tsx';
-import type { FormDescriptor } from './contract-forms.tsx';
 import { branchUrl, request } from './api.ts';
 import { inputContract as helper, moduleContract } from './input-contracts.ts';
-import TwinConnectionHelp from './twin-connection-view.tsx';
-import type { Choice, Choices, Description, Entry, FormCatalogue, FormProject, Path } from './input-contracts.ts';
+import type { Choice, Choices, Description, Entry, FormCatalogue, FormDescriptor, FormProject, Path } from './input-contracts.ts';
 
 export type DomainContext = { projectId: string; branchId: string; revision: string; project: FormProject;
   readPaths: string[]; capabilities?: string[]; protected?: boolean; catalogue: FormCatalogue; forms: Record<string, FormDescriptor> };
 export type FieldContext = Partial<DomainContext> & { rootData: any; rootPath?: Path; readOnlyFields?: string[]; updateRoot: (data: any) => void };
 const native = getDefaultRegistry().fields;
-const roles = [['outer', 'L1. Оптимизация'], ['scheduler', 'L2. Расписание'], ['twin', 'L3. Двойник'],
-  ['observation', 'L4. Измерения'], ['science', 'L4. Обработка'], ['training', 'L5. Обучение']];
 const choiceKeys = ['x-options-from', 'x-project-types', 'x-project-input', 'x-engine-kind',
   'x-input-objects-from', 'x-input-adapters-from', 'x-state-choice', 'x-parameter-path'];
 const keyOf = (name: string, adapter?: string) => JSON.stringify([name, adapter ?? null]);
@@ -187,20 +182,6 @@ function MappingField(props: FieldProps) {
   </fieldset>;
 }
 
-function EngineParametersField(props: FieldProps) {
-  const context = props.registry.formContext as FieldContext;
-  const spec = props.schema['x-engine-parameters'];
-  const parent = helper.read(context.rootData, props.fieldPathId.path.slice(0, -1)) ?? {};
-  const id = 'engine:' + spec.kind + ':' + parent[spec.engine] + ':' + parent[spec.mode];
-  const descriptor = context.forms?.[id];
-  return <fieldset><legend>{props.schema.title ?? 'Параметры модуля'}</legend>
-    {descriptor ? <ContractForm id={id} idPrefix={props.fieldPathId.$id + '_engine'} descriptor={descriptor}
-      data={props.formData ?? {}} disabled={!!(props.disabled || props.readonly)} tagName="div" context={context as DomainContext}
-      onChange={value => props.onChange(value, props.fieldPathId.path)} />
-      : <p>Выберите установленный модуль и режим; неизвестные параметры доступны в JSON.</p>}
-  </fieldset>;
-}
-
 function ModuleSettingsField(props: FieldProps) {
   const context = props.registry.formContext as FieldContext;
   const spec = props.schema['x-module-settings'];
@@ -233,7 +214,7 @@ export function DomainSchemaField(props: FieldProps) {
   if (schema['x-hidden']) ui['ui:field'] = 'fixed';
   else if (props.name==='window_s' && !props.required && schema.type==='array' && schema.maxItems===2) ui['ui:field'] = OptionalTimeWindow;
   else if (schema['x-json']) ui['ui:field'] = 'json';
-  else if (schema['x-engine-parameters']) ui['ui:field'] = EngineParametersField;
+  else if (schema['x-engine-parameters']) ui['ui:field'] = 'engineParameters';
   else if (schema['x-module-settings'] && props.registry.formContext.catalogue) ui['ui:field'] = ModuleSettingsField;
   else if (schema['x-discriminator']) Object.assign(ui, { 'ui:field': VariantField, 'ui:fieldReplacesAnyOrOneOf': true });
   else if (choiceKeys.some(key => schema[key])) ui['ui:field'] = ChoiceField;
@@ -244,30 +225,4 @@ export function DomainSchemaField(props: FieldProps) {
   if (schema.const !== undefined) ui['ui:readonly'] = true;
   if (props.fieldPathId.path.length === 1 && props.registry.formContext.readOnlyFields?.includes(props.fieldPathId.path[0])) ui['ui:readonly'] = true;
   return <native.SchemaField {...props} uiSchema={ui} />;
-}
-
-export function ModulePanel({ data, context, disabled, onChange, idPrefix }: { data: Record<string, any>; context: DomainContext;
-  disabled: boolean; onChange: (value: Record<string, any>) => void; idPrefix: string }) {
-  const scene = data.scenario;
-  if (!scene) return null;
-  return <details className="module-panel"><summary>Вычислительные модули входа</summary>
-    <p>Выбор входит в новую конфигурацию. Регистрация модуля не подтверждает наличие научных входов или валидацию модели.</p>
-    {roles.map(([kind, title]) => {
-      const available = moduleContract.choices(data, context.catalogue, kind);
-      const selected = (kind === 'training' ? scene.config?.training_module : scene.profile?.[kind]) ?? '';
-      const id = 'engine:' + kind + ':' + selected, descriptor = context.forms[id];
-      return <fieldset key={kind} disabled={disabled}><legend>{title}</legend>
-        <label>{kind === 'twin' ? 'Внешний цифровой двойник динамики (L3)' : title + ': модуль'}<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
-          <option value="" disabled={!['observation', 'science', 'training'].includes(kind)}>Выключено / не выбрано</option>
-          {selected && !available.some(engine => engine.plugin_id === selected) && <option value={selected} disabled>{readableName(selected,'Модель')}, недоступно</option>}
-          {available.map(engine => <option key={engine.plugin_id} value={engine.plugin_id}>{engine.capabilities?.title ?? engine.plugin_id}</option>)}
-        </select></label>
-        {kind === 'twin' && <TwinConnectionHelp scene={scene} catalogue={context.catalogue} />}
-        {descriptor && <ContractForm id={id} idPrefix={idPrefix + '_' + kind} tagName="div" descriptor={descriptor}
-          data={scene.config?.module_parameters?.[selected] ?? {}} disabled={disabled} context={context}
-          onChange={value => onChange({ ...data, scenario: { ...scene, config: { ...scene.config,
-            module_parameters: { ...scene.config?.module_parameters, [selected]: value } } } })} />}
-      </fieldset>;
-    })}
-  </details>;
 }

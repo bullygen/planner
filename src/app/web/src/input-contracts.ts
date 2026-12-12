@@ -1,5 +1,9 @@
+import type {RJSFSchema} from '@rjsf/utils';
 import { inputModel } from './input-model.js';
 import { moduleModel } from './module-model.js';
+
+export type FormDescriptor = { kind: string; title: string; schema: RJSFSchema; draft: Record<string, unknown>;
+  source_schema_sha256?: string; unsupported_assertions?: string[] };
 
 export type Path = (string | number)[];
 export type Choice = { value: any; label: string; unit?: string; hint?: string; current?: unknown };
@@ -27,6 +31,7 @@ export type Helpers = {
 };
 export const inputContract = inputModel;
 export type ModuleHelpers = {
+  roles: readonly {kind: string; title: string; optional?: boolean}[];
   choices: (value: any, catalogue: FormCatalogue, kind: string) => Record<string, any>[];
   select: (value: any, catalogue: FormCatalogue, kind: string, id: string) => any;
   settingsSchema: (schema: any, value: any, catalogue: FormCatalogue) => any;

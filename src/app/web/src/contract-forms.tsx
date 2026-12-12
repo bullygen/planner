@@ -9,12 +9,11 @@ import {FieldValue} from './authoring-library.tsx';
 import ExperimentFields from './experiment-fields.tsx';
 import { PassportFields } from './passport-fields.tsx';
 import { PhysicalObject } from './physical-form.tsx';
-import { DomainSchemaField, ModulePanel } from './domain-fields.tsx';
-import type { DomainContext } from './domain-fields.tsx';
-import type { Path } from './input-contracts.ts';
-
-export type FormDescriptor = { kind: string; title: string; schema: RJSFSchema; draft: Record<string, unknown>;
-  source_schema_sha256?: string; unsupported_assertions?: string[] };
+import { DomainSchemaField } from './domain-fields.tsx';
+import type { DomainContext, FieldContext } from './domain-fields.tsx';
+import {inputContract, moduleContract, type FormDescriptor, type Path} from './input-contracts.ts';
+import {engineOptions} from './module-model.js';
+import TwinConnectionHelp from './twin-connection-view.tsx';
 
 // A precompiled validator is valid only for the complete schema it was built from.
 export function canonical(value: unknown): string {
@@ -38,7 +37,7 @@ function EnumWidget({ id, value, required, disabled, readonly, onChange, schema 
   const encoded = value === undefined ? '' : JSON.stringify(value);
   return <select id={id} value={encoded} required={required} disabled={disabled || readonly} onChange={event => onChange(event.target.value ? JSON.parse(event.target.value) : undefined)}>
     <option value="">Не задано</option>
-    {encoded && !values.some(item => JSON.stringify(item) === encoded) && <option value={encoded} disabled>{String(value)}, недоступно</option>}
+    {encoded && !values.some(item => JSON.stringify(item) === encoded) && <option value={encoded} disabled>{readableName(value, 'Сохранённый выбор')}, недоступно</option>}
     {values.map(item => <option key={JSON.stringify(item)} value={JSON.stringify(item)}>{schema['x-enum-labels']?.[String(item)] ?? (item === true ? 'Да' : item === false ? 'Нет' : String(item))}</option>)}
   </select>;
 }
@@ -131,6 +130,46 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
   </Tag>;
 }
 
+function EngineParametersField(props: FieldProps) {
+  const context = props.registry.formContext as FieldContext;
+  const spec = props.schema['x-engine-parameters'];
+  const parent = inputContract.read(context.rootData, props.fieldPathId.path.slice(0, -1)) ?? {};
+  const id = 'engine:' + spec.kind + ':' + parent[spec.engine] + ':' + parent[spec.mode];
+  const descriptor = context.forms?.[id];
+  return <fieldset><legend>{props.schema.title ?? 'Параметры модуля'}</legend>
+    {descriptor ? <ContractForm id={id} idPrefix={props.fieldPathId.$id + '_engine'} descriptor={descriptor}
+      data={props.formData ?? {}} disabled={!!(props.disabled || props.readonly)} tagName="div" context={context as DomainContext}
+      onChange={value => props.onChange(value, props.fieldPathId.path)} />
+      : <p>Выберите установленный модуль и режим; неизвестные параметры доступны в JSON.</p>}
+  </fieldset>;
+}
+
+function ModulePanel({ data, context, disabled, onChange, idPrefix }: { data: Record<string, any>; context: DomainContext;
+  disabled: boolean; onChange: (value: Record<string, any>) => void; idPrefix: string }) {
+  const scene = data.scenario;
+  if (!scene) return null;
+  return <details className="module-panel"><summary>Вычислительные модули входа</summary>
+    <p>Выбор входит в новую конфигурацию. Регистрация модуля не подтверждает наличие научных входов или валидацию модели.</p>
+    {moduleContract.roles.map(({kind, title, optional}) => {
+      const available = engineOptions(moduleContract.choices(data, context.catalogue, kind));
+      const selected = (kind === 'training' ? scene.config?.training_module : scene.profile?.[kind]) ?? '';
+      const id = 'engine:' + kind + ':' + selected, descriptor = context.forms[id];
+      return <fieldset key={kind} disabled={disabled}><legend>{title}</legend>
+        <label>{kind === 'twin' ? 'Внешний цифровой двойник динамики (L3)' : title + ': модуль'}<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
+          <option value="" disabled={!optional}>Выключено / не выбрано</option>
+          {selected && !available.some(engine => engine.value === selected) && <option value={selected} disabled>{readableName(selected,'Модель')}, недоступно</option>}
+          {available.map(engine => <option key={engine.value} value={engine.value}>{engine.label}</option>)}
+        </select></label>
+        {kind === 'twin' && <TwinConnectionHelp scene={scene} catalogue={context.catalogue} />}
+        {descriptor && <ContractForm id={id} idPrefix={idPrefix + '_' + kind} tagName="div" descriptor={descriptor}
+          data={scene.config?.module_parameters?.[selected] ?? {}} disabled={disabled} context={context}
+          onChange={value => onChange({ ...data, scenario: { ...scene, config: { ...scene.config,
+            module_parameters: { ...scene.config?.module_parameters, [selected]: value } } } })} />}
+      </fieldset>;
+    })}
+  </details>;
+}
+
 export default function ContractForm({ id, descriptor, data, disabled, onChange, onSubmit, submitLabel, context, tagName = 'form', idPrefix,
   rootData, rootPath, onRootChange, readOnlyFields }:
   { id: string; descriptor: FormDescriptor; data: Record<string, unknown>; disabled: boolean;
@@ -162,7 +201,7 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
   return <FormBoundary key={id}><div className="contract-form">
     {context && id==='input:spacecraft_model' && <PassportFields {...{context,data,onChange,disabled}}/>}
     <Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}
-    formData={data} disabled={disabled} templates={['input:spacecraft_model','input:antenna_model','input:antennaarray'].includes(id) ? {ObjectFieldTemplate:PhysicalObject} : undefined} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField }}
+    formData={data} disabled={disabled} templates={['input:spacecraft_model','input:antenna_model','input:antennaarray'].includes(id) ? {ObjectFieldTemplate:PhysicalObject} : undefined} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField, engineParameters: EngineParametersField }}
     formContext={{ ...context, rootData: rootData ?? data, rootPath: rootPath ?? [], updateRoot: onRootChange ?? onChange, readOnlyFields }} uiSchema={{ 'ui:globalOptions': { enableOptionalDataFieldForType: ['object', 'array'] } }}
     experimental_defaultFormStateBehavior={{ arrayMinItems: { populate: 'never' }, emptyObjectFields: 'skipDefaults', constAsDefaults: 'never' }}
     onChange={event => onChange(event.formData ?? {})} onSubmit={event => onSubmit?.(event.formData ?? {})}>

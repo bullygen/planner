@@ -19,6 +19,8 @@ test('physical twin menu distinguishes a selected spacecraft oracle from antenna
   const custom = structuredClone(catalogue);
   custom.engines[2].plugin_id = 'external-scheduler';
   assert.match(twinConnection({ scenario: 'antennaarray', profile: { twin: 'antenna', scheduler: 'external-scheduler' } }, custom).oracle, /Обмен L2 с внешним двойником/);
+  custom.engines.push({...custom.engines[0],name:'SOAP-abcdef01',plugin_id:'other'});
+  assert.equal(twinConnection({scenario:'spacecraft', profile:{twin:'other'}}, custom).model,'SOAP (2)');
 });
 
 test('unknown and structure-only providers never claim a physical duration result', () => {

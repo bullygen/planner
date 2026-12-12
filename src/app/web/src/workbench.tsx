@@ -18,7 +18,6 @@ import { appendOperation, missingBindings, editParameters, graphPageSize, graphW
 import type { Pipeline, Positions, Step } from './graph.ts';
 import { useProjectEvents } from './project-events.ts';
 import ContractForm from './contract-forms.tsx';
-import type { FormDescriptor } from './contract-forms.tsx';
 import { connectObject, operationFor, portLabel } from './typed-graph.ts';
 import type { ConnectionCheck, PortOperation } from './typed-graph.ts';
 import TrainingInputs from './training-inputs.tsx';
@@ -28,7 +27,7 @@ import JobLog from './job-log.tsx';
 import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions, Submission } from './submission.ts';
 import type { DomainContext } from './domain-fields.tsx';
-import type { FormCatalogue } from './input-contracts.ts';
+import type { FormCatalogue, FormDescriptor } from './input-contracts.ts';
 import { formInput } from './input-contracts.ts';
 import EdgePanels from './edge-panels.tsx';
 import type { EdgePanel } from './edge-panels.tsx';

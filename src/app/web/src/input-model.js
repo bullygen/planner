@@ -1,4 +1,5 @@
 // Pure InputForm data projection used by the React fields.
+import {engineOptions} from './module-model.js';
 import {technicalField} from '../../ide_extension/presentation.cjs';
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -107,8 +108,7 @@ function projectEntities(project, types) {
     .map(item=>({value:item.name,label:item.name}));
 }
 function engineChoices(catalogue, kind) {
-  return (catalogue?.engines || []).filter(engine=>engine.kind===kind).map(engine=>({value:engine.plugin_id,
-    label:engine.capabilities?.title || engine.capabilities?.description?.split('\n')[0] || engine.name || engine.plugin_id}));
+  return engineOptions((catalogue?.engines || []).filter(engine=>engine.kind===kind));
 }
 function adapterSelection(value,path,inputField,adapterField){
   const current=read(value,path.slice(0,-1)), siblings=read(value,path.slice(0,-2));

@@ -18,6 +18,17 @@ function readableName(value, fallback = 'Сохранено') {
     .replace(/[\s:\u00b7_-]+$/, '').trim();
   return clean || fallback;
 }
+function distinctTitles(items, fallback = 'Проект') {
+  const used = new Set();
+  return items.map(item => {
+    const base = readableName(item.title, fallback);
+    let title = base;
+    for (let number = 2; used.has(title); number++) title = base + ' (' + number + ')';
+    used.add(title);
+    return {...item, title};
+  });
+}
+
 function technicalField(key) {
   return /(?:sha(?:1|256|512)|digest|fingerprint|(?:^|_)hash(?:$|_)|(?:^|_)(?:commit|revision|version)(?:s?$|_id$)|passport(?:$|_)|^(?:payload_refs|isactive|format_id|schema_id|data_schema|published_versions|version_policy|idempotency_key|job_id|workspace_id|request_key)$)/i.test(key);
 }
@@ -38,4 +49,4 @@ function shownJson(value) {
   },2);
 }
 
-module.exports = {readableName, technicalField, shownJson};
+module.exports = {distinctTitles, readableName, technicalField, shownJson};
