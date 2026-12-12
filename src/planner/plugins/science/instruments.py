@@ -9,27 +9,13 @@ from copy import deepcopy
 
 from planner.domain import SyntheticDataset
 from planner.domain.plans import schedule_hash
+from planner.domain.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.science_channels import execution_view
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.runtime.science import run_science, science_contract
-from planner.storage.local_project_store import digest, json_bytes
-
-
-def validate_measurement_model(value):
-    if (not isinstance(value, dict) or not {'observation', 'parameters'} <= set(value)
-            or set(value) - {'observation', 'parameters', 'science', 'science_config'}
-            or not isinstance(value['observation'], str) or not value['observation'].strip()
-            or not isinstance(value['parameters'], dict)
-            or 'science' in value and (not isinstance(value['science'], str) or not value['science'].strip())
-            or 'science_config' in value and not isinstance(value['science_config'], dict)):
-        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Задайте установленный observation и явные параметры модели прибора')
-    try:
-        json_bytes(value)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Параметры модели должны быть конечным JSON') from error
-    return deepcopy(value)
+from planner.domain.content import digest
 
 
 def measurement_definition(scenario, instrument_id):

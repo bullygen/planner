@@ -38,6 +38,20 @@ explicit=False для строки без суффикса. Иное смеще�
         raise PlannerError("TIME_INVALID", "Неверная календарная эпоха UTC") from error
 
 
+def antenna_event_offset(scenario, timestamp):
+    """UTC преобразуется в SI-секунды по Astropy, как часы антенной геометрии."""
+    try:
+        result = float((utc_time(timestamp) - utc_time(scenario.epoch_utc)).sec)
+    except (ValueError, TypeError, PlannerError) as error:
+        raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Не удалось прочитать время UTC") from error
+    if not math.isfinite(result):
+        raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Время должно быть конечным")
+    # Устраняем только погрешность преобразования JD при точном целочисленном
+    # SI offset; произвольное событие не округляется на сетку планировщика.
+    nearest = round(result)
+    return float(nearest) if abs(result - nearest) < 1e-8 else result
+
+
 def datetime_compatible_offset(target, source):
     """Offset in SI seconds for a model whose calendar uses Python datetime.
 
@@ -45,7 +59,6 @@ def datetime_compatible_offset(target, source):
     calendars, even though Astropy correctly computes the physical duration.
     """
     from astropy.time import TimeDelta
-    from planner.errors import PlannerError
     target_epoch, source_epoch = utc_time(target.epoch_utc), utc_time(source.epoch_utc)
     offset = float((source_epoch - target_epoch).to_value('sec'))
     intervals = [(target_epoch, source_epoch, offset)]

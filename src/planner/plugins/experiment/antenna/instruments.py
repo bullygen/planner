@@ -9,6 +9,7 @@ import math
 from copy import deepcopy
 
 from planner.domain import ExperimentIntent, ScenarioSnapshot
+from planner.domain.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
 
@@ -51,7 +52,6 @@ def _validate_instruments(scene, values):
                 raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Интервалы прибора задаются в пределах общего горизонта')
         model = item['measurement_model']
         if model is not None:
-            from planner.plugins.science.instruments import validate_measurement_model
             validate_measurement_model(model)
 
 

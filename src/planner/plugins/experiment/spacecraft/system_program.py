@@ -7,6 +7,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from planner.domain import Goals
+from planner.domain.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
 from planner.runtime.system_timing import request_windows
@@ -61,7 +62,6 @@ def validate_instruments(instruments):
         ):
             raise PlannerError("SYSTEM_INSTRUMENT_INVALID", "Нужны имя, размещение и контракт наблюдения")
         if item.get("measurement_model") is not None:
-            from planner.plugins.science.instruments import validate_measurement_model
             validate_measurement_model(item["measurement_model"])
         validate_mount(item["mount"])
 

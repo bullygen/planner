@@ -171,7 +171,8 @@ class AntennaTwin:
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
                             'instruments': '../../experiment/antenna/instruments.py', 'recorder':'station_recording.py',
-                            'instrument_measurement_contract': '../../science/instruments.py',
+                            'instrument_measurement_contract': '../../../domain/science.py',
+                            'event_time': '../../../physics/astrometry/time.py',
                             'moving_target': '../../../physics/astrometry/moving_target.py',
                             'source_trajectory': '../../../physics/spacecraft/trajectory.py',
                             'trajectory_format': '../../science/astrometry/trajectories.py',

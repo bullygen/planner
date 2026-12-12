@@ -1,13 +1,13 @@
 """Общая проверка научных данных и результатов без знания прибора или обратной задачи."""
 import json
+from copy import deepcopy
 from numbers import Real
 
-from planner.domain.content import content_identity
+from planner.domain.content import content_identity, digest, json_bytes
 from planner.domain.models import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.physics.units import physical_unit
-from planner.domain.content import digest
 
 
 def science_identity(entity):
@@ -22,6 +22,21 @@ def finite_science_payload(entity, *, code='1162_SCIENCE_RESULT_INVALID'):
             pass
     except (TypeError, ValueError, OverflowError) as error:
         raise PlannerError(code, 'Научные данные должны быть конечным JSON; неизвестное — None') from error
+
+
+def validate_measurement_model(value):
+    if (not isinstance(value, dict) or not {'observation', 'parameters'} <= set(value)
+            or set(value) - {'observation', 'parameters', 'science', 'science_config'}
+            or not isinstance(value['observation'], str) or not value['observation'].strip()
+            or not isinstance(value['parameters'], dict)
+            or 'science' in value and (not isinstance(value['science'], str) or not value['science'].strip())
+            or 'science_config' in value and not isinstance(value['science_config'], dict)):
+        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Задайте установленный observation и явные параметры модели прибора')
+    try:
+        json_bytes(value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Параметры модели должны быть конечным JSON') from error
+    return deepcopy(value)
 
 
 def checked_instrument_selection(execution, *, engine_id):

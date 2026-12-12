@@ -15,25 +15,11 @@ from planner.plugins.twin.antenna.antenna_execution import seal_execution
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import available
+from planner.physics.astrometry.time import antenna_event_offset
 from planner.physics.antenna.antenna_motion import braking_motion
 from planner.physics.antenna.antenna_motion import require_axis_limits
 from planner.plugins.twin.antenna.antenna_state import antenna_state_at
 from planner.storage.local_project_store import digest
-
-
-def antenna_event_offset(scenario, timestamp):
-    """UTC преобразуется в SI-секунды по Astropy, как часы антенной геометрии."""
-    from planner.physics.astrometry.time import utc_time
-    try:
-        result = float((utc_time(timestamp) - utc_time(scenario.epoch_utc)).sec)
-    except (ValueError, TypeError, PlannerError) as error:
-        raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Не удалось прочитать время UTC") from error
-    if not math.isfinite(result):
-        raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Время должно быть конечным")
-    # Устраняем только погрешность преобразования JD при точном целочисленном
-    # SI offset; произвольное событие не округляется на сетку планировщика.
-    nearest = round(result)
-    return float(nearest) if abs(result - nearest) < 1e-8 else result
 
 
 def _apply_event(scenario, event, at_s):

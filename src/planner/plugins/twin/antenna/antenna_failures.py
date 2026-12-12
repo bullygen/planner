@@ -10,7 +10,7 @@ import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
-from planner.plugins.scheduler.antenna.antenna_events import antenna_event_offset
+from planner.physics.astrometry.time import antenna_event_offset
 
 SCHEMA = 'antennaarray-failure-models-1.0'
 TWIN_FAILURES = ('station_outage', 'station_degraded_slew', 'source_unavailable',
