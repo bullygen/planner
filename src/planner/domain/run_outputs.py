@@ -104,21 +104,19 @@ def candidate(plan, *, source, name, changes):
 
 def dependent_outputs(result, step):
     """Published downstream outputs for this recorded graph, in their original run."""
-    from planner.workflow import FORMAT, arguments, references
+    from planner.workflow import FORMAT, arguments, step_dependencies
     if not step or getattr(result, 'format_id', None) != FORMAT:
         return []
     definition = result.provenance.get('definition', {})
     if hasattr(definition, 'to_dict'):
         definition = definition.to_dict()
     steps = definition.get('steps', {})
-    known = set(steps)
+    known = set(steps).union(result.provenance.get('inputs', {}))
     previous = None
     dependents = {}
     for identifier, raw in steps.items():
-        after = raw.get('after', [])
-        after = [after] if isinstance(after,str) else after
-        obj = raw.get('obj', '@'+previous if previous else None)
-        for dep in references([obj, arguments(raw)], known) | {x.removeprefix('@') for x in after}:
+        _, dependencies, _ = step_dependencies(identifier, raw, arguments(raw), previous, known)
+        for dep in dependencies:
             dependents.setdefault(dep, []).append(identifier)
         previous = identifier
     seen, pending = set(), [step]

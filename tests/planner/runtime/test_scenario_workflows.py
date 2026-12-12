@@ -6,6 +6,7 @@ import pytest
 from planner import MissionPlanner
 from planner.workflow import validate_pipeline
 from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner.domain.run_outputs import dependent_outputs
 from planner.errors import PlannerError
 from planner.integration import ApplicationPlugin, OperationDescriptor, PlannerOperation, object_schema
 
@@ -52,6 +53,7 @@ def test_saved_graph_restores_and_composes_values_without_scenario_code():
     output = result.data['steps']['scaled']['output']
     assert planner.project.get_item(output['name']).fingerprint() == output['fingerprint']
     assert result.provenance['definition']['steps'] == definition.steps
+    assert [row['step'] for row in dependent_outputs(result, 'amount')] == ['scaled', 'read']
 
 
 def test_failure_skips_dependent_branch_and_preserves_independent_results():
@@ -59,12 +61,14 @@ def test_failure_skips_dependent_branch_and_preserves_independent_results():
     result = planner.run_pipeline(graph({
         'broken': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 0},
         'dependent': {'operation': 'inspect', 'obj': '@broken', 'get': 'data'},
-        'independent': {'operation': Scale.OPERATION, 'obj': '@input', 'factor': 2},
-    }), bindings={'input': 'input'})
+        'independent': {'operation': Scale.OPERATION, 'obj': '@broken.input', 'factor': 2},
+    }), bindings={'input': 'input', 'broken.input': 'input'})
     rows = result.data['steps']
     assert result.data['status'] == 'FAILED'
     assert [row['status'] for row in rows.values()] == ['FAILED', 'SKIPPED', 'COMPLETE']
     assert 'LAB_INVALID_FACTOR' in rows['broken']['error']
+    # The complete input name takes precedence over a step followed by a field.
+    assert dependent_outputs(result, 'broken') == []
     assert planner.project.get_item(rows['independent']['output']['name']).data == {'value': 6}
 
 

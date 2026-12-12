@@ -18,10 +18,14 @@ STRUCTURE = {'operation', 'obj', 'after', 'attributes'}
 
 def arguments(step):
     """Flatten the two public MSB spellings without interpreting domain data."""
+    return step_arguments(step, STRUCTURE, 'PIPELINE_INVALID')
+
+
+def step_arguments(step, structure, invalid):
     nested = step.get('attributes', {})
     if not isinstance(nested, dict):
-        raise PlannerError('PIPELINE_INVALID', 'attributes должен быть объектом')
-    return {**nested, **{key: value for key, value in step.items() if key not in STRUCTURE}}
+        raise PlannerError(invalid, 'attributes должен быть объектом')
+    return {**nested, **{key: value for key, value in step.items() if key not in structure}}
 
 
 def references(value, known):
@@ -34,6 +38,30 @@ def references(value, known):
     if isinstance(value, list):
         return set().union(*(references(item, known) for item in value))
     return set()
+
+
+def step_dependencies(name, step, parameters, previous, known):
+    """Use the same input names and references for admission and recalculation."""
+    obj = step.get('obj', '@' + previous if previous is not None else None)
+    if obj is not None and (not isinstance(obj, str) or not obj.startswith('@') or obj.startswith('@@')):
+        raise PlannerError('PIPELINE_REFERENCE', 'obj — ссылка @шаг, @вход либо null для проекта', step=name)
+    after = step.get('after', [])
+    if isinstance(after, str):
+        after = [after]
+    if not isinstance(after, list) or any(not isinstance(key, str) for key in after):
+        raise PlannerError('PIPELINE_REFERENCE', 'after должен перечислять имена шагов', step=name)
+    links = {key: references(value, known) for key, value in parameters.items()}
+    dependencies = references(obj, known).union(*links.values())
+    dependencies.update(key.removeprefix('@') for key in after)
+    return obj, dependencies, links
+
+
+def check_cycles(graph, code, message):
+    """Only MSB needs an execution order."""
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as error:
+        raise PlannerError(code, message) from error
 
 
 def validate_pipeline(planner, definition, *, bindings=None, execution_kind='worker',
@@ -78,20 +106,12 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
             raise PlannerError('PIPELINE_OPERATION', 'Операция недоступна в сохраняемом графе', step=name)
         if descriptor.execution_kind == 'trainer' and execution_kind != 'trainer':
             raise PlannerError('PIPELINE_QUEUE', 'Граф содержит обучение: нужна очередь trainer', step=name)
-        obj = step.get('obj', '@' + previous if previous is not None else None)
-        if obj is not None and (not isinstance(obj, str) or not obj.startswith('@') or obj.startswith('@@')):
-            raise PlannerError('PIPELINE_REFERENCE', 'obj — ссылка @шаг, @вход либо null для проекта', step=name)
-        after = step.get('after', [])
-        if isinstance(after, str):
-            after = [after]
-        if not isinstance(after, list) or any(not isinstance(key, str) for key in after):
-            raise PlannerError('PIPELINE_REFERENCE', 'after должен перечислять имена шагов', step=name)
-        graph[name] = references([obj, parameters], known) | {key.removeprefix('@') for key in after}
+        obj, graph[name], links = step_dependencies(name, step, parameters, previous, known)
         if not graph[name] <= known:
             raise PlannerError('PIPELINE_REFERENCE', 'Ссылка указывает на отсутствующий шаг', step=name)
         literals = {key: value for key, value in parameters.items()
                     if key != 'compute_budget' and not (descriptor.task is not None and key == 'task')}
-        deferred = {key for key, value in literals.items() if references(value, known)}
+        deferred = {key for key in literals if links[key]}
         descriptor.validate_literals(literals, deferred=deferred)
         if 'compute_budget' in parameters:
             from planner.runtime.compute_budget import validate_limits
@@ -100,10 +120,7 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
             planner.validate_request(descriptor.operation, inputs.get(obj[1:]) if obj else None, parameters)
         descriptors[name] = descriptor
         previous = name
-    try:
-        tuple(TopologicalSorter(graph).static_order())
-    except CycleError as error:
-        raise PlannerError('PIPELINE_CYCLE', 'Граф содержит цикл зависимостей') from error
+    check_cycles(graph, 'PIPELINE_CYCLE', 'Граф содержит цикл зависимостей')
     return descriptors
 
 

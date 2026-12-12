@@ -1,21 +1,12 @@
 """Сохранённая обработка результата общего опыта через обычный MSB pipeline."""
 
 from copy import deepcopy
-from graphlib import CycleError, TopologicalSorter
 import json
 
 from planner.domain import DOMAIN_TYPES, PipelineDefinition
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
-
-
-def _arguments(step):
-    """Те же правила MSB: прямые параметры перекрывают вложенные attributes."""
-    nested = step.get('attributes', {})
-    if not isinstance(nested, dict):
-        raise PlannerError('SYSTEM_WORKFLOW_INVALID', 'attributes должен быть объектом')
-    return {**nested, **{key:value for key,value in step.items()
-                        if key not in ('operation','obj','after','method','attributes')}}
+from planner.domain.content import digest
+from planner.workflow import STRUCTURE, check_cycles, step_arguments
 
 
 def validate_workflow(planner, definition, *, scenario=None):
@@ -35,31 +26,29 @@ def validate_workflow(planner, definition, *, scenario=None):
         json.dumps(steps, allow_nan=False)
     except (TypeError, ValueError) as error:
         raise PlannerError('SYSTEM_WORKFLOW_INVALID', 'Шаги должны содержать конечные JSON-данные') from error
+    known = {'execution', *steps}
     graph = {'execution': set()}
     for name, step in steps.items():
         if step.get('operation') not in ('inspect', 'synthesize', 'infer', 'run_task'):
             raise PlannerError('SYSTEM_WORKFLOW_OPERATION', 'Обработка результата использует inspect, synthesize, infer или run_task', step=name)
         target = step.get('obj')
-        if not isinstance(target, str) or not target.startswith('@') or target[1:] not in {'execution', *steps}:
+        if not isinstance(target, str) or not target.startswith('@') or target[1:] not in known:
             raise PlannerError('SYSTEM_WORKFLOW_REFERENCE', 'Вход шага должен ссылаться на @execution или другой шаг', step=name)
         after = step.get('after', [])
         if isinstance(after, str):
             after = [after]
-        if not isinstance(after, list) or any(not isinstance(key, str) or key not in {'execution', *steps} for key in after):
+        if not isinstance(after, list) or any(not isinstance(key, str) or key not in known for key in after):
             raise PlannerError('SYSTEM_WORKFLOW_REFERENCE', 'Неверная ссылка after', step=name)
         graph[name] = {target[1:], *after}
         if step['operation'] == 'run_task':
-            arguments = _arguments(step)
+            arguments = step_arguments(step, STRUCTURE | {'method'}, 'SYSTEM_WORKFLOW_INVALID')
             task = planner.registry.task(arguments.get('task'))
             if task.EXECUTION_KIND != 'worker':
                 raise PlannerError('SYSTEM_WORKFLOW_QUEUE', 'Этот шаг требует отдельной очереди обучения', step=name)
             validate = getattr(task, 'validate_for_scenario', None)
             if scenario is not None and target == '@execution' and callable(validate):
                 validate(planner.registry, scenario, {key:value for key,value in arguments.items() if key != 'task'})
-    try:
-        tuple(TopologicalSorter(graph).static_order())
-    except CycleError as error:
-        raise PlannerError('SYSTEM_WORKFLOW_CYCLE', 'В последовательности есть цикл зависимостей') from error
+    check_cycles(graph, 'SYSTEM_WORKFLOW_CYCLE', 'В последовательности есть цикл зависимостей')
 
 
 def snapshot_workflow(planner, system):
