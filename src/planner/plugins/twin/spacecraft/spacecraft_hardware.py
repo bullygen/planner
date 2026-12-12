@@ -16,6 +16,51 @@ from planner.plugins.twin.spacecraft.spacecraft_links import channel_bindings
 KINDS = ('cryocooler_failure', 'one_receiver_group_failure', 'formatter_storage_group_failure', *CHANNEL_FAULTS)
 
 
+def nonnegative(value, field):
+    """Инженерные входы не принимают bool, NaN, бесконечности и строковые числа."""
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise PlannerError("PHYSICAL_INPUT_INVALID", "Нужно конечное неотрицательное число", field=field)
+    return value
+
+
+def piecewise_value(profile, time_s):
+    """Кусочно-постоянный инженерный профиль; запрещены дырки и неявная экстраполяция."""
+    matches = [p for p in profile if p["start_s"] <= time_s < p["end_s"]]
+    if len(matches) != 1:
+        raise PlannerError("PHYSICAL_INPUT_MISSING", "Профиль не покрывает интервал единственным значением", time_s=time_s)
+    return float(matches[0]["value"])
+
+
+def profile_edges(profile, horizon_s):
+    """Проверить весь профиль до интегрирования, включая пересечения между узлами."""
+    for item in profile:
+        for key in ("start_s", "end_s"):
+            if type(item[key]) not in (float, int) or not math.isfinite(item[key]):
+                raise PlannerError("PHYSICAL_INPUT_INVALID", "Границы профиля должны быть конечными")
+        if item["start_s"] >= item["end_s"]:
+            raise PlannerError("PHYSICAL_INPUT_INVALID", "Интервал профиля должен иметь положительную длину")
+        nonnegative(item["value"], "profile.value")
+    covered, edges = 0., set()
+    for item in sorted(profile, key=lambda p: p["start_s"]):
+        start, finish = max(0., item["start_s"]), min(horizon_s, item["end_s"])
+        if finish <= start:
+            continue
+        if start != covered:
+            raise PlannerError("PHYSICAL_INPUT_MISSING", "Профиль содержит разрыв или перекрытие", time_s=covered)
+        covered = finish
+        edges.update((start, finish))
+    if covered != horizon_s:
+        raise PlannerError("PHYSICAL_INPUT_MISSING", "Профиль не покрывает горизонт", time_s=covered)
+    return edges
+
+
+def fault_profile(profile, horizon_s):
+    """Validate all intervals of the declared fault load before integration."""
+    if not isinstance(profile, list) or any(not isinstance(row, dict) or set(row) != {'start_s', 'end_s', 'value'} for row in profile):
+        raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужен профиль мощности start_s/end_s/value в W')
+    return profile_edges(profile, horizon_s)
+
+
 def cryocooler_available(configuration):
     """Явный флаг 4-K контура; строка 'false' не означает работающий холодильник."""
     resources = configuration.get('resources')
@@ -29,10 +74,14 @@ def cryocooler_available(configuration):
 
 def compile_events(scenario, failures, *, schedule=None, prefix=False):
     """Проверить события до интегрирования; prefix не меняет исходную ось времени."""
-    times = {}
+    return hardware_timeline(scenario, failures, schedule=schedule, prefix=prefix)[0]
+
+
+def hardware_timeline(scenario, failures, *, schedule=None, prefix=False):
+    """Return ordered events and the integration boundaries of their power profiles."""
+    times, edges = {}, set()
     groups = len(scenario.config['resources']['storage']['capacity_bytes'])
     receiver_groups = declared_receiver_groups(scenario.config['resources'].get('formatter', {}))
-    from planner.plugins.twin.spacecraft.spacecraft_resources import _profile_edges
     for event in failures:
         if not isinstance(event, dict) or event.get('type') not in KINDS:
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Неизвестный аппаратный отказ')
@@ -56,10 +105,7 @@ def compile_events(scenario, failures, *, schedule=None, prefix=False):
             value = event['group_indices']
             if not isinstance(value, list) or not value or any(type(i) is not int or not 0 <= i < groups for i in value) or len(set(value)) != len(value):
                 raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужны уникальные индексы существующих групп SSD, начиная с 0')
-        profile = event['load_w']
-        if not isinstance(profile, list) or any(not isinstance(row, dict) or set(row) != {'start_s', 'end_s', 'value'} for row in profile):
-            raise PlannerError('SPACECRAFT_FAULT_INVALID', 'load_w — полный кусочно-постоянный профиль мощности в W')
-        _profile_edges(profile, scenario.horizon_s)
+        edges.update(fault_profile(event['load_w'], scenario.horizon_s))
     if schedule is not None and failures:
         from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
         for action in schedule.actions:
@@ -69,7 +115,8 @@ def compile_events(scenario, failures, *, schedule=None, prefix=False):
                 raise PlannerError('STORAGE_LINEAGE_INPUT_MISSING', 'Для аппаратного отказа наблюдение требует явной модели recording_streams; [] означает явно заданное отсутствие записи в SSD', action_id=action.name)
             for stream in action.parameters.get('recording_streams', []):
                 stream_band(action, stream)
-    return sorted(failures, key=lambda event: event['at_s'])
+    edges.update(times)
+    return sorted(failures, key=lambda event: event['at_s']), edges
 
 
 def disabled_bands(events, time_s, *, cryogenic=('GP4', 'GP5')):

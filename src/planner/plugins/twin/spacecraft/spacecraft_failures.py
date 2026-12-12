@@ -12,10 +12,12 @@ import math
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.spacecraft_masks import KINDS as DATA_FAULTS
 from planner.plugins.science.spacecraft.spacecraft_masks import compile_events
-from planner.plugins.twin.spacecraft.spacecraft_hardware import KINDS as HARDWARE_FAULTS
+from planner.plugins.twin.spacecraft.spacecraft_hardware import (
+    KINDS as HARDWARE_FAULTS, compile_events as compile_hardware, fault_profile, piecewise_value,
+)
 from planner.plugins.twin.spacecraft.spacecraft_links import STATION_FAULT
 from planner.plugins.twin.spacecraft.spacecraft_links import compile_station_events
-from planner.plugins.twin.spacecraft.spacecraft_dump_failures import KIND as DUMP_FAULT
+from planner.domain.propulsion import DUMP_FAILURE_KIND as DUMP_FAULT, compile_events as compile_dumps
 from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND as PARAMETER_FAULT
 from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import sampling_override
 
@@ -47,14 +49,6 @@ def _number(value, field):
     if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
         raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужен конечный неотрицательный параметр', field=field)
     return value
-
-
-def _profile(value, horizon):
-    """Тот же контракт покрытия, который использует ресурсный интегратор."""
-    if not isinstance(value, list) or any(not isinstance(row, dict) or set(row) != {'start_s', 'end_s', 'value'} for row in value):
-        raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужен профиль мощности start_s/end_s/value в W')
-    from planner.plugins.twin.spacecraft.spacecraft_resources import _profile_edges
-    return _profile_edges(value, horizon)
 
 
 def compile_failures(scenario, failures, *, schedule=None, registry=None):
@@ -119,8 +113,7 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
                 if set(fault) != {'type', 'solar_generation_w'}:
                     raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Для явной мощности задайте solar_generation_w')
                 value, original = fault['solar_generation_w'], resources['solar_generation_w']
-                edges = sorted(_profile(value, scenario.horizon_s) | _profile(original, scenario.horizon_s))
-                from planner.plugins.twin.spacecraft.spacecraft_resources import piecewise_value
+                edges = sorted(fault_profile(value, scenario.horizon_s) | fault_profile(original, scenario.horizon_s))
                 if any(piecewise_value(value, (a+b)/2) > piecewise_value(original, (a+b)/2) for a, b in pairwise(edges)):
                     raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Сниженная мощность не может превышать исходную на части горизонта')
                 operations.append((['resources', 'solar_generation_w'], value))
@@ -139,20 +132,16 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
             operations.extend((['resources', 'battery', key], battery[key]) for key in sorted(fault.keys() - {'type'}))
     if data_events:
         operations.append((['observation_failures'], [*scenario.config.get('observation_failures', []), *data_events]))
-    if hardware_events:
-        from planner.plugins.twin.spacecraft.spacecraft_hardware import compile_events as compile_hardware
-        compile_hardware(scenario, hardware_events, schedule=schedule)
-        events = [*scenario.config.get('hardware_failures', []), *hardware_events]
-        operations.append((['hardware_failures'], compile_hardware(scenario, events, schedule=schedule, prefix=True)))
-    if station_events:
-        compile_station_events(scenario, station_events, schedule=schedule)
-        events = [*scenario.config.get('ground_station_unavailability', []), *station_events]
-        operations.append((['ground_station_unavailability'], compile_station_events(scenario, events, schedule=schedule, prefix=True)))
-    if dump_events:
-        from planner.plugins.twin.spacecraft.spacecraft_dump_failures import compile_events as compile_dumps
-        compile_dumps(scenario, dump_events, schedule=schedule)
-        events = [*scenario.config.get('dump_stabilization_failures', []), *dump_events]
-        operations.append((['dump_stabilization_failures'], compile_dumps(scenario, events, schedule=schedule, prefix=True)))
+    for field, added, validate in (
+        ('hardware_failures', hardware_events, compile_hardware),
+        ('ground_station_unavailability', station_events, compile_station_events),
+        ('dump_stabilization_failures', dump_events, compile_dumps),
+    ):
+        if added:
+            # Only new events must be in the future. Check the combined history for conflicts.
+            validate(scenario, added, schedule=schedule)
+            events = [*scenario.config.get(field, []), *added]
+            operations.append(([field], validate(scenario, events, schedule=schedule, prefix=True)))
     # Доступность наблюдений и аппаратуры ограничивает L2/L3 и при выключенной науке.
     # Если L4 выбран, он обязан подтвердить поддержку соответствующих масок данных.
     if registry is not None and scenario.profile.observation and (data_events or hardware_events or station_events):

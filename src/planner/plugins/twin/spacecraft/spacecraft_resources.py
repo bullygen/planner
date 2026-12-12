@@ -21,6 +21,10 @@ from planner.physics.instrumentation.instrument_bands import declared_receiver_g
 from planner.physics.spacecraft.solar import solar_array_power
 from planner.errors import PlannerError
 from planner.plugins.twin.spacecraft import _resource_core
+from planner.plugins.twin.spacecraft.spacecraft_hardware import (
+    cryocooler_available, data_losses, disabled_bands, hardware_timeline,
+    nonnegative, piecewise_value, profile_edges,
+)
 from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
 from planner.plugins.twin.spacecraft.spacecraft_downlink import transfer_flows
 from planner.plugins.twin.spacecraft.spacecraft_downlink import transmitted_volumes
@@ -29,13 +33,6 @@ AUTHORITATIVE_MODE_POWER_W = {
     ("GP2",): 640., ("GP3",): 1248., ("GP4",): 1248., ("GP5",): 1248.,
     ("GP2", "GP4", "GP5"): 3060., ("GP3", "GP4", "GP5"): 3624.,
 }
-
-
-def _nonnegative(value, field):
-    """Инженерные входы не принимают bool, NaN, бесконечности и строковые числа."""
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-        raise PlannerError("PHYSICAL_INPUT_INVALID", "Нужно конечное неотрицательное число", field=field)
-    return value
 
 
 def _routing(fractions, groups):
@@ -59,12 +56,12 @@ class FormatterComponentPowerModel:
         explicit = self.configuration.get("authoritative_mode_power_w", {})
         label = "+".join(key)
         if label in explicit:
-            return {"power_w": _nonnegative(explicit[label], label), "status": "authoritative", "source": "project"}
+            return {"power_w": nonnegative(explicit[label], label), "status": "authoritative", "source": "project"}
         if key in AUTHORITATIVE_MODE_POWER_W:
             return {"power_w": AUTHORITATIVE_MODE_POWER_W[key], "status": "authoritative",
                     "source": "vision_svlbi: аппаратные агрегаты; требует flight confirmation"}
         if not key:
-            return {"power_w": _nonnegative(self.configuration["idle_power_w"], "idle_power_w"), "status": "configured", "source": "project"}
+            return {"power_w": nonnegative(self.configuration["idle_power_w"], "idle_power_w"), "status": "configured", "source": "project"}
         counts = self.configuration.get("component_counts_by_mode", {}).get(label)
         if counts is None:
             raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужен component inventory неизвестного режима", mode=label)
@@ -73,8 +70,8 @@ class FormatterComponentPowerModel:
             raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужны состав режима и мощности всех его компонентов", mode=label)
         if any(type(value) is not int or value < 0 for value in counts.values()):
             raise PlannerError("PHYSICAL_INPUT_INVALID", "Количество устройств — целое неотрицательное число")
-        power = sum(value * _nonnegative(unit_power[name], name) for name, value in counts.items())
-        return {"power_w": _nonnegative(power, label),
+        power = sum(value * nonnegative(unit_power[name], name) for name, value in counts.items())
+        return {"power_w": nonnegative(power, label),
                 "status": "derived", "source": "component_inventory"}
 
 
@@ -103,7 +100,7 @@ def recording_rates(streams, groups, *, parameter_registry=None):
         if (type(fs) not in (float, int) or not math.isfinite(fs) or fs <= 0
                 or type(channels) is not int or channels <= 0):
             raise PlannerError("SAMPLING_INVALID", "Частота дискретизации и число потоков положительны")
-        rate = _nonnegative(fs * stream["bits_per_sample"] * channels * (2 if stream["representation"] == "iq" else 1) / 8, "recording_rate")
+        rate = nonnegative(fs * stream["bits_per_sample"] * channels * (2 if stream["representation"] == "iq" else 1) / 8, "recording_rate")
         rates += routing * rate
         if not np.isfinite(rates).all():
             raise PlannerError("SAMPLING_INVALID", "Переполнение суммарной скорости записи")
@@ -119,41 +116,10 @@ def unique_downlink_rate(channels_bps, mode):
     if not channels_bps or any(type(x) not in (float, int) or x <= 0 or not math.isfinite(x) for x in channels_bps):
         raise PlannerError("DOWNLINK_INVALID", "Нужны положительные пропускные способности")
     if mode == "independent":
-        return _nonnegative(sum(channels_bps) / 8, "downlink_rate")
+        return nonnegative(sum(channels_bps) / 8, "downlink_rate")
     if mode == "duplicate":
         return min(channels_bps) / 8
     raise PlannerError("DOWNLINK_INVALID", "Укажите independent или duplicate")
-
-
-def piecewise_value(profile, time_s):
-    """Кусочно-постоянный инженерный профиль; запрещены дырки и неявная экстраполяция."""
-    matches = [p for p in profile if p["start_s"] <= time_s < p["end_s"]]
-    if len(matches) != 1:
-        raise PlannerError("PHYSICAL_INPUT_MISSING", "Профиль не покрывает интервал единственным значением", time_s=time_s)
-    return float(matches[0]["value"])
-
-
-def _profile_edges(profile, horizon_s):
-    """Проверить весь профиль до интегрирования, включая пересечения между узлами."""
-    for item in profile:
-        for key in ("start_s", "end_s"):
-            if type(item[key]) not in (float, int) or not math.isfinite(item[key]):
-                raise PlannerError("PHYSICAL_INPUT_INVALID", "Границы профиля должны быть конечными")
-        if item["start_s"] >= item["end_s"]:
-            raise PlannerError("PHYSICAL_INPUT_INVALID", "Интервал профиля должен иметь положительную длину")
-        _nonnegative(item["value"], "profile.value")
-    covered, edges = 0., set()
-    for item in sorted(profile, key=lambda p: p["start_s"]):
-        start, finish = max(0., item["start_s"]), min(horizon_s, item["end_s"])
-        if finish <= start:
-            continue
-        if start != covered:
-            raise PlannerError("PHYSICAL_INPUT_MISSING", "Профиль содержит разрыв или перекрытие", time_s=covered)
-        covered = finish
-        edges.update((start, finish))
-    if covered != horizon_s:
-        raise PlannerError("PHYSICAL_INPUT_MISSING", "Профиль не покрывает горизонт", time_s=covered)
-    return edges
 
 
 def resource_intervals(horizon_s, quantum_s, event_edges):
@@ -215,7 +181,6 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     validate_attached_passport(schedule.scenario)
     from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
     thermal = validate_thermal(schedule.scenario)
-    from planner.plugins.twin.spacecraft.spacecraft_hardware import cryocooler_available
     cryo_available = cryocooler_available(schedule.scenario.config)
     config = schedule.scenario.config["resources"]
     from planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
@@ -249,13 +214,12 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         raise PlannerError("TIME_INVALID", "Шаг ресурсного интегратора положителен")
     from planner.plugins.twin.spacecraft.spacecraft_reception import ReceiverAdmissions
     reception = ReceiverAdmissions(schedule, receiver_admissions) if receiver_admissions is not None else None
-    edges = reception.edges if reception is not None else set()
-    from planner.plugins.twin.spacecraft.spacecraft_hardware import compile_events
-    from planner.plugins.twin.spacecraft.spacecraft_hardware import disabled_bands
-    from planner.plugins.twin.spacecraft.spacecraft_hardware import data_losses
     from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
     from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
-    hardware = compile_events(schedule.scenario, schedule.scenario.config.get('hardware_failures', []), schedule=schedule, prefix=True)
+    hardware, edges = hardware_timeline(schedule.scenario, schedule.scenario.config.get('hardware_failures', []),
+                                        schedule=schedule, prefix=True)
+    if reception is not None:
+        edges.update(reception.edges)
     from planner.plugins.twin.spacecraft.spacecraft_links import compile_station_events
     from planner.plugins.twin.spacecraft.spacecraft_links import channel_states
     stations = compile_station_events(schedule.scenario, schedule.scenario.config.get('ground_station_unavailability', []),
@@ -265,9 +229,6 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLOCK, delivery_clock
     clock = delivery_clock(schedule.scenario)
     lineage = StorageLineage(used, delivery_clock=clock) if hardware or storage.get('fifo_tracking', False) or clock['configured'] or readout_policy is not None else None
-    for event in hardware:
-        edges.add(event['at_s'])
-        edges.update(_profile_edges(event['load_w'], end))
     from planner.plugins.twin.spacecraft.spacecraft_propulsion import native_propellant_history
     propulsion = native_propellant_history(schedule, native_telemetry)
     if propulsion:
@@ -277,7 +238,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         edges.update((action.start_s, action.get_end_s()))
     solar_profile, solar_provenance = _solar_profile(config, end)
     for profile in (solar_profile, config["base_power_w"]):
-        edges.update(_profile_edges(profile, end))
+        edges.update(profile_edges(profile, end))
     trace, violations, final_row = [], [], {}
     sample_count, violation_count, violation_counts = 0, 0, {}
     severity_counts = {"hard": 0, "soft": 0, "unknown": 0}
