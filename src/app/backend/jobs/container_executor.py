@@ -7,11 +7,10 @@ binds a launcher attempt and requires a verified stop receipt before collection.
 import math
 import os
 import time
-import uuid
 from pathlib import Path
 
 from aps_app.jobs.bundle import prepare_bundle, read_json, verify_bundle
-from aps_app.launcher.protocol import attempt_identity, sign_request, verify_response
+from aps_app.launcher.protocol import attempt_identity, bounded_json, load_key, send_request
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
 
@@ -30,12 +29,7 @@ class ContainerExecutor:
 
     @classmethod
     def from_config(cls, path):
-        from aps_app.launcher.__main__ import bounded_json
-        from aps_app.launcher.controller import Launcher
-        from aps_app.launcher.podman import PodmanDriver
         from aps_app.launcher.policy import LaunchPolicy
-        from aps_app.launcher.protocol import load_key
-        from aps_app.launcher.store import LaunchStore
         value = bounded_json(Path(path), 65536)
         common = {'format_id', 'policy', 'key_file', 'profile_id'}
         if (not isinstance(value, dict) or set(value) not in (common | {'state'}, common | {'socket'})
@@ -45,17 +39,17 @@ class ContainerExecutor:
             raise PlannerError('LAUNCH_CONFIG_INVALID', 'Нужна серверная конфигурация launcher с абсолютными путями')
         policy, key = LaunchPolicy(bounded_json(Path(value['policy']), 1024**2)), load_key(value['key_file'])
         if 'socket' in value:
-            from aps_app.launcher.socket_transport import SocketLauncher
+            from aps_app.launcher.protocol.socket_transport import SocketLauncher
             launcher = SocketLauncher(policy, key, value['socket'])
         else:
+            from aps_app.launcher.controller import Launcher
+            from aps_app.launcher.podman import PodmanDriver
+            from aps_app.launcher.store import LaunchStore
             launcher = Launcher(policy, LaunchStore(value['state']), PodmanDriver(), key)
         return cls(launcher, profile_id=value['profile_id'])
 
     def call(self, binding, action):
-        now = time.time()
-        payload = binding | {'action': action, 'nonce': uuid.uuid4().hex, 'issued_at': now, 'expires_at': now + 60}
-        packet = self.launcher.handle(sign_request(payload, self.launcher.key))
-        receipt = verify_response(packet, payload, self.launcher.key)
+        receipt = send_request(self.launcher, binding, action, ttl=60)
         if (receipt.get('job_id') != binding['job_id'] or receipt.get('generation') != binding['generation']
                 or receipt.get('phase') not in {'ADMITTED', 'CREATING', 'CREATED', 'STARTING', 'RUNNING', 'STOPPING', 'STOPPED'}):
             raise PlannerError('LAUNCH_RESPONSE_INVALID', 'Receipt относится к другой попытке')

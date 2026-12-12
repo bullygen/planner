@@ -6,11 +6,10 @@ import os
 import re
 import stat
 import time
-import uuid
 from pathlib import Path
 
-from aps_app.launcher.protocol import load_key, sign_request, verify_response
-from aps_app.launcher.socket_transport import SocketLauncher
+from aps_app.launcher.protocol import load_key, send_request
+from aps_app.launcher.protocol.socket_transport import SocketLauncher
 from aps_app.workspaces.launch import WorkspacePolicy
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, atomic_write
@@ -48,10 +47,7 @@ class WorkspaceProvisioner:
         return cls(registry, launcher, values['profile_id'], values['environment_digest'], values['max_running'])
 
     def _request(self, binding, action):
-        now = time.time()
-        request = {**binding, 'action': action, 'issued_at': now, 'expires_at': now + 30, 'nonce': uuid.uuid4().hex}
-        response = self.launcher.handle(sign_request(request, self.launcher.key))
-        return verify_response(response, request, self.launcher.key)
+        return send_request(self.launcher, binding, action, ttl=30)
 
     def _stage(self, service, project, actor, workspace, generation):
         policy = self.launcher.policy

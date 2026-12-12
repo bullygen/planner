@@ -1,6 +1,7 @@
 """A real Unix socket transports ordinary launcher receipts and durable stop/retry state."""
 
 import json
+import sys
 import threading
 import time
 from uuid import uuid4
@@ -12,12 +13,12 @@ from aps_app.launcher.controller import Launcher
 from aps_app.launcher.podman import PodmanDriver
 from aps_app.launcher.policy import LaunchPolicy
 from aps_app.launcher.protocol import load_key, sign_request, verify_response
-from aps_app.launcher.socket_transport import listening
+from aps_app.launcher.protocol.socket_transport import listening
 from aps_app.launcher.store import LaunchStore
 from planner.errors import PlannerError
 
 
-def test_unix_transport_preserves_signed_stop_and_read_after_restart(tmp_path, policy, request_payload):
+def test_unix_transport_preserves_signed_stop_and_read_after_restart(tmp_path, policy, request_payload, monkeypatch):
     path = tmp_path/'ipc'/'aps.sock'
     keyfile, policyfile = tmp_path/'key', tmp_path/'policy.json'
     keyfile.write_bytes(b'ab'*32)
@@ -27,6 +28,7 @@ def test_unix_transport_preserves_signed_stop_and_read_after_restart(tmp_path, p
     coord = tmp_path/'coordinator.json'
     coord.write_text(json.dumps({'format_id':'aps-coordinator-launcher-1.0', 'socket':str(path),
                                 'policy':str(policyfile),'key_file':str(keyfile),'profile_id':'cpu'}))
+    monkeypatch.setitem(sys.modules, 'aps_app.launcher.__main__', None)
     client = ContainerExecutor.from_config(coord).launcher
     state = tmp_path/'state'
     for action in ('stop','inspect'):

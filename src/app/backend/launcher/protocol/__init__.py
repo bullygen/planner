@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import time
+import uuid
 from pathlib import Path
 
 from planner.errors import PlannerError
@@ -16,6 +17,14 @@ CONTEXT = b'aps-launcher-request-1.0\0'
 RESPONSE_CONTEXT = b'aps-launcher-response-1.0\0'
 FIELDS = {'format_id', 'action', 'job_id', 'generation', 'request_sha256', 'environment_digest',
           'profile_id', 'volumes', 'limits', 'issued_at', 'expires_at', 'nonce'}
+
+
+def bounded_json(path, maximum):
+    with path.open('rb') as stream:
+        content = stream.read(maximum + 1)
+    if len(content) > maximum:
+        raise PlannerError('LAUNCH_REQUEST_TOO_LARGE', 'Файл превышает допустимый размер')
+    return json.loads(content)
 
 
 def canonical(value):
@@ -113,3 +122,11 @@ def verify_response(packet, request, key):
         return value['receipt']
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError('LAUNCH_RESPONSE_INVALID', 'Ответ launcher не соответствует подписанному запросу') from error
+
+
+def send_request(launcher, binding, action, *, ttl):
+    """Sign one attempt and verify that the receipt belongs to this request."""
+    now = time.time()
+    payload = {**binding, 'action': action, 'issued_at': now, 'expires_at': now + ttl, 'nonce': uuid.uuid4().hex}
+    packet = launcher.handle(sign_request(payload, launcher.key))
+    return verify_response(packet, payload, launcher.key)

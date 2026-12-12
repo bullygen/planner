@@ -8,17 +8,9 @@ from pathlib import Path
 from aps_app.launcher.controller import Launcher
 from aps_app.launcher.podman import PodmanDriver
 from aps_app.launcher.policy import LaunchPolicy
-from aps_app.launcher.protocol import load_key
+from aps_app.launcher.protocol import bounded_json, load_key
 from aps_app.launcher.store import LaunchStore
 from planner.errors import PlannerError
-
-
-def bounded_json(path, maximum):
-    with path.open('rb') as stream:
-        content = stream.read(maximum + 1)
-    if len(content) > maximum:
-        raise PlannerError('LAUNCH_REQUEST_TOO_LARGE', 'Файл превышает допустимый размер')
-    return json.loads(content)
 
 
 def main():
@@ -39,7 +31,7 @@ def main():
             policy, driver = LaunchPolicy(settings), PodmanDriver()
         launcher = Launcher(policy, LaunchStore(args.state), driver, load_key(args.key_file))
         if args.listen is not None:
-            from aps_app.launcher.socket_transport import listening
+            from aps_app.launcher.protocol.socket_transport import listening
             with listening(args.listen, launcher) as server:
                 server.serve_forever()
             return 0
