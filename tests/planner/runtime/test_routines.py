@@ -1,6 +1,7 @@
 """Применение процедур: метаданные, малые domains GDS и подменённый L3; без миссий."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -63,8 +64,12 @@ def test_schema_standard_keywords_and_no_external_references():
 @pytest.mark.parametrize("scenario", ["antennaarray", "spacecraft", "svlbi"])
 def test_instantiation_is_a_new_snapshot_and_uses_explicit_models(scenario):
     intent, definition, engines = fixture(scenario)
+    from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
+
     original = intent.to_dict()
-    result = instantiate(intent, definition, engines)
+    with patch.object(InstrumentAdapter, "validate", wraps=InstrumentAdapter.validate) as validate:
+        result = instantiate(intent, definition, engines)
+    assert validate.call_count == (0 if scenario == "antennaarray" else 1)
     assert intent.to_dict() == original
     goal = result.goals.get("created")
     assert goal.duration_s == 2. and goal.provenance["routine"]["definition_hash"]

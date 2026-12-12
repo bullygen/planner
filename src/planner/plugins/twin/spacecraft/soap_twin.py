@@ -31,28 +31,33 @@ from planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_tra
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 
 
+def soap_action(action, start_s):
+    """Проверить цель или назначенное действие и получить одну команду SOAP."""
+    InstrumentAdapter.validate(action)
+    adapter = action.parameters.get("soap")
+    if adapter is None:
+        raise PlannerError("ROUTINE_ADAPTER_MISSING", "Для routine нужно отображение на SoapAction", action=action.name)
+    kind = adapter["kind"]
+    if kind == "none":
+        return None
+    if kind == "stop":
+        return SoapAction.stop(start_s, action.duration_s)
+    if kind == "scan":
+        return SoapAction.scan(start_s, action.duration_s, adapter["velocity_rad_s"])
+    if kind == "slew":
+        return SoapAction.slew(start_s, action.duration_s, adapter["quaternion_wxyz"])
+    if kind == "dump":
+        return SoapAction.dump(start_s, action.duration_s)
+    raise PlannerError("ROUTINE_ADAPTER_MISSING", "Неизвестное действие SOAP")
+
+
 def action_sequence(schedule):
-    """Преобразовать явные routine adapter параметры, не угадывая длительность slew."""
+    """Сохранить порядок начала действий, включая равные времена."""
     actions = []
     for action in sorted(schedule.actions, key=lambda a: a.start_s):
-        InstrumentAdapter.validate(action)
-        adapter = action.parameters.get("soap")
-        if adapter is None:
-            raise PlannerError("ROUTINE_ADAPTER_MISSING", "Для routine нужно отображение на SoapAction", action=action.name)
-        kind = adapter["kind"]
-        if kind == "none":
-            continue
-        if kind == "stop":
-            item = SoapAction.stop(action.start_s, action.duration_s)
-        elif kind == "scan":
-            item = SoapAction.scan(action.start_s, action.duration_s, adapter["velocity_rad_s"])
-        elif kind == "slew":
-            item = SoapAction.slew(action.start_s, action.duration_s, adapter["quaternion_wxyz"])
-        elif kind == "dump":
-            item = SoapAction.dump(action.start_s, action.duration_s)
-        else:
-            raise PlannerError("ROUTINE_ADAPTER_MISSING", "Неизвестное действие SOAP")
-        actions.append(item)
+        command = soap_action(action, action.start_s)
+        if command is not None:
+            actions.append(command)
     return actions
 
 

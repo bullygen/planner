@@ -1,6 +1,5 @@
 """L2 spacecraft/svlbi: процедуры существующего SOAP и модели ресурсов КА."""
 
-from planner.domain import Action
 from planner.errors import PlannerError
 from planner.plugins.scheduler.routine_common import build_goal
 from planner.plugins.scheduler.routine_common import require_condition_capability
@@ -42,15 +41,11 @@ class SoapActionRoutine:
         goal.parameters = {**goal.parameters, "soap": mapping, "produces_observations": science}
         if "spacecraft" not in goal.resources:
             raise PlannerError("ROUTINE_RESOURCE_INVALID", "Процедура SOAP должна занимать spacecraft")
-        from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
-        action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind,
-            target_id=goal.target_id, start_s=0., duration_s=goal.duration_s,
-            resources=goal.resources, parameters=goal.parameters)
-        InstrumentAdapter.validate(action)
-        from types import SimpleNamespace
-        from planner.plugins.twin.spacecraft.soap_twin import action_sequence
+        from planner.plugins.twin.spacecraft.soap_twin import soap_action
         try:
-            action_sequence(SimpleNamespace(actions=[action]))
+            soap_action(goal, 0.)
+        except PlannerError:
+            raise
         except (KeyError, TypeError, ValueError) as error:
             raise PlannerError("ROUTINE_PARAMETERS_INVALID", "Неполные параметры native команды SOAP") from error
         require_condition_capability(goal, engines.resolve("twin", scenario))

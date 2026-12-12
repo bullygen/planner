@@ -3,7 +3,7 @@
 import math
 from copy import deepcopy
 
-from planner.domain import Action, ObservationGoal
+from planner.domain import ObservationGoal
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import unit_direction
 from planner.physics.spacecraft.orientation import attitude_for_target
@@ -98,6 +98,5 @@ scientific_value, priority, urgency независимы; partial science явн
                            resources=list(dict.fromkeys(["spacecraft", *resources])), priority=source["priority"],
                            optional=optional, parameters=params, provenance=goal_catalogue_provenance(source))
     pointing_reference(params, duration_s)
-    InstrumentAdapter.validate(Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=mode,
-                                      start_s=0., duration_s=duration_s, resources=goal.resources, parameters=params))
+    InstrumentAdapter.validate(goal)
     return goal
