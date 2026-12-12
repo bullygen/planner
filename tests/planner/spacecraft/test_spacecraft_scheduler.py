@@ -178,6 +178,20 @@ def test_explicit_idle_holds_are_replayed_saved_and_rebuilt_by_repair():
     assert [a.to_dict() for a in repaired.actions] == [a.to_dict() for a in result.actions]
     assert source.to_dict() == original
 
+    # При переносе наблюдения прежнее удержание заканчивается слишком рано.
+    result.goals.get('obs-1').windows = [TimeWindow(name='later', start_s=15., end_s=17.)]
+    original = result.to_dict()
+    feedback = DynamicConstraintFeedback(name='local')
+    for selected in (['obs-1'], None):
+        local = solver.repair(result, feedback, window_s=[7., 20.], goal_ids=selected)
+        assert local.status == 'FEASIBLE'
+        assert local.diagnostics['gds_grid_cells'] == 13
+        assert [(a.start_s, a.get_end_s()) for a in local.actions if a.kind == 'attitude_hold'] == [(2., 5.), (9., 15.)]
+        assert [a.to_dict() for a in local.actions] == [a.to_dict() for a in model.calls[-1].actions]
+    with pytest.raises(PlannerError, match='PLANNING_WINDOW_INVALID'):
+        solver.repair(result, feedback, window_s=[7., 20.], goal_ids=[holds[1].goal_id])
+    assert result.to_dict() == original
+
 
 def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
     """Незаданный режим сохраняет прежнее поведение; scan не получает stop на стыке."""

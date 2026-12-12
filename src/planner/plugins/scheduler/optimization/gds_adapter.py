@@ -719,36 +719,34 @@ class GdsScheduler:
         if window_s is not None and (not isinstance(window_s, (list, tuple)) or len(window_s) != 2):
             raise PlannerError("PLANNING_WINDOW_INVALID", "window_s содержит начало и конец в секундах")
         fixed = [a for a in schedule.actions if a.locked or a.start_s < past]
-        fixed_ids = {a.goal_id for a in fixed}
+        # При повторе цели сверяем длительность с первым закреплённым действием.
+        fixed_durations = {a.goal_id: a.duration_s for a in reversed(fixed)}
         from planner.plugins.scheduler.window import PlanningWindow
         if quantum_s is not None and window_s is None:
             raise PlannerError("PLANNING_WINDOW_INVALID", "Локальный шаг требует window_s")
         window = PlanningWindow.prepare(schedule, *window_s, goal_ids=goal_ids, quantum_s=quantum_s) if window_s is not None else None
         preserved_ids = {a.goal_id for a in window.preserved} if window else set()
+        from planner.plugins.scheduler.spacecraft.spacecraft_controls import generated_control
         goals = type(schedule.goals)(name=schedule.goals.name)
-        for goal in schedule.goals.get_items():
-            # Свободные автопереходы строятся заново, frozen/past остаются явными.
-            if not (goal.parameters.get("generated_transition") or goal.parameters.get("generated_idle_hold")) or goal.name in fixed_ids | preserved_ids:
-                goals.add(goal.clone())
+        goals.add([g for g in schedule.goals.get_items()
+                   if g.name in fixed_durations or g.name in preserved_ids or not generated_control(g)])
         for name, duration in feedback.realized_durations.items():
-            if window and name in preserved_ids and duration > schedule.goals.get(name).duration_s + 1e-8:
+            if name in preserved_ids and duration > schedule.goals.get(name).duration_s + 1e-8:
                 raise PlannerError("WINDOW_FEEDBACK_OUTSIDE", "Feedback требует расширить окно поиска до затронутой цели", goal=name)
-            if name in fixed_ids and duration > next(a.duration_s for a in fixed if a.goal_id == name) + 1e-8:
+            if name in fixed_durations and duration > fixed_durations[name] + 1e-8:
                 raise PlannerError("LOCKED_PLAN", "Feedback требует изменить длительность зафиксированного действия", goal=name)
-            if name not in {goal.name for goal in goals.get_items()}:
-                if name not in {goal.name for goal in schedule.goals.get_items()
-                                if goal.parameters.get("generated_transition") or goal.parameters.get("generated_idle_hold")}:
-                    raise PlannerError("FEEDBACK_GOAL_UNKNOWN", "Feedback ссылается на неизвестную цель", goal=name)
-                continue  # этот свободный автопереход будет рассчитан заново
-            goals.get(name).duration_s = max(goals.get(name).duration_s, duration)
+            goal = goals.get_all().get(name)
+            if goal is not None:
+                goal.duration_s = max(goal.duration_s, duration)
+            elif name not in schedule.goals.get_all():
+                raise PlannerError("FEEDBACK_GOAL_UNKNOWN", "Feedback ссылается на неизвестную цель", goal=name)
         scenario = schedule.scenario.clone()
         scenario.config = dict(scenario.config, locked_actions=[a.to_dict() for a in fixed])
         # Locked windows становятся hard domains; immutable past тоже фиксируется.
         from planner.domain import TimeWindow
-        for action in schedule.actions:
-            if action.locked or action.start_s < scenario.config.get("past_until_s", 0):
-                goal = goals.get(action.goal_id)
-                goal.windows = [TimeWindow(name="locked", start_s=action.start_s, end_s=action.get_end_s())]
+        for action in fixed:
+            goal = goals.get(action.goal_id)
+            goal.windows = [TimeWindow(name="locked", start_s=action.start_s, end_s=action.get_end_s())]
         from planner.domain.plans import schedule_approximation
         # A goal-order policy predicts a permutation. Its decoder timestamps only
         # describe the structural prefix. Use the twin to place that permutation.

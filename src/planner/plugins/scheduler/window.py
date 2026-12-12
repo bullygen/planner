@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from planner.domain import Goals, ScheduleCandidate
 from planner.errors import PlannerError
+from planner.plugins.scheduler.spacecraft.spacecraft_controls import generated_control
 
 
 @dataclass
@@ -38,25 +39,25 @@ class PlanningWindow:
         crossing = [a.name for a in schedule.actions if a.start_s < start_s < a.get_end_s() or a.start_s < end_s < a.get_end_s()]
         if crossing:
             raise PlannerError("PLANNING_WINDOW_CUTS_ACTION", "Расширьте окно до границ пересекающих его действий", actions=crossing)
-        all_goals = {g.name for g in schedule.goals.get_items()}
+        goals = schedule.goals.get_all()
         selected = (set(goal_ids) if goal_ids is not None else
                     {a.goal_id for a in schedule.actions if start_s <= a.start_s < end_s and not a.locked
-                     and not a.parameters.get("generated_transition")})
-        if not selected or selected - all_goals or (goal_ids is not None and len(selected) != len(goal_ids)):
+                     and not generated_control(a)})
+        if not selected or not selected.issubset(goals) or (goal_ids is not None and len(selected) != len(goal_ids)):
             raise PlannerError("PLANNING_WINDOW_INVALID", "Выберите уникальные существующие цели для поиска в окне")
         for action in schedule.actions:
             if action.goal_id in selected and (action.locked or not start_s <= action.start_s < end_s):
                 raise PlannerError("LOCKED_PLAN", "Выбрано зафиксированное действие или действие за пределами окна", action=action.name)
-        if any(schedule.goals.get(g).parameters.get("generated_transition") for g in selected):
-            raise PlannerError("PLANNING_WINDOW_INVALID", "Выберите научную/служебную цель; её свободный автопереход пересчитается вместе с ней")
+        if any(generated_control(goals[g]) for g in selected):
+            raise PlannerError("PLANNING_WINDOW_INVALID", "Выберите цель наблюдения или обслуживания. APS пересчитает перенаведение и удержание.")
         preserved = []
         for action in schedule.actions:
             if action.goal_id in selected:
                 continue
-            if (action.parameters.get("generated_transition") and action.parameters.get("transition_to") in selected
-                    and not action.locked):
+            target = action.parameters.get("transition_to", action.parameters.get("hold_for"))
+            if not action.locked and generated_control(action) and target in selected:
                 if action.start_s < start_s:
-                    raise PlannerError("PLANNING_WINDOW_CUTS_TRANSITION", "Включите предшествующее перенаведение в окно поиска")
+                    raise PlannerError("PLANNING_WINDOW_CUTS_TRANSITION", "Включите предшествующее перенаведение или удержание в окно поиска")
                 continue
             preserved.append(action.clone())
         for action in preserved:
@@ -73,7 +74,7 @@ class PlanningWindow:
         actions = [a.clone() for a in self.preserved if a.get_end_s() <= self.start_s]
         goals = Goals(name="window-prefix-goals")
         for action in actions:
-            goals.add(self.source.goals.get(action.goal_id).clone())
+            goals.add(self.source.goals.get(action.goal_id))
         scenario = self.source.scenario.clone()
         scenario.horizon_s = max(scenario.time_quantum_s, self.start_s)
         if scenario.config.get('constraints'):

@@ -11,6 +11,11 @@ from planner.domain import Action
 from planner.errors import PlannerError
 
 
+def generated_control(item):
+    """Автоматическое перенаведение или удержание перед целевым действием."""
+    return item.parameters.get('generated_transition') or item.parameters.get('generated_idle_hold')
+
+
 def prepare_controls(intent, window=None):
     """Перед новым поиском удалить свободные автопереходы старого решения.
 
@@ -35,17 +40,13 @@ def prepare_controls(intent, window=None):
     protected.update(key for block in intent.blocks for key in block.goal_map.values())
     if window:
         protected.update(a.goal_id for a in window.preserved)
-    removed = {g.name for g in intent.goals.get_items() if g.name not in protected
-               and (g.parameters.get('generated_transition') or g.parameters.get('generated_idle_hold'))}
+    removed = [g.name for g in intent.goals.get_items() if g.name not in protected and generated_control(g)]
     if not removed and not added_fixed:
         return intent
     from planner.domain.plans import clone_search_intent
     result = clone_search_intent(intent)
-    goals = type(intent.goals)(name=intent.goals.name)
-    for goal in intent.goals.get_items():
-        if goal.name not in removed:
-            goals.add(goal)
-    result.goals = goals
+    for name in removed:
+        result.goals.remove(name)
     if added_fixed:
         result.scenario.config['locked_actions'] = deepcopy(list(fixed.values()))
     return result
