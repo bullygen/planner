@@ -32,6 +32,13 @@ PROJECT_DIRECTORIES = ("configs", "blocks", "plans", "runs", "objects/sha256", "
                        "exports", "tmp", "files", "trash")
 
 
+def project_tmp(root: Path) -> Path:
+    """Recreate empty scratch space on first write after a project transfer."""
+    directory = safe_path(root, "tmp")
+    directory.mkdir(exist_ok=True)
+    return directory
+
+
 def file_digest(path: Path) -> str:
     """Потоковый hash больших телеметрических файлов без загрузки в память."""
     with path.open("rb") as stream:
@@ -194,8 +201,7 @@ class ProjectStore:
         previous = (MissionProject.from_dict(json.loads((root / 'project.json').read_text()))
                     if (root / 'project.json').is_file() else None)
         validate_publications(project, previous=previous)
-        temporary = root / "tmp" / f"project-{uuid.uuid4().hex}.json"
-        temporary.parent.mkdir(exist_ok=True)
+        temporary = project_tmp(root) / f"project-{uuid.uuid4().hex}.json"
         try:
             Manipulator(base_classes=[MissionProject]).save(project, path=str(temporary))
             # Результат MSB проверяем как strict JSON до публикации.

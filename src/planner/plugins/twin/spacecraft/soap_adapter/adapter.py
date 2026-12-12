@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator, SoapUnavailableError
+from soap_adapter import SimulatorRequest as NativeRequest
 from soap_adapter.contracts import SimulationResult as NativeResult, SimulationStatus as NativeStatus
 from soap_adapter.contracts import SimulationIssue as NativeIssue
 from soap_adapter.errors import SoapAdapterError
@@ -97,7 +98,12 @@ class SoapAdapter:
 
     def _call(self, method, *args, **kwargs):
         try:
-            result = getattr(NativeSoapAdapter(_BackendBoundary(self.simulator)), method)(*args, **kwargs)
+            backend = self.simulator
+            from soap_adapter.cache import CachedSoapSimulator
+            if type(backend) is not SoapSimulator and not (
+                    type(backend) is CachedSoapSimulator and type(backend.simulator) is SoapSimulator):
+                backend = _BackendBoundary(backend)
+            result = getattr(NativeSoapAdapter(backend), method)(*args, **kwargs)
         except SoapUnavailableError as error:
             raise PlannerError('SOAP_RUNTIME_UNAVAILABLE',
                                'Проверьте установку SOAP, исполняемый файл и его библиотеки.',
@@ -112,6 +118,8 @@ class SoapAdapter:
         return result
 
     def run(self, request, *, cancelled=None):
+        if isinstance(request, NativeRequest):
+            return self._call('run', request, cancelled=cancelled)
         if isinstance(request, SimulatorRequest):
             request = request.to_dict()
         envelope = simulator_request(request)

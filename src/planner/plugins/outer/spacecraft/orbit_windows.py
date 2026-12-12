@@ -14,7 +14,7 @@ from astropy.time import TimeDelta
 from planner.domain import CandidateSearchResult
 from planner.errors import PlannerError
 from planner.physics.spacecraft.orbits import OrbitTable
-from planner.storage.local_project_store import digest, file_digest, safe_path
+from planner.storage.local_project_store import digest, file_digest, project_tmp, safe_path
 
 
 def _orbit_path(store, project_id, reference):
@@ -87,8 +87,7 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
     epoch = orbit.epoch + TimeDelta(candidate["start_offset_s"], format="sec")
     epoch.precision = 9
     epoch_utc = epoch.utc.isot + "Z"
-    temporary_root = store.project_path(project_id) / "tmp"
-    temporary_root.mkdir(exist_ok=True)
+    temporary_root = project_tmp(store.project_path(project_id))
     with tempfile.TemporaryDirectory(prefix="orbit-", dir=temporary_root) as directory:
         from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
         prepared = prepare_orbit_file(orbit, Path(directory), epoch_utc=epoch_utc,

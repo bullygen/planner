@@ -12,10 +12,8 @@ from planner.storage.local_project_store import atomic_json, safe_path
 
 
 def catalogue_root(root=None):
-    root = Path(root) if root is not None else default_root()
-    current = root/'projects/model-inputs/models/soap'
-    legacy = root/'system/simulators/soap'
-    return legacy if (legacy/'Files').is_dir() and not (current/'Files').is_dir() else current
+    from soap_adapter.paths import soap_data_root
+    return soap_data_root(root if root is not None else default_root())
 
 
 def recorded_inputs(store, project_id):

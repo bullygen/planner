@@ -139,6 +139,10 @@ def test_explicit_actions_use_existing_mapping_and_replace_empty_sequence(adapte
     assert data.calls[0][2]['timeout_seconds'] == 12.
     data.adapter.run(propagation_request({}, [], timeout_seconds=1.))
     assert data.calls[1][0] == 'run_sequence' and data.calls[1][1][1] == []
+    from soap_adapter.adapter import propagation_request as native_request
+    native = native_request(request()['payload'], actions, timeout_seconds=12.)
+    assert data.adapter.run(native).request_id == native.request_id
+    assert data.calls[2] == data.calls[0]
 
 
 @pytest.mark.parametrize('status', [status for status in SimulationStatus if status != SimulationStatus.UNKNOWN])

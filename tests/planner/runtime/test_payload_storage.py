@@ -12,6 +12,9 @@ def test_large_results_are_refs_and_rehydrate_after_reopen(tmp_path):
     """Даже принудительное externalize маленьких массивов сохраняет numerical output."""
     store = ProjectStore(tmp_path)
     project = store.create("lazy")
+    # A portable project can omit empty directories.
+    (store.project_path("lazy") / "tmp").rmdir()
+    project = store.open("lazy")
     project.add_item(scientific_intent(scan_count=4))
     planner = MissionPlanner(project, artifact_store=store, payload_threshold_bytes=100)
     result = planner.evaluate(project.get_item("antenna-demo"))

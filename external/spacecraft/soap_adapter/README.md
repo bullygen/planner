@@ -11,7 +11,7 @@ python -m pip install .
 ```python
 from soap_adapter import SoapAdapter
 
-api = SoapAdapter(root="/opt/soap", data_root="/data/system/simulators/soap")
+api = SoapAdapter(root="/opt/soap", data_root="/data/experiment/soap")
 validation = api.validate(payload, native=False)
 if validation.ok:
     result = api.propagate(payload, timeout_seconds=60)

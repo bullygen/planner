@@ -9,7 +9,7 @@ from copy import deepcopy
 from contextlib import contextmanager
 
 from planner.domain import ArtifactRef, Entity
-from planner.storage.local_project_store import artifact_reference, iter_json_bytes
+from planner.storage.local_project_store import artifact_reference, iter_json_bytes, project_tmp
 
 PAYLOAD_FIELDS = {
     "ScheduleCandidate": ("state_trace",), "TwinRunResult": ("telemetry",),
@@ -42,7 +42,7 @@ def staged_externalize(entity, store, project_id, *, threshold_bytes=256 * 1024)
 
     def publish(content, role):
         """Поток в project/tmp; исходный MSB payload не клонируется ради записи."""
-        descriptor, filename = tempfile.mkstemp(prefix="payload-", dir=store.project_path(project_id) / "tmp")
+        descriptor, filename = tempfile.mkstemp(prefix="payload-", dir=project_tmp(store.project_path(project_id)))
         retained = False
         try:
             with os.fdopen(descriptor, "wb") as stream:

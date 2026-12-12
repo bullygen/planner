@@ -77,6 +77,53 @@ def upload(runtime, contents):
             path.write_bytes(data)
 
 
+def test_installation_and_planner_select_the_same_files_and_keep_project_inputs(installation, monkeypatch):
+    import sys
+    from planner.domain import ArtifactRef
+    from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, pin_inputs
+    from planner.storage.local_project_store import ProjectStore
+
+    module, _, runtime, _, _ = installation
+    root = runtime.parent / 'data'
+    store = ProjectStore(root)
+    current = root / 'projects/model-inputs/models/soap'
+    legacy = root / 'system/simulators/soap'
+    current.mkdir(parents=True)
+    (legacy / 'Files').mkdir(parents=True)
+    (legacy / 'Files/orbit').write_bytes(b'old')
+    chosen = []
+    monkeypatch.setattr(sys, 'argv', ['dependencies.py', 'verify-assets', '--data-root', str(root)])
+    monkeypatch.setattr(module, 'verify_assets', lambda runtime, data_root: chosen.append(data_root))
+
+    for folder in (legacy, current):
+        if folder == current:
+            (current / 'Files').mkdir()
+            (current / 'Files/orbit').write_bytes(b'new')
+        module.main()
+        assert chosen[-1] == catalogue_root(root) == folder
+        project = store.create(folder.parent.name)
+        ref = ArtifactRef.from_dict(pin_inputs(store, project.name)['orbit'])
+        assert store.read_artifact(project.name, ref) == (folder / 'Files/orbit').read_bytes()
+
+    project = store.create('private')
+    tables = store.project_path(project.name) / 'models/soap/Files'
+    tables.mkdir(parents=True)
+    (tables / 'orbit').write_bytes(b'project')
+    pinned = pin_inputs(store, project.name)
+    (tables / 'orbit').write_bytes(b'changed')
+    assert pin_inputs(store, project.name) == pinned
+    assert store.read_artifact(project.name, ArtifactRef.from_dict(pinned['orbit'])) == b'project'
+
+    from soap_adapter import SoapAdapter
+    (legacy / 'status.json').write_text('{}')
+    (legacy / 'build').mkdir()
+    (legacy / 'build/soap').touch()
+    monkeypatch.setattr(SoapAdapter, 'relocate', lambda **kwargs: chosen.append(kwargs))
+    sys.argv[1] = 'relocate-soap'
+    module.main()
+    assert chosen[-1]['old_root'] == legacy and chosen[-1]['data_root'] == current
+
+
 def test_build_without_inputs_then_upload_and_activate_without_recompiling(installation):
     module, lock, runtime, contents, calls = installation
     prepared = module.build_soap(lock, runtime, data_root=runtime / 'data', prepare_only=True)

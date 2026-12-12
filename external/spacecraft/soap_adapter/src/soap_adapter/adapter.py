@@ -40,20 +40,16 @@ class SoapAdapter:
 
     def validate(self, payload, *, native=True, request_id=None, cancelled=None):
         identity = {} if request_id is None else {'request_id': request_id}
-        return self.run(SimulatorRequest(simulator='soap', operation='validate', payload=payload,
-            options={'native': native}, **identity), cancelled=cancelled)
+        request = SimulatorRequest(simulator='soap', operation='validate', payload=payload,
+                                   options={'native': native}, **identity)
+        return self._execute(request, cancelled)
 
     def propagate(self, payload, *, actions=None, timeout_seconds=300., request_id=None, cancelled=None):
         """Исполнить физический запрос; команды выражены в SI единицах SoapAction."""
-        options = {'timeout_seconds': timeout_seconds}
-        if actions is not None:
-            if not isinstance(actions, (list, tuple)):
-                raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'actions должен быть последовательностью команд')
-            options['actions'] = [{'kind': a.kind, 'start_s': a.start_s, 'duration_s': a.duration_s,
-                                  'parameters': dict(a.parameters)} if isinstance(a, SoapAction) else a for a in actions]
-        identity = {} if request_id is None else {'request_id': request_id}
-        return self.run(SimulatorRequest(simulator='soap', operation='propagate', payload=payload,
-            options=options, **identity), cancelled=cancelled)
+        if actions is not None and not isinstance(actions, (list, tuple)):
+            raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'actions должен быть последовательностью команд')
+        request = propagation_request(payload, actions, timeout_seconds=timeout_seconds, request_id=request_id)
+        return self._execute(request, cancelled)
 
     def history(self):
         return self.simulator.list_runs()
@@ -92,9 +88,10 @@ class SoapAdapter:
     def run(self, request, *, cancelled=None):
         """Проверить envelope/options до backend; вернуть нормализованный result с ID запроса."""
         # Одна независимая копия на границе, без to_dict + повторного deepcopy.
-        request = (SimulatorRequest(simulator=request.simulator, operation=request.operation,
-                    payload=request.payload, options=request.options, contract_version=request.contract_version,
-                    request_id=request.request_id) if isinstance(request, SimulatorRequest) else SimulatorRequest.from_dict(request))
+        owned = replace(request) if isinstance(request, SimulatorRequest) else SimulatorRequest.from_dict(request)
+        return self._execute(owned, cancelled)
+
+    def _execute(self, request, cancelled):
         if request.simulator != self.simulator_id:
             raise SoapAdapterError('1201_SIMULATOR_ID_MISMATCH', 'Запрос адресован другому simulator')
         if request.operation not in ('validate', 'propagate'):
@@ -128,9 +125,11 @@ class SoapAdapter:
         return replace(result, request_id=request.request_id)
 
 
-def propagation_request(payload, actions, *, timeout_seconds):
+def propagation_request(payload, actions, *, timeout_seconds, request_id=None):
     """Только SOAP: сериализовать явные команды без второй модели spacecraft JSON."""
-    return SimulatorRequest(simulator='soap', operation='propagate', payload=payload,
-        options={'timeout_seconds': timeout_seconds, 'actions': [
-            {'kind': item.kind, 'start_s': item.start_s, 'duration_s': item.duration_s,
-             'parameters': dict(item.parameters)} for item in actions]})
+    options = {'timeout_seconds': timeout_seconds}
+    if actions is not None:
+        options['actions'] = [{'kind': a.kind, 'start_s': a.start_s, 'duration_s': a.duration_s,
+                               'parameters': dict(a.parameters)} if isinstance(a, SoapAction) else a for a in actions]
+    identity = {} if request_id is None else {'request_id': request_id}
+    return SimulatorRequest(simulator='soap', operation='propagate', payload=payload, options=options, **identity)

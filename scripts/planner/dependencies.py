@@ -218,11 +218,11 @@ def main():
             parser.error("--with-science используется только с sync/status")
         lock = {**lock, "repositories": {**lock["repositories"], **lock.get("optional_repositories", {})}}
     runtime = arguments.soap_root.resolve()
-    model_root = arguments.data_root.resolve() / 'projects/model-inputs/models/soap'
-    legacy_root = arguments.data_root.resolve() / 'system/simulators/soap'
-    data_root = legacy_root if legacy_root.exists() and not model_root.exists() else model_root
-    if arguments.action in {'soap', 'relocate-soap', 'verify-assets'} and runtime.is_relative_to(arguments.data_root.resolve()):
-        parser.error('--soap-root должен находиться вне --data-root')
+    if arguments.action in {'soap', 'relocate-soap', 'verify-assets'}:
+        if runtime.is_relative_to(arguments.data_root.resolve()):
+            parser.error('--soap-root должен находиться вне --data-root')
+        from soap_adapter.paths import soap_data_root
+        data_root = soap_data_root(arguments.data_root)
     if arguments.action == "status":
         print(json.dumps([source_state(name, value) for name, value in lock["repositories"].items()], ensure_ascii=False, indent=2))
     elif arguments.action == "sync":
@@ -234,7 +234,9 @@ def main():
                                     prepare_only=arguments.prepare_only), ensure_ascii=False, indent=2))
     elif arguments.action == 'relocate-soap':
         from soap_adapter import SoapAdapter
-        print(json.dumps(SoapAdapter.relocate(old_root=data_root, runtime=runtime, data_root=data_root), indent=2))
+        legacy = arguments.data_root.resolve() / 'system/simulators/soap'
+        old_root = legacy if (legacy / 'build/soap').is_file() else data_root
+        print(json.dumps(SoapAdapter.relocate(old_root=old_root, runtime=runtime, data_root=data_root), indent=2))
     elif arguments.action == "ariadna-wheel":
         print(json.dumps(build_ariadna_wheel(lock), ensure_ascii=False, indent=2))
     elif arguments.action == 'soap-adapter-wheel':

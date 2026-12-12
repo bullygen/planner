@@ -16,8 +16,13 @@ def soap_installation_root(application_data=None):
 
 
 def soap_data_root(application_data=None):
-    return (Path(application_data or os.environ.get('MISSION_PLANNER_DATA', 'data')) /
-            'system/simulators/soap').expanduser().resolve()
+    """Choose one complete input location. Keep standalone history at its original default."""
+    root = Path(application_data or os.environ.get('MISSION_PLANNER_DATA', 'data')).expanduser().resolve()
+    legacy = root / 'system/simulators/soap'
+    current = root / 'projects/model-inputs/models/soap'
+    if application_data is None or ((legacy / 'Files').is_dir() and not (current / 'Files').is_dir()):
+        return legacy
+    return current
 
 
 def separate_roots(root, data_root):

@@ -21,7 +21,7 @@ from scipy.spatial.transform import Rotation
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
-from planner.plugins.twin.spacecraft.soap_adapter.adapter import propagation_request
+from soap_adapter.adapter import propagation_request
 from soap_adapter.outputs import iter_table_rows, parse_timestamp
 from planner.runtime.implementation import content_hash, engine_spec, implementation_manifest
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
@@ -396,8 +396,8 @@ class SoapTwin:
         adapter = self.adapter
         from planner.plugins.twin.spacecraft.soap_storage import check_spice_paths
         check_spice_paths(self._files_view,payload.get('filenames',{}))
-        result = adapter.run(propagation_request(payload, sequence, timeout_seconds=config["soap_timeout_s"]),
-                                  cancelled=self.cancelled)
+        result = adapter.propagate(payload, actions=sequence, timeout_seconds=config["soap_timeout_s"],
+                                   cancelled=self.cancelled)
         self.last_native_result = result
         output_errors = []
         try:
@@ -641,8 +641,7 @@ class SoapTransitionOracle:
             # Она нужна только для выбора stop/slew; начальный payload не меняется.
             preceding = deepcopy(payload)
             preceding['simulation']['interval'] = start_s
-            initial = self.adapter.run(propagation_request(preceding, prefix, timeout_seconds=timeout_s),
-                                       cancelled=cancelled)
+            initial = self.adapter.propagate(preceding, actions=prefix, timeout_seconds=timeout_s, cancelled=cancelled)
             initial_error = pointing_error(initial.final_state.get('quaternion_wxyz'))
             if not initial.ok or initial.status != SimulationStatus.SUCCESS or initial_error is None:
                 return {**scope, 'feasible': False, 'search_complete': False,
