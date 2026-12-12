@@ -51,7 +51,7 @@ contracts содержит запись для каждого source_id; require
 Survey candidates передаются в spacecraft_mission.spectral_survey_intent.
 source_ids выбирает подмножество, сохраняя происхождение полного DataProduct.
 """
-    from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+    from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
     from planner.domain import DataProduct
     if isinstance(catalogue, DataProduct):

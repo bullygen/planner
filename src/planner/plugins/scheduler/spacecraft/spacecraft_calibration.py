@@ -18,7 +18,7 @@ from planner.physics.astrometry.calibration import (
     calibration_sources as calibration_sources, measurement_windows,
     saved_catalogue, validate_calibration_requirements,
 )
-from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
 
 def calibration_request(goal):

@@ -9,7 +9,7 @@ from scipy.spatial.transform import Rotation
 from planner.domain import Goals
 from planner.errors import PlannerError
 from planner.runtime.system_timing import request_windows
-from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
 CONFIGURATION_FIELDS = {
     "description",

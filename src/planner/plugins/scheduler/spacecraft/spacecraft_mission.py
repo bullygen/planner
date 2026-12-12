@@ -6,113 +6,13 @@
 """
 
 import math
-from copy import deepcopy
 
-from planner.domain import (Action, BlockContract, DynamicConstraintFeedback, ExperimentIntent, Goals,
-                                   ObservationGoal, PlanNode, TimeWindow, Violation)
+from planner.domain import (BlockContract, DynamicConstraintFeedback, ExperimentIntent, Goals,
+                            PlanNode, TimeWindow, Violation)
 from planner.domain.hierarchy import configuration_hash, validate_node
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError
-from planner.physics.astrometry.geometry import unit_direction
-from planner.physics.spacecraft.orientation import attitude_for_target
-from planner.physics.spacecraft.sky_field import POSITION_ANGLE_FRAME
-from planner.physics.spacecraft.sky_field import field_axis_body
-from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
-from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
-
-
-def observation_goal(source, *, duration_s, windows, contract, orientation,
-                     time_quantum_s=60., optional=False, survey_id=None, sandbox=False):
-    """Связать координаты ICRF, прибор, физические параметры и научные компоненты.
-
-Не генерирует траекторию сканирования или источник питания. Их задаёт контракт.
-scientific_value, priority, urgency независимы; partial science явно разрешается.
-"""
-    mode = source["mode"]
-    if mode not in {"point", "scan_bkna", "scan_spacecraft", "spectral_survey", "calibration"}:
-        raise PlannerError("OBSERVATION_MODE_UNKNOWN", "Неизвестный режим Single Dish", mode=mode)
-    if source.get("frame") != "ICRF" or not source.get("enabled", True):
-        raise PlannerError("SOURCE_INVALID", "Нужен включённый источник в ICRF")
-    ra, dec = source["ra_rad"], source["dec_rad"]
-    if not 0 <= ra < 2 * math.pi or not -math.pi / 2 <= dec <= math.pi / 2:
-        raise PlannerError("SOURCE_INVALID", "Координаты должны быть в радианах ICRF")
-    if (not 0 < time_quantum_s < math.inf or not 0 < duration_s < math.inf
-            or not math.isclose(duration_s / time_quantum_s, round(duration_s / time_quantum_s), abs_tol=1e-8, rel_tol=0)
-            or not isinstance(windows, (list, tuple)) or (windows and not any(w.end_s - w.start_s >= duration_s for w in windows))):
-        raise PlannerError("OBSERVATION_INTERVAL_INVALID", "Длительность должна лежать на сетке и помещаться в окно")
-    if type(sandbox) is not bool:
-        raise PlannerError('OBSERVATION_CONTRACT_INVALID', 'sandbox должен быть boolean')
-    try:
-        instrument = deepcopy(contract["instrument"])
-        resources = instrument["exclusive_resources"]
-        power = instrument["additional_power_w"]
-        if (not instrument["name"] or not instrument["provenance"] or not resources
-                or not isinstance(resources, list) or any(not isinstance(r, str) or not r for r in resources)
-                or not 0 <= power < math.inf or len(resources) != len(set(resources))):
-            raise ValueError("instrument")
-        quaternion = attitude_for_target(unit_direction(ra, dec), orientation["telescope_axis_body"],
-                                         orientation["reference_axis_body"], contract["roll_rad"])
-        params = {"instrument": instrument, "additional_power_w": power,
-                  "target_quaternion_wxyz": quaternion, "pointing_tolerance_rad": contract["pointing_tolerance_rad"],
-                  "soap": {"kind": "stop"}, "produces_observations": mode != "calibration",
-                  "requires_pointing": True,
-                  "partial_science_allowed": contract["partial_science_allowed"],
-                  "low_priority_too": source.get("low_priority_too", False),
-                  "scientific_value": source["scientific_value"], "urgency": source["urgency"],
-                  "bands": deepcopy(instrument["bands"]), "recording_streams": deepcopy(instrument["recording_streams"])}
-        if not isinstance(params["partial_science_allowed"], bool) or not math.isfinite(contract["roll_rad"]):
-            raise ValueError("science or roll")
-        if any(not 0 <= source[k] < math.inf for k in ("priority", "scientific_value", "urgency")):
-            raise ValueError("science values")
-        if mode == "scan_bkna":
-            params["instrument_contract"] = deepcopy(contract["instrument_contract"])
-            scan = params["instrument_contract"]["scan"]
-            if scan.get("position_angle_frame", POSITION_ANGLE_FRAME) != POSITION_ANGLE_FRAME:
-                raise ValueError("position angle frame")
-            scan.update(position_angle_frame=POSITION_ANGLE_FRAME, center_icrf_rad=[ra, dec],
-                        field_axis_body=field_axis_body([ra, dec], scan["position_angle_rad"], quaternion))
-        elif mode == "scan_spacecraft":
-            params.update(soap={"kind": "scan", "velocity_rad_s": deepcopy(contract["velocity_rad_s"])},
-                          attitude_trajectory=deepcopy(contract["attitude_trajectory"]),
-                          max_angular_rate_rad_s=deepcopy(contract["max_angular_rate_rad_s"]))
-        from planner.plugins.scheduler.spacecraft.spacecraft_predicates import predicate_groups
-        params['predicates'] = predicate_groups(contract.get('predicates', {}))
-        for flag in ('flag_is_slew_needed',):
-            if flag in contract:
-                if type(contract[flag]) is not bool:
-                    raise ValueError(flag)
-                params[flag] = contract[flag]
-        if 'memory' in contract:
-            memory = contract['memory']
-            if (not isinstance(memory, dict) or set(memory) - {'storage_policy', 'estimated_bytes'}
-                    or memory.get('storage_policy') is not None and not isinstance(memory['storage_policy'], str)
-                    or memory.get('estimated_bytes') is not None and
-                        (type(memory['estimated_bytes']) is not int or memory['estimated_bytes'] < 0)):
-                raise ValueError('memory')
-            params['memory'] = deepcopy(memory)
-        if 'object_history_ref' in contract:
-            if contract['object_history_ref'] is not None and not isinstance(contract['object_history_ref'], str):
-                raise ValueError('object_history_ref')
-            params['object_history_ref'] = contract['object_history_ref']
-        if survey_id:
-            params["survey_id"] = survey_id
-        if "flag_is_calibration_needed" in contract:
-            if not isinstance(contract["flag_is_calibration_needed"], bool):
-                raise ValueError("calibration flag")
-            params["flag_is_calibration_needed"] = contract["flag_is_calibration_needed"]
-            if contract["flag_is_calibration_needed"]:
-                params["calibration_request"] = deepcopy(contract["calibration_request"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise PlannerError("OBSERVATION_CONTRACT_INVALID", "Заполните контракт прибора, ориентации и научных требований") from exc
-    from planner.plugins.science.spacecraft.spacecraft_catalogue_identity import goal_catalogue_provenance
-    goal = ObservationGoal(name=f"observe-{source['source_id']}", target_id=source["source_id"], kind=mode,
-                           duration_s=float(duration_s), windows=[w.clone() for w in windows],
-                           resources=list(dict.fromkeys(["spacecraft", *resources])), priority=source["priority"],
-                           optional=optional, parameters=params, provenance=goal_catalogue_provenance(source))
-    pointing_reference(params, duration_s)
-    InstrumentAdapter.validate(Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=mode,
-                                      start_s=0., duration_s=duration_s, resources=goal.resources, parameters=params))
-    return goal
+from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
 
 def spectral_survey_intent(scenario, sources, *, name, start_s, end_s, contracts, orientation):
@@ -154,16 +54,25 @@ EXPANDABLE защищает внутренности текущей версии
         raise PlannerError("SURVEY_L3_REQUIRED", "Блок обзора требует динамической проверки расписания")
     if not 0 <= start_s < end_s <= schedule.scenario.horizon_s:
         raise PlannerError("SURVEY_WINDOW_INVALID", "Окно должно находиться внутри горизонта модели")
-    goals = [g for g in schedule.goals.get_items() if g.parameters.get("survey_id") == survey_id]
-    ids = {g.name for g in goals}
+    goals = schedule.goals.get_items()
+    ids = {g.name for g in goals if g.parameters.get("survey_id") == survey_id}
     points = [a for a in schedule.actions if a.goal_id in ids]
-    if not goals or len(points) != len(goals):
+    if not ids or len(points) != len(ids):
         raise PlannerError("SURVEY_INCOMPLETE", "В блок входят все запрошенные точки обзора")
-    chains = {goal.name: {goal.name, *(g.name for g in schedule.goals.get_items()
-              if g.kind == "calibration" and g.parameters.get("calibrates_goal_id") == goal.name)} for goal in goals}
-    chain_ids = set().union(*chains.values())
-    selected = [a for a in schedule.actions if a.goal_id in chain_ids or a.parameters.get("transition_to") in chain_ids
-                or a.parameters.get("hold_for") in chain_ids]
+    owners = {key: {key} for key in ids}
+    for goal in goals:
+        target = goal.parameters.get("calibrates_goal_id")
+        if goal.kind == "calibration" and target in ids:
+            owners.setdefault(goal.name, set()).add(target)
+    by_point = {key: [] for key in ids}
+    selected = []
+    for action in schedule.actions:
+        links = (action.goal_id, action.parameters.get("transition_to"), action.parameters.get("hold_for"))
+        matching = {point for key in links for point in owners.get(key, ())}
+        if matching:
+            selected.append(action)
+            for key in matching:
+                by_point[key].append(action)
     if any(a.start_s < start_s or a.get_end_s() > end_s for a in selected):
         raise PlannerError("SURVEY_WINDOW_INVALID", "Переход к первой точке и все наблюдения должны входить в окно")
     actual_end = max(a.get_end_s() for a in selected)
@@ -172,9 +81,7 @@ EXPANDABLE защищает внутренности текущей версии
         raise PlannerError("SURVEY_INTERRUPTED", "Внутри цельного обзора размещено постороннее действие")
     children = []
     for point in sorted(points, key=lambda a: a.start_s):
-        related = [a.clone() for a in selected if a.goal_id in chains[point.goal_id]
-                   or a.parameters.get("transition_to") in chains[point.goal_id]
-                   or a.parameters.get("hold_for") in chains[point.goal_id]]
+        related = [a.clone() for a in by_point[point.goal_id]]
         origin = min(a.start_s for a in related)
         local_goals = Goals(name=f"{point.goal_id}-goals")
         for action in related:
@@ -229,11 +136,13 @@ schedule содержит существующую миссию; survey зада
     for index in range(restarts):
         if control:
             control()
+        if index == 0:
+            scheduler = GdsScheduler(spacecraft_twin=spacecraft_twin)
         candidate = schedule.clone()
         candidate.scenario.seed = survey.seed + index
         for goal in new_goals:
             candidate.goals.add(goal.clone())
-        result = GdsScheduler(spacecraft_twin=spacecraft_twin).repair(candidate,
+        result = scheduler.repair(candidate,
             DynamicConstraintFeedback(name="survey-search"), window_s=[start, end], goal_ids=sorted(ids))
         cost = None
         if result.status == "FEASIBLE":

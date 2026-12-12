@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from planner.domain import DynamicConstraintFeedback, TimeWindow
 from planner.domain.plans import advance_horizon, require_checked, schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
+from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 from planner.storage.local_project_store import digest
 
 

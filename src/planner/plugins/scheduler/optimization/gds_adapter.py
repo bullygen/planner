@@ -54,6 +54,7 @@ class GdsScheduler:
                             "block_model": '../../../domain/models.py',
                             "conditions": '../../../domain/routine_conditions.py', "antenna_callbacks": '../antenna/antenna_callbacks.py',
                             "axis_limits": "../antenna/axis_limits.py",
+                            "observation_goal": '../../experiment/spacecraft/observation_goal.py',
                             "observation_predicates": '../spacecraft/spacecraft_predicates.py',
                             "observation_condition_groups": '../../../domain/observation_conditions.py',
                             "spacecraft_callbacks": '../spacecraft/spacecraft_callbacks.py', "antenna_conditions": '../../twin/antenna/antenna_routines.py',
