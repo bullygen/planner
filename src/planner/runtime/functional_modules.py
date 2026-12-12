@@ -573,7 +573,7 @@ class FunctionOptimizer(FunctionEngine):
 def plugin(*modules, name=None, factories=(), **options):
     """Готовый ApplicationPlugin для экспорта в entry point; функция-фабрика не нужна."""
     from planner.ports.execution_context import EngineFactory
-    from planner.runtime.extensions import ApplicationPlugin
+    from planner.ports import ApplicationPlugin
     if any(not isinstance(module, Module) for module in modules):
         raise PlannerError('MODULE_INVALID', 'Нужны объявления Module')
     if any(not isinstance(factory, EngineFactory) and not callable(factory) for factory in factories) or 'register_engines' in options:

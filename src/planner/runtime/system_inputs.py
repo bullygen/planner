@@ -14,7 +14,7 @@ from planner.storage.local_project_store import digest
 
 def adapters(plugins):
     """Проверить объявления и собрать их без исполнения пользовательских функций."""
-    from planner.runtime.extensions import SystemInputAdapter
+    from planner.ports import SystemInputAdapter
     from planner.domain import DataProduct, ExperimentIntent
     result = {}
     for plugin in plugins:

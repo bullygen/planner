@@ -9,3 +9,11 @@ from planner.domain.jobs import JobEnvelope
 
 DOMAIN_TYPES = [*BASE_DOMAIN_TYPES, DataProduct, CandidateSearchResult, MissionAllocation, MissionProgress,
                 SimulatorRequestEnvelope, SimulatorResultEnvelope, JobEnvelope]
+
+
+def configurable_types():
+    """MSB types that an author can create through MissionPlanner.configure."""
+    from planner.domain.models import (ConstraintSpec, ExperimentIntent, PipelineDefinition, PlanNode,
+                                       RoutineDefinition, ScenarioGeneratorConfig, ScheduleCandidate)
+    return {cls.__name__: cls for cls in (ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode,
+                                          PipelineDefinition, ScenarioGeneratorConfig, DataProduct, ScheduleCandidate)}

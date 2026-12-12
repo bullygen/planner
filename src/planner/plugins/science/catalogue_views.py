@@ -1,7 +1,7 @@
 """Каталоги ICRF встроенных астрономических сценариев: график сохранённых координат."""
 
 import numpy as np
-from planner.runtime.extensions import PlotView
+from planner.ports import PlotView
 from planner.errors import PlannerError
 
 

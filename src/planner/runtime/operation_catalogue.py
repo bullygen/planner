@@ -81,6 +81,13 @@ class OperationCatalogue:
         return deepcopy(self._descriptors[identifier])
 
 
+def standard_operations():
+    """Common operation contracts, including the execution kind for stored jobs."""
+    from planner.operations.contracts import planning_contracts
+    from planner.plugins.training.core.contracts import operation_contracts
+    return (*planning_contracts(), *operation_contracts())
+
+
 def assemble_operations(plugins, implementations):
     """Compose shared verbs and namespaced installed extensions before MSB registration.
 
@@ -88,7 +95,6 @@ def assemble_operations(plugins, implementations):
     its provider namespace; an alternative numerical engine keeps using the
     existing verbs. This function registers no callable dispatcher.
     """
-    from planner.catalogue import standard_operations
     standards = {item.operation: item for item in standard_operations()}
     selected = {implementation.OPERATION: implementation for implementation in implementations}
     declarations, owners = dict(standards), set()

@@ -211,7 +211,7 @@ class MissionPlanner(Manipulator):
         """Формы и доступные операции происходят из модели самого MSB."""
         from planner.domain.configuration_help import configuration_help
         from planner.domain.documentation import model_field_descriptions
-        from planner.catalogue import configurable_types
+        from planner.domain import configurable_types
         fields = {cls.__name__: {name: str(annotation).replace("typing.", "")
                                 for name, annotation in get_type_hints(cls).items() if not name.startswith("_")}
                   for cls in DOMAIN_TYPES}

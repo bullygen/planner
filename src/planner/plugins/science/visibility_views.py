@@ -1,7 +1,7 @@
 """L4 КРСДБ: изображения, диаграмма и uv-покрытие из сохранённых visibility results."""
 
 import numpy as np
-from planner.runtime.extensions import PlotView
+from planner.ports import PlotView
 from planner.errors import PlannerError
 
 

@@ -10,21 +10,8 @@ from msb_arch import NonEmpty, NonNegative, NonZero, NotNone, Positive, Range
 
 from planner.domain.content import digest, json_bytes
 from planner.errors import PlannerError
-
-
-def configurable_types():
-    """MSB types that an author can create through MissionPlanner.configure."""
-    from planner.domain import (ConstraintSpec, DataProduct, ExperimentIntent, PipelineDefinition,
-                                PlanNode, RoutineDefinition, ScenarioGeneratorConfig, ScheduleCandidate)
-    return {cls.__name__: cls for cls in (ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode,
-                                          PipelineDefinition, ScenarioGeneratorConfig, DataProduct, ScheduleCandidate)}
-
-
-def standard_operations():
-    """Common operation contracts, including the execution kind for stored jobs."""
-    from planner.operations.contracts import planning_contracts
-    from planner.plugins.training.core.contracts import operation_contracts
-    return (*planning_contracts(), *operation_contracts())
+from planner.domain import configurable_types as configurable_types
+from planner.runtime.operation_catalogue import standard_operations as standard_operations
 
 
 def installed_operations(*, plugins=None):

@@ -103,9 +103,8 @@ def planning_contracts():
     """The public planning surface; domain-specific providers add their own descriptors."""
     from msb_arch import Inspector
 
-    from planner.domain import DOMAIN_TYPES
+    from planner.domain import DOMAIN_TYPES, configurable_types
     from planner.operations.pipelines import validate_trainer, validate_worker
-    from planner.catalogue import configurable_types
     reads = {name: {} for kind in DOMAIN_TYPES for name in dir(kind)
              if Inspector.reads(name) and callable(getattr(kind, name, None))}
     reads['name'] = TEXT

@@ -6,7 +6,7 @@
 
 import math
 
-from planner.runtime.extensions import PlotView
+from planner.ports import PlotView
 from planner.errors import PlannerError
 
 FIELDS = {

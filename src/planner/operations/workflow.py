@@ -50,7 +50,7 @@ class Configure(PlannerOperation):
         if obj is not self.planner.project:
             raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
         from planner.domain import PlanNode
-        from planner.catalogue import configurable_types
+        from planner.domain import configurable_types
         allowed = configurable_types()
         data = attributes["entity"]
         if not isinstance(data, dict) or not isinstance(data.get('provenance', {}), dict):

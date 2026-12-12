@@ -1,7 +1,7 @@
 """Antennaarray и spacecraft/svlbi: имена, единицы, времена и каналы отсчётов L3."""
 
 from itertools import chain
-from planner.runtime.extensions import TelemetryView
+from planner.ports import TelemetryView
 from planner.physics.telemetry.telemetry_fields import ANTENNA_FIELDS
 from planner.physics.telemetry.telemetry_fields import is_wheel_margin
 from planner.physics.telemetry.telemetry_fields import spacecraft_field
