@@ -218,19 +218,22 @@ class RemotePlanner:
         self.close()
 
     def _request(self, method, suffix, *, body=None, params=None, request_key=None, timeout=None):
+        headers = {}
         if body is not None:
             try:
-                body = json.loads(json.dumps(body, allow_nan=False))
+                body = json.dumps(body, allow_nan=False, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                headers['Content-Type'] = 'application/json'
             except (TypeError, ValueError) as error:
                 raise RemoteError('REMOTE_INPUT_INVALID', 'Параметры должны быть переносимым конечным JSON') from error
         if request_key is not None and (not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
             raise RemoteError('REMOTE_INPUT_INVALID', 'Некорректный Idempotency-Key')
         url = self.base_url + '/api/v1/projects/' + self.project_id + suffix
+        if request_key is not None:
+            headers['Idempotency-Key'] = request_key
         attempts = 2 if request_key is not None else 1
         for attempt in range(attempts):
             try:
-                response = self._http.request(method, url, json=body, params=params,
-                    headers={'Idempotency-Key': request_key} if request_key is not None else None,
+                response = self._http.request(method, url, content=body, params=params, headers=headers,
                     timeout=min(self.timeout, timeout) if timeout is not None else self.timeout)
                 break
             except self._httpx.TransportError as error:
@@ -340,16 +343,20 @@ class RemotePlanner:
             raise RemoteError('REMOTE_WORKSPACE_MISMATCH', 'Получена рабочая область другого проекта или ветви')
         return WorkspaceHandle(self, _identifier(value['id']), branch_id)
 
-    def submit(self, branch_id, revision, operation, object_name, *, attributes=None, request_key=None, environment=None):
+    def _submit_job(self, path, body, request_key):
         _outside_job()
+        key = uuid.uuid4().hex if request_key is None else request_key
+        receipt = self._request('POST', path, body=body, request_key=key)
+        if 'revision' in body and receipt.get('revision') != body['revision']:
+            raise RemoteError('REMOTE_REVISION_MISMATCH', 'Задание относится к другой ревизии', request_key=key)
+        return JobHandle(self, _identifier(receipt['job_id']), _identifier(receipt['revision']), key)
+
+    def submit(self, branch_id, revision, operation, object_name, *, attributes=None, request_key=None, environment=None):
         if attributes is not None and not isinstance(attributes, dict):
             raise RemoteError('REMOTE_INPUT_INVALID', 'attributes должен быть JSON object')
-        key = uuid.uuid4().hex if request_key is None else request_key
-        response = self._request('POST', '/branches/' + _identifier(branch_id) + '/jobs',
-            body={'revision': revision, 'operation': operation, 'object_name': object_name, 'attributes': attributes or {},
-                  **({'environment': environment} if environment is not None else {})},
-            request_key=key)
-        return JobHandle(self, _identifier(response['job_id']), response['revision'], key)
+        return self._submit_job('/branches/' + _identifier(branch_id) + '/jobs',
+            {'revision': revision, 'operation': operation, 'object_name': object_name, 'attributes': attributes or {},
+             **({'environment': environment} if environment is not None else {})}, request_key)
 
     def submit_pipeline(self, branch_id, revision, pipeline_name, *, bindings=None, compute_budget=None, request_key=None, environment=None, execution_kind='worker'):
         if execution_kind not in ('worker','trainer'):

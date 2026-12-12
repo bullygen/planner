@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 import uuid
 
-from planner.client.remote import JobHandle, RemoteError, RemotePlanner, _identifier, _outside_job
+from planner.client.remote import RemoteError, RemotePlanner, _identifier
 
 
 @dataclass(frozen=True)
@@ -75,17 +75,11 @@ class WorkspaceHandle:
     def accept_preparation(self, version, preview_id, *, request_key=None):
         return self._write('/preparations/' + _identifier(preview_id) + '/apply', {'version': version}, request_key)
 
-    def _submit(self, path, body, key):
-        _outside_job()
-        key = uuid.uuid4().hex if key is None else key
-        receipt = self._write(path, body, key)
-        return JobHandle(self.client, _identifier(receipt['job_id']), _identifier(receipt['revision']), key)
-
     def submit_pipeline(self, version, *, bindings=None, compute_budget=None, environment=None, request_key=None):
         """Enqueue the accepted workspace graph; the coordinator pins the revision and code."""
-        return self._submit('/jobs', {'version': version, 'bindings': {} if bindings is None else bindings,
+        return self.client._submit_job(self._base + '/jobs', {'version': version, 'bindings': {} if bindings is None else bindings,
                                       'budget': compute_budget, 'environment': environment}, request_key)
 
     def submit_script(self, version, script_request, *, compute_budget=None, environment, request_key=None):
-        return self._submit('/scripts/jobs', {'version': version, 'script_request': script_request,
+        return self.client._submit_job(self._base + '/scripts/jobs', {'version': version, 'script_request': script_request,
                                              'budget': compute_budget, 'environment': environment}, request_key)
