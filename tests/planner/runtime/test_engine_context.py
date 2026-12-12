@@ -162,3 +162,32 @@ def test_function_engine_checks_current_project_control_and_close():
     planner.close()
     with pytest.raises(PlannerError, match='ENGINE_CONTEXT_CLOSED'):
         engine.check_control()
+
+
+def test_manifest_releases_only_its_own_engines(monkeypatch):
+    from planner.runtime import extensions
+    from planner.runtime.provenance import software_manifest
+
+    created = []
+
+    def make(context):
+        created.append(CounterTwin(context))
+        return created[-1]
+
+    def inputs(*, data_root):
+        if data_root == 'broken':
+            raise ValueError('missing input')
+        return data_root
+
+    plugin = ApplicationPlugin(name='laboratory', provenance_inputs=inputs,
+                               engine_factories=(EngineFactory('twin', 'counter', make),))
+    monkeypatch.setattr(extensions, 'installed_plugins', lambda: (plugin,))
+    with MissionPlanner(MissionProject(name='lab'), plugins=(plugin,)) as planner:
+        assert planner.engine_context.software_manifest()['engines'][0]['spec']['plugin_id'] == 'counter'
+        assert len(created) == 1 and not created[0].closed
+        assert software_manifest(data_root='standalone')['plugin_inputs'] == {'laboratory': 'standalone'}
+        with pytest.raises(ValueError, match='missing input'):
+            software_manifest(data_root='broken')
+        assert len(created) == 3
+        assert [engine.closed for engine in created] == [False, True, True]
+        assert [engine.context.cancelled() for engine in created] == [False, True, True]

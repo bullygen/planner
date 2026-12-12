@@ -1,7 +1,7 @@
 """Allowlist установленных plugins: путь из JSON никогда не импортируется."""
 
 import inspect
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 
 from planner.errors import PlannerError
@@ -271,3 +271,13 @@ def default_registry(*, artifact_store=None, project_id=None, plugins=None, cont
         context.close()
         raise
     return registry
+
+
+@contextmanager
+def registry_scope(registry=None, **options):
+    """Use a caller's registry or close the temporary run context on every exit."""
+    if registry is not None:
+        yield registry
+    else:
+        with closing(default_registry(**options).context) as context:
+            yield context.registry

@@ -5,6 +5,7 @@
 Предметная подготовка native модели принадлежит учебному адаптеру прибора.
 """
 
+from contextlib import nullcontext
 import json
 import threading
 import time
@@ -12,7 +13,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 from planner.runtime.provenance import software_manifest
-from planner.runtime.registry import default_registry
+from planner.runtime.registry import registry_scope
 from planner.domain import TeacherPlans, TwinRunResult
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -84,8 +85,8 @@ def _workers(value):
 
 def _registry(planner):
     """Свежие изменяемые engines каждого исполнения из того же набора plugins."""
-    return default_registry(artifact_store=planner.artifact_store, project_id=planner.project.name,
-                            plugins=planner.registry.application_plugins())
+    return registry_scope(artifact_store=planner.artifact_store, project_id=planner.project.name,
+                          plugins=planner.registry.application_plugins())
 
 
 def _source_plan(planner, row):
@@ -146,91 +147,89 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
         adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
         adapter_version = passport(adapter)
         gate.adapter(intent.scenario.scenario, adapter)
-        twin = _registry(planner).resolve('twin', intent.scenario) if schedule.status == 'FEASIBLE' else None
-        if twin is not None:
-            gate.engine(twin)
-        engines = {'twin': prepared(twin, intent.scenario)} if twin is not None else {}
-        key = digest({'stage': 'training-l3-4', 'plan': row['reference'], 'adapter': adapter_version,
-                      'engines': engines, 'diagnostic_every': diagnostic_every, 'versions': versions, 'version_policy': gate.policy})
-        cached = directory / f'{key}.json'
-        if cached.is_file():
-            return json.loads(cached.read_text())
-        label = {'status': 'not_started', 'simulation_success': None, 'science': None, 'objectives': None,
-                 'state_features': [], 'physical_outcome': None, 'full_native_calls': 0,
-                 'provenance': {'schema': 'training-rollout-provenance-1.0',
-                                'instance_id': row['instance_id'], 'instance_hash': record['instance_ref']['sha256'],
-                                'instance_ref': record['instance_ref'], 'plan_ref': row['reference'],
-                                'plan_record_hash': row['reference']['sha256'], 'plan_hash': schedule_hash(schedule),
-                                'training_adapter': adapter_version, 'runtime_engines': engines,
-                                'version_policy': gate.policy,
-                                'versions': versions, 'seed': record['seed'], 'sampled_parameters': instance['sampled_parameters']}}
-        started, execution_ref = time.monotonic(), None
-        try:
-            if schedule.status != 'FEASIBLE':
-                label.update(status='structural_rejection', violations=[v.to_dict() for v in schedule.violations])
-            else:
-                if hasattr(twin, 'cancelled'):
-                    twin.cancelled = control.cancelled
-                input_fingerprint = intent.fingerprint()
-                try:
-                    prepare = getattr(adapter, 'prepare_rollout', None)
-                    if prepare is not None:
-                        prepare(planner, twin, intent, validations, label)
-                    execution = invoke(twin, engines['twin'], 'simulate_nominal', schedule, record['seed'], scenario=intent.scenario)
-                finally:
-                    if (intent.fingerprint() != input_fingerprint
-                            or schedule_hash(schedule) != label['provenance']['plan_hash']):
-                        raise PlannerError('PROVENANCE_INPUT_CHANGED', 'L3 или его подготовка изменили исходный snapshot/план')
-                control.check()
-                if not isinstance(execution, TwinRunResult) or schedule_hash(execution.schedule) != schedule_hash(schedule):
-                    raise PlannerError('TRAINING_EXECUTION_INVALID', 'L3 вернул исполнение другого плана или неверный тип')
-                label.update(status='complete' if execution.success else 'simulation_failure', simulation_success=execution.success,
-                             physical_outcome=execution.final_state, violations=[v.to_dict() for v in execution.feedback.violations])
-                from planner.plugins.training.graph_transformer.metrics.physical_labels import capture
-                label['physical_label_sources'] = capture(execution)
-                label['provenance']['execution'] = execution.to_dict()['provenance']
-                retain_raw = row['split'] in ('test', 'ood_test') or not execution.success or (
-                    diagnostic_every > 0 and record['seed'] % diagnostic_every == 0)
-                retain = getattr(adapter, 'retain_rollout_outputs', None)
-                if retain is not None:
-                    retain(planner, execution, label, retain_raw=retain_raw)
-                goal_ids = set(instance['graph']['goal_ids'])
-                ordered = sorted((a for a in schedule.actions if a.goal_id in goal_ids), key=lambda a: (a.start_s, a.name))
-                label['state_features'] = [prefix_state(intent, ordered[:index], execution.telemetry,
-                    plugins=planner.registry.application_plugins()) for index in range(len(ordered) + 1)]
-                label['state_goal_ids'] = [action.goal_id for action in ordered]
-                if execution.success:
-                    # Engineering criteria use already measured L3, independently
-                    # of whether the user's program includes a scientific stage.
-                    from planner.domain.objectives import objective_units
-                    from planner.operations.workflow import objective_values
+        with _registry(planner) if schedule.status == 'FEASIBLE' else nullcontext() as registry:
+            twin = registry.resolve('twin', intent.scenario) if registry is not None else None
+            if twin is not None:
+                gate.engine(twin)
+            engines = {'twin': prepared(twin, intent.scenario)} if twin is not None else {}
+            key = digest({'stage': 'training-l3-4', 'plan': row['reference'], 'adapter': adapter_version,
+                          'engines': engines, 'diagnostic_every': diagnostic_every, 'versions': versions, 'version_policy': gate.policy})
+            cached = directory / f'{key}.json'
+            if cached.is_file():
+                return json.loads(cached.read_text())
+            label = {'status': 'not_started', 'simulation_success': None, 'science': None, 'objectives': None,
+                     'state_features': [], 'physical_outcome': None, 'full_native_calls': 0,
+                     'provenance': {'schema': 'training-rollout-provenance-1.0',
+                                    'instance_id': row['instance_id'], 'instance_hash': record['instance_ref']['sha256'],
+                                    'instance_ref': record['instance_ref'], 'plan_ref': row['reference'],
+                                    'plan_record_hash': row['reference']['sha256'], 'plan_hash': schedule_hash(schedule),
+                                    'training_adapter': adapter_version, 'runtime_engines': engines,
+                                    'version_policy': gate.policy,
+                                    'versions': versions, 'seed': record['seed'], 'sampled_parameters': instance['sampled_parameters']}}
+            started, execution_ref = time.monotonic(), None
+            try:
+                if schedule.status != 'FEASIBLE':
+                    label.update(status='structural_rejection', violations=[v.to_dict() for v in schedule.violations])
+                else:
+                    if hasattr(twin, 'cancelled'):
+                        twin.cancelled = control.cancelled
+                    input_fingerprint = intent.fingerprint()
                     try:
-                        values = objective_values(schedule, None, execution,
-                            plugins=planner.registry.application_plugins(),
-                            source_kinds={'planning', 'execution', 'telemetry'})
-                        if values:
-                            units = objective_units(schedule.scenario)
-                            label['objectives'] = values
-                            label['objective_units'] = {name: units[name] for name in values}
-                    except PlannerError as error:
-                        label['objective_error'] = str(error)
-                # Поля telemetry/resource_profiles всегда отдельно; в index только refs.
-                saved = externalize(execution, planner.artifact_store, planner.project.name, threshold_bytes=0)
-                execution_ref = publish_json(planner, 'training-execution', saved.to_dict()).to_dict()
-        except Exception as error:
-            retain_failure = getattr(adapter, 'retain_rollout_failure', None)
-            if twin is not None and retain_failure is not None:
-                retain_failure(planner, twin, label)
-            control.check()
-            if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.symbol.startswith('LABEL_SOURCE_')):
-                raise
+                        prepare = getattr(adapter, 'prepare_rollout', None)
+                        if prepare is not None:
+                            prepare(planner, twin, intent, validations, label)
+                        execution = invoke(twin, engines['twin'], 'simulate_nominal', schedule, record['seed'], scenario=intent.scenario)
+                    finally:
+                        if (intent.fingerprint() != input_fingerprint
+                                or schedule_hash(schedule) != label['provenance']['plan_hash']):
+                            raise PlannerError('PROVENANCE_INPUT_CHANGED', 'L3 или его подготовка изменили исходный snapshot/план')
+                    control.check()
+                    if not isinstance(execution, TwinRunResult) or schedule_hash(execution.schedule) != schedule_hash(schedule):
+                        raise PlannerError('TRAINING_EXECUTION_INVALID', 'L3 вернул исполнение другого плана или неверный тип')
+                    label.update(status='complete' if execution.success else 'simulation_failure', simulation_success=execution.success,
+                                 physical_outcome=execution.final_state, violations=[v.to_dict() for v in execution.feedback.violations])
+                    from planner.plugins.training.graph_transformer.metrics.physical_labels import capture
+                    label['physical_label_sources'] = capture(execution)
+                    label['provenance']['execution'] = execution.to_dict()['provenance']
+                    retain_raw = row['split'] in ('test', 'ood_test') or not execution.success or (
+                        diagnostic_every > 0 and record['seed'] % diagnostic_every == 0)
+                    retain = getattr(adapter, 'retain_rollout_outputs', None)
+                    if retain is not None:
+                        retain(planner, execution, label, retain_raw=retain_raw)
+                    goal_ids = set(instance['graph']['goal_ids'])
+                    ordered = sorted((a for a in schedule.actions if a.goal_id in goal_ids), key=lambda a: (a.start_s, a.name))
+                    label['state_features'] = [prefix_state(intent, ordered[:index], execution.telemetry,
+                        plugins=planner.registry.application_plugins()) for index in range(len(ordered) + 1)]
+                    label['state_goal_ids'] = [action.goal_id for action in ordered]
+                    if execution.success:
+                        # Engineering criteria use already measured L3, independently
+                        # of whether the user's program includes a scientific stage.
+                        from planner.domain.objectives import objective_units
+                        from planner.operations.workflow import objective_values
+                        try:
+                            values = objective_values(schedule, None, execution,
+                                plugins=planner.registry.application_plugins(),
+                                source_kinds={'planning', 'execution', 'telemetry'})
+                            if values:
+                                units = objective_units(schedule.scenario)
+                                label['objectives'] = values
+                                label['objective_units'] = {name: units[name] for name in values}
+                        except PlannerError as error:
+                            label['objective_error'] = str(error)
+                    # Поля telemetry/resource_profiles всегда отдельно; в index только refs.
+                    saved = externalize(execution, planner.artifact_store, planner.project.name, threshold_bytes=0)
+                    execution_ref = publish_json(planner, 'training-execution', saved.to_dict()).to_dict()
+            except Exception as error:
+                retain_failure = getattr(adapter, 'retain_rollout_failure', None)
+                if twin is not None and retain_failure is not None:
+                    retain_failure(planner, twin, label)
+                control.check()
+                if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.symbol.startswith('LABEL_SOURCE_')):
+                    raise
+                label.update(status='evaluation_error', error=str(error))
             unchanged(adapter, adapter_version)
             if twin is not None:
                 unchanged(twin, engines['twin']['passport'], intent.scenario)
-            label.update(status='evaluation_error', error=str(error))
-        unchanged(adapter, adapter_version)
-        if twin is not None:
-            unchanged(twin, engines['twin']['passport'], intent.scenario)
         label['evaluation_wall_s'] = time.monotonic() - started
         label['execution_ref'] = execution_ref
         reference = publish_json(planner, 'l3-label', label)
@@ -283,103 +282,103 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
             return row
         if not profile.observation or not profile.science:
             raise PlannerError('TRAINING_SCIENCE_INVALID', 'L4 требует observation и science вместе')
-        registry = _registry(planner)
-        observation = registry.resolve('observation', intent.scenario)
-        science_engine = registry.resolve('science', intent.scenario)
-        for engine in (observation, science_engine):
-            gate.engine(engine)
-        engines = {'observation': prepared(observation, intent.scenario), 'science': prepared(science_engine, intent.scenario)}
-        assessment_engines = ({kind: passport(registry.resolve(kind, intent.scenario), intent.scenario)
-                              for kind in ('scheduler', 'twin')} if schedule.scenario.config.get('robustness') else {})
-        for kind in assessment_engines:
-            gate.engine(registry.resolve(kind, intent.scenario))
-        key = digest({'stage': 'training-l4-3', 'plan': row['reference'], 'execution': row['execution_ref'],
-                      'l3_label': source_ref, 'versions': versions, 'engines': engines, 'assessment_engines': assessment_engines,
-                      'version_policy': gate.policy})
-        cached = directory / f'{key}.json'
-        if cached.is_file():
-            answer = json.loads(cached.read_text())
-            from planner.plugins.training.graph_transformer.metrics.rollout_records import (
-                reusable_rollouts,
-            )
-            old = read_json(planner, answer['evaluation_ref'])
-            index_ref = old.get('robustness_rollouts_ref')
-            if index_ref is None or reusable_rollouts(planner, registry, index_ref, version_gate=gate):
-                return answer
-        saved = TwinRunResult.from_dict(read_json(planner, row['execution_ref']))
-        if (schedule_hash(saved.schedule) != schedule_hash(schedule)
-                or label['provenance']['plan_hash'] != schedule_hash(schedule)
-                or label['provenance']['instance_hash'] != record['instance_ref']['sha256']
-                or label['provenance']['instance_id'] != row['instance_id']
-                or label['provenance']['plan_record_hash'] != row['reference']['sha256']
-                or label['provenance']['seed'] != record['seed']
-                or label['simulation_success'] != saved.success):
-            raise PlannerError('TRAINING_EXECUTION_INVALID', 'L3 исполнение относится к другому входу, плану или seed')
-        execution = hydrate(saved, planner.artifact_store, planner.project.name)
-        label['science'], label['objectives'], label['science_summary'] = None, None, None
-        label['provenance']['science_versions'] = versions
-        label['provenance']['science_version_policy'] = gate.policy
-        label['provenance']['runtime_engines'].update(engines)
-        started = time.monotonic()
-        try:
+        with _registry(planner) as registry:
+            observation = registry.resolve('observation', intent.scenario)
+            science_engine = registry.resolve('science', intent.scenario)
             for engine in (observation, science_engine):
-                if hasattr(engine, 'cancelled'):
-                    engine.cancelled = control.cancelled
-            # Частичная неудача L3 тоже может оставить исполненные наблюдения.
-            dataset = invoke(observation, engines['observation'], 'generate', execution, record['seed'], scenario=intent.scenario)
-            control.check()
-            from planner.plugins.training.graph_transformer.metrics.science_labels import (
-                summarize,
-                validate_dataset,
-            )
-            validate_dataset(dataset, schedule)
-            science = invoke(science_engine, engines['science'], 'infer', dataset, scenario=intent.scenario)
-            control.check()
-            validate_dataset(dataset, schedule)
-            label['science'], label['science_summary'] = summarize(planner, dataset, science)
+                gate.engine(engine)
+            engines = {'observation': prepared(observation, intent.scenario), 'science': prepared(science_engine, intent.scenario)}
+            assessment_engines = {}
+            if schedule.scenario.config.get('robustness'):
+                for kind in ('scheduler', 'twin'):
+                    engine = registry.resolve(kind, intent.scenario)
+                    gate.engine(engine)
+                    assessment_engines[kind] = passport(engine, intent.scenario)
+            key = digest({'stage': 'training-l4-3', 'plan': row['reference'], 'execution': row['execution_ref'],
+                          'l3_label': source_ref, 'versions': versions, 'engines': engines, 'assessment_engines': assessment_engines,
+                          'version_policy': gate.policy})
+            cached = directory / f'{key}.json'
+            if cached.is_file():
+                answer = json.loads(cached.read_text())
+                from planner.plugins.training.graph_transformer.metrics.rollout_records import (
+                    reusable_rollouts,
+                )
+                old = read_json(planner, answer['evaluation_ref'])
+                index_ref = old.get('robustness_rollouts_ref')
+                if index_ref is None or reusable_rollouts(planner, registry, index_ref, version_gate=gate):
+                    return answer
+            saved = TwinRunResult.from_dict(read_json(planner, row['execution_ref']))
+            if (schedule_hash(saved.schedule) != schedule_hash(schedule)
+                    or label['provenance']['plan_hash'] != schedule_hash(schedule)
+                    or label['provenance']['instance_hash'] != record['instance_ref']['sha256']
+                    or label['provenance']['instance_id'] != row['instance_id']
+                    or label['provenance']['plan_record_hash'] != row['reference']['sha256']
+                    or label['provenance']['seed'] != record['seed']
+                    or label['simulation_success'] != saved.success):
+                raise PlannerError('TRAINING_EXECUTION_INVALID', 'L3 исполнение относится к другому входу, плану или seed')
+            execution = hydrate(saved, planner.artifact_store, planner.project.name)
+            label['science'], label['objectives'], label['science_summary'] = None, None, None
+            label['provenance']['science_versions'] = versions
+            label['provenance']['science_version_policy'] = gate.policy
+            label['provenance']['runtime_engines'].update(engines)
+            started = time.monotonic()
             try:
-                robustness = {}
-                if schedule.scenario.config.get('robustness'):
-                    from planner.runtime.fidelity import assess_configuration
-                    from planner.plugins.training.graph_transformer.metrics.rollout_records import (
-                        RolloutRecorder,
-                    )
-                    source = {key: label['provenance'][key] for key in ('instance_hash', 'instance_ref', 'plan_hash', 'plan_ref', 'seed', 'sampled_parameters')}
-                    recorder = RolloutRecorder(planner, source, control, split=row['split'],
-                                              diagnostic_every=teachers.configuration.get('diagnostic_every', 0), version_gate=gate)
-                    try:
-                        with recorder:
-                            robustness = assess_configuration(schedule, registry, schedule.scenario.config['robustness'],
-                                control=control.check, rollout_recorder=recorder)
-                    finally:
-                        label['robustness_rollouts_ref'] = recorder.reference
-                    robustness['rollouts_ref'] = recorder.reference
-                    robustness['recorded_rollout_count'] = recorder.count
-                    robustness.setdefault('twin_calls', recorder.twin_calls)
-                    if robustness['twin_calls'] != recorder.twin_calls:
-                        raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Отчёт assessment не соответствует записанным вызовам L3')
-                    label['robustness_ref'] = publish_json(planner, 'teacher-robustness', robustness).to_dict()
-                    adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
-                    counter = getattr(adapter, 'assessment_native_calls', None)
-                    if counter is not None:
-                        label['full_native_calls'] += counter(robustness)
-                label['objectives'] = objective_values(schedule, science, execution, robustness, observation=observation,
-                                                       plugins=planner.registry.application_plugins())
-                label['objective_units'] = objective_units(schedule.scenario)
-            except PlannerError as error:
-                if error.code in PROVENANCE_ERRORS:
+                for engine in (observation, science_engine):
+                    if hasattr(engine, 'cancelled'):
+                        engine.cancelled = control.cancelled
+                # Частичная неудача L3 тоже может оставить исполненные наблюдения.
+                dataset = invoke(observation, engines['observation'], 'generate', execution, record['seed'], scenario=intent.scenario)
+                control.check()
+                from planner.plugins.training.graph_transformer.metrics.science_labels import (
+                    summarize,
+                    validate_dataset,
+                )
+                validate_dataset(dataset, schedule)
+                science = invoke(science_engine, engines['science'], 'infer', dataset, scenario=intent.scenario)
+                control.check()
+                validate_dataset(dataset, schedule)
+                label['science'], label['science_summary'] = summarize(planner, dataset, science)
+                try:
+                    robustness = {}
+                    if schedule.scenario.config.get('robustness'):
+                        from planner.runtime.fidelity import assess_configuration
+                        from planner.plugins.training.graph_transformer.metrics.rollout_records import (
+                            RolloutRecorder,
+                        )
+                        source = {key: label['provenance'][key] for key in ('instance_hash', 'instance_ref', 'plan_hash', 'plan_ref', 'seed', 'sampled_parameters')}
+                        recorder = RolloutRecorder(planner, source, control, split=row['split'],
+                                                  diagnostic_every=teachers.configuration.get('diagnostic_every', 0), version_gate=gate)
+                        try:
+                            with recorder:
+                                robustness = assess_configuration(schedule, registry, schedule.scenario.config['robustness'],
+                                    control=control.check, rollout_recorder=recorder)
+                        finally:
+                            label['robustness_rollouts_ref'] = recorder.reference
+                        robustness['rollouts_ref'] = recorder.reference
+                        robustness['recorded_rollout_count'] = recorder.count
+                        robustness.setdefault('twin_calls', recorder.twin_calls)
+                        if robustness['twin_calls'] != recorder.twin_calls:
+                            raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Отчёт assessment не соответствует записанным вызовам L3')
+                        label['robustness_ref'] = publish_json(planner, 'teacher-robustness', robustness).to_dict()
+                        adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
+                        counter = getattr(adapter, 'assessment_native_calls', None)
+                        if counter is not None:
+                            label['full_native_calls'] += counter(robustness)
+                    label['objectives'] = objective_values(schedule, science, execution, robustness, observation=observation,
+                                                           plugins=planner.registry.application_plugins())
+                    label['objective_units'] = objective_units(schedule.scenario)
+                except PlannerError as error:
+                    if error.code in PROVENANCE_ERRORS:
+                        raise
+                    label['objective_error'] = str(error)
+            except Exception as error:
+                control.check()
+                if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or
+                        error.symbol.startswith('LABEL_SOURCE_') or error.code == '1561_TRAINING_SCIENCE_INVALID'):
                     raise
-                label['objective_error'] = str(error)
-        except Exception as error:
-            control.check()
-            if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or
-                    error.symbol.startswith('LABEL_SOURCE_') or error.code == '1561_TRAINING_SCIENCE_INVALID'):
-                raise
+                label.update(status='evaluation_error', error=str(error))
             unchanged(observation, engines['observation']['passport'], intent.scenario)
             unchanged(science_engine, engines['science']['passport'], intent.scenario)
-            label.update(status='evaluation_error', error=str(error))
-        unchanged(observation, engines['observation']['passport'], intent.scenario)
-        unchanged(science_engine, engines['science']['passport'], intent.scenario)
         label['science_wall_s'] = time.monotonic() - started
         label['evaluation_wall_s'] += label['science_wall_s']
         reference = publish_json(planner, 'expensive-label', label)

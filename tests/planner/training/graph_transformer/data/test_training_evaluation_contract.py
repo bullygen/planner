@@ -55,7 +55,11 @@ def ready_evaluation(input_factory, monkeypatch, request):
         def __init__(self):
             self.spec, self.cancelled = specs['twin'].clone(), None
             self.spec.plugin_version = data.engine_versions['twin']
+            self.close_count = 0
             data.creations.append(self)
+
+        def close(self):
+            self.close_count += 1
 
         def provenance_inputs(self):
             return {'asset': data.engine_inputs['twin']}
@@ -177,6 +181,7 @@ def test_msb_stages_store_execution_once_and_l4_does_not_call_twin(ready_evaluat
     assert planner.simulate_training(data.selected, workers=workers).to_dict() == simulated.to_dict()
     assert planner.run_science_generator(simulated, workers=workers).to_dict() == evaluated.to_dict()
     assert data.calls == calls
+    assert all(twin.close_count == 1 for twin in data.creations)
     operations = [entry.get('operation') for entry in planner.journal.entries]
     assert 'simulate_training' in operations and 'run_science_generator' in operations
 

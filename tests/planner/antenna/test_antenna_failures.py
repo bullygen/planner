@@ -164,7 +164,10 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
     data = observation.generate(nominal, seed=53)
     assert len(data.records) == 3
     faults = [{'type':'scan_failure','scan_ids':['actual-scan']}]
+    closed = []
+    monkeypatch.setattr(AntennaTwin, 'close', lambda instance: closed.append(instance), raising=False)
     variant = fault_variant(plan, [], failures=faults)
+    assert len(closed) == 1 and closed[0] is not twin
     execution = twin.simulate_nominal(variant)
     assert execution.success and execution.final_state == nominal.final_state
     assert execution.telemetry == nominal.telemetry

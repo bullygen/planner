@@ -20,7 +20,7 @@ from planner.errors import PlannerError
 from planner.physics.statistics.statistics import binomial_interval
 from planner.physics.statistics.statistics import gaussian_factor
 from planner.physics.units import convert_value, converted_values, physical_unit
-from planner.plugins.outer.optimization.nsga import assign_path
+from planner.plugins.outer.optimization.goal_parameters import assign_path
 from planner.plugins.scheduler.checker import check_schedule
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.rollouts import ROLLOUT_ERRORS, infer_sample, rollout_scope
@@ -181,13 +181,12 @@ def fault_variant(schedule, changes, *, remove_failed_stations=False, failures=N
     variant = schedule.clone()
     if failures:
         from planner.plugins.twin.fault_dispatch import selected_model
-        if registry is None:
-            from planner.runtime.registry import default_registry
-            registry = default_registry()
-        model = selected_model(variant.scenario, registry)
-        model.validate_named_failures(variant.scenario, registry,
-            {'fault_strata': [{'failures': failures, 'changes': changes}]}, schedule=variant)
-        model.apply_failures(variant, failures)
+        from planner.runtime.registry import registry_scope
+        with registry_scope(registry) as active:
+            model = selected_model(variant.scenario, active)
+            model.validate_named_failures(variant.scenario, active,
+                {'fault_strata': [{'failures': failures, 'changes': changes}]}, schedule=variant)
+            model.apply_failures(variant, failures)
     for change in changes:
         assign_path(variant.scenario.config, change["path"], deepcopy(change["value"]))
     if remove_failed_stations and variant.scenario.scenario == "antennaarray":

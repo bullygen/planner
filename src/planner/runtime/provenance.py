@@ -65,24 +65,25 @@ def software_manifest(*, data_root=None, registry=None, planner=None, include_pr
     checkout_lock = Path(__file__).resolve().parents[3] / "external" / "dependency_manifests" / "sources.lock.json"
     source_lock = (json.loads(checkout_lock.read_text()) if checkout_lock.is_file()
                    else json.loads(files("planner").joinpath("data/sources.lock.json").read_text()))
-    if registry is None:
-        from planner.runtime.registry import default_registry
-        registry = default_registry()
     from inspect import signature
-    inputs = {}
-    for plugin in registry.application_plugins():
-        callback = plugin.provenance_inputs
-        if callback is not None:
-            parameters = signature(callback).parameters
-            options = {'context': getattr(registry, 'context', None)} if 'context' in parameters else {}
-            if not include_project_inputs and 'include_project_inputs' in parameters:
-                options['include_project_inputs'] = False
-            inputs[plugin.name] = callback(data_root=data_root, **options)
-    providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
-        'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
-        'operations': {descriptor.id: implementation_manifest(implementation)
-                       for implementation, descriptor in plugin.operations}}
-        for plugin in registry.application_plugins()}
+    from planner.runtime.registry import registry_scope
+    with registry_scope(registry) as active:
+        inputs = {}
+        plugins = active.application_plugins()
+        for plugin in plugins:
+            callback = plugin.provenance_inputs
+            if callback is not None:
+                parameters = signature(callback).parameters
+                options = {'context': getattr(active, 'context', None)} if 'context' in parameters else {}
+                if not include_project_inputs and 'include_project_inputs' in parameters:
+                    options['include_project_inputs'] = False
+                inputs[plugin.name] = callback(data_root=data_root, **options)
+        providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
+            'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
+            'operations': {descriptor.id: implementation_manifest(implementation)
+                           for implementation, descriptor in plugin.operations}}
+            for plugin in plugins}
+        engines = active.provenance() if include_project_inputs else active.provenance(include_project_inputs=False)
     from planner.runtime.source_version import source_version
     return {"schema": "software-manifest-3.0", **({} if include_project_inputs else {'input_scope':'runtime'}),
             "python": platform.python_version(),
@@ -91,5 +92,5 @@ def software_manifest(*, data_root=None, registry=None, planner=None, include_pr
             "source_lock": source_lock, "source_lock_sha256": digest(source_lock),
             "plugin_inputs": inputs,
             "providers": providers,
-            "engines": registry.provenance() if include_project_inputs else registry.provenance(include_project_inputs=False),
+            "engines": engines,
             "routine_compilers": planner.routines.provenance() if planner is not None else None}

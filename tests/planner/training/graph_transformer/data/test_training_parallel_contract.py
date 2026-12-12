@@ -87,6 +87,7 @@ def test_changed_worker_input_is_not_cached_or_published(ready_evaluation, monke
         monkeypatch.setattr(LaboratoryDomain, 'prepare_rollout', prepare, raising=False)
     response = data.planner.simulate_training(data.selected, workers=2, raise_on_error=False)
     assert not response.ok and '0953_PROVENANCE_INPUT_CHANGED' in response.error
+    assert data.creations and all(twin.close_count == 1 for twin in data.creations)
     assert data.planner.project.to_dict() == before
     assert [read_json(data.planner, row['reference']) for row in source] == original_records
     assert not list((data.planner.run_directory / 'simulation-checkpoints').glob('*.json'))

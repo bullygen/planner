@@ -23,11 +23,11 @@ from tests.planner.training.graph_transformer.workflow.test_training_workflow_co
 
 def fixture_policy(data):
     """Закрепить фактические тестовые factories, без вызова их методов расчёта."""
-    registry = evaluation._registry(data.planner)
-    adapter = training_domain('laboratory', plugins=data.planner.registry.application_plugins())
-    return {'mode': 'pinned', 'adapters': {'laboratory': digest(passport(adapter))},
-            'engines': {kind: {engine.spec.plugin_id: digest(passport(engine))}
-                        for (kind, _), engine in registry.engines.items()}}
+    with evaluation._registry(data.planner) as registry:
+        adapter = training_domain('laboratory', plugins=data.planner.registry.application_plugins())
+        return {'mode': 'pinned', 'adapters': {'laboratory': digest(passport(adapter))},
+                'engines': {kind: {engine.spec.plugin_id: digest(passport(engine))}
+                            for (kind, _), engine in registry.engines.items()}}
 
 
 @pytest.mark.parametrize('kind,change', [('twin', 'version'), ('twin', 'inputs'),
@@ -113,8 +113,8 @@ def test_nested_rollout_gate_stops_unpinned_engine_before_invocation(ready_evalu
     recorder = RolloutRecorder(data.planner, source, evaluation.BatchControl(data.planner),
         split='train', version_gate=VersionGate(policy))
     data.engine_inputs['twin'] = 'changed-after-preflight'
-    twin = evaluation._registry(data.planner).resolve('twin', schedule.scenario)
-    with recorder:
+    with evaluation._registry(data.planner) as registry, recorder:
+        twin = registry.resolve('twin', schedule.scenario)
         with pytest.raises(PlannerError, match='PROVENANCE_INPUT_CHANGED'):
             with recorder.open(schedule, 42, {'phase': 'fixture'}) as call:
                 call.call(twin, 'simulate_nominal', schedule, 42)
