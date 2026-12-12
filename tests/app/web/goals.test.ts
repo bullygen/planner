@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { catalogueTarget, filterGoals, goalRows, hasGoalCollection, sourceRows } from '../../../src/app/web/src/goals.ts';
-import { worldProjection } from '../../../src/app/web/src/world.ts';
-import { newPipeline } from '../../../src/app/web/src/graph.ts';
-import type { World } from '../../../src/app/web/src/world.ts';
+import { catalogueTarget, filterGoals, goalRows, hasGoalCollection, sourceRows } from '../../../src/app/web/src/world/goals.ts';
+import { worldProjection } from '../../../src/app/web/src/world/world.ts';
+import { newPipeline } from '../../../src/app/web/src/workflow/graph.ts';
+import type { World } from '../../../src/app/web/src/world/world.ts';
 
 test('large observing program remains one collection node; row projection does not change raw data', () => {
   const world: World = { type: 'DataProduct', name: 'world', format_id: 'experiment-system-1.0', data: {

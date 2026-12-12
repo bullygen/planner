@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compatibleTargets, missingWorldFields, modelFormFor } from '../../../src/app/web/src/world-composition.ts';
-import type {World} from '../../../src/app/web/src/world.ts';
+import { compatibleTargets, missingWorldFields, modelFormFor } from '../../../src/app/web/src/world/world-composition.ts';
+import type {World} from '../../../src/app/web/src/world/world.ts';
 
 const world = { data: { horizon_s: 500, components: [
   {id:'dish', kind:'antenna', roles:['carrier'], title:'Станция'},

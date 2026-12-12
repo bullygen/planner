@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { connectObject, operationFor, portLabel } from '../../../src/app/web/src/typed-graph.ts';
-import { newPipeline } from '../../../src/app/web/src/graph.ts';
+import { connectObject, operationFor, portLabel } from '../../../src/app/web/src/workflow/typed-graph.ts';
+import { newPipeline } from '../../../src/app/web/src/workflow/graph.ts';
 
 test('typed links change only the canonical MSB object reference and retain IDs and order', () => {
   const pipeline = { ...newPipeline('work'), steps: { read: { operation: 'inspect', obj: '@old', after: ['prior'], attributes: { get: 'data' } } } };

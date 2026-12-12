@@ -6,6 +6,10 @@ export function inputFilename(name: string) {
   return name.split('/').map(part => part.split('.').map(word => word ? readableName(word, 'Данные') : '').join('.')).join('/');
 }
 
+export function fileChoices<T extends {filename: string}>(files: T[]) {
+  return distinctTitles(files.map(file => ({...file, title: inputFilename(file.filename)})), 'Данные');
+}
+
 export function solverTitles(keys: string[], field?: Pick<RJSFSchema, 'oneOf'> | boolean) {
   const names = new Map([['scipy.optimize.linear_sum_assignment', 'Линейное назначение SciPy']]);
   if (field && typeof field === 'object') {

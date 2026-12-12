@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editorPoint } from '../../../src/app/web/src/source-range.ts';
+import { editorPoint } from '../../../src/app/web/src/workspace/source-range.ts';
 
 test('convert LibCST source columns to positions in the actual IDE document', () => {
   assert.deepEqual(editorPoint(['# 😀я', ''], [1, 3]), { line: 0, character: 4 });

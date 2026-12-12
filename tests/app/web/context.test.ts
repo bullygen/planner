@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fieldMeaning, projectBlocks, projectObjects, selectedEngines } from '../../../src/app/web/src/project-context.ts';
-import type { ContextCatalogue } from '../../../src/app/web/src/project-context.ts';
+import { fieldMeaning, projectBlocks, projectObjects, selectedEngines } from '../../../src/app/web/src/projects/project-context.ts';
+import type { ContextCatalogue } from '../../../src/app/web/src/projects/project-context.ts';
 import type { Branch } from '../../../src/app/web/src/api.ts';
 
 const catalogue = { types: {

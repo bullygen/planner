@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {actionTitles,activityStyle,calendarLanes} from '../../../src/app/web/src/calendar-lanes.ts';
+import {actionTitles,activityStyle,calendarLanes} from '../../../src/app/web/src/calendar/calendar-lanes.ts';
 
 test('moving an action preserves its key and distinguishes simultaneous manoeuvres',()=>{
   const activities=[{actor:'КА',mode:'slew',role:'drive',basis:'plan'}];

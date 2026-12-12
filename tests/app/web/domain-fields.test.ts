@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inputContract as fields, moduleContract, formInput } from '../../../src/app/web/src/input-contracts.ts';
+import { inputContract as fields, moduleContract, formInput } from '../../../src/app/web/src/forms/input-contracts.ts';
 
 test('shared field helpers preserve declared defaults, roles and unknown values', () => {
   assert.deepEqual(fields.initial({ type: 'array', minItems: 2, items: [{ type: 'number' }, { const: 'm' }], additionalItems: false }), [null, 'm']);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from '../../../src/app/web/src/submission.ts';
-import type { Budget, RunOptions } from '../../../src/app/web/src/submission.ts';
+import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from '../../../src/app/web/src/workflow/submission.ts';
+import type { Budget, RunOptions } from '../../../src/app/web/src/workflow/submission.ts';
 
 const budget: Budget = { wall_time_s: 30, cpu_time_s: 20, rss_bytes: 256 * 1024 ** 2, cpu_count: 1, simulator_calls: 0, cancel_grace_s: 1 };
 class MemoryStorage {

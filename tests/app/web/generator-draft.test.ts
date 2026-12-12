@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { execution, fields, mergeSettings } from '../../../src/app/web/src/generator-draft.ts';
+import { execution, fields, mergeSettings } from '../../../src/app/web/src/workspace/generator-draft.ts';
 const base = { seed: 42, argv: ['run'], environment: { APS_USER_X: 'a' }, inputs: {}, runtime_digest: 'old' };
 
 test('read a new Git revision while a different field has a local draft', () => {

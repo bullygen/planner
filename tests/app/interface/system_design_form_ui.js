@@ -1,6 +1,6 @@
 (async () => {
-const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/input-model.js');
-const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/module-model.js');
+const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/forms/input-model.js');
+const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/forms/module-model.js');
 const context={InputFormEditor,ModuleSelector};
 'use strict';
 const fs=require('fs'),assert=require('assert');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendOperation, editParameters, graphWindow, projection, references } from '../../../src/app/web/src/graph.ts';
-import type { Pipeline } from '../../../src/app/web/src/graph.ts';
+import { appendOperation, editParameters, graphWindow, projection, references } from '../../../src/app/web/src/workflow/graph.ts';
+import type { Pipeline } from '../../../src/app/web/src/workflow/graph.ts';
 
 test('MSB reference spelling, implicit predecessors and explicit ordering survive projection', () => {
   const graph: Pipeline = { type: 'PipelineDefinition', name: 'graph', steps: {
@@ -55,7 +55,7 @@ test('adding a block to a Python program retains the order after sorted storage'
 });
 
 test('unassigned inputs stay visible in a sketch and prevent publication', async()=>{
-  const {missingBindings}=await import('../../../src/app/web/src/graph.ts');
+  const {missingBindings}=await import('../../../src/app/web/src/workflow/graph.ts');
   assert.deepEqual(missingBindings({world:'array',families:''}),['families']);
   const graph:Pipeline={type:'PipelineDefinition',name:'test',steps:{
     training:{operation:'train', obj:'@families', attributes:{initial_model:'@world'}}}};

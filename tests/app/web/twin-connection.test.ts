@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { twinConnection } from '../../../src/app/web/src/twin-connection.ts';
+import { twinConnection } from '../../../src/app/web/src/world/twin-connection.ts';
 
 const catalogue = { input_forms: {}, system_inputs: {}, engines: [
   { kind: 'twin', plugin_id: 'soap', scenarios: ['spacecraft'], name: 'SOAP' },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {calendarClock} from '../../../src/app/web/src/calendar-clock.ts';
+import {calendarClock} from '../../../src/app/web/src/calendar/calendar-clock.ts';
 
 test('UTC and local clocks retain the leap second and its fractional part', () => {
   const utc = calendarClock(.1, 'UTC');

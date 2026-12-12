@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection } from '../../../src/app/web/src/world.ts';
-import { newPipeline, projection } from '../../../src/app/web/src/graph.ts';
-import type { World } from '../../../src/app/web/src/world.ts';
+import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection } from '../../../src/app/web/src/world/world.ts';
+import { newPipeline, projection } from '../../../src/app/web/src/workflow/graph.ts';
+import type { World } from '../../../src/app/web/src/world/world.ts';
 
 const world: World = { type: 'DataProduct', name: 'world', data: { system_id: 'own-world',
   components: [{ id: 'ship', title: 'Ship', kind: 'spacecraft', roles: ['carrier'] },
