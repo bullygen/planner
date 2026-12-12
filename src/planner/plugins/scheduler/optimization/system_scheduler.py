@@ -5,6 +5,7 @@
 """
 
 import math
+from contextlib import nullcontext
 from copy import copy
 from dataclasses import dataclass
 from functools import cache
@@ -202,8 +203,6 @@ class SystemScheduler:
             )
         max_checks = settings.get("max_checks", 100)
         max_cells = settings.get("max_grid_cells", 200000)
-        if type(max_checks) is not int or max_checks < 1 or type(max_cells) is not int or max_cells < 1:
-            raise PlannerError("SYSTEM_SEARCH_SETTINGS", "Нужны положительные целые пределы проверки и сетки")
         horizon = math.floor(scene.horizon_s / quantum)
         if horizon * len(goals) > max_cells:
             raise PlannerError("COMPUTE_BUDGET_EXHAUSTED", "Общая сетка превышает бюджет")
@@ -430,17 +429,19 @@ class SystemScheduler:
         method = getattr(self, 'solver_method', None) or self.method_for(
             goals, preferences, scene.config.get('objectives', []))
         try:
-            compiled = audit.compile(problem)
-            if method == 'min_conflicts':
-                initial = []
-                if getattr(self, '_repairing', False) and intent.initial_schedule:
-                    from planner.plugins.scheduler.optimization.search_view import assignment_for_schedule
-                    initial = assignment_for_schedule(compiled, goals, intent.initial_schedule, quantum)
-                solved = audit.solve(method, gds.min_conflicts, compiled, initial, options)
-            elif method == 'greedy':
-                solved = audit.solve(method, gds.greedy, compiled, options)
-            else:
-                solved = audit.solve(method, gds.solve_gds, compiled, options)
+            # Final certification below must run independently of all candidate checks.
+            with getattr(self.twin, 'candidate_checks', nullcontext)():
+                compiled = audit.compile(problem)
+                if method == 'min_conflicts':
+                    initial = []
+                    if getattr(self, '_repairing', False) and intent.initial_schedule:
+                        from planner.plugins.scheduler.optimization.search_view import assignment_for_schedule
+                        initial = assignment_for_schedule(compiled, goals, intent.initial_schedule, quantum)
+                    solved = audit.solve(method, gds.min_conflicts, compiled, initial, options)
+                elif method == 'greedy':
+                    solved = audit.solve(method, gds.greedy, compiled, options)
+                else:
+                    solved = audit.solve(method, gds.solve_gds, compiled, options)
             chosen = candidate(solved.placements)
             if not solved.feasible and best is not None:
                 chosen = best

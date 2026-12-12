@@ -58,6 +58,11 @@ class SystemTwin:
             planning_prefix=False,
         )
 
+    @staticmethod
+    def candidate_checks():
+        from planner.plugins.twin.spacecraft.soap_twin import candidate_sequences
+        return candidate_sequences()
+
     def earliest_observations(self, scenario, precedences):
         return self.preparation_limits(scenario, precedences)[0]
 

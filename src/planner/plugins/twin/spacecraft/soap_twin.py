@@ -8,7 +8,10 @@ Upstream не имеет stateful checkpoint: prefix oracle честно пов�
 последовательность из исходного payload. Результаты имеют exact release/commit.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import copy, deepcopy
+import tempfile
 from pathlib import Path
 import math
 
@@ -29,6 +32,20 @@ from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdap
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_trace_coverage
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
+
+
+_candidate_cache = ContextVar("soap_candidate_cache", default=None)
+
+
+@contextmanager
+def candidate_sequences():
+    """Share verified native sequences only while comparing candidate schedules."""
+    with tempfile.TemporaryDirectory(prefix="aps-soap-search-") as directory:
+        token = _candidate_cache.set((Path(directory), {}))
+        try:
+            yield
+        finally:
+            _candidate_cache.reset(token)
 
 
 def soap_action(action, start_s):
@@ -197,7 +214,6 @@ class SoapTwin:
         if self._runtime_owner is not None:
             return self._runtime_owner.simulator
         if self._simulator is None:
-            import tempfile
             from soap_adapter.paths import soap_installation_root
             from planner.plugins.twin.spacecraft.soap_storage import prepare_files, pin_inputs
             if self.artifact_store is None or not self.project_id:
@@ -230,7 +246,16 @@ class SoapTwin:
     @property
     def adapter(self):
         """Единая application-facing граница PDF §10.2; native backend остаётся в plugin."""
-        return SoapAdapter(self.simulator)
+        backend = self.simulator
+        scope = _candidate_cache.get()
+        if (scope is not None and type(self) is SoapTwin and type(backend) is SoapSimulator
+                and (self._runtime_owner or self)._owns_simulator):
+            from soap_adapter.cache import CachedSoapSimulator
+            root, caches = scope
+            if backend not in caches:
+                caches[backend] = CachedSoapSimulator(backend, root / str(len(caches)))
+            backend = caches[backend]
+        return SoapAdapter(backend)
 
     def runtime_provenance_inputs(self):
         """Installed software identity for a reusable environment; job files are pinned by its envelope."""
