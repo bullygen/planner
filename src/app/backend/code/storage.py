@@ -43,13 +43,19 @@ def pinned_bindings(connection, project_id, row, name, ref, document):
 
 
 def read_source(service, project_id, row, project, access, object_name, *, connection=None):
+    source, _ = source_for_revision(service, project_id, row, project, access, object_name, connection=connection)
+    return source
+
+
+def source_for_revision(service, project_id, row, project, access, object_name, *, connection):
+    """Separate private bindings from the source visible to the editor."""
     require(access, 'read', path=encode(('items', object_name)))
     entity = project.to_dict().get('items', {}).get(object_name)
     if entity is None or entity.get('type') != 'PipelineDefinition':
         raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Граф не найден или недоступен')
     reference = json.loads(row['source_refs']).get(object_name)
     if reference is None:
-        return generate(entity).document() | {'generated': True}
+        return generate(entity).document() | {'generated': True}, {}
     document = json.loads(service.store.read_artifact(project_id, ArtifactRef.from_dict(reference)))
     if document.get('format_id') == 'aps-project-source-2.0':
         # Opaque builders may contain input data from other parts of the project;
@@ -70,5 +76,35 @@ def read_source(service, project_id, row, project, access, object_name, *, conne
     if parsed.entity != entity or parsed.source_map != document['source_map']:
         raise PlannerError('SOURCE_INTEGRITY', 'Повреждена проекция исходника')
     bindings = pinned_bindings(connection, project_id, row, object_name, reference, document)
-    return document | {'generated': False, 'bindings': {k:v for k,v in bindings.items()
-                       if contains(access['read_paths'], encode(('items', v)))}}
+    visible, hidden = {}, {}
+    for key, target in bindings.items():
+        group = visible if contains(access['read_paths'], encode(('items', target))) else hidden
+        group[key] = target
+    return document | {'generated': False, 'bindings': visible}, hidden
+
+
+def inherit_source(document, parent, hidden, revision, name, bindings):
+    """Carry the parent identity and preserve old bindings outside the editor's access."""
+    if document.get('format_id') == 'aps-workflow-source-1.0' and not parent['generated']:
+        if bindings is not None and hidden.keys() & bindings.keys():
+            raise PlannerError('PROJECT_FORBIDDEN', 'Привязка относится к недоступной части конфигурации')
+        document['bindings'] = hidden | (parent['bindings'] if bindings is None else bindings)
+    document['source_parent'] = {'revision': revision, 'object_name': name, 'identity': source_identity(parent)}
+
+
+def parse_submission(name, source_text, source_project, bindings):
+    """Check that the submitted program describes the selected workflow and inputs."""
+    if source_project is None:
+        parsed = parse(source_text)
+    else:
+        from aps_app.code.project_source import parse as parse_project
+        from aps_app.code.embedded import check
+        check(source_project['manifest'], source_project['files'])
+        parsed = parse_project(source_project['manifest'], source_project['files'], graph_name=name)
+        if parsed.text != source_text or bindings != parsed.bindings:
+            raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Исходник и inputs должны совпадать с manifest')
+    if parsed.entity['name'] != name:
+        raise PlannerError('SOURCE_NAME_MISMATCH', 'Имя декларации должно совпадать с выбранным именем графа')
+    if any(not isinstance(step, dict) or 'obj' not in step for step in parsed.entity['steps'].values()):
+        raise PlannerError('SOURCE_EXPLICIT_REFERENCE', 'У каждого шага нужен явный obj: ссылка либо None')
+    return parsed

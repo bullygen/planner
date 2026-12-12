@@ -379,15 +379,16 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         request_hash = digest({'branch_id': branch_id, 'base_revision': base_revision, 'payload': payload})
         draft_id = uuid.uuid4().hex
         path = encode(('items', entity['name']))
-        def finish(connection, result):
-            if request_key is not None:
-                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(response=wire(result)))
-            return result
-        with self.database.transaction(write=True) as connection:
+
+        def check_access(connection):
             _, access = self._access(connection, project_id, actor, lock=True)
             require(access, 'edit', path=path)
             if full_source_read or code_edit or entity.get('type') == 'ScheduleCandidate':
                 require(access, 'read', path='')
+            return access
+
+        with self.database.transaction(write=True) as connection:
+            access = check_access(connection)
             if source_origin:
                 require(access, 'read', path=encode(('items', source_origin)))
             self._branch(connection, project_id, branch_id)
@@ -406,15 +407,23 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     request_key=request_key, request_hash=request_hash if request_key else None))
         # Match the worker's publication order: filesystem project lock, then SQL.
         with self.store.lock(project_id), self.database.transaction(write=True) as connection:
-            _, access = self._access(connection, project_id, actor, lock=True)
-            require(access, 'edit', path=path)
-            if full_source_read or code_edit or entity.get('type') == 'ScheduleCandidate':
-                require(access, 'read', path='')
+            access = check_access(connection)
             if request_key is not None:
                 previous = connection.execute(select(drafts.c.response).where(drafts.c.id == draft_id)).scalar_one()
                 if previous:
                     return json.loads(previous)
             branch = self._branch(connection, project_id, branch_id)
+
+            def finish(status, code=None, **details):
+                result = {'status': status, 'draft_id': draft_id, **details}
+                if code is not None:
+                    result['code'] = code
+                if status in ('conflict', 'rejected'):
+                    result.update(base_revision=base_revision, current_revision=branch['head_revision'])
+                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(
+                    status=status, error_code=code, response=wire(result) if request_key is not None else None))
+                return result
+
             if publication is not None:
                 existing = publication.existing(connection)
                 if existing is not None:
@@ -423,20 +432,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 try:
                     publication.check(connection)
                 except PlannerError as error:
-                    connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='conflict', error_code=error.code))
-                    return {'status': 'conflict', 'code': error.code, 'draft_id': draft_id,
-                            'base_revision': base_revision, 'current_revision': branch['head_revision']}
-            failure = None
+                    return finish('conflict', error.code)
             if branch['protected'] or branch['owner'] != actor:
-                failure = '0167_BRANCH_PROTECTED'
-            elif base_revision != branch['head_revision']:
-                failure = '1061_REVISION_CONFLICT'
-            if failure is not None:
-                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(
-                    status='conflict' if failure == '1061_REVISION_CONFLICT' else 'rejected', error_code=failure))
-                return finish(connection, {'status': 'conflict' if failure == '1061_REVISION_CONFLICT' else 'rejected',
-                        'code': failure, 'draft_id': draft_id, 'base_revision': base_revision,
-                        'current_revision': branch['head_revision']})
+                return finish('rejected', '0167_BRANCH_PROTECTED')
+            if base_revision != branch['head_revision']:
+                return finish('conflict', '1061_REVISION_CONFLICT')
             row = self._revision(connection, project_id, base_revision)
             project = self._snapshot(project_id, row)
             before = project.to_dict()
@@ -479,28 +479,21 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                         with MissionPlanner(project, plugins=self.plugins, artifact_store=self.store) as author:
                             configure_inputs(author,native_inputs)
 
+                parent = None
                 if code_edit:
-                    if source_project is None:
-                        from aps_app.code.managed import parse
-                        parsed = parse(source_text)
-                    else:
-                        from aps_app.code.project_source import parse
-                        from aps_app.code.embedded import check
-                        check(source_project['manifest'], source_project['files'])
-                        parsed = parse(source_project['manifest'], source_project['files'], graph_name=entity['name'])
-                        if parsed.text != source_text or bindings != parsed.bindings:
-                            raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Исходник и inputs должны совпадать с manifest')
-                    if parsed.entity['name'] != entity['name']:
-                        raise PlannerError('SOURCE_NAME_MISMATCH', 'Имя декларации должно совпадать с выбранным именем графа')
+                    from aps_app.code.storage import parse_submission
+                    parsed = parse_submission(entity['name'], source_text, source_project, bindings)
                     entity = parsed.entity
-                    if any(not isinstance(step, dict) or 'obj' not in step for step in entity['steps'].values()):
-                        raise PlannerError('SOURCE_EXPLICIT_REFERENCE', 'У каждого шага нужен явный obj: ссылка либо None')
                     if source_guard is not None:
                         source_guard(entity)
                     source_document = parsed.document()
-                elif entity.get('type') == 'PipelineDefinition':
+                if entity.get('type') == 'PipelineDefinition':
+                    from aps_app.code.storage import source_for_revision
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
-                    source_document = self._graph_source(connection, project_id, row, project, access, origin, entity, bindings)
+                    if origin:
+                        parent, hidden = source_for_revision(self, project_id, row, project, access, origin, connection=connection)
+                    if not code_edit:
+                        source_document = self._graph_source(connection, project_id, project, access, parent, entity, bindings)
                 if source_document is not None and self._active_workflow(connection, row, before) not in (None, entity['name']):
                     raise PlannerError('SOURCE_NAME_MISMATCH', 'Сохраните вычисления под именем принятой схемы ветви')
                 if bindings is not None:
@@ -518,28 +511,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     from aps_app.projects.bound_inputs import verify_bound_inputs
                     verify_bound_inputs(self, project_id, row, project, source_document['manifest'],
                                         source_document['files'], source_document['bindings'], connection=connection)
-                if source_document is not None:
-                    origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
-                    if origin:
-                        from aps_app.code.storage import read_source, source_identity
-                        parent = read_source(self, project_id, row, project, access, origin, connection=connection)
-                        if source_document.get('format_id') == 'aps-workflow-source-1.0':
-                            from aps_app.code.storage import pinned_bindings
-                            ref = json.loads(row['source_refs']).get(origin)
-                            if ref:
-                                prior = json.loads(self.store.read_artifact(project_id, ArtifactRef.from_dict(ref)))
-                                old = pinned_bindings(connection, project_id, row, origin, ref, prior)
-                                if bindings is None:
-                                    source_document['bindings'] = old
-                                else:
-                                    hidden = {k:v for k,v in old.items() if not contains(access['read_paths'], encode(('items',v)))}
-                                    if hidden.keys() & bindings.keys():
-                                        raise PlannerError('PROJECT_FORBIDDEN', 'Привязка относится к недоступной части конфигурации')
-                                    source_document['bindings'] = hidden | bindings
-                        source_document['source_parent'] = {'revision': base_revision, 'object_name': origin, 'identity': source_identity(parent)}
+                if source_document is not None and parent is not None:
+                    from aps_app.code.storage import inherit_source
+                    inherit_source(source_document, parent, hidden, base_revision, origin, bindings)
             except PlannerError as error:
-                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
-                return finish(connection, {'status': 'invalid', 'code': error.code, 'draft_id': draft_id})
+                return finish('invalid', error.code)
             journal_path = self.store.project_path(project_id) / 'runs' / ('revision-' + draft_id) / 'journal.json'
             revised_workflow = (entity['name'] if source_document is not None
                                 and before['items'].get(entity['name'], {}).get('type') == 'PipelineDefinition' else None)
@@ -551,16 +527,13 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     try:
                         validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings, execution_kind='trainer')
                     except PlannerError as error:
-                        connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='invalid', error_code=error.code))
-                        return finish(connection, {'status': 'invalid', 'code': error.code, 'draft_id': draft_id})
+                        return finish('invalid', error.code)
                 response = planner.configure(project, entity=entity, raise_on_error=False,
                                              **({'workflow_revision': True} if revised_workflow else {}))
             finally:
                 planner.close()
             if not response.ok:
-                connection.execute(update(drafts).where(drafts.c.id == draft_id).values(
-                    status='invalid', error_code='0218_CONFIGURATION_INVALID'))
-                return finish(connection, {'status': 'invalid', 'code': '0218_CONFIGURATION_INVALID', 'draft_id': draft_id})
+                return finish('invalid', '0218_CONFIGURATION_INVALID')
             from planner.domain.publications import validate_publications
             validate_publications(project, previous=before, revised_workflow=revised_workflow)
             for changed in changed_paths(before, project.to_dict()):
@@ -581,14 +554,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             published = publication.accepted(connection, revision_id, draft_id) if publication is not None else {}
             connection.execute(update(branches).where(branches.c.project_id == project_id,
                 branches.c.id == branch_id).values(head_revision=revision_id))
-            connection.execute(update(drafts).where(drafts.c.id == draft_id).values(status='accepted'))
             self._event(connection, project_id, 'revision.changed', branch_id, revision_id)
             if source_document:
                 append_event(connection, project_id, 'graph.changed', branch_id, revision_id,
                     entity_ref=path, payload={'source_hash': source_document['source_hash'],
                         **({'previous_graph': origin} if origin else {})})
-            return finish(connection, {'status': 'accepted', 'project_id': project_id, 'branch_id': branch_id,
-                    'revision': revision_id, 'draft_id': draft_id, **published})
+            return finish('accepted', project_id=project_id, branch_id=branch_id, revision=revision_id, **published)
 
     def read_bindings(self, project_id, branch_id, actor, *, object_name, revision=None):
         with self.database.transaction() as connection:
@@ -611,9 +582,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             return {'revision': row['id'], 'object_name': object_name, 'bindings': bindings,
                     'pinned_inputs': raw is not None and source.get('format_id') == 'aps-project-source-2.0'}
 
-    def _graph_source(self, connection, project_id, row, project, access, origin, entity, bindings, *, preview=False):
+    def _graph_source(self, connection, project_id, project, access, source, entity, bindings, *, preview=False):
         from aps_app.code.managed import generate, patch
-        from aps_app.code.storage import read_source
         from aps_app.projects.uploads import registered_files
         def file_names():
             return registered_files(connection, project_id) if contains(access['read_paths'], '') else {}
@@ -624,8 +594,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 raise PlannerError('SOURCE_BINDINGS_INVALID', 'Вход отсутствует в выбранной ревизии')
             return item.to_dict()
 
-        if origin:
-            source = read_source(self, project_id, row, project, access, origin, connection=connection)
+        if source is not None:
             if source.get('format_id') == 'aps-project-source-2.0':
                 from aps_app.code.project_source import patch as patch_project
                 if isinstance(bindings,dict) and set(bindings)==set(source['bindings']) and bindings!=source['bindings']:
@@ -712,7 +681,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             require(access, 'read', path='')
             row = self._revision(connection, project_id, revision)
             project = self._snapshot(project_id, row) if source_origin else None
-            source = self._graph_source(connection, project_id, row, project, access, source_origin, entity, bindings, preview=True)
+            from aps_app.code.storage import read_source
+            parent = read_source(self, project_id, row, project, access, source_origin, connection=connection) if source_origin else None
+            source = self._graph_source(connection, project_id, project, access, parent, entity, bindings, preview=True)
             return {key: source[key] for key in ('source_text', 'source_map', 'source_path') if key in source}
 
     def read_source(self, project_id, branch_id, actor, *, object_name, revision=None):
