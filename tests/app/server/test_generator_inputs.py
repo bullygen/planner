@@ -6,7 +6,7 @@ import pytest
 from aps_app.code.generator_inputs import validate, verify
 from aps_app.code.generators import signature
 from aps_app.code.project_source import manifest, parse, patch
-from aps_app.jobs.execution_receipt import require_environment, require_executor
+from aps_app.jobs.execution.receipt import require_environment, require_executor
 from aps_app.scripts.bundle import declaration
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore

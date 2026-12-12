@@ -40,7 +40,7 @@ def check(*, expected_revision=None):
     planner_source = source_version()
     if expected_revision is not None and planner_source['git_commit'] != expected_revision:
         raise RuntimeError('planner dependency revision differs from the explicitly requested revision')
-    from aps_app.jobs.environment import executor_manifest
+    from aps_app.jobs.execution.environment import executor_manifest
     application_source = executor_manifest()
     from aps_app.adapters.web.api import create_app
     from fastapi.testclient import TestClient

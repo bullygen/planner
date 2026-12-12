@@ -8,11 +8,11 @@ from importlib import metadata
 from pathlib import Path
 
 import pytest
-from aps_app.jobs.bundle import prepare_bundle, verify_bundle
+from aps_app.jobs.offline.bundle import prepare_bundle, verify_bundle
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.offline_executor import execute_bundle
-from aps_app.jobs.output_collector import collect_bundle
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.offline.output_collector import collect_bundle
+from aps_app.jobs.queue.store import SQLQueueStore
 
 from planner.domain import DataProduct, EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
@@ -151,7 +151,7 @@ def test_committed_publication_recovers_after_lost_queue_ack(attempt, monkeypatc
 
 
 def _stop_collector_at_checkpoint(point, root, job_id, bundle, work):
-    from aps_app.jobs import output_collector
+    from aps_app.jobs.offline import output_collector
 
     store = ProjectStore(Path(root))
     manager = JobManager(store)
@@ -178,7 +178,7 @@ def _stop_collector_at_checkpoint(point, root, job_id, bundle, work):
 
 @pytest.mark.parametrize('point', ['artifacts', 'project', 'ack'])
 def test_recovery_after_project_commit_preserves_offline_packet(attempt, point):
-    from aps_app.jobs.job_publication import reconcile_completion
+    from aps_app.jobs.execution.publication import reconcile_completion
 
     store, jobs, claim, bundle, work, _ = attempt
     run(attempt)

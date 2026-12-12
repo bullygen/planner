@@ -38,7 +38,7 @@ class ControlInterceptor:
 
 def job_planner(cleanup, project, store, directory, request, control, *, restricted, plugins=None, job_reader=None):
     """Give tasks and installed engines the same job controls and MSB journal."""
-    from aps_app.jobs.job_publication import ExternalEffectBoundary
+    from aps_app.jobs.execution.publication import ExternalEffectBoundary
 
     planner = MissionPlanner(project, plugins=plugins, artifact_store=store, run_directory=directory,
         model_inputs=request.get('provenance', {}).get('model_inputs'), job_reader=job_reader,

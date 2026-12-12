@@ -33,7 +33,7 @@ def request_resources(request):
     """A small SQL index of the pinned envelope, never a replacement for that envelope."""
     from planner.runtime.compute_budget import resolve_limits
     limits = resolve_limits(request['attributes']['compute_budget'], snapshot=True)
-    from aps_app.jobs.execution_receipt import validate_requirements
+    from aps_app.jobs.execution.receipt import validate_requirements
     validate_requirements(request.get('execution_requirements', {}))
     values = validate_capacity({'cpu_count': int(limits['cpu_count']), 'rss_bytes': int(limits['rss_bytes']), 'max_jobs': 1})
     return {'cpu_count': values['cpu_count'], 'rss_bytes': values['rss_bytes'],

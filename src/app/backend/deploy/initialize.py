@@ -16,7 +16,7 @@ from aps_app.catalogue.manifest import validate_environment
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.db.database import Database
 from aps_app.db.schema import accounts
-from aps_app.jobs.resources import ResourceStore
+from aps_app.jobs.queue.resources import ResourceStore
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, safe_path
 

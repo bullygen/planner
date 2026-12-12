@@ -6,9 +6,9 @@ from copy import deepcopy
 import pytest
 from aps_app.catalogue.manifest import export_environment, validate_environment
 from aps_app.catalogue.store import EnvironmentStore
-from aps_app.jobs.environment import environment_digest
+from aps_app.jobs.execution.environment import environment_digest
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import run_worker
 from aps_app.projects.service import ProjectService
 from msb_arch import Super

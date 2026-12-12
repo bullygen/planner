@@ -9,11 +9,11 @@ import traceback
 from contextlib import ExitStack
 from pathlib import Path
 
-from aps_app.jobs.bundle import input_references, materialize_inputs, read_json, verify_bundle
-from aps_app.jobs.environment import environment_digest, executor_manifest
-from aps_app.jobs.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
-from aps_app.jobs.job_publication import request_identity
-from aps_app.jobs.run_artifacts import publish_run_evidence
+from aps_app.jobs.offline.bundle import input_references, materialize_inputs, read_json, verify_bundle
+from aps_app.jobs.execution.environment import environment_digest, executor_manifest
+from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
+from aps_app.jobs.execution.publication import request_identity
+from aps_app.jobs.execution.run_artifacts import publish_run_evidence
 from planner.domain import MissionProject, RunManifest
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
@@ -33,8 +33,8 @@ def execute_bundle(input_root, work_root):
     if input_root.is_relative_to(work_root) or work_root.is_relative_to(input_root):
         raise PlannerError('JOB_WORKSPACE_INVALID', 'Входы и workspace должны быть отдельными каталогами')
     request, bundle, snapshot = verify_bundle(input_root)
-    from aps_app.jobs.execution_receipt import require_executor
-    from aps_app.jobs.isolation import executor_kind, job_scope
+    from aps_app.jobs.execution.receipt import require_executor
+    from aps_app.jobs.offline.isolation import executor_kind, job_scope
     require_executor(request, executor_kind())
     work_root.mkdir(parents=True, exist_ok=False)
     receipt = {'format_id': OUTPUT_FORMAT, **{key: bundle[key] for key in
@@ -93,7 +93,7 @@ def execute_bundle(input_root, work_root):
                     **({'resource_allocation': bundle['resource_allocation']} if bundle.get('resource_allocation') else {}),
                     **{key: request['provenance'][key] for key in ('environment', 'experiment_revision')
                        if key in request.get('provenance', {})}})
-            from aps_app.jobs.execution_receipt import write_environment
+            from aps_app.jobs.execution.receipt import write_environment
             write_environment(directory)
             atomic_json(directory / 'engine-lock.json', planner.registry.describe())
             atomic_json(directory / 'manifest.json', manifest.to_dict())
@@ -142,7 +142,7 @@ def main():
     arguments = parser.parse_args()
     from contextlib import nullcontext
 
-    from aps_app.jobs.isolation import container_scope
+    from aps_app.jobs.offline.isolation import container_scope
     with container_scope(arguments.input, arguments.launcher_identity) if arguments.launcher_identity else nullcontext():
         result = execute_bundle(arguments.input, arguments.work)
     raise SystemExit(0 if result['state'] == 'COMPLETE' else 1)

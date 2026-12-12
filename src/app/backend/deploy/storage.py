@@ -105,7 +105,7 @@ def migrate(source, destination):
             work = list(connection.execute(select(workspaces.c.project_id, workspaces.c.id)))
             policy = legacy/'resource-policy.json'
             if policy.is_file():
-                from aps_app.jobs.resource_policy import _status
+                from aps_app.jobs.queue.resource_policy import _status
                 encoded = policy.read_text()
                 _status(destination, encoded)
                 row = installation_settings.c.name == 'resource-policy'

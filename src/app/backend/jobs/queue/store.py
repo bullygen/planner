@@ -24,7 +24,7 @@ from aps_app.db.schema import (
     resource_reservations,
     resource_waits,
 )
-from aps_app.jobs.resources import ResourceStore, encoded, request_resources
+from aps_app.jobs.queue.resources import ResourceStore, encoded, request_resources
 from planner.errors import PlannerError
 from planner.domain.content import json_bytes
 

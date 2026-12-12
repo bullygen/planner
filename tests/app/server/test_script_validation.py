@@ -4,8 +4,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from aps_app.jobs.disk_usage import measure
-from aps_app.jobs.isolation import validate_container
+from aps_app.jobs.queue.disk_usage import measure
+from aps_app.jobs.offline.isolation import validate_container
 from aps_app.scripts.collection import validate_result
 from aps_app.scripts.spec import file_tree, output_schema, validate_json_output
 

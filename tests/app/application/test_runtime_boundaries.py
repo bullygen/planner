@@ -71,7 +71,8 @@ PLUGIN = ApplicationPlugin(name='laboratory-fixture', register_engines=register,
 def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_path, monkeypatch):
     from soap_adapter import provenance as soap_provenance
 
-    from aps_app.jobs import invocation, run_controller
+    from aps_app.jobs.execution import invocation
+    from aps_app.jobs import run_controller
     from aps_app.jobs.job_manager import JobManager
     from planner.storage.local_project_store import ProjectStore
 

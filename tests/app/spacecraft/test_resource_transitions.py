@@ -7,7 +7,7 @@ import pytest
 
 from aps_app.jobs.compute_budget import default_limits, resolve_limits, validate_limits
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.resource_policy import policy_status, resource_ceilings, update_policy
+from aps_app.jobs.queue.resource_policy import policy_status, resource_ceilings, update_policy
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore

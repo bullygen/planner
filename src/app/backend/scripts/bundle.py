@@ -68,7 +68,7 @@ def stage_code(input_root, store, project, spec):
     """Controller-created named files live in the read-only input mount."""
     from pathlib import Path
 
-    from aps_app.jobs.bundle import verify_reference
+    from aps_app.jobs.offline.bundle import verify_reference
     from planner.storage.local_project_store import file_digest
     manifest = load_bundle(store, project, spec['code_ref'])
     root = Path(input_root) / 'code'

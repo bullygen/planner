@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from aps_app.catalogue.manifest import export_environment
 from aps_app.catalogue.store import EnvironmentStore
-from aps_app.jobs.resource_policy import policy_status, update_policy
+from aps_app.jobs.queue.resource_policy import policy_status, update_policy
 from aps_app.jobs.worker import run_worker
 
 from planner import MissionPlanner
@@ -58,7 +58,7 @@ def test_run_options_report_actual_policy_and_metadata_compatibility(clients):
 
 
 def test_trainer_pool_compatibility_is_visible_before_submission(clients):
-    from aps_app.jobs.resources import ResourceStore
+    from aps_app.jobs.queue.resources import ResourceStore
     app, users = clients
     owner = users['owner']
     url = '/api/v1/projects/' + owner.post('/api/v1/projects', json={}).json()['project_id'] + '/run-options'

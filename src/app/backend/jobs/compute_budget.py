@@ -6,7 +6,7 @@ import time
 
 import psutil
 
-from aps_app.jobs import resource_policy
+from aps_app.jobs.queue import resource_policy
 from planner.errors import PlannerError
 from planner.runtime.compute_budget import DEFAULT_LIMITS, RuntimeBudget, default_limits, validate_limits
 

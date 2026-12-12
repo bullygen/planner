@@ -4,7 +4,7 @@ import json
 import threading
 import time
 
-from aps_app.jobs.invocation import JobInterrupted
+from aps_app.jobs.execution.invocation import JobInterrupted
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from aps_app.db.schema import job_resource_requests
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import recover_orphans, run_worker, supervise_job
 from sqlalchemy import delete, select, update
 

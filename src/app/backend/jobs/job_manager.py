@@ -7,7 +7,7 @@ import uuid
 from contextlib import ExitStack, contextmanager, nullcontext
 from typing import ClassVar
 
-from aps_app.jobs.invocation import job_subject, operation_contract, utc_now
+from aps_app.jobs.execution.invocation import job_subject, operation_contract, utc_now
 from planner.errors import PlannerError
 from planner.catalogue import installed_operations, standard_operations
 from planner.storage.model_inputs import model_files
@@ -31,7 +31,7 @@ class JobManager:
                                     if item['task'] is None and item['execution_kind'] == 'trainer'}
         self.path = store.root / "aps.sqlite"
         from aps_app.db.database import Database
-        from aps_app.jobs.queue_store import SQLQueueStore
+        from aps_app.jobs.queue.store import SQLQueueStore
         if queue_store is None:
             url = database_url or os.environ.get('APS_DATABASE_URL')
             database = Database.for_root(store.root, url=url)
@@ -109,7 +109,7 @@ class JobManager:
             descriptor = planner.operation_catalogue.resolve(operation, attributes)
             contract = operation_contract(descriptor)
             requirements = descriptor.execution_requirements(subject, attributes, context=planner)
-            from aps_app.jobs.execution_receipt import require_environment
+            from aps_app.jobs.execution.receipt import require_environment
             require_environment(requirements, selected_environment[1]['digest'] if selected_environment is not None else None)
             requested = attributes.get("compute_budget")
             if operation == 'run_task':
@@ -120,7 +120,7 @@ class JobManager:
                 if any(key in requirements and requirements[key] != value for key, value in declared_requirements.items()):
                     raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Провайдер изменил обязательный тип executor')
                 requirements |= declared_requirements
-                from aps_app.jobs.execution_receipt import validate_requirements
+                from aps_app.jobs.execution.receipt import validate_requirements
                 validate_requirements(requirements)
                 if declared is not None:
                     from aps_app.jobs.compute_budget import validate_limits
@@ -130,7 +130,7 @@ class JobManager:
                         raise PlannerError('TASK_BUDGET_CONFLICT', 'Бюджет закреплён входным протоколом')
                     requested = (requested or {}) | declared
             attributes['compute_budget'] = resolve_limits(requested, data_root=self.store.root, kind=kind)
-            from aps_app.jobs.execution_receipt import admit_requirements
+            from aps_app.jobs.execution.receipt import admit_requirements
             admit_requirements(requirements, attributes['compute_budget'])
             if requirements.get('executor') == 'podman' and (selected_environment is None or not selected_environment[1].get('image_ref')):
                 raise PlannerError('LAUNCH_ENVIRONMENT_REQUIRED', 'Изолированный job требует выбранное окружение с закреплённым образом')
@@ -146,7 +146,7 @@ class JobManager:
             inputs = artifact_references([raw_project, model_inputs])
             for reference in inputs:
                 self.store.artifact_path(project_id, reference)
-            from aps_app.jobs.environment import environment_digest, executor_manifest
+            from aps_app.jobs.execution.environment import environment_digest, executor_manifest
             executor = executor_manifest()
             versions = environment_digest(software_manifest(planner=planner), executor)
             environment = None
@@ -206,7 +206,7 @@ class JobManager:
             if (envelope.to_dict() != value or envelope.idempotency_key != fixed['idempotency_key']
                     or envelope.job_id != job['id'] or envelope.project_id != job['project_id']):
                 raise PlannerError('JOB_ENVELOPE_INVALID', 'Конверт не соответствует записи задания')
-            from aps_app.jobs.bundle import checked_digest, verify_reference
+            from aps_app.jobs.offline.bundle import checked_digest, verify_reference
             try:
                 if checked_digest(directory / 'input-project.json', control) != envelope.input_project.sha256:
                     raise PlannerError('JOB_INPUT_CHANGED', 'Исходная версия проекта изменилась')
@@ -243,7 +243,7 @@ class JobManager:
 
     def index_resources(self, *, apply=False):
         """Backfill only verified portable requests; preserve the old request and project."""
-        from aps_app.jobs.resources import request_resources
+        from aps_app.jobs.queue.resources import request_resources
         results = []
         for job in self.list():
             if job['status'] not in {'QUEUED', 'WAITING_RESOURCE', 'PAUSED'}:

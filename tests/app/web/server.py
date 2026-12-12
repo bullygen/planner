@@ -78,8 +78,8 @@ def main():
 
         from aps_app.catalogue.manifest import export_environment
         from aps_app.catalogue.store import EnvironmentStore
-        from aps_app.jobs.environment import environment_digest
-        from aps_app.jobs.resource_policy import policy_status, update_policy
+        from aps_app.jobs.execution.environment import environment_digest
+        from aps_app.jobs.queue.resource_policy import policy_status, update_policy
 
         from planner import MissionPlanner
         from planner.domain import MissionProject

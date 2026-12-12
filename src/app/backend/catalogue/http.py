@@ -11,8 +11,8 @@ from aps_app.catalogue.forms import form_schemas
 from planner.catalogue import catalogue_snapshot
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.db.schema import resource_pools
-from aps_app.jobs.resource_policy import policy_status
-from aps_app.jobs.resources import ResourceStore
+from aps_app.jobs.queue.resource_policy import policy_status
+from aps_app.jobs.queue.resources import ResourceStore
 from aps_app.projects.access import encode, require
 from planner import MissionPlanner
 from planner.domain import MissionProject

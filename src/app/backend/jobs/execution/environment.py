@@ -1,12 +1,12 @@
 """Pin the installed executor separately from the independent numerical library."""
 
 from importlib import metadata
-from pathlib import Path
 import tomllib
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from aps_app import PACKAGE_ROOT
 from planner.runtime.provenance import content_hash
 from planner.domain.content import digest
 
@@ -16,7 +16,7 @@ def application_dependencies():
     try:
         initial = metadata.requires('aps-app') or []
     except metadata.PackageNotFoundError:
-        manifest = Path(__file__).resolve().parents[3] / 'pyproject.toml'
+        manifest = PACKAGE_ROOT.parent / 'pyproject.toml'
         if not manifest.is_file():
             return {'aps-app': None}
         project = tomllib.loads(manifest.read_text())['project']
@@ -45,14 +45,13 @@ def application_dependencies():
 
 
 def executor_manifest():
-    root = Path(__file__).resolve().parents[1]
     try:
         version = metadata.version('aps-app')
     except metadata.PackageNotFoundError:
         version = None
     return {'schema': 'aps-executor-1.0', 'version': version, 'packages': application_dependencies(),
-            'source_sha256': digest({str(path.relative_to(root)): content_hash(path)
-                                    for path in sorted(root.rglob('*.py'))})}
+            'source_sha256': digest({str(path.relative_to(PACKAGE_ROOT)): content_hash(path)
+                                    for path in sorted(PACKAGE_ROOT.rglob('*.py'))})}
 
 
 def environment_digest(versions, executor=None):

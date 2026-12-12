@@ -5,7 +5,7 @@ import base64
 import pytest
 from aps_app.db.schema import job_notifications, projects
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.projects.service import ProjectService
 from sqlalchemy import func, select
 

@@ -163,7 +163,7 @@ def dispatch(args):
         return
     if args.command in {'resources', 'resource-pool', 'resource-quota'}:
         from aps_app.db.database import Database
-        from aps_app.jobs.resources import ResourceStore
+        from aps_app.jobs.queue.resources import ResourceStore
         database = Database.for_root(args.data_root)
         try:
             resources = ResourceStore(database)

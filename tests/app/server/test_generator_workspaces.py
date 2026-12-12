@@ -67,7 +67,7 @@ def test_two_generators_keep_independent_parameters_and_rerun_only_the_changed_o
     assert source_doc['manifest']['sections']['program']['inputs']['left']['prepared']['generator'] == 'left'
     from planner.runtime import extensions
     from aps_app.jobs.job_manager import JobManager
-    from aps_app.jobs.queue_store import SQLQueueStore
+    from aps_app.jobs.queue.store import SQLQueueStore
     monkeypatch.setattr(extensions, 'installed_plugins', produce.installed_plugins)
     service.projects.jobs = JobManager(service.projects.store, queue_store=SQLQueueStore(service.database))
     monkeypatch.setenv('APS_DATABASE_URL', service.database.engine.url.render_as_string(hide_password=False))

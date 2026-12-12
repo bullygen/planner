@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from aps_app.jobs.bundle import regular_path
+from aps_app.jobs.offline.bundle import regular_path
 from aps_app.launcher.entrypoint import GATE
 from planner.errors import PlannerError
 

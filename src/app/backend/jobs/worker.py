@@ -11,6 +11,7 @@ from datetime import UTC
 from pathlib import Path
 
 import planner
+from aps_app import PACKAGE_ROOT
 from aps_app.jobs.compute_budget import ProcessMonitor, resolve_limits
 from aps_app.jobs.job_manager import JobManager
 from planner.errors import PlannerError
@@ -45,7 +46,6 @@ def recover_orphans(jobs, *, pool_id=None):
         from datetime import datetime
         age = (datetime.now(UTC) - datetime.fromisoformat(job["updated_at"])).total_seconds()
         if not alive and age > 60:
-            directory = jobs.store.project_path(job["project_id"]) / "runs" / job["id"]
             claim = directory / "process-claim.json"
             if claim.exists():
                 saved = json.loads(claim.read_text())
@@ -58,7 +58,7 @@ def recover_orphans(jobs, *, pool_id=None):
                 marker = saved['marker']
                 # Остановка по сохранённому marker не зависит от новой политики.
                 ProcessMonitor(None, marker, directory, {}).terminate()
-            from aps_app.jobs.job_publication import reconcile_completion
+            from aps_app.jobs.execution.publication import reconcile_completion
             try:
                 completed = reconcile_completion(jobs.store, jobs, job)
             except PlannerError as error:
@@ -83,14 +83,14 @@ def recover_orphans(jobs, *, pool_id=None):
 def supervise_job(store, jobs, current, *, executor='connected', container_executor=None):
     """Capacity is released only after this supervisor proves process-tree termination."""
     lifecycle = {'launch_attempted': False, 'stopped': False}
-    from aps_app.jobs.claim_keeper import ClaimKeeper
-    from aps_app.jobs.invocation import JobInterrupted
+    from aps_app.jobs.queue.claim_keeper import ClaimKeeper
+    from aps_app.jobs.execution.invocation import JobInterrupted
     directory = store.project_path(current['project_id']) / 'runs' / current['id']
     try:
         with ClaimKeeper(jobs, current, directory) as keeper:
             try:
                 if executor == 'podman':
-                    from aps_app.jobs.container_worker import supervise_container
+                    from aps_app.jobs.offline.container_worker import supervise_container
                     return supervise_container(store, jobs, current, keeper, lifecycle, container_executor)
                 return _supervise_job(store, jobs, current, executor=executor, lifecycle=lifecycle, keeper=keeper)
             except JobInterrupted as interruption:
@@ -109,9 +109,9 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     """Принудительный предел снаружи native/GDS/PyTorch и сохранение usage при resume."""
     directory = store.project_path(current["project_id"]) / "runs" / current["id"]
     request = jobs.read_request(current, control=keeper.check)
-    from aps_app.jobs.execution_receipt import require_executor
+    from aps_app.jobs.execution.receipt import admit_requirements, publish_receipt, require_executor
     require_executor(request, executor)
-    from aps_app.jobs.job_publication import reconcile_completion, require_retry_safe
+    from aps_app.jobs.execution.publication import reconcile_completion, require_retry_safe
     if reconcile_completion(store, jobs, current, request=request):
         return
     if (directory / 'container-claim.json').exists():
@@ -119,8 +119,8 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     require_retry_safe(directory)
     kind = current['execution_kind']
     limits = resolve_limits(current["attributes"].get("compute_budget"), data_root=store.root, kind=kind, snapshot=True)
-    from aps_app.jobs.execution_receipt import process_requirements, publish_receipt
-    requirements = process_requirements(directory, limits)
+    requirements = request.get('execution_requirements', {})
+    admit_requirements(requirements, limits)
     allocation = current.get('resource_allocation')
     if allocation is not None and (allocation['released_at'] is not None or
             any(allocation[key] != limits[key] for key in ('cpu_count', 'rss_bytes'))):
@@ -135,7 +135,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     forced = None
     with (directory / "worker.log").open("ab") as log:
         environment = dict(os.environ, MISSION_PLANNER_DATA=str(store.root), MISSION_PLANNER_JOB_MARKER=marker,
-                           MISSION_PLANNER_EXPECTED_PACKAGE_ROOT=str(Path(__file__).resolve().parents[1]),
+                           MISSION_PLANNER_EXPECTED_PACKAGE_ROOT=str(PACKAGE_ROOT),
                            APS_EXPECTED_PLANNER_ROOT=str(Path(planner.__file__).resolve().parent),
                            MISSION_PLANNER_PROCESS_CPUS=str(int(limits["cpu_count"])),
                            MPLCONFIGDIR=str(directory / "tmp" / "matplotlib"))
@@ -153,7 +153,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
         jobs.queue.check_claim(current['id'], current['token'], generation=current['fencing_token'])
         try:
             with jobs.publication_guard(current['id'], current['token'], generation=current['fencing_token']) as owned:
-                from aps_app.jobs.invocation import JobInterrupted
+                from aps_app.jobs.execution.invocation import JobInterrupted
                 if owned['requested']:
                     raise JobInterrupted('PAUSED' if owned['requested'] == 'pause' else 'CANCELLED')
                 keeper.finish_preparation(guarded=True)
@@ -190,7 +190,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
                 if now - save_usage >= 1:
                     atomic_json(directory / "usage.json", usage)
                     if executor == 'offline-process' and (work / 'run/progress.json').exists():
-                        from aps_app.jobs.bundle import read_json
+                        from aps_app.jobs.offline.bundle import read_json
                         jobs.update(current['id'], current['token'],
                                     progress=read_json(work, 'run/progress.json', max_bytes=1024**2))
                     save_usage = now
@@ -210,7 +210,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
             from aps_app.jobs.offline_process import copy_evidence
             copy_evidence(work, directory)
             if not forced and (work / 'output.json').exists():
-                from aps_app.jobs.output_collector import collect_bundle
+                from aps_app.jobs.offline.output_collector import collect_bundle
                 collect_bundle(store, jobs, current, inputs, work, executor_stopped=True, release_inputs=True)
         final = jobs.get(current["id"])
         completed = reconcile_completion(store, jobs, final, request=request) if final['status'] != 'COMPLETE' else True
@@ -244,7 +244,7 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
     if executor == 'podman':
         if launcher_config is None:
             raise PlannerError('LAUNCH_CONFIG_REQUIRED', 'Для podman worker нужна конфигурация launcher')
-        from aps_app.jobs.container_executor import ContainerExecutor
+        from aps_app.jobs.offline.container_executor import ContainerExecutor
         container_executor = ContainerExecutor.from_config(launcher_config)
     jobs = JobManager(store)
     with jobs.queue.database.transaction() as connection:
@@ -264,7 +264,7 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
     previous_handlers = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         if container_executor is not None:
-            from aps_app.jobs.container_worker import recover_containers
+            from aps_app.jobs.offline.container_worker import recover_containers
             recover_containers(jobs, container_executor, pool_id=pool_id)
         recover_orphans(jobs, pool_id=pool_id)
         recovered_at = time.monotonic()

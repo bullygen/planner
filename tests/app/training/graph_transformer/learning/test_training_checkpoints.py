@@ -59,7 +59,8 @@ def scripted_trainer(manifest_factory, monkeypatch):
 
 
 def test_worker_pause_resume_uses_same_checkpoint_directory_and_saved_request(scripted_trainer, monkeypatch):
-    from aps_app.jobs import invocation, run_controller
+    from aps_app.jobs.execution import invocation
+    from aps_app.jobs import run_controller
     from aps_app.jobs.job_manager import JobManager
     data = scripted_trainer
     store, project = data.planner.artifact_store, data.planner.project

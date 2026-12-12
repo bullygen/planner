@@ -101,7 +101,7 @@ checkpoint, отдельный экспериментальный случай �
 [рабочих требованиях](../../agents/WORKING_RULES.md).
 
 Исходные определения: [бюджет и наблюдение процессов](../../../src/planner/runtime/compute_budget.py),
-[серверные политики](../../../src/app/backend/jobs/resource_policy.py)
+[серверные политики](../../../src/app/backend/jobs/queue/resource_policy.py)
 и [worker](../../../src/app/backend/jobs/worker.py).
 
 [Навигация приложения](../README.md), [Примеры planner](../../planner/TUTORIALS.md).

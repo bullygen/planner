@@ -12,12 +12,12 @@ import pytest
 from aps_app.catalogue.manifest import export_environment
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.db.schema import job_leases
-from aps_app.jobs.bundle import verify_bundle
-from aps_app.jobs.container_executor import ContainerExecutor, claim_file
-from aps_app.jobs.container_worker import recover_containers
+from aps_app.jobs.offline.bundle import verify_bundle
+from aps_app.jobs.offline.container_executor import ContainerExecutor, claim_file
+from aps_app.jobs.offline.container_worker import recover_containers
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.offline_executor import execute_bundle
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import recover_orphans, supervise_job
 from aps_app.launcher.controller import Launcher
 from aps_app.launcher.policy import LaunchPolicy

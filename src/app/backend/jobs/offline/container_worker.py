@@ -3,9 +3,9 @@
 import time
 from pathlib import Path
 
-from aps_app.jobs.bundle import read_json
-from aps_app.jobs.container_executor import CLAIM, claim_file
-from aps_app.jobs.job_publication import reconcile_completion, require_retry_safe
+from aps_app.jobs.offline.bundle import read_json
+from aps_app.jobs.offline.container_executor import CLAIM, claim_file
+from aps_app.jobs.execution.publication import reconcile_completion, require_retry_safe
 from aps_app.jobs.offline_process import control_process, copy_evidence
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
@@ -48,7 +48,7 @@ def supervise_container(store, jobs, job, keeper, lifecycle, executor):
         return
     require_retry_safe(directory)
     from aps_app.jobs.compute_budget import resolve_limits
-    from aps_app.jobs.execution_receipt import admit_requirements
+    from aps_app.jobs.execution.receipt import admit_requirements
     limits = resolve_limits(job['attributes']['compute_budget'], data_root=store.root, kind=job['execution_kind'], snapshot=True)
     requirements = request.get('execution_requirements', {})
     admit_requirements(requirements, limits)
@@ -66,7 +66,7 @@ def supervise_container(store, jobs, job, keeper, lifecycle, executor):
     def check_disk():
         nonlocal disk
         if requirements.get('disk_bytes'):
-            from aps_app.jobs.disk_usage import measure
+            from aps_app.jobs.queue.disk_usage import measure
             value = measure(executor.paths(claim['binding']).values(), limit=requirements['disk_bytes'])
             disk = value
             if value['over_limit']:

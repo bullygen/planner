@@ -86,7 +86,7 @@ def test_registration_rejects_corrupted_training_evidence(completed_job, tmp_pat
 
 
 def test_generic_run_evidence_keeps_existing_result_and_deduplicates_names(tmp_path):
-    from aps_app.jobs.run_artifacts import publish_run_evidence
+    from aps_app.jobs.execution.run_artifacts import publish_run_evidence
     from planner.domain import DataProduct, RunManifest
     from planner.storage.local_project_store import ProjectStore, atomic_json
     store = ProjectStore(tmp_path/'data'); project = store.create('generic')

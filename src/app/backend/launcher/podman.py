@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from aps_app.jobs.bundle import verify_bundle
+from aps_app.jobs.offline.bundle import verify_bundle
 from aps_app.launcher.entrypoint import GATE
 from aps_app.launcher.kernel import inspect_kernel, read_usage, stopped_cgroup
 from planner.errors import PlannerError

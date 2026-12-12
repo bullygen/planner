@@ -163,7 +163,7 @@ def test_pointer_segment_boundaries_escaping_and_arrays_are_not_leaked():
 
 def test_revision_job_network_idempotency_and_separate_worker(service, monkeypatch):
     from aps_app.jobs.job_manager import JobManager
-    from aps_app.jobs.queue_store import SQLQueueStore
+    from aps_app.jobs.queue.store import SQLQueueStore
     from aps_app.jobs.worker import run_worker
 
     from planner.domain import EngineProfile, PipelineDefinition

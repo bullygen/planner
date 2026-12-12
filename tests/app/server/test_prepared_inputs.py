@@ -6,9 +6,9 @@ from aps_app.adapters.web.api import check_server_input_paths
 from aps_app.catalogue.manifest import export_environment
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.code.prepared import FORMAT, SCHEMA
-from aps_app.jobs.container_executor import ContainerExecutor
+from aps_app.jobs.offline.container_executor import ContainerExecutor
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import supervise_job
 from aps_app.launcher.controller import Launcher
 from aps_app.launcher.policy import LaunchPolicy
@@ -30,7 +30,7 @@ def output_program(body, binding_expression='{}', collections_expression='{}'):
 @pytest.fixture
 def preparation(database, tmp_path, monkeypatch):
     from planner.runtime import extensions
-    from aps_app.jobs import isolation
+    from aps_app.jobs.offline import isolation
     installed_plugins = extensions.installed_plugins
     plugin = application_plugin()
     monkeypatch.setattr(extensions, 'installed_plugins', lambda: (plugin,))

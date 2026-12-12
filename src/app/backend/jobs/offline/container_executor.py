@@ -9,7 +9,7 @@ import os
 import time
 from pathlib import Path
 
-from aps_app.jobs.bundle import prepare_bundle, read_json, verify_bundle
+from aps_app.jobs.offline.bundle import prepare_bundle, read_json, verify_bundle
 from aps_app.launcher.protocol import attempt_identity, bounded_json, load_key, send_request
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
@@ -140,5 +140,5 @@ class ContainerExecutor:
         _, bundle, _ = verify_bundle(paths['input'])
         if bundle['request_sha256'] != claim['binding']['request_sha256']:
             raise PlannerError('LAUNCH_INPUT_CHANGED', 'Закреплённый bundle изменился')
-        from aps_app.jobs.output_collector import collect_bundle
+        from aps_app.jobs.offline.output_collector import collect_bundle
         return collect_bundle(store, jobs, job, paths['input'], paths['workspace'] / 'work', executor_stopped=True, release_inputs=True)

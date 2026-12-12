@@ -4,7 +4,7 @@ import pytest
 from aps_app.catalogue.manifest import export_environment
 from aps_app.catalogue.store import EnvironmentStore
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 
 from planner import MissionPlanner
 from planner.errors import PlannerError

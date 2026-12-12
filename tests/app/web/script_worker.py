@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from aps_app.jobs.container_executor import ContainerExecutor
+from aps_app.jobs.offline.container_executor import ContainerExecutor
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.worker import supervise_job
 from aps_app.launcher.controller import Launcher
@@ -40,7 +40,7 @@ def main():
             'rss_bytes': 512 * 1024**2, 'pids': 128, 'wall_time_s': 60, 'tmpfs_bytes': 64 * 1024**2}}})
     runtime = ScriptRuntime()
     executor = ContainerExecutor(Launcher(policy, LaunchStore(args.output / 'launcher'), runtime, b'fixture-key' * 4), profile_id='cpu')
-    with patch('aps_app.jobs.isolation.validate_container', lambda *_: None):
+    with patch('aps_app.jobs.offline.isolation.validate_container', lambda *_: None):
         supervise_job(store, jobs, job, executor='podman', container_executor=executor)
     final = jobs.get(job['id'])
     if final['status'] != 'COMPLETE':

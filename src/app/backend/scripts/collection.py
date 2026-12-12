@@ -29,7 +29,7 @@ def validate_result(result, subject, attributes, context):
 
 
 def copy_logs(work, directory, *, maximum=4 * 1024**2):
-    from aps_app.jobs.bundle import regular_path
+    from aps_app.jobs.offline.bundle import regular_path
     remaining = maximum
     # Invoked only after stop proof. Known names and no-follow checks prevent
     # user-created links from becoming reads of coordinator files.

@@ -25,7 +25,7 @@ def export_environment(*, planner=None, image_ref=None, allow_checkout=False, in
 
     import aps_app
     import planner as core
-    from aps_app.jobs.environment import environment_digest, executor_manifest
+    from aps_app.jobs.execution.environment import environment_digest, executor_manifest
     from planner import MissionPlanner
     from planner.domain import MissionProject
     from planner.runtime.provenance import software_manifest
@@ -72,7 +72,7 @@ def _validate_environment(value):
         raise PlannerError('ENVIRONMENT_IMAGE_INVALID', 'Образ должен содержать установленные пакеты')
     if value['scientific_readiness'] != 'not_validated' or value['delivery'] not in {'installed', 'checkout'}:
         raise PlannerError('ENVIRONMENT_MANIFEST_INVALID', 'Manifest не подтверждает научную приёмку')
-    from aps_app.jobs.environment import environment_digest
+    from aps_app.jobs.execution.environment import environment_digest
     if (digest({key: item for key, item in value.items() if key != 'digest'}) != value['digest']
             or digest(value['catalogue']) != value['catalog_digest']
             or environment_digest(value['software'], value['executor']) != value['engine_digest']):

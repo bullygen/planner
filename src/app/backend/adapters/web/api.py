@@ -615,7 +615,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     def resources(request: Request):
         """Доступные RAM/CPU и текущие настройки для формы запуска задания."""
         authorize(request)
-        from aps_app.jobs.resource_policy import policy_status
+        from aps_app.jobs.queue.resource_policy import policy_status
         return {**policy_status(store.root), "heavy_operations": sorted(jobs.HEAVY_OPERATIONS),
                 "training_operations": sorted(jobs.TRAINING_OPERATIONS), "task_kinds": jobs.task_kinds()}
 
@@ -624,7 +624,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         """Администратор меняет бюджеты новых jobs без перезапуска web/worker."""
         user = authorize(request, "admin", mutation=True)
         body = await json_body(request)
-        from aps_app.jobs.resource_policy import update_policy
+        from aps_app.jobs.queue.resource_policy import update_policy
         result = await run_in_threadpool(update_policy, store.root, body["policies"], body["revision"])
         auth.audit(user["username"], "resource-policy:update", result["revision"])
         return result

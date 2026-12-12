@@ -6,7 +6,7 @@ import json
 import pytest
 
 from aps_app.jobs.compute_budget import RuntimeBudget, resolve_limits
-from aps_app.jobs.resource_policy import policy_status, update_policy
+from aps_app.jobs.queue.resource_policy import policy_status, update_policy
 from planner.errors import PlannerError
 
 
@@ -83,7 +83,7 @@ def test_cpu_selection_respects_inherited_affinity_without_changing_test_process
 
 def test_cgroup_fallback_obeys_parent_limits_with_missing_child_controller(monkeypatch):
     from types import SimpleNamespace
-    from aps_app.jobs import resource_policy
+    from aps_app.jobs.queue import resource_policy
     monkeypatch.delenv('MISSION_PLANNER_RESOURCE_CAPS', raising=False)
     monkeypatch.setattr(resource_policy.psutil, 'virtual_memory', lambda: SimpleNamespace(total=32 * 1024**3))
     monkeypatch.setattr(resource_policy.os, 'sched_getaffinity', lambda pid: set(range(8)))

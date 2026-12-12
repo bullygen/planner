@@ -4,7 +4,7 @@ import json
 import pytest
 
 from aps_app.catalogue.store import EnvironmentStore
-from aps_app.jobs.container_executor import ContainerExecutor
+from aps_app.jobs.offline.container_executor import ContainerExecutor
 from aps_app.jobs.worker import supervise_job
 from aps_app.launcher.controller import Launcher
 from aps_app.launcher.policy import LaunchPolicy

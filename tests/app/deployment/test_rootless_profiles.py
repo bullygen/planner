@@ -13,7 +13,7 @@ from aps_app.catalogue.manifest import export_environment
 from aps_app.db.database import Database
 from aps_app.deploy import backup_secrets
 from aps_app.deploy.initialize import import_models, initialize
-from aps_app.jobs.resources import ResourceStore
+from aps_app.jobs.queue.resources import ResourceStore
 from planner.storage.local_project_store import digest
 
 ROOT = Path(__file__).resolve().parents[3]

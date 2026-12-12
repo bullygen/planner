@@ -7,11 +7,11 @@ from pathlib import Path
 import pytest
 from aps_app.catalogue.manifest import export_environment
 from aps_app.catalogue.store import EnvironmentStore
-from aps_app.jobs.container_executor import ContainerExecutor
-from aps_app.jobs.isolation import container_scope
+from aps_app.jobs.offline.container_executor import ContainerExecutor
+from aps_app.jobs.offline.isolation import container_scope
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.offline_executor import execute_bundle
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import supervise_job
 from aps_app.launcher.controller import Launcher
 from aps_app.launcher.policy import LaunchPolicy
@@ -65,7 +65,7 @@ class ScriptRuntime(FixtureRuntime):
 
 @pytest.fixture
 def rig(tmp_path, database, monkeypatch):
-    from aps_app.jobs import isolation
+    from aps_app.jobs.offline import isolation
 
     from planner.runtime import extensions
     plugin = application_plugin()

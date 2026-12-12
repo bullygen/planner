@@ -202,7 +202,7 @@ def test_publication_failure_rolls_back_workspace_and_project_then_retry_recover
 
 def test_job_submission_is_atomic_pinned_and_uses_existing_worker(workspace, monkeypatch):
     from aps_app.jobs.job_manager import JobManager
-    from aps_app.jobs.queue_store import SQLQueueStore
+    from aps_app.jobs.queue.store import SQLQueueStore
     from aps_app.jobs.worker import run_worker
     service, project, ws = workspace
     projects = service.projects

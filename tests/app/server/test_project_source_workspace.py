@@ -129,7 +129,7 @@ def test_new_workspace_preserves_multifile_source_and_graph_patches(workspace):
 
 def test_project_region_runs_in_existing_worker_with_pinned_bundle(workspace, monkeypatch):
     from aps_app.jobs.job_manager import JobManager
-    from aps_app.jobs.queue_store import SQLQueueStore
+    from aps_app.jobs.queue.store import SQLQueueStore
     from aps_app.jobs.worker import run_worker
     from planner.domain import ArtifactRef
 

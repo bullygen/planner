@@ -10,6 +10,7 @@ import platform
 import re
 from pathlib import Path
 
+from aps_app import PACKAGE_ROOT
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest, file_digest
 
@@ -39,18 +40,10 @@ def require_environment(requirements, manifest_digest):
 
 def require_executor(request, executor):
     requirements = request.get('execution_requirements', {})
-    validate_requirements(requirements)
     environment = (request.get('provenance') or {}).get('environment')
     require_environment(requirements, environment.get('manifest_digest') if isinstance(environment, dict) else None)
     if requirements.get('executor') == 'podman' and executor != 'podman':
         raise PlannerError('ISOLATED_EXECUTOR_REQUIRED', 'Запрос требует отдельного контейнерного задания')
-
-
-def process_requirements(directory, limits):
-    """Read only requirements frozen by the task hook in the submitted request."""
-    value = json.loads((directory / 'request.json').read_text()).get('execution_requirements', {})
-    admit_requirements(value, limits)
-    return value
 
 
 def admit_requirements(value, limits):
@@ -74,7 +67,7 @@ def write_environment(directory):
     import planner
     atomic_json(directory / 'runtime-environment.json', hardware | {'hardware_identity': digest(hardware),
         'package_root': str(Path(planner.__file__).resolve().parent),
-        'application_package_root': str(Path(__file__).resolve().parents[1])})
+        'application_package_root': str(PACKAGE_ROOT)})
 
 
 def _retained_files(root):

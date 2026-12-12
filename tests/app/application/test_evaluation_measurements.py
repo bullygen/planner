@@ -97,7 +97,8 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     """Реальный controller/очередь/store/HTTP, вычислительные плагины — doubles."""
     from fastapi.testclient import TestClient
     from aps_app.adapters.web.api import create_app
-    from aps_app.jobs import invocation, run_controller
+    from aps_app.jobs.execution import invocation
+    from aps_app.jobs import run_controller
     from aps_app.jobs.job_manager import JobManager
     from planner.storage import ProjectStore
     store = ProjectStore(tmp_path); project = store.create('measured')

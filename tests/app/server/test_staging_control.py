@@ -5,11 +5,11 @@ import threading
 import time
 
 import pytest
-from aps_app.jobs import bundle
-from aps_app.jobs.claim_keeper import ClaimKeeper
-from aps_app.jobs.invocation import JobInterrupted
+from aps_app.jobs.offline import bundle
+from aps_app.jobs.queue.claim_keeper import ClaimKeeper
+from aps_app.jobs.execution.invocation import JobInterrupted
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.queue_store import SQLQueueStore
+from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import supervise_job
 
 from planner.domain import DataProduct, EngineProfile, PipelineDefinition

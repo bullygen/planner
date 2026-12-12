@@ -6,9 +6,9 @@ import os
 import traceback
 from contextlib import ExitStack
 
-from aps_app.jobs.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
+from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
 from aps_app.jobs.job_manager import JobManager
-from aps_app.jobs.output_merge import merge_job_outputs
+from aps_app.jobs.execution.output_merge import merge_job_outputs
 from planner.domain import MissionProject, RunManifest
 from planner.errors import PlannerError
 from planner.runtime.provenance import software_manifest
@@ -40,9 +40,9 @@ def execute_job(data_root, job_id, token):
 def _execute_job(store, jobs, job, directory, cleanup):
     job_id, token = job['id'], job['token']
     request = jobs.read_request(job)
-    from aps_app.jobs.execution_receipt import require_executor
+    from aps_app.jobs.execution.receipt import require_executor
     require_executor(request, 'connected')
-    from aps_app.jobs.job_publication import (
+    from aps_app.jobs.execution.publication import (
         reconcile_completion,
         request_identity,
         require_retry_safe,
@@ -51,7 +51,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
         return
     require_retry_safe(directory)
     jobs.queue.check_claim(job_id, token, generation=job.get('fencing_token'))
-    from aps_app.jobs.execution_receipt import write_environment
+    from aps_app.jobs.execution.receipt import write_environment
     write_environment(directory)
     from aps_app.jobs.compute_budget import RuntimeBudget, resolve_limits
     from planner.ports.runtime_budget import install_budget
@@ -90,7 +90,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
             raise PlannerError('ENVIRONMENT_MANIFEST_CHANGED', 'Manifest не соответствует закреплённому окружению')
         verify_environment(planner, environment)
     versions = software_manifest(planner=planner)
-    from aps_app.jobs.environment import environment_digest, executor_manifest
+    from aps_app.jobs.execution.environment import environment_digest, executor_manifest
     executor = executor_manifest() if request.get('provenance', {}).get('executor') is not None else None
     manifest_path = directory / "manifest.json"
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
@@ -142,7 +142,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
             merge_job_outputs(current, project, manifest, initial_names=initial_names,
                 revision_job=revision_job, result_name=getattr(result, 'name', None))
         manifest.state, manifest.finished_at = "COMPLETE", utc_now()
-        from aps_app.jobs.run_artifacts import publish_run_evidence
+        from aps_app.jobs.execution.run_artifacts import publish_run_evidence
         publish_run_evidence(store, job['project_id'], directory, manifest,
                              [item for item in project.get_items() if item.name not in initial_names], result=result)
         # Keep the same lock order as enqueue: project first, queue row second.

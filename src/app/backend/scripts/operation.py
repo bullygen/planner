@@ -11,8 +11,8 @@ from dataclasses import replace
 
 from aps_app import __version__
 from aps_app.code.generator_inputs import verify
-from aps_app.jobs.bundle import regular_path, verify_reference
-from aps_app.jobs.isolation import script_context
+from aps_app.jobs.offline.bundle import regular_path, verify_reference
+from aps_app.jobs.offline.isolation import script_context
 from aps_app.scripts.bundle import validate_declared_code
 from aps_app.scripts.collection import validate_result
 from aps_app.scripts.spec import (
@@ -59,7 +59,7 @@ class RunScript(PlannerOperation):
         runtime = script_context()
         value = validate_spec(obj, self.planner).data
         manifest = load_bundle(self.planner.artifact_store, self.planner.project.name, value['code_ref'])
-        from aps_app.jobs.execution_receipt import require_environment
+        from aps_app.jobs.execution.receipt import require_environment
         environment = runtime['request'].get('provenance', {}).get('environment') or {}
         require_environment(script_requirements(value, self.planner, bundle=manifest),
             environment.get('manifest_digest'))
