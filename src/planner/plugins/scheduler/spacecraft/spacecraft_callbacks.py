@@ -75,10 +75,9 @@ class SpacecraftCallbacks:
             from planner.domain.preferences import soft_preferences
             from planner.domain.formula_constraints import snapshot_formulas
             from planner.domain.precedence import snapshot_precedences
-            context_goals = goals if constraint_goals is None else constraint_goals
-            soft_preferences(scenario, context_goals)
-            snapshot_formulas(scenario, context_goals)
-            snapshot_precedences(scenario, context_goals)
+            soft_preferences(scenario, self.constraint_goals)
+            snapshot_formulas(scenario, self.constraint_goals)
+            snapshot_precedences(scenario, self.constraint_goals)
         transition = scenario.config.get("transition")
         if not isinstance(transition, dict):
             raise PlannerError("TRANSITION_CONFIG_INVALID", "Нужна конфигурация переходов")
@@ -110,9 +109,10 @@ class SpacecraftCallbacks:
             model = provider() if callable(provider) else None
         if model is None:
             return None
+        goals = [goal.to_dict() for goal in self.goals]
         return digest({"model": model, "twin_type": type(self.twin).__module__ + "." + type(self.twin).__qualname__,
-                       "scenario": self.scenario.to_dict(), "goals": [goal.to_dict() for goal in self.goals],
-                       "constraint_goals": [goal.to_dict() for goal in self.constraint_goals],
+                       "scenario": self.scenario.to_dict(), "goals": goals,
+                       "constraint_goals": goals if self.constraint_goals is self.goals else [goal.to_dict() for goal in self.constraint_goals],
                        "prefix": self.prefix.to_dict() if self.prefix is not None else None,
                        "origin_s": self.origin_s, "forecast_end_s": self.forecast_end_s,
                        "parallel": self.parallel, "revalidate": self.revalidate_block_configuration})
@@ -146,6 +146,15 @@ class SpacecraftCallbacks:
             raise PlannerError("GDS_STATE_INVALID", "Повреждён журнал prefix replay")
         return [tuple(state[i:i + 3]) for i in range(1, len(state), 3)]
 
+    def _placements(self, context):
+        return [(self._index(i), start, duration) for i, start, duration in self.records([1., *context])]
+
+    def _index(self, value, *, allow_slew=False):
+        lower = -len(self.goals) if allow_slew else 0
+        if not lower <= value < len(self.goals) or int(value) != value:
+            raise PlannerError("GDS_STATE_INVALID", "Неверный индекс цели в журнале или размещении GDS")
+        return int(value)
+
     @staticmethod
     def state(records):
         """GDS принимает finite vector<double>; здесь сохранены только действия."""
@@ -156,9 +165,8 @@ class SpacecraftCallbacks:
         from planner.plugins.scheduler.checker import check_schedule
         # GDS возвращает state как double: 0 и 0.0 обозначают один индекс.
         # Нормализация убирает повторный native вызов того же prefix, не округляя время.
-        if any(not math.isfinite(record[0]) or int(record[0]) != record[0] for record in records):
-            raise PlannerError("GDS_STATE_INVALID", "Индекс цели в prefix должен быть целым")
-        records = [(int(index), float(start), float(duration)) for index, start, duration in records]
+        records = [(self._index(i, allow_slew=True), float(start), float(duration)) for i, start, duration in records]
+        placements = self._placements(context) if self.parallel else ()
         identity = self.assert_model_unchanged()
         key = digest({"records": records, "horizon_s": float(horizon_s), 'context': list(context),
                       'suffix': [a.to_dict() for a in suffix], 'blocks': [b.to_dict() for b in blocks],
@@ -177,18 +185,18 @@ class SpacecraftCallbacks:
             from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
             # Полный duration/clock контракт остаётся неизменным. L3 получает
             # только уже начавшиеся действия и считает их до horizon_s.
-            records = [*records, *(record for record in self.records([1., *context])
-                        if auxiliary(self.goals[int(record[0])]) and record[1] < horizon_s)]
-        for encoded, start_s, duration_s in records:
-            index = int(encoded)
-            if index != encoded or not -len(self.goals) <= index < len(self.goals):
-                raise PlannerError("GDS_STATE_INVALID", "Неверный индекс цели в prefix")
+            records.extend(record for record in placements if record[1] < horizon_s and auxiliary(self.goals[record[0]]))
+        locked_by_goal, locked_by_name = {}, {}
+        for saved in self.scenario.config.get("locked_actions", []):
+            locked_by_goal.setdefault(saved["goal_id"], saved)
+            locked_by_name.setdefault(saved["name"], saved)
+        for index, start_s, duration_s in records:
             goal = self.goals[index if index >= 0 else -index - 1]
             if index < 0:
                 action = transition_action(goal, start_s, duration_s, self.scenario.config)
                 goals.add(goal_for_transition(action))
             else:
-                saved = next((a for a in self.scenario.config.get("locked_actions", []) if a["goal_id"] == goal.name), None)
+                saved = locked_by_goal.get(goal.name)
                 if saved is not None:
                     action = Action.from_dict(saved)
                     action.set({"start_s": start_s, "duration_s": duration_s})
@@ -196,14 +204,15 @@ class SpacecraftCallbacks:
                     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                                     start_s=start_s, duration_s=duration_s, resources=goal.resources,
                                     parameters=goal.parameters)
-                goals.add(goal.clone())
+                goals.add(goal)
             actions.append(action)
         # При условной оценке локального repair неизменное будущее также
         # исполняется из изменённого состояния. Старой телеметрии суффикса нет.
-        original_goals = {goal.name: goal for goal in self.constraint_goals}
-        for saved in suffix:
-            actions.append(saved.clone())
-            goals.add(original_goals[saved.goal_id].clone())
+        if suffix:
+            original_goals = {goal.name: goal for goal in self.constraint_goals}
+            for saved in suffix:
+                actions.append(saved.clone())
+                goals.add(original_goals[saved.goal_id])
         from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
         for hold in idle_hold_actions(actions, self.scenario.config, start_s=self.origin_s, end_s=horizon_s):
             actions.append(hold)
@@ -221,7 +230,7 @@ class SpacecraftCallbacks:
         # целиком проверяется после декодирования полного плана.
         scenario.config["locked_actions"] = [a for a in scenario.config.get("locked_actions", []) if a["name"] in names]
         for action in actions:
-            saved = next((a for a in scenario.config["locked_actions"] if a["name"] == action.name), None)
+            saved = locked_by_name.get(action.name)
             if saved:
                 action.locked = saved.get("locked", False)
         known_blocks = {b.name: b for b in ([*self.prefix.blocks] if self.prefix else [])}
@@ -304,7 +313,7 @@ class SpacecraftCallbacks:
         body = []
         if self.parallel:
             from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
-            body = [record for record in self.records([1., *context]) if not auxiliary(self.goals[int(record[0])])]
+            body = [record for record in self._placements(context) if not auxiliary(self.goals[record[0]])]
             if auxiliary(goal):
                 if body:
                     # Последняя операция корпуса уже проверяет весь хвост с
@@ -416,7 +425,7 @@ class SpacecraftCallbacks:
             deadline = self.latest_exposure_start_s.get(goal.name, self.scenario.horizon_s)
             # The proposed exposure already has a start in this GDS candidate.
             # Reserve only the time available before it for the physical turn.
-            for index, placed_start, _ in self.records([1., *request.context]):
+            for index, placed_start, _ in self._placements(request.context):
                 if index == request.after:
                     deadline = min(deadline, placed_start)
                     break

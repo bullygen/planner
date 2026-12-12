@@ -224,6 +224,12 @@ def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     assert first == second and model.calls and callback.native_evaluations == 1
     with pytest.raises(PlannerError, match='GDS_STATE_INVALID'):
         callback.replay([(-1.1, 0., 2.)], 2.)
+    # В размещениях есть только цели. Отрицательный индекс поворота допустим лишь в журнале.
+    parallel = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model, parallel=True)
+    for index in (0.5, -1., 2., float('nan')):
+        with pytest.raises(PlannerError, match='0471_GDS_STATE_INVALID'):
+            parallel.replay([], 2., context=(index, 0., 2.))
+    assert parallel.native_evaluations == 0
     assert len(model.calls) == 1
 
 
