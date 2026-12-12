@@ -14,7 +14,7 @@ from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science import degradation
 from planner.storage.local_project_store import digest
-from planner.plugins.twin.rollouts import rollout_scope
+from planner.plugins.twin.rollouts import recovery_observation
 
 
 def selected_model(scenario, registry):
@@ -114,26 +114,6 @@ def decision_changes(before, after):
     return changes
 
 
-def _observe(schedule, registry, seed, specs, control, *, rollout_recorder=None, context=None, evidence=None):
-    if control:
-        control()
-    with rollout_scope(rollout_recorder, schedule, seed, context or {},
-                       evidence=evidence if evidence is not None else {}) as run:
-        execution = run.call(registry.resolve('twin', schedule.scenario), 'simulate_nominal', schedule, seed=seed)
-        if not execution.success:
-            raise PlannerError('RECOVERY_EXECUTION_UNCONFIRMED', 'L3 не подтвердил исполнение',
-                               violations=[v.code for v in execution.feedback.violations])
-        if control:
-            control()
-        data = run.call(registry.resolve('observation', schedule.scenario), 'generate', execution, seed=seed)
-        if control:
-            control()
-        engine = registry.resolve('science', schedule.scenario)
-        options = {'retain_curve': False} if engine.spec.capabilities.get('compact_ensemble_inference') else {}
-        science = run.call(engine, 'infer', data, **options)
-        return degradation.metric_snapshot(science.to_dict(), specs)
-
-
 def assess_recovery(schedule, registry, configuration, *, control=None, progress=None, rollout_recorder=None):
     """Полный replay каждого случая; общие seeds пары, без фиктивного checkpoint."""
     validate_configuration(schedule.scenario, registry, configuration)
@@ -144,9 +124,16 @@ def assess_recovery(schedule, registry, configuration, *, control=None, progress
     for case in cases:
         validate_case(schedule.scenario, registry, {k: case[k] for k in ('event', 'window_s', 'goal_ids')}, schedule=schedule)
     specs, seed = configuration.get('science_degradation', []), configuration['seed']
+
+    def observe(plan, evidence, case=None):
+        with recovery_observation(plan, registry, seed, control, rollout_recorder, evidence, case) as (execution, data, science):
+            if not execution.success:
+                raise PlannerError('RECOVERY_EXECUTION_UNCONFIRMED', 'L3 не подтвердил исполнение',
+                                   violations=[v.code for v in execution.feedback.violations])
+            return degradation.metric_snapshot(science.to_dict(), specs)
+
     nominal_evidence = {}
-    nominal = _observe(schedule, registry, seed, specs, control, rollout_recorder=rollout_recorder,
-                       context={'phase': 'recovery_nominal', 'changes': []}, evidence=nominal_evidence)
+    nominal = observe(schedule, nominal_evidence)
     rows, mass = [], math.fsum(c['probability'] for c in cases)
     for case in cases:
         if control:
@@ -162,15 +149,14 @@ def assess_recovery(schedule, registry, configuration, *, control=None, progress
                        decision_changes=decision_changes(schedule, repaired))
             if repaired.status == 'FEASIBLE':
                 phase = 'science'
-                actual = _observe(repaired, registry, seed, specs, control, rollout_recorder=rollout_recorder,
-                    context={'phase': 'recovery', 'case': case, 'changes': []}, evidence=row)
+                actual = observe(repaired, row, case)
                 row.update(repair_success=True, science_degradation=degradation.compare(nominal, actual, specs))
         except PlannerError as error:
             # Ошибки контракта, единиц, отмена и бюджеты не становятся физическими отказами.
             if error.code != '0990_RECOVERY_EXECUTION_UNCONFIRMED' and not (
                     phase == 'repair' and error.code in {'0646_LOCKED_PLAN', '1636_WINDOW_FEEDBACK_OUTSIDE'}):
                 raise
-            row.update(error={'code': error.code, 'message': error.message, 'details': error.details}, error_phase=phase)
+            row.update(error=error.to_dict(), error_phase=phase)
         finally:
             row.setdefault('replanning_wall_s', perf_counter()-started)
             repaired = None

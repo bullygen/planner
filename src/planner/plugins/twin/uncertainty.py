@@ -23,7 +23,14 @@ from planner.physics.units import convert_value, converted_values, physical_unit
 from planner.plugins.outer.optimization.nsga import assign_path
 from planner.plugins.scheduler.checker import check_schedule
 from planner.storage.local_project_store import digest
-from planner.plugins.twin.rollouts import rollout_scope
+from planner.plugins.twin.rollouts import ROLLOUT_ERRORS, infer_sample, rollout_scope
+
+
+def _invalid_sample(error):
+    return isinstance(error, PlannerError) and (
+        error.symbol.startswith('UNIT_') or error.code in ROLLOUT_ERRORS
+        or error.code in {'0669_METRIC_VALUE_INVALID', '0431_EXPOSURE_CONTRACT_INVALID'}
+    )
 
 
 def exposure_seconds(schedule, observation, executed_actions=None):
@@ -231,14 +238,10 @@ def _science_reference(schedule, registry, seed, specs, row, *, unchanged, rollo
                 if not nominal.success:
                     raise PlannerError('SCIENCE_REFERENCE_UNCONFIRMED', 'Номинальный L3 не подтвердил исполнение исходного плана')
                 data = run.call(registry.resolve('observation', schedule.scenario), 'generate', nominal, seed=seed)
-                engine = registry.resolve('science', schedule.scenario)
-                options = {'retain_curve': False} if getattr(engine.spec, 'capabilities', {}).get('compact_ensemble_inference') else {}
-                science = run.call(engine, 'infer', data, **options)
+                science = infer_sample(run, registry.resolve('science', schedule.scenario), data)
                 reference = metric_snapshot({'metrics': science.metrics, 'metric_units': science.metric_units}, specs)
         except (PlannerError, ValueError) as error:
-            if isinstance(error, PlannerError) and (error.symbol.startswith('UNIT_') or error.code in
-                    ('0669_METRIC_VALUE_INVALID', '0196_CANCELLED', '0212_COMPUTE_BUDGET_EXHAUSTED', '0953_PROVENANCE_INPUT_CHANGED',
-                     '0373_ENGINE_PROVENANCE_INVALID', '1067_ROLLOUT_CONTRACT_INVALID', '0084_ARTIFACT_CHANGED', '0085_ARTIFACT_CORRUPTED')):
+            if _invalid_sample(error):
                 raise
             row['reference_error'] = str(error)
     row['science_degradation'] = compare(reference, metric_snapshot(row['science'], specs), specs)
@@ -370,9 +373,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                     if row['observation_success'] is False:
                                         row['success'] = False
                                         row['failure_modes'].append('1121_SCAN_OBSERVATION_FAILURE')
-                                science_engine = registry.resolve("science", variant.scenario)
-                                options = {'retain_curve': False} if getattr(science_engine.spec, 'capabilities', {}).get('compact_ensemble_inference') else {}
-                                science = run.call(science_engine, 'infer', data, **options)
+                                science = infer_sample(run, registry.resolve("science", variant.scenario), data)
                                 row["science"] = science.to_dict()
                                 for requirement in configuration.get("science_requirements", []):
                                     value = science.metrics.get(requirement["metric"])
@@ -385,9 +386,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                         row["success"] = False
                                         row["failure_modes"].append("1824_SCIENCE_CRITERION:" + requirement["metric"])
                 except (PlannerError, ValueError) as error:
-                    if isinstance(error, PlannerError) and (error.symbol.startswith("UNIT_") or error.code in
-                            ("0669_METRIC_VALUE_INVALID", "0431_EXPOSURE_CONTRACT_INVALID", "0196_CANCELLED", "0212_COMPUTE_BUDGET_EXHAUSTED",
-                             "0953_PROVENANCE_INPUT_CHANGED", "0373_ENGINE_PROVENANCE_INVALID", "1067_ROLLOUT_CONTRACT_INVALID", "0084_ARTIFACT_CHANGED", "0085_ARTIFACT_CORRUPTED")):
+                    if _invalid_sample(error):
                         # Ошибка единиц не является sampled отказом аппаратуры.
                         raise
                     # Не усекать распределение и не повторять неудачные Gaussian draws.

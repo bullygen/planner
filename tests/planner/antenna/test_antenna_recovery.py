@@ -194,6 +194,22 @@ def test_cancellation_reaches_caller_and_does_not_become_fault_probability(monke
     with pytest.raises(JobInterrupted): assess_antenna_recovery(plan, registry, configuration(), control=stop)
 
 
+def test_exhausted_budget_after_repair_is_not_a_physical_outcome(monkeypatch, tmp_path):
+    from planner.runtime.compute_budget import RuntimeBudget, resolve_limits
+    plan, registry = fixture(monkeypatch)
+    budget = RuntimeBudget(tmp_path, resolve_limits({'simulator_calls': 1}))
+    observer = registry.engines['observation']
+    generate = observer.generate
+
+    def limited(*args, **kwargs):
+        budget.consume_simulator_call()
+        return generate(*args, **kwargs)
+
+    monkeypatch.setattr(observer, 'generate', limited)
+    with pytest.raises(PlannerError, match='0212_COMPUTE_BUDGET_EXHAUSTED'):
+        assess_antenna_recovery(plan, registry, configuration())
+
+
 def test_multiple_science_limits_convert_from_single_canonical_metric(monkeypatch):
     plan, registry = fixture(monkeypatch)
     execution = registry.resolve('twin', plan.scenario).simulate_nominal(plan)

@@ -17,7 +17,7 @@ from planner.plugins.scheduler.antenna.antenna_events import validate_antenna_ev
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 from planner.plugins.scheduler.antenna.antenna_events import repair_antenna_event
 from planner.storage.local_project_store import digest
-from planner.plugins.twin.rollouts import rollout_scope
+from planner.plugins.twin.rollouts import ROLLOUT_ERRORS, recovery_observation
 from planner.plugins.twin.antenna.antenna_recovery_metrics import changed_goal_count
 from planner.plugins.twin.antenna.antenna_recovery_metrics import science_comparison
 from planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
@@ -75,27 +75,6 @@ def validate_configuration(scenario, registry, configuration):
         raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Оценка recovery требует локального физического repair с перепроверкой блоков')
 
 
-def _observe(schedule, registry, seed, requirements, control, *, at_s=None, rollout_recorder=None, context=None, evidence=None):
-    """Вернуть малую сводку; execution/data/science освобождаются до следующего случая."""
-    if control:
-        control()
-    with rollout_scope(rollout_recorder, schedule, seed, context or {},
-                       evidence=evidence if evidence is not None else {}) as run:
-        execution = run.call(registry.resolve('twin', schedule.scenario), 'simulate_nominal', schedule, seed=seed)
-        if not execution.success:
-            raise PlannerError('RECOVERY_EXECUTION_UNCONFIRMED', 'L3 не подтвердил исполнение восстановленного плана',
-                               violations=[v.code for v in execution.feedback.violations], final_state=execution.final_state)
-        if control:
-            control()
-        data = run.call(registry.resolve('observation', schedule.scenario), 'generate', execution, seed=seed)
-        if control:
-            control()
-        science_engine = registry.resolve('science', schedule.scenario)
-        options = {'retain_curve': False} if getattr(science_engine.spec, 'capabilities', {}).get('compact_ensemble_inference') else {}
-        science = run.call(science_engine, 'infer', data, **options)
-        return science_summary(execution, data, science, requirements, at_s=at_s)
-
-
 def assess_antenna_recovery(schedule, registry, configuration, *, control=None, progress=None, rollout_recorder=None):
     """Проверить указанную recovery policy; исходный план и прошлое не изменяются."""
     validate_configuration(schedule.scenario, registry, configuration)
@@ -107,9 +86,16 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
         raise PlannerError('GOAL_UNKNOWN', 'Случай recovery ссылается на неизвестную цель')
     seed = configuration['seed']
     requirements = configuration.get('science_requirements', [])
+
+    def observe(plan, evidence, case=None, at_s=None):
+        with recovery_observation(plan, registry, seed, control, rollout_recorder, evidence, case) as (execution, data, science):
+            if not execution.success:
+                raise PlannerError('RECOVERY_EXECUTION_UNCONFIRMED', 'L3 не подтвердил исполнение восстановленного плана',
+                                   violations=[v.code for v in execution.feedback.violations], final_state=execution.final_state)
+            return science_summary(execution, data, science, requirements, at_s=at_s)
+
     nominal_evidence = {}
-    nominal = _observe(schedule, registry, seed, requirements, control, rollout_recorder=rollout_recorder,
-                       context={'phase': 'recovery_nominal', 'changes': []}, evidence=nominal_evidence)
+    nominal = observe(schedule, nominal_evidence)
     scheduler = registry.resolve('scheduler', schedule.scenario)
     rows, total_probability = [], math.fsum(case['probability'] for case in configuration['cases'])
     for index, case in enumerate(configuration['cases']):
@@ -140,15 +126,13 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
             if row['repair_success']:
                 row['changed_goal_count'] = changed_goal_count(schedule, repaired, receipt['at_s'])
                 phase = 'science'
-                actual = _observe(repaired, registry, seed, requirements, control, at_s=receipt['at_s'],
-                    rollout_recorder=rollout_recorder, context={'phase': 'recovery', 'case': case, 'changes': []}, evidence=row)
+                actual = observe(repaired, row, case, at_s=receipt['at_s'])
                 row.update(science_comparison(nominal, actual, receipt['at_s']))
                 row.update(quality_pass=actual['quality_pass'], science=actual)
         except PlannerError as error:
-            if error.code in {'0196_CANCELLED', '0210_COMPUTE_BUDGET', '0255_DEADLINE_EXCEEDED', '0953_PROVENANCE_INPUT_CHANGED',
-                              '0373_ENGINE_PROVENANCE_INVALID', '1067_ROLLOUT_CONTRACT_INVALID', '0084_ARTIFACT_CHANGED', '0085_ARTIFACT_CORRUPTED'}:
+            if error.code in ROLLOUT_ERRORS:
                 raise
-            row.update(error={'code': error.code, 'message': error.message, 'details': error.details}, error_phase=phase)
+            row.update(error=error.to_dict(), error_phase=phase)
             if error.code == '0990_RECOVERY_EXECUTION_UNCONFIRMED':
                 row['repair_success'] = False
         finally:
