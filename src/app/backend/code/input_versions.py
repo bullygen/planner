@@ -1,9 +1,8 @@
 """Round-trip explicitly declared physical input snapshots without invoking their Python builder."""
-from collections import Counter
 
 import libcst as cst
 
-from aps_app.code.managed import comments, literal, patch_literal
+from aps_app.code.managed import orphaned_comments, literal, patch_literal
 from aps_app.code.project_source import module, symbol
 from planner.errors import PlannerError
 from planner.client.project_inputs import version_changes, version_data
@@ -83,8 +82,7 @@ def export(description, files, before, after, get):
     if versions == updated:
         return files
     value = patch_literal(stmt.value, updated)
-    missing = Counter(comments(stmt.value)) - Counter(comments(value))
-    keep = [cst.EmptyLine(comment=cst.Comment(text)) for text, count in missing.items() for _ in range(count)]
+    keep = orphaned_comments(stmt.value, value)
     new = line.with_changes(body=[s.with_changes(value=value) if s is stmt else s for s in line.body],
                             leading_lines=(*line.leading_lines, *keep))
     return {**files, path: mod.deep_replace(line, new).code}

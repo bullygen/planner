@@ -55,16 +55,21 @@ def test_literal_parameters_have_stable_ids_and_precise_source_ranges():
 
 def test_patch_updates_declared_input_name_and_keeps_comments_and_opaque_functions():
     description, files = source()
+    files['main.py'] = files['main.py'].replace('    # aps:end inspect', """    # aps:node second_read
+    metadata = planner.inspect(obj=project.get_item('world'), get='name')
+    # aps:end inspect""")
+    original = files.copy()
     changed, updated, entries = patch(description, files,
         {'world-name': 'world-v2', 'width': 2.5, 'goals': [{'id': 'scan-1', 'duration_s': 25}]}, {'world': 'world'})
     assert "name = 'world-v2'" in updated['main.py']
     assert 'width = 2.5  # measured width, m' in updated['main.py']
     assert "project.get_item('world-v2')  # declared input" in updated['main.py']
+    assert "obj=project.get_item('world-v2')" in updated['main.py']
     assert 'arbitrary_user_builder' in updated['main.py'] and "raise RuntimeError('Must not execute during parsing')" in updated['main.py']
     assert changed['sections']['program']['inputs']['world']['entity'] == 'world-v2'
     assert parse_program(changed, updated).bindings == {'world': 'world-v2'}
     assert entries['goals']['value'][0]['id'] == 'scan-1'
-    assert files == source()[1]
+    assert files == original
     again, second, _ = patch(changed, updated, {'world-name': 'world-v3'}, {'world': 'world'})
     assert again['sections']['program']['inputs']['world']['entity'] == 'world-v3'
     assert "project.get_item('world-v3')" in second['main.py']

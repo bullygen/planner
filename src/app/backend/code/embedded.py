@@ -1,10 +1,9 @@
 """Synchronize an optional literal PROJECT_CODE with the workspace manifest in the same Git edit."""
-from collections import Counter
 import json
 
 import libcst as cst
 
-from aps_app.code.managed import comments, expression, literal, patch_literal
+from aps_app.code.managed import orphaned_comments, expression, literal, patch_literal
 from aps_app.workspaces.git import file_path, text_file
 from planner.errors import PlannerError
 
@@ -120,8 +119,7 @@ def replace(text, description):
         value = expression(description)
     else:
         value = patch_literal(assignment.value, description, keep_key_order=True)
-    missing = Counter(comments(assignment.value)) - Counter(comments(value))
-    preserved = [cst.EmptyLine(comment=cst.Comment(c)) for c, n in missing.items() for _ in range(n)]
+    preserved = orphaned_comments(assignment.value, value)
     updated = line.with_changes(leading_lines=(*line.leading_lines, *preserved),
         body=[stmt.with_changes(value=value) if stmt is assignment else stmt for stmt in line.body])
     return mod.deep_replace(line, updated).code

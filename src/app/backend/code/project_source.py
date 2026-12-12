@@ -8,14 +8,13 @@ flow and lowers to the existing MSB PipelineDefinition.
 import json
 import keyword
 import re
-from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
-from aps_app.code.managed import Budget, comments, expression, literal, source_hash
+from aps_app.code.managed import Budget, comments, expression, literal, orphaned_comments, source_hash
 from aps_app.workspaces.git import file_path, text_file
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
@@ -238,6 +237,7 @@ class ProjectSource:
     steps: list
     entity: dict
     bindings: dict
+    lookups: dict[cst.Call, str]
     source_map: dict
     opaque_ranges: list
 
@@ -309,7 +309,8 @@ def parse(value, files, *, graph_name=None):
     rebound = {name: [node for node in nodes if positions[node].start.line < end] for name, nodes in writes(fn.body).items()}
     if any(rebound.get(name) for name in (planner_name, project_name)):
         fail('Параметры planner/project переопределяются до конца region')
-    # Resolve explicit project lookups, never evaluate arbitrary input builders.
+    # Keep only verified calls so a later edit never touches independent Python.
+    lookups = {}
     for alias, binding in program['inputs'].items():
         if alias in parameters:
             if rebound.get(alias): fail('Параметр входа переопределён до конца region')
@@ -324,6 +325,7 @@ def parse(value, files, *, graph_name=None):
             fail('Вход ' + alias + ' должен быть параметром функции или явным project.get_item из manifest')
         if rebound.get(alias) != [assignments[0].targets[0].target]:
             fail('Вход переопределён вне управляемой привязки: ' + alias)
+        lookups[assignments[0].value] = alias
     steps, definitions, source_map = [], {}, {}
     node_markers = [(marker.removeprefix('# aps:node '), line) for marker, line, _ in markers.values if marker.startswith('# aps:node ') and start < line < end]
     previous_line, previous_id = start, None
@@ -353,6 +355,7 @@ def parse(value, files, *, graph_name=None):
             item = _get_item(obj, project_name)
             aliases = [alias for alias, binding in program['inputs'].items() if binding['entity'] == item]
             if len(aliases) != 1: fail('Объект должен ссылаться на объявленный вход или предыдущий результат')
+            lookups[obj] = aliases[0]
             reference = '@' + aliases[0]
         attrs = {}
         for arg in keywords:
@@ -380,7 +383,7 @@ def parse(value, files, *, graph_name=None):
               {'path': path, 'start': [end, 0], 'end': [len(lines) + 1, 0]}]
     opaque.extend({'path': item, 'start': [1, 0], 'end': [len(selected[item].splitlines()) + 1, 0]} for item in paths if item != path)
     return ProjectSource(description, selected, modules, path, fn, region, (start, end), steps, entity,
-        {key: binding['entity'] for key, binding in program['inputs'].items()}, source_map, opaque)
+        {key: binding['entity'] for key, binding in program['inputs'].items()}, lookups, source_map, opaque)
 
 
 def sequence(steps):
@@ -486,52 +489,38 @@ def rebind(parsed, bindings):
         fail('Состав именованных входов изменяется совместно с region', '1253_SOURCE_BINDINGS_MISMATCH')
     if any(not isinstance(name, str) or not name for name in bindings.values()):
         fail('Для каждого входа требуется имя объекта', '1252_SOURCE_BINDINGS_INVALID')
-    from aps_app.code.managed import patch_literal
+    desc = deepcopy(parsed.manifest)
+    files = dict(parsed.files)
     from aps_app.code.embedded import replace
 
-    desc = deepcopy(parsed.manifest)
-    program = desc['sections']['program']
-    project = program['project_parameter']
-    replacements = {}
-    def rename(call, name):
-        argument, = call.args
-        replacements[call] = call.with_changes(args=[argument.with_changes(value=patch_literal(argument.value, name))])
-
-    # parse() already checked every alias's single definition before the region.
-    for line in parsed.function.body.body:
-        if line is parsed.steps[0].statement:
-            break
-        if isinstance(line, cst.SimpleStatementLine):
-            for stmt in line.body:
-                if isinstance(stmt, cst.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0].target, cst.Name):
-                    alias = stmt.targets[0].target.value
-                    if alias in bindings and bindings[alias] != parsed.bindings[alias] and _get_item(stmt.value, project) == parsed.bindings[alias]:
-                        rename(stmt.value, bindings[alias])
-    for step in parsed.steps:
-        for argument in step.call.args:
-            if argument.keyword is None or argument.keyword.value == 'obj':
-                old = _get_item(argument.value, project)
-                if old is not None:
-                    alias, = [key for key, name in parsed.bindings.items() if old == name]
-                    if bindings[alias] != old:
-                        rename(argument.value, bindings[alias])
-    for alias, name in bindings.items():
-        program['inputs'][alias]['entity'] = name
+    rewrite_inputs(parsed, bindings, desc, files)
     target = desc['sections'].get('goals', {}).get('target')
     if target:
         destinations = {bindings[alias] for alias, old in parsed.bindings.items() if old == target['entity']}
         if len(destinations) == 1:
             target['entity'], = destinations
-
-    class Rename(cst.CSTTransformer):
-        def leave_Call(self, original, updated):
-            return replacements.get(original, updated)
-
-    files = dict(parsed.files)
-    files[parsed.path] = parsed.modules[parsed.path].visit(Rename()).code
     entry = symbol(desc['entrypoint'])[0]
     files[entry] = replace(files[entry], desc)
     return parse(desc, files)
+
+
+def rewrite_inputs(parsed, bindings, desc, files):
+    """Update the caller's working copies from the input calls identified by parse()."""
+    from aps_app.code.managed import patch_literal
+
+    class Rename(cst.CSTTransformer):
+        def leave_Call(self, original, updated):
+            alias = parsed.lookups.get(original)
+            if alias is None or bindings[alias] == parsed.bindings[alias]:
+                return updated
+            argument, = updated.args
+            value = patch_literal(argument.value, bindings[alias])
+            return updated.with_changes(args=[argument.with_changes(value=value)])
+
+    program = desc['sections']['program']
+    for alias, name in bindings.items():
+        program['inputs'][alias]['entity'] = name
+    files[parsed.path] = parsed.modules[parsed.path].visit(Rename()).code
 
 
 def patch(value, files, entity, *, bindings=None):
@@ -604,8 +593,7 @@ def patch(value, files, entity, *, bindings=None):
             call = old.call.with_changes(func=old.call.func.with_changes(attr=cst.Name(operation)), args=args)
             statement = old.statement.with_changes(body=[old.statement.body[0].with_changes(value=call)])
             if old.statement is first: statement = statement.with_changes(leading_lines=leading[mark + 1:])
-            lost = Counter(comments(old.call)) - Counter(comments(call))
-            orphaned = [cst.EmptyLine(comment=cst.Comment(comment)) for comment, count in lost.items() for _ in range(count)]
+            orphaned = orphaned_comments(old.call, call)
             statement = statement.with_changes(leading_lines=(*statement.leading_lines, *orphaned))
         else:
             call = cst.Call(cst.Attribute(cst.Name(parsed.manifest['sections']['program']['planner_parameter']), cst.Name(operation)),

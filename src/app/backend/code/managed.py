@@ -61,6 +61,12 @@ def comments(node):
     return visitor.values
 
 
+def orphaned_comments(original, replacement):
+    """Keep author comments when a replacement drops the node that carried them."""
+    missing = Counter(comments(original)) - Counter(comments(replacement))
+    return [cst.EmptyLine(comment=cst.Comment(text)) for text in missing.elements()]
+
+
 def literal(node, depth=0):
     if depth > 48:
         fail('Слишком глубокая декларация', '1277_SOURCE_LIMIT')
@@ -234,8 +240,7 @@ def patch(text, entity):
     if same_literal(parsed.entity, desired):
         return parsed
     replacement = patch_literal(parsed.expression, desired)
-    missing = Counter(comments(parsed.expression)) - Counter(comments(replacement))
-    orphaned = [cst.EmptyLine(comment=cst.Comment(comment)) for comment, count in missing.items() for _ in range(count)]
+    orphaned = orphaned_comments(parsed.expression, replacement)
     class Patch(cst.CSTTransformer):
         def leave_Dict(self, original, updated):
             return replacement if original is parsed.expression else updated

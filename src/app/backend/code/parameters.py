@@ -1,14 +1,13 @@
 """Explicit literal parameters and their declared snapshot fields, never Python execution."""
 
 from copy import deepcopy
-from collections import Counter
 import json
 import re
 
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
-from aps_app.code.managed import comments, literal, patch_literal, source_hash
+from aps_app.code.managed import orphaned_comments, literal, patch_literal, source_hash
 from planner.errors import PlannerError
 from planner.program_source import resolve_parameter_target, valid_parameter_path_part
 from planner.domain.content import digest
@@ -145,7 +144,7 @@ def verify_bound_inputs(service, project, revision, snapshot, description, files
 
 
 def patch(description, files, values, bindings):
-    from aps_app.code.project_source import symbol, module
+    from aps_app.code.project_source import symbol, parse as parse_program, rewrite_inputs
     from aps_app.scripts.spec import validate_json_output
     validate_json_output(values, {'type': 'object'})
     description, entries = parse(description, files)
@@ -157,8 +156,7 @@ def patch(description, files, values, bindings):
         from aps_app.code.collection_overrides import patch_literal_by_id
         updated = patch_literal_by_id(row['_node'].value, value) if 'overrides' in row else patch_literal(row['_node'].value, value)
         replacements[row['_node']] = row['_node'].with_changes(value=updated)
-        missing = Counter(comments(row['_node'].value)) - Counter(comments(updated))
-        orphaned[row['_node']] = [cst.EmptyLine(comment=cst.Comment(comment)) for comment, count in missing.items() for _ in range(count)]
+        orphaned[row['_node']] = orphaned_comments(row['_node'].value, updated)
         for target in row.get('targets', []):
             if target['path'] == ['name']:
                 old = row['value']
@@ -167,39 +165,27 @@ def patch(description, files, values, bindings):
                 if old in renamed and renamed[old] != value:
                     fail('Одному объекту заданы разные новые имена')
                 renamed[old] = value
-    program = description['sections']['program']
-    program_path, program_name = symbol(program['symbol'])
-    input_changes = {alias: renamed[row['entity']] for alias, row in program['inputs'].items() if row['entity'] in renamed}
-    if input_changes:
-        from aps_app.code.project_source import parse as parse_program
-        parse_program(description, files)  # Prove ownership before updating bound get_item literals.
+
     class Replace(cst.CSTTransformer):
-        def __init__(self, path): self.path, self.functions = path, []
-        def visit_FunctionDef(self, node):
-            self.functions.append(node.name.value)
-            return True
-        def leave_FunctionDef(self, original, updated): self.functions.pop(); return updated
         def leave_SimpleStatementLine(self, original, updated):
             if len(original.body) == 1 and original.body[0] in orphaned:
                 return updated.with_changes(leading_lines=(*updated.leading_lines, *orphaned[original.body[0]]))
             return updated
         def leave_Assign(self, original, updated):
-            if original in replacements: return replacements[original]
-            if (self.path == program_path and self.functions == [program_name] and len(original.targets) == 1 and isinstance(original.targets[0].target, cst.Name)
-                    and original.targets[0].target.value in input_changes):
-                from aps_app.code.project_source import _get_item
-                alias = original.targets[0].target.value
-                if _get_item(original.value, program['project_parameter']) == program['inputs'][alias]['entity']:
-                    call = updated.value
-                    return updated.with_changes(value=call.with_changes(args=[call.args[0].with_changes(value=patch_literal(call.args[0].value, input_changes[alias]))]))
-            return updated
+            return replacements.get(original, updated)
+
     updated_files = dict(files)
     modules = {row['source_map']['path']: row['_module'] for row in entries.values()}
-    if input_changes and program_path not in modules: modules[program_path] = module(files[program_path])
-    for path, mod in modules.items(): updated_files[path] = mod.visit(Replace(path)).code
-    for alias, name in input_changes.items(): program['inputs'][alias]['entity'] = name
+    for path, mod in modules.items():
+        updated_files[path] = mod.visit(Replace()).code
+    inputs = description['sections']['program']['inputs']
+    if any(row['entity'] in renamed for row in inputs.values()):
+        program = parse_program(description, updated_files)
+        names = {alias: renamed.get(name, name) for alias, name in program.bindings.items()}
+        rewrite_inputs(program, names, description, updated_files)
     target = description['sections'].get('goals', {}).get('target')
-    if target and target['entity'] in renamed: target['entity'] = renamed[target['entity']]
+    if target and target['entity'] in renamed:
+        target['entity'] = renamed[target['entity']]
     from aps_app.code.embedded import replace
     entry = symbol(description['entrypoint'])[0]
     updated_files[entry] = replace(updated_files[entry], description)
