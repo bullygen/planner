@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {branchUrl, request} from './api.ts';
-import {inputFilename, projectTitles, readableName} from './presentation.ts';
+import {inputFilename, distinctTitles, readableName} from './presentation.ts';
 import type {WorldActions} from './world-tools.tsx';
 import type {PhysicalChanges} from './world-source.tsx';
 
@@ -24,7 +24,7 @@ export default function WorldFiles({actions,owner}:{actions:WorldActions;owner?:
   const index=(row:Role)=>JSON.stringify([row.owner,row.role]);
   const row=rows.find(item=>index(item)===selected)??rows[0];
   const owners=new Set(rows.map(item=>item.owner));
-  const options=projectTitles((query.data?.filenames??[]).map(name=>({id:name,title:inputFilename(name)})));
+  const options=distinctTitles((query.data?.filenames??[]).map(name=>({id:name,title:inputFilename(name)})), 'Данные');
   async function apply(){
     if(!row || !name || !revision || !base)return;
     setBusy(true);setError('');

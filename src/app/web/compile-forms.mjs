@@ -36,7 +36,8 @@ for (const [id, form] of Object.entries(snapshot.forms)) {
   await writeFile('generated/' + variable + '.ts', `import * as functions from './${variable}.cjs';\nexport default { schema: ${JSON.stringify(form.schema)}, functions };\n`);
   entries.push(`${JSON.stringify(id)}: () => import('./${variable}.ts')`);
 }
-await writeFile('generated/validators.ts', 'export default {\n' + entries.join(',\n') + '\n};\n');
+const solverField = snapshot.forms['operation:repair'].schema.properties.solver_method;
+await writeFile('generated/validators.ts', 'export const solverField = ' + JSON.stringify(solverField) + ';\nexport default {\n' + entries.join(',\n') + '\n};\n');
 await writeFile('generated/unsupported.json', JSON.stringify(unsupported, null, 2));
 await writeFile('generated/commonjs.d.ts', "declare module '*.cjs';\n");
 console.log(JSON.stringify({ compiled_forms: index - Object.keys(unsupported).length, unsupported }));

@@ -8,7 +8,6 @@ import {readableName} from './presentation.ts';
 export type SolverOrigin={engine:string|null; version:string|null; methods:string[]; compiled:boolean; candidates_only?:boolean; network_available:boolean; partial:boolean; edited:boolean; empty:unknown;
   learned?:{model_id:string;mode:string|null;fallback:boolean|null;reason:string|null;repair_calls:number|null};
   external?:{module:string;model:string;repaired:boolean;initial_status:string|null;fallback:string|null}};
-export const methodNames:Record<string,string>={solve_gds:'сетевой поиск GDS',greedy:'жадный поиск',min_conflicts:'минимизация конфликтов','scipy.optimize.linear_sum_assignment':'линейное назначение SciPy'};
 const modelModes:Record<string,string>={neural_proposal_gds_repair:'Предложение Transformer с ремонтом GDS',
   teacher_assist:'Ранжирование планов GDS',neural_guided_search:'Поиск с подсказкой модели'};
 type Value={index:number;start_s:number|null;end_s:number|null;mode:number;omitted:boolean;log_suitability:number|null};
@@ -19,19 +18,19 @@ type Evidence={input_goals:GoalInput[];origin:SolverOrigin;search:Search|null;ru
   violations:{code:string;message:string;activity_ids?:string[];magnitude?:number;unit?:string}[]};
 const fmt=(v:number|null|undefined)=>v==null?'не записано':v.toLocaleString('ru-RU',{maximumSignificantDigits:6});
 
-export function SlotOrigin({origin,draft}:{origin:SolverOrigin;draft:boolean}){
-  const calls=origin.methods.map(m=>methodNames[m] ?? readableName(m)).join(', ');
+export function SlotOrigin({origin,draft,titles}:{origin:SolverOrigin;draft:boolean;titles:ReadonlyMap<string,string>}){
+  const calls=origin.methods.map(m=>titles.get(m)).join(', ');
   const name=origin.engine==='gds' ? 'GDS' : readableName(origin.engine ?? '','поставщик не записан');
   const display=origin.methods.length===1 && (origin.methods[0]==='solve_gds' && origin.engine==='gds' ||
     origin.methods[0]==='scipy.optimize.linear_sum_assignment') ? calls : [name,calls].filter(Boolean).join(', ');
   return <div className="slot-origin" aria-label="Происхождение расписания">
-    <span title={origin.engine ?? undefined}><b>Решатель</b> {origin.edited?'Ручная правка':display}{draft?' (черновик)':''}</span>
-    {origin.learned && <span title={origin.learned.mode ?? undefined}>Модель {readableName(origin.learned.model_id,'обучения')}, {modelModes[origin.learned.mode ?? ''] ?? origin.learned.mode}
-      {origin.learned.fallback===true && ', возврат к базовому решателю: '+(origin.learned.reason ?? 'причина не записана')}
+    <span><b>Решатель</b> {origin.edited?'Ручная правка':display}{draft?' (черновик)':''}</span>
+    {origin.learned && <span>Модель {readableName(origin.learned.model_id,'обучения')}, {modelModes[origin.learned.mode ?? ''] ?? readableName(origin.learned.mode,'режим не указан')}
+      {origin.learned.fallback===true && ', возврат к базовому решателю: '+readableName(origin.learned.reason, 'причина не записана')}
       {origin.learned.repair_calls!=null && ', вызовы ремонта: '+origin.learned.repair_calls}</span>}
-    {origin.external && <span>Внешняя модель, {origin.external.module}, {readableName(origin.external.model,'обучения')}
-      {origin.external.fallback && ', возврат к базовому решателю: '+origin.external.fallback}
-      {origin.external.repaired && ', исходное предложение '+origin.external.initial_status+', выполнен ремонт'}</span>}
+    {origin.external && <span>Внешняя модель, {readableName(origin.external.module,'модуль обработки')}, {readableName(origin.external.model,'обучения')}
+      {origin.external.fallback && ', возврат к базовому решателю: '+readableName(origin.external.fallback,'причина не записана')}
+      {origin.external.repaired && ', исходное предложение '+readableName(origin.external.initial_status,'без оценки')+', выполнен ремонт'}</span>}
     {origin.compiled && <span>{origin.learned || origin.external || origin.candidates_only?'Варианты стартов':'Старты рассчитаны'} asc-gds{origin.partial?' (часть вариантов)':''}</span>}
     {Boolean(origin.empty) && <span>Допустимых стартов нет</span>}
   </div>;

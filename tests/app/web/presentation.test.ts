@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inputFilename, projectTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
+import {inputFilename, distinctTitles, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
 import {inputModel} from '../../../src/app/web/src/input-model.js';
 
 test('display retains scientific values and removes technical fields from nested records',()=>{
@@ -14,7 +14,10 @@ test('display retains scientific values and removes technical fields from nested
   assert.equal(readableName('Калибровка 20140823'), 'Калибровка 20140823');
   assert.equal(readableName('S02 (1.42 ГГц)'), 'S02 (1.42 ГГц)');
   const projects = [{id:'first',title:'Приёмник-abcdef01'}, {id:'second',title:'Приёмник-1234abcd'}];
-  assert.deepEqual(projectTitles(projects), [{id:'first',title:'Приёмник'}, {id:'second',title:'Приёмник (2)'}]);
+  assert.deepEqual(distinctTitles(projects), [{id:'first',title:'Приёмник'}, {id:'second',title:'Приёмник (2)'}]);
+  const keys=['alpha','Подбор-abcdef01','Подбор-1234abcd','deadbeef','Подбор-1234abcd'];
+  const titles=solverTitles(keys,{oneOf:[{const:'alpha',title:'Метод из описания'}]});
+  assert.deepEqual(keys.map(key=>titles.get(key)),['Метод из описания','Подбор','Подбор (2)','Внешний алгоритм','Подбор (2)']);
   assert.equal(projects[0].title, 'Приёмник-abcdef01');
   const measured = {revision:1, sefd_jy:1800};
   const choices = inputModel.parameterChoices({parameter_registry:measured}, ['choice','path'],

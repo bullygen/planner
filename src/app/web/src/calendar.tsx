@@ -4,7 +4,9 @@ import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { Branch, Job } from './api.ts';
 import { budgetErrors, environmentError } from './submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from './submission.ts';
-import { readableName, when, shownJson } from './presentation.ts';
+import type { RJSFSchema } from '@rjsf/utils';
+import { solverField } from '../generated/validators.ts';
+import { readableName, when, shownJson, solverTitles } from './presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, Interval, PickedActivity } from './calendar-figure.tsx';
 import {activityStyle,basisLabels,type DriveInterval} from './calendar-lanes.ts';
@@ -14,19 +16,18 @@ import BenchmarkResult from './benchmark-result.tsx';
 
 type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
   time_scale: string; scheduler_id?:string; program_source?: string; horizon_s: number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
-  diagnostics: {engine?:{name:string;plugin_version?:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
+  diagnostics: {engine?:{name:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
     stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>;
     physical_checks?:number;last_candidate_violation_count?:number;
     last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
-  environment: EnvironmentChoice; schedulerMethods?: Record<string,string[]>; options?: RunOptions; onRevision: () => void };
+  environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulerMethods?: Record<string,string[]>; options?: RunOptions; onRevision: () => void };
 type Mode = 'save' | 'check' | 'repair';
 type Intent = { key: string; mode: Mode; body: { base_revision: string; job: string; step: string | null; variant?: string; name: string;
   changes: { action_id: string; patch: Patch }[] }; attributes: Record<string, unknown>; environment: EnvironmentChoice };
 type Patch = Interval & { locked?: true };
 type Draft = { edits: Record<string, Patch>; name: string; base: string; pending?: Intent };
-const methodNames: Record<string,string> = {solve_gds:'Сетевой поиск GDS',greedy:'Жадный поиск',min_conflicts:'Минимизация конфликтов'};
 const stageLabels: Record<string,string> = {schedule:'После планирования', check:'После проверки', repair:'После ремонта'};
 const number = (value: string) => value.trim() === '' ? NaN : Number(value);
 
@@ -141,6 +142,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const canEdit = editable && !busy && !draft.pending && !query.isPlaceholderData, canRun = !!options && !!budget &&
     branch.access.capabilities.includes('run') && !budgetErrors(budget, options.budget.limits.worker).length && !environmentError(environment, options);
   const methods = props.schedulerMethods?.[plan.scheduler_id ?? ''] ?? plan.diagnostics.solver_methods ?? [];
+  const titles = solverTitles([...methods, ...plan.solver_origin.methods, ...(plan.diagnostics.solver_calls ?? [])], props.solverField ?? solverField);
   const visible: [number,number] = range ?? [0,plan.horizon_s];
   function visit(next:[number,number]){
     if(!plan) return;
@@ -150,7 +152,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     setRange([a,b]);setLeft(String(a));setRight(String(b));setOffset(0);
   }
   return <><p><strong>{plan.status}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
-    <SlotOrigin origin={plan.solver_origin} draft={Object.keys(draft.edits).length>0}/>
+    <SlotOrigin origin={plan.solver_origin} titles={titles} draft={Object.keys(draft.edits).length>0}/>
     <div className="calendar-options"><details><summary>Источник плана</summary><p>{readableName(plan.source.plan,'Расписание')}</p></details>
     <details><summary>Период отображения</summary><label>Часовой пояс<select value={zone} onChange={e => setZone(e.target.value)}>
       <option>UTC</option><option>Местное время</option></select></label>
@@ -193,9 +195,9 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {plan.violations.map((v,i)=><p key={i}><strong>{v.code}</strong> {v.activity_ids.join(', ')} — {v.message}</p>)}</section>}
     <details open={detailsOpen} onToggle={e=>{if(e.target===e.currentTarget)setDetailsOpen(e.currentTarget.open);}}><summary>{editable?'Правка и проверка':'Сведения о скане'}</summary>
     {action?.activities && <ul aria-label="Операции участников">{action.activities.map(part=>
-      <li key={part.actor}><strong>{plan.resource_labels?.[part.actor] ?? part.actor}</strong>, {activityStyle(part.mode).label}, {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul>}
+      <li key={part.actor}><strong>{readableName(plan.resource_labels?.[part.actor] ?? part.actor,'Участник')}</strong>, {activityStyle(part.mode).label}, {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul>}
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
-      {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{action.target ?? action.goal}</span>
+      {plan.actions.map(a => <option key={a.id} value={a.id}>{readableName(a.id,'Действие')}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
       <label>Начало, с<input type="number" step="any" value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>Длительность, с<input type="number" step="any" value={duration} onChange={e => setDuration(e.target.value)} /></label>
       <button disabled={!canEdit || action.locked} onClick={() => edit(id, { start_s:number(start), duration_s:number(duration) })}>{action.locked ? 'Закреплено' : 'Применить к черновику'}</button>
@@ -208,25 +210,25 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {Object.keys(draft.edits).length>0 && <p>Изменено действий: {Object.keys(draft.edits).length}. Требуется новый расчёт L2 и зависимых результатов L3–L5.
       <button disabled={!canEdit} onClick={() => retain({...draft, edits:{}})}>Сбросить правки</button></p>}
     {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
-      <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{row.step} — {row.operation} — {row.name ?? 'значение шага'}</li>)}</ul></details>}
+      <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{readableName(row.step,'Шаг')} — {readableName(row.operation,'Обработка')} — {readableName(row.name,'значение шага')}</li>)}</ul></details>}
     {Object.keys(plan.diagnostics).length>0 && <details><summary>Диагностика L2</summary>
-      {plan.diagnostics.engine && <p>Планировщик — {plan.diagnostics.engine.name} {plan.diagnostics.engine.plugin_version}</p>}
+      {plan.diagnostics.engine && <p>Планировщик — {readableName(plan.diagnostics.engine.name, 'Внешний планировщик')}</p>}
       {plan.diagnostics.search_window_s && <p>Область поиска, с — {plan.diagnostics.search_window_s.join(' … ')}</p>}
       {plan.diagnostics.gds_grid_cells !== undefined && <p>Ячеек GDS — {plan.diagnostics.gds_grid_cells}</p>}
-      {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы — {plan.diagnostics.solver_calls.map(key=>methodNames[key] ?? key).join(', ')}</p>}
-      {plan.diagnostics.stop_reason && <p>{plan.diagnostics.stop_reason}</p>}
+      {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы — {plan.diagnostics.solver_calls.map(key=>titles.get(key)).join(', ')}</p>}
+      {plan.diagnostics.stop_reason && <p>{readableName(plan.diagnostics.stop_reason,'Поиск остановлен')}</p>}
       {plan.diagnostics.gds_counters && <details><summary>Счётчики GDS</summary><pre>{shownJson(plan.diagnostics.gds_counters)}</pre></details>}
-      {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние — {row.station_id ?? row.action_id}</summary>
+      {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние — {readableName(row.station_id ?? row.action_id,'Участник')}</summary>
         <pre>{shownJson(row.entry_state)}</pre></details>)}</details>}
     {plan.repair_receipt != null && <details><summary>Квитанция ремонта</summary><pre>{'Результат относится к проверенному исходному плану.'}</pre></details>}
-    {plan.program_source && <p>Исходная программа — {plan.program_source}. При правке времени будут пересобраны цели наблюдений и передач.</p>}
+    {plan.program_source && <p>Исходная программа — {readableName(plan.program_source,'программа опыта')}. При правке времени будут пересобраны цели наблюдений и передач.</p>}
     {editable && <><div className="calendar-controls"><label>Название плана<input value={draft.name} disabled={!canEdit}
       onChange={e => retain({...draft,name:e.target.value})} /></label>
       <button disabled={!canEdit || !draft.name.trim()} onClick={() => void submit('save')}>Сохранить план</button>
       <button disabled={!canEdit || !canRun || !draft.name.trim()} onClick={() => void submit('check')}>{plan.program_source && Object.keys(draft.edits).length ? 'Пересобрать и проверить программу' : 'Проверить в очереди'}</button></div>
       <details><summary>Ремонт расписания</summary><div className="calendar-controls">
         {methods.length>0 && <label>Алгоритм ремонта<select value={method} onChange={e=>setMethod(e.target.value)}>
-          <option value="">Автоматически</option>{methods.map(key=><option value={key} key={key}>{methodNames[key] ?? key}</option>)}</select></label>}
+          <option value="">Автоматически</option>{methods.map(key=><option value={key} key={key}>{titles.get(key)}</option>)}</select></label>}
         <label>Область ремонта<select value={scope} onChange={e => setScope(e.target.value)}><option value="local">Окно выбранной цели</option>
           <option value="suffix">Окно и суффикс</option><option value="global">Весь план</option></select></label>
         {scope !== 'global' && <label>Начало ремонта, с<input type="number" value={repairStart} onChange={e => setRepairStart(e.target.value)} /></label>}

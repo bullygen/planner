@@ -7,7 +7,7 @@ import ProjectMembers from './project-members.tsx';
 import ProjectInputs from './project-inputs.tsx';
 import ScenarioPicker, { type CreatedScenario } from './scenario-picker.tsx';
 import { PublicCatalogue, PublishedProject } from './project-publication.tsx';
-import { projectTitles, readableName } from './presentation.ts';
+import { distinctTitles, readableName } from './presentation.ts';
 import type { Published } from './project-publication.tsx';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/inter/wght-italic.css';
@@ -49,7 +49,7 @@ function Application() {
   const projects = useInfiniteQuery({ queryKey: ['projects', session.data?.user.user_id, filter, term], enabled: !!session.data && filter !== 'public',
     initialPageParam: 0, queryFn: ({ pageParam }) => request<{ id: string; title: string; is_owner: boolean; can_read_inputs: boolean; source_project?: string; source_revision?: string }[]>(
       '/api/v1/projects?' + new URLSearchParams({ offset: String(pageParam), group: filter, search: term })), getNextPageParam: (page, _, offset) => page.length === 100 ? offset + 100 : undefined });
-  const listed = projectTitles(projects.data?.pages.flat() ?? []);
+  const listed = distinctTitles(projects.data?.pages.flat() ?? []);
   const [opened, setOpened] = useState<{ id: string; branch: string } | null>(null);
   const [history, setHistory] = useState<{ id: string; title: string; is_owner: boolean } | null>(null);
   const [members, setMembers] = useState<{ id: string; title: string } | null>(null);

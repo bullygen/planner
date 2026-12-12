@@ -1,4 +1,4 @@
-import { projectTitles, readableName, shownJson } from './presentation.ts';
+import { distinctTitles, readableName, shownJson } from './presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Branch } from './api.ts';
@@ -88,7 +88,7 @@ export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (p
       '/api/v1/public-projects?' + new URLSearchParams({ after: pageParam, search })), getNextPageParam: page => page.next_after });
   return <section aria-label="Публичные проекты"><h2>Публичные проекты</h2>
     {listing.error ? <p role="alert">{String(listing.error)}</p> : <>
-      <ul className="project-list">{projectTitles(listing.data?.pages.flatMap(p => p.projects) ?? []).map(row => <li key={row.id}>
+      <ul className="project-list">{distinctTitles(listing.data?.pages.flatMap(p => p.projects) ?? []).map(row => <li key={row.id}>
         <div><strong>{row.title}</strong></div>
         <button onClick={() => onOpen(row)}>Открыть публикацию</button></li>)}</ul>
       {listing.data && !listing.data.pages[0].projects.length && <p>{search ? 'По этому запросу публикаций нет.' : 'Опубликованных проектов нет.'}</p>}
