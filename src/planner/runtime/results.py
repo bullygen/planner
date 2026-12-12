@@ -1,17 +1,37 @@
 """Сохранение любого результата MSB по содержимому, независимо от прибора."""
 
 from contextlib import nullcontext
+from contextvars import ContextVar
 
 from msb_arch import BaseEntity
 
 from planner.errors import PlannerError
-from planner.storage.local_project_store import digest
+from planner.domain.content import digest
+from planner.domain.publications import record_publication, revise_workflow, validate_publications
+
+publication_contract = ContextVar('planner_publication_contract', default=None)
+
+
+def validate_publication(planner, result):
+    """Check a result before storage when the current MSB operation owns publication."""
+    active = publication_contract.get()
+    if active is not None and active[0] is planner:
+        _, descriptor, source, attributes, _ = active
+        descriptor.validate_publication(result, source, attributes, context=planner)
+
+
+def _published(planner, result, fingerprint):
+    """Remember an already validated logical result's stored identity for this request only."""
+    if hasattr(planner, '_publication_baseline'):
+        planner._publication_baseline[result.name] = fingerprint
+    active = publication_contract.get()
+    if active is not None and active[0] is planner:
+        active[4][result.name] = result.fingerprint()
+    return result
 
 
 def keep_result(planner, entity, *, namespace):
     """Вынести большие поля и сохранить одну версию идентичного результата."""
-    from planner.runtime.operation_catalogue import remember_publication, validate_publication
-    from planner.domain.publications import record_publication, validate_publications
     from planner.storage.payloads import staged_externalize
     if not isinstance(entity, BaseEntity):
         raise PlannerError('OPERATION_RESULT_INVALID', 'Публикация требует сохраняемый объект MSB')
@@ -38,17 +58,11 @@ def keep_result(planner, entity, *, namespace):
         if existing is None:
             planner.project.add_item(stored)
         result = planner.project.get_item(stored.name)
-        publication_hash = record_publication(planner.project, result)
-        if hasattr(planner, '_publication_baseline'):
-            planner._publication_baseline[result.name] = publication_hash
-        remember_publication(planner, result)
-        return result
+        return _published(planner, result, record_publication(planner.project, result))
 
 
 def publish_named(planner, entity, *, workflow_revision=False):
     """Publish an explicitly named input version after its ordinary MSB operation validates it."""
-    from planner.runtime.operation_catalogue import remember_publication, validate_publication
-    from planner.domain.publications import record_publication, revise_workflow, validate_publications
     validate_publications(planner.project, expected=planner._publication_baseline)
     if entity.name == 'metadata':
         raise PlannerError('CONFIG_NAME_EXISTS', 'Имя metadata зарезервировано метаданными проекта')
@@ -58,7 +72,4 @@ def publish_named(planner, entity, *, workflow_revision=False):
     else:
         planner.project.add_item(entity)
         fingerprint = record_publication(planner.project, planner.project.get_item(entity.name))
-    result = planner.project.get_item(entity.name)
-    planner._publication_baseline[result.name] = fingerprint
-    remember_publication(planner, result)
-    return result
+    return _published(planner, planner.project.get_item(entity.name), fingerprint)

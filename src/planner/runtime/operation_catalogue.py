@@ -5,7 +5,6 @@ interceptor, so synchronous calls, pipelines and async facades use the same
 normalization. Queue admission can call normalize independently of execution.
 """
 
-from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import replace
 
@@ -13,8 +12,7 @@ from msb_arch import Response
 
 from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor
-
-_publication_contract = ContextVar('planner_publication_contract', default=None)
+from planner.runtime.results import publication_contract, validate_publication as validate_publication
 
 
 class OperationCatalogue:
@@ -131,21 +129,6 @@ def assemble_operations(plugins, implementations):
     return tuple(selected.values()), catalogue
 
 
-def validate_publication(planner, result):
-    """Check a result before storage when the current MSB operation owns publication."""
-    active = _publication_contract.get()
-    if active is not None and active[0] is planner:
-        _, descriptor, source, attributes, _ = active
-        descriptor.validate_publication(result, source, attributes, context=planner)
-
-
-def remember_publication(planner, result):
-    """Remember an already validated logical result's stored identity for this request only."""
-    active = _publication_contract.get()
-    if active is not None and active[0] is planner:
-        active[4][result.name] = result.fingerprint()
-
-
 class OperationBoundary:
     """Use MSB's public interceptor interface; preserve Response and journal semantics."""
 
@@ -175,7 +158,7 @@ class OperationBoundary:
             parameters = {key: value for key, value in normalized.items()
                           if key != 'compute_budget' and not (descriptor.task is not None and key == 'task')}
             publications = {}
-            token = _publication_contract.set((self.manipulator, descriptor, source, parameters, publications))
+            token = publication_contract.set((self.manipulator, descriptor, source, parameters, publications))
             response = call_next({**request, 'obj': source, 'attributes': normalized})
             if project is not None:
                 entries = validate_publications(project, expected=self.manipulator._publication_baseline)
@@ -198,4 +181,4 @@ class OperationBoundary:
             return Response(status=False, object=source, error=str(error), error_type='PlannerError')
         finally:
             if token is not None:
-                _publication_contract.reset(token)
+                publication_contract.reset(token)

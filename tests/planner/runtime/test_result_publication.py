@@ -132,3 +132,21 @@ def test_named_publication_never_writes_to_another_project_implicitly(tmp_path):
     response = planner.configure(other, entity=DataProduct(name='new', format_id='literal').to_dict(), raise_on_error=False)
     assert not response.ok and '0940_PROJECT_CONTEXT_MISMATCH' in response.error
     assert (planner.project.to_dict(), other.to_dict()) == before
+
+
+def test_late_worker_conflict_leaves_no_partial_publication():
+    from planner.domain import MissionProject
+    from planner.domain.publications import merge_publications, record_publication
+
+    source = MissionProject(name='worker')
+    target = MissionProject(name='current')
+    for name in ('first', 'second'):
+        item = DataProduct(name=name, format_id='literal', data={'value': 1})
+        source.add_item(item)
+        record_publication(source, item)
+        target.add_item(item.clone())
+    target.get_item('second').data['value'] = 2
+    before = target.to_dict()
+    with pytest.raises(PlannerError, match='PUBLISHED_RESULT_CHANGED'):
+        merge_publications(target, source)
+    assert target.to_dict() == before

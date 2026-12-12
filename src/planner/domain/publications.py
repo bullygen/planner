@@ -30,9 +30,9 @@ def _items(project):
     return {item.name: item for item in project.get_items()}
 
 
-def _stored_index(project):
+def _stored_index(items):
     """Read the canonical index without running models or loading payload artifacts."""
-    metadata = _items(project).get('metadata')
+    metadata = items.get('metadata')
     if metadata is None:
         return {}
     if isinstance(metadata, dict) and metadata.get('type') == 'ProjectMetadata':
@@ -58,8 +58,12 @@ def _stored_index(project):
 
 def publication_index(project):
     """Adopt verifiable content-addressed legacy versions without rewriting a project on read."""
-    entries = _stored_index(project)
-    for name, item in _items(project).items():
+    return _index(_items(project))
+
+
+def _index(items):
+    entries = _stored_index(items)
+    for name, item in items.items():
         if name in entries or re.fullmatch(r'.+-[0-9a-f]{20}', name) is None:
             continue
         serialized = item if isinstance(item, dict) else item.to_dict()
@@ -76,19 +80,20 @@ def _is_workflow(value):
 
 def validate_publications(project, *, previous=None, expected=None, revised_workflow=None):
     """Reject mutation, removal or unsealing of a published version at a commit boundary."""
-    entries = publication_index(project)
+    items = _items(project)
+    entries = _index(items)
     for name, fingerprint in (expected or {}).items():
         if entries.get(name) != fingerprint:
             raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя менять опубликованную версию в памяти', name=name)
     if previous is not None:
-        for name, fingerprint in publication_index(previous).items():
+        prior = _items(previous)
+        for name, fingerprint in _index(prior).items():
             if entries.get(name) == fingerprint:
                 continue
             if name == revised_workflow and name in entries and all(
-                    _is_workflow(_items(snapshot).get(name)) for snapshot in (previous, project)):
+                    _is_workflow(snapshot.get(name)) for snapshot in (prior, items)):
                 continue
             raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя заменить или удалить опубликованную версию', name=name)
-    items = _items(project)
     for name, fingerprint in entries.items():
         try:
             unchanged = name in items and digest(items[name]) == fingerprint
@@ -128,13 +133,14 @@ def revise_workflow(project, entity):
 
 
 def _write_index(project, entries):
-    if entries == _stored_index(project):
+    items = _items(project)
+    if entries == _stored_index(items):
         return
     data = {'schema_version': FORMAT, 'entries': entries}
     identity = digest(data)
     product = DataProduct(name='publications-' + identity[:20], format_id=FORMAT, data=data,
                           data_schema=deepcopy(SCHEMA), provenance={'content_hash': identity})
-    if not any(item.name == 'metadata' for item in project.get_items()):
+    if 'metadata' not in items:
         project.create_item()
     metadata = project.get_item('metadata')
     metadata.provenance = {**metadata.provenance, KEY: product}
@@ -142,8 +148,16 @@ def _write_index(project, entries):
 
 def merge_publications(target, source):
     """Merge worker publications without replacing user-edited project metadata."""
-    for name, fingerprint in validate_publications(source).items():
-        item = target.get_item(name)
-        if digest(item) != fingerprint:
+    merge_publication_index(target, validate_publications(source))
+
+
+def merge_publication_index(target, incoming):
+    """Check all worker versions before writing any entry to the target index."""
+    if not incoming:
+        return
+    entries = validate_publications(target)
+    items = _items(target)
+    for name, fingerprint in incoming.items():
+        if name == 'metadata' or name not in items or digest(items[name]) != fingerprint:
             raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Версия worker отличается от текущей публикации', name=name)
-        record_publication(target, item)
+    _write_index(target, entries | incoming)
