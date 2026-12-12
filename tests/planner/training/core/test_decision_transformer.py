@@ -8,6 +8,21 @@ import pytest
 dt=pytest.importorskip('aps_decision_transformer')
 
 
+def test_comparison_checks_saved_models_without_graph_transformer_benchmark(monkeypatch, tmp_path):
+    import sys
+    from planner import MissionPlanner
+    from planner.domain import DataProduct
+    from planner.errors import PlannerError
+    from planner.storage.local_project_store import ProjectStore
+
+    store = ProjectStore(tmp_path)
+    with MissionPlanner(store.create('comparison'), artifact_store=store) as planner:
+        monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.evaluation.benchmark', None)
+        cases = DataProduct(name='heldout', format_id=dt.CASES, data={'cases': []})
+        with pytest.raises(PlannerError, match='EXTERNAL_MODEL_REQUIRED'):
+            dt.ComparePolicies(planner).execute(cases, {'scratch': cases, 'adapted': cases})
+
+
 def test_missing_training_input_names_the_required_packet_object(tmp_path):
     from planner.domain import BenchmarkRun, DatasetManifest, MissionProject
     from planner.errors import PlannerError

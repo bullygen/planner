@@ -59,6 +59,8 @@ class Module:
     """Источники состояния L3 с подтверждением проверки и отсечкой прогноза при срабатывании."""
     instrument_selection: bool = False
     """L4.generate принимает явный instrument_selection и возвращает данные только этого прибора."""
+    compatible_weight_sources: tuple[str, ...] = ()
+    """SHA-256 прежних файлов модуля L5, для которых проверено чтение готовых весов."""
 
     def __post_init__(self):
         if (not isinstance(self.name, str) or not self.name.strip() or self.level not in LEVELS
@@ -77,6 +79,12 @@ class Module:
             raise PlannerError('MODULE_INVALID', 'Источники условий задаются уникальными именами у L3')
         if (self.level == 'L5' and self.predict is None) or (self.predict is not None and self.level != 'L5'):
             raise PlannerError('MODULE_INVALID', 'Для L5 нужна функция predict(input, context)')
+        if self.compatible_weight_sources and (
+                self.level != 'L5' or getattr(self.run, '__module__', None) != getattr(self.predict, '__module__', None)
+                or not isinstance(self.compatible_weight_sources, tuple)
+                or any(not isinstance(s, str) or len(s) != 64 or set(s) - set('0123456789abcdef')
+                       for s in self.compatible_weight_sources)):
+            raise PlannerError('MODULE_INVALID', 'Для совместимых весов укажите SHA-256 исходных файлов модуля L5')
         if self.level == 'L1' and (not self.modes or set(self.modes) - {'pareto', 'extrema', 'sensitivity'}):
             raise PlannerError('MODULE_INVALID', 'Укажите поддерживаемые режимы L1')
         for function in (self.run, self.oracle, self.predict):

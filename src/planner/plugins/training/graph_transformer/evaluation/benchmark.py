@@ -11,15 +11,13 @@ from collections import defaultdict
 
 import numpy as np
 
-from planner.domain.objectives import objective_units
 from planner.errors import PlannerError
-from planner.operations.workflow import configured_science, objective_values
+from planner.plugins.training.core.evaluation import evaluate_plan, execution_summary
 from planner.physics.statistics.statistics import binomial_interval, family_interval
 from planner.plugins.scheduler.optimization.statistics import measure_gds, sum_gds
 from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
-    publish_json,
     read_json,
 )
 from planner.plugins.training.graph_transformer.data.production import restore_plan
@@ -28,7 +26,6 @@ from planner.plugins.training.graph_transformer.environment.runtime import (
     runtime_scheduler,
 )
 from planner.plugins.training.graph_transformer.metrics.execution_metrics import (
-    execution_summary,
     measured_outcomes,
     search_flag,
     size_strata,
@@ -60,56 +57,6 @@ class CountingTwin:
         if hasattr(self.twin, "provenance_inputs"):
             result["inputs"] = self.twin.provenance_inputs()
         return result
-
-
-def evaluate_plan(planner, plan, seed, twin, *, requested_goal_ids=None):
-    """Научные objectives только из реально исполненного плана, ошибки сохраняются."""
-    output = {"structural_feasible": plan.status == "FEASIBLE", "simulation_success": None,
-              "objectives": None, "plan_ref": publish_json(planner, "benchmark-plan", plan.to_dict()).to_dict(),
-              "violations": [v.to_dict() for v in plan.violations], "gds": plan.diagnostics.get("gds_counters"),
-              "execution_summary": execution_summary(plan, None, requested_goal_ids=requested_goal_ids)}
-    if plan.status != "FEASIBLE":
-        return output
-    try:
-        execution = twin.simulate_nominal(plan, seed)
-    except Exception as error:
-        if planner.control is not None:
-            planner.control()
-        return {**output,'error_stage':'L3','error':str(error)}
-    output["simulation_success"] = execution.success
-    output["execution_summary"] = execution_summary(plan, execution, requested_goal_ids=requested_goal_ids)
-    output["violations"] += [v.to_dict() for v in execution.feedback.violations]
-    output["execution_ref"] = publish_json(planner, "benchmark-execution", execution.to_dict()).to_dict()
-    if execution.success:
-        from planner.runtime.science import run_science
-        try:
-            observation, scientific = configured_science(planner.registry, plan.scenario)
-            science = (run_science(scientific, 'infer', run_science(observation, 'generate', execution, seed=seed))
-                       if scientific is not None else None)
-        except Exception as error:
-            if planner.control is not None:
-                planner.control()
-            return {**output,'error_stage':'L4','error':str(error)}
-        if science is not None:
-            output["science_metrics"] = science.metrics
-            output['science_ref'] = publish_json(planner, 'benchmark-science', science.to_dict()).to_dict()
-            status = getattr(scientific, 'evaluation_status', lambda scenario, result: {})(plan.scenario, science)
-            if status.get('feasibility_reason'):
-                output['science_status'] = status
-                return output
-        robustness = {}
-        if plan.scenario.config.get("robustness"):
-            from planner.runtime.fidelity import assess_configuration
-            from planner.runtime.registry import EngineRegistry
-            registry = EngineRegistry(plugins=planner.registry.application_plugins())
-            registry.engines = dict(planner.registry.engines)
-            registry.engines[("twin", twin.spec.plugin_id)] = twin
-            robustness = assess_configuration(plan, registry, plan.scenario.config["robustness"], control=planner.control)
-            output["robustness_ref"] = publish_json(planner, "benchmark-robustness", robustness).to_dict()
-        output["objectives"] = objective_values(plan, science, execution, robustness,
-                                                 observation=observation, plugins=planner.registry.application_plugins())
-        output["objective_units"] = objective_units(plan.scenario)
-    return output
 
 
 def split_limits(config, *, outer=False):

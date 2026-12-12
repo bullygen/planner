@@ -8,11 +8,8 @@ import math
 import time
 
 from planner.domain import Action, BenchmarkRun, DataProduct, ExperimentIntent, ScheduleCandidate
-from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.integration import Module, plugin
-from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.integration import Module, ScenarioTask, evaluate_plan, object_schema, plugin, publish_json, verified_model
 from planner.storage.local_project_store import digest
 
 MODULE = 'vlbi-decision-transformer'
@@ -233,7 +230,12 @@ PARAMETERS=object_schema({'family':{'type':'string','minLength':1},'updates':{'t
     'desired_return':{'type':'number','minimum':-1,'maximum':1},'contrast_return':{'type':'number','minimum':-1,'maximum':1}},
     required=('family','updates','learning_rate','desired_return'))
 module=Module(MODULE,'L5',train,('antennaarray',),predict=predict,parameters=PARAMETERS,
-              packages=('torch','transformers','safetensors'))
+              packages=('torch','transformers','safetensors'), compatible_weight_sources=(
+                  # Fixed five-slot policy, variable slots, then numbered diagnostics.
+                  'b2420ef84779fbf2db02c2fc05cda9456d3cf54684f066eef5ed9a27fb5b8fbb',
+                  '9a318cb003e9135590fa617a0b008fe4e21b72b2d7412d8975a79397a476b47d',
+                  '62657bac17fc6fc68b40e7ad0f92a351ad13bbfc3452722b1da27c749c0cc47f',
+              ))
 
 
 
@@ -248,17 +250,12 @@ class ComparePolicies(ScenarioTask):
 
     def run_dataproduct(self,obj,attributes):
         from planner.client.project_inputs import version_data
-        from planner.plugins.training.core.external import verified_model
-        from planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
-        from planner.plugins.training.core.storage import publish_json
         cases=self.planner.materialize(obj).to_dict()['data']
         models={}
+        engine=self.planner.registry.get('training',MODULE)
         for method,key in [('scratch','scratch'),('learned','adapted')]:
             run=attributes[key]
-            if isinstance(run,str):
-                run=self.planner.project.get_item(run)
-            engine=self.planner.registry.get('training',MODULE)
-            _,contract,files=verified_model(self.planner,run,engine)
+            run,contract,files=verified_model(self.planner,run,engine,for_prediction=True)
             models[method]=(run,contract,files['weights'].sha256)
         scratch,adapted=models['scratch'][1],models['learned'][1]
         if ('initial_model_contract' in scratch or 'initial_model_contract' not in adapted

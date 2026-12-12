@@ -59,18 +59,6 @@ def unpack_masks(value):
                          bitorder="little", count=math.prod(value["shape"])).reshape(value["shape"]).view(np.bool_)
 
 
-def physical_components(value, path=""):
-    """Развернуть полученный вектор ресурсов/state, сохраняя имена и индексы компонент."""
-    if isinstance(value, dict):
-        for key, item in value.items():
-            yield from physical_components(item, path + "." + key if path else key)
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            yield from physical_components(item, path + f"[{index}]")
-    elif isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        yield path, float(value)
-
-
 def episode_record(planner, row):
     """Одна физическая траектория даёт T+1 states, а не T копий instance/telemetry."""
     plan_record = read_json(planner, row["reference"])

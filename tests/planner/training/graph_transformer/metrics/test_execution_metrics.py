@@ -99,7 +99,7 @@ def test_l2_failed_execution_retains_measurements_and_externalizes_plan(monkeypa
     from planner import MissionPlanner
     from planner.domain import DynamicConstraintFeedback, TwinRunResult
     from planner.plugins.training.core.storage import read_json
-    from planner.plugins.training.graph_transformer.evaluation.benchmark import evaluate_plan
+    from planner.integration import evaluate_plan
     from planner.storage.local_project_store import ProjectStore
     plan = checked_plan(monkeypatch)
     store = ProjectStore(tmp_path / "data")
@@ -109,7 +109,8 @@ def test_l2_failed_execution_retains_measurements_and_externalizes_plan(monkeypa
                               feedback=DynamicConstraintFeedback(name="feedback"),
                               telemetry=[{"station_id": "A", "elevation_margin_deg": -2}])
     twin = NS(simulate_nominal=lambda *args: execution)
-    result = evaluate_plan(planner, plan, 1, twin)
+    result = evaluate_plan(planner, plan, 1, twin, requested_goal_ids=iter(['target']))
+    assert result["execution_summary"]["requested_goals"] == 1
     assert "plan" not in result and read_json(planner, result["plan_ref"])["name"] == plan.name
     assert result["objectives"] is None and result["simulation_success"] is False
     assert result["execution_summary"]["minimum_margins"]["station:A:elevation_margin_deg"]["value"] == -2

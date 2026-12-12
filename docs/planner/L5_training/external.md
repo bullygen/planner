@@ -86,6 +86,8 @@ result = planner.propose(intent, model_entry=model, sandbox=True)
 обязателен `sandbox=True`. APS проверяет реализацию модуля, задачу и файлы модели.
 Перед вызовом загрузчика APS проверяет рабочие копии весов. Файлы читает ваша библиотека.
 
+По умолчанию файлы модуля и версии библиотек должны совпадать с теми, которые использовали для обучения. Для однофайлового модуля L5 разработчик может перечислить в `compatible_weight_sources` контрольные суммы SHA-256 исходных файлов, для которых проверил совместимость весов. Это разрешает только прогноз и сравнение завершённых моделей. Имена функций и версии зависимостей должны совпадать. Для `resume` и `initial_model` требуется исходная реализация.
+
 | Результат `predict` | Действия APS и результат `propose` |
 |---|---|
 | `ExperimentIntent` | Проверяет сохранение профиля L2–L4, вызывает `evaluate` и возвращает `PlanEvaluation` |
@@ -94,6 +96,20 @@ result = planner.propose(intent, model_entry=model, sandbox=True)
 Проверьте допустимость результата. Завершение обучения само по себе не даёт допуска к штатному применению.
 Проверяйте внешнюю модель в отдельном опыте. Операции `register_model`, `benchmark` и `promote_model`
 и конфигурация встроенного Transformer предназначены для встроенной архитектуры.
+
+### Сравните готовые расписания
+
+Для одного сеанса задайте одинаковые цели, модели и `seed`. Передайте проверенное расписание в общую функцию оценки. Она сохранит план, исполнение L3 и доступные результаты L4 в проекте.
+
+```python
+from planner.integration import evaluate_plan
+
+checked = planner.check(proposal)
+outcome = evaluate_plan(planner, checked, intent.seed)
+print(outcome["execution_summary"]["completed_goals"], outcome["objectives"])
+```
+
+Для недопустимого расписания L3 не запускается. При сбое смотрите `error_stage`, `error` и `violations`. Если метрика недоступна, оставьте её неизвестной. Пример [ComparePolicies](../../../external/learning/decision_transformer/aps_decision_transformer.py) использует `verified_model(..., for_prediction=True)` для чтения весов и `publish_json` для записи результатов сравнения.
 
 ### Запуск через очередь
 

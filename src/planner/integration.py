@@ -4,6 +4,9 @@ from typing import TYPE_CHECKING
 from planner.ports import ApplicationPlugin, SystemInputAdapter
 from planner.runtime.functional_modules import Module, notebook_plugins, plugin
 from planner.operations.workflow import PlannerOperation
+from planner.plugins.training.core.evaluation import evaluate_plan
+from planner.plugins.training.core.external import verified_model
+from planner.plugins.training.core.storage import publish_json
 from planner.ports.operation import OperationDescriptor, object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.ports.execution_context import EngineContext, EngineFactory
@@ -12,7 +15,8 @@ if TYPE_CHECKING:
     from planner.plugins.scheduler.optimization.oracle import GdsOracleAdapter, OracleDecision
 
 __all__ = ['ApplicationPlugin', 'EngineContext', 'EngineFactory', 'GdsOracleAdapter', 'Module', 'OperationDescriptor', 'OracleDecision',
-           'PlannerOperation', 'ScenarioTask', 'SystemInputAdapter', 'notebook_plugins', 'object_schema', 'plugin']
+           'PlannerOperation', 'ScenarioTask', 'SystemInputAdapter', 'notebook_plugins', 'object_schema', 'plugin',
+           'evaluate_plan', 'verified_model', 'publish_json']
 
 
 def __getattr__(name):

@@ -118,6 +118,32 @@ def test_changed_parameters_do_not_reuse_checkpoint(tmp_path):
         planner.train(intent, parameters={'steps': 4}, resume=True)
 
 
+def test_older_weights_require_explicit_compatibility_and_cannot_resume(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from planner.runtime import functional_modules
+
+    planner, intent, module = setup(tmp_path)
+    identity = module.implementation()
+    model = planner.train(intent)
+    previous = identity['run']['source']
+    original = functional_modules._function_identity
+    monkeypatch.setattr(functional_modules, '_function_identity', lambda fn: dict(original(fn), source='a'*64))
+
+    def reopen(*sources):
+        updated = replace(module, compatible_weight_sources=sources)
+        return MissionPlanner(planner.project, artifact_store=planner.artifact_store,
+                              run_directory=tmp_path / 'reader', plugins=notebook_plugins(updated))
+
+    with reopen('b'*64) as reader, pytest.raises(HandlerError, match='EXTERNAL_MODEL_INCOMPATIBLE'):
+        reader.propose(intent, model_entry=model, sandbox=True)
+    with reopen(previous) as reader:
+        assert reader.propose(intent, model_entry=model, sandbox=True).feasible
+        with pytest.raises(HandlerError, match='EXTERNAL_MODEL_INCOMPATIBLE'):
+            reader.train(intent, initial_model=model)
+        with pytest.raises(HandlerError, match='EXTERNAL_CHECKPOINT_MISSING'):
+            reader.train(intent, resume=True)
+
+
 def test_corrupted_weights_rejected_before_predict(tmp_path, monkeypatch):
     import shutil
     from pathlib import Path
