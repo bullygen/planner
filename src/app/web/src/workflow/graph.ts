@@ -144,13 +144,64 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
   return { nodes, edges };
 }
 
+function comparisonSessions(pipeline:Pipeline, bindings:Record<string,string>, graph?:ReturnType<typeof projection>) {
+  const steps=pipeline.steps, ids=Object.keys(steps);
+  const searches=ids.filter(id=>steps[id].operation==='run_task' &&
+    (steps[id].attributes?.task ?? steps[id].task)==='optimize_experiment_system');
+  const starts=ids.filter(id=>steps[id].operation==='prepare');
+  if(searches.length!==1 || starts.length!==2) return null;
+  const search=searches[0];
+  if (!graph) {
+    graph=projection(pipeline,bindings,{});
+    if(!orderedDepths(graph.nodes,graph.edges))return null;
+  }
+  // Only a whole-object data dependency can carry one session into its next step.
+  const source=new Map<string,string>();
+  for(const edge of graph.edges) if(edge.id.startsWith('data:')) {
+    const obj=steps[edge.target].obj;
+    if(source.has(edge.target) || (obj!==undefined && obj!=='@'+edge.source)) return null;
+    source.set(edge.target,edge.source);
+  }
+  const main=source.get(search);
+  if(!main || !bindings[main])return null;
+  const sessions=[];
+  for(const id of starts){
+    const input=source.get(id);
+    if(!input || !bindings[input])return null;
+    const members=[id];
+    for(const operation of ['schedule','check','simulate','synthesize','infer']){
+      const next=ids.filter(k=>steps[k].operation===operation && source.get(k)===members.at(-1));
+      if(next.length!==1)return null;
+      members.push(next[0]);
+    }
+    sessions.push({input,members,label:input===main?'Рабочий сеанс':'Опорный сеанс'});
+  }
+  const trial=sessions.find(s=>s.input===main),reference=sessions.find(s=>s.input!==main);
+  return trial && reference && bindings[main]!==bindings[reference.input] ? {trial,reference,search} : null;
+}
+
+function orderedDepths(nodes:Node[],edges:Edge[]) {
+  const depth=dependencyDepths(nodes,edges);
+  return edges.some(e=>depth.get(e.source)!>=depth.get(e.target)!) ? null : depth;
+}
+
+export function comparisonSteps(pipeline:Pipeline, bindings:Record<string,string>):Record<string,string>|null {
+  const pair=comparisonSessions(pipeline,bindings);
+  if(!pair)return null;
+  const [,,plan,execution,measurements,estimate]=pair.trial.members;
+  const [,,reference_plan,reference_execution,reference_measurements,reference_estimate]=pair.reference.members;
+  return {plan,execution,measurements,estimate,reference_plan,reference_execution,reference_measurements,reference_estimate,search:pair.search};
+}
+
 /** A read-only view. Keep the actual steps and their positions for editing. */
-export function trainingOverview(pipeline: Pipeline, bindings: Record<string, string>, graph: ReturnType<typeof projection>) {
+export function workflowOverview(pipeline: Pipeline, bindings: Record<string, string>, graph: ReturnType<typeof projection>) {
   const steps = pipeline.steps;
   const ids = Object.keys(steps);
-  if (!ids.some(id => steps[id].operation === 'train') || graph.nodes.length > 400) return null;
-  const depth = dependencyDepths(graph.nodes, graph.edges);
-  if (graph.edges.some(e => depth.get(e.source)! >= depth.get(e.target)!)) return null;
+  if (graph.nodes.length > 400) return null;
+  const pair=comparisonSessions(pipeline,bindings,graph);
+  if (!pair && !ids.some(id => steps[id].operation === 'train')) return null;
+  const depth = orderedDepths(graph.nodes, graph.edges);
+  if (!depth) return null;
   ids.sort((a, b) => depth.get(a)! - depth.get(b)!);
   const groups = new Map<string, { id: string; label: string; members: string[] }>();
   const children = new Map(graph.nodes.map(n => [n.id, new Set<string>()]));
@@ -161,10 +212,14 @@ export function trainingOverview(pipeline: Pipeline, bindings: Record<string, st
   }
   for (const id of ids) {
     if (groups.has(id)) continue;
-    const step = steps[id], members = [id];
+    const step = steps[id];
+    const session=pair && [pair.trial,pair.reference].find(s=>s.members[0]===id);
+    const members=session?.members ?? [id];
     let label: string;
     let chain: string[] = [];
-    if (step.operation === 'generate_training_instances') {
+    if (session) {
+      label=session.label;
+    } else if (step.operation === 'generate_training_instances') {
       label = 'Подготовка выборки';
       chain = ['solve_teacher', 'perturb_plans', 'select_simulation_batch', 'simulate_training', 'run_science_generator', 'build_dataset'];
     } else if (step.operation === 'propose') {
@@ -219,15 +274,16 @@ export function trainingOverview(pipeline: Pipeline, bindings: Record<string, st
     }
   }
   const edges = [...pairs.values()];
-  const columns = dependencyDepths(nodes, edges);
-  if (edges.some(e => columns.get(e.source)! >= columns.get(e.target)!)) return null;
+  const columns = orderedDepths(nodes, edges);
+  if (!columns) return null;
   // Align inputs with their consumers. Leave the top lane clear for the control session.
   const occupied = new Set<string>();
   for (const node of nodes) {
     const column = columns.get(node.id)!;
     const member = (node.data.members as string[] | undefined)?.[0] ?? node.id;
     const op = steps[member]?.operation ?? steps[data.get(member)![0]]?.operation;
-    let lane = op === 'prepare' || op === 'propose' ? 0
+    let lane = pair ? (member===pair.trial.input || member===pair.search ? 0 : member===pair.trial.members[0] ? 1 : 2)
+      : op === 'prepare' || op === 'propose' ? 0
       : op === 'train' ? 1 : op === 'generate_training_instances' ? 2 : 3;
     while (occupied.has(column + ':' + lane)) lane++;
     occupied.add(column + ':' + lane);

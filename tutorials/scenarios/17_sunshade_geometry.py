@@ -207,6 +207,7 @@ INPUT_VERSIONS = {}
 PROJECT_CODE = project_program(
     'sunshade-study',
     inputs={'world': 'screen-trial', 'reference': 'screen-reference'},
+    analysis='compare',
     region='screen',
     generator='screen',
     parameters={
@@ -254,9 +255,77 @@ def run_experiment(planner, project):
     return checked,execution,measurements,estimate,ref_plan,ref_execution,ref_measurements,ref_estimate,search
 
 
-def fixed_commands(plan):
-    """Все команды и входы наблюдений на общей шкале времени, включая служебные."""
-    return [(a.name,a.goal_id,a.kind,a.target_id,a.start_s,a.duration_s,a.resources,a.parameters) for a in plan.actions]
+def compare(plan, execution, measurements, estimate, reference_plan, reference_execution,
+            reference_measurements, reference_estimate, search):
+    """Сравнить два исполнения одной программы. Разность равна рабочему значению минус опорное."""
+    import json
+
+    def commands(actions):
+        fields = ('name', 'goal_id', 'kind', 'target_id', 'start_s', 'duration_s', 'resources', 'parameters')
+        return [tuple(action[key] for key in fields) for action in actions]
+
+    def screen(checked, twin, data, science):
+        if checked['status'] != 'FEASIBLE' or not twin['success']:
+            raise ValueError('Для сравнения нужны два подтверждённых исполнения SOAP')
+        identity = checked['checked_hash']
+        if (not identity or twin['schedule']['checked_hash'] != identity or data['schedule_hash'] != identity
+                or science['provenance']['schedule_hash'] != identity
+                or science['provenance']['measurement_hash'] != data['provenance']['measurement_hash']):
+            raise ValueError('План, исполнение, измерения и оценка должны относиться к одному опыту')
+        if commands(twin['executed_actions']) != commands(checked['actions']):
+            raise ValueError('SOAP не подтвердил все команды плана')
+        section = checked['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+        peak = 'maximum_wheel_momentum_fraction'
+        if twin['metric_units'].get(peak) != '1' or twin['metrics'].get(peak) is None:
+            raise ValueError('Нет безразмерной оценки нагрузки маховиков')
+        row = next((sample for sample in twin['telemetry'] if 'torque_x' in sample), None)
+
+        def vector(field, unit):
+            keys = [field + '_' + axis for axis in 'xyz']
+            if row is not None and all(twin['telemetry_units'].get(k) == unit and row.get(k) is not None for k in keys):
+                return [row[k] for k in keys]
+
+        metrics = science['metrics']
+        result = {
+            'Положение секции, м': section['position'],
+            'Нормаль секции': section['normal'],
+            load: twin['metrics'][peak],
+            'Первый отсчёт SOAP, с': row['time_s'] if row else None,
+            'Центр давления, м': vector('center_of_pressure', 'm'),
+            'Момент, Н·м': vector('torque', 'N m'),
+            'Записей измерений': len(data['records']),
+            'Параметры определимы': metrics['identifiable'],
+        }
+        for key, title, unit in [('line_amplitude_sigma_jy', 'СКО амплитуды линии, Ян', 'Jy'),
+                                 ('line_center_sigma_hz', 'СКО центра линии, Гц', 'Hz'),
+                                 ('line_width_sigma_hz', 'СКО ширины линии, Гц', 'Hz'),
+                                 ('worst_flux_sigma_jy', 'Наибольшее СКО потока, Ян', 'Jy')]:
+            if key in metrics and science['metric_units'].get(key) == unit:
+                result[title] = metrics[key]
+        return result
+
+    if (not plan['actions'] or commands(plan['actions']) != commands(reference_plan['actions'])
+            or any(plan['scenario'][key] != reference_plan['scenario'][key] for key in ('epoch_utc', 'horizon_s'))):
+        raise ValueError('Для сравнения нужны одинаковые команды и интервалы')
+    load = 'Пиковая доля кинетического момента маховиков'
+    trial = screen(plan, execution, measurements, estimate)
+    reference = screen(reference_plan, reference_execution, reference_measurements, reference_estimate)
+    binding = plan['scenario']['provenance']['system_program']['binding_hash']
+    if (search['provenance']['system_design']['binding_hash'] != binding
+            or search['results']['objective_units'].get('wheel_peak') != '1'):
+        raise ValueError('Нужен поиск L1 для рабочего мира по доле кинетического момента')
+    report = {
+        'Команд': len(plan['actions']),
+        'Опорный экран': reference,
+        'Рабочий экран': trial,
+        'Изменение пиковой доли': trial[load] - reference[load],
+        'Поиск L1': [{'Y, м': p['values']['right_y_m'], load: p['objectives']['wheel_peak']}
+                     for p in search['results']['front']],
+        'Ограничение модели': 'Контроль оптики выявил расхождение знака момента и направления ускорения. '
+                             'Проверьте соглашения SOAP. Тепловой режим и взаимозатенение неизвестны.',
+    }
+    json.dumps(report, allow_nan=False)
+    return report
 
 
 def optical_controls():
@@ -316,7 +385,7 @@ def optical_controls():
         # Поглощающая площадка в ЦМ вносит ещё SA/c в силу. Для пары силовые вклады складываются.
         force=(1.+(2. if case=='symmetric_pair' else coefficient))*surface['area']*pressure*ray/distance
         angle=math.degrees(math.atan2(np.linalg.norm(np.cross(mean_force,force)),np.dot(mean_force,force)))
-        results[case]={'time_s':row['time_s'],'soap_nm':native.tolist(),'expected_nm':expected.tolist(),
+        results[case]={'time_s':row['time_s'],'pressure_pa':float(pressure),'soap_nm':native.tolist(),'expected_nm':expected.tolist(),
                        'torque_status':'MATCH' if matches else 'OPPOSITE_SIGN' if opposite else 'MISMATCH',
                        'force_interval_s':[0.,endpoint['time_s']],'total_mass_kg':total_mass_kg,
                        'mean_force_from_velocity_n':mean_force.tolist(),
@@ -340,18 +409,15 @@ def main():
     project=make_project(right_y_m=args.right_y_m,compact=args.short,wheel_dumps=args.wheel_dumps)
     with TemporaryDirectory(prefix='aps-screen-') as temporary, MissionPlanner(
             project,run_directory=args.search_dir or Path(temporary)) as planner:
-        results=run_experiment(planner,project)
-        plan,trial,_,_,ref_plan,reference,_,_,search = results
-        if not (trial.success and reference.success and fixed_commands(plan)==fixed_commands(ref_plan)):
-            raise ValueError("Для сравнения нужны одинаковые исполненные команды и интервалы")
-        for twin in (reference,trial):
-            print(twin.schedule.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'],
-                  twin.metrics['maximum_wheel_momentum_fraction'])
-        print('L1',[(p['values'],p['objectives']) for p in search.results['front']])
+        keys=('plan','execution','measurements','estimate','reference_plan','reference_execution',
+              'reference_measurements','reference_estimate','search')
+        results = {k:v.to_dict() for k,v in zip(keys,run_experiment(planner,project),strict=True)}
+        report = compare(**results)
+        for screen in ('Опорный экран', 'Рабочий экран'):
+            print(report[screen]['Положение секции, м'], report[screen]['Пиковая доля кинетического момента маховиков'])
+        print('L1',[(p['values'],p['objectives']) for p in results['search']['results']['front']])
         if args.output:
-            keys=('plan','execution','measurements','estimate','reference_plan','reference_execution',
-                  'reference_measurements','reference_estimate','search')
-            args.output.write_text(json.dumps({k:v.to_dict() for k,v in zip(keys,results,strict=True)},ensure_ascii=False))
+            args.output.write_text(json.dumps(results,ensure_ascii=False))
 
 
 def prepared_bindings(project):

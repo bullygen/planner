@@ -2,12 +2,13 @@
 
 
 def project_program(name, *, inputs, region=None, world=False, observations=None,
-                    generator=None, parameters=None):
+                    generator=None, parameters=None, analysis=None):
     """Connect run_experiment(planner, project) to the board.
 
     A single world can be given by name. For multiple inputs, map each Python
     variable to the corresponding project object. A generator owns the declared
-    inputs and parameters. The resulting manifest can be saved as aps-project.json.
+    inputs and parameters. For analysis, name a self-contained function that
+    reads named results and returns a JSON report. Save the manifest as aps-project.json.
     """
     names = {'world': inputs} if isinstance(inputs, str) else inputs
     bindings = {alias: {'entity': target} for alias, target in names.items()}
@@ -20,6 +21,8 @@ def project_program(name, *, inputs, region=None, world=False, observations=None
                             'versions': 'INPUT_VERSIONS'}, 'program': program}
     if world:
         sections['world'] = {'symbol': 'main.py:make_world', 'projection': 'snapshot'}
+    if analysis:
+        sections['analysis'] = {'symbol': 'main.py:' + analysis, 'projection': 'opaque'}
     if observations:
         sections['goals'] = {'symbol': 'main.py:make_observations', 'projection': 'collection',
                              'target': {'entity': observations, 'path': '/data/observations', 'id_field': 'id'}}

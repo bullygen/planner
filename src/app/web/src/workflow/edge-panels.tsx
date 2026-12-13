@@ -64,7 +64,7 @@ export default function EdgePanels({ active, visited, onChange, panels, canvas, 
       className={'window-panel window-panel-' + id} hidden={active !== id} role="tabpanel" aria-labelledby={'window-title-' + id}>
       <header className="window-tab-strip"><h2 id={'window-title-' + id}>{labels[id]}</h2><div className="window-actions">
         <button aria-label={preferences[id].pinned ? 'Открепить панель' : 'Закрепить панель'} aria-pressed={preferences[id].pinned}
-          title={preferences[id].pinned ? 'Показывать поверх графа' : 'Закрепить рядом с графом'}
+          title={preferences[id].pinned ? 'Показывать поверх доски' : 'Закрепить рядом с доской'}
           onClick={() => setPreferences(previous => ({ ...previous, [id]: { ...previous[id], pinned: !previous[id].pinned } }))}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 6 4 4H5l4-4zM12 13v8" /></svg>
         </button>

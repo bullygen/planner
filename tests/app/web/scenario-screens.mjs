@@ -79,7 +79,7 @@ try{
   }else if(view==='inspect-ide'){
     await button(page,'Вычисления').click();
     await checkActive();
-    if(training)await button(page,'Все шаги').click();
+    if(training || scenario==='S08')await button(page,'Все шаги').click();
     await page.locator('.canvas .react-flow__node[data-id="'+seed_node+'"]').click();
     await page.getByText('Все поля шага (JSON)',{exact:true}).click();
     const field=page.locator('#step-json');
@@ -165,7 +165,10 @@ try{
           await flow.getByLabel('Шаг этапа').selectOption('measure');
           await expect(flow.locator('.react-flow__node[data-id="measure"]')).toBeVisible();
           await capture('training-steps');
-        }else await flow.locator('.react-flow__node[data-id="measure"]').click();
+        }else{
+          if(scenario==='S08')await button(flow,'Все шаги').click();
+          await flow.locator('.react-flow__node[data-id="measure"]').click();
+        }
         await page.locator('#operation_synthesize_seed').fill('43');
       }else if(editCutoff){
         await canvas.locator('.react-flow__node[data-id="science-profile:'+world+'"]').click();
@@ -409,6 +412,17 @@ try{
       expect(after.revision).toBe(before.revision);
       expect(after.source_text).toBe(before.source_text);
       expect(after.entity).toEqual(before.entity);
+    }
+    if(scenario==='S08'){
+      await expect(flow.locator('.react-flow__node')).toHaveCount(5);
+      await expect(flow.locator('.react-flow__edge')).toHaveCount(5);
+      await capture('screen-stages');
+      for(const name of ['Рабочий сеанс','Опорный сеанс']){
+        await button(flow,name).click();
+        await expect(flow.getByLabel('Шаг этапа').locator('option')).toHaveCount(6);
+        await button(flow,'К этапам').click();
+      }
+      await button(flow,'Все шаги').click();
     }
     for(const id of nodes)await expect(flow.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
     await flow.locator('.react-flow__controls-fitview').click();

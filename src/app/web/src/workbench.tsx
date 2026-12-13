@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { RJSFSchema } from '@rjsf/utils';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { ArticleTarget, Branch, Catalogue, Entity, Job } from './api.ts';
-import { appendOperation, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection, trainingOverview } from './workflow/graph.ts';
+import { appendOperation, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection, workflowOverview } from './workflow/graph.ts';
 import type { Pipeline, Positions, Step } from './workflow/graph.ts';
 import { useProjectEvents } from './projects/project-events.ts';
 import ContractForm from './forms/contract-forms.tsx';
@@ -23,6 +23,7 @@ import type { ConnectionCheck, PortOperation } from './workflow/typed-graph.ts';
 import TrainingInputs from './forms/training-inputs.tsx';
 import RunSettings from './workflow/run-settings.tsx';
 import SavedResult from './workflow/saved-result.tsx';
+import Comparison, {type Saved} from './workflow/comparison.tsx';
 import JobLog from './workflow/job-log.tsx';
 import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from './workflow/submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions, Submission } from './workflow/submission.ts';
@@ -99,12 +100,13 @@ function ContractNode({ data, isConnectable }: NodeProps) {
 }
 const nodeTypes = { contract: ContractNode };
 
-const trainingNames: Record<string,string> = {
+const workflowNames: Record<string,string> = {
   prepare:'Подготовка сеанса', generate_training_instances:'Генерация сеансов', solve_teacher:'Планы учителя',
   perturb_plans:'Варианты планов', select_simulation_batch:'Отбор вариантов', simulate_training:'Моделирование',
   run_science_generator:'Разметка', build_dataset:'Сборка выборки', train:'Обучение', benchmark:'Сравнение с GDS',
   compare_decision_policies:'Сравнение методов', propose:'Предложение расписания', repair:'Ремонт расписания',
-  check:'Проверка', simulate:'Исполнение', synthesize:'Измерения', infer:'Оценка',
+  schedule:'Планирование', check:'Проверка', simulate:'Исполнение', synthesize:'Измерения', infer:'Оценка',
+  optimize_experiment_system:'Поиск L1',
   ScenarioGeneratorConfig:'Семейства сеансов',
 };
 
@@ -114,7 +116,7 @@ function Canvas() {
   const [group, setGroup] = useState(0);
   const fullGraph = useMemo(() => projection(work.pipeline, work.bindings, work.positions),
     [work.pipeline, work.bindings, work.positions]);
-  const stages = useMemo(() => trainingOverview(work.pipeline, work.bindings, fullGraph),
+  const stages = useMemo(() => workflowOverview(work.pipeline, work.bindings, fullGraph),
     [work.pipeline, work.bindings, fullGraph]);
   const [details, setDetails] = useState<boolean>();
   const stage = stages?.nodes.find(n => Array.isArray(n.data.members) && n.data.members.includes(work.selected));
@@ -139,7 +141,7 @@ function Canvas() {
       if (overview) {
         const members = node.data.members as string[] | undefined;
         const key = String(step?.attributes?.task ?? step?.task ?? step?.operation ?? input?.type);
-        const title = typeof input?.format_id === 'string' ? formatLabel(input.format_id) : trainingNames[key];
+        const title = typeof input?.format_id === 'string' ? formatLabel(input.format_id) : workflowNames[key];
         const name = step ? readableName(node.id,'Шаг') : work.worldActions.labelFor(work.bindings[node.id] || node.id,'Вход');
         return { ...node, type:'contract', data:{ ...node.data, input: !!(members || step),
           label: members ? node.data.label : title ?? name,
@@ -199,7 +201,7 @@ function Canvas() {
         {stage && <select aria-label="Шаг этапа" value={work.selected ?? ''} onChange={e=>work.select(e.target.value)}>
           {(stage.data.members as string[]).map(id => {
             const step = work.pipeline.steps[id];
-            const title = step.operation === 'train' ? trainingStepTitle(work.pipeline.steps,id) : trainingNames[step.operation];
+            const title = step.operation === 'train' ? trainingStepTitle(work.pipeline.steps,id) : workflowNames[step.operation];
             return <option key={id} value={id}>{title}, {readableName(id,'Шаг')}</option>;
           })}
         </select>}
@@ -419,9 +421,9 @@ function PipelineInspector() {
   </section>;
 }
 
-function Execution() {
+function Execution({jobKey,onPublished}:{jobKey:string;onPublished:(revision:string)=>void}) {
   const work = useWork();
-  const saved = work.result as { revision?: string; result?: unknown; manifest?: unknown } | undefined;
+  const saved = work.result as Saved | undefined;
   return <section className="panel-content">
     {!!work.pending.length && <section className="pending-submissions"><h2>Нет подтверждения отправки</h2>
       <p>Эти заявки сохраняют выбранные данные, окружение и бюджет. Сначала проверьте приём или повторите ту же заявку.</p>
@@ -438,13 +440,17 @@ function Execution() {
       {work.job?.resource_wait != null && <p>Ожидание ресурсов: {shownJson(work.job.resource_wait)}</p>}
       {work.job?.compute_budget && <details><summary>Закреплённый бюджет задания</summary><pre data-testid="job-budget">{JSON.stringify(work.job.compute_budget, null, 2)}</pre></details>}
       {saved !== undefined && <>
+        {saved.result?.data?.steps && Object.keys(saved.manifest?.pipeline?.bindings ?? {}).length>=2 &&
+          <Comparison key={work.jobId} branch={work.branch} job={work.jobId} saved={saved} options={work.runOptions}
+            choice={work.environment} canRun={work.canRun && work.editable && !work.busy && work.job?.branch_id===work.branch.branch_id}
+            storageKey={jobKey+':comparison:'+work.jobId} onPublished={onPublished}/>}
         <div data-testid="job-result"><SavedResult result={saved.result} /></div>
         <details><summary>Происхождение и окружение запуска</summary><pre>{shownJson(saved.manifest)}</pre></details></>}
     </>}
   </section>;
 }
 
-const components = { canvas: MainBoard, palette: Palette, inspector: Inspector, execution: Execution };
+const components = { canvas: MainBoard };
 
 type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; user:string; onBack:()=>void; onOpenScenario:(value:CreatedScenario)=>void};
 
@@ -1014,6 +1020,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     pending, retry: send, reconcile, canRun, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,
     formContext, boardMode, calendar: branch.access.read_paths.includes('') && <Suspense fallback={<span>Загрузка расписания…</span>}><Calendar project={project} branch={branch} user={user}
           spatial={boardMode==='spatial'} editable={editable} budget={budget} options={options.data} environment={environment}
+          openResult={id=>{setJobId(id);showPanel('execution');}}
           solverField={runtime.data?.form_schemas['operation:repair']?.schema.properties?.solver_method}
           schedulers={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities ?? {}]))}
           onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
@@ -1080,7 +1087,12 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         onChange={showPanel} storageKey={draftKey + ':windows'} status={pending.length ? `${pending.length} без подтверждения` : jobQuery.data?.phase}
         panels={{ ...(space === 'constructor' ? { palette: <Palette />, inspector: <Inspector />,
           run: <RunSettings queue={queue} options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} />,
-          execution: <Execution /> } : {}), agent: activePanel === 'agent' && <Suspense fallback={<p>Загрузка…</p>}>
+          execution: <Execution jobKey={jobKey} onPublished={revision=>{
+            // Publishing a script adds one result definition. It leaves the board and its drafts intact.
+            setBaseRevision(base=>base===branch.revision?revision:base);
+            setSaved(step=>step?.revision===branch.revision?{...step,revision}:step);
+            void refreshBranch();
+          }} /> } : {}), agent: activePanel === 'agent' && <Suspense fallback={<p>Загрузка…</p>}>
             <AgentAccess onArticle={target => { setArticleTarget(target); setSpace('knowledge'); showPanel(null); }}
               project={project} user={user} branch={branch} space={space} selection={!branch.access.read_paths.includes('') ? undefined : space === 'constructor'
               ? boardMode === 'world' ? { world: world?.name, selected: worldSelection } : { graph: pipeline.name, node: selected, draft: dirty }

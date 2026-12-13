@@ -18,8 +18,8 @@ try {
   await expect(page.getByLabel('Состояние проекта')).toHaveValue(control.job.revision);
   await page.getByText('Вычисления', { exact: true }).click();
   await page.locator('[data-run="'+control.job.job_id+'"]').getByRole('button',{name:'Открыть результат',exact:true}).click();
-  const result = page.getByRole('region', { name: 'Результат графа' });
-  await expect(result).toContainText('Состояние графа, FAILED');
+  const result = page.getByRole('region', { name: 'Результат вычислений' });
+  await expect(result).toContainText('Состояние вычислений, FAILED');
   await expect(result.getByRole('row').filter({ hasText: control.diagnostic })).toContainText('measure');
   await expect(result.getByRole('row').filter({ hasText: 'estimate' })).toContainText('SKIPPED');
   await result.scrollIntoViewIfNeeded();

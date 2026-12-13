@@ -49,7 +49,8 @@ try{
   const openedGraph=page.locator('.canvas[aria-label="Схема вычислений"]');
   await expect(openedGraph).toBeVisible();
   const training=['S06','S07'].includes(scenario);
-  if(training)await btn(openedGraph,'Все шаги').click();
+  const grouped=training || scenario==='S08';
+  if(grouped)await btn(openedGraph,'Все шаги').click();
   for(const key of Object.keys(scene.steps))await expect(openedGraph.locator('.react-flow__node[data-id="'+key+'"]')).toBeAttached();
   if(phase==='all'||phase==='boards'){
     await btn(page,'Мир и модели').click();
@@ -65,16 +66,43 @@ try{
     assert.ok(labels.length>=2 && labels.every(label=>label.trim()));info.worldComponents=labels;
     await capture('world');await btn(page,'Вычисления').click();
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
-    if(training){
-      await expect(flow.locator('.react-flow__node')).toHaveCount(7);
-      await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:8);
-      await capture('training-stages');
+    if(grouped){
+      await expect(flow.locator('.react-flow__node')).toHaveCount(training?7:5);
+      await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:training?8:5);
+      await capture(training?'training-stages':'screen-stages');
       await btn(flow,'Все шаги').click();
     }
     for(const key of Object.keys(scene.steps))await expect(flow.locator('.react-flow__node[data-id="'+key+'"]')).toBeVisible();
     assert.doesNotMatch(await flow.innerText(),/\bexperiment-system-\d+\.\d+/i);
     await flow.locator('.react-flow__controls-fitview').click();
     info.workflowSteps=Object.keys(scene.steps).length;await capture('workflow');
+  }
+  if(phase==='compare'){
+    assert.equal(scenario,'S08');
+    await btn(page,'Расписание').click();
+    const panel=page.getByRole('region',{name:'Расписание',exact:true});
+    await panel.getByRole('combobox',{name:/Задание ветви/}).selectOption(record.job);
+    await btn(panel,'Открыть результат').click();
+    const parent=await get(base+'/jobs/'+record.job);
+    const submitted=page.waitForResponse(r=>r.url().endsWith('/scripts/jobs'),{timeout:20000});
+    const applied=page.waitForResponse(r=>r.url().endsWith('/scripts'));
+    await btn(page,'Сравнить экраны').click();
+    const script=await applied, job=await submitted;
+    assert.ok(script.ok() && job.ok());
+    const config=script.request().postDataJSON().configuration;
+    assert.equal(config.entrypoint,'compare.py');
+    assert.equal(config.outputs.report.path,'report.json');
+    const aliases=['check','execute','measure','estimate','check_reference','execute_reference','measure_reference','estimate_reference','search'];
+    const refs=Object.values(config.results);
+    assert.equal(refs.length,9);
+    assert.deepEqual(refs.map(r=>r.step).sort(),aliases.map(alias=>record.stepNames[alias]).sort());
+    assert.ok(refs.every(r=>r.job_id===record.job && r.revision===parent.revision && r.variant===null));
+    const accepted=await script.json(), body=job.request().postDataJSON();
+    assert.equal(body.version,accepted.workspace_version);
+    assert.equal(body.script_request,accepted.script_request);
+    info.job_id=(await job.json()).job_id;
+    await expect(page.getByRole('region',{name:'Сравнение экранов'})).toContainText('Поиск L1',{timeout:24000});
+    await capture('comparison');
   }
   if(phase==='all'||phase==='calendar'||phase==='plots'){
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
@@ -94,6 +122,12 @@ try{
     assert.ok(output,'У выбранного задания нет опубликованного расписания');
     const selection=output.variant===undefined?output.step??'':JSON.stringify([output.step,output.variant]);
     if(outputs.length>1 || output.variant!==undefined)await selector.selectOption(selection);
+    await btn(panel,'Открыть результат').click();
+    await expect(page.getByTestId('job-result').locator('tbody tr')).toHaveCount(info.completedSteps);
+    await expect(btn(page,'Сравнить экраны')).toHaveCount(scenario==='S08'?1:0);
+    await btn(page,'Скрыть панель: Выполнение').click();
+    await expect(panel.getByRole('combobox',{name:/Задание ветви/})).toHaveValue(record.job);
+    if(outputs.length>1 || output.variant!==undefined)await expect(selector).toHaveValue(selection);
     if(scenario==='S02'){
       await expect(selector.locator('option[value="'+record.stepNames.schedule+'"]')).toHaveText('После планирования');
       await expect(selector.locator('option[value="'+record.stepNames.check+'"]')).toHaveText('После проверки');

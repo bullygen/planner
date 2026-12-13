@@ -170,6 +170,11 @@ def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_p
     box=ws.create(project,'work','owner',revision=created['revision'],graph_name=created['graph'])
     assert {'world.py','reference_world.py'}<=box['files'].keys()
     source=ws.read_file(project,'owner',box['id'],'reference_world.py')['text']
+    assert 'compare.py' in box['files']
+    analysis=ws.read_file(project,'owner',box['id'],'compare.py')['text']
+    assert 'def compare(' in analysis and 'read_result(' in analysis
+    assert 'output_path(' in analysis
+    assert 'simulate(' not in analysis and 'run_task(' not in analysis
     assert 'telescope.py' in box['files']
     common=ws.read_file(project,'owner',box['id'],'telescope.py')['text']
     assert 'world.goal_series(' in common and 'polygons' in common
@@ -190,13 +195,14 @@ def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_p
     selected=re.search(r'exposure=([\d.]+) \* u.s',source);assert selected
     delta=float(selected.group(1))+0.25
     edited=source[:selected.start()]+f'exposure={delta} * u.s'+source[selected.end():]
-    change=ws.save(project,'owner',box['id'],version=box['version'],changes={'reference_world.py':edited},request_key='reference-exposure')
+    change=ws.save(project,'owner',box['id'],version=box['version'],changes={'reference_world.py':edited, 'compare.py':analysis+'\n# custom metric\n'},request_key='reference-exposure')
     checked=ws.validate(project,'owner',box['id'],version=change['version'],base_revision=created['revision'],bindings={},source_guard=check_server_input_paths)
     accepted=ws.apply(project,'owner',box['id'],version=change['version'],base_revision=created['revision'],
                        graph_name=checked['entity']['name'],bindings=checked['bindings'],request_key='save-reference',source_guard=check_server_input_paths)
     assert accepted['status']=='accepted',accepted
     links=projects.read_bindings(project,'work','owner',object_name=checked['entity']['name'])['bindings']
     updated=projects.read(project,'work','owner')['project']['items']
+    assert ws.read_file(project,'owner',box['id'],'compare.py')['text'].endswith('# custom metric\n')
     assert links['world']=='screen-trial' and links['reference']!='screen-reference'
     assert updated[links['reference']]['data']['observations'][0]['duration_s']==delta
     submit=projects.submit(project,'work','owner',revision=accepted['revision'],operation='run_pipeline',

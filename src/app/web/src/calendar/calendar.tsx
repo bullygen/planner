@@ -25,6 +25,7 @@ type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInte
     last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; spatial:boolean; editable: boolean; budget: Budget | null;
+  openResult: (job:string)=>void;
   environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulers?: Record<string,{solver_methods?:string[];local_window?:boolean;global_repair?:boolean}>; options?: RunOptions; onRevision: () => void };
 type Mode = 'save' | 'check' | 'repair' | 'evaluate';
 type Intent = { key: string; mode: Mode; body: { base_revision: string; job: string; step: string | null; variant?: string; name: string;
@@ -397,6 +398,8 @@ export default function Calendar(props: Props) {
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)}){allBranches && ', ' + readableName(r.branch_id, 'ветвь')}</option>)}</select></label>
       {jobs.hasNextPage && <button onClick={()=>void jobs.fetchNextPage()}>Ещё задания</button>}
+      {job && state.data?.status==='COMPLETE' &&
+        <button onClick={()=>props.openResult(job)}>Открыть результат</button>}
       {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Выход расписания<select aria-label="Выход расписания"
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}

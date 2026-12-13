@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendOperation, editParameters, graphWindow, projection, references } from '../../../src/app/web/src/workflow/graph.ts';
+import { appendOperation, comparisonSteps, editParameters, graphWindow, projection, references, workflowOverview } from '../../../src/app/web/src/workflow/graph.ts';
 import type { Pipeline } from '../../../src/app/web/src/workflow/graph.ts';
 
 test('MSB reference spelling, implicit predecessors and explicit ordering survive projection', () => {
@@ -64,8 +64,7 @@ test('unassigned inputs stay visible in a sketch and prevent publication', async
   assert.equal(view.edges.filter(e=>e.id.startsWith('data:')).length,2);
 });
 
-test('training overview keeps dependencies and edit targets after renaming and sorting steps', async () => {
-  const { trainingOverview } = await import('../../../src/app/web/src/workflow/graph.ts');
+test('training overview keeps dependencies and edit targets after renaming and sorting steps', () => {
   for (const transfer of [false, true]) {
     const bindings: Record<string, string> = { sky: 'world', sample: 'archive' };
     if (transfer) bindings.test = 'holdouts';
@@ -95,7 +94,7 @@ test('training overview keeps dependencies and edit targets after renaming and s
     const graph = projection(pipeline, bindings, { intent: { x: 9000, y: 3 } });
     const snapshot = structuredClone({ pipeline, bindings, graph });
     assert.deepEqual([graph.nodes.length, graph.edges.length], transfer ? [14, 28] : [17, 31]);
-    const view = trainingOverview(pipeline, bindings, graph);
+    const view = workflowOverview(pipeline, bindings, graph);
     assert.ok(view);
     assert.deepEqual({ pipeline, bindings, graph }, snapshot);
     assert.deepEqual([view.nodes.length, view.edges.length], transfer ? [7, 8] : [7, 9]);
@@ -115,7 +114,7 @@ test('training overview keeps dependencies and edit targets after renaming and s
       assert.ok(!view.nodes.some(n => n.position.x === (a.x + b.x)/2 && n.position.y === (a.y + b.y)/2),
         `edge label hidden behind a block: ${edge.source} / ${edge.target}`);
     }
-    const broken = () => trainingOverview(pipeline, bindings, projection(pipeline, bindings, {}));
+    const broken = () => workflowOverview(pipeline, bindings, projection(pipeline, bindings, {}));
     // An external intermediate dependency cannot be hidden behind a circular link to the stage.
     pipeline.steps.extra = { operation: 'inspect', obj: '@my_check' };
     pipeline.steps.my_simulate.after = ['extra'];
@@ -127,11 +126,10 @@ test('training overview keeps dependencies and edit targets after renaming and s
   }
 });
 
-test('training stages never merge independent datasets, branches or interleaved steps', async () => {
-  const { trainingOverview } = await import('../../../src/app/web/src/workflow/graph.ts');
+test('training stages never merge independent datasets, branches or interleaved steps', () => {
   const bindings = { sky: 'world', day: 'a', night: 'b' };
   const pipeline: Pipeline = { type: 'PipelineDefinition', name: 'study', steps: {} };
-  const overview = () => trainingOverview(pipeline, bindings, projection(pipeline, bindings, {}));
+  const overview = () => workflowOverview(pipeline, bindings, projection(pipeline, bindings, {}));
   const training = { operation: 'train', obj: '@sky', training_data: '@day' };
   pipeline.steps.a = training;
   pipeline.steps.b = { ...training, training_data: '@night', after: 'a' };
@@ -145,4 +143,48 @@ test('training stages never merge independent datasets, branches or interleaved 
   pipeline.steps.extra = { operation: 'inspect', obj: '@a' };
   pipeline.steps.b.after = ['a', 'extra'];
   assert.equal(overview(), null);
+});
+
+test('a comparison condenses two sessions and binds their nine outputs by data flow', ()=>{
+  const bindings={a:'reference',z:'study'};
+  const pipeline:Pipeline={type:'PipelineDefinition',name:'experiment',steps:{}};
+  let last='';
+  function session(source:string){
+    return ['prepare','schedule','check','simulate','synthesize','infer'].map((operation,i)=>{
+      const id=source+(8-i);
+      pipeline.steps[id]={operation,obj:'@'+(i?last:source),after:last?[last]:[]};
+      return last=id;
+    });
+  }
+  const first=session('z'),second=session('a');
+  pipeline.steps.fit={operation:'run_task',attributes:{task:'optimize_experiment_system'},obj:'@z',after:last};
+  pipeline.steps=Object.fromEntries(Object.entries(pipeline.steps).sort());
+  const graph=projection(pipeline,bindings,{z8:{x:9999,y:1}});
+  const before=structuredClone({graph,pipeline,bindings});
+  assert.deepEqual([graph.nodes.length,graph.edges.length],[15,25]);
+  const view=workflowOverview(pipeline,bindings,graph)??graph;
+  assert.deepEqual([view.nodes.length,view.edges.length],[5,5]);
+  assert.deepEqual(view.nodes.find(n=>n.data.label==='Рабочий сеанс')?.data.members,first);
+  assert.deepEqual(view.nodes.find(n=>n.data.label==='Опорный сеанс')?.data.members,second);
+  assert.deepEqual(new Set(view.nodes.flatMap(n=>n.data.members ?? n.id)),new Set(graph.nodes.map(n=>n.id)));
+  assert.deepEqual(comparisonSteps(pipeline,bindings),{
+    plan:'z6',execution:'z5',measurements:'z4',estimate:'z3',reference_plan:'a6',reference_execution:'a5',
+    reference_measurements:'a4',reference_estimate:'a3',search:'fit',
+  });
+  assert.deepEqual({graph,pipeline,bindings},before);
+  const reject=()=>{
+    assert.equal(comparisonSteps(pipeline,bindings),null);
+    assert.equal(workflowOverview(pipeline,bindings,projection(pipeline,bindings,{})),null);
+  };
+  pipeline.steps.z8.after='fit';reject();
+  pipeline.steps.z8.after=[];
+  pipeline.steps.duplicate={...pipeline.steps.a3};reject();
+  pipeline.steps.duplicate={...pipeline.steps.fit};reject();
+  delete pipeline.steps.duplicate;
+  pipeline.steps.fit.obj='@a';
+  assert.equal(comparisonSteps(pipeline,bindings)?.plan,'a6');
+  bindings.a='study';reject();
+  bindings.a='reference';
+  pipeline.steps.a4.obj='@z5';reject();
+  delete pipeline.steps.a4;reject();
 });

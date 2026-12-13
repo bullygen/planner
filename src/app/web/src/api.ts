@@ -7,7 +7,7 @@ export type Access = { capabilities: string[]; read_paths: string[]; write_paths
 export type Branch = { project_id: string; branch_id: string; revision: string; head_revision: string;
   active_workflow: string | null; soap_tables?: {name:string; size_bytes:number}[]; protected: boolean; is_branch_owner?: boolean;
   project: { items?: Record<string, Entity> }; access: Access };
-export type Job = { id?: string; status: string; phase: string; version: number; requested?: string; error?: unknown;
+export type Job = { id?: string; branch_id?: string; status: string; phase: string; version: number; requested?: string; error?: unknown;
   revision?: string; compute_budget?: Record<string, number>; resource_wait?: unknown; resource_allocation?: unknown };
 export type Catalogue = { public_operations: Record<string, unknown>; fields: Record<string, Record<string, unknown>>;
   descriptions: Record<string, string>; field_descriptions: Record<string, Record<string, string>> };

@@ -165,3 +165,43 @@ def test_authoring_library_supplies_individual_telescopes_and_goals_without_load
     assert any(r['kind']=='observations' for r in rows)
     assert all(r['kind'] not in ('world','graph','PipelineDefinition') for r in rows)
     assert len(owner.get(base+'/branches/work').json()['project']['items'])==1
+
+
+def test_analysis_library_offers_the_same_script_as_a_prepared_project(clients):
+    _, sessions = clients
+    owner = sessions['owner']
+    library = owner.get('/api/v1/authoring-library/analysis')
+    library.raise_for_status()
+    entry, = [e for e in library.json() if e['name']=='compare.py']
+    assert 'def compare(' in entry['value'] and 'read_result(' in entry['value']
+    created = owner.post('/api/v1/projects', json={'scenario':'S08'}).raise_for_status().json()
+    root = '/api/v1/projects/' + created['project_id'] + '/workspaces'
+    box = owner.post(root, json={'branch_id':'work', 'revision':created['revision'],
+                                'graph_name':created['graph']}).raise_for_status().json()
+    stored = owner.get(root+'/'+box['id']+'/file', params={'path':entry['name']}).raise_for_status().json()
+    assert stored['text']==entry['value']
+
+
+def test_first_saved_board_joins_the_sketch_without_replacing_personal_code(clients):
+    _, sessions = clients
+    owner = sessions['owner']
+    created = owner.post('/api/v1/projects', json={'scenario':'S08'}).raise_for_status().json()
+    root = '/api/v1/projects/' + created['project_id'] + '/workspaces'
+    args = {'branch_id':'work', 'revision':created['revision'], 'graph_name':''}
+    box = owner.post(root, json=args).raise_for_status().json()
+    url = root+'/'+box['id']
+    def save(version, changes, key):
+        return owner.post(url+'/files', json={'version':version,'changes':changes},
+                          headers={'Idempotency-Key':key}).raise_for_status().json()['version']
+    original = owner.get(url+'/file',params={'path':'main.py'}).json()['text']
+    version = save(box['version'], {'sketch/world.py':'# sketch\n','main.py':'# owned\n'}, 'draft')
+    args['graph_name'] = created['graph']
+    assert owner.post(root,json=args).json()['version']==version
+    assert owner.get(url+'/file',params={'path':'main.py'}).json()['text']=='# owned\n'
+    version = save(version, {'main.py':original}, 'clear')
+    joined = owner.post(root,json=args).raise_for_status().json()
+    assert joined['id']==box['id'] and joined['version']==version+1
+    assert joined['graph_name']==created['graph']
+    assert {'main.py','world.py','compare.py','sketch/world.py'} <= joined['files'].keys()
+    assert owner.get(url+'/file',params={'path':'sketch/world.py'}).json()['text']=='# sketch\n'
+    assert owner.post(root,json=args).json()['version']==joined['version']

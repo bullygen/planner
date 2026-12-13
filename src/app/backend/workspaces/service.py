@@ -124,7 +124,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             current = self.projects._branch(connection, project, branch)
             previous = connection.execute(select(workspaces).where(workspaces.c.project_id == project,
                 workspaces.c.branch_id == branch, workspaces.c.user_id == actor)).mappings().first()
-            if previous:
+            if previous and (not graph_name or previous['graph_name']):
                 row = dict(previous)
                 if graph_name and row['graph_name']:
                     row = self._upgrade_physics(connection, row, access)
@@ -136,6 +136,14 @@ class Workspaces(SourceMerges, PreparedInputs):
                         connection.execute(update(workspaces).where(workspaces.c.id == row['id']).values(**updates))
                         row.update(updates)
                 return self.describe(row)
+            if previous:
+                # The board can acquire its first program after the user saved a sketch.
+                # Only the initial placeholder may be replaced. Keep the private Git tree.
+                repository = self.repository(project, previous['id'])
+                paths = repository.files(previous['head_commit'])
+                if ('main.py' not in paths
+                        or repository.content(previous['head_commit'], 'main.py') != EMPTY_PROGRAM):
+                    return self.describe(previous)
             if current['head_revision'] != revision:
                 raise PlannerError('REVISION_CONFLICT', 'Ветка изменилась до создания рабочей области')
             original = self.projects._revision(connection, project, revision)
@@ -164,6 +172,15 @@ class Workspaces(SourceMerges, PreparedInputs):
                 files = {'workflow.py' if graph_name else 'main.py': source['source_text']}
                 applied_hash = source['source_hash']
             files.update(self._registered_files(connection, project, files))
+            if previous:
+                if (set(files) & paths.keys()) - {'main.py'}:
+                    return self.describe(previous)
+                commit = repository.prepare_files(files, base=previous['head_commit'], actor=actor, request_id='first-program')
+                updates = dict(head_commit=commit, version=previous['version']+1, updated_at=time.time(),
+                               graph_name=graph_name, base_revision=revision, applied_revision=revision,
+                               applied_source_hash=applied_hash)
+                connection.execute(update(workspaces).where(workspaces.c.id == previous['id']).values(**updates))
+                return self.describe(dict(previous) | updates)
             identifier, now = uuid.uuid4().hex, time.time()
             commit = self.repository(project, identifier).prepare_files(files,
                 base=None, actor=actor, request_id='initial')

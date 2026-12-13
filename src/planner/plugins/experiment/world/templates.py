@@ -87,15 +87,15 @@ def _argument(call, name):
     return next((arg.value for arg in call.keywords if arg.arg == name), None)
 
 
-def _surface_positions(model):
+def _surfaces(model):
     rows = []
     for node in ast.walk(model):
         if not isinstance(node, ast.Dict):
             continue
         fields = {k.value: v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant)}
         position = fields.get("position")
-        if isinstance(position, (ast.List,ast.Name)) and "normal" in fields and ("area" in fields or "reflectivity" in fields):
-            rows.append(position)
+        if isinstance(position, (ast.List, ast.Name)) and "normal" in fields and ("area" in fields or "reflectivity" in fields):
+            rows.append((position, fields["normal"]))
     return rows
 
 
@@ -125,7 +125,7 @@ def _geometry(source):
     exposure = _argument(goals.value, "exposure")
     if not exposure:
         return None
-    return model, goals, name, exposure, _surface_positions(model)
+    return model, goals, name, exposure, _surfaces(model)
 
 
 def _replace(source, first, last, replacements):
@@ -133,11 +133,12 @@ def _replace(source, first, last, replacements):
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line.encode()))
-    data = source.encode()
+    # Replacing a multiline vector can change line numbers after the model.
+    data = source.encode()[:offsets[last]]
     for node, value in sorted(replacements, key=lambda row: (row[0].lineno, row[0].col_offset), reverse=True):
         a, b = offsets[node.lineno - 1] + node.col_offset, offsets[node.end_lineno - 1] + node.end_col_offset
         data = data[:a] + value.encode() + data[b:]
-    return "".join(data.decode().splitlines(keepends=True)[first - 1 : last])
+    return data[offsets[first - 1]:].decode()
 
 
 def shared_telescope(files, worlds, *, previous=None):
@@ -148,44 +149,45 @@ def shared_telescope(files, worlds, *, previous=None):
     shapes = [_geometry(files[path]) for path in paths]
     if not all(shapes):
         return
-    left, right = shapes
-    if len(left[-1]) != len(right[-1]):
+    left, right = (shape[-1] for shape in shapes)
+    if len(left) != len(right):
         return
-    differences = [(a, b) for a, b in zip(left[-1], right[-1]) if ast.dump(a) != ast.dump(b)]
-    if not differences and previous:
-        model=next((node for node in ast.walk(ast.parse(previous)) if isinstance(node,ast.Call)
-                    and ast.unparse(node.func)=='world.model'),None)
-        positions=_surface_positions(model) if model is not None else []
-        indices=[i for i,position in enumerate(positions) if isinstance(position,ast.Name) and position.id=='panel_position_m']
-        if len(indices)==1 and indices[0]<len(left[-1]):
-            i=indices[0]
-            differences=[(left[-1][i],right[-1][i])]
-    if len(differences) != 1:
+    panel_keys = ("panel_position_m", "panel_normal")
+    if previous:
+        # Keep the same section when a board edit makes the two geometries identical.
+        model = next((node for node in ast.walk(ast.parse(previous)) if isinstance(node, ast.Call)
+                      and ast.unparse(node.func) == "world.model"), None)
+        if not model:
+            return
+        old = _surfaces(model)
+        indices = [i for i, (position, _) in enumerate(old)
+                   if isinstance(position, ast.Name) and position.id == "panel_position_m"]
+        if indices and ast.unparse(old[indices[0]][1]) != "panel_normal":
+            panel_keys = ("panel_position_m",)
+    else:
+        indices = [i for i, pair in enumerate(zip(left, right))
+                   if any(ast.dump(a) != ast.dump(b) for a, b in zip(*pair))]
+    if len(indices) != 1 or indices[0] >= len(left):
         return
+    parameters = ("model_name", *panel_keys, "exposure")
     bodies = []
     wrappers = []
-    for path, shape, position in zip(paths, shapes, differences[0]):
+    for path, shape in zip(paths, shapes):
         source = files[path]
-        model, goals, name, exposure, _ = shape
+        model, goals, name, exposure, surfaces = shape
+        arguments = dict(zip(panel_keys, surfaces[indices[0]]))
+        arguments["exposure"] = exposure
         names = [
             (n, "model_name")
             for stmt in (model, goals)
             for n in ast.walk(stmt)
             if isinstance(n, ast.Constant) and n.value == name.value
         ]
-        body = _replace(
-            source,
-            model.lineno,
-            goals.end_lineno,
-            [*names, (exposure, "exposure"), (position, "panel_position_m")],
-        )
+        names.extend((node, key) for key, node in arguments.items())
+        body = _replace(source, model.lineno, goals.end_lineno, names)
         # Every free value needed by the extracted declarations must be an explicit template parameter.
         if {n.id for n in ast.walk(ast.parse("def configure():\n" + body)) if isinstance(n, ast.Name)} - {
-            "world",
-            "u",
-            "model_name",
-            "exposure",
-            "panel_position_m",
+            "world", "u", *parameters,
         }:
             return
         bodies.append(body)
@@ -193,8 +195,8 @@ def shared_telescope(files, worlds, *, previous=None):
             "    world.use(\n"
             + "        'telescope.py',\n"
             + f"        model_name={name.value!r},\n"
-            + f"        panel_position_m={ast.get_source_segment(source, position)},\n"
-            + f"        exposure={ast.get_source_segment(source, exposure)},\n    )\n"
+            + "".join(f"        {key}={ast.get_source_segment(source, node)},\n" for key, node in arguments.items())
+            + "    )\n"
         )
         lines = source.splitlines(keepends=True)
         wrappers.append("".join(lines[: model.lineno - 1]) + replacement + "".join(lines[goals.end_lineno :]))
@@ -203,6 +205,6 @@ def shared_telescope(files, worlds, *, previous=None):
     result = dict(zip(paths, wrappers))
     result["telescope.py"] = (
         "from astropy import units as u\n\n\n"
-        "def configure(world, *, model_name, panel_position_m, exposure):\n" + bodies[0]
+        f"def configure(world, *, {', '.join(parameters)}):\n" + bodies[0]
     )
     return result

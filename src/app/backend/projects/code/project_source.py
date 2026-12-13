@@ -34,6 +34,22 @@ def function(mod, name):
     return matches[0]
 
 
+def analysis_script(mod, name):
+    """Expose the tutorial's analysis as a script for saved step results."""
+    fn = function(mod, name)
+    inputs = ''.join(f'        {p.name.value}=read_result({p.name.value!r}),\n'
+                     for p in (*fn.params.params, *fn.params.kwonly_params))
+    return (
+        'import json\nfrom planner.client.script import output_path, read_result\n\n\n'
+        + mod.code_for_node(fn).strip() + '\n\n\n'
+        'if __name__ == "__main__":\n'
+        f'    report = {name}(\n{inputs}    )\n'
+        '    output_path("report").write_text(\n'
+        '        json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf-8"\n'
+        '    )\n'
+    )
+
+
 def _get_item(node, project_name):
     if (isinstance(node, cst.Call) and isinstance(node.func, cst.Attribute)
             and isinstance(node.func.value, cst.Name) and node.func.value.value == project_name

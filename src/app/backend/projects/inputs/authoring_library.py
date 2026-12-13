@@ -24,8 +24,22 @@ COLLECTIONS = {
 }
 
 
-@lru_cache(maxsize=9)
+@lru_cache(maxsize=len(SCENARIOS) + 1)
 def profiles(collection):
+    if collection == "analysis":
+        from aps_app.adapters.reference.book import ReferenceBook
+        from aps_app.projects.code.embedded import declaration
+        from aps_app.projects.code.project_source import analysis_script, symbol
+
+        book = ReferenceBook()
+        scripts = []
+        for title, filename in SCENARIOS.values():
+            mod, _, _, desc = declaration(book.content("tutorials/scenarios/" + filename))
+            if section := desc["sections"].get("analysis"):
+                _, name = symbol(section["symbol"])
+                scripts.append({"kind": "analysis", "name": name + ".py", "label": title,
+                                "value": analysis_script(mod, name)})
+        return scripts
     if collection not in SCENARIOS:
         raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
     _, snapshot, program = load(collection)

@@ -96,6 +96,64 @@ def test_unbound_native_model_cannot_disappear_on_publication():
         read_world_source(source,world,models,physical_inputs=rendered['physical_inputs'])
 
 
+def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_path):
+    from math import cos, radians, sin
+    from planner.world_source import render_world, read_world_source, shared_telescope
+
+    project = run_path('tutorials/scenarios/17_sunshade_geometry.py')['make_project'](right_y_m=3.5)
+    worlds = {'trial': 'world', 'reference': 'reference_world'}
+    models = {k: project.get_item('telescope-' + k).to_dict() for k in worlds}
+    scenes = {k: project.get_item('screen-' + k).to_dict() for k in worlds}
+
+    def sources():
+        files = {}
+        for key, stem in worlds.items():
+            model = models[key]
+            side = stem + '_inputs.json'
+            rendered = render_world(scenes[key], {model['name']: model}, explicit_models=True, input_file=side)
+            (tmp_path / side).write_text(json.dumps(rendered['physical_inputs']))
+            files[stem + '.py'] = rendered['source_text']
+        return files
+
+    original = sources()
+    initial = shared_telescope(original, worlds)
+    panels = models['trial']['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+    panels[1]['normal'] = [-cos(radians(15)), 0., sin(radians(15))]
+    edited = sources()
+    normal = repr(panels[1]['normal'])
+    edited['world.py'] = edited['world.py'].replace(normal, normal.replace(', ', ',\n            '), 1)
+    changed = shared_telescope(edited, worlds, previous=initial['telescope.py'])
+    assert changed and changed['telescope.py'] == initial['telescope.py']
+    assert changed['reference_world.py'] == initial['reference_world.py']
+    assert 'panel_normal=' in changed['world.py'] and 'panel_normal=' in changed['reference_world.py']
+    assert "'width_m': 1.6" in changed['telescope.py']
+    changed['world.py'] = changed['world.py'].replace('exposure=4.0 * u.s', 'exposure=4500 * u.ms')
+    (tmp_path / 'telescope.py').write_text(changed['telescope.py'])
+    for key, stem in worlds.items():
+        code = changed[stem + '.py']
+        path = tmp_path / (stem + '.py')
+        path.write_text(code)
+        name = models[key]['name']
+        live = run_path(str(path))['make_world']().project.get_item(name).to_dict()
+        parsed = read_world_source(code, scenes[key], {name: models[key]}, templates=changed,
+                                   physical_inputs=json.loads((tmp_path / (stem + '_inputs.json')).read_text()))
+        assert live == parsed['models'].get(name, models[key])
+        assert live['scenario'] == models[key]['scenario']
+        assert {goal['duration_s'] for goal in live['goals']['items'].values()} == ({4.5} if key == 'trial' else {4.})
+
+    panels[1]['position'][1] = 2.
+    assert shared_telescope(sources(), worlds)['telescope.py'] == initial['telescope.py']
+    panels[0]['position'][1] = -2.5
+    assert shared_telescope(sources(), worlds) is None
+    assert shared_telescope(sources(), worlds, previous=initial['telescope.py']) is None
+    panels[0]['position'][1] = -2.
+    panels[1]['normal'] = [-1., 0., 0.]
+    assert shared_telescope(sources(), worlds, previous=initial['telescope.py'])['telescope.py'] == initial['telescope.py']
+    legacy = initial['telescope.py'].replace('panel_normal, exposure', 'exposure').replace('panel_normal', '[-1.0, 0.0, 0.0]')
+    restored = shared_telescope(original, worlds, previous=legacy + '\n# panel_normal в новой модели\n')
+    assert restored['telescope.py'] == legacy
+
+
 def test_changed_screen_dimensions_recalculate_only_geometric_areas():
     from copy import deepcopy
     from planner.world_source import apply_screen_dimensions

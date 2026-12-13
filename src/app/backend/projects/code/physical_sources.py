@@ -5,7 +5,7 @@ from copy import deepcopy
 import json
 
 from aps_app.projects.code.embedded import replace
-from aps_app.projects.code.project_source import generate_program, parse, rebind, symbol
+from aps_app.projects.code.project_source import analysis_script, fail, generate_program, parse, rebind, symbol
 from planner.errors import PlannerError
 from planner.world_source import (edited_models, read_world_source, refresh_world_source, render_world,
                                   selected_files, shared_telescope)
@@ -570,7 +570,16 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
     path, function = symbol(program["symbol"])
     # The program itself, including comments and free analysis inside it, remains verbatim.
     body = parsed.modules[path].code_for_node(parsed.function).strip("\n")
-    desc["sections"] = {name: desc["sections"][name] for name in ("project", "program")}
+    desc["sections"] = {k: v for k, v in desc["sections"].items() if k in ("project", "program", "analysis")}
+    analysis = desc["sections"].get("analysis")
+    if analysis:
+        script, name = symbol(analysis["symbol"])
+        if script == path:
+            script = name + ".py"
+            if script in files or script == "telescope.py":
+                fail("Выберите отдельное имя для функции анализа")
+            files[script] = analysis_script(parsed.modules[path], name)
+            analysis["symbol"] = f"{script}:{name}"
     desc["sections"]["project"].pop("versions",None)
     for row in program["inputs"].values():
         row.pop("prepared", None)
@@ -581,6 +590,8 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
         for generator in desc["generators"].values():
             generator.update(entrypoint=path, files=[path, *(stem+".py" for stem in desc["physical_worlds"].values())],
                              data_files=[stem+"_inputs.json" for stem in desc["physical_worlds"].values()], parameters=[])
+            if analysis:
+                generator["files"].append(script)
     world_files = ", ".join(repr(stem + ".py") for stem in sorted(desc["physical_worlds"].values()))
     launcher = "run_world_program(main, make_project, __file__)" if preparation else "main()"
     imports = "load_world_project, run_world_program" if preparation else "load_world_project"
