@@ -9,7 +9,7 @@ import pytest
 from planner.errors import PlannerError
 from planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
 from planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine, dirty_beam
-from planner.plugins.science.svlbi_records import geometry_record, validate_observation_record
+from planner.plugins.science.visibility.records import geometry_record, validate_observation_record
 from tests.planner.interferometry.test_svlbi_sequence import execution
 from tests.planner.interferometry.svlbi_cases import scientific_plan as plan
 

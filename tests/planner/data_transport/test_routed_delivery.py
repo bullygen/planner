@@ -7,7 +7,7 @@ from tests.planner.spacecraft.test_delivery_clock import plan_with_clock
 
 from planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult
 from planner.plugins.parameters import ParameterRegistry, registry_product
-from planner.plugins.science.spacecraft.spacecraft_delivery import (
+from planner.plugins.science.spacecraft.coverage.delivery import (
     delivered_intervals,
     delivery_receipt,
     receiver_history_complete,

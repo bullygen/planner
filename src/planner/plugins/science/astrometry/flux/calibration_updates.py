@@ -9,8 +9,8 @@ from copy import deepcopy
 
 from astropy.time import TimeDelta
 
-from planner.plugins.science.astrometry.alma_flux import parse_flux_response
-from planner.plugins.science.astrometry.alma_flux import query_parameters
+from planner.plugins.science.astrometry.flux.alma_flux import parse_flux_response
+from planner.plugins.science.astrometry.flux.alma_flux import query_parameters
 from planner.plugins.science.data_products import require_product, CALIBRATION, FLUX
 from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands

@@ -92,7 +92,7 @@ scientific_value, priority, urgency независимы; partial science явн
             params["calibration_request"] = deepcopy(contract["calibration_request"])
     except (KeyError, TypeError, ValueError) as exc:
         raise PlannerError("OBSERVATION_CONTRACT_INVALID", "Заполните контракт прибора, ориентации и научных требований") from exc
-    from planner.plugins.science.spacecraft.spacecraft_catalogue_identity import goal_catalogue_provenance
+    from planner.plugins.science.spacecraft.catalogue_inputs.identity import goal_catalogue_provenance
     goal = ObservationGoal(name=f"observe-{source['source_id']}", target_id=source["source_id"], kind=mode,
                            duration_s=float(duration_s), windows=[w.clone() for w in windows],
                            resources=list(dict.fromkeys(["spacecraft", *resources])), priority=source["priority"],

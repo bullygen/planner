@@ -11,9 +11,9 @@ from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from planner.plugins.science.svlbi import VisibilityObservationEngine
 from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
-from planner.plugins.science.astrometry.calibration_updates import with_calibration_catalogue
-from planner.plugins.science.astrometry.calibration_updates import validate_catalogue_frequencies
+from planner.plugins.science.astrometry.flux.calibration_updates import apply_flux_snapshot
+from planner.plugins.science.astrometry.flux.calibration_updates import with_calibration_catalogue
+from planner.plugins.science.astrometry.flux.calibration_updates import validate_catalogue_frequencies
 from tests.planner.astrometry.test_calibration_updates import inputs
 from tests.planner.astrometry.test_calibration_updates import ASSIGNMENT
 from tests.planner.interferometry.test_svlbi_sequence import execution

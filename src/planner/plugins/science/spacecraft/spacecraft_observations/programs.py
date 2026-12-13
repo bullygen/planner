@@ -7,7 +7,7 @@
 import math
 
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft import spacecraft_masks as masks
+from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.scheduler.spacecraft.program.labels import labels
 
 METRICS = ('high_priority_completion_fraction', 'mandatory_high_priority_completion_fraction',

@@ -9,7 +9,7 @@ import math
 
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import available
-from planner.plugins.science.spacecraft.spacecraft_masks import union
+from planner.plugins.science.spacecraft.coverage.masks import union
 
 
 def _finite(value):

@@ -15,10 +15,10 @@ from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft import spacecraft_masks as masks
+from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.science.label_sources import declare
 from planner.plugins.science.svlbi import VisibilityObservationEngine, observation_geometry, validate_spectral_configuration
-from planner.plugins.science.svlbi_records import RECORD_SCHEMA, RECORD_UNITS, validate_observation_record
+from planner.plugins.science.visibility.records import RECORD_SCHEMA, RECORD_UNITS, validate_observation_record
 
 
 def geometry_configuration(config):
@@ -68,7 +68,7 @@ class GeometryObservationEngine(VisibilityObservationEngine):
     """Сетка исполненных КА–Земля проекций; calibration/loss masks общие с L4 image."""
 
     IMPLEMENTATION_FILES = {**VisibilityObservationEngine.IMPLEMENTATION_FILES,
-                            'visibility_geometry': 'svlbi.py', 'record_contract': 'svlbi_records.py'}
+                            'visibility_geometry': 'svlbi.py', 'record_contract': 'visibility/records.py'}
 
     def __init__(self, *, artifact_store=None, project_id=None):
         self.artifact_store, self.project_id = artifact_store, project_id

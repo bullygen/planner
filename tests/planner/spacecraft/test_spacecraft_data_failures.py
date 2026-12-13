@@ -6,7 +6,7 @@ import pytest
 from planner.domain import Action, DynamicConstraintFeedback, Goals, ObservationGoal, TwinRunResult, Violation
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
+from planner.plugins.science.spacecraft.coverage.masks import usable_intervals
 from planner.plugins.twin.spacecraft.faults.failures import apply_failures
 from planner.plugins.twin.spacecraft.faults.failures import compile_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace

@@ -15,7 +15,7 @@ class AntennaQuality(ScenarioTask):
     def _read(self, obj, attributes):
         if attributes:
             raise PlannerError('REPORT_ARGUMENT_INVALID', 'Представление не принимает параметры')
-        from planner.plugins.science.astrometry.antenna_quality_view import quality_metadata
+        from planner.plugins.science.astrometry.views.quality_view import quality_metadata
         subject = getattr(obj, 'science', None) or obj
         return quality_metadata(self.planner.materialize(subject))
 

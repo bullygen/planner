@@ -142,7 +142,7 @@ class SoapTwin:
                             "trajectory_reader": 'ephemerides.py',
                             "source_trajectory": '../../../physics/spacecraft/trajectory.py',
                             "trajectory_format": '../../science/astrometry/trajectories.py',
-                            "observation_masks": '../../science/spacecraft/spacecraft_masks.py',
+                            "observation_masks": '../../science/spacecraft/coverage/masks.py',
                             'interval_coverage': '../../../physics/data_transport/coverage.py',
                             "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'equipment/geometry.py',
                             "wheel_inputs": 'equipment/wheels.py', "transmitter_axes": 'radio/transmitter_axes.py',

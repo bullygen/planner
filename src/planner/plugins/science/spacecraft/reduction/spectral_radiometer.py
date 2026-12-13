@@ -10,7 +10,7 @@ from planner.physics.instrumentation.spectral_line import gaussian_channels
 from planner.physics.statistics.linear_gaussian import root_information
 from planner.plugins.science.label_sources import declare
 from planner.plugins.science.spacecraft import radiometer_model as model
-from planner.plugins.science.spacecraft.reference_subtraction import pair_rows
+from planner.plugins.science.spacecraft.reduction.reference_subtraction import pair_rows
 from planner.ports.runtime_budget import check_budget
 from planner.storage.local_project_store import digest
 

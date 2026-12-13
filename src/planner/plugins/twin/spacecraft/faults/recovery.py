@@ -11,11 +11,11 @@ from copy import deepcopy
 from planner.domain import Violation
 from planner.domain.plans import advance_horizon, require_checked, schedule_approximation, schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft.spacecraft_masks import CALIBRATIONS
-from planner.plugins.science.spacecraft.spacecraft_masks import duration
-from planner.plugins.science.spacecraft.spacecraft_masks import intersect
-from planner.plugins.science.spacecraft.spacecraft_masks import union
-from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
+from planner.plugins.science.spacecraft.coverage.masks import CALIBRATIONS
+from planner.plugins.science.spacecraft.coverage.masks import duration
+from planner.plugins.science.spacecraft.coverage.masks import intersect
+from planner.plugins.science.spacecraft.coverage.masks import union
+from planner.plugins.science.spacecraft.coverage.masks import usable_intervals
 from planner.plugins.twin.spacecraft.faults.failures import apply_failures
 from planner.plugins.twin.spacecraft.faults.failures import compile_failures
 from planner.plugins.twin.spacecraft.equipment.hardware import disabled_bands

@@ -12,12 +12,12 @@ from planner.errors import PlannerError
 from planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
 from planner.plugins.science.data_transport.delivery_metrics import validate_delivery_data
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
-from planner.plugins.science.spacecraft.spacecraft_delivery import receiver_history_complete
-from planner.plugins.science.spacecraft.spacecraft_masks import assessment
-from planner.plugins.science.spacecraft.spacecraft_masks import intersect
-from planner.plugins.science.spacecraft.spacecraft_masks import union
+from planner.plugins.science.spacecraft.coverage.delivery import delivered_intervals
+from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
+from planner.plugins.science.spacecraft.coverage.delivery import receiver_history_complete
+from planner.plugins.science.spacecraft.coverage.masks import assessment
+from planner.plugins.science.spacecraft.coverage.masks import intersect
+from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.ports.execution.measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
@@ -40,7 +40,7 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
 
     IMPLEMENTATION_FILES = SingleDishObservationEngine.IMPLEMENTATION_FILES | {
         'delivery_schema': '../data_transport/schemas/delivery-observations-1.0.json', 'delivery_metrics': '../data_transport/delivery_metrics.py',
-        'delivery_time': 'spacecraft_delivery.py', 'resource_rates': '../../twin/spacecraft/spacecraft_resources.py',
+        'delivery_time': 'coverage/delivery.py', 'resource_rates': '../../twin/spacecraft/spacecraft_resources.py',
         'fifo': '../../twin/spacecraft/spacecraft_storage.py', 'fluid_clock': '../../../physics/data_transport/fluid_fifo.py',
         'clock_parameters': '../../twin/spacecraft/radio/delivery_clock.py', 'parameters': '../../parameters.py',
         'fragment_coverage': '../../../physics/data_transport/coverage.py'}

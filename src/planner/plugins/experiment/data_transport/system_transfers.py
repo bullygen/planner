@@ -8,8 +8,8 @@ import math
 
 from planner.domain import Violation
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
-from planner.plugins.science.spacecraft.spacecraft_masks import union
+from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
+from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
 from planner.plugins.science.astrometry.trajectories import trajectory_product
 from planner.plugins.experiment.data_transport.reception import receiver_admission

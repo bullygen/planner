@@ -7,7 +7,7 @@ from planner.domain import MissionProject
 from planner.errors import PlannerError
 from planner.operations.workflow import objective_values
 from planner.plugins.outer.spacecraft.spacecraft_programs import summarize as commands
-from planner.plugins.science.spacecraft import spacecraft_programs as programs
+from planner.plugins.science.spacecraft.spacecraft_observations import programs
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from planner.plugins.science.svlbi import VisibilityObservationEngine

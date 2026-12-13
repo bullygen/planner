@@ -17,21 +17,21 @@ from planner.physics.statistics.linear_gaussian import linear_gaussian_estimate
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 from planner.physics.statistics.statistics import gaussian_sample
 from planner.plugins.science.spacecraft import radiometer_model as model
-from planner.plugins.science.spacecraft import spectral_radiometer as spectral
-from planner.plugins.science.spacecraft.reference_subtraction import subtract
+from planner.plugins.science.spacecraft.reduction import spectral_radiometer as spectral
+from planner.plugins.science.spacecraft.reduction.reference_subtraction import subtract
 from planner.plugins.science.label_sources import declare
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
-from planner.plugins.science.spacecraft.spacecraft_masks import assessment
-from planner.plugins.science.spacecraft.spacecraft_masks import duration
-from planner.plugins.science.spacecraft.spacecraft_masks import intersect
+from planner.plugins.science.spacecraft.coverage.delivery import delivered_intervals
+from planner.plugins.science.spacecraft.coverage.masks import assessment
+from planner.plugins.science.spacecraft.coverage.masks import duration
+from planner.plugins.science.spacecraft.coverage.masks import intersect
 from planner.ports.execution.measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
-FILES = {"spectrum": "spectral_radiometer.py", "line_profile": "../../../physics/instrumentation/spectral_line.py",
+FILES = {"spectrum": "reduction/spectral_radiometer.py", "line_profile": "../../../physics/instrumentation/spectral_line.py",
          'schema_validation': '../../../ports/schema.py',
-         "configuration": "radiometer_model.py", "reference_subtraction": "reference_subtraction.py", "schema": "schemas/single-dish-radiometry-1.0.json",
-         "exposure": "spacecraft.py", "masks": "spacecraft_masks.py", "delivery": "spacecraft_delivery.py",
+         "configuration": "radiometer_model.py", "reference_subtraction": "reduction/reference_subtraction.py", "schema": "schemas/single-dish-radiometry-1.0.json",
+         "exposure": "spacecraft.py", "masks": "coverage/masks.py", "delivery": "coverage/delivery.py",
          "radiometry": '../../../physics/instrumentation/radiometry.py', "estimator": '../../../physics/statistics/linear_gaussian.py',
          "statistics": '../../../physics/statistics/statistics.py', "parameters": '../../parameters.py',
          "units": '../../../physics/units.py', 'fragment_coverage': '../../../physics/data_transport/coverage.py',

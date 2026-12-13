@@ -101,7 +101,7 @@ def generate_science_catalogue(*, count, name='science-catalogue', seed=42,
 
 def project_catalogue(product):
     """Перевести сохранённые записи в существующий контракт фабрики ObservationGoal."""
-    from planner.plugins.science.spacecraft.spacecraft_catalogue_identity import KEY, catalogue_identity, row_identity
+    from planner.plugins.science.spacecraft.catalogue_inputs.identity import KEY, catalogue_identity, row_identity
     rows = deepcopy(require_catalogue(product).data['sources'])
     identity = catalogue_identity(product)
     for row in rows:

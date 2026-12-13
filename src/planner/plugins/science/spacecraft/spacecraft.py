@@ -11,8 +11,8 @@ from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft import spacecraft_masks as masks
-from planner.plugins.science.spacecraft import spacecraft_programs as programs
+from planner.plugins.science.spacecraft.coverage import masks
+from planner.plugins.science.spacecraft.spacecraft_observations import programs
 from planner.plugins.scheduler.spacecraft.program.labels import labels
 
 
@@ -20,7 +20,7 @@ class SingleDishObservationEngine:
     """Только подтверждённые L3 экспозиции попадают в observation records."""
 
     SCENARIOS = ("spacecraft",)
-    IMPLEMENTATION_FILES = {'observation_masks': 'spacecraft_masks.py', 'program_completion': 'spacecraft_programs.py',
+    IMPLEMENTATION_FILES = {'observation_masks': 'coverage/masks.py', 'program_completion': 'spacecraft_observations/programs.py',
                             'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             'interval_coverage': '../../../physics/data_transport/coverage.py',
                             'program_labels': '../../scheduler/spacecraft/program/labels.py'}
@@ -107,7 +107,7 @@ class SingleDishScienceEngine:
     def __init__(self):
         self.spec = engine_spec(type(self), "science", "single_dish_completion", physical_information=False)
 
-    IMPLEMENTATION_FILES = {'label_sources': '../label_sources.py', 'program_completion': 'spacecraft_programs.py',
+    IMPLEMENTATION_FILES = {'label_sources': '../label_sources.py', 'program_completion': 'spacecraft_observations/programs.py',
                             'program_labels': '../../scheduler/spacecraft/program/labels.py'}
 
     def infer(self, dataset):

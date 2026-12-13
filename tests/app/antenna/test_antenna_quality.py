@@ -38,7 +38,7 @@ def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypat
     from tests.fixtures.antenna import demo_intent
     from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     from planner.operations.workflow import objective_values
-    from planner.plugins.science.astrometry.antenna_quality_view import quality_metadata
+    from planner.plugins.science.astrometry.views.quality_view import quality_metadata
     from planner.runtime.plots import render_plot
     execution, records, calls = fixture(monkeypatch)
     quality = antenna_quality(execution, records)

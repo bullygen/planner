@@ -12,7 +12,7 @@ from planner.errors import PlannerError
 from planner.plugins.parameters import ParameterRegistry
 from planner.plugins.science.spacecraft.radiometer import RadiometerObservationEngine
 from planner.plugins.science.spacecraft.radiometer import RadiometerScienceEngine
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
+from planner.plugins.science.spacecraft.coverage.delivery import delivered_intervals
 from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
 
 

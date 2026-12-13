@@ -31,7 +31,7 @@ class GdsScheduler:
                             "dynamic_result_contract": '../../../domain/simulation/dynamics.py',
                             "routine_guard": '../constraints/routine_callbacks.py', "routine_contract": '../../../domain/simulation/routines.py',
                             "receiver_bands": '../../../physics/instrumentation/instrument_bands.py',
-                            "calibration_frequencies": '../../science/astrometry/calibration_updates.py',
+                            "calibration_frequencies": '../../science/astrometry/flux/calibration_updates.py',
                             "ground_acquisition": "../../twin/antenna/ground_drive.py",
                             "orbit_sampling": "../../../physics/astrometry/ariadna_sampling.py",
                             "ground_array": '../../science/astrometry/ground_array.py',

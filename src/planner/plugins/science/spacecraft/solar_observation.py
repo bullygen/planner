@@ -18,10 +18,10 @@ from planner.physics.instrumentation.temporal_measurement import white_noise_mea
 from planner.plugins.science.spacecraft.solar_events import solar_dataset
 from planner.plugins.science.spacecraft.solar_events import validate_solar_data
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
-from planner.plugins.science.spacecraft.spacecraft_masks import assessment
-from planner.plugins.science.spacecraft.spacecraft_masks import duration
-from planner.plugins.science.spacecraft.spacecraft_masks import union
+from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
+from planner.plugins.science.spacecraft.coverage.masks import assessment
+from planner.plugins.science.spacecraft.coverage.masks import duration
+from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.ports.execution.measurements import measured_engine_method
 from planner.ports.runtime_budget import memory_budget_bytes
 from planner.storage.local_project_store import digest
@@ -63,7 +63,7 @@ class SolarObservationEngine(SingleDishObservationEngine):
         'schema': 'schemas/solar-observer-1.0.json', 'data_schema': 'schemas/solar-event-observations-1.0.json',
         'solar_data': 'solar_events.py', 'mean': '../../../physics/instrumentation/temporal_measurement.py',
         'parameters': '../../parameters.py', 'parameter_schema': '../../parameter-registry-1.0.schema.json',
-        'solar_disk':'solar_disk.py', 'solar_time':'../../../physics/astrometry/geometry.py', 'delivery': 'spacecraft_delivery.py', 'fragment_coverage': '../../../physics/data_transport/coverage.py'}
+        'solar_disk':'coverage/solar_disk.py', 'solar_time':'../../../physics/astrometry/geometry.py', 'delivery': 'coverage/delivery.py', 'fragment_coverage': '../../../physics/data_transport/coverage.py'}
     IMPLEMENTATION_PACKAGES = ('numpy', 'scipy', 'astropy', 'jsonschema')
 
     def __init__(self):
@@ -115,7 +115,7 @@ class SolarObservationEngine(SingleDishObservationEngine):
                     and action.target_id == model['target_id'] and model['band'] in action.parameters.get('bands', [])]
         disk = None
         if 'disk_geometry' in model:
-            from planner.plugins.science.spacecraft.solar_disk import SolarDiskTrace
+            from planner.plugins.science.spacecraft.coverage.solar_disk import SolarDiskTrace
             if model['disk_geometry']['instrument_id']!=context['instrument_id']:
                 raise PlannerError('SOLAR_MOUNT_REQUIRED','Геометрия должна принадлежать выбранному солнечному прибору')
             disk = SolarDiskTrace(execution,model['disk_geometry'])

@@ -8,9 +8,9 @@ import urllib.error
 
 import pytest
 
-from planner.plugins.science.astrometry.alma_flux import parse_flux_response
-from planner.plugins.science.astrometry.alma_flux import query_parameters
-from planner.plugins.science.astrometry.alma_flux import refresh_flux
+from planner.plugins.science.astrometry.flux.alma_flux import parse_flux_response
+from planner.plugins.science.astrometry.flux.alma_flux import query_parameters
+from planner.plugins.science.astrometry.flux.alma_flux import refresh_flux
 from planner.errors import PlannerError
 
 XML = Path(__file__).parent.joinpath("fixtures/alma/flux-2026.08.01.xml").read_bytes()

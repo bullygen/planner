@@ -10,8 +10,8 @@ from itertools import pairwise
 import math
 
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft.spacecraft_masks import KINDS as DATA_FAULTS
-from planner.plugins.science.spacecraft.spacecraft_masks import compile_events
+from planner.plugins.science.spacecraft.coverage.masks import KINDS as DATA_FAULTS
+from planner.plugins.science.spacecraft.coverage.masks import compile_events
 from planner.plugins.twin.spacecraft.equipment.hardware import (
     KINDS as HARDWARE_FAULTS, compile_events as compile_hardware, fault_profile, piecewise_value,
 )

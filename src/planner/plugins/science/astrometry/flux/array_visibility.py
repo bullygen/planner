@@ -13,8 +13,8 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates
 from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
-from planner.plugins.science.spacecraft import spacecraft_masks as masks
+from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
+from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.science.svlbi import baseline_noise_jy
 from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
 from planner.runtime.engines.implementation import engine_spec
@@ -106,13 +106,13 @@ def recording(native, action, station):
 class ArrayVisibilityEngine:
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_PACKAGES = ('numpy','scipy','astropy')
-    IMPLEMENTATION_FILES = {'cfx':'ariadna_cfx.py','files':'ariadna_inputs.py',
-                            'stream':'../../twin/spacecraft/spacecraft_storage.py',
-                            'receiver_bands':'../../../physics/instrumentation/instrument_bands.py',
-                            'ground_recorder':'../../twin/antenna/station_recording.py', 'array':'ariadna_array.py','native':'ariadna.py','orbit':'../spacecraft/ariadna_orbit.py',
-                            'orbit_sampling': '../../../physics/astrometry/ariadna_sampling.py',
-                            'receipt':'../spacecraft/spacecraft_delivery.py','sensitivity':'../svlbi.py',
-                            'execution':'../../../runtime/system_science.py'}
+    IMPLEMENTATION_FILES = {'cfx':'../ariadna_cfx.py','files':'../ariadna_inputs.py',
+                            'stream':'../../../twin/spacecraft/spacecraft_storage.py',
+                            'receiver_bands':'../../../../physics/instrumentation/instrument_bands.py',
+                            'ground_recorder':'../../../twin/antenna/station_recording.py', 'array':'../ariadna_array.py','native':'../ariadna.py','orbit':'../../spacecraft/ariadna_orbit.py',
+                            'orbit_sampling': '../../../../physics/astrometry/ariadna_sampling.py',
+                            'receipt':'../../spacecraft/coverage/delivery.py','sensitivity':'../../svlbi.py',
+                            'execution':'../../../../runtime/system_science.py'}
 
     def __init__(self, context):
         self.context = context

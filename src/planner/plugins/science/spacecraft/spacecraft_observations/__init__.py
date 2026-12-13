@@ -36,20 +36,21 @@ def observation_context(entity):
                 raise PlannerError('OBSERVATION_CONTEXT_MISMATCH', 'Координаты источника расходятся между каталогами', source_id=source['source_id'])
             sources[source['source_id']] = source
     checked, check_error = False, None
-    fingerprint = schedule_hash(schedule) if schedule is not None else None
+    fingerprint = None
     if schedule is not None:
         try:
             require_checked(schedule)
-            validate_predicate_bindings(scene, schedule.goals.get_items(), schedule.blocks)
+            validate_predicate_bindings(scene, goals, schedule.blocks)
             checked = True
         except PlannerError as error:
             check_error = error.code
+        fingerprint = schedule.checked_hash if checked else schedule_hash(schedule)
     twin = entity if kind == 'TwinRunResult' else getattr(entity, 'twin', None)
-    if twin is not None and schedule_hash(twin.schedule) != fingerprint:
+    if twin is not None and twin.schedule is not schedule and schedule_hash(twin.schedule) != fingerprint:
         raise PlannerError('OBSERVATION_CONTEXT_MISMATCH', 'Маска исполнения относится к другой версии расписания')
+    planned = {action.goal_id: action for action in schedule.actions} if schedule is not None else {}
     executed = {action.goal_id: action for action in twin.executed_actions} if twin is not None else {}
     if twin is not None:
-        planned = {action.goal_id: action for action in schedule.actions}
         if len(executed) != len(twin.executed_actions):
             raise PlannerError('OBSERVATION_CONTEXT_MISMATCH', 'Повторная цель в маске исполнения')
         for key, actual in executed.items():
@@ -60,15 +61,12 @@ def observation_context(entity):
     repair = schedule.diagnostics.get('repair_receipt', {}) if schedule is not None else {}
     repaired = checked and repair.get('result_schedule_hash') == fingerprint and repair.get('operation') == 'repair'
     science = getattr(entity, 'science', None)
-    science_status = (science.metrics.get('observation_status', {}) if science is not None
-                      and science.provenance.get('schedule_hash') == fingerprint else {})
+    metrics = science.metrics if science is not None and science.provenance.get('schedule_hash') == fingerprint else {}
     return {'schedule': schedule, 'scene': scene, 'goals': goals,
         'checked': checked, 'check_error': check_error, 'repaired': repaired, 'twin': twin,
-        'executed': executed, 'science_status': science_status,
-        'science_completion': science.metrics.get('observation_completion', {}) if science is not None
-            and science.provenance.get('schedule_hash') == fingerprint else {},
-        'actions': {action.goal_id: action for action in schedule.actions} if schedule is not None else {},
-        'sources': sources}
+        'science_status': metrics.get('observation_status', {}),
+        'science_completion': metrics.get('observation_completion', {}),
+        'actions': planned, 'executed': executed, 'sources': sources}
 
 
 def observation_status(goal, context):

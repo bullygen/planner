@@ -555,4 +555,4 @@ print('Геометрических отсчётов:', beam.metrics['observatio
 Исходники: [видности и восстановление](../../../../src/planner/plugins/science/svlbi.py),
 [геометрическое покрытие и диаграмма](../../../../src/planner/plugins/science/svlbi_geometry.py),
 [сравнение изображений](../../../../src/planner/plugins/science/svlbi_image_metrics.py),
-[формат записи](../../../../src/planner/plugins/science/svlbi_records.py).
+[формат записи](../../../../src/planner/plugins/science/visibility/records.py).

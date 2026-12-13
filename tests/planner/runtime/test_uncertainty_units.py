@@ -111,8 +111,8 @@ def test_builtin_units_keep_scenarios_separate_and_cover_hardware_and_science():
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     from planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS as antenna
     from planner.plugins.twin.spacecraft.telemetry.units import CONFIGURATION_UNITS as craft
-    from planner.plugins.science.astrometry.eop_units import CONFIGURATION_UNITS as eop
-    from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS as svlbi
+    from planner.plugins.science.astrometry.metadata.eop_units import CONFIGURATION_UNITS as eop
+    from planner.plugins.science.visibility.units import CONFIGURATION_UNITS as svlbi
     for mapping in (antenna, craft, eop, svlbi):
         for unit in mapping.values():
             physical_unit(unit)

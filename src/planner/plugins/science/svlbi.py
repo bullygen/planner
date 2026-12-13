@@ -18,10 +18,10 @@ from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.science.spacecraft import spacecraft_masks as masks
-from planner.plugins.science.spacecraft import spacecraft_programs as programs
+from planner.plugins.science.spacecraft.coverage import masks
+from planner.plugins.science.spacecraft.spacecraft_observations import programs
 from planner.plugins.science.svlbi_image_metrics import image_fidelity
-from planner.plugins.science.svlbi_records import geometry_record, RECORD_SCHEMA, RECORD_UNITS
+from planner.plugins.science.visibility.records import geometry_record, RECORD_SCHEMA, RECORD_UNITS
 from planner.plugins.twin.spacecraft.radio.links import station_intervals
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.astrometry.geometry import source_coordinates
@@ -247,12 +247,12 @@ class VisibilityObservationEngine:
     """L4 использует реальные sampled SC positions из успешно исполненного L3."""
 
     SCENARIOS = ('svlbi',)
-    IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', "observation_masks": 'spacecraft/spacecraft_masks.py',
+    IMPLEMENTATION_FILES = {"configuration_units": 'visibility/units.py', "observation_masks": 'spacecraft/coverage/masks.py',
                             'interval_coverage': '../../physics/data_transport/coverage.py',
-                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
+                            'program_completion': 'spacecraft/spacecraft_observations/programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
                             'delay_input': 'astrometry/ariadna_cfx.py', 'delay_api': 'astrometry/ariadna.py',
                             'orbit_input': 'spacecraft/ariadna_orbit.py', 'orbit_sampling': '../../physics/astrometry/ariadna_sampling.py',
-                            'records': 'svlbi_records.py', 'record_schema': 'schemas/svlbi-observation-1.0.json',
+                            'records': 'visibility/records.py', 'record_schema': 'schemas/svlbi-observation-1.0.json',
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": 'astrometry/ground_array.py',
                             'ariadna_inputs': 'astrometry/ariadna_inputs.py', 'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
@@ -267,7 +267,7 @@ class VisibilityObservationEngine:
     def configuration_unit(self, path, scenario):
         """Единицы конфигурации visibility, без единиц ресурсной модели КА."""
         from planner.domain.data.parameter_units import matched_unit
-        from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS
+        from planner.plugins.science.visibility.units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 
     def __init__(self, *, artifact_store=None, project_id=None):
@@ -343,8 +343,8 @@ class VisibilityScienceEngine:
     """Положительное GLS image reconstruction; raw Fisher и prior публикуются отдельно."""
 
     SCENARIOS = ('svlbi',)
-    IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', 'label_sources': 'label_sources.py',
-                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
+    IMPLEMENTATION_FILES = {"configuration_units": 'visibility/units.py', 'label_sources': 'label_sources.py',
+                            'program_completion': 'spacecraft/spacecraft_observations/programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
                             'image_fidelity': 'svlbi_image_metrics.py',
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": 'astrometry/ground_array.py'}
@@ -352,7 +352,7 @@ class VisibilityScienceEngine:
     def configuration_unit(self, path, scenario):
         """Явные единицы входной sky model и precision восстановления."""
         from planner.domain.data.parameter_units import matched_unit
-        from planner.plugins.science.svlbi_units import CONFIGURATION_UNITS
+        from planner.plugins.science.visibility.units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
     # L4 SVLBI: эти скалярные метрики безразмерны; fisher_image в inference имеет Jy^-2.
     METRIC_UNITS = {key: "1" for key in ("observations", "image_nrmse", "image_ssim", 'image_fidelity', 'image_peak_normalized_rmse',

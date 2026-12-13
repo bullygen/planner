@@ -117,7 +117,7 @@ class SystemScheduler:
         "system_twin": "../../twin/system.py",
         "projection": "../../experiment/system_runtime.py",
         "transfers": "../../experiment/data_transport/system_transfers.py",
-        "delivery_receipt": "../../science/spacecraft/spacecraft_delivery.py",
+        "delivery_receipt": "../../science/spacecraft/coverage/delivery.py",
         "fragment_coverage": "../../../physics/data_transport/coverage.py",
     }
 

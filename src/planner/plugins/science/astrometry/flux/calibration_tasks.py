@@ -6,7 +6,7 @@ from planner.domain import DataProduct, ExperimentIntent
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.plugins.science.astrometry.alma_flux import refresh_flux
+from planner.plugins.science.astrometry.flux.alma_flux import refresh_flux
 from planner.storage.local_project_store import digest
 
 
@@ -52,7 +52,7 @@ class ApplyCalibrationFlux(ScenarioTask):
 
     def run_dataproduct(self, obj, attributes):
         """snapshot_name и assignments явно связывают запись ALMA с source_id/band."""
-        from planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
+        from planner.plugins.science.astrometry.flux.calibration_updates import apply_flux_snapshot
         if any(key not in attributes for key in ('snapshot_name', 'assignments', 'receiver_bands')):
             raise PlannerError("CALIBRATION_UPDATE_INVALID", "Укажите snapshot_name, assignments и receiver_bands из конфигурации прибора")
         snapshot = self.planner.materialize(self.planner.project.get_item(attributes["snapshot_name"]))
@@ -70,7 +70,7 @@ class ApplyCalibrationCatalogue(ScenarioTask):
 
     def run_experimentintent(self, obj, attributes):
         """catalogue_name — объект того же проекта; исходные расписания сохраняются отдельно."""
-        from planner.plugins.science.astrometry.calibration_updates import with_calibration_catalogue
+        from planner.plugins.science.astrometry.flux.calibration_updates import with_calibration_catalogue
         if "catalogue_name" not in attributes:
             raise PlannerError("CALIBRATION_UPDATE_INVALID", "Укажите catalogue_name")
         catalogue = self.planner.materialize(self.planner.project.get_item(attributes["catalogue_name"]))

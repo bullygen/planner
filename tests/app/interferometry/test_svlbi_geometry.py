@@ -27,7 +27,7 @@ def test_public_msb_roundtrip_and_plots_need_no_scenario_specific_operation(tmp_
     from planner import MissionPlanner
     from planner.storage.local_project_store import ProjectStore
     from planner.runtime.plots import render_plot
-    from planner.plugins.science.visibility_views import provide_visibility_plot
+    from planner.plugins.science.views.visibility import provide_visibility_plot
     store = ProjectStore(tmp_path / 'data')
     planner = MissionPlanner(store.create('geometry'), artifact_store=store, run_directory=tmp_path/'run')
     source = geometry_execution()

@@ -11,9 +11,6 @@
 | `experiment` | 24 / 9 | `forms` для conditions, state_conditions, input_forms, design_form, workflow_form. `runs` для experiment_execution, experiment_tasks, experiment_results, experiment_export, experiment_plotting, measurement_task. `design` для system_bindings, system_design, system_runtime, system_search. |
 | `experiment/configuration_help` | 11 / 8 | `risks` для failures, recovery, uncertainty. Сохранить порядок выдачи в _entries. |
 | `experiment/spacecraft` | 12 / 9 | `forms` для form_hardware, form_instruments, form_resources. |
-| `science` | 13 / 9 | `views` для catalogue_views, visibility_views. `visibility` для svlbi_records, svlbi_units. |
-| `science/astrometry` | 21 / 9 | `flux` для alma_flux, array_flux, array_visibility, calibration_tasks, calibration_updates. `views` для quality_task, quality_view, science_view, views. `metadata` для calibration_help, delay_help, eop_units. Сохранить ariadna* и trajectories. |
-| `science/spacecraft` | 18 / 9 | `reduction` для spectral_radiometer и reference_subtraction. `coverage` для masks, delivery, solar_disk. Пакеты `catalogue_inputs` с catalogue_identity и `spacecraft_observations` с programs. Сохранить отложенный импорт SolarDiskTrace. |
 | Обучение, `data` | 11 / 8 | `generation_steps` для production, sampling, rollouts. Контракты со схемами оставить рядом с schemas. |
 | Обучение, `workflow` | 10 / 7 | `selection` для active_learning, active_criteria, active_evidence. |
 
@@ -31,5 +28,5 @@
 
 ## Выполнение пункта Р1 для planner
 
-1. Исполнитель плагинов отдельно переносит L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
+1. Исполнитель плагинов отдельно переносит L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
 2. Ведущий сверяет sdist, wheel и editable, запускает обе проверки границ пакетов из [пункта Р1](plan.md), пересчитывает дерево и строки. Закрепляет правило в AGENTS.md.

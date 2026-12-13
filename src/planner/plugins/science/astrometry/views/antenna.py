@@ -2,13 +2,13 @@
 
 from planner.ports import PlotView
 from planner.runtime.telemetry.schedule_plot import draw_schedule_rows
-from planner.plugins.science.astrometry.antenna_science_view import SCIENCE_PLOTS as SCIENCE_PLOTS
-from planner.plugins.science.astrometry.antenna_science_view import plot_subject
-from planner.plugins.science.astrometry.antenna_science_view import draw_information
-from planner.plugins.science.astrometry.antenna_science_view import draw_progress
-from planner.plugins.science.astrometry.antenna_science_view import draw_errors
-from planner.plugins.science.astrometry.antenna_science_view import draw_retention
-from planner.plugins.science.astrometry.antenna_quality_view import draw_quality
+from planner.plugins.science.astrometry.views.science_view import SCIENCE_PLOTS as SCIENCE_PLOTS
+from planner.plugins.science.astrometry.views.science_view import plot_subject
+from planner.plugins.science.astrometry.views.science_view import draw_information
+from planner.plugins.science.astrometry.views.science_view import draw_progress
+from planner.plugins.science.astrometry.views.science_view import draw_errors
+from planner.plugins.science.astrometry.views.science_view import draw_retention
+from planner.plugins.science.astrometry.views.quality_view import draw_quality
 
 
 def draw_schedule(figure, axis, entity, kind, field):

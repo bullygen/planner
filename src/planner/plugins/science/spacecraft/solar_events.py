@@ -21,8 +21,8 @@ from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.units import physical_unit
 from planner.plugins.parameters import ParameterRegistry, SourceKind
 from planner.plugins.science.label_sources import declare
-from planner.plugins.science.spacecraft.spacecraft_masks import duration
-from planner.plugins.science.spacecraft.spacecraft_masks import union
+from planner.plugins.science.spacecraft.coverage.masks import duration
+from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.ports.runtime_budget import memory_budget_bytes
 from planner.storage.local_project_store import digest
 
@@ -280,7 +280,7 @@ class SolarEventScienceEngine:
     SCENARIOS = ('spacecraft',)
     IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
                             'schema': 'schemas/solar-event-observations-1.0.json',
-        'intervals': 'spacecraft_masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py', 'interval_coverage': '../../../physics/data_transport/coverage.py'}
+        'intervals': 'coverage/masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py', 'interval_coverage': '../../../physics/data_transport/coverage.py'}
     IMPLEMENTATION_PACKAGES = ('scipy', 'numpy', 'jsonschema')
 
     def __init__(self, *, scenarios=None):

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from planner.plugins.science.astrometry.alma_flux import refresh_flux
+from planner.plugins.science.astrometry.flux.alma_flux import refresh_flux
 from planner.domain import MissionProject, ScheduleCandidate
 from planner.plugins.science.data_products import calibration_catalogue
 from planner.errors import PlannerError
@@ -16,7 +16,7 @@ from planner.physics.astrometry.calibration import CalibrationSourceSelector
 from planner.physics.astrometry.calibration import calibration_time
 from planner.physics.astrometry.calibration import measurement_evidence
 from planner.physics.astrometry.calibration import measurement_interval
-from planner.plugins.science.astrometry.calibration_updates import apply_flux_snapshot
+from planner.plugins.science.astrometry.flux.calibration_updates import apply_flux_snapshot
 from tests.fixtures.receiver_inputs import receiver_bands
 
 REQUEST = {"source_name": "J0854+2006", "date_utc": "2015-06-01", "frequency_hz": 233e9}

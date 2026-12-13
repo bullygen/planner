@@ -50,12 +50,12 @@ class EopObservationEngine:
     """Генератор измерений; фоновые ошибки не влияют на механический success flag."""
 
     SCENARIOS = ('antennaarray',)
-    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution/measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'metadata/eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution/measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
     def configuration_unit(self, path, scenario):
         """Единицы фоновых процессов и параметров модели задержек."""
-        from planner.plugins.science.astrometry.eop_units import configuration_unit
+        from planner.plugins.science.astrometry.metadata.eop_units import configuration_unit
         return configuration_unit(path, scenario)
 
     def __init__(self, *, artifact_store=None, project_id=None):
@@ -228,12 +228,12 @@ class FisherScienceEngine:
     """GLS с явно заданным Gaussian prior и nuisance marginalization."""
 
     SCENARIOS = ('antennaarray',)
-    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "progress": '../antenna/antenna_progress.py', 'label_sources': '../label_sources.py', 'estimator': '../../../physics/statistics/linear_gaussian.py', 'covariance': '../../../physics/statistics/statistics.py'}
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'metadata/eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "progress": '../antenna/antenna_progress.py', 'label_sources': '../label_sources.py', 'estimator': '../../../physics/statistics/linear_gaussian.py', 'covariance': '../../../physics/statistics/statistics.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
     def configuration_unit(self, path, scenario):
         """Те же единицы физических EOP/nuisance входов, что у генератора."""
-        from planner.plugins.science.astrometry.eop_units import configuration_unit
+        from planner.plugins.science.astrometry.metadata.eop_units import configuration_unit
         return configuration_unit(path, scenario)
     # L4 antennaarray: scaled Fisher относится к явно заданным scales параметров.
     METRIC_UNITS: ClassVar = {

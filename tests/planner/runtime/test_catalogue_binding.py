@@ -10,9 +10,9 @@ from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catal
 from planner.plugins.science.spacecraft.spacecraft_catalogue import FORMAT
 from planner.plugins.science.spacecraft.spacecraft_catalogue import catalogue_rows
 from planner.plugins.science.spacecraft.spacecraft_catalogue import schema
-from planner.plugins.science.spacecraft.spacecraft_catalogue_identity import KEY
-from planner.plugins.science.spacecraft.spacecraft_catalogue_identity import catalogue_identity
-from planner.plugins.science.spacecraft.spacecraft_catalogue_identity import catalogue_report
+from planner.plugins.science.spacecraft.catalogue_inputs.identity import KEY
+from planner.plugins.science.spacecraft.catalogue_inputs.identity import catalogue_identity
+from planner.plugins.science.spacecraft.catalogue_inputs.identity import catalogue_report
 
 
 @pytest.fixture(autouse=True)

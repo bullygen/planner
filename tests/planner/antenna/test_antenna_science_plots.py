@@ -86,7 +86,7 @@ def test_network_progress_distinguishes_execution_observation_and_baselines():
     assert [r['baseline_delays'] for r in rows]==[3,0,0]
     assert len(rows)==3 and report['schema_version']=='antenna-progress-1.0'
     from matplotlib.figure import Figure
-    from planner.plugins.science.astrometry.antenna_science_view import draw_progress
+    from planner.plugins.science.astrometry.views.science_view import draw_progress
     figure=Figure();axis=figure.subplots()
     draw_progress(figure,axis,ScienceEvaluation(name='progress',inference={'observation_progress':report}),'antenna_progress')
     assert [line.get_ydata()[-1] for line in axis.lines]==[3,1,3,2]
@@ -117,7 +117,7 @@ def test_time_union_avoids_station_multiplicity_and_preserves_idle_identity():
 
 def test_retention_unknown_is_annotation_without_zero_bar():
     from matplotlib.figure import Figure
-    from planner.plugins.science.astrometry.antenna_science_view import draw_retention
+    from planner.plugins.science.astrometry.views.science_view import draw_retention
     data=EnsembleResult(name='recovery',schedule_hash='fixture',summary={'schema':'antenna-recovery-1.0'},
         samples=[{'case':'known','science_retention':.5},{'case':'unknown','science_retention':None}])
     figure=Figure();axis=figure.subplots();draw_retention(figure,axis,data)

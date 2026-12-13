@@ -8,7 +8,7 @@ from astropy.time import Time
 from scipy.spatial.transform import Rotation
 
 from planner.physics.spacecraft.orientation import attitude_for_target
-from planner.plugins.science.spacecraft.solar_disk import SolarDiskTrace
+from planner.plugins.science.spacecraft.coverage.solar_disk import SolarDiskTrace
 
 
 def view(*, sunward=True, tilt=0., times=(0.,1.,2.)):

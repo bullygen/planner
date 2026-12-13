@@ -10,8 +10,8 @@
 def _entries():
     """Только встроенные декларации; нет импорта Torch, SOAP или кода проекта."""
     from planner.plugins.experiment.antenna import configuration_help as antenna
-    from planner.plugins.science.astrometry import calibration_help as calibration
-    from planner.plugins.science.astrometry import delay_help
+    from planner.plugins.science.astrometry.metadata import calibration_help as calibration
+    from planner.plugins.science.astrometry.metadata import delay_help
     from planner.plugins.experiment.configuration_help import common
     from planner.plugins.experiment.configuration_help import failures
     from planner.plugins.experiment.configuration_help import models

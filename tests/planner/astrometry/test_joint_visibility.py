@@ -7,8 +7,8 @@ import pytest
 
 from planner.domain import EngineProfile, ScenarioSnapshot, SyntheticDataset
 from planner.errors import PlannerError
-from planner.plugins.science.astrometry.array_flux import ArrayFluxEngine
-from planner.plugins.science.astrometry.array_visibility import FORMAT, station_response, substream
+from planner.plugins.science.astrometry.flux.array_flux import ArrayFluxEngine
+from planner.plugins.science.astrometry.flux.array_visibility import FORMAT, station_response, substream
 from planner.plugins.twin.antenna.station_recording import record
 
 

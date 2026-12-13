@@ -12,8 +12,8 @@ from planner.plugins.outer import decision_handlers as decision_handlers
 def register_engines(registry, *, artifact_store=None, project_id=None, missing=()):
     """Установленные реализации, доступные стандартному профилю без dynamic imports."""
     from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
-    from planner.plugins.science.astrometry.array_flux import ArrayFluxEngine
-    from planner.plugins.science.astrometry.array_visibility import ArrayVisibilityEngine
+    from planner.plugins.science.astrometry.flux.array_flux import ArrayFluxEngine
+    from planner.plugins.science.astrometry.flux.array_visibility import ArrayVisibilityEngine
     from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
     from planner.plugins.science.spacecraft.packet_observation import PacketDeliveryObservationEngine
     from planner.plugins.science.spacecraft.radiometer import (
@@ -131,10 +131,10 @@ def application_plugin():
     from planner.plugins.scheduler.planning_metrics import schedule_metrics
     from planner.plugins.scheduler.spacecraft.dynamics.routines import SoapActionRoutine
     from planner.plugins.scheduler.spacecraft.spacecraft_tasks import TASKS as SPACECRAFT
-    from planner.plugins.science.astrometry.antenna_quality_task import AntennaQuality
-    from planner.plugins.science.astrometry.antenna_views import provide_plot
-    from planner.plugins.science.astrometry.calibration_tasks import TASKS as CALIBRATION
-    from planner.plugins.science.catalogue_views import provide_catalogue_plot
+    from planner.plugins.science.astrometry.views.quality_task import AntennaQuality
+    from planner.plugins.science.astrometry.views.antenna import provide_plot
+    from planner.plugins.science.astrometry.flux.calibration_tasks import TASKS as CALIBRATION
+    from planner.plugins.science.views.catalogue import provide_catalogue_plot
     from planner.plugins.science.instruments import SynthesizeInstrument
     from planner.plugins.science.spacecraft.spacecraft_catalogue import (
         CreateCatalogueIntent,
@@ -142,7 +142,7 @@ def application_plugin():
         GenerateScienceCatalogue,
     )
     from planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
-    from planner.plugins.science.visibility_views import provide_visibility_plot
+    from planner.plugins.science.views.visibility import provide_visibility_plot
     from planner.plugins.science_channels import TASKS as SCIENCE_CHANNELS
     from planner.plugins.training.core.contracts import operation_contracts
     from planner.plugins.training.graph_transformer.environment.adapters import (

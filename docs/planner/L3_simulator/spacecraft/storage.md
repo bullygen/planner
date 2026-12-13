@@ -333,4 +333,4 @@ delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None)
 
 Исходники: [учёт происхождения в группах](../../../../src/planner/plugins/twin/spacecraft/spacecraft_storage.py),
 [временная модель непрерывной очереди](../../../../src/planner/physics/data_transport/fluid_fifo.py),
-[доступность экспозиции у получателя](../../../../src/planner/plugins/science/spacecraft/spacecraft_delivery.py).
+[доступность экспозиции у получателя](../../../../src/planner/plugins/science/spacecraft/coverage/delivery.py).

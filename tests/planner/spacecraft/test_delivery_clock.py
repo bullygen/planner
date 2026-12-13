@@ -9,8 +9,8 @@ from planner.domain import Action, DynamicConstraintFeedback, ExperimentIntent, 
 from planner.errors import PlannerError
 from planner.physics.data_transport.fluid_fifo import fifo_departure_segments
 from planner.plugins.parameters import ParameterRegistry, registry_product
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivered_intervals
-from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_receipt
+from planner.plugins.science.spacecraft.coverage.delivery import delivered_intervals
+from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
 from planner.plugins.parameter_passports import attach_passport

@@ -41,7 +41,7 @@ class SystemTwin:
         'spacecraft_predicates': '../scheduler/spacecraft/program/predicates.py',
         'transfers': '../experiment/data_transport/system_transfers.py',
         'receiver_admission': '../experiment/data_transport/reception.py',
-        'delivery_receipt': '../science/spacecraft/spacecraft_delivery.py',
+        'delivery_receipt': '../science/spacecraft/coverage/delivery.py',
         'science_identity': '../../domain/simulation/science.py',
         'content_identity': '../../domain/content.py',
         'fragment_coverage': '../../physics/data_transport/coverage.py'}
