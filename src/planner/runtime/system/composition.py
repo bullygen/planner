@@ -1,6 +1,8 @@
 """Общие цели и единая временная сетка для нескольких физических исполнителей."""
 
+from collections import defaultdict
 from copy import deepcopy
+from itertools import combinations_with_replacement
 
 from planner.domain import (
     EngineProfile,
@@ -43,35 +45,34 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
     model_constraints = []
     quantum = None
     sandbox = False
-    execution_owners = {
-        row['component_id']: row['input_ref'] for row in bound['assignments']
-        if row['stateful'] or row.get('state_owner_component_id') is not None
-    }
+    executors = defaultdict(list)
+    by_input = defaultdict(set)
+    for row in bound['assignments']:
+        if row['stateful'] or row.get('state_owner_component_id') is not None:
+            executors[row['component_id']].append(row)
+            by_input[row['input_ref']].add(row['component_id'])
     for mount in system['mounts']:
-        owner = execution_owners.get(mount['instrument_id'])
-        if owner is None or owner != execution_owners.get(mount['carrier_id']):
+        owners = executors[mount['instrument_id']]
+        if len(owners) != 1 or mount['carrier_id'] not in by_input[owners[0]['input_ref']]:
             raise PlannerError('SYSTEM_MOUNT_CROSS_MODEL_UNSUPPORTED',
                 'Прибор и его носитель должны описываться одной физической моделью')
+    request_ids = {row['id'] for row in system['observations'] + system['transfers']}
     for name in inputs:
-        owned = {
-            row["component_id"]
-            for row in bound["assignments"]
-            if row["input_ref"] == name and (row["stateful"] or row.get('state_owner_component_id') is not None)
-        }
-        local_system = deepcopy(system)
-        local_system['mounts'] = [deepcopy(mount) for mount in system['mounts']
-                                  if mount['instrument_id'] in owned]
+        owned = by_input[name]
+        # prepare_model_program isolates the full projection before calling an adapter.
+        local_system = dict(system)
+        local_system['mounts'] = [mount for mount in system['mounts'] if mount['instrument_id'] in owned]
         local_system["observations"] = []
-        local_system['transfers'] = [deepcopy(row) for row in system['transfers']
+        local_system['transfers'] = [row for row in system['transfers']
                                      if name in (links[row['id']]['sender'], links[row['id']]['receiver'])]
         for observation in system["observations"]:
             participants = [item for item in observation["instrument_ids"] if item in owned]
             if participants:
-                local_system["observations"].append({**deepcopy(observation), "instrument_ids": participants,
+                local_system["observations"].append({**observation, "instrument_ids": participants,
                                                     'optional': observation['id'] in optional})
+        requests = local_system['observations'] + local_system['transfers']
         if 'constraints' in system:
-            present = {row['id'] for row in [*local_system['observations'], *local_system['transfers']]}
-            local_system['constraints'] = project_requirements(system, present)
+            local_system['constraints'] = project_requirements(system, {row['id'] for row in requests})
         native = prepare(name, local_system)
         sandbox = sandbox or native.scenario.sandbox
         if native.scenario.profile.observation or native.scenario.profile.science:
@@ -84,29 +85,27 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
                 "SYSTEM_PROGRAM_GRID_MISMATCH", "Для общего решателя нужны одинаковые сетки входов"
             )
         quantum = native.scenario.time_quantum_s
-        mapping = native.provenance["system_program"]["observation_goals"]
-        transfer_mapping = native.provenance['system_program']['transfer_goals']
+        program = native.provenance["system_program"]
+        mapping = program["observation_goals"] | program["transfer_goals"]
         goals = {goal.name: goal for goal in native.goals.get_items()}
-        if any(
-            len(names) != 1 for names in [*mapping.values(), *transfer_mapping.values()]
-        ):
+        if any(len(names) != 1 for names in mapping.values()):
             raise PlannerError(
                 "SYSTEM_PROGRAM_PROJECTION", "Нужны атомарные наблюдения без неразмещённых служебных целей"
             )
-        for observation in [*local_system["observations"], *local_system['transfers']]:
-            goal = goals[{**mapping, **transfer_mapping}[observation["id"]][0]]
+        for observation in requests:
+            goal = goals[mapping[observation["id"]][0]]
             if goal.duration_s != observation["duration_s"]:
                 raise PlannerError(
                     "SYSTEM_PROGRAM_PROJECTION",
                     "Длительность локальной цели должна совпадать с общим наблюдением",
                 )
-        records[name] = {"intent": native.to_dict(), "observation_goals": deepcopy(mapping),
-                         'transfer_goals': deepcopy(transfer_mapping)}
+        records[name] = {"intent": native.to_dict(), "observation_goals": deepcopy(program["observation_goals"]),
+                         "transfer_goals": deepcopy(program["transfer_goals"])}
         local_support = {}
-        for key in native.provenance['system_program']['support_goals']:
+        for key in program['support_goals']:
             goal = goals[key]
             common_id = f'{name}/{key}'
-            if common_id in support_goals or any(common_id == row['id'] for row in [*system['observations'], *system['transfers']]):
+            if common_id in support_goals or common_id in request_ids:
                 raise PlannerError('SYSTEM_PROGRAM_PROJECTION', 'Повторяется имя служебной цели', goal=common_id)
             actors = []
             for resource in goal.resources:
@@ -122,8 +121,8 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
             local_support[common_id] = [key]
         if local_support:
             records[name]['support_goals'] = local_support
-        native_to_world = {local: world for world, local_goals in
-                           (mapping | transfer_mapping | local_support).items() for local in local_goals}
+        mapping.update(local_support)
+        native_to_world = {names[0]: world for world, names in mapping.items()}
         world_rules = {rule['name'] for rule in local_system.get('constraints', [])}
         for rule in native.scenario.config.get('constraints', []):
             if rule['name'] in world_rules:
@@ -140,10 +139,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
     for observation in system["observations"]:
         occupied = set(observation['instrument_ids'])
         for participant in observation["instrument_ids"]:
-            matches = [
-                row for row in bound["assignments"] if row["component_id"] == participant
-                and (row["stateful"] or row.get('state_owner_component_id') is not None)
-            ]
+            matches = executors[participant]
             if len(matches) != 1:
                 raise PlannerError(
                     "SYSTEM_PARTICIPANT_UNSUPPORTED",
@@ -179,9 +175,12 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
             windows=request_windows(request, selected=True), optional=False))
     for support in support_goals.values():
         goals.add(support)
-    resources = {key for goal in goals.get_items() for key in goal.resources}
+    common_goals = goals.get_items()
+    resources = {key for goal in common_goals for key in goal.resources}
+    # Different native carriers may move concurrently. Native L2 and L3 still check each plan.
+    kinds = sorted({g.kind for g in common_goals}) if support_goals else ("system_observation", "system_transfer")
     from planner.domain.mission.program_origin import constraint_identities, goal_identities
-    conditions = native_requirements(system, {goal.name: [goal.name] for goal in goals.get_items()}, sandbox=sandbox)
+    conditions = native_requirements(system, {goal.name: [goal.name] for goal in common_goals}, sandbox=sandbox)
     conditions.extend(model_constraints)
     if len({rule['name'] for rule in conditions}) != len(conditions):
         raise PlannerError('SYSTEM_CONSTRAINT_DUPLICATE', 'Имена условий моделей и общего состава совпадают')
@@ -217,8 +216,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
             "planning_metrics": {"action_kinds": ["system_observation"]},
             "concurrent_actions": {
                 "resource_limits": {key: {"capacity": 1.0, "unit": "1"} for key in resources},
-                "compatible_pairs": [["system_observation", "system_observation"],
-                                     ["system_observation", "system_transfer"], ["system_transfer", "system_transfer"]],
+                "compatible_pairs": [list(pair) for pair in combinations_with_replacement(kinds, 2)],
             },
         },
     )
@@ -229,11 +227,6 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
         scene.profile.science = joint['science']
         for kind in ('observation', 'science'):
             planner.registry.resolve(kind, scene)
-    if support_goals:
-        kinds = sorted({g.kind for g in goals.get_items()})
-        from itertools import combinations_with_replacement
-        # Different native carriers may move concurrently; native L2/L3 still check each projected plan.
-        scene.config['concurrent_actions']['compatible_pairs'] = [list(pair) for pair in combinations_with_replacement(kinds, 2)]
     state_conditions = [deepcopy(item) for record in records.values()
                         for goal in record['intent']['goals']['items'].values()
                         for item in goal.get('provenance', {}).get('system_state_conditions', [])]

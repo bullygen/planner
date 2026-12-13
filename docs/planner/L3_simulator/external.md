@@ -12,23 +12,17 @@ execution = planner.simulate(schedule)
 
 Вызовите модель через `context.call_simulator`. В длинном цикле проверяйте остановку через `context.check()`. После смены модели повторите проверку плана.
 
-Для расчёта префикса укажите `forecast=True`. При `context.operation == 'forecast'` функция получает неполную программу. Для условий по отсчётам укажите `condition_sources` и передайте функцию `samples(action, rule, entry_only)` в `context.condition_event(execution, samples)`. Симулятор должен обработать событие и вернуть состояние в момент отсечки.
+Для прогноза по части программы укажите `forecast=True`. При таком вызове `context.operation == 'forecast'`.
+
+Чтобы проверять условия по измерениям, задайте `condition_sources` и вызовите `context.condition_event(execution, samples)`. Функция `samples(action, rule, entry_only)` получает копию правила. Правку этой копии планировщик не учитывает. Первый отсчёт должен совпадать с началом действия. Для предусловия достаточно этого отсчёта. Для условия остановки передавайте отсчёты по времени до конца действия, исключая правую границу. При срабатывании верните состояние на момент остановки.
 
 [Объявление модуля и установка в worker](../architecture/EXTENSIONS.md)
 
-## Пример: MuJoCo: механизм с одним шарниром
+## Механизм с одним шарниром в MuJoCo
 
-В этом примере подключается самостоятельная библиотека MuJoCo с её
-существующим Python API. Объект — жёсткое тело на одном шарнире с приводом
-момента. Численное интегрирование выполняет MuJoCo; адаптер переводит
-начальное состояние и команды расписания в вызовы библиотеки и возвращает
-измеренные ею состояния.
+MuJoCo рассчитывает движение твёрдого тела на одном шарнире. Адаптер передаёт начальное состояние и команды привода через Python API MuJoCo и возвращает измеренные состояния.
 
-Функция `simulate(schedule, context)` не наследуется от моделей антенны
-или аппарата. `mujoco_module = Module(..., level='L3', forecast=True)`
-создаёт общий адаптер; `MujocoTwin()` — его короткая фабрика для Python.
-GDS получает прогнозы через готовый `GdsOracleAdapter` и одну
-`mechanism_oracle(query, context)`.
+Самостоятельная функция `simulate(schedule, context)` задаёт расчёт. Пример объявляет модуль L3 с параметром `forecast=True`. Для прямого вызова из Python создайте движок через `MujocoTwin()`. Это второе имя для `mujoco_module.engine`. GDS получает прогнозы через `GdsOracleAdapter` и `mechanism_oracle(query, context)`.
 Полный код — [01_mujoco_example.py](../../../tutorials/mechanics/01_mujoco_example.py).
 Описание нативных классов и функций находится в
 [официальном Python API MuJoCo](https://mujoco.readthedocs.io/en/stable/python.html).
